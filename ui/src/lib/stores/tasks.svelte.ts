@@ -16,12 +16,15 @@
 
 // The UI's single source of truth: the task graph for the loaded range, kept in sync with the
 // core through WatchChanges. Views are projections of this store.
-import type { Task } from "../../gen/dayplan/v1/planner_pb";
+import type { Date as PbDate } from "../../gen/google/type/date_pb";
+import type { Task, WatchChangesResponse } from "../../gen/dayplan/v1/planner_pb";
 import { clientId, type PlannerClient } from "../api/client";
 import { addDays, dayKey, toPbDate } from "../day";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
 const RANGE_DAYS = 42;
+
+type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removedIds">;
 
 export class TaskStore {
   tasks = $state<Map<string, Task>>(new Map());
@@ -30,6 +33,8 @@ export class TaskStore {
 
   #client: PlannerClient;
   #abort = new AbortController();
+  /** Change events received while the snapshot pages load; null once they are replayed. */
+  #buffered: ChangeEvent[] | null = null;
 
   constructor(client: PlannerClient) {
     this.#client = client;
@@ -48,29 +53,65 @@ export class TaskStore {
       .sort((a, b) => dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank));
   }
 
-  /** Watches first, then snapshots, so no change can be missed in between. */
+  /**
+   * Watches first, then snapshots, so no change can be missed in between. Resolves once the
+   * first page is in (`ready`); the remaining pages load in the background, in order, while
+   * change events are buffered and then replayed if newer than the first page.
+   */
   async start(): Promise<void> {
     const stream = this.#client.watchChanges({}, { signal: this.#abort.signal });
     const it = stream[Symbol.asyncIterator]();
     await it.next(); // baseline: the subscription is live
     const today = new Date();
-    const snap = await this.#client.getSnapshot({
+    const range = {
       from: toPbDate(addDays(today, -RANGE_DAYS)),
       to: toPbDate(addDays(today, RANGE_DAYS)),
-    });
-    this.tasks = new Map(snap.tasks.map((t) => [t.id, t]));
-    this.revision = snap.revision;
+    };
+    const first = await this.#client.getSnapshot(range, { signal: this.#abort.signal });
+    this.tasks = new Map(first.tasks.map((t) => [t.id, t]));
+    this.revision = first.revision;
     this.ready = true;
+    this.#buffered = [];
     void this.#consume(it);
+    void this.#loadRest(range, first.nextPageToken);
   }
 
-  async #consume(it: AsyncIterator<{ revision: bigint; upserted: Task[]; removedIds: string[] }>) {
-    for (let r = await it.next(); !r.done; r = await it.next()) {
-      const ev = r.value;
-      if (ev.revision <= this.revision) continue;
-      this.revision = ev.revision;
-      this.#applyChange(ev.upserted, ev.removedIds);
+  /** Fetches the pages after the first one, then replays the events buffered meanwhile. */
+  async #loadRest(range: { from: PbDate; to: PbDate }, token: string): Promise<void> {
+    try {
+      while (token) {
+        const page = await this.#client.getSnapshot(
+          { ...range, pageToken: token },
+          { signal: this.#abort.signal },
+        );
+        this.#applyChange(page.tasks, []);
+        token = page.nextPageToken;
+      }
+    } catch (err) {
+      if (!this.#abort.signal.aborted) console.error("dayplan: failed to load", err);
+    } finally {
+      const buffered = this.#buffered ?? [];
+      this.#buffered = null;
+      for (const ev of buffered) this.#applyEvent(ev);
     }
+  }
+
+  async #consume(it: AsyncIterator<ChangeEvent>) {
+    try {
+      for (let r = await it.next(); !r.done; r = await it.next()) {
+        if (this.#buffered) this.#buffered.push(r.value);
+        else this.#applyEvent(r.value);
+      }
+    } catch (err) {
+      if (!this.#abort.signal.aborted) console.error("dayplan: change stream failed", err);
+    }
+  }
+
+  /** Applies a change event newer than the current revision; older ones are already in. */
+  #applyEvent(ev: ChangeEvent): void {
+    if (ev.revision <= this.revision) return;
+    this.revision = ev.revision;
+    this.#applyChange(ev.upserted, ev.removedIds);
   }
 
   async add(title: string, day?: Date): Promise<void> {

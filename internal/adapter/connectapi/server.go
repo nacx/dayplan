@@ -49,15 +49,18 @@ func NewHandler(p core.Planner) (string, http.Handler) {
 // GetSnapshot implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1.GetSnapshotRequest]) (*connect.Response[dayplanv1.GetSnapshotResponse], error) {
 	snap, err := s.planner.Snapshot(ctx, core.SnapshotQuery{
-		From: dayFromProto(req.Msg.GetFrom()),
-		To:   dayFromProto(req.Msg.GetTo()),
+		From:      dayFromProto(req.Msg.GetFrom()),
+		To:        dayFromProto(req.Msg.GetTo()),
+		PageSize:  int(req.Msg.GetPageSize()),
+		PageToken: req.Msg.GetPageToken(),
 	})
 	if err != nil {
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&dayplanv1.GetSnapshotResponse{
-		Tasks:    tasksToProto(snap.Tasks),
-		Revision: snap.Revision,
+		Tasks:         tasksToProto(snap.Tasks),
+		Revision:      snap.Revision,
+		NextPageToken: snap.NextPageToken,
 	}), nil
 }
 

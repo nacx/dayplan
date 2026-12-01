@@ -68,22 +68,31 @@ func New(ctx context.Context, store Store, clock Clock) (*Service, error) {
 	return s, nil
 }
 
-// Snapshot implements Planner. Paging is not built yet: every task in range comes in one
-// page, with an empty NextPageToken.
+// Snapshot implements Planner. Pages are a keyset over (day, rank, id); see page.go.
 func (s *Service) Snapshot(_ context.Context, q SnapshotQuery) (Snapshot, error) {
 	from, to := q.From, q.To
 	if from.IsZero() || to.IsZero() || to.Before(from) {
 		return Snapshot{}, fmt.Errorf("%w: range %s..%s", ErrInvalid, from, to)
 	}
+	var start *cursor
+	if q.PageToken != "" {
+		c, err := decodeCursor(q.PageToken, from, to)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		start = &c
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := Snapshot{Revision: s.revision}
+	var tasks []domain.Task
 	for _, t := range s.tasks {
-		if t.InRange(from, to) {
-			out.Tasks = append(out.Tasks, t)
+		if t.InRange(from, to) && (start == nil || start.after(t)) {
+			tasks = append(tasks, t)
 		}
 	}
-	sortTasks(out.Tasks)
+	sortTasks(tasks)
+	out := Snapshot{Revision: s.revision}
+	out.Tasks, out.NextPageToken = page(tasks, pageSize(q.PageSize), from, to)
 	return out, nil
 }
 
