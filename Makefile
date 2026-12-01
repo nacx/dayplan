@@ -64,7 +64,7 @@ gen: ui-deps ## Regenerate API code (Go, TS, OpenAPI) from api/*.proto
 
 .PHONY: icons
 icons: ## Regenerate macOS icons from build/appicon.png
-	cd build && $(WAILS) generate icons -input appicon.png -macfilename darwin/icons.icns -iconcomposerinput appicon.icon -macassetdir darwin
+	cd build && $(WAILS) generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename "$$TMPDIR/dayplan-icon.ico" -iconcomposerinput appicon.icon -macassetdir darwin
 
 ##@ Verify
 
