@@ -18,6 +18,7 @@ APP      := dayplan
 BIN      := bin
 UI       := ui
 API      := api
+E2E      := test/e2e
 BUNDLE_ID   := dev.nacx.dayplan
 INSTALL_DIR ?= $(HOME)/Applications
 LSREGISTER  := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -34,7 +35,9 @@ ADDLIC   := $(GO_TOOL) addlicense
 LICENSE_HEADER := build/license-header.txt
 # Generated, vendored or binary content that must not get license headers.
 LICENSE_IGNORE := -ignore 'bin/**' -ignore 'ui/node_modules/**' -ignore 'ui/dist/**' \
-                  -ignore 'ui/src/gen/**' -ignore 'api/gen/**' -ignore 'build/darwin/**'
+                  -ignore 'ui/src/gen/**' -ignore 'api/gen/**' -ignore 'build/darwin/**' \
+                  -ignore 'test/e2e/node_modules/**' -ignore 'test/e2e/test-results/**' \
+                  -ignore 'test/e2e/playwright-report/**'
 
 export CGO_ENABLED := 1
 ifeq ($(shell uname -s),Darwin)
@@ -114,25 +117,29 @@ test-acceptance: ## Run acceptance tests (real stack through the API, test/accep
 	go test -race ./test/acceptance/...
 
 .PHONY: test-e2e
-test-e2e: ## Run end-to-end tests (real UI and core, test/e2e)
-	@echo "test/e2e is not set up yet: it arrives with the first UI feature (see test/e2e/README.md)" && exit 1
+test-e2e: ui-build e2e-deps ## Run end-to-end tests (real UI and core in WebKit, test/e2e)
+	go test -race ./$(E2E)/...
+	cd $(E2E) && npx playwright install webkit
+	cd $(E2E) && npx playwright test
 
 .PHONY: bench
 bench: ## Run Go benchmarks (performance budgets, see docs/tenets.md)
 	go test -run '^$$' -bench . -benchmem ./...
 
 .PHONY: lint
-lint: ui-deps ui-dist ## Lint Go (incl. import boundaries), protos and UI
+lint: ui-deps ui-dist e2e-deps ## Lint Go (incl. import boundaries), protos, UI and e2e specs
 	$(LINT) run ./...
 	cd $(API) && $(BUF) lint
 	cd $(API) && $(BUF) format --diff --exit-code
 	cd $(UI) && npm run check && npm run format:check
+	cd $(E2E) && npm run check && npm run format:check
 
 .PHONY: format
-format: ui-deps ## Format Go, protos and UI code
+format: ui-deps e2e-deps ## Format Go, protos, UI and e2e code
 	$(LINT) fmt ./...
 	cd $(API) && $(BUF) format -w
 	cd $(UI) && npm run format
+	cd $(E2E) && npm run format
 
 .PHONY: license
 license: ## Add the Apache 2.0 license header to source files that lack it
@@ -153,7 +160,7 @@ breaking: ## Fail on breaking API changes against main
 
 .PHONY: clean
 clean: ## Remove build output
-	rm -rf $(BIN) $(UI)/dist
+	rm -rf $(BIN) $(UI)/dist $(E2E)/test-results $(E2E)/playwright-report
 
 .PHONY: help
 help: ## Show this help
@@ -161,7 +168,7 @@ help: ## Show this help
 
 # --- internal targets (used by `make dev` through build/config.yml) ---
 
-.PHONY: ui-deps ui-dist ui-build ui-dev build-dev run-dev
+.PHONY: ui-deps ui-dist ui-build ui-dev build-dev run-dev e2e-deps
 
 # main.go embeds ui/dist, which only exists after a UI build. Lint and tests only need the
 # package to compile, so give the embed a placeholder instead of building the whole UI.
@@ -173,6 +180,11 @@ $(UI)/dist:
 ui-deps: $(UI)/node_modules/.package-lock.json
 $(UI)/node_modules/.package-lock.json: $(UI)/package.json $(UI)/package-lock.json
 	cd $(UI) && npm ci
+	@touch $@
+
+e2e-deps: $(E2E)/node_modules/.package-lock.json
+$(E2E)/node_modules/.package-lock.json: $(E2E)/package.json $(E2E)/package-lock.json
+	cd $(E2E) && npm ci
 	@touch $@
 
 ui-build: ui-deps

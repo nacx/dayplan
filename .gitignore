@@ -4,7 +4,13 @@
 /build/darwin/*.app
 
 # Dependencies
-/ui/node_modules/
+node_modules/
+
+# Playwright output (test/e2e)
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
 
 # Local data and editor files
 *.db

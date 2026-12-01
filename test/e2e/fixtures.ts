@@ -1,0 +1,67 @@
+/**
+ * Copyright 2026 Ignasi Barrera
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Shared fixtures for the e2e specs: import `test` and `expect` from here, not from
+// @playwright/test. Every test starts from a fresh database with the browser and the core
+// clocks at NOW; the helpers drive the server's /__e2e control endpoints.
+import { test as base, expect, type Page } from "@playwright/test";
+
+export { expect };
+
+/** The time every test starts at: Tuesday 1 December 2026, 09:00 in the test time zone. */
+export const NOW = "2026-12-01T09:00:00+01:00";
+
+async function control(page: Page, endpoint: string, params: Record<string, string | number>) {
+  const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+  const res = await page.request.post(`/__e2e/${endpoint}?${query}`);
+  if (!res.ok()) {
+    throw new Error(`/__e2e/${endpoint}: ${res.status()} ${await res.text()}`);
+  }
+}
+
+/** Replaces the server's database and core with fresh ones, with the core clock at `now`. */
+export async function reset(page: Page, now: string = NOW): Promise<void> {
+  await control(page, "reset", { now });
+}
+
+/** Moves both clocks, the browser's and the core's, to `iso` (RFC 3339). Timers keep running. */
+export async function setNow(page: Page, iso: string): Promise<void> {
+  await page.clock.setSystemTime(new Date(iso));
+  await control(page, "clock", { now: iso });
+}
+
+/** Delays every API call by `ms` milliseconds until the next reset (0 turns it off). */
+export async function setDelay(page: Page, ms: number): Promise<void> {
+  await control(page, "delay", { ms });
+}
+
+/** Makes the next `n` writes to the database fail, as if the disk were full. */
+export async function failNextWrites(page: Page, n: number): Promise<void> {
+  await control(page, "fail", { n });
+}
+
+export const test = base.extend<{ fresh: void }>({
+  fresh: [
+    async ({ page }, use) => {
+      await reset(page, NOW);
+      // Installed before the first navigation, so the page only ever sees the fake clock.
+      // It starts at NOW and keeps flowing; setNow jumps it.
+      await page.clock.install({ time: new Date(NOW) });
+      await use();
+    },
+    { auto: true },
+  ],
+});

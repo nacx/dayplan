@@ -5,19 +5,52 @@ real core, and check what is on screen. They cover the experience tenets that un
 acceptance tests cannot: in-place editing, keyboard flows, drag and drop, and the performance
 budgets in [docs/tenets.md](../../docs/tenets.md) (startup, frame-time feedback, drag at 60 fps).
 
-**Approach** (set up with the first UI feature, `today-list`):
+**Approach:**
 
-- Playwright (WebKit, the engine behind the macOS webview) runs the built UI in a browser.
+- Playwright (WebKit, the engine behind the macOS webview) runs the built UI (`ui/dist`) in a
+  browser.
 - The UI talks to the core over HTTP, through the same Connect handler the desktop app mounts
   in-process. This works because the core is headless and the UI only knows the API
   ([adr/0003](../../docs/adr/0003-headless-core-and-seams.md), [adr/0004](../../docs/adr/0004-protobuf-connect-api.md)).
-- Each test starts from a fresh temporary database and a fixed clock.
-- Run with `make test-e2e`.
+- [`server`](server) is a test-only Go command that serves the API and the built UI on
+  `127.0.0.1` (never any other interface). Playwright starts it with `go run`.
+- Each test starts from a fresh temporary database, with the browser and the core clocks at a
+  fixed time, in a fixed time zone (`Europe/Madrid`) and locale (`en-US`).
+- Run with `make test-e2e` (builds the UI, installs the pinned Playwright and WebKit, then runs
+  the specs). To iterate on one spec: `make ui-build`, then
+  `cd test/e2e && npx playwright test smoke.spec.ts`.
 
-**Where tests go:**
+## Writing a spec
 
-| Kind | Location | Drives |
-|---|---|---|
-| Unit | next to the code (`*_test.go`, `ui/src/**/*.test.ts`) | one package or component |
-| Acceptance | [`test/acceptance`](../acceptance) | the real stack through the API client |
-| End-to-end | `test/e2e` | the real UI and the real core |
+Name it after the flow, `<flow>.spec.ts`, and import `test` and `expect` from
+[`fixtures.ts`](fixtures.ts), not from `@playwright/test`. The fixtures reset the server before
+every test and install the browser clock at `NOW` (Tuesday 1 December 2026, 09:00). Then:
+
+| Helper                    | Does                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| `setNow(page, iso)`       | Moves both clocks, the browser's and the core's (e.g. to test a day rollover) |
+| `setDelay(page, ms)`      | Delays every API call by `ms` (e.g. to check the UI never waits)              |
+| `failNextWrites(page, n)` | Makes the next `n` database writes fail (e.g. to check rollback)              |
+| `reset(page, now?)`       | Starts over with an empty database (the fixture already does this)            |
+
+Delays and failures last until the next reset, so they never leak into another test. Tests run
+one at a time, since they share one server.
+
+## Control endpoints
+
+Served by [`server`](server), for the fixtures only:
+
+| Endpoint                          | Effect                                                                |
+| --------------------------------- | --------------------------------------------------------------------- |
+| `POST /__e2e/reset?now=<RFC3339>` | Fresh temporary SQLite and core, clock at `now`, no delay or failures |
+| `POST /__e2e/clock?now=<RFC3339>` | Move the core's clock                                                 |
+| `POST /__e2e/delay?ms=<n>`        | Delay every API call by `n` ms                                        |
+| `POST /__e2e/fail?n=<k>`          | The next `k` store writes fail                                        |
+
+## Where tests go
+
+| Kind       | Location                                              | Drives                                |
+| ---------- | ----------------------------------------------------- | ------------------------------------- |
+| Unit       | next to the code (`*_test.go`, `ui/src/**/*.test.ts`) | one package or component              |
+| Acceptance | [`test/acceptance`](../acceptance)                    | the real stack through the API client |
+| End-to-end | `test/e2e`                                            | the real UI and the real core         |
