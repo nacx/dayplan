@@ -162,6 +162,96 @@ describe("TaskStore.cover", () => {
   });
 });
 
+describe("TaskStore after the change stream ends", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("watches again, reloads the range and retires the confirmed ops it covers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const drop = deferred();
+    const events = eventQueue();
+    const order: string[] = [];
+    const core = { tasks: [task("a", "1")], revision: 1n };
+    const transport = createRouterTransport(({ service }) => {
+      service(PlannerService, {
+        getSnapshot: (req) => {
+          order.push(`snapshot ${req.pageToken}`);
+          return { tasks: core.tasks, revision: core.revision };
+        },
+        async *watchChanges(_req, ctx) {
+          order.push("watch");
+          if (order.filter((o) => o === "watch").length > 1) {
+            yield* events.stream(ctx.signal);
+            return;
+          }
+          yield { revision: 0n };
+          await drop.promise;
+          throw new ConnectError("fell behind", Code.Aborted);
+        },
+        completeTask: () => {
+          // Another client added b first; this client's change is revision 3.
+          const done = { ...task("a", "1"), phase: Phase.DONE };
+          core.tasks = [done, task("b", "2")];
+          core.revision = 3n;
+          return { task: done, revision: 3n };
+        },
+      });
+    });
+    const store = new TaskStore(createClient(PlannerService, transport));
+    await store.start();
+
+    drop.resolve(); // the stream ends: no event will confirm the complete
+    store.complete("a");
+    await vi.waitFor(() => expect(store.tasks.get("a")?.phase).toBe(Phase.DONE));
+    expect(store.revision).toBe(1n);
+
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.waitFor(() => expect(store.revision).toBe(3n));
+    expect(order).toEqual(["watch", "snapshot ", "watch", "snapshot "]);
+    expect([...store.tasks.keys()].sort()).toEqual(["a", "b"]);
+
+    // Changes arrive again. Had the confirmed complete stayed pending, it would bring a back.
+    events.push({ revision: 4n, removedIds: ["a"] });
+    await vi.waitFor(() => expect(store.revision).toBe(4n));
+    expect([...store.tasks.keys()]).toEqual(["b"]);
+    store.stop();
+  });
+
+  it("backs off while the stream keeps failing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let watches = 0;
+    const transport = createRouterTransport(({ service }) => {
+      service(PlannerService, {
+        getSnapshot: () => ({ tasks: [], revision: 1n }),
+        async *watchChanges() {
+          watches++;
+          if (watches === 1) yield { revision: 0n };
+          throw new ConnectError("unavailable", Code.Unavailable);
+        },
+      });
+    });
+    const store = new TaskStore(createClient(PlannerService, transport));
+    await store.start();
+    // vi.waitFor would advance the fake clock, so only explicit advances move it here.
+    const after = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      return watches;
+    };
+
+    expect(await after(499)).toBe(1);
+    expect(await after(1)).toBe(2);
+    expect(await after(999)).toBe(2);
+    expect(await after(1)).toBe(3);
+    expect(await after(1999)).toBe(3);
+    expect(await after(1)).toBe(4);
+    store.stop();
+  });
+});
+
 /** A started store over a fake core holding `initial` at revision 1, with the given handlers. */
 async function startedStore(
   initial: Task[],
@@ -249,9 +339,28 @@ describe("TaskStore mutations", () => {
     expect(titles(store)).toEqual(["renamed"]);
 
     updated.resolve();
-    await vi.waitFor(() => expect(store.notice).toBe(ROLLBACK_NOTICE));
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
     expect(titles(store)).toEqual(["a"]);
     expect(store.tasks.get("b")?.phase).toBe(Phase.DONE);
+    vi.restoreAllMocks();
+    store.stop();
+  });
+
+  it("give each failure a distinct notice, so a repeated one shows again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { store } = await startedStore([task("a", "1")], {
+      completeTask: () => {
+        throw new ConnectError("disk full", Code.Internal);
+      },
+    });
+
+    store.complete("a");
+    await vi.waitFor(() => expect(store.notice).not.toBeNull());
+    const first = store.notice;
+    store.complete("a");
+    await vi.waitFor(() => expect(store.notice).not.toBe(first));
+    expect(store.notice?.text).toBe(first?.text);
+    expect(store.notice?.id).not.toBe(first?.id);
     vi.restoreAllMocks();
     store.stop();
   });
@@ -486,7 +595,7 @@ describe("TaskStore undo and redo", () => {
     core.failNext = true;
     store.undo();
     expect(store.tasks.has(id)).toBe(false);
-    await vi.waitFor(() => expect(store.notice).toBe(ROLLBACK_NOTICE));
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
     expect(store.tasks.has(id)).toBe(true); // rolled back
 
     store.undo();

@@ -32,14 +32,15 @@ type ClientID string
 
 // Planner is the application API. Every consumer (through its adapter) uses only this.
 //
-// Every command validates its Client (1..64 bytes) and returns an error wrapping ErrInvalid
+// Every command validates its Client (1..64 characters) and returns an error wrapping ErrInvalid
 // for bad input, ErrNotFound for an unknown or deleted task, and ErrConflict for an ID that
 // was already used. A failed command changes nothing.
 type Planner interface {
 	// Snapshot returns one page of the tasks in [q.From, q.To] (see domain.Task.InRange), in
 	// (day, rank, id) order, and the revision it corresponds to.
 	Snapshot(ctx context.Context, q SnapshotQuery) (Snapshot, error)
-	// AddTask creates a task at the end of its day's list.
+	// AddTask creates a task right after After when given (first of the day if that task is
+	// carried over), otherwise at the end of its day's list.
 	AddTask(ctx context.Context, cmd AddTask) (Result, error)
 	// UpdateTask changes the title and/or notes of a task.
 	UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error)
@@ -103,7 +104,7 @@ type Result struct {
 type AddTask struct {
 	Client ClientID
 	// ID is an optional client-chosen ID (a UUID); empty means one is generated. An ID that
-	// was ever used, even by a deleted task, is ErrConflict.
+	// isn't a UUID is ErrInvalid; one that was ever used, even by a deleted task, ErrConflict.
 	ID    domain.ID
 	Title string
 	// Day to plan the task for; the zero Day means today.
@@ -120,10 +121,11 @@ type UpdateTask struct {
 	ID     domain.ID
 	// Title is the new title (trimmed, must not be blank); nil leaves it unchanged.
 	Title *string
-	// Notes are the new notes (at most domain.MaxNotesLen bytes); nil leaves them unchanged.
+	// Notes are the new notes (at most domain.MaxNotesLen characters); nil leaves them unchanged.
 	Notes *string
 	// Session, when non-empty, coalesces consecutive updates of the same task by the same
-	// client with the same session into one undo step (a notes-editing session).
+	// client with the same session into one undo step (a notes-editing session). At most 64
+	// characters.
 	Session string
 }
 

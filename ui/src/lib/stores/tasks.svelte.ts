@@ -45,6 +45,18 @@ const RANGE_DAYS = 42;
 /** Shown when a change is rolled back. */
 export const ROLLBACK_NOTICE = "Couldn't save — change reverted";
 
+/**
+ * A quiet message for the user. Each one is a distinct value (`id`), so a repeated message
+ * restarts its visible period and is announced again.
+ */
+export type Notice = { text: string; id: number };
+
+/** The delay before resubscribing after the change stream ends, doubled on each retry. */
+const RESYNC_MIN_MS = 500;
+
+/** The longest delay between resubscribe attempts. */
+const RESYNC_MAX_MS = 30_000;
+
 /** The longest title the core accepts (domain.MaxTitleLen); inputs stop at it. */
 export const MAX_TITLE_LEN = 1000;
 
@@ -79,7 +91,7 @@ export class TaskStore {
   revision = 0n;
   ready = $state(false);
   /** A quiet message for the user (a rolled-back change), or null. */
-  notice = $state<string | null>(null);
+  notice = $state<Notice | null>(null);
   #showCompleted = $state(loadPref(SHOW_COMPLETED_PREF, false));
 
   #client: PlannerClient;
@@ -96,8 +108,17 @@ export class TaskStore {
   #mirror = new UndoMirror();
   /** The last day of the loaded range, once started; events keep every loaded task current. */
   #loadedTo: Date | undefined;
-  /** The snapshot loads, one after another: the pages after the first, then range extensions. */
+  /** The first day of the loaded range, once started. */
+  #loadedFrom: Date | undefined;
+  /**
+   * The snapshot loads, one after another: the pages after the first, range extensions and the
+   * reloads after the change stream ends.
+   */
   #loading: Promise<void> = Promise.resolve();
+  /** Resubscribe attempts since the change stream last delivered a change; sets the backoff. */
+  #retries = 0;
+  /** The ID of the last notice. */
+  #noticeId = 0;
 
   constructor(client: PlannerClient) {
     this.#client = client;
@@ -149,9 +170,10 @@ export class TaskStore {
     this.revision = first.revision;
     this.#render();
     this.ready = true;
+    this.#loadedFrom = addDays(today, -RANGE_DAYS);
     this.#loadedTo = addDays(today, RANGE_DAYS);
     this.#buffered = [];
-    void this.#consume(it);
+    void this.#consume(it, this.#abort.signal);
     this.#loading = this.#loadRest(range, first.nextPageToken);
   }
 
@@ -195,14 +217,73 @@ export class TaskStore {
     }
   }
 
-  async #consume(it: AsyncIterator<ChangeEvent>) {
+  /**
+   * Applies (or buffers) the events of a change stream until it ends. A stream that ends without
+   * being aborted (e.g. ABORTED after falling behind) is replaced: see #resync.
+   */
+  async #consume(it: AsyncIterator<ChangeEvent>, signal: AbortSignal) {
     try {
       for (let r = await it.next(); !r.done; r = await it.next()) {
+        this.#retries = 0;
         if (this.#buffered) this.#buffered.push(r.value);
         else this.#applyEvent(r.value);
       }
     } catch (err) {
-      if (!this.#abort.signal.aborted) console.error("dayplan: change stream failed", err);
+      if (!signal.aborted) console.error("dayplan: change stream failed", err);
+    }
+    if (signal.aborted) return;
+    this.#loading = this.#loading.then(() => this.#resync());
+  }
+
+  /**
+   * Starts over after the change stream ends, in the order of `start`: watches again, then
+   * reloads the whole loaded range into a fresh base. Pending ops are kept; the confirmed ones the
+   * reload covers are retired. Attempts back off, so a stream that keeps failing doesn't spin.
+   */
+  async #resync(): Promise<void> {
+    const from = this.#loadedFrom;
+    const to = this.#loadedTo;
+    if (!from || !to) return;
+    while (!this.#abort.signal.aborted) {
+      const delay = Math.min(RESYNC_MAX_MS, RESYNC_MIN_MS * 2 ** this.#retries);
+      this.#retries++;
+      await sleep(delay, this.#abort.signal);
+      // Each attempt has its own stream, aborted if the attempt fails or the store stops.
+      const watch = new AbortController();
+      const stop = () => watch.abort();
+      this.#abort.signal.addEventListener("abort", stop, { once: true });
+      try {
+        const stream = this.#client.watchChanges({}, { signal: watch.signal });
+        const it = stream[Symbol.asyncIterator]();
+        await it.next(); // baseline: the subscription is live
+        this.#buffered = [];
+        void this.#consume(it, watch.signal);
+        const range = { from: toPbDate(from), to: toPbDate(to) };
+        const base = new Map<string, Task>();
+        let revision: bigint | undefined;
+        let token: string | undefined;
+        while (token !== "") {
+          const page = await this.#client.getSnapshot(
+            { ...range, pageToken: token },
+            { signal: this.#abort.signal },
+          );
+          revision ??= page.revision;
+          for (const t of page.tasks) base.set(t.id, t);
+          token = page.nextPageToken;
+        }
+        this.#base = base;
+        this.revision = revision ?? this.revision;
+        const buffered = this.#buffered;
+        this.#buffered = null;
+        for (const ev of buffered) this.#applyEvent(ev);
+        this.#settle();
+        return;
+      } catch (err) {
+        this.#buffered = null;
+        watch.abort();
+        this.#abort.signal.removeEventListener("abort", stop);
+        if (!this.#abort.signal.aborted) console.error("dayplan: failed to resubscribe", err);
+      }
     }
   }
 
@@ -292,7 +373,7 @@ export class TaskStore {
       console.error("dayplan: change failed", err);
       this.#pending = this.#pending.filter((q) => q !== p);
       p.recorded?.failed();
-      this.notice = ROLLBACK_NOTICE;
+      this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
     }
     this.#settle();
   }
@@ -574,6 +655,19 @@ function drop(steps: Step[], s: Step): boolean {
   const i = steps.indexOf(s);
   if (i >= 0) steps.splice(i, 1);
   return i >= 0;
+}
+
+/** Resolves after `ms` milliseconds, or at once when `signal` is aborted. */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+  });
 }
 
 /** Whether the task is completed. */

@@ -40,10 +40,10 @@ const (
 	PhaseDone
 )
 
-// MaxTitleLen is the maximum length of a task title, in bytes.
+// MaxTitleLen is the maximum length of a task title, in characters (Unicode code points).
 const MaxTitleLen = 1000
 
-// MaxNotesLen is the maximum length of a task's notes, in bytes.
+// MaxNotesLen is the maximum length of a task's notes, in characters (Unicode code points).
 const MaxNotesLen = 100_000
 
 // Task is a unit of work planned for a day. It is a plain value: consumers get copies and

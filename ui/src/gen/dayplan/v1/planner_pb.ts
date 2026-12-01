@@ -802,6 +802,7 @@ export const PlannerService: GenService<{
    * whatever their day. Pages follow the order (day, rank, id). Every page carries the current
    * revision; a client watches first, pages to the end, then applies the events newer than the
    * first page's revision.
+   * Errors: INVALID_ARGUMENT for a bad range or page token.
    *
    * @generated from rpc dayplan.v1.PlannerService.GetSnapshot
    */
@@ -811,7 +812,10 @@ export const PlannerService: GenService<{
     output: typeof GetSnapshotResponseSchema;
   },
   /**
-   * AddTask creates a task at the end of its day's list.
+   * AddTask creates a task right after after_task_id when given (first of the day if that task
+   * is carried over from an earlier day), otherwise at the end of its day's list.
+   * Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
+   * NOT_FOUND for an unknown or deleted after_task_id.
    *
    * @generated from rpc dayplan.v1.PlannerService.AddTask
    */
@@ -823,6 +827,7 @@ export const PlannerService: GenService<{
   /**
    * UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
    * task; every other field of task is ignored.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
    *
    * @generated from rpc dayplan.v1.PlannerService.UpdateTask
    */
@@ -835,6 +840,7 @@ export const PlannerService: GenService<{
    * CompleteTask marks a task done now. Its day and creation time never change. Completing a
    * done task is a no-op: it keeps its completed_at, records no undo step and returns the
    * unchanged revision.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
    *
    * @generated from rpc dayplan.v1.PlannerService.CompleteTask
    */
@@ -845,6 +851,7 @@ export const PlannerService: GenService<{
   },
   /**
    * UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
    *
    * @generated from rpc dayplan.v1.PlannerService.UncompleteTask
    */
@@ -855,6 +862,7 @@ export const PlannerService: GenService<{
   },
   /**
    * DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
    *
    * @generated from rpc dayplan.v1.PlannerService.DeleteTask
    */
@@ -866,6 +874,8 @@ export const PlannerService: GenService<{
   /**
    * Undo reverts the most recent undoable command of client_id. With nothing to undo it
    * succeeds, changes nothing and returns the unchanged revision.
+   * Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+   * reverted against the current state.
    *
    * @generated from rpc dayplan.v1.PlannerService.Undo
    */
@@ -877,6 +887,8 @@ export const PlannerService: GenService<{
   /**
    * Redo re-applies the most recently undone command of client_id. Any new command of that
    * client clears what can be redone.
+   * Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+   * re-applied against the current state.
    *
    * @generated from rpc dayplan.v1.PlannerService.Redo
    */

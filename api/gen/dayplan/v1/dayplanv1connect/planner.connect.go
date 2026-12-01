@@ -80,25 +80,37 @@ type PlannerServiceClient interface {
 	// whatever their day. Pages follow the order (day, rank, id). Every page carries the current
 	// revision; a client watches first, pages to the end, then applies the events newer than the
 	// first page's revision.
+	// Errors: INVALID_ARGUMENT for a bad range or page token.
 	GetSnapshot(context.Context, *connect.Request[v1.GetSnapshotRequest]) (*connect.Response[v1.GetSnapshotResponse], error)
-	// AddTask creates a task at the end of its day's list.
+	// AddTask creates a task right after after_task_id when given (first of the day if that task
+	// is carried over from an earlier day), otherwise at the end of its day's list.
+	// Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
+	// NOT_FOUND for an unknown or deleted after_task_id.
 	AddTask(context.Context, *connect.Request[v1.AddTaskRequest]) (*connect.Response[v1.AddTaskResponse], error)
 	// UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
 	// task; every other field of task is ignored.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UpdateTask(context.Context, *connect.Request[v1.UpdateTaskRequest]) (*connect.Response[v1.UpdateTaskResponse], error)
 	// CompleteTask marks a task done now. Its day and creation time never change. Completing a
 	// done task is a no-op: it keeps its completed_at, records no undo step and returns the
 	// unchanged revision.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
 	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
 	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
 	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
 	// succeeds, changes nothing and returns the unchanged revision.
+	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+	// reverted against the current state.
 	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
 	// Redo re-applies the most recently undone command of client_id. Any new command of that
 	// client clears what can be redone.
+	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+	// re-applied against the current state.
 	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a
@@ -242,25 +254,37 @@ type PlannerServiceHandler interface {
 	// whatever their day. Pages follow the order (day, rank, id). Every page carries the current
 	// revision; a client watches first, pages to the end, then applies the events newer than the
 	// first page's revision.
+	// Errors: INVALID_ARGUMENT for a bad range or page token.
 	GetSnapshot(context.Context, *connect.Request[v1.GetSnapshotRequest]) (*connect.Response[v1.GetSnapshotResponse], error)
-	// AddTask creates a task at the end of its day's list.
+	// AddTask creates a task right after after_task_id when given (first of the day if that task
+	// is carried over from an earlier day), otherwise at the end of its day's list.
+	// Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
+	// NOT_FOUND for an unknown or deleted after_task_id.
 	AddTask(context.Context, *connect.Request[v1.AddTaskRequest]) (*connect.Response[v1.AddTaskResponse], error)
 	// UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
 	// task; every other field of task is ignored.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UpdateTask(context.Context, *connect.Request[v1.UpdateTaskRequest]) (*connect.Response[v1.UpdateTaskResponse], error)
 	// CompleteTask marks a task done now. Its day and creation time never change. Completing a
 	// done task is a no-op: it keeps its completed_at, records no undo step and returns the
 	// unchanged revision.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
 	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
 	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
 	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
 	// succeeds, changes nothing and returns the unchanged revision.
+	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+	// reverted against the current state.
 	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
 	// Redo re-applies the most recently undone command of client_id. Any new command of that
 	// client clears what can be redone.
+	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+	// re-applied against the current state.
 	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a

@@ -128,15 +128,36 @@ func TestAddTask(t *testing.T) {
 func TestAddTaskInvalid(t *testing.T) {
 	ctx := context.Background()
 	s := newService(t, newMemStore())
-	for _, title := range []string{"", "   ", strings.Repeat("x", domain.MaxTitleLen+1)} {
+	for _, title := range []string{"", "   ", strings.Repeat("x", domain.MaxTitleLen+1), strings.Repeat("日", domain.MaxTitleLen+1)} {
 		if _, err := s.AddTask(ctx, AddTask{Client: "c1", Title: title}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("AddTask(%.10q) err = %v, want ErrInvalid", title, err)
 		}
 	}
-	for _, client := range []ClientID{"", ClientID(strings.Repeat("c", maxClientLen+1))} {
+	for _, client := range []ClientID{"", ClientID(strings.Repeat("c", maxClientLen+1)), ClientID(strings.Repeat("ç", maxClientLen+1))} {
 		if _, err := s.AddTask(ctx, AddTask{Client: client, Title: "x"}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("AddTask(client %.10q) err = %v, want ErrInvalid", client, err)
 		}
+	}
+	// Client-chosen IDs are stored and encoded in page tokens, so they must be UUIDs.
+	for _, id := range []domain.ID{"chosen", "a|b", domain.ID(strings.Repeat("x", 1000))} {
+		if _, err := s.AddTask(ctx, AddTask{Client: "c1", ID: id, Title: "x"}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("AddTask(id %.10q) err = %v, want ErrInvalid", id, err)
+		}
+	}
+	assertUnchanged(t, s, 0)
+}
+
+func TestAddTaskCountsCharacters(t *testing.T) {
+	// Limits count characters (code points), like the API and the UI, not UTF-8 bytes.
+	ctx := context.Background()
+	s := newService(t, newMemStore())
+	title := strings.Repeat("日", domain.MaxTitleLen)
+	res, err := s.AddTask(ctx, AddTask{Client: ClientID(strings.Repeat("ç", maxClientLen)), Title: title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task.Title != title {
+		t.Errorf("title has %d bytes, want the %d-byte input", len(res.Task.Title), len(title))
 	}
 }
 
@@ -159,20 +180,24 @@ func TestAddTaskStoreFailureLeavesStateUnchanged(t *testing.T) {
 
 func TestAddTaskWithID(t *testing.T) {
 	ctx := context.Background()
-	store := newMemStore(domain.Task{ID: "live", Day: today, Rank: "V"})
+	const (
+		live   domain.ID = "0193a5b0-0000-7000-8000-000000000001"
+		chosen domain.ID = "0193a5b0-0000-7000-8000-000000000002"
+	)
+	store := newMemStore(domain.Task{ID: live, Day: today, Rank: "V"})
 	s := newService(t, store)
 	events := s.Subscribe(ctx)
 	<-events // baseline
 
-	res, err := s.AddTask(ctx, AddTask{Client: "c1", ID: "chosen", Title: "x"})
+	res, err := s.AddTask(ctx, AddTask{Client: "c1", ID: chosen, Title: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Task.ID != "chosen" || res.Revision != 1 {
+	if res.Task.ID != chosen || res.Revision != 1 {
 		t.Errorf("result = %+v, want task chosen at revision 1", res)
 	}
-	if store.tasks["chosen"] != res.Task {
-		t.Errorf("stored = %+v, want %+v", store.tasks["chosen"], res.Task)
+	if store.tasks[chosen] != res.Task {
+		t.Errorf("stored = %+v, want %+v", store.tasks[chosen], res.Task)
 	}
 	if ev := <-events; ev.Revision != 1 || len(ev.Upserted) != 1 || ev.Upserted[0] != res.Task {
 		t.Errorf("event = %+v, want the added task at revision 1", ev)
@@ -180,7 +205,7 @@ func TestAddTaskWithID(t *testing.T) {
 
 	// A live duplicate is a conflict, caught before the store, and changes nothing.
 	store.err = errors.New("store must not be called")
-	for _, id := range []domain.ID{"live", "chosen"} {
+	for _, id := range []domain.ID{live, chosen} {
 		if _, err := s.AddTask(ctx, AddTask{Client: "c1", ID: id, Title: "dup"}); !errors.Is(err, ErrConflict) {
 			t.Errorf("AddTask(%s) err = %v, want ErrConflict", id, err)
 		}
@@ -196,8 +221,9 @@ func TestAddTaskStoreConflict(t *testing.T) {
 	ctx := context.Background()
 	store := newMemStore()
 	s := newService(t, store)
-	store.tasks["deleted"] = domain.Task{ID: "deleted"}
-	if _, err := s.AddTask(ctx, AddTask{Client: "c1", ID: "deleted", Title: "x"}); !errors.Is(err, ErrConflict) {
+	const deleted domain.ID = "0193a5b0-0000-7000-8000-000000000003"
+	store.tasks[deleted] = domain.Task{ID: deleted}
+	if _, err := s.AddTask(ctx, AddTask{Client: "c1", ID: deleted, Title: "x"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 	assertUnchanged(t, s, 0)
@@ -310,6 +336,8 @@ func TestUpdateTask(t *testing.T) {
 		{"notes only", nil, str("1 litre\nsemi-skimmed"), domain.Task{Title: "buy milk", Notes: "1 litre\nsemi-skimmed"}},
 		{"both", str("milk"), str(""), domain.Task{Title: "milk", Notes: ""}},
 		{"notes at the limit", nil, str(strings.Repeat("n", domain.MaxNotesLen)), domain.Task{Title: "buy milk", Notes: strings.Repeat("n", domain.MaxNotesLen)}},
+		{"multibyte title at the limit", str(strings.Repeat("日", domain.MaxTitleLen)), nil, domain.Task{Title: strings.Repeat("日", domain.MaxTitleLen), Notes: "2 litres"}},
+		{"multibyte notes at the limit", nil, str(strings.Repeat("日", domain.MaxNotesLen)), domain.Task{Title: "buy milk", Notes: strings.Repeat("日", domain.MaxNotesLen)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -347,7 +375,10 @@ func TestUpdateTaskInvalid(t *testing.T) {
 	}{
 		{"blank title", UpdateTask{Client: "c1", ID: "open", Title: str("   ")}, ErrInvalid},
 		{"over-long title", UpdateTask{Client: "c1", ID: "open", Title: str(strings.Repeat("x", domain.MaxTitleLen+1))}, ErrInvalid},
+		{"multibyte title over the limit", UpdateTask{Client: "c1", ID: "open", Title: str(strings.Repeat("日", domain.MaxTitleLen+1))}, ErrInvalid},
 		{"notes over the limit", UpdateTask{Client: "c1", ID: "open", Notes: str(strings.Repeat("n", domain.MaxNotesLen+1))}, ErrInvalid},
+		{"multibyte notes over the limit", UpdateTask{Client: "c1", ID: "open", Notes: str(strings.Repeat("日", domain.MaxNotesLen+1))}, ErrInvalid},
+		{"over-long session", UpdateTask{Client: "c1", ID: "open", Notes: str("x"), Session: strings.Repeat("s", maxSessionLen+1)}, ErrInvalid},
 		{"nothing to update", UpdateTask{Client: "c1", ID: "open"}, ErrInvalid},
 		{"without client", UpdateTask{ID: "open", Title: str("x")}, ErrInvalid},
 		{"over-long client", UpdateTask{Client: ClientID(strings.Repeat("c", maxClientLen+1)), ID: "open", Title: str("x")}, ErrInvalid},

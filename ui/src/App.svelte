@@ -77,7 +77,7 @@
         Show completed
       </button>
     </div>
-    <Notice message={store.notice} ondismiss={() => (store.notice = null)} />
+    <Notice notice={store.notice} ondismiss={() => (store.notice = null)} />
   </header>
   {#if store.ready}
     <TaskList {store} day={today.date} />

@@ -139,3 +139,32 @@ func TestAC11_ErrorsChangeNothing(t *testing.T) {
 		})
 	}
 }
+
+// AC-11: text limits count characters, not bytes: a title of exactly 1000 multibyte characters is
+// accepted on add and update, and one more character is invalid-argument.
+func TestAC11_LimitsCountCharacters(t *testing.T) {
+	ctx := context.Background()
+	c := harness.NewClient(t)
+	atLimit := strings.Repeat("日", 1000)
+
+	task := add(t, c, clientA, atLimit, nil)
+	if task.GetTitle() != atLimit {
+		t.Errorf("added title has %d characters, want 1000", len([]rune(task.GetTitle())))
+	}
+	res, err := c.UpdateTask(ctx, updateReq(clientA, task.GetId(), atLimit, strings.Repeat("ノ", 2000), "title", "notes"))
+	if err != nil {
+		t.Fatalf("UpdateTask with a 1000-character multibyte title: %v", err)
+	}
+	if res.Msg.GetTask().GetTitle() != atLimit {
+		t.Errorf("updated title has %d characters, want 1000", len([]rune(res.Msg.GetTask().GetTitle())))
+	}
+
+	before := today(t, c)
+	_, err = c.AddTask(ctx, connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: clientA, Title: atLimit + "日"}))
+	if got := connect.CodeOf(err); err == nil || got != connect.CodeInvalidArgument {
+		t.Errorf("add 1001-character title: code = %v (%v), want %v", got, err, connect.CodeInvalidArgument)
+	}
+	if after := today(t, c); !after.equal(before) {
+		t.Errorf("the failed call changed the snapshot:\nbefore %v\nafter  %v", before, after)
+	}
+}

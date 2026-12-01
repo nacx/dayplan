@@ -17,23 +17,26 @@
 <!--
   A quiet inline notice (e.g. a rolled-back change). It never blocks or takes focus, and
   dismisses itself after a few seconds. The live region is always present, so screen readers
-  announce each message.
+  announce each message. Each notice is a distinct value, so a repeated message stays its full
+  time and is announced again.
 -->
 <script lang="ts">
+  import type { Notice } from "../stores/tasks.svelte";
+
   /** How long a message stays, in milliseconds. */
   const VISIBLE_MS = 4000;
 
-  let { message, ondismiss }: { message: string | null; ondismiss: () => void } = $props();
+  let { notice, ondismiss }: { notice: Notice | null; ondismiss: () => void } = $props();
 
   $effect(() => {
-    if (!message) return;
+    if (!notice) return;
     const timer = setTimeout(ondismiss, VISIBLE_MS);
     return () => clearTimeout(timer);
   });
 </script>
 
 <p class="notice" role="status">
-  {#if message}<span>{message}</span>{/if}
+  {#if notice}{#key notice.id}<span>{notice.text}</span>{/key}{/if}
 </p>
 
 <style>

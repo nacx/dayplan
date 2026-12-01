@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -30,8 +31,11 @@ import (
 // subscriberBuffer is how many events a subscriber may lag behind before it is dropped.
 const subscriberBuffer = 256
 
-// maxClientLen is the maximum length of a ClientID, in bytes.
+// maxClientLen is the maximum length of a ClientID, in characters.
 const maxClientLen = 64
+
+// maxSessionLen is the maximum length of an UpdateTask.Session, in characters.
+const maxSessionLen = 64
 
 // Service is the Planner implementation: an in-memory task graph, written through to a Store
 // by a single writer (commands are serialised by mu).
@@ -105,6 +109,11 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if cmd.ID != "" {
+		if _, err := uuid.Parse(string(cmd.ID)); err != nil {
+			return Result{}, fmt.Errorf("%w: task id %q is not a UUID", ErrInvalid, cmd.ID)
+		}
+	}
 	now := s.clock.Now()
 	day := cmd.Day
 	if day.IsZero() {
@@ -158,8 +167,11 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 			return Result{}, err
 		}
 	}
-	if cmd.Notes != nil && len(*cmd.Notes) > domain.MaxNotesLen {
-		return Result{}, fmt.Errorf("%w: notes must have at most %d bytes", ErrInvalid, domain.MaxNotesLen)
+	if cmd.Notes != nil && utf8.RuneCountInString(*cmd.Notes) > domain.MaxNotesLen {
+		return Result{}, fmt.Errorf("%w: notes must have at most %d characters", ErrInvalid, domain.MaxNotesLen)
+	}
+	if utf8.RuneCountInString(cmd.Session) > maxSessionLen {
+		return Result{}, fmt.Errorf("%w: session must have at most %d characters", ErrInvalid, maxSessionLen)
 	}
 
 	s.mu.Lock()
@@ -428,19 +440,19 @@ func sortTasks(ts []domain.Task) {
 	})
 }
 
-// validTitle trims title and checks it has 1..domain.MaxTitleLen bytes.
+// validTitle trims title and checks it has 1..domain.MaxTitleLen characters.
 func validTitle(title string) (string, error) {
 	title = strings.TrimSpace(title)
-	if title == "" || len(title) > domain.MaxTitleLen {
-		return "", fmt.Errorf("%w: title must have 1..%d bytes", ErrInvalid, domain.MaxTitleLen)
+	if title == "" || utf8.RuneCountInString(title) > domain.MaxTitleLen {
+		return "", fmt.Errorf("%w: title must have 1..%d characters", ErrInvalid, domain.MaxTitleLen)
 	}
 	return title, nil
 }
 
-// validClient checks the issuing client has 1..maxClientLen bytes.
+// validClient checks the issuing client has 1..maxClientLen characters.
 func validClient(client ClientID) error {
-	if client == "" || len(client) > maxClientLen {
-		return fmt.Errorf("%w: client must have 1..%d bytes", ErrInvalid, maxClientLen)
+	if client == "" || utf8.RuneCountInString(string(client)) > maxClientLen {
+		return fmt.Errorf("%w: client must have 1..%d characters", ErrInvalid, maxClientLen)
 	}
 	return nil
 }
