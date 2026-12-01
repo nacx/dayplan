@@ -27,13 +27,13 @@ jobs:
   # macOS (the app is macOS only for now, docs/adr/0001); everything else runs on
   # Linux, where runners are cheaper and rarely queue.
   #
-  # On Linux, the `server` build tag makes Wails compile headless (no GTK/WebKit),
+  # On Linux, the `purego` build tag excludes all of Wails' cgo GUI code (GTK/WebKit),
   # so jobs that compile the main package need no extra system packages.
 
   lint:
     runs-on: ubuntu-latest
     env:
-      GOFLAGS: -tags=server
+      GOFLAGS: -tags=purego
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -42,7 +42,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      GOFLAGS: -tags=server
+      GOFLAGS: -tags=purego
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -70,6 +70,9 @@ jobs:
       - run: make breaking
 
   build:
+    # macOS runners are expensive and queue for long: only build once the cheap
+    # Linux checks pass.
+    needs: [lint, check, test]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
