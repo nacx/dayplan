@@ -47,7 +47,10 @@ func NewHandler(p core.Planner) (string, http.Handler) {
 
 // GetSnapshot implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1.GetSnapshotRequest]) (*connect.Response[dayplanv1.GetSnapshotResponse], error) {
-	snap, err := s.planner.Snapshot(ctx, dayFromProto(req.Msg.GetFrom()), dayFromProto(req.Msg.GetTo()))
+	snap, err := s.planner.Snapshot(ctx, core.SnapshotQuery{
+		From: dayFromProto(req.Msg.GetFrom()),
+		To:   dayFromProto(req.Msg.GetTo()),
+	})
 	if err != nil {
 		return nil, toConnectError(err)
 	}
@@ -59,7 +62,7 @@ func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1
 
 // AddTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.AddTaskRequest]) (*connect.Response[dayplanv1.AddTaskResponse], error) {
-	t, err := s.planner.AddTask(ctx, core.AddTask{
+	res, err := s.planner.AddTask(ctx, core.AddTask{
 		Client: core.ClientID(req.Msg.GetClientId()),
 		Title:  req.Msg.GetTitle(),
 		Day:    dayFromProto(req.Msg.GetDay()),
@@ -67,7 +70,37 @@ func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.Add
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(t)}), nil
+	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(res.Task)}), nil
+}
+
+// UpdateTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) UpdateTask(context.Context, *connect.Request[dayplanv1.UpdateTaskRequest]) (*connect.Response[dayplanv1.UpdateTaskResponse], error) {
+	return nil, toConnectError(core.ErrUnimplemented)
+}
+
+// CompleteTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) CompleteTask(context.Context, *connect.Request[dayplanv1.CompleteTaskRequest]) (*connect.Response[dayplanv1.CompleteTaskResponse], error) {
+	return nil, toConnectError(core.ErrUnimplemented)
+}
+
+// UncompleteTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) UncompleteTask(context.Context, *connect.Request[dayplanv1.UncompleteTaskRequest]) (*connect.Response[dayplanv1.UncompleteTaskResponse], error) {
+	return nil, toConnectError(core.ErrUnimplemented)
+}
+
+// DeleteTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) DeleteTask(context.Context, *connect.Request[dayplanv1.DeleteTaskRequest]) (*connect.Response[dayplanv1.DeleteTaskResponse], error) {
+	return nil, toConnectError(core.ErrUnimplemented)
+}
+
+// Undo implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) Undo(context.Context, *connect.Request[dayplanv1.UndoRequest]) (*connect.Response[dayplanv1.UndoResponse], error) {
+	return nil, toConnectError(core.ErrUnimplemented)
+}
+
+// Redo implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) Redo(context.Context, *connect.Request[dayplanv1.RedoRequest]) (*connect.Response[dayplanv1.RedoResponse], error) {
+	return nil, toConnectError(core.ErrUnimplemented)
 }
 
 // WatchChanges implements dayplanv1connect.PlannerServiceHandler.
@@ -91,9 +124,18 @@ func (s *Server) WatchChanges(ctx context.Context, _ *connect.Request[dayplanv1.
 	}
 }
 
+// toConnectError maps core errors to Connect codes; unknown errors are internal.
 func toConnectError(err error) error {
-	if errors.Is(err, core.ErrInvalid) {
+	switch {
+	case errors.Is(err, core.ErrInvalid):
 		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, core.ErrNotFound):
+		return connect.NewError(connect.CodeNotFound, err)
+	case errors.Is(err, core.ErrConflict):
+		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, core.ErrUnimplemented):
+		return connect.NewError(connect.CodeUnimplemented, err)
+	default:
+		return connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewError(connect.CodeInternal, err)
 }

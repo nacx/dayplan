@@ -64,8 +64,10 @@ func New(ctx context.Context, store Store, clock Clock) (*Service, error) {
 	return s, nil
 }
 
-// Snapshot implements Planner.
-func (s *Service) Snapshot(_ context.Context, from, to domain.Day) (Snapshot, error) {
+// Snapshot implements Planner. Paging is not built yet: every task in range comes in one
+// page, with an empty NextPageToken.
+func (s *Service) Snapshot(_ context.Context, q SnapshotQuery) (Snapshot, error) {
+	from, to := q.From, q.To
 	if from.IsZero() || to.IsZero() || to.Before(from) {
 		return Snapshot{}, fmt.Errorf("%w: range %s..%s", ErrInvalid, from, to)
 	}
@@ -82,10 +84,10 @@ func (s *Service) Snapshot(_ context.Context, from, to domain.Day) (Snapshot, er
 }
 
 // AddTask implements Planner.
-func (s *Service) AddTask(ctx context.Context, cmd AddTask) (domain.Task, error) {
+func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 	title := strings.TrimSpace(cmd.Title)
 	if title == "" || len(title) > domain.MaxTitleLen {
-		return domain.Task{}, fmt.Errorf("%w: title must have 1..%d bytes", ErrInvalid, domain.MaxTitleLen)
+		return Result{}, fmt.Errorf("%w: title must have 1..%d bytes", ErrInvalid, domain.MaxTitleLen)
 	}
 	now := s.clock.Now()
 	day := cmd.Day
@@ -97,7 +99,7 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (domain.Task, error)
 	defer s.mu.Unlock()
 	rank, err := domain.RankBetween(s.lastRank(day, ""), "")
 	if err != nil {
-		return domain.Task{}, fmt.Errorf("rank new task: %w", err)
+		return Result{}, fmt.Errorf("rank new task: %w", err)
 	}
 	t := domain.Task{
 		ID:        s.newID(),
@@ -108,11 +110,41 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (domain.Task, error)
 		UpdatedAt: now,
 	}
 	if err := s.store.Apply(ctx, Mutation{Upsert: []domain.Task{t}}); err != nil {
-		return domain.Task{}, fmt.Errorf("persist task: %w", err)
+		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
 	s.tasks[t.ID] = t
 	s.publish(ChangeEvent{Origin: cmd.Client, Upserted: []domain.Task{t}})
-	return t, nil
+	return Result{Task: t, Revision: s.revision}, nil
+}
+
+// UpdateTask implements Planner.
+func (s *Service) UpdateTask(context.Context, UpdateTask) (Result, error) {
+	return Result{}, fmt.Errorf("update task: %w", ErrUnimplemented)
+}
+
+// CompleteTask implements Planner.
+func (s *Service) CompleteTask(context.Context, CompleteTask) (Result, error) {
+	return Result{}, fmt.Errorf("complete task: %w", ErrUnimplemented)
+}
+
+// UncompleteTask implements Planner.
+func (s *Service) UncompleteTask(context.Context, UncompleteTask) (Result, error) {
+	return Result{}, fmt.Errorf("uncomplete task: %w", ErrUnimplemented)
+}
+
+// DeleteTask implements Planner.
+func (s *Service) DeleteTask(context.Context, DeleteTask) (ChangeEvent, error) {
+	return ChangeEvent{}, fmt.Errorf("delete task: %w", ErrUnimplemented)
+}
+
+// Undo implements Planner.
+func (s *Service) Undo(context.Context, ClientID) (ChangeEvent, error) {
+	return ChangeEvent{}, fmt.Errorf("undo: %w", ErrUnimplemented)
+}
+
+// Redo implements Planner.
+func (s *Service) Redo(context.Context, ClientID) (ChangeEvent, error) {
+	return ChangeEvent{}, fmt.Errorf("redo: %w", ErrUnimplemented)
 }
 
 // Subscribe implements Planner.

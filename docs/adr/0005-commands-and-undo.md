@@ -1,6 +1,6 @@
 # 5. Commands with undo
 
-**Status:** accepted (2026-12-01), to be implemented with the first editing feature
+**Status:** accepted (2026-12-01), refined by [0013](0013-undo-steps.md)
 
 **Context.** Tenet 5: no confirmations, everything undoable, across views.
 

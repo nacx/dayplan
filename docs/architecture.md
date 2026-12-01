@@ -57,8 +57,10 @@ Each seam has one implementation today; the interface exists because a second is
   updates the in-memory graph and publishes a `ChangeEvent`. A store failure leaves state
   unchanged. Commands carry a `ClientID`: undo history is per client, and clients recognise
   their own changes when they echo back.
-- **Undo** (to come): every mutation becomes a command with `Do`/`Undo`; a bounded per-client
-  stack. Deletes are soft (`deleted_at`) so they can be undone.
+- **Undo** (ADR 0005, 0013): every command records one undo step, the before and after state of
+  each task it touched. Each client has its own undo and redo stacks in the core (100 steps,
+  64 clients, in memory). Undo applies the "before" states and redo the "after" states through
+  the same path as any command. Deletes are soft (`deleted_at`), so undoing one is an upsert.
 - **Reads** never touch disk. Views in the UI are projections of one store.
 
 ## Domain model
@@ -69,8 +71,10 @@ Each seam has one implementation today; the interface exists because a second is
 
 Rules (in `domain` and `core`, unit-tested):
 - **Carry-over.** Unfinished tasks from past days show on today until done (`domain.Task.InRange`).
-- **Complete / reopen.** Completing sets `phase = done` and `completed_at`; completing carried-over
-  work moves its `day` to the completion day. Completed tasks hide unless "show completed" is on.
+- **Complete / reopen.** Completing sets `phase = done` and `completed_at`; it never changes `day`
+  or `created_at` (ADR 0015). A range includes the tasks completed within it, whatever their day,
+  so views place done tasks by completion date where needed. Completed tasks hide unless
+  "show completed" is on.
 - **Schedule / postpone / drag to a day** set `day`; postpone also bumps `postpone_count`.
 - **Snooze** hides a task until a day without changing its `day`.
 - **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished. Cycles

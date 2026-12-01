@@ -4,15 +4,73 @@ info:
   description: API documentation for API
   version: 1.0.0
 paths:
+  /v1/history:redo:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: Redo
+      description: |-
+        Redo re-applies the most recently undone command of client_id. Any new command of that
+         client clears what can be redone.
+      operationId: dayplan.v1.PlannerService.Redo
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.RedoRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.RedoResponse'
+  /v1/history:undo:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: Undo
+      description: |-
+        Undo reverts the most recent undoable command of client_id. With nothing to undo it
+         succeeds, changes nothing and returns the unchanged revision.
+      operationId: dayplan.v1.PlannerService.Undo
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.UndoRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.UndoResponse'
   /v1/snapshot:
     get:
       tags:
         - dayplan.v1.PlannerService
       summary: GetSnapshot
       description: |-
-        GetSnapshot returns every live task whose day is in [from, to], plus every unfinished
-         task from before `from` (unfinished work carries over to today), and the revision the
-         snapshot corresponds to.
+        GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
+         unfinished tasks from earlier days (carried over), and tasks completed within the range
+         whatever their day. Pages follow the order (day, rank, id). Every page carries the current
+         revision; a client watches first, pages to the end, then applies the events newer than the
+         first page's revision.
       operationId: dayplan.v1.PlannerService.GetSnapshot
       parameters:
         - name: from.year
@@ -71,6 +129,23 @@ paths:
             type: integer
             title: day
             format: int32
+        - name: pageSize
+          in: query
+          description: Maximum tasks per page; 0 means the server default (500). Larger values are clamped to 1000.
+          schema:
+            type: integer
+            title: page_size
+            minimum: 0
+            format: int32
+        - name: pageToken
+          in: query
+          description: |-
+            next_page_token of the previous page; empty for the first page. A token from another range
+             is INVALID_ARGUMENT.
+          schema:
+            type: string
+            title: page_token
+            maxLength: 2048
       responses:
         default:
           description: An unexpected error response.
@@ -110,6 +185,196 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.AddTaskResponse'
+  /v1/tasks/{task.id}:
+    patch:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: UpdateTask
+      description: |-
+        UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
+         task; every other field of task is ignored.
+      operationId: dayplan.v1.PlannerService.UpdateTask
+      parameters:
+        - name: task.id
+          in: path
+          description: Unique ID of the task (a UUID).
+          required: true
+          schema:
+            type: string
+            title: id
+        - name: clientId
+          in: query
+          description: Client issuing the command.
+          schema:
+            type: string
+            title: client_id
+            maxLength: 64
+            minLength: 1
+        - name: updateMask
+          in: query
+          description: 'Paths to change: "title" and/or "notes". An empty mask is INVALID_ARGUMENT (never "all").'
+          schema:
+            type: string
+        - name: editSession
+          in: query
+          description: |-
+            Optional editing session: consecutive updates of the same task by the same client with the
+             same session form one undo step.
+          schema:
+            type: string
+            title: edit_session
+            maxLength: 64
+      requestBody:
+        description: 'The task: id plus the new values of the masked fields.'
+        content:
+          application/json:
+            schema:
+              title: task
+              description: 'The task: id plus the new values of the masked fields.'
+              $ref: '#/components/schemas/dayplan.v1.Task'
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.UpdateTaskResponse'
+  /v1/tasks/{taskId}:
+    delete:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: DeleteTask
+      description: DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+      operationId: dayplan.v1.PlannerService.DeleteTask
+      parameters:
+        - name: taskId
+          in: path
+          description: Task to delete.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+        - name: clientId
+          in: query
+          description: Client issuing the command.
+          schema:
+            type: string
+            title: client_id
+            maxLength: 64
+            minLength: 1
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.DeleteTaskResponse'
+  /v1/tasks/{taskId}:complete:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: CompleteTask
+      description: |-
+        CompleteTask marks a task done now. Its day and creation time never change. Completing a
+         done task is a no-op: it keeps its completed_at, records no undo step and returns the
+         unchanged revision.
+      operationId: dayplan.v1.PlannerService.CompleteTask
+      parameters:
+        - name: taskId
+          in: path
+          description: Task to complete.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command.
+              title: CompleteTaskRequest
+              additionalProperties: false
+              description: CompleteTaskRequest marks a task done.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.CompleteTaskResponse'
+  /v1/tasks/{taskId}:uncomplete:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: UncompleteTask
+      description: UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+      operationId: dayplan.v1.PlannerService.UncompleteTask
+      parameters:
+        - name: taskId
+          in: path
+          description: Task to mark as not done.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command.
+              title: UncompleteTaskRequest
+              additionalProperties: false
+              description: UncompleteTaskRequest marks a done task as not done.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.UncompleteTaskResponse'
 components:
   schemas:
     dayplan.v1.AddTaskRequest:
@@ -118,40 +383,135 @@ components:
         clientId:
           type: string
           title: client_id
+          maxLength: 64
           minLength: 1
+          description: Client issuing the command; scopes its undo history.
         title:
           type: string
           title: title
           maxLength: 1000
           minLength: 1
+          description: Title of the task (1..1000 characters after trimming).
         day:
           title: day
           description: Day to plan the task for; defaults to today.
           $ref: '#/components/schemas/google.type.Date'
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: |-
+            Optional client-chosen ID (UUID), so the client can refer to the task before the response
+             arrives. Empty means the server generates one. An ID that was ever used, including by a
+             deleted task, is ALREADY_EXISTS; a retry with a used ID is not idempotent.
       title: AddTaskRequest
       additionalProperties: false
+      description: AddTaskRequest creates a task.
     dayplan.v1.AddTaskResponse:
       type: object
       properties:
         task:
           title: task
+          description: The created task.
           $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the change.
       title: AddTaskResponse
       additionalProperties: false
+      description: AddTaskResponse is the outcome of AddTask.
+    dayplan.v1.CompleteTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task to complete.
+      title: CompleteTaskRequest
+      additionalProperties: false
+      description: CompleteTaskRequest marks a task done.
+    dayplan.v1.CompleteTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the task was already done (no undo step).
+      title: CompleteTaskResponse
+      additionalProperties: false
+      description: CompleteTaskResponse is the outcome of CompleteTask.
+    dayplan.v1.DeleteTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task to delete.
+      title: DeleteTaskRequest
+      additionalProperties: false
+      description: DeleteTaskRequest removes a task.
+    dayplan.v1.DeleteTaskResponse:
+      type: object
+      properties:
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the change.
+      title: DeleteTaskResponse
+      additionalProperties: false
+      description: DeleteTaskResponse is the outcome of DeleteTask.
     dayplan.v1.GetSnapshotRequest:
       type: object
       properties:
         from:
           title: from
+          description: First day of the range (inclusive).
           $ref: '#/components/schemas/google.type.Date'
         to:
           title: to
+          description: Last day of the range (inclusive).
           $ref: '#/components/schemas/google.type.Date'
+        pageSize:
+          type: integer
+          title: page_size
+          minimum: 0
+          format: int32
+          description: Maximum tasks per page; 0 means the server default (500). Larger values are clamped to 1000.
+        pageToken:
+          type: string
+          title: page_token
+          maxLength: 2048
+          description: |-
+            next_page_token of the previous page; empty for the first page. A token from another range
+             is INVALID_ARGUMENT.
       title: GetSnapshotRequest
       required:
         - from
         - to
       additionalProperties: false
+      description: GetSnapshotRequest selects a page of the tasks in a range of days.
     dayplan.v1.GetSnapshotResponse:
       type: object
       properties:
@@ -160,12 +520,19 @@ components:
           items:
             $ref: '#/components/schemas/dayplan.v1.Task'
           title: tasks
+          description: Tasks of this page, in (day, rank, id) order.
         revision:
           type: string
           title: revision
           format: int64
+          description: Revision at the time this page was read.
+        nextPageToken:
+          type: string
+          title: next_page_token
+          description: Token for the next page; empty on the last page.
       title: GetSnapshotResponse
       additionalProperties: false
+      description: GetSnapshotResponse is one page of a snapshot.
     dayplan.v1.Phase:
       type: string
       title: Phase
@@ -184,19 +551,57 @@ components:
         - PRIORITY_MEDIUM
         - PRIORITY_HIGH
       description: Priority of a task. Unspecified means no priority.
+    dayplan.v1.RedoRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client whose most recently undone command is re-applied.
+      title: RedoRequest
+      additionalProperties: false
+      description: RedoRequest re-applies the most recently undone command of a client.
+    dayplan.v1.RedoResponse:
+      type: object
+      properties:
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: Tasks created or changed by the redo, in their new state.
+        removedIds:
+          type: array
+          items:
+            type: string
+          title: removed_ids
+          description: Tasks removed by the redo.
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the redo; unchanged when there was nothing to redo.
+      title: RedoResponse
+      additionalProperties: false
+      description: RedoResponse is the change applied by Redo.
     dayplan.v1.Task:
       type: object
       properties:
         id:
           type: string
           title: id
+          description: Unique ID of the task (a UUID).
         parentId:
           type: string
           title: parent_id
           description: Parent task for subtasks; empty for top-level tasks.
         day:
           title: day
-          description: Day the task is planned for. Subtasks always carry their parent's day.
+          description: |-
+            Day the task is planned for. Subtasks always carry their parent's day. Completing a task
+             never changes it.
           $ref: '#/components/schemas/google.type.Date'
         rank:
           type: string
@@ -205,14 +610,18 @@ components:
         title:
           type: string
           title: title
+          description: Title of the task (1..1000 characters).
         notes:
           type: string
           title: notes
+          description: Free-text notes (at most 100000 characters); empty when there are none.
         priority:
           title: priority
+          description: Priority of the task; unspecified means no priority.
           $ref: '#/components/schemas/dayplan.v1.Priority'
         phase:
           title: phase
+          description: Progress state of the task.
           $ref: '#/components/schemas/dayplan.v1.Phase'
         snoozedUntil:
           title: snoozed_until
@@ -222,22 +631,146 @@ components:
           type: integer
           title: postpone_count
           format: int32
+          description: Number of times the task was postponed to a later day.
         createdAt:
           title: created_at
+          description: When the task was created. Never changes.
           $ref: '#/components/schemas/google.protobuf.Timestamp'
         updatedAt:
           title: updated_at
+          description: When the task last changed.
           $ref: '#/components/schemas/google.protobuf.Timestamp'
         completedAt:
           title: completed_at
+          description: When the task was completed; unset while it isn't done.
           $ref: '#/components/schemas/google.protobuf.Timestamp'
       title: Task
       additionalProperties: false
       description: Task is a unit of work planned for a day.
+    dayplan.v1.UncompleteTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task to mark as not done.
+      title: UncompleteTaskRequest
+      additionalProperties: false
+      description: UncompleteTaskRequest marks a done task as not done.
+    dayplan.v1.UncompleteTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the task wasn't done (no undo step).
+      title: UncompleteTaskResponse
+      additionalProperties: false
+      description: UncompleteTaskResponse is the outcome of UncompleteTask.
+    dayplan.v1.UndoRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client whose most recent command is undone.
+      title: UndoRequest
+      additionalProperties: false
+      description: UndoRequest reverts the most recent undoable command of a client.
+    dayplan.v1.UndoResponse:
+      type: object
+      properties:
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: Tasks restored or changed by the undo, in their new state.
+        removedIds:
+          type: array
+          items:
+            type: string
+          title: removed_ids
+          description: Tasks removed by the undo (e.g. undoing an add).
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the undo; unchanged when there was nothing to undo.
+      title: UndoResponse
+      additionalProperties: false
+      description: UndoResponse is the change applied by Undo.
+    dayplan.v1.UpdateTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        task:
+          title: task
+          description: 'The task: id plus the new values of the masked fields.'
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        updateMask:
+          title: update_mask
+          description: |
+            Paths to change: "title" and/or "notes". An empty mask is INVALID_ARGUMENT (never "all").
+            field_mask.in = ["title", "notes"]
+            update_mask.non_empty // update_mask must not be empty
+          $ref: '#/components/schemas/google.protobuf.FieldMask'
+        editSession:
+          type: string
+          title: edit_session
+          maxLength: 64
+          description: |-
+            Optional editing session: consecutive updates of the same task by the same client with the
+             same session form one undo step.
+      title: UpdateTaskRequest
+      required:
+        - task
+        - updateMask
+      additionalProperties: false
+      description: |
+        UpdateTaskRequest changes the free-text fields of a task named by update_mask.
+        update_task.id // task.id must be a UUID
+        update_task.notes // notes must be at most 100000 characters
+        update_task.title // title must be 1..1000 characters when masked
+    dayplan.v1.UpdateTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the change.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the change.
+      title: UpdateTaskResponse
+      additionalProperties: false
+      description: UpdateTaskResponse is the outcome of UpdateTask.
     dayplan.v1.WatchChangesRequest:
       type: object
       title: WatchChangesRequest
       additionalProperties: false
+      description: WatchChangesRequest subscribes to the change stream. It has no parameters.
     dayplan.v1.WatchChangesResponse:
       type: object
       properties:
@@ -249,7 +782,7 @@ components:
         originClientId:
           type: string
           title: origin_client_id
-          description: Client that issued the command that produced the change.
+          description: Client that issued the command that produced the change; empty on the baseline message.
         upserted:
           type: array
           items:
@@ -264,6 +797,7 @@ components:
           description: Tasks removed by the change.
       title: WatchChangesResponse
       additionalProperties: false
+      description: WatchChangesResponse is one change, or the baseline message that opens the stream.
     google.protobuf.Any:
       type: object
       properties:
@@ -272,6 +806,9 @@ components:
           description: A URL/resource name that uniquely identifies the type of the serialized message.
       additionalProperties: true
       description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message.
+    google.protobuf.FieldMask:
+      type: string
+      description: Comma-separated field paths in lowerCamelCase (for example, `user.displayName,photo`).
     google.protobuf.Timestamp:
       type: string
       examples:
@@ -347,6 +884,9 @@ tags:
        phone/web UI or a CLI later) talks to the core only through this service.
 
        Conventions:
-         - Commands carry the caller's client_id, which scopes undo history and lets clients
-           recognise their own changes when they come back through WatchChanges.
+         - Commands carry the caller's client_id (1..64 characters), which scopes undo history and
+           lets clients recognise their own changes when they come back through WatchChanges.
+         - Task IDs are UUIDs.
          - Days are calendar dates without time or time zone (google.type.Date).
+         - Mutation responses carry the revision after the change; an unchanged revision means the
+           command changed nothing and recorded no undo step.

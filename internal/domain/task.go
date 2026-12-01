@@ -43,6 +43,9 @@ const (
 // MaxTitleLen is the maximum length of a task title, in bytes.
 const MaxTitleLen = 1000
 
+// MaxNotesLen is the maximum length of a task's notes, in bytes.
+const MaxNotesLen = 100_000
+
 // Task is a unit of work planned for a day. It is a plain value: consumers get copies and
 // change tasks only through commands.
 type Task struct {

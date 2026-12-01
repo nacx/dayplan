@@ -85,9 +85,13 @@ func TestAddTask(t *testing.T) {
 	store := newMemStore()
 	s := newService(t, store)
 
-	first, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "  write docs  "})
+	res, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "  write docs  "})
 	if err != nil {
 		t.Fatal(err)
+	}
+	first := res.Task
+	if res.Revision != 1 {
+		t.Errorf("revision = %d, want 1", res.Revision)
 	}
 	if first.Title != "write docs" || first.Day != today || first.Phase != domain.PhaseTodo || first.CreatedAt != now {
 		t.Errorf("unexpected task %+v", first)
@@ -95,17 +99,19 @@ func TestAddTask(t *testing.T) {
 	if _, ok := store.tasks[first.ID]; !ok {
 		t.Error("task was not persisted")
 	}
-	second, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "review"})
+	res, err = s.AddTask(ctx, AddTask{Client: "c1", Title: "review"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	second := res.Task
 	if second.Rank <= first.Rank {
 		t.Errorf("new task rank %q is not after %q", second.Rank, first.Rank)
 	}
-	other, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "later", Day: today.AddDays(3)})
+	res, err = s.AddTask(ctx, AddTask{Client: "c1", Title: "later", Day: today.AddDays(3)})
 	if err != nil {
 		t.Fatal(err)
 	}
+	other := res.Task
 	if other.Day != today.AddDays(3) {
 		t.Errorf("day = %s, want %s", other.Day, today.AddDays(3))
 	}
@@ -129,7 +135,7 @@ func TestAddTaskStoreFailureLeavesStateUnchanged(t *testing.T) {
 	if _, err := s.AddTask(ctx, AddTask{Title: "x"}); err == nil {
 		t.Fatal("expected error")
 	}
-	snap, err := s.Snapshot(ctx, today, today)
+	snap, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +153,7 @@ func TestSnapshot(t *testing.T) {
 		domain.Task{ID: "today-a", Day: today, Rank: "V"},
 		domain.Task{ID: "next-week", Day: today.AddDays(7), Rank: "V"},
 	))
-	snap, err := s.Snapshot(ctx, today, today.AddDays(1))
+	snap, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today.AddDays(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +164,7 @@ func TestSnapshot(t *testing.T) {
 	if got, want := strings.Join(ids, ","), "old-open,today-a,today-b"; got != want {
 		t.Errorf("snapshot = %s, want %s", got, want)
 	}
-	if _, err := s.Snapshot(ctx, today, today.AddDays(-1)); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today.AddDays(-1)}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("inverted range err = %v, want ErrInvalid", err)
 	}
 }
@@ -177,7 +183,7 @@ func TestSubscribe(t *testing.T) {
 	}
 	select {
 	case ev := <-events:
-		if ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != added {
+		if ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != added.Task {
 			t.Errorf("unexpected event %+v", ev)
 		}
 	case <-time.After(time.Second):
@@ -230,7 +236,7 @@ func BenchmarkSnapshot(b *testing.B) {
 	}
 	b.ResetTimer()
 	for b.Loop() {
-		if _, err := s.Snapshot(context.Background(), today.AddDays(-42), today.AddDays(42)); err != nil {
+		if _, err := s.Snapshot(context.Background(), SnapshotQuery{From: today.AddDays(-42), To: today.AddDays(42)}); err != nil {
 			b.Fatal(err)
 		}
 	}
