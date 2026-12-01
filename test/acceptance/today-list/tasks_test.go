@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
@@ -219,5 +220,58 @@ func TestAC6_Delete(t *testing.T) {
 	ev := w.at(t, res.GetRevision())
 	if !slices.Contains(ev.GetRemovedIds(), gone.GetId()) || ev.GetOriginClientId() != clientA {
 		t.Errorf("event = %v, want %s removed by %s", ev, gone.GetId(), clientA)
+	}
+}
+
+// AC-25: a task added after another goes right after it; after a carried-over task it is today's first own task; an unknown anchor is not-found.
+func TestAC25_AddAfterTask(t *testing.T) {
+	ctx := context.Background()
+	c := harness.NewClient(t)
+	addAfter := func(title, afterID string) (*dayplanv1.Task, error) {
+		res, err := c.AddTask(ctx, connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: clientA, Title: title, AfterTaskId: afterID}))
+		if err != nil {
+			return nil, err
+		}
+		return res.Msg.GetTask(), nil
+	}
+
+	// Given today's tasks A, B, C, When N is added after A, Then the order is A, N, B, C.
+	a := add(t, c, clientA, "A", nil)
+	b := add(t, c, clientA, "B", nil)
+	cc := add(t, c, clientA, "C", nil)
+	n, err := addAfter("N", a.GetId())
+	if err != nil {
+		t.Fatalf("AddTask(N after A): %v", err)
+	}
+	if !proto.Equal(n.GetDay(), harness.Today) {
+		t.Errorf("N day = %v, want today %v", n.GetDay(), harness.Today)
+	}
+	if got, want := today(t, c).ids(), []string{a.GetId(), n.GetId(), b.GetId(), cc.GetId()}; !slices.Equal(got, want) {
+		t.Errorf("today's order = %v, want A, N, B, C %v", got, want)
+	}
+
+	// Given tasks X and Y carried over from earlier days, When M is added after X, Then M is
+	// today's first own task, after every carried-over row.
+	x := add(t, c, clientA, "X", dayOffset(-2))
+	y := add(t, c, clientA, "Y", dayOffset(-1))
+	m, err := addAfter("M", x.GetId())
+	if err != nil {
+		t.Fatalf("AddTask(M after carried-over X): %v", err)
+	}
+	if !proto.Equal(m.GetDay(), harness.Today) {
+		t.Errorf("M day = %v, want today %v", m.GetDay(), harness.Today)
+	}
+	want := []string{x.GetId(), y.GetId(), m.GetId(), a.GetId(), n.GetId(), b.GetId(), cc.GetId()}
+	if got := today(t, c).ids(); !slices.Equal(got, want) {
+		t.Errorf("today's order = %v, want X, Y (carried over), M, A, N, B, C %v", got, want)
+	}
+
+	// When the anchor task doesn't exist, Then the call is not-found and nothing changes.
+	before := today(t, c)
+	if _, err := addAfter("Z", uuid.NewString()); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("AddTask after unknown id: code %v (err %v), want %v", connect.CodeOf(err), err, connect.CodeNotFound)
+	}
+	if after := today(t, c); !after.equal(before) {
+		t.Errorf("snapshot changed after failed add:\n got %v\nwant %v", after, before)
 	}
 }
