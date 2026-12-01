@@ -22,12 +22,13 @@
   let draft = $state("");
   const tasks = $derived(store.forDay(day));
 
-  async function submit(e: SubmitEvent) {
+  // Optimistic: the task shows at once and the line stays focused for the next one.
+  function submit(e: SubmitEvent) {
     e.preventDefault();
     const title = draft.trim();
     if (!title) return;
     draft = "";
-    await store.add(title, day);
+    store.add(title, day);
   }
 </script>
 

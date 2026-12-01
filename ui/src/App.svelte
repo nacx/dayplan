@@ -20,6 +20,7 @@
   import { createPlannerClient } from "./lib/api/client";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import TaskList from "./lib/components/TaskList.svelte";
+  import Notice from "./lib/components/Notice.svelte";
 
   const store = new TaskStore(createPlannerClient());
   const today = new Date();
@@ -42,6 +43,7 @@
 <main>
   <header class="drag">
     <h1>{heading}</h1>
+    <Notice message={store.notice} ondismiss={() => (store.notice = null)} />
   </header>
   {#if store.ready}
     <TaskList {store} day={today} />

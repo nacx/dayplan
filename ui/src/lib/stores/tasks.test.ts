@@ -15,16 +15,25 @@
  */
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { createClient, createRouterTransport } from "@connectrpc/connect";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import {
+  Code,
+  ConnectError,
+  createClient,
+  createRouterTransport,
+  type ServiceImpl,
+} from "@connectrpc/connect";
 import { describe, expect, it, vi } from "vitest";
 import {
+  Phase,
   PlannerService,
   TaskSchema,
   WatchChangesResponseSchema,
   type GetSnapshotRequest,
+  type Task,
 } from "../../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "../day";
-import { TaskStore } from "./tasks.svelte";
+import { ROLLBACK_NOTICE, TaskStore } from "./tasks.svelte";
 
 const today = toPbDate(new Date());
 const task = (id: string, rank: string, title = id) =>
@@ -108,6 +117,156 @@ describe("TaskStore.start", () => {
     // Once paging is done, events apply directly.
     events.push({ revision: 8n, upserted: [task("f", "6")] });
     await vi.waitFor(() => expect(store.tasks.has("f")).toBe(true));
+    store.stop();
+  });
+});
+
+/** A started store over a fake core holding `initial` at revision 1, with the given handlers. */
+async function startedStore(
+  initial: Task[],
+  handlers: Partial<ServiceImpl<typeof PlannerService>>,
+) {
+  const events = eventQueue();
+  const transport = createRouterTransport(({ service }) => {
+    service(PlannerService, {
+      getSnapshot: () => ({ tasks: initial, revision: 1n }),
+      watchChanges: (_req, ctx) => events.stream(ctx.signal),
+      ...handlers,
+    });
+  });
+  const store = new TaskStore(createClient(PlannerService, transport));
+  await store.start();
+  return { store, events };
+}
+
+const titles = (store: TaskStore) => store.forDay(new Date()).map((t) => t.title);
+
+describe("TaskStore mutations", () => {
+  it("show in the view at once and keep the core's result once confirmed", async () => {
+    const answer = deferred();
+    const { store, events } = await startedStore([task("a", "1")], {
+      async addTask(req) {
+        await answer.promise;
+        return { task: task(req.taskId, "2", req.title), revision: 2n };
+      },
+    });
+
+    const id = store.add("Buy milk");
+    expect(titles(store)).toEqual(["a", "Buy milk"]); // synchronously, before any answer
+    expect(store.tasks.get(id)!.rank > "1").toBe(true);
+
+    answer.resolve();
+    await vi.waitFor(() => expect(store.tasks.get(id)?.rank).toBe("2"));
+    events.push({ revision: 2n, upserted: [task(id, "2", "Buy milk")] });
+    await vi.waitFor(() => expect(store.revision).toBe(2n));
+    expect(titles(store)).toEqual(["a", "Buy milk"]);
+    expect(store.notice).toBeNull();
+    store.stop();
+  });
+
+  it("are sent one at a time, in order", async () => {
+    const calls: string[] = [];
+    const completed = deferred();
+    const { store } = await startedStore([task("a", "1")], {
+      async completeTask(req) {
+        calls.push(`complete ${req.taskId}`);
+        await completed.promise;
+        return { task: { ...task("a", "1"), phase: Phase.DONE }, revision: 2n };
+      },
+      deleteTask(req) {
+        calls.push(`delete ${req.taskId}`);
+        return { revision: 3n };
+      },
+    });
+
+    store.complete("a");
+    store.remove("a");
+    expect(store.tasks.has("a")).toBe(false);
+    await vi.waitFor(() => expect(calls).toEqual(["complete a"]));
+    completed.resolve();
+    await vi.waitFor(() => expect(calls).toEqual(["complete a", "delete a"]));
+    await vi.waitFor(() => expect(store.tasks.has("a")).toBe(false));
+    store.stop();
+  });
+
+  it("roll back a failed op, reapply the later ones and set a notice", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const updated = deferred();
+    const { store } = await startedStore([task("a", "1"), task("b", "2")], {
+      async updateTask() {
+        await updated.promise;
+        throw new ConnectError("disk full", Code.Internal);
+      },
+      completeTask: (req) => ({
+        task: { ...task(req.taskId, "2"), phase: Phase.DONE },
+        revision: 2n,
+      }),
+    });
+
+    store.update("a", { title: "renamed" });
+    store.complete("b");
+    expect(titles(store)).toEqual(["renamed"]);
+
+    updated.resolve();
+    await vi.waitFor(() => expect(store.notice).toBe(ROLLBACK_NOTICE));
+    expect(titles(store)).toEqual(["a"]);
+    expect(store.tasks.get("b")?.phase).toBe(Phase.DONE);
+    vi.restoreAllMocks();
+    store.stop();
+  });
+
+  it("keep an in-flight edit when another client's change arrives", async () => {
+    const updated = deferred();
+    const { store, events } = await startedStore([task("a", "1")], {
+      async updateTask(req) {
+        await updated.promise;
+        const t = { ...task("a", "1", req.task?.title), notes: "theirs" };
+        return { task: t, revision: 3n };
+      },
+    });
+
+    store.update("a", { title: "mine" });
+    events.push({
+      revision: 2n,
+      originClientId: "other",
+      upserted: [{ ...task("a", "1", "theirs"), notes: "theirs" }],
+    });
+    await vi.waitFor(() => expect(store.revision).toBe(2n));
+    expect(store.tasks.get("a")?.title).toBe("mine");
+    expect(store.tasks.get("a")?.notes).toBe("theirs");
+
+    updated.resolve();
+    events.push({ revision: 3n, upserted: [{ ...task("a", "1", "mine"), notes: "theirs" }] });
+    await vi.waitFor(() => expect(store.revision).toBe(3n));
+    expect(store.tasks.get("a")?.title).toBe("mine");
+    store.stop();
+  });
+});
+
+describe("TaskStore.forDay", () => {
+  it("matches domain InRange and hides completed tasks unless showCompleted", async () => {
+    const now = new Date();
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const old = (id: string, rank: string) => ({ ...task(id, rank), day: toPbDate(yesterday) });
+    const done = (t: Task, at: Date) => ({
+      ...t,
+      phase: Phase.DONE,
+      completedAt: timestampFromDate(at),
+    });
+    const { store } = await startedStore(
+      [
+        task("today", "2"),
+        old("carried", "1"),
+        done(old("done-before", "2"), yesterday),
+        done(old("done-today", "3"), now),
+      ],
+      {},
+    );
+
+    expect(titles(store)).toEqual(["carried", "today"]);
+    store.showCompleted = true;
+    expect(titles(store)).toEqual(["carried", "done-today", "today"]);
     store.stop();
   });
 });
