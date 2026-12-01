@@ -23,18 +23,26 @@ permissions:
   contents: read
 
 jobs:
-  # macOS only for now; the architecture keeps Linux possible (docs/adr/0001).
-  # Each check is its own job so it can be re-run independently.
+  # Each check is its own job so it can be re-run independently. Only `build` needs
+  # macOS (the app is macOS only for now, docs/adr/0001); everything else runs on
+  # Linux, where runners are cheaper and rarely queue.
+  #
+  # On Linux, the `server` build tag makes Wails compile headless (no GTK/WebKit),
+  # so jobs that compile the main package need no extra system packages.
 
   lint:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    env:
+      GOFLAGS: -tags=server
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: make lint
 
   test:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    env:
+      GOFLAGS: -tags=server
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -42,7 +50,7 @@ jobs:
 
   check:
     name: generated code, license headers and formatting are committed
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -51,7 +59,7 @@ jobs:
   breaking:
     name: no breaking API changes
     if: github.event_name == 'pull_request'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:

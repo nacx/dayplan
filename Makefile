@@ -37,9 +37,11 @@ LICENSE_IGNORE := -ignore 'bin/**' -ignore 'ui/node_modules/**' -ignore 'ui/dist
                   -ignore 'ui/src/gen/**' -ignore 'api/gen/**' -ignore 'build/darwin/**'
 
 export CGO_ENABLED := 1
+ifeq ($(shell uname -s),Darwin)
 export MACOSX_DEPLOYMENT_TARGET := 13.0
 export CGO_CFLAGS  := -mmacosx-version-min=13.0
 export CGO_LDFLAGS := -mmacosx-version-min=13.0
+endif
 
 PROD_FLAGS := -tags production -trimpath -buildvcs=false -ldflags="-w -s"
 DEV_FLAGS  := -buildvcs=false -gcflags=all="-l"
