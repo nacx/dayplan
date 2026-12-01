@@ -1,3 +1,17 @@
+// Copyright 2026 The dayplan Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package domain
 
 import (
@@ -7,7 +21,7 @@ import (
 
 // Ranks are fractional indexes: strings over a base-62 alphabet, compared as plain strings,
 // that never end in the zero digit. Between any two ranks there is always another one, so
-// moving a task only rewrites the moved task's rank. See adr/0006-fractional-ranking.md.
+// moving a task only rewrites the moved task's rank. See docs/adr/0006-fractional-ranking.md.
 const rankDigits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 // ErrInvalidRank is returned for ranks that are malformed or out of order.

@@ -14,7 +14,11 @@ All other tools (Wails, buf, golangci-lint, protoc plugins) are pinned and run t
 ```sh
 make dev     # run with hot reload
 make build   # build bin/dayplan.app
-make check   # lint, test, verify generated code (what CI runs)
+make lint    # lint Go (incl. import boundaries), protos and UI
+make test    # unit and acceptance tests
+make format  # format Go, protos and UI code
+make license # add license headers where missing
+make check   # gen + license + format, then fail if anything is uncommitted
 make help    # everything else
 ```
 
@@ -33,7 +37,10 @@ Data lives in `~/Library/Application Support/dayplan/dayplan.db` (override with 
 | `main.go` | Composition root and Wails window |
 | `ui/` | Svelte 5 + TypeScript UI |
 | `build/` | macOS app metadata and icons |
-| `adr/` | [Architecture decision records](adr/) |
 | `test/acceptance` | Black-box acceptance tests against the API |
 | `test/e2e` | End-to-end tests driving the real app |
-| `docs/` | [Tenets](docs/tenets.md), [architecture](docs/architecture.md), [design](docs/design.md) |
+| `docs/` | [Tenets](docs/tenets.md), [architecture](docs/architecture.md), [design](docs/design.md), [ADRs](docs/adr/) |
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

@@ -10,7 +10,7 @@ budgets in [docs/tenets.md](../../docs/tenets.md) (startup, frame-time feedback,
 - Playwright (WebKit, the engine behind the macOS webview) runs the built UI in a browser.
 - The UI talks to the core over HTTP, through the same Connect handler the desktop app mounts
   in-process. This works because the core is headless and the UI only knows the API
-  ([adr/0003](../../adr/0003-headless-core-and-seams.md), [adr/0004](../../adr/0004-protobuf-connect-api.md)).
+  ([adr/0003](../../docs/adr/0003-headless-core-and-seams.md), [adr/0004](../../docs/adr/0004-protobuf-connect-api.md)).
 - Each test starts from a fresh temporary database and a fixed clock.
 - Run with `make test-e2e`.
 

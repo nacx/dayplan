@@ -1,4 +1,18 @@
-# dayplan build. `make help` lists the targets. macOS only for now (see adr/0001).
+# Copyright 2026 The dayplan Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# dayplan build. `make help` lists the targets. macOS only for now (see docs/adr/0001).
 
 APP      := dayplan
 BIN      := bin
@@ -9,6 +23,13 @@ API      := api
 WAILS    := go run github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 BUF      := go run github.com/bufbuild/buf/cmd/buf@v1.75.0
 LINT     := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+ADDLIC   := go run github.com/google/addlicense@v1.2.0
+
+LICENSE_HEADER := build/license-header.txt
+# Generated, vendored or binary content that must not get license headers.
+LICENSE_IGNORE := -ignore 'bin/**' -ignore 'ui/node_modules/**' -ignore 'ui/dist/**' \
+                  -ignore 'ui/src/gen/**' -ignore 'api/openapi/**' -ignore 'build/darwin/**' \
+                  -ignore 'build/appicon.icon/**'
 
 export CGO_ENABLED := 1
 export MACOSX_DEPLOYMENT_TARGET := 13.0
@@ -48,7 +69,13 @@ icons: ## Regenerate macOS icons from build/appicon.png
 ##@ Verify
 
 .PHONY: check
-check: lint test gen-check ## Everything CI runs
+check: gen license format ## Regenerate, add license headers and format; fail if anything is left uncommitted
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "make check: the tree has uncommitted changes (from generation, license headers, formatting, or local edits):"; \
+		git status --short; \
+		exit 1; \
+	fi
+	@echo "make check: clean"
 
 .PHONY: test
 test: test-unit test-acceptance ## Run unit and acceptance tests
@@ -78,15 +105,22 @@ lint: ui-deps ## Lint Go (incl. import boundaries), protos and UI
 	cd $(API) && $(BUF) format --diff --exit-code
 	cd $(UI) && npm run check && npm run format:check
 
-.PHONY: fmt
-fmt: ui-deps ## Format Go, protos and UI
+.PHONY: format
+format: ui-deps ## Format Go, protos and UI code
 	$(LINT) fmt ./...
 	cd $(API) && $(BUF) format -w
 	cd $(UI) && npm run format
 
-.PHONY: gen-check
-gen-check: gen ## Fail if generated code is out of date
-	@git diff --exit-code -- $(API) $(UI)/src/gen || (echo "generated code is stale: run 'make gen' and commit" && exit 1)
+.PHONY: license
+license: ## Add the Apache 2.0 license header to source files that lack it
+	$(ADDLIC) -f $(LICENSE_HEADER) $(LICENSE_IGNORE) .
+	@# addlicense does not know .svelte files: prepend the header as an HTML comment.
+	@for f in $$(find $(UI)/src -name '*.svelte' -not -path '*/gen/*'); do \
+		head -c 1000 "$$f" | grep -qi copyright && continue; \
+		{ echo '<!--'; sed -e 's/^/  /' -e 's/^ *$$//' $(LICENSE_HEADER); echo '-->'; echo; cat "$$f"; } > "$$f.tmp"; \
+		mv "$$f.tmp" "$$f"; \
+		echo "$$f"; \
+	done
 
 .PHONY: breaking
 breaking: ## Fail on breaking API changes against main

@@ -1,7 +1,21 @@
+// Copyright 2026 The dayplan Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 // Package core is the headless application: every rule, command and change notification of
 // dayplan lives here, behind the Planner interface. It knows nothing about UIs, transports or
 // databases; consumers reach it through an adapter and it reaches storage through Store.
-// See adr/0003-headless-core-and-seams.md.
+// See docs/adr/0003-headless-core-and-seams.md.
 package core
 
 import (
@@ -55,7 +69,7 @@ type ChangeEvent struct {
 
 // Store persists tasks. The core keeps the whole task graph in memory, so the store is only
 // read once, at startup, and written through on every command.
-// See adr/0009-in-memory-graph-write-through.md.
+// See docs/adr/0009-in-memory-graph-write-through.md.
 type Store interface {
 	// Load returns every live task.
 	Load(ctx context.Context) ([]domain.Task, error)

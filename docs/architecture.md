@@ -2,7 +2,7 @@
 
 dayplan is a macOS desktop app (Linux later) made of a **headless Go core** and a **Svelte UI**
 that talks to it through a **Protobuf/Connect API**. The window is a Wails shell. The design
-follows [tenets.md](tenets.md); the decisions behind it are in [adr/](../adr/).
+follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 
 ## Layers
 
@@ -92,7 +92,7 @@ a ±6-week snapshot through the full Connect path takes ~3.7 ms, a command ~0.25
 | Benchmarks | next to the code (`Benchmark*`) | the budgets in tenet 9 |
 
 `make test` runs unit and acceptance tests, `make test-e2e` the end-to-end suite. See
-[adr/0010](../adr/0010-test-layout.md).
+[adr/0010](adr/0010-test-layout.md).
 
 ## Generated code
 
