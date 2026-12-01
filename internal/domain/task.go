@@ -73,10 +73,34 @@ func (t Task) Done() bool { return t.Phase == PhaseDone }
 
 // InRange reports whether the task belongs in a view of the days [from, to]: either it is
 // planned within the range, or it is unfinished work from before the range, which carries
-// over until it is completed.
+// over until it is completed, or it was completed within the range (so a carried-over task
+// completed today is part of today's view). The completion day is taken in CompletedAt's
+// location.
 func (t Task) InRange(from, to Day) bool {
+	if t.Done() && !t.CompletedAt.IsZero() {
+		if c := DayOf(t.CompletedAt); !c.Before(from) && !c.After(to) {
+			return true
+		}
+	}
 	if t.Day.After(to) {
 		return false
 	}
 	return !t.Day.Before(from) || !t.Done()
+}
+
+// Complete returns t marked done at the given instant. Its Day and CreatedAt never change.
+func (t Task) Complete(at time.Time) Task {
+	t.Phase = PhaseDone
+	t.CompletedAt = at
+	t.UpdatedAt = at
+	return t
+}
+
+// Reopen returns t marked not done (PhaseTodo, no CompletedAt), updated at the given instant.
+// Its Day and CreatedAt never change.
+func (t Task) Reopen(at time.Time) Task {
+	t.Phase = PhaseTodo
+	t.CompletedAt = time.Time{}
+	t.UpdatedAt = at
+	return t
 }

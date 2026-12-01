@@ -30,6 +30,9 @@ import (
 // subscriberBuffer is how many events a subscriber may lag behind before it is dropped.
 const subscriberBuffer = 256
 
+// maxClientLen is the maximum length of a ClientID, in bytes.
+const maxClientLen = 64
+
 // Service is the Planner implementation: an in-memory task graph, written through to a Store
 // by a single writer (commands are serialised by mu).
 type Service struct {
@@ -85,6 +88,9 @@ func (s *Service) Snapshot(_ context.Context, q SnapshotQuery) (Snapshot, error)
 
 // AddTask implements Planner.
 func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
 	title, err := validTitle(cmd.Title)
 	if err != nil {
 		return Result{}, err
@@ -122,18 +128,64 @@ func (s *Service) UpdateTask(context.Context, UpdateTask) (Result, error) {
 }
 
 // CompleteTask implements Planner.
-func (s *Service) CompleteTask(context.Context, CompleteTask) (Result, error) {
-	return Result{}, fmt.Errorf("complete task: %w", ErrUnimplemented)
+func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if t.Done() {
+		return Result{Task: t, Revision: s.revision}, nil
+	}
+	t = t.Complete(s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, Mutation{Upsert: []domain.Task{t}})
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
 }
 
 // UncompleteTask implements Planner.
-func (s *Service) UncompleteTask(context.Context, UncompleteTask) (Result, error) {
-	return Result{}, fmt.Errorf("uncomplete task: %w", ErrUnimplemented)
+func (s *Service) UncompleteTask(ctx context.Context, cmd UncompleteTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if !t.Done() {
+		return Result{Task: t, Revision: s.revision}, nil
+	}
+	t = t.Reopen(s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, Mutation{Upsert: []domain.Task{t}})
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
 }
 
 // DeleteTask implements Planner.
-func (s *Service) DeleteTask(context.Context, DeleteTask) (ChangeEvent, error) {
-	return ChangeEvent{}, fmt.Errorf("delete task: %w", ErrUnimplemented)
+func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return ChangeEvent{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.get(cmd.ID); err != nil {
+		return ChangeEvent{}, err
+	}
+	ev, err := s.apply(ctx, cmd.Client, Mutation{Remove: []domain.ID{cmd.ID}})
+	if err != nil {
+		return ChangeEvent{}, fmt.Errorf("delete task: %w", err)
+	}
+	return ev, nil
 }
 
 // Undo implements Planner.
@@ -204,6 +256,16 @@ func (s *Service) drop(ch chan ChangeEvent) {
 	}
 }
 
+// get returns the live task with the given id, or an error wrapping ErrNotFound if it is
+// unknown or deleted. Must be called with mu held.
+func (s *Service) get(id domain.ID) (domain.Task, error) {
+	t, ok := s.tasks[id]
+	if !ok {
+		return domain.Task{}, fmt.Errorf("%w: task %q", ErrNotFound, id)
+	}
+	return t, nil
+}
+
 // lastRank returns the highest rank among the children of parent on day ("" if none).
 // Must be called with mu held.
 func (s *Service) lastRank(day domain.Day, parent domain.ID) string {
@@ -230,4 +292,12 @@ func validTitle(title string) (string, error) {
 		return "", fmt.Errorf("%w: title must have 1..%d bytes", ErrInvalid, domain.MaxTitleLen)
 	}
 	return title, nil
+}
+
+// validClient checks the issuing client has 1..maxClientLen bytes.
+func validClient(client ClientID) error {
+	if client == "" || len(client) > maxClientLen {
+		return fmt.Errorf("%w: client must have 1..%d bytes", ErrInvalid, maxClientLen)
+	}
+	return nil
 }

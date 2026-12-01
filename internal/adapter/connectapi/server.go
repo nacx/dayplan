@@ -29,6 +29,7 @@ import (
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 	"github.com/nacx/dayplan/internal/core"
+	"github.com/nacx/dayplan/internal/domain"
 )
 
 // Server implements dayplanv1connect.PlannerServiceHandler on top of a core.Planner.
@@ -79,18 +80,39 @@ func (s *Server) UpdateTask(context.Context, *connect.Request[dayplanv1.UpdateTa
 }
 
 // CompleteTask implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) CompleteTask(context.Context, *connect.Request[dayplanv1.CompleteTaskRequest]) (*connect.Response[dayplanv1.CompleteTaskResponse], error) {
-	return nil, toConnectError(core.ErrUnimplemented)
+func (s *Server) CompleteTask(ctx context.Context, req *connect.Request[dayplanv1.CompleteTaskRequest]) (*connect.Response[dayplanv1.CompleteTaskResponse], error) {
+	res, err := s.planner.CompleteTask(ctx, core.CompleteTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.CompleteTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
 // UncompleteTask implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) UncompleteTask(context.Context, *connect.Request[dayplanv1.UncompleteTaskRequest]) (*connect.Response[dayplanv1.UncompleteTaskResponse], error) {
-	return nil, toConnectError(core.ErrUnimplemented)
+func (s *Server) UncompleteTask(ctx context.Context, req *connect.Request[dayplanv1.UncompleteTaskRequest]) (*connect.Response[dayplanv1.UncompleteTaskResponse], error) {
+	res, err := s.planner.UncompleteTask(ctx, core.UncompleteTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.UncompleteTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
 // DeleteTask implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) DeleteTask(context.Context, *connect.Request[dayplanv1.DeleteTaskRequest]) (*connect.Response[dayplanv1.DeleteTaskResponse], error) {
-	return nil, toConnectError(core.ErrUnimplemented)
+func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.DeleteTaskRequest]) (*connect.Response[dayplanv1.DeleteTaskResponse], error) {
+	ev, err := s.planner.DeleteTask(ctx, core.DeleteTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.DeleteTaskResponse{Revision: ev.Revision}), nil
 }
 
 // Undo implements dayplanv1connect.PlannerServiceHandler.

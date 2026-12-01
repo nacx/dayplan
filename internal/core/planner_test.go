@@ -121,8 +121,13 @@ func TestAddTaskInvalid(t *testing.T) {
 	ctx := context.Background()
 	s := newService(t, newMemStore())
 	for _, title := range []string{"", "   ", strings.Repeat("x", domain.MaxTitleLen+1)} {
-		if _, err := s.AddTask(ctx, AddTask{Title: title}); !errors.Is(err, ErrInvalid) {
+		if _, err := s.AddTask(ctx, AddTask{Client: "c1", Title: title}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("AddTask(%.10q) err = %v, want ErrInvalid", title, err)
+		}
+	}
+	for _, client := range []ClientID{"", ClientID(strings.Repeat("c", maxClientLen+1))} {
+		if _, err := s.AddTask(ctx, AddTask{Client: client, Title: "x"}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("AddTask(client %.10q) err = %v, want ErrInvalid", client, err)
 		}
 	}
 }
@@ -132,7 +137,7 @@ func TestAddTaskStoreFailureLeavesStateUnchanged(t *testing.T) {
 	store := newMemStore()
 	s := newService(t, store)
 	store.err = errors.New("disk full")
-	if _, err := s.AddTask(ctx, AddTask{Title: "x"}); err == nil {
+	if _, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "x"}); err == nil {
 		t.Fatal("expected error")
 	}
 	snap, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today})
@@ -141,6 +146,221 @@ func TestAddTaskStoreFailureLeavesStateUnchanged(t *testing.T) {
 	}
 	if len(snap.Tasks) != 0 || snap.Revision != 0 {
 		t.Errorf("state changed after failed command: %+v", snap)
+	}
+}
+
+func TestCompleteTask(t *testing.T) {
+	ctx := context.Background()
+	created := now.AddDate(0, 0, -2)
+	open := domain.Task{ID: "old", Day: today.AddDays(-2), Rank: "V", Title: "file taxes", CreatedAt: created, UpdatedAt: created}
+	store := newMemStore(open)
+	s := newService(t, store)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := open.Complete(now)
+	if res.Task != want || res.Revision != 1 {
+		t.Errorf("result = %+v, want %+v at revision 1", res, want)
+	}
+	if store.tasks["old"] != want {
+		t.Errorf("stored = %+v, want %+v", store.tasks["old"], want)
+	}
+	if ev := <-events; ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != want {
+		t.Errorf("event = %+v, want the completed task at revision 1", ev)
+	}
+	snap, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Tasks) != 1 || snap.Tasks[0] != want {
+		t.Errorf("today's snapshot = %+v, want the task completed today", snap.Tasks)
+	}
+
+	// Completing a done task is a no-op: same task, same revision, nothing published.
+	res, err = s.CompleteTask(ctx, CompleteTask{Client: "c2", ID: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task != want || res.Revision != 1 {
+		t.Errorf("second complete = %+v, want unchanged task at revision 1", res)
+	}
+	assertNoEvent(t, events)
+}
+
+func TestUncompleteTask(t *testing.T) {
+	ctx := context.Background()
+	created := now.Add(-time.Hour)
+	done := domain.Task{ID: "t1", Day: today, Rank: "V", Title: "x", CreatedAt: created}.Complete(created)
+	store := newMemStore(done)
+	s := newService(t, store)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := done.Reopen(now)
+	if res.Task != want || res.Revision != 1 || want.Done() || !want.CompletedAt.IsZero() {
+		t.Errorf("result = %+v, want %+v at revision 1", res, want)
+	}
+	if store.tasks["t1"] != want {
+		t.Errorf("stored = %+v, want %+v", store.tasks["t1"], want)
+	}
+	if ev := <-events; ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != want {
+		t.Errorf("event = %+v, want the reopened task at revision 1", ev)
+	}
+
+	// Uncompleting a task that isn't done is a no-op.
+	res, err = s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task != want || res.Revision != 1 {
+		t.Errorf("second uncomplete = %+v, want unchanged task at revision 1", res)
+	}
+	assertNoEvent(t, events)
+}
+
+func TestDeleteTask(t *testing.T) {
+	ctx := context.Background()
+	keep := domain.Task{ID: "keep", Day: today, Rank: "V"}
+	gone := domain.Task{ID: "gone", Day: today, Rank: "l"}
+	store := newMemStore(keep, gone)
+	s := newService(t, store)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	ev, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 0 || len(ev.Removed) != 1 || ev.Removed[0] != "gone" {
+		t.Errorf("returned event = %+v, want gone removed at revision 1", ev)
+	}
+	if got := <-events; got.Revision != 1 || len(got.Removed) != 1 || got.Removed[0] != "gone" {
+		t.Errorf("published event = %+v, want gone removed at revision 1", got)
+	}
+	if _, ok := store.tasks["gone"]; ok {
+		t.Error("task was not removed from the store")
+	}
+	snap, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Tasks) != 1 || snap.Tasks[0] != keep {
+		t.Errorf("snapshot = %+v, want only keep", snap.Tasks)
+	}
+}
+
+func TestTaskCommandsInvalid(t *testing.T) {
+	ctx := context.Background()
+	done := domain.Task{ID: "done", Day: today, Rank: "V"}.Complete(now)
+	tooLong := ClientID(strings.Repeat("c", maxClientLen+1))
+	tests := []struct {
+		name string
+		call func(s *Service) error
+		want error
+	}{
+		{"complete unknown", func(s *Service) error {
+			_, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "nope"})
+			return err
+		}, ErrNotFound},
+		{"uncomplete unknown", func(s *Service) error {
+			_, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: "nope"})
+			return err
+		}, ErrNotFound},
+		{"delete unknown", func(s *Service) error {
+			_, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "nope"})
+			return err
+		}, ErrNotFound},
+		{"complete without client", func(s *Service) error {
+			_, err := s.CompleteTask(ctx, CompleteTask{ID: "open"})
+			return err
+		}, ErrInvalid},
+		{"uncomplete with over-long client", func(s *Service) error {
+			_, err := s.UncompleteTask(ctx, UncompleteTask{Client: tooLong, ID: "done"})
+			return err
+		}, ErrInvalid},
+		{"delete without client", func(s *Service) error {
+			_, err := s.DeleteTask(ctx, DeleteTask{ID: "open"})
+			return err
+		}, ErrInvalid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newService(t, newMemStore(domain.Task{ID: "open", Day: today, Rank: "l"}, done))
+			if err := tt.call(s); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			assertUnchanged(t, s, 2)
+		})
+	}
+}
+
+func TestTaskCommandsStoreFailureLeavesStateUnchanged(t *testing.T) {
+	ctx := context.Background()
+	done := domain.Task{ID: "done", Day: today, Rank: "V"}.Complete(now)
+	tests := []struct {
+		name string
+		call func(s *Service) error
+	}{
+		{"complete", func(s *Service) error {
+			_, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "open"})
+			return err
+		}},
+		{"uncomplete", func(s *Service) error {
+			_, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: "done"})
+			return err
+		}},
+		{"delete", func(s *Service) error {
+			_, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "open"})
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			open := domain.Task{ID: "open", Day: today, Rank: "l"}
+			store := newMemStore(open, done)
+			s := newService(t, store)
+			events := s.Subscribe(ctx)
+			<-events // baseline
+			store.err = errors.New("disk full")
+			if err := tt.call(s); err == nil {
+				t.Fatal("expected error")
+			}
+			assertUnchanged(t, s, 2)
+			if s.tasks["open"] != open || s.tasks["done"] != done {
+				t.Errorf("in-memory tasks changed: %+v", s.tasks)
+			}
+			assertNoEvent(t, events)
+		})
+	}
+}
+
+// assertUnchanged checks s still holds n tasks for today at revision 0.
+func assertUnchanged(t *testing.T, s *Service, n int) {
+	t.Helper()
+	snap, err := s.Snapshot(context.Background(), SnapshotQuery{From: today, To: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Tasks) != n || snap.Revision != 0 {
+		t.Errorf("state changed after failed command: %+v", snap)
+	}
+}
+
+// assertNoEvent checks nothing has been published on events.
+func assertNoEvent(t *testing.T, events <-chan ChangeEvent) {
+	t.Helper()
+	select {
+	case ev := <-events:
+		t.Errorf("unexpected event %+v", ev)
+	default:
 	}
 }
 
@@ -206,7 +426,7 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 	s := newService(t, newMemStore())
 	events := s.Subscribe(ctx)
 	for i := range subscriberBuffer + 1 {
-		if _, err := s.AddTask(ctx, AddTask{Title: fmt.Sprint(i)}); err != nil {
+		if _, err := s.AddTask(ctx, AddTask{Client: "c1", Title: fmt.Sprint(i)}); err != nil {
 			t.Fatal(err)
 		}
 	}
