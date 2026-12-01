@@ -102,7 +102,7 @@ check: gen license format ## Regenerate, add license headers and format; fail if
 test: test-unit test-acceptance ## Run unit and acceptance tests
 
 .PHONY: test-unit
-test-unit: ui-deps ## Run unit tests (Go packages and UI)
+test-unit: ui-deps ui-dist ## Run unit tests (Go packages and UI)
 	go test -race ./internal/... .
 	cd $(API) && go test ./...
 	cd $(UI) && npm test
@@ -120,7 +120,7 @@ bench: ## Run Go benchmarks (performance budgets, see docs/tenets.md)
 	go test -run '^$$' -bench . -benchmem ./...
 
 .PHONY: lint
-lint: ui-deps ## Lint Go (incl. import boundaries), protos and UI
+lint: ui-deps ui-dist ## Lint Go (incl. import boundaries), protos and UI
 	$(LINT) run ./...
 	cd $(API) && $(BUF) lint
 	cd $(API) && $(BUF) format --diff --exit-code
@@ -159,7 +159,15 @@ help: ## Show this help
 
 # --- internal targets (used by `make dev` through build/config.yml) ---
 
-.PHONY: ui-deps ui-build ui-dev build-dev run-dev
+.PHONY: ui-deps ui-dist ui-build ui-dev build-dev run-dev
+
+# main.go embeds ui/dist, which only exists after a UI build. Lint and tests only need the
+# package to compile, so give the embed a placeholder instead of building the whole UI.
+# A real build (vite) empties ui/dist and replaces it.
+ui-dist: $(UI)/dist
+$(UI)/dist:
+	mkdir -p $@ && touch $@/.placeholder
+
 ui-deps: $(UI)/node_modules/.package-lock.json
 $(UI)/node_modules/.package-lock.json: $(UI)/package.json $(UI)/package-lock.json
 	cd $(UI) && npm ci

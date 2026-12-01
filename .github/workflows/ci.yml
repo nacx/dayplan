@@ -23,34 +23,69 @@ permissions:
   contents: read
 
 jobs:
+  # macOS only for now; the architecture keeps Linux possible (docs/adr/0001).
+  # Each check is its own job so it can be re-run independently.
+
+  lint:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: make lint
+
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: make test
+
   check:
-    # macOS only for now; the architecture keeps Linux possible (docs/adr/0001).
+    name: generated code, license headers and formatting are committed
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: make check
+
+  breaking:
+    name: no breaking API changes
+    if: github.event_name == 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # `make breaking` compares against main
-      - uses: actions/setup-go@v5
+      - uses: ./.github/actions/setup
         with:
-          go-version-file: tools/go.mod # the highest go directive across the modules
-          cache-dependency-path: |
-            go.sum
-            api/go.sum
-            tools/go.sum
-            tools/protoc/go.sum
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - name: Lint
-        run: make lint
-      - name: Test
-        run: make test
-      - name: Generated code, license headers and formatting are committed
-        run: make check
-      - name: No breaking API changes
-        if: github.event_name == 'pull_request'
-        run: make breaking
-      - name: Build app
-        run: make build
+          node: "false"
+      - run: make breaking
+
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: make build
+
+  # Single job to mark as required in branch protection.
+  ci-checks:
+    runs-on: ubuntu-latest
+    needs:
+      - lint
+      - test
+      - check
+      - breaking
+      - build
+    # Run always to force-fail (and not skip) if any needed job has failed.
+    # Otherwise, a skipped job would not fail the workflow. Skipped jobs
+    # (e.g. `breaking` on push) are fine.
+    if: always()
+    steps:
+      - run: |
+          echo "CI checks completed"
+          [ "${{
+              contains(needs.*.result, 'failure') ||
+              contains(needs.*.result, 'abandoned') ||
+              contains(needs.*.result, 'cancelled')
+            }}" == "false" ] || exit 1
