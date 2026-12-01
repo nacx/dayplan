@@ -1,11 +1,12 @@
 module github.com/nacx/dayplan
 
-go 1.26.0
+go 1.27.4
 
 require (
 	connectrpc.com/connect v1.21.1
 	connectrpc.com/validate v0.9.0
 	github.com/google/uuid v1.6.0
+	github.com/nacx/dayplan/api v0.0.0
 	github.com/wailsapp/wails/v3 v3.1.0
 	google.golang.org/genproto v0.0.0-20261130183617-828f6ef09496
 	google.golang.org/protobuf v1.36.12
@@ -14,10 +15,6 @@ require (
 
 require (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 // indirect
-	google.golang.org/genproto/googleapis/api v0.0.0-20261130183617-828f6ef09496 // indirect
-)
-
-require (
 	buf.build/go/protovalidate v1.4.0 // indirect
 	cel.dev/cel-go v0.32.0 // indirect
 	cel.dev/expr v0.25.3 // indirect
@@ -29,7 +26,6 @@ require (
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
-	github.com/nacx/dayplan/api v0.0.0
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
@@ -37,6 +33,7 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20261130183617-828f6ef09496 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 	modernc.org/libc v1.67.6 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
