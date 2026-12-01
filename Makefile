@@ -153,8 +153,12 @@ license: ## Add the Apache 2.0 license header to source files that lack it
 	done
 
 .PHONY: breaking
-breaking: ## Fail on breaking API changes against main
-	cd $(API) && $(BUF) breaking --against '../.git#branch=main,subdir=api'
+# Compare against the remote-tracking main: a CI pull-request checkout has origin/main but no
+# local main branch. Override to compare against something else, e.g. BREAKING_BASE=main.
+BREAKING_BASE ?= origin/main
+
+breaking: ## Fail on breaking API changes against origin/main
+	cd $(API) && $(BUF) breaking --against '../.git#ref=$(BREAKING_BASE),subdir=api'
 
 ##@ Housekeeping
 
