@@ -18,6 +18,9 @@ APP      := dayplan
 BIN      := bin
 UI       := ui
 API      := api
+BUNDLE_ID   := dev.nacx.dayplan
+INSTALL_DIR ?= $(HOME)/Applications
+LSREGISTER  := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 # Tools are pinned in tools/go.mod and run with `go tool` (ADR 0012): no global installs,
 # and the binaries are cached after the first run. -modfile is absolute because some recipes cd.
@@ -31,8 +34,7 @@ ADDLIC   := $(GO_TOOL) addlicense
 LICENSE_HEADER := build/license-header.txt
 # Generated, vendored or binary content that must not get license headers.
 LICENSE_IGNORE := -ignore 'bin/**' -ignore 'ui/node_modules/**' -ignore 'ui/dist/**' \
-                  -ignore 'ui/src/gen/**' -ignore 'api/openapi/**' -ignore 'build/darwin/**' \
-                  -ignore 'build/appicon.icon/**'
+                  -ignore 'ui/src/gen/**' -ignore 'api/openapi/**' -ignore 'build/darwin/**'
 
 export CGO_ENABLED := 1
 export MACOSX_DEPLOYMENT_TARGET := 13.0
@@ -61,13 +63,29 @@ build: ui-build ## Build the production .app bundle into bin/
 	go build $(PROD_FLAGS) -o $(BIN)/$(APP) .
 	$(call bundle,$(APP).app,Info.plist)
 
+.PHONY: install
+install: build ## Build and install dayplan.app into INSTALL_DIR (default ~/Applications)
+	@$(call quit_app)
+	mkdir -p "$(INSTALL_DIR)"
+	rm -rf "$(INSTALL_DIR)/$(APP).app"
+	ditto "$(BIN)/$(APP).app" "$(INSTALL_DIR)/$(APP).app"
+	@# Re-register so Finder and the Dock pick up a changed icon or Info.plist.
+	$(LSREGISTER) -f "$(INSTALL_DIR)/$(APP).app"
+
+.PHONY: uninstall
+uninstall: ## Remove dayplan.app from INSTALL_DIR (keeps your data)
+	@$(call quit_app)
+	-$(LSREGISTER) -u "$(INSTALL_DIR)/$(APP).app" 2>/dev/null
+	rm -rf "$(INSTALL_DIR)/$(APP).app"
+
 .PHONY: gen
 gen: ui-deps ## Regenerate API code (Go, TS, OpenAPI) from api/*.proto
 	cd $(API) && $(BUF) generate
 
 .PHONY: icons
-icons: ## Regenerate macOS icons from build/appicon.png
-	cd build && $(WAILS) generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename "$$TMPDIR/dayplan-icon.ico" -iconcomposerinput appicon.icon -macassetdir darwin
+icons: ## Regenerate build/darwin/icons.icns from build/appicon.png
+	@# Only the .icns: a Liquid Glass Assets.car needs actool from full Xcode.
+	cd build && $(WAILS) generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename "$$TMPDIR/dayplan-icon.ico"
 
 ##@ Verify
 
@@ -161,11 +179,17 @@ run-dev:
 	$(call bundle,$(APP).dev.app,Info.dev.plist)
 	./$(BIN)/$(APP).dev.app/Contents/MacOS/$(APP)
 
+# quit_app: ask a running installed dayplan to quit gracefully (it owns the SQLite db), then wait.
+define quit_app
+	osascript -e 'if application id "$(BUNDLE_ID)" is running then tell application id "$(BUNDLE_ID)" to quit' >/dev/null 2>&1 || true; \
+	for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -qf "$(INSTALL_DIR)/$(APP).app/" || break; sleep 0.5; done
+endef
+
 # bundle(<name>.app, <plist>): wrap bin/$(APP) in an ad-hoc signed macOS app bundle.
 define bundle
 	rm -rf "$(BIN)/$(1)"
 	mkdir -p "$(BIN)/$(1)/Contents/MacOS" "$(BIN)/$(1)/Contents/Resources"
-	cp build/darwin/icons.icns build/darwin/Assets.car "$(BIN)/$(1)/Contents/Resources/"
+	cp build/darwin/icons.icns "$(BIN)/$(1)/Contents/Resources/"
 	cp "$(BIN)/$(APP)" "$(BIN)/$(1)/Contents/MacOS/"
 	cp "build/darwin/$(2)" "$(BIN)/$(1)/Contents/Info.plist"
 	codesign --force --deep --sign - "$(BIN)/$(1)" 2>/dev/null

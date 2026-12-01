@@ -12,14 +12,16 @@ All other tools (Wails, buf, golangci-lint, addlicense, protoc plugins) are pinn
 ## Usage
 
 ```sh
-make dev     # run with hot reload
-make build   # build bin/dayplan.app
-make lint    # lint Go (incl. import boundaries), protos and UI
-make test    # unit and acceptance tests
-make format  # format Go, protos and UI code
-make license # add license headers where missing
-make check   # gen + license + format, then fail if anything is uncommitted
-make help    # everything else
+make dev        # run with hot reload
+make build      # build bin/dayplan.app
+make install    # build and install into ~/Applications (INSTALL_DIR=/Applications for all users)
+make uninstall  # remove the installed app; your data stays
+make lint       # lint Go (incl. import boundaries), protos and UI
+make test       # unit and acceptance tests
+make format     # format Go, protos and UI code
+make license    # add license headers where missing
+make check      # gen + license + format, then fail if anything is uncommitted
+make help       # everything else
 ```
 
 Data lives in `~/Library/Application Support/dayplan/dayplan.db` (override with `DAYPLAN_DB`).
