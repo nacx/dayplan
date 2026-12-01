@@ -1,6 +1,22 @@
-# dayplan
+<p align="center">
+  <img src="build/appicon.png" alt="dayplan" width="128" height="128">
+</p>
 
-A minimalist day planner for macOS. One list, everything edited in place, nothing to wait for.
+<h1 align="center">dayplan</h1>
+
+<p align="center">
+  A minimalist day planner for macOS. One list, everything edited in place, nothing to wait for.
+</p>
+
+<p align="center">
+  <a href="https://github.com/nacx/dayplan/actions/workflows/ci.yml"><img src="https://github.com/nacx/dayplan/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-812878?labelColor=26235B&logo=apache&logoColor=white" alt="License: Apache 2.0"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white" alt="macOS 13+">
+  <a href="https://v3.wails.io"><img src="https://img.shields.io/badge/Wails-v3-DF0000?logo=wails&logoColor=white" alt="Wails v3"></a>
+  <a href="https://svelte.dev"><img src="https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white" alt="Svelte 5"></a>
+  <a href="https://connectrpc.com"><img src="https://img.shields.io/badge/API-Connect%20%2B%20Protobuf-0E5DF5" alt="API: Connect + Protobuf"></a>
+</p>
 
 ## Requirements
 
@@ -31,7 +47,7 @@ Data lives in `~/Library/Application Support/dayplan/dayplan.db` (override with 
 
 | Path | What |
 |---|---|
-| `api/` | The API contract: protos, buf config, generated Go and OpenAPI. Its own Go module |
+| `api/` | The API contract: protos and buf config, with generated Go and OpenAPI in `api/gen`. Its own Go module |
 | `internal/domain` | Pure domain |
 | `internal/core` | The headless application (`core.Planner`) |
 | `internal/store/sqlite` | Persistence |
