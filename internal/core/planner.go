@@ -103,19 +103,27 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	id := cmd.ID
+	if id == "" {
+		id = s.newID()
+	} else if _, ok := s.tasks[id]; ok {
+		return Result{}, fmt.Errorf("%w: task %q", ErrConflict, id)
+	}
 	rank, err := domain.RankBetween(s.lastRank(day, ""), "")
 	if err != nil {
 		return Result{}, fmt.Errorf("rank new task: %w", err)
 	}
 	t := domain.Task{
-		ID:        s.newID(),
+		ID:        id,
 		Day:       day,
 		Rank:      rank,
 		Title:     title,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	ev, err := s.apply(ctx, cmd.Client, Mutation{Upsert: []domain.Task{t}})
+	// Insert, not Upsert: the store also rejects an ID used by a deleted task, which the
+	// in-memory check above can't see.
+	ev, err := s.apply(ctx, cmd.Client, Mutation{Insert: []domain.Task{t}})
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
@@ -123,8 +131,42 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 }
 
 // UpdateTask implements Planner.
-func (s *Service) UpdateTask(context.Context, UpdateTask) (Result, error) {
-	return Result{}, fmt.Errorf("update task: %w", ErrUnimplemented)
+func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if cmd.Title == nil && cmd.Notes == nil {
+		return Result{}, fmt.Errorf("%w: nothing to update", ErrInvalid)
+	}
+	var title string
+	if cmd.Title != nil {
+		var err error
+		if title, err = validTitle(*cmd.Title); err != nil {
+			return Result{}, err
+		}
+	}
+	if cmd.Notes != nil && len(*cmd.Notes) > domain.MaxNotesLen {
+		return Result{}, fmt.Errorf("%w: notes must have at most %d bytes", ErrInvalid, domain.MaxNotesLen)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if cmd.Title != nil {
+		t.Title = title
+	}
+	if cmd.Notes != nil {
+		t.Notes = *cmd.Notes
+	}
+	t.UpdatedAt = s.clock.Now()
+	ev, err := s.apply(ctx, cmd.Client, Mutation{Upsert: []domain.Task{t}})
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
 }
 
 // CompleteTask implements Planner.

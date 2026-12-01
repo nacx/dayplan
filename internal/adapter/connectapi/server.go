@@ -65,18 +65,27 @@ func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1
 func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.AddTaskRequest]) (*connect.Response[dayplanv1.AddTaskResponse], error) {
 	res, err := s.planner.AddTask(ctx, core.AddTask{
 		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
 		Title:  req.Msg.GetTitle(),
 		Day:    dayFromProto(req.Msg.GetDay()),
 	})
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(res.Task)}), nil
+	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
 // UpdateTask implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) UpdateTask(context.Context, *connect.Request[dayplanv1.UpdateTaskRequest]) (*connect.Response[dayplanv1.UpdateTaskResponse], error) {
-	return nil, toConnectError(core.ErrUnimplemented)
+func (s *Server) UpdateTask(ctx context.Context, req *connect.Request[dayplanv1.UpdateTaskRequest]) (*connect.Response[dayplanv1.UpdateTaskResponse], error) {
+	cmd, err := updateFromProto(req.Msg)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.UpdateTask(ctx, cmd)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.UpdateTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
 // CompleteTask implements dayplanv1connect.PlannerServiceHandler.

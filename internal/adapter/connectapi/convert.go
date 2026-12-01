@@ -15,6 +15,7 @@
 package connectapi
 
 import (
+	"fmt"
 	"time"
 
 	"google.golang.org/genproto/googleapis/type/date"
@@ -96,4 +97,29 @@ func changeToProto(ev core.ChangeEvent) *dayplanv1.WatchChangesResponse {
 		Upserted:       tasksToProto(ev.Upserted),
 		RemovedIds:     removed,
 	}
+}
+
+// updateFromProto turns an UpdateTaskRequest into a core.UpdateTask: each path of the mask
+// sets the matching field. The request is already validated, but field_mask.in accepts
+// sub-paths such as "title.x", which are rejected here.
+func updateFromProto(req *dayplanv1.UpdateTaskRequest) (core.UpdateTask, error) {
+	task := req.GetTask()
+	cmd := core.UpdateTask{
+		Client:  core.ClientID(req.GetClientId()),
+		ID:      domain.ID(task.GetId()),
+		Session: req.GetEditSession(),
+	}
+	for _, path := range req.GetUpdateMask().GetPaths() {
+		switch path {
+		case "title":
+			title := task.GetTitle()
+			cmd.Title = &title
+		case "notes":
+			notes := task.GetNotes()
+			cmd.Notes = &notes
+		default:
+			return core.UpdateTask{}, fmt.Errorf("%w: update_mask path %q is not updatable", core.ErrInvalid, path)
+		}
+	}
+	return cmd, nil
 }

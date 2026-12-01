@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,12 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 	if m.err != nil {
 		return m.err
 	}
-	for _, t := range mu.Upsert {
+	for _, t := range mu.Insert {
+		if _, ok := m.tasks[t.ID]; ok {
+			return fmt.Errorf("%w: task %q", ErrConflict, t.ID)
+		}
+	}
+	for _, t := range slices.Concat(mu.Insert, mu.Upsert) {
 		m.tasks[t.ID] = t
 	}
 	for _, id := range mu.Remove {
@@ -146,6 +152,124 @@ func TestAddTaskStoreFailureLeavesStateUnchanged(t *testing.T) {
 	}
 	if len(snap.Tasks) != 0 || snap.Revision != 0 {
 		t.Errorf("state changed after failed command: %+v", snap)
+	}
+}
+
+func TestAddTaskWithID(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(domain.Task{ID: "live", Day: today, Rank: "V"})
+	s := newService(t, store)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.AddTask(ctx, AddTask{Client: "c1", ID: "chosen", Title: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task.ID != "chosen" || res.Revision != 1 {
+		t.Errorf("result = %+v, want task chosen at revision 1", res)
+	}
+	if store.tasks["chosen"] != res.Task {
+		t.Errorf("stored = %+v, want %+v", store.tasks["chosen"], res.Task)
+	}
+	if ev := <-events; ev.Revision != 1 || len(ev.Upserted) != 1 || ev.Upserted[0] != res.Task {
+		t.Errorf("event = %+v, want the added task at revision 1", ev)
+	}
+
+	// A live duplicate is a conflict, caught before the store, and changes nothing.
+	store.err = errors.New("store must not be called")
+	for _, id := range []domain.ID{"live", "chosen"} {
+		if _, err := s.AddTask(ctx, AddTask{Client: "c1", ID: id, Title: "dup"}); !errors.Is(err, ErrConflict) {
+			t.Errorf("AddTask(%s) err = %v, want ErrConflict", id, err)
+		}
+	}
+	assertNoEvent(t, events)
+	if s.revision != 1 || len(s.tasks) != 2 {
+		t.Errorf("state changed after conflicts: revision %d, %d tasks", s.revision, len(s.tasks))
+	}
+}
+
+func TestAddTaskStoreConflict(t *testing.T) {
+	// The store is the authority for IDs only it knows (soft-deleted tasks).
+	ctx := context.Background()
+	store := newMemStore()
+	s := newService(t, store)
+	store.tasks["deleted"] = domain.Task{ID: "deleted"}
+	if _, err := s.AddTask(ctx, AddTask{Client: "c1", ID: "deleted", Title: "x"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("err = %v, want ErrConflict", err)
+	}
+	assertUnchanged(t, s, 0)
+}
+
+func TestUpdateTask(t *testing.T) {
+	ctx := context.Background()
+	str := func(s string) *string { return &s }
+	created := now.Add(-time.Hour)
+	orig := domain.Task{ID: "t1", Day: today, Rank: "V", Title: "buy milk", Notes: "2 litres", CreatedAt: created, UpdatedAt: created}
+	tests := []struct {
+		name         string
+		title, notes *string
+		want         domain.Task
+	}{
+		{"title only", str("  buy oat milk "), nil, domain.Task{Title: "buy oat milk", Notes: "2 litres"}},
+		{"notes only", nil, str("1 litre\nsemi-skimmed"), domain.Task{Title: "buy milk", Notes: "1 litre\nsemi-skimmed"}},
+		{"both", str("milk"), str(""), domain.Task{Title: "milk", Notes: ""}},
+		{"notes at the limit", nil, str(strings.Repeat("n", domain.MaxNotesLen)), domain.Task{Title: "buy milk", Notes: strings.Repeat("n", domain.MaxNotesLen)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMemStore(orig)
+			s := newService(t, store)
+			events := s.Subscribe(ctx)
+			<-events // baseline
+
+			res, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: "t1", Title: tt.title, Notes: tt.notes})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := orig
+			want.Title, want.Notes, want.UpdatedAt = tt.want.Title, tt.want.Notes, now
+			if res.Task != want || res.Revision != 1 {
+				t.Errorf("result = %+v, want %+v at revision 1", res, want)
+			}
+			if store.tasks["t1"] != want {
+				t.Errorf("stored = %+v, want %+v", store.tasks["t1"], want)
+			}
+			if ev := <-events; ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != want {
+				t.Errorf("event = %+v, want the updated task at revision 1", ev)
+			}
+		})
+	}
+}
+
+func TestUpdateTaskInvalid(t *testing.T) {
+	ctx := context.Background()
+	str := func(s string) *string { return &s }
+	tests := []struct {
+		name string
+		cmd  UpdateTask
+		want error
+	}{
+		{"blank title", UpdateTask{Client: "c1", ID: "open", Title: str("   ")}, ErrInvalid},
+		{"over-long title", UpdateTask{Client: "c1", ID: "open", Title: str(strings.Repeat("x", domain.MaxTitleLen+1))}, ErrInvalid},
+		{"notes over the limit", UpdateTask{Client: "c1", ID: "open", Notes: str(strings.Repeat("n", domain.MaxNotesLen+1))}, ErrInvalid},
+		{"nothing to update", UpdateTask{Client: "c1", ID: "open"}, ErrInvalid},
+		{"without client", UpdateTask{ID: "open", Title: str("x")}, ErrInvalid},
+		{"over-long client", UpdateTask{Client: ClientID(strings.Repeat("c", maxClientLen+1)), ID: "open", Title: str("x")}, ErrInvalid},
+		{"not found", UpdateTask{Client: "c1", ID: "nope", Title: str("x")}, ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			open := domain.Task{ID: "open", Day: today, Rank: "l", Title: "open"}
+			s := newService(t, newMemStore(open))
+			if _, err := s.UpdateTask(ctx, tt.cmd); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			assertUnchanged(t, s, 1)
+			if s.tasks["open"] != open {
+				t.Errorf("in-memory task changed: %+v", s.tasks["open"])
+			}
+		})
 	}
 }
 
@@ -319,6 +443,11 @@ func TestTaskCommandsStoreFailureLeavesStateUnchanged(t *testing.T) {
 		}},
 		{"delete", func(s *Service) error {
 			_, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "open"})
+			return err
+		}},
+		{"update", func(s *Service) error {
+			title := "renamed"
+			_, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: "open", Title: &title})
 			return err
 		}},
 	}

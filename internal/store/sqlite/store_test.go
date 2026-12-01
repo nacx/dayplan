@@ -16,6 +16,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -93,6 +94,62 @@ func TestUndeleteByUpsert(t *testing.T) {
 	got, err := s.Load(ctx)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Load = %v, %v; want the restored task", got, err)
+	}
+}
+
+func TestInsertConflicts(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	ts := time.UnixMilli(1)
+	live := domain.Task{ID: "live", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "live", CreatedAt: ts, UpdatedAt: ts}
+	gone := domain.Task{ID: "gone", Day: live.Day, Rank: "l", Title: "gone", CreatedAt: ts, UpdatedAt: ts}
+	if err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{live, gone}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"gone"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	fresh := domain.Task{ID: "fresh", Day: live.Day, Rank: "d", Title: "fresh", CreatedAt: ts, UpdatedAt: ts}
+	for _, dup := range []domain.Task{live, gone} {
+		dup.Title = "duplicate"
+		// The conflict rolls back the whole mutation, including the valid insert and upsert.
+		renamed := live
+		renamed.Title = "renamed"
+		err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{fresh, dup}, Upsert: []domain.Task{renamed}})
+		if !errors.Is(err, core.ErrConflict) {
+			t.Fatalf("Insert(%s) err = %v, want ErrConflict", dup.ID, err)
+		}
+		got, err := s.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || !equalTask(got[0], live) {
+			t.Errorf("after the conflict on %s: Load = %+v, want only the unchanged live task", dup.ID, got)
+		}
+	}
+}
+
+func TestDeleteThenUpsertRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	ts := time.UnixMilli(time.Now().UnixMilli())
+	tk := domain.Task{
+		ID: "x", ParentID: "", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "x", Notes: "notes",
+		Priority: domain.PriorityMedium, Phase: domain.PhaseDone, SnoozedUntil: domain.NewDay(2026, 12, 4),
+		PostponeCount: 3, CreatedAt: ts.Add(-time.Hour), UpdatedAt: ts, CompletedAt: ts,
+	}
+	for _, m := range []core.Mutation{{Insert: []domain.Task{tk}}, {Remove: []domain.ID{"x"}}, {Upsert: []domain.Task{tk}}} {
+		if err := s.Apply(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !equalTask(got[0], tk) {
+		t.Errorf("Load = %+v, want %+v", got, tk)
 	}
 }
 
