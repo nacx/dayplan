@@ -29,10 +29,15 @@
   --space-6: 32px;
   --radius: 6px;
   --glyph: 14px;
+  --glyph-stroke: 1.5px;
 
   --motion-fast: 120ms;
   --motion: 160ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* How long a task completed with show completed off stays visible before it hides. */
+  --grace: 600ms;
+  /* Opacity of completed tasks: dimmed, not struck through. */
+  --dim: 0.45;
 
   --bg: #fbfbfa;
   --surface-hover: rgb(0 0 0 / 4%);

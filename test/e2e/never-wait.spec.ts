@@ -87,5 +87,34 @@ test("editing and deleting show at once while the core is slow", async ({ page }
   await expect(rows).toHaveText(["Edited", "Keep me", ""]);
 });
 
-// AC-22: completing comes with the check glyph and the `x` key (slice 8).
-test.fixme("completing shows at once while the core is slow", async () => {});
+// AC-22: with every core call delayed by 1 s, a task completed with `x` or the check glyph shows done at once, with no loading state.
+test("completing shows at once while the core is slow", async ({ page }) => {
+  let completed = 0;
+  page.on("response", (r) => {
+    if (r.url().endsWith("/CompleteTask") && r.ok()) completed++;
+  });
+  await page.goto("/");
+  await addTasks(page, "Press x", "Click me", "Keep me");
+  await page.getByRole("textbox", { name: "New task" }).blur();
+  await setDelay(page, 1000);
+  const rows = page.getByRole("option");
+  const check = (title: string) =>
+    rows.filter({ hasText: title }).getByRole("checkbox", { name: "Done" });
+
+  await page.keyboard.press("j");
+  await page.keyboard.press("x");
+  await expect(check("Press x")).toBeChecked(AT_ONCE);
+  await check("Click me").click();
+  await expect(check("Click me")).toBeChecked(AT_ONCE);
+  await expectNoLoadingState(page);
+
+  // Both hide after the grace period, before the core has answered the second one.
+  await expect(rows).toHaveText(["Keep me", ""], { timeout: 1500 });
+  await expectNoLoadingState(page);
+
+  // Once the core has answered both, it has the same list.
+  await expect.poll(() => completed, { timeout: 10_000 }).toBe(2);
+  await setDelay(page, 0);
+  await page.reload();
+  await expect(rows).toHaveText(["Keep me", ""]);
+});

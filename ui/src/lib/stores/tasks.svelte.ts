@@ -32,6 +32,7 @@ import {
 } from "../../gen/dayplan/v1/planner_pb";
 import { clientId, type PlannerClient } from "../api/client";
 import { addDays, dayKey, toPbDate } from "../day";
+import { loadPref, savePref } from "../prefs";
 import { rankBetween } from "../rank";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
@@ -42,6 +43,12 @@ export const ROLLBACK_NOTICE = "Couldn't save — change reverted";
 
 /** The longest title the core accepts (domain.MaxTitleLen); inputs stop at it. */
 export const MAX_TITLE_LEN = 1000;
+
+/** The longest notes the core accepts (domain.MaxNotesLen); inputs stop at it. */
+export const MAX_NOTES_LEN = 100_000;
+
+/** The local preference key of `showCompleted`. */
+const SHOW_COMPLETED_PREF = "dayplan.showCompleted";
 
 type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removedIds">;
 
@@ -62,8 +69,7 @@ export class TaskStore {
   ready = $state(false);
   /** A quiet message for the user (a rolled-back change), or null. */
   notice = $state<string | null>(null);
-  /** Whether views include completed tasks. */
-  showCompleted = $state(false);
+  #showCompleted = $state(loadPref(SHOW_COMPLETED_PREF, false));
 
   #client: PlannerClient;
   #abort = new AbortController();
@@ -80,15 +86,27 @@ export class TaskStore {
     this.#client = client;
   }
 
+  /** Whether views include completed tasks: a local preference that persists, off by default. */
+  get showCompleted(): boolean {
+    return this.#showCompleted;
+  }
+
+  set showCompleted(on: boolean) {
+    this.#showCompleted = on;
+    savePref(SHOW_COMPLETED_PREF, on);
+  }
+
   /**
    * Tasks in the view of the given day, in order: as domain.Task.InRange, the day's tasks,
    * unfinished ones carried over from earlier days and ones completed that day. Completed tasks
-   * are left out unless `showCompleted` is set.
+   * are left out unless `showCompleted` is set or their ID is in `keep` (e.g. ones in their
+   * grace period).
    */
-  forDay(day: Date): Task[] {
+  forDay(day: Date, keep?: ReadonlySet<string>): Task[] {
     const key = dayKey(toPbDate(day));
+    const shown = (t: Task) => this.showCompleted || !isDone(t) || !!keep?.has(t.id);
     return [...this.tasks.values()]
-      .filter((t) => !t.parentId && inDay(t, key) && (this.showCompleted || !isDone(t)))
+      .filter((t) => !t.parentId && inDay(t, key) && shown(t))
       .sort(
         (a, b) =>
           dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id),

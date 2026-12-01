@@ -23,7 +23,7 @@ import {
   createRouterTransport,
   type ServiceImpl,
 } from "@connectrpc/connect";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Phase,
   PlannerService,
@@ -278,6 +278,8 @@ describe("TaskStore mutations", () => {
 });
 
 describe("TaskStore.forDay", () => {
+  afterEach(() => localStorage.clear());
+
   it("matches domain InRange and hides completed tasks unless showCompleted", async () => {
     const now = new Date();
     const yesterday = new Date(now);
@@ -299,8 +301,25 @@ describe("TaskStore.forDay", () => {
     );
 
     expect(titles(store)).toEqual(["carried", "today"]);
+    expect(store.forDay(now, new Set(["done-today"])).map((t) => t.title)).toEqual([
+      "carried",
+      "done-today",
+      "today",
+    ]);
     store.showCompleted = true;
     expect(titles(store)).toEqual(["carried", "done-today", "today"]);
     store.stop();
+  });
+
+  it("keeps showCompleted as a local preference, off by default", () => {
+    const client = createClient(
+      PlannerService,
+      createRouterTransport(() => {}),
+    );
+    expect(new TaskStore(client).showCompleted).toBe(false);
+    new TaskStore(client).showCompleted = true;
+    expect(new TaskStore(client).showCompleted).toBe(true);
+    new TaskStore(client).showCompleted = false;
+    expect(new TaskStore(client).showCompleted).toBe(false);
   });
 });

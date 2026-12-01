@@ -17,21 +17,35 @@
 <!--
   One day's tasks as a listbox, ending with the new-task line. Selection and editing are kept by
   task ID, so they survive changes to the list. Keys (spec "Selection and keys"): ↑/↓ and k/j
-  move, ↓ past the last row and `n` go to the new-task line, Enter edits, Esc leaves and
-  Cmd+Backspace deletes.
+  move, ↓ past the last row and `n` go to the new-task line, Enter edits, `x` completes or
+  uncompletes, Space expands or collapses the notes, Esc collapses or leaves and Cmd+Backspace
+  deletes. A task completed while completed tasks are hidden stays, dimmed, for a grace period
+  (`--grace`), so a mis-click is easy to take back.
 -->
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import type { Attachment } from "svelte/attachments";
-  import { MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
+  import { SvelteSet } from "svelte/reactivity";
+  import { isTextField } from "../keys";
+  import { isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
   import TaskRow from "./TaskRow.svelte";
+
+  /** The grace period if the `--grace` token can't be read (it is the token's value). */
+  const GRACE_FALLBACK_MS = 600;
 
   let { store, day }: { store: TaskStore; day: Date } = $props();
 
-  const tasks = $derived(store.forDay(day));
+  /** Tasks completed in their grace period, still shown while completed tasks are hidden. */
+  const leaving = new SvelteSet<string>();
+  /** The timers that end each grace period. */
+  const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const tasks = $derived(store.forDay(day, leaving));
   /** The selected task, if any. */
   let selectedId = $state<string | null>(null);
   /** The task whose title is being edited, if any. */
   let editingId = $state<string | null>(null);
+  /** The task whose notes are shown, if any. */
+  let expandedId = $state<string | null>(null);
   /** The task a new-task line was opened below (Enter on an edit), if any. */
   let openAfter = $state<string | null>(null);
   let draft = $state("");
@@ -95,6 +109,61 @@
     store.remove(id);
   }
 
+  /**
+   * Completes or uncompletes the task. With completed tasks hidden, a completed one stays for
+   * the grace period, then hides; uncompleting it meanwhile keeps it.
+   */
+  function toggle(id: string) {
+    const task = store.tasks.get(id);
+    if (!task) return;
+    clearTimeout(graceTimers.get(id));
+    graceTimers.delete(id);
+    leaving.delete(id);
+    if (isDone(task)) {
+      store.uncomplete(id);
+      return;
+    }
+    store.complete(id);
+    if (store.showCompleted) return;
+    leaving.add(id);
+    graceTimers.set(
+      id,
+      setTimeout(() => hide(id), graceMs()),
+    );
+  }
+
+  /** Ends a task's grace period; if it hides, the selection moves to the next row. */
+  function hide(id: string) {
+    const i = tasks.findIndex((t) => t.id === id);
+    const task = tasks[i];
+    if (selectedId === id && task && isDone(task) && !store.showCompleted) {
+      selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
+    }
+    graceTimers.delete(id);
+    leaving.delete(id);
+  }
+
+  /** The `--grace` token in milliseconds (the CSS build may write it in seconds). */
+  function graceMs(): number {
+    const v = getComputedStyle(document.documentElement).getPropertyValue("--grace").trim();
+    const n = parseFloat(v);
+    if (!Number.isFinite(n)) return GRACE_FALLBACK_MS;
+    return v.endsWith("ms") ? n : n * 1000;
+  }
+
+  onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
+
+  /** Expands or collapses the task's notes; the task becomes the selected one. */
+  function expand(id: string) {
+    closeBelow();
+    selectedId = id;
+    expandedId = expandedId === id ? null : id;
+  }
+
+  function saveNotes(id: string, notes: string, session: string) {
+    if (store.tasks.has(id)) store.update(id, { notes }, session);
+  }
+
   /** Adds a task to the day, after task `after` (else at the end); returns its ID, if added. */
   function add(title: string, after?: string): string | undefined {
     const trimmed = title.trim();
@@ -142,14 +211,6 @@
 
   const focusOnMount: Attachment<HTMLInputElement> = (el) => el.focus();
 
-  function isTextField(el: EventTarget | null): boolean {
-    return (
-      el instanceof HTMLInputElement ||
-      el instanceof HTMLTextAreaElement ||
-      (el instanceof HTMLElement && el.isContentEditable)
-    );
-  }
-
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
     if (e.metaKey && e.key === "Backspace") {
@@ -176,7 +237,19 @@
         if (selected < 0) return;
         edit(tasks[selected].id);
         break;
+      case "x":
+        if (selected < 0) return;
+        toggle(tasks[selected].id);
+        break;
+      case " ":
+        if (selected < 0) return;
+        expand(tasks[selected].id);
+        break;
       case "Escape":
+        if (expandedId && expandedId === selectedId) {
+          expandedId = null;
+          break;
+        }
         if (selected < 0) return;
         selectedId = null;
         (document.activeElement as HTMLElement | null)?.blur();
@@ -196,10 +269,15 @@
       {task}
       selected={task.id === selectedId}
       editing={task.id === editingId}
+      expanded={task.id === expandedId}
+      leaving={leaving.has(task.id) && !store.showCompleted}
       onselect={() => select(i)}
       onedit={() => edit(task.id)}
       oncommit={(title, next) => commit(task.id, title, next)}
       oncancel={cancel}
+      ontoggle={() => toggle(task.id)}
+      onnotes={(notes, session) => saveNotes(task.id, notes, session)}
+      onexpand={() => expand(task.id)}
     />
     {#if task.id === below}
       <li class="row new" role="option" aria-selected="true">

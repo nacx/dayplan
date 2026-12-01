@@ -18,6 +18,7 @@
   import { onMount } from "svelte";
   import { Window } from "@wailsio/runtime";
   import { createPlannerClient } from "./lib/api/client";
+  import { isTextField } from "./lib/keys";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import TaskList from "./lib/components/TaskList.svelte";
   import Notice from "./lib/components/Notice.svelte";
@@ -30,6 +31,14 @@
     day: "numeric",
   });
 
+  // `h` toggles show completed from anywhere but a text field, like the list's keys.
+  function keydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.key !== "h") return;
+    e.preventDefault();
+    store.showCompleted = !store.showCompleted;
+  }
+
   onMount(() => {
     store
       .start()
@@ -40,9 +49,21 @@
   });
 </script>
 
+<svelte:window onkeydown={keydown} />
+
 <main>
   <header class="drag">
-    <h1>{heading}</h1>
+    <div class="title">
+      <h1>{heading}</h1>
+      <button
+        type="button"
+        class="toggle"
+        aria-pressed={store.showCompleted}
+        onclick={() => (store.showCompleted = !store.showCompleted)}
+      >
+        Show completed
+      </button>
+    </div>
     <Notice message={store.notice} ondismiss={() => (store.notice = null)} />
   </header>
   {#if store.ready}
@@ -59,6 +80,12 @@
   header {
     padding: var(--space-3) var(--space-3) var(--space-4);
   }
+  .title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
   h1 {
     margin: 0;
     font-size: var(--text-xl);
@@ -67,5 +94,24 @@
   }
   .drag {
     --wails-draggable: drag;
+  }
+  /* The one piece of chrome: quiet text that shows its state by colour alone. */
+  .toggle {
+    all: unset;
+    --wails-draggable: no-drag;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius);
+    font-size: var(--text-sm);
+    color: var(--text-faint);
+    transition: color var(--motion-fast) var(--ease);
+  }
+  .toggle:hover {
+    background: var(--surface-hover);
+  }
+  .toggle:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--focus);
+  }
+  .toggle[aria-pressed="true"] {
+    color: var(--accent);
   }
 </style>
