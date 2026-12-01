@@ -26,20 +26,20 @@ test("a failed add is rolled back with a quiet notice", async ({ page }) => {
   const input = page.getByRole("textbox", { name: "New task" });
   await input.fill("Kept");
   await input.press("Enter");
-  await expect(page.getByRole("listitem").filter({ hasText: "Kept" })).toBeVisible();
+  await expect(page.getByRole("option").filter({ hasText: "Kept" })).toBeVisible();
 
   await setDelay(page, 500);
   await failNextWrites(page, 1);
   await input.fill("Lost");
   await input.press("Enter");
-  const lost = page.getByRole("listitem").filter({ hasText: "Lost" });
+  const lost = page.getByRole("option").filter({ hasText: "Lost" });
   await expect(lost).toBeVisible(); // optimistic, before the core answers
   await page.keyboard.type("Draft"); // an edit in progress while the change fails
 
   const notice = page.getByRole("status");
   await expect(notice).toHaveText("Couldn't save — change reverted");
   await expect(lost).toHaveCount(0);
-  await expect(page.getByRole("listitem").filter({ hasText: "Kept" })).toBeVisible();
+  await expect(page.getByRole("option").filter({ hasText: "Kept" })).toBeVisible();
   await expect(input).toBeFocused();
   await expect(input).toHaveValue("Draft");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -49,5 +49,5 @@ test("a failed add is rolled back with a quiet notice", async ({ page }) => {
   await expect(notice).toHaveText("");
 
   await page.reload();
-  await expect(page.getByRole("listitem")).toHaveText(["Kept", ""]);
+  await expect(page.getByRole("option")).toHaveText(["Kept", ""]);
 });

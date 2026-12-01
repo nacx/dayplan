@@ -1,0 +1,98 @@
+/**
+ * Copyright 2026 Ignasi Barrera
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// AC-21: moving through the list and acting on tasks without the mouse.
+import { addTasks, expect, test } from "./fixtures";
+
+// AC-21: ↓/↑ and j/k move the selection row by row, and ↓ past the last row focuses the new-task line.
+test("arrows and j/k move the selection row by row", async ({ page }) => {
+  await page.goto("/");
+  await addTasks(page, "One", "Two", "Three");
+  const input = page.getByRole("textbox", { name: "New task" });
+  await input.blur();
+  const rows = page.getByRole("option");
+  const selected = page.getByRole("option", { selected: true });
+
+  await page.keyboard.press("ArrowDown");
+  await expect(selected).toHaveText("One");
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press("j");
+  await expect(selected).toHaveText("Two");
+  await page.keyboard.press("ArrowDown");
+  await expect(selected).toHaveText("Three");
+  await page.keyboard.press("k");
+  await expect(selected).toHaveText("Two");
+  await page.keyboard.press("ArrowUp");
+  await expect(selected).toHaveText("One");
+  await page.keyboard.press("ArrowUp"); // stays on the first row
+  await expect(selected).toHaveText("One");
+
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await page.keyboard.press("j"); // past the last row
+  await expect(input).toBeFocused();
+  await expect(rows.filter({ hasText: "Three" })).toHaveAttribute("aria-selected", "false");
+
+  // ↑ from the new-task line goes back to the last row.
+  await page.keyboard.press("ArrowUp");
+  await expect(selected).toHaveText("Three");
+  await expect(rows.nth(2)).toBeFocused();
+});
+
+// AC-21: adding, editing, cancelling and deleting all work from the keyboard alone.
+test("every built action is reachable from the keyboard", async ({ page }) => {
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const input = page.getByRole("textbox", { name: "New task" });
+  await expect(input).toBeVisible(); // the list is in
+
+  // n starts a new task; Enter adds it; Esc leaves the line.
+  await page.keyboard.press("n");
+  await expect(input).toBeFocused();
+  for (const title of ["One", "Two", "Three"]) {
+    await page.keyboard.type(title);
+    await page.keyboard.press("Enter");
+  }
+  await page.keyboard.press("Escape");
+  await expect(input).not.toBeFocused();
+  await expect(rows).toHaveText(["One", "Two", "Three", ""]);
+
+  // k from nowhere selects the last row; Enter edits it; Esc cancels.
+  await page.keyboard.press("k");
+  await page.keyboard.press("Enter");
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await page.keyboard.type(" changed");
+  await page.keyboard.press("Escape");
+  await expect(rows).toHaveText(["One", "Two", "Three", ""]);
+
+  // Enter edits again; Enter commits and opens a line below the row; ↑ goes back to it.
+  await page.keyboard.press("k");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText(["One", "Two!", "", "Three", ""]);
+  await expect(input.first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("option", { selected: true })).toHaveText("Two!");
+  await expect(rows).toHaveText(["One", "Two!", "Three", ""]);
+
+  // Cmd+Backspace deletes the selected row.
+  await page.keyboard.press("Meta+Backspace");
+  await expect(rows).toHaveText(["One", "Three", ""]);
+  await expect(page.getByRole("option", { selected: true })).toHaveText("Three");
+});

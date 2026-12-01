@@ -39,6 +39,9 @@ const RANGE_DAYS = 42;
 /** Shown when a change is rolled back. */
 export const ROLLBACK_NOTICE = "Couldn't save — change reverted";
 
+/** The longest title the core accepts (domain.MaxTitleLen); inputs stop at it. */
+export const MAX_TITLE_LEN = 1000;
+
 type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removedIds">;
 
 /** A user intent, applied to the view at once and then sent to the core. */
@@ -312,7 +315,8 @@ export class TaskStore {
   }
 }
 
-function isDone(t: Task): boolean {
+/** Whether the task is completed. */
+export function isDone(t: Task): boolean {
   return t.phase === Phase.DONE;
 }
 

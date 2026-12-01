@@ -16,7 +16,7 @@
 
 // AC-22: the UI never waits for the core, even when every call is slow.
 import type { Page } from "@playwright/test";
-import { expect, setDelay, test } from "./fixtures";
+import { addTasks, expect, setDelay, test } from "./fixtures";
 
 /** Well under the core's artificial delay: a change seen this soon did not wait for it. */
 const AT_ONCE = { timeout: 250 };
@@ -37,7 +37,7 @@ test("adding shows the task at once while the core is slow", async ({ page }) =>
   const input = page.getByRole("textbox", { name: "New task" });
   await input.fill("Slow core");
   await input.press("Enter");
-  await expect(page.getByRole("listitem").filter({ hasText: "Slow core" })).toBeVisible(AT_ONCE);
+  await expect(page.getByRole("option").filter({ hasText: "Slow core" })).toBeVisible(AT_ONCE);
   await expectNoLoadingState(page);
 
   // Rapid adds keep their order, and the core ends up with the same list.
@@ -45,7 +45,7 @@ test("adding shows the task at once while the core is slow", async ({ page }) =>
   await input.press("Enter");
   await input.fill("Third");
   await input.press("Enter");
-  const rows = page.getByRole("listitem");
+  const rows = page.getByRole("option");
   await expect(rows).toHaveText(["Slow core", "Second", "Third", ""], AT_ONCE);
   await expectNoLoadingState(page);
 
@@ -56,5 +56,36 @@ test("adding shows the task at once while the core is slow", async ({ page }) =>
   await expect(rows).toHaveText(["Slow core", "Second", "Third", ""]);
 });
 
-// AC-22: editing, completing and deleting from the list come with the task rows (slices 7 and 8).
-test.fixme("editing, completing and deleting show at once while the core is slow", async () => {});
+// AC-22: with every core call delayed by 1 s, an edited title and a deleted task show at once, with no loading state.
+test("editing and deleting show at once while the core is slow", async ({ page }) => {
+  let answered = 0;
+  page.on("response", (r) => {
+    if (/\/(UpdateTask|DeleteTask)$/.test(r.url()) && r.ok()) answered++;
+  });
+  await page.goto("/");
+  await addTasks(page, "Edit me", "Delete me", "Keep me");
+  await setDelay(page, 1000);
+  const rows = page.getByRole("option");
+
+  await rows.getByText("Edit me").click();
+  await page.getByRole("textbox", { name: "Title" }).fill("Edited");
+  await page.keyboard.press("Enter");
+  await expect(rows.filter({ hasText: "Edited" })).toBeVisible(AT_ONCE);
+  await expectNoLoadingState(page);
+
+  await page.keyboard.press("Escape"); // leaves the line opened below, back to the edited row
+  await page.keyboard.press("j");
+  await expect(page.getByRole("option", { selected: true })).toHaveText("Delete me", AT_ONCE);
+  await page.keyboard.press("Meta+Backspace");
+  await expect(rows).toHaveText(["Edited", "Keep me", ""], AT_ONCE);
+  await expectNoLoadingState(page);
+
+  // Once the core has answered both, it has the same list.
+  await expect.poll(() => answered, { timeout: 10_000 }).toBe(2);
+  await setDelay(page, 0);
+  await page.reload();
+  await expect(rows).toHaveText(["Edited", "Keep me", ""]);
+});
+
+// AC-22: completing comes with the check glyph and the `x` key (slice 8).
+test.fixme("completing shows at once while the core is slow", async () => {});

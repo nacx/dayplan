@@ -20,7 +20,7 @@ import { expect, setNow, test } from "./fixtures";
 test("the list loads at the fixed time and starts empty", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Tuesday, December 1" })).toBeVisible();
-  await expect(page.getByRole("listitem")).toHaveCount(1); // only the "Add a task" row
+  await expect(page.getByRole("option")).toHaveCount(1); // only the "Add a task" row
 });
 
 test("a new task is added and kept by the core", async ({ page }) => {
@@ -28,16 +28,16 @@ test("a new task is added and kept by the core", async ({ page }) => {
   const input = page.getByRole("textbox", { name: "New task" });
   await input.fill("Buy milk");
   await input.press("Enter");
-  await expect(page.getByRole("listitem").filter({ hasText: "Buy milk" })).toBeVisible();
+  await expect(page.getByRole("option").filter({ hasText: "Buy milk" })).toBeVisible();
 
   await page.reload();
-  await expect(page.getByRole("listitem").filter({ hasText: "Buy milk" })).toBeVisible();
+  await expect(page.getByRole("option").filter({ hasText: "Buy milk" })).toBeVisible();
 });
 
 test("each test starts from a fresh database", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "New task" })).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: "Buy milk" })).toHaveCount(0);
+  await expect(page.getByRole("option").filter({ hasText: "Buy milk" })).toHaveCount(0);
 });
 
 test("setNow moves the browser and the core clocks together", async ({ page }) => {
@@ -48,5 +48,5 @@ test("setNow moves the browser and the core clocks together", async ({ page }) =
   await input.fill("Tomorrow's task");
   await input.press("Enter");
   await page.reload();
-  await expect(page.getByRole("listitem").filter({ hasText: "Tomorrow's task" })).toBeVisible();
+  await expect(page.getByRole("option").filter({ hasText: "Tomorrow's task" })).toBeVisible();
 });

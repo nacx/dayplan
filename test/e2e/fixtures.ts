@@ -53,6 +53,20 @@ export async function failNextWrites(page: Page, n: number): Promise<void> {
   await control(page, "fail", { n });
 }
 
+/**
+ * Adds tasks to today through the new-task line at the end of the list, as a user would, and
+ * waits until the core has saved each one.
+ */
+export async function addTasks(page: Page, ...titles: string[]): Promise<void> {
+  const input = page.getByRole("textbox", { name: "New task" }).last();
+  for (const title of titles) {
+    const saved = page.waitForResponse((r) => r.url().endsWith("/AddTask") && r.ok());
+    await input.fill(title);
+    await input.press("Enter");
+    await saved;
+  }
+}
+
 export const test = base.extend<{ fresh: void }>({
   fresh: [
     async ({ page }, use) => {

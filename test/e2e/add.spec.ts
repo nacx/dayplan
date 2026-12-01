@@ -31,7 +31,7 @@ test("a task added from the new-task line appears at the end and the line stays 
   await page.keyboard.type("Second");
   await page.keyboard.press("Enter");
 
-  const rows = page.getByRole("listitem");
+  const rows = page.getByRole("option");
   await expect(rows).toHaveText(["First", "Second", ""]);
   await expect(input).toBeFocused();
 
@@ -48,15 +48,23 @@ test("a blank new-task line adds nothing", async ({ page }) => {
   await input.fill("   ");
   await input.press("Enter");
 
-  await expect(page.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("option")).toHaveCount(1);
   await expect(input).toBeFocused();
   await page.reload();
-  await expect(page.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("option")).toHaveCount(1);
 });
 
-// AC-13: pressing `n` focuses the new-task line (the key table lands in slice 7).
-test.fixme("pressing n starts a new task", async ({ page }) => {
+// AC-13: pressing `n` focuses the new-task line, and a task typed there is added at the end.
+test("pressing n starts a new task", async ({ page }) => {
   await page.goto("/");
+  const input = page.getByRole("textbox", { name: "New task" });
+  await expect(input).toBeVisible(); // the list is in
+  await expect(input).not.toBeFocused();
   await page.keyboard.press("n");
-  await expect(page.getByRole("textbox", { name: "New task" })).toBeFocused();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await page.keyboard.type("From the keyboard");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("option")).toHaveText(["From the keyboard", ""]);
+  await expect(input).toBeFocused();
 });
