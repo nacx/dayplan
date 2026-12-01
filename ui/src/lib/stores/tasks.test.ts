@@ -121,6 +121,47 @@ describe("TaskStore.start", () => {
   });
 });
 
+describe("TaskStore.cover", () => {
+  it("loads the days a rollover brings into range, once, and replays the events meanwhile", async () => {
+    const events = eventQueue();
+    const extension = deferred();
+    const requests: GetSnapshotRequest[] = [];
+    const later = (id: string) =>
+      create(TaskSchema, { id, rank: "1", title: id, day: toPbDate(addDays(new Date(), 43)) });
+    const transport = createRouterTransport(({ service }) => {
+      service(PlannerService, {
+        async getSnapshot(req) {
+          requests.push(req);
+          if (requests.length === 1) return { tasks: [task("a", "1")], revision: 1n };
+          await extension.promise;
+          return { tasks: [task("a", "1"), later("x"), later("y")], revision: 3n };
+        },
+        watchChanges: (_req, ctx) => events.stream(ctx.signal),
+      });
+    });
+    const store = new TaskStore(createClient(PlannerService, transport));
+    await store.start();
+
+    store.cover(new Date()); // the loaded range already covers today
+    store.cover(addDays(new Date(), 1));
+    store.cover(addDays(new Date(), 1)); // and now tomorrow
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1].from).toEqual(toPbDate(addDays(new Date(), 43)));
+    expect(requests[1].to).toEqual(toPbDate(addDays(new Date(), 43)));
+
+    // Events while the extension loads wait for it, then apply over it.
+    events.push({ revision: 2n, upserted: [later("x")] });
+    events.push({ revision: 3n, removedIds: ["y"] });
+    events.push({ revision: 4n, upserted: [task("a", "1", "a renamed")] });
+    extension.resolve();
+    await vi.waitFor(() => expect(store.revision).toBe(4n));
+    expect([...store.tasks.keys()].sort()).toEqual(["a", "x"]);
+    expect(store.tasks.get("a")?.title).toBe("a renamed");
+    expect(requests).toHaveLength(2);
+    store.stop();
+  });
+});
+
 /** A started store over a fake core holding `initial` at revision 1, with the given handlers. */
 async function startedStore(
   initial: Task[],

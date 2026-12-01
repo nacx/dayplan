@@ -94,6 +94,10 @@ export class TaskStore {
   #tail: Promise<void> = Promise.resolve();
   /** This client's undo history, as the core is expected to hold it. */
   #mirror = new UndoMirror();
+  /** The last day of the loaded range, once started; events keep every loaded task current. */
+  #loadedTo: Date | undefined;
+  /** The snapshot loads, one after another: the pages after the first, then range extensions. */
+  #loading: Promise<void> = Promise.resolve();
 
   constructor(client: PlannerClient) {
     this.#client = client;
@@ -145,15 +149,35 @@ export class TaskStore {
     this.revision = first.revision;
     this.#render();
     this.ready = true;
+    this.#loadedTo = addDays(today, RANGE_DAYS);
     this.#buffered = [];
     void this.#consume(it);
-    void this.#loadRest(range, first.nextPageToken);
+    this.#loading = this.#loadRest(range, first.nextPageToken);
   }
 
-  /** Fetches the pages after the first one, then replays the events buffered meanwhile. */
-  async #loadRest(range: { from: PbDate; to: PbDate }, token: string): Promise<void> {
+  /**
+   * Extends the loaded range to RANGE_DAYS after `day` (the new today after a rollover), loading
+   * the days not loaded yet in the background. Earlier days stay loaded.
+   */
+  cover(day: Date): void {
+    const loaded = this.#loadedTo;
+    const to = addDays(day, RANGE_DAYS);
+    if (!loaded || dayKey(toPbDate(to)) <= dayKey(toPbDate(loaded))) return;
+    this.#loadedTo = to;
+    const range = { from: toPbDate(addDays(loaded, 1)), to: toPbDate(to) };
+    this.#loading = this.#loading.then(() => {
+      this.#buffered = [];
+      return this.#loadRest(range);
+    });
+  }
+
+  /**
+   * Fetches a range's pages from `token` (from the first page when undefined), then replays the
+   * events buffered meanwhile.
+   */
+  async #loadRest(range: { from: PbDate; to: PbDate }, token?: string): Promise<void> {
     try {
-      while (token) {
+      while (token !== "") {
         const page = await this.#client.getSnapshot(
           { ...range, pageToken: token },
           { signal: this.#abort.signal },

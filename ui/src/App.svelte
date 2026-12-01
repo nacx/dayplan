@@ -20,16 +20,18 @@
   import { createPlannerClient } from "./lib/api/client";
   import { isTextField } from "./lib/keys";
   import { TaskStore } from "./lib/stores/tasks.svelte";
+  import { Today } from "./lib/today.svelte";
   import TaskList from "./lib/components/TaskList.svelte";
   import Notice from "./lib/components/Notice.svelte";
 
   const store = new TaskStore(createPlannerClient());
-  const today = new Date();
-  const heading = today.toLocaleDateString(undefined, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
+  // The list follows the day: past midnight the heading and the list move to the new today,
+  // while selection and editing, kept by task ID, stay as they were.
+  const today = new Today();
+  const heading = $derived(
+    today.date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }),
+  );
+  $effect(() => store.cover(today.date));
 
   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
   // `h` toggles show completed, Cmd+Z undoes and Cmd+Shift+Z redoes.
@@ -47,12 +49,16 @@
   }
 
   onMount(() => {
+    today.start();
     store
       .start()
       .catch((err) => console.error("dayplan: failed to load", err))
       // The window starts hidden; show it once the first real paint is ready.
       .finally(() => requestAnimationFrame(() => void Window.Show().catch(() => {})));
-    return () => store.stop();
+    return () => {
+      today.stop();
+      store.stop();
+    };
   });
 </script>
 
@@ -74,7 +80,7 @@
     <Notice message={store.notice} ondismiss={() => (store.notice = null)} />
   </header>
   {#if store.ready}
-    <TaskList {store} day={today} />
+    <TaskList {store} day={today.date} />
   {/if}
 </main>
 
