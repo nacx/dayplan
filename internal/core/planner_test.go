@@ -15,6 +15,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -200,6 +201,99 @@ func TestAddTaskStoreConflict(t *testing.T) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 	assertUnchanged(t, s, 0)
+}
+
+func TestAddTaskAfter(t *testing.T) {
+	ctx := context.Background()
+	seed := []domain.Task{
+		{ID: "a", Day: today, Rank: "V"},
+		{ID: "b", Day: today, Rank: "l"},
+		{ID: "c", Day: today, Rank: "s"},
+		{ID: "carried", Day: today.AddDays(-2), Rank: "x"},
+		{ID: "future", Day: today.AddDays(3), Rank: "1"},
+		{ID: "sub", Day: today, Rank: "W", ParentID: "a"},
+	}
+	tests := []struct {
+		name  string
+		after domain.ID
+		want  []domain.ID // today's top-level order after the add ("t001" is the new task)
+	}{
+		{"none appends", "", []domain.ID{"a", "b", "c", "t001"}},
+		{"middle", "a", []domain.ID{"a", "t001", "b", "c"}},
+		{"end", "c", []domain.ID{"a", "b", "c", "t001"}},
+		{"carried over goes first", "carried", []domain.ID{"t001", "a", "b", "c"}},
+		{"later day goes last", "future", []domain.ID{"a", "b", "c", "t001"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newService(t, newMemStore(seed...))
+			if _, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "new", After: tt.after}); err != nil {
+				t.Fatal(err)
+			}
+			if got := topLevelOrder(s, today); !slices.Equal(got, tt.want) {
+				t.Errorf("order = %v, want %v", got, tt.want)
+			}
+
+			// Undo and redo put it back in the same place: the step holds the whole task.
+			if _, err := s.Undo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Redo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			if got := topLevelOrder(s, today); !slices.Equal(got, tt.want) {
+				t.Errorf("order after undo and redo = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAddTaskAfterFails(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name     string
+		after    domain.ID
+		storeErr error
+		want     error
+	}{
+		{"unknown task", "missing", nil, ErrNotFound},
+		{"store failure", "a", errors.New("disk full"), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMemStore(domain.Task{ID: "a", Day: today, Rank: "V"})
+			s := newService(t, store)
+			events := s.Subscribe(ctx)
+			<-events // baseline
+			store.err = tt.storeErr
+
+			_, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "new", After: tt.after})
+			if err == nil || (tt.want != nil && !errors.Is(err, tt.want)) {
+				t.Fatalf("err = %v, want %v", err, cmp.Or(tt.want, tt.storeErr))
+			}
+			assertNoEvent(t, events)
+			assertUnchanged(t, s, 1)
+			if h := s.history.get("c1"); h != nil && len(h.undo) != 0 {
+				t.Errorf("recorded %d undo steps after a failed add", len(h.undo))
+			}
+		})
+	}
+}
+
+// topLevelOrder returns the IDs of day's own top-level tasks, in order.
+func topLevelOrder(s *Service, day domain.Day) []domain.ID {
+	var ts []domain.Task
+	for _, t := range s.tasks {
+		if t.Day == day && t.ParentID == "" {
+			ts = append(ts, t)
+		}
+	}
+	sortTasks(ts)
+	ids := make([]domain.ID, len(ts))
+	for i, t := range ts {
+		ids[i] = t.ID
+	}
+	return ids
 }
 
 func TestUpdateTask(t *testing.T) {

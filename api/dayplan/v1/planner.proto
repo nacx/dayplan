@@ -208,6 +208,14 @@ message AddTaskRequest {
     (buf.validate.field).string.uuid = true,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
   ];
+  // Optional task (UUID) to insert after: the new task is placed right after it in its day's
+  // order. If that task's day is earlier than the new task's day (carried over), the new task
+  // goes first in its own day; if it is later, last. Empty means at the end. An unknown or
+  // deleted task is NOT_FOUND.
+  string after_task_id = 5 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
 }
 
 // AddTaskResponse is the outcome of AddTask.

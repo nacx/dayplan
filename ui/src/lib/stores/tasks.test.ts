@@ -32,7 +32,7 @@ import {
   type GetSnapshotRequest,
   type Task,
 } from "../../gen/dayplan/v1/planner_pb";
-import { toPbDate } from "../day";
+import { addDays, toPbDate } from "../day";
 import { ROLLBACK_NOTICE, TaskStore } from "./tasks.svelte";
 
 const today = toPbDate(new Date());
@@ -239,6 +239,40 @@ describe("TaskStore mutations", () => {
     events.push({ revision: 3n, upserted: [{ ...task("a", "1", "mine"), notes: "theirs" }] });
     await vi.waitFor(() => expect(store.revision).toBe(3n));
     expect(store.tasks.get("a")?.title).toBe("mine");
+    store.stop();
+  });
+
+  it("predict an add after a task where the core places it", async () => {
+    const pending = deferred();
+    const sent: (string | undefined)[] = [];
+    const carried = create(TaskSchema, {
+      id: "x",
+      rank: "z",
+      title: "x",
+      day: toPbDate(addDays(new Date(), -2)),
+    });
+    const { store } = await startedStore([task("a", "1"), task("b", "2"), carried], {
+      async addTask(req) {
+        sent.push(req.afterTaskId);
+        await pending.promise;
+        throw new ConnectError("slow", Code.Unavailable);
+      },
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    store.add("after a", new Date(), "a");
+    expect(titles(store)).toEqual(["x", "a", "after a", "b"]);
+    store.add("after b", new Date(), "b");
+    expect(titles(store)).toEqual(["x", "a", "after a", "b", "after b"]);
+    store.add("after x", new Date(), "x");
+    expect(titles(store)).toEqual(["x", "after x", "a", "after a", "b", "after b"]);
+    store.add("after unknown", new Date(), "gone");
+    expect(titles(store).at(-1)).toBe("after unknown");
+    await vi.waitFor(() => expect(sent).toEqual(["a"]));
+
+    pending.resolve();
+    await vi.waitFor(() => expect(sent).toEqual(["a", "b", "x", "gone"]));
+    vi.restoreAllMocks();
     store.stop();
   });
 });

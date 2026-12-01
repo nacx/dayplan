@@ -16,9 +16,9 @@
 
 # Today list: acceptance criteria
 
-Every acceptance criterion of the today-list feature and where it is tested. AC-1..AC-12 are
-API-level tests in this folder (package `todaylist_test`, one test per AC, each marked with a
-`// AC-n: ...` comment). AC-13..AC-24 drive the real UI against the real core and live in
+Every acceptance criterion of the today-list feature and where it is tested. AC-1..AC-12 and
+AC-25 are API-level tests in this folder (package `todaylist_test`, one test per AC, each marked
+with a `// AC-n: ...` comment). AC-13..AC-24 drive the real UI against the real core and live in
 `test/e2e`.
 
 | AC | Name | Given / When / Then | Tested in |
@@ -36,7 +36,7 @@ API-level tests in this folder (package `todaylist_test`, one test per AC, each 
 | AC-11 | Errors change nothing | Given a planner, When a client updates, completes, deletes etc. an unknown id, Then it gets not-found; When it sends an empty add title, an over-long title, or no `client_id`, Then it gets invalid-argument; and in every case the snapshot is unchanged. | `test/acceptance/today-list/errors_test.go` (`TestAC11_ErrorsChangeNothing`) |
 | AC-12 | Paginated snapshot | Given more tasks in range than one page, When a client pages through `GetSnapshot` with a small page size, Then it receives every task exactly once, the last page has no next token, and a page size above the maximum is clamped (not rejected). | `test/acceptance/today-list/snapshot_test.go` (`TestAC12_PaginatedSnapshot`) |
 | AC-13 | Add in place | Given today's list, When the user clicks the empty line (or presses `n`), types a title and presses Enter, Then the task appears at the end at once and the new-task line is still focused; a blank Enter adds nothing. | `test/e2e/add.spec.ts` |
-| AC-14 | Edit title in place | Given a task, When the user clicks its title (or selects it and presses Enter), changes it and presses Enter, Then the row shows the new title, a new-task line opens directly below, and after a reload the title is kept; Esc instead restores the old title. | `test/e2e/edit.spec.ts` |
+| AC-14 | Edit title in place | Given a task, When the user clicks its title (or selects it and presses Enter), changes it and presses Enter, Then the row shows the new title, a new-task line opens directly below, a task typed there is added right below the edited row (and stays there after a reload), and after a reload the title is kept; Esc instead restores the old title. | `test/e2e/edit.spec.ts` |
 | AC-15 | Empty title deletes | Given a task, When the user clears its title and commits, Then the task disappears, and Cmd+Z brings it back. | `test/e2e/edit.spec.ts` |
 | AC-16 | Notes in place | Given a task, When the user presses Space (or clicks the disclosure), types notes, and collapses, Then the notes persist across reload, the row shows the notes glyph, and the rest of the list stays visible throughout. | `test/e2e/notes.spec.ts` |
 | AC-17 | Complete with grace period | Given show-completed off, When the user presses `x` on a task (or clicks its check glyph), Then it is shown dimmed and then hidden after about 600 ms; pressing `x` again before it hides keeps it visible and unfinished. | `test/e2e/complete.spec.ts` |
@@ -47,3 +47,4 @@ API-level tests in this folder (package `todaylist_test`, one test per AC, each 
 | AC-22 | Never wait | Given the core is slowed down artificially (each call delayed), When the user adds, edits, completes or deletes, Then the list reflects the change within one frame, and no spinner or loading state is ever shown. | `test/e2e/never-wait.spec.ts` |
 | AC-23 | Failure rolls back quietly | Given the core rejects a mutation, When the user performs it, Then the change is reverted in place and a quiet inline notice appears and dismisses itself; no dialog appears. | `test/e2e/failure.spec.ts` |
 | AC-24 | Day rollover | Given the app open at 23:59 with an unfinished task today, When the clock passes midnight, Then within a minute the heading shows the new date and the task is listed as carried over. | `test/e2e/rollover.spec.ts` |
+| AC-25 | Add right after a task | Given today's tasks A, B, C, When a client adds "N" positioned after A, Then today's order is A, N, B, C; and Given a task X carried over from an earlier day, When a client adds "M" after X, Then M is today's first own task (after the carried-over rows); and When the given task doesn't exist, Then the call fails with not-found and nothing changes. | `test/acceptance/today-list` (to be filled by the test writer) |

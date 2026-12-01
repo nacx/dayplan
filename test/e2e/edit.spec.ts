@@ -71,8 +71,13 @@ test("a title edited from the keyboard is saved", async ({ page }) => {
   await expect(rows).toHaveText(["Buy milk", "Call mum tonight", ""]);
 });
 
-// AC-14: a task typed on the line opened below an edit is added, and the line stays focused.
-test("the line opened below an edit adds a task", async ({ page }) => {
+// AC-14: tasks typed on the line opened below an edit go right below the edited row, in the
+// order typed, the line stays focused below them, and they stay there after a reload.
+test("the line opened below an edit adds tasks right below the edited row", async ({ page }) => {
+  let added = 0;
+  page.on("response", (r) => {
+    if (r.url().endsWith("/AddTask") && r.ok()) added++;
+  });
   await page.goto("/");
   await addTasks(page, "Buy milk", "Call mum");
   const rows = page.getByRole("option");
@@ -81,15 +86,19 @@ test("the line opened below an edit adds a task", async ({ page }) => {
   const below = page.getByRole("textbox", { name: "New task" }).first();
   await expect(below).toBeFocused();
 
-  const add = saved(page, "AddTask");
   await page.keyboard.type("Water plants");
   await page.keyboard.press("Enter");
-  await expect(rows.filter({ hasText: "Water plants" })).toHaveCount(1);
+  await expect(rows).toHaveText(["Buy milk", "Water plants", "", "Call mum", ""]);
   await expect(below).toBeFocused();
   await expect(below).toHaveValue("");
-  await add;
+  await page.keyboard.type("Feed the cat");
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText(["Buy milk", "Water plants", "Feed the cat", "", "Call mum", ""]);
+  await expect(below).toBeFocused();
+
+  await expect.poll(() => added).toBe(4);
   await page.reload();
-  await expect(rows.filter({ hasText: "Water plants" })).toHaveCount(1);
+  await expect(rows).toHaveText(["Buy milk", "Water plants", "Feed the cat", "Call mum", ""]);
 });
 
 // AC-14: clicking elsewhere commits the edit.

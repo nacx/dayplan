@@ -459,7 +459,12 @@ type AddTaskRequest struct {
 	// Optional client-chosen ID (UUID), so the client can refer to the task before the response
 	// arrives. Empty means the server generates one. An ID that was ever used, including by a
 	// deleted task, is ALREADY_EXISTS; a retry with a used ID is not idempotent.
-	TaskId        string `protobuf:"bytes,4,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	TaskId string `protobuf:"bytes,4,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// Optional task (UUID) to insert after: the new task is placed right after it in its day's
+	// order. If that task's day is earlier than the new task's day (carried over), the new task
+	// goes first in its own day; if it is later, last. Empty means at the end. An unknown or
+	// deleted task is NOT_FOUND.
+	AfterTaskId   string `protobuf:"bytes,5,opt,name=after_task_id,json=afterTaskId,proto3" json:"after_task_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -518,6 +523,13 @@ func (x *AddTaskRequest) GetDay() *date.Date {
 func (x *AddTaskRequest) GetTaskId() string {
 	if x != nil {
 		return x.TaskId
+	}
+	return ""
+}
+
+func (x *AddTaskRequest) GetAfterTaskId() string {
+	if x != nil {
+		return x.AfterTaskId
 	}
 	return ""
 }
@@ -1389,13 +1401,14 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\x13GetSnapshotResponse\x12&\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x10.dayplan.v1.TaskR\x05tasks\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12&\n" +
-	"\x0fnext_page_token\x18\x03 \x01(\tR\rnextPageToken\"\xa5\x01\n" +
+	"\x0fnext_page_token\x18\x03 \x01(\tR\rnextPageToken\"\xd6\x01\n" +
 	"\x0eAddTaskRequest\x12&\n" +
 	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12 \n" +
 	"\x05title\x18\x02 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xe8\aR\x05title\x12#\n" +
 	"\x03day\x18\x03 \x01(\v2\x11.google.type.DateR\x03day\x12$\n" +
-	"\atask_id\x18\x04 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06taskId\"S\n" +
+	"\atask_id\x18\x04 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06taskId\x12/\n" +
+	"\rafter_task_id\x18\x05 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\vafterTaskId\"S\n" +
 	"\x0fAddTaskResponse\x12$\n" +
 	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\"\xde\x05\n" +

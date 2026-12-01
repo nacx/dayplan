@@ -114,14 +114,17 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := cmd.ID
-	if id == "" {
-		id = s.newID()
-	} else if _, ok := s.tasks[id]; ok {
-		return Result{}, fmt.Errorf("%w: task %q", ErrConflict, id)
+	if id != "" {
+		if _, ok := s.tasks[id]; ok {
+			return Result{}, fmt.Errorf("%w: task %q", ErrConflict, id)
+		}
 	}
-	rank, err := domain.RankBetween(s.lastRank(day, ""), "")
+	rank, err := s.newRank(day, cmd.After)
 	if err != nil {
 		return Result{}, fmt.Errorf("rank new task: %w", err)
+	}
+	if id == "" {
+		id = s.newID()
 	}
 	t := domain.Task{
 		ID:        id,
@@ -384,6 +387,38 @@ func (s *Service) lastRank(day domain.Day, parent domain.ID) string {
 		}
 	}
 	return last
+}
+
+// newRank returns the rank of a new top-level task on day: right after the task after, or at
+// the end when after is empty. An after task on an earlier day (carried over) puts it first in
+// day, one on a later day last. Must be called with mu held.
+func (s *Service) newRank(day domain.Day, after domain.ID) (string, error) {
+	if after == "" {
+		return domain.RankBetween(s.lastRank(day, ""), "")
+	}
+	a, err := s.get(after)
+	if err != nil {
+		return "", err
+	}
+	switch c := a.Day.Compare(day); {
+	case c < 0:
+		return domain.RankBetween("", s.nextRank(day, "", ""))
+	case c > 0:
+		return domain.RankBetween(s.lastRank(day, ""), "")
+	}
+	return domain.RankBetween(a.Rank, s.nextRank(day, "", a.Rank))
+}
+
+// nextRank returns the lowest rank above rank among the children of parent on day ("" if
+// none). Must be called with mu held.
+func (s *Service) nextRank(day domain.Day, parent domain.ID, rank string) string {
+	next := ""
+	for _, t := range s.tasks {
+		if t.Day == day && t.ParentID == parent && t.Rank > rank && (next == "" || t.Rank < next) {
+			next = t.Rank
+		}
+	}
+	return next
 }
 
 // sortTasks orders tasks by day, then rank, then ID for a deterministic result.

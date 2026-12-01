@@ -32,6 +32,7 @@ import {
 } from "../../gen/dayplan/v1/planner_pb";
 import { clientId, type PlannerClient } from "../api/client";
 import { addDays, dayKey, toPbDate } from "../day";
+import { rankBetween } from "../rank";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
 const RANGE_DAYS = 42;
@@ -46,7 +47,7 @@ type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removed
 
 /** A user intent, applied to the view at once and then sent to the core. */
 type Op =
-  | { kind: "add"; task: Task } // client-chosen id: crypto.randomUUID()
+  | { kind: "add"; task: Task; after?: string } // client-chosen id: crypto.randomUUID()
   | { kind: "update"; id: string; title?: string; notes?: string; session?: string }
   | { kind: "complete" | "uncomplete" | "delete"; id: string };
 
@@ -158,17 +159,20 @@ export class TaskStore {
     this.#settle();
   }
 
-  /** Adds a task with the given title at the end of `day` (default today); returns its ID. */
-  add(title: string, day: Date = new Date()): string {
+  /**
+   * Adds a task with the given title to `day` (default today), right after task `after` or, when
+   * not given, at the end; returns its ID.
+   */
+  add(title: string, day: Date = new Date(), after?: string): string {
     const pbDay = toPbDate(day);
     const task = create(TaskSchema, {
       id: crypto.randomUUID(),
       title,
       day: pbDay,
-      rank: this.#rankAfterLast(pbDay),
+      rank: after ? this.#rankAfter(pbDay, after) : this.#rankAfterLast(pbDay),
       phase: Phase.TODO,
     });
-    this.#push({ kind: "add", task });
+    this.#push({ kind: "add", task, after });
     return task.id;
   }
 
@@ -221,7 +225,8 @@ export class TaskStore {
     switch (op.kind) {
       case "add": {
         const { id, title, day } = op.task;
-        return changed(await this.#client.addTask({ clientId, taskId: id, title, day }, opts));
+        const req = { clientId, taskId: id, title, day, afterTaskId: op.after };
+        return changed(await this.#client.addTask(req, opts));
       }
       case "update": {
         const paths = [];
@@ -308,6 +313,26 @@ export class TaskStore {
       if (!t.parentId && dayKey(t.day) === key && t.rank > last) last = t.rank;
     }
     return last + "z";
+  }
+
+  /**
+   * The rank the core gives a task added to `day` after task `after` (AddTaskRequest
+   * after_task_id): right after it among the day's top-level tasks; first in the day when it is
+   * carried over from an earlier day, last when it is on a later one or not in the view.
+   */
+  #rankAfter(day: PbDate, after: string): string {
+    const a = this.tasks.get(after);
+    const key = dayKey(day);
+    const afterKey = a && dayKey(a.day);
+    if (!a || !afterKey || afterKey > key) return this.#rankAfterLast(day);
+    const prev = afterKey < key ? "" : a.rank;
+    let next = "";
+    for (const t of this.tasks.values()) {
+      if (!t.parentId && dayKey(t.day) === key && t.rank > prev && (!next || t.rank < next)) {
+        next = t.rank;
+      }
+    }
+    return rankBetween(prev, next);
   }
 
   stop(): void {

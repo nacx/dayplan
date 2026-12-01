@@ -108,6 +108,10 @@ type AddTask struct {
 	Title string
 	// Day to plan the task for; the zero Day means today.
 	Day domain.Day
+	// After is an optional task to insert right after in Day's order; empty means at the end.
+	// If its day is earlier than Day (carried over) the task goes first in Day, if later, last.
+	// An unknown task is ErrNotFound.
+	After domain.ID
 }
 
 // UpdateTask is the command to change the free-text fields of a task.

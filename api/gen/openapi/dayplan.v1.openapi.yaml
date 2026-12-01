@@ -404,6 +404,15 @@ components:
             Optional client-chosen ID (UUID), so the client can refer to the task before the response
              arrives. Empty means the server generates one. An ID that was ever used, including by a
              deleted task, is ALREADY_EXISTS; a retry with a used ID is not idempotent.
+        afterTaskId:
+          type: string
+          title: after_task_id
+          format: uuid
+          description: |-
+            Optional task (UUID) to insert after: the new task is placed right after it in its day's
+             order. If that task's day is earlier than the new task's day (carried over), the new task
+             goes first in its own day; if it is later, last. Empty means at the end. An unknown or
+             deleted task is NOT_FOUND.
       title: AddTaskRequest
       additionalProperties: false
       description: AddTaskRequest creates a task.

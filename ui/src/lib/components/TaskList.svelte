@@ -95,9 +95,10 @@
     store.remove(id);
   }
 
-  function add(title: string) {
+  /** Adds a task to the day, after task `after` (else at the end); returns its ID, if added. */
+  function add(title: string, after?: string): string | undefined {
     const trimmed = title.trim();
-    if (trimmed) store.add(trimmed, day);
+    if (trimmed) return store.add(trimmed, day, after);
   }
 
   // Optimistic: the task shows at once and the line stays focused for the next one.
@@ -107,10 +108,13 @@
     draft = "";
   }
 
+  // The task goes right below the row the line was opened after, and the line moves below it
+  // for the next one, so tasks typed in a row keep their order.
   function submitBelow(e: SubmitEvent) {
     e.preventDefault();
-    add(belowDraft);
+    const id = add(belowDraft, openAfter ?? undefined);
     belowDraft = "";
+    if (id) openAfter = id;
   }
 
   function closeBelow() {

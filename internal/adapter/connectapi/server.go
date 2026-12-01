@@ -71,6 +71,7 @@ func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.Add
 		ID:     domain.ID(req.Msg.GetTaskId()),
 		Title:  req.Msg.GetTitle(),
 		Day:    dayFromProto(req.Msg.GetDay()),
+		After:  domain.ID(req.Msg.GetAfterTaskId()),
 	})
 	if err != nil {
 		return nil, toConnectError(err)
