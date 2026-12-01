@@ -44,6 +44,7 @@ type Service struct {
 	tasks    map[domain.ID]domain.Task
 	revision uint64
 	subs     map[chan ChangeEvent]struct{}
+	history  histories
 }
 
 var _ Planner = (*Service)(nil)
@@ -121,9 +122,9 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	// Insert, not Upsert: the store also rejects an ID used by a deleted task, which the
-	// in-memory check above can't see.
-	ev, err := s.apply(ctx, cmd.Client, Mutation{Insert: []domain.Task{t}})
+	// apply inserts it (see there): the store also rejects an ID used by a deleted task, which
+	// the in-memory check above can't see.
+	ev, err := s.apply(ctx, cmd.Client, change(id, nil, &t), true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
@@ -151,10 +152,11 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, err := s.get(cmd.ID)
+	old, err := s.get(cmd.ID)
 	if err != nil {
 		return Result{}, err
 	}
+	t := old
 	if cmd.Title != nil {
 		t.Title = title
 	}
@@ -162,7 +164,9 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 		t.Notes = *cmd.Notes
 	}
 	t.UpdatedAt = s.clock.Now()
-	ev, err := s.apply(ctx, cmd.Client, Mutation{Upsert: []domain.Task{t}})
+	st := change(t.ID, &old, &t)
+	st.session = cmd.Session
+	ev, err := s.apply(ctx, cmd.Client, st, true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
@@ -176,15 +180,15 @@ func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, err := s.get(cmd.ID)
+	old, err := s.get(cmd.ID)
 	if err != nil {
 		return Result{}, err
 	}
-	if t.Done() {
-		return Result{Task: t, Revision: s.revision}, nil
+	if old.Done() {
+		return Result{Task: old, Revision: s.revision}, nil
 	}
-	t = t.Complete(s.clock.Now())
-	ev, err := s.apply(ctx, cmd.Client, Mutation{Upsert: []domain.Task{t}})
+	t := old.Complete(s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
@@ -198,15 +202,15 @@ func (s *Service) UncompleteTask(ctx context.Context, cmd UncompleteTask) (Resul
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, err := s.get(cmd.ID)
+	old, err := s.get(cmd.ID)
 	if err != nil {
 		return Result{}, err
 	}
-	if !t.Done() {
-		return Result{Task: t, Revision: s.revision}, nil
+	if !old.Done() {
+		return Result{Task: old, Revision: s.revision}, nil
 	}
-	t = t.Reopen(s.clock.Now())
-	ev, err := s.apply(ctx, cmd.Client, Mutation{Upsert: []domain.Task{t}})
+	t := old.Reopen(s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
@@ -220,24 +224,59 @@ func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.get(cmd.ID); err != nil {
+	old, err := s.get(cmd.ID)
+	if err != nil {
 		return ChangeEvent{}, err
 	}
-	ev, err := s.apply(ctx, cmd.Client, Mutation{Remove: []domain.ID{cmd.ID}})
+	ev, err := s.apply(ctx, cmd.Client, change(cmd.ID, &old, nil), true)
 	if err != nil {
 		return ChangeEvent{}, fmt.Errorf("delete task: %w", err)
 	}
 	return ev, nil
 }
 
-// Undo implements Planner.
-func (s *Service) Undo(context.Context, ClientID) (ChangeEvent, error) {
-	return ChangeEvent{}, fmt.Errorf("undo: %w", ErrUnimplemented)
+// Undo implements Planner. It reverts the newest step of client's undo stack and moves it
+// onto the redo stack.
+func (s *Service) Undo(ctx context.Context, client ClientID) (ChangeEvent, error) {
+	if err := validClient(client); err != nil {
+		return ChangeEvent{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.history.get(client)
+	if h == nil || len(h.undo) == 0 {
+		return ChangeEvent{Revision: s.revision}, nil
+	}
+	st := h.undo[len(h.undo)-1]
+	ev, err := s.apply(ctx, client, st.inverse(), false)
+	if err != nil {
+		return ChangeEvent{}, fmt.Errorf("undo: %w", err)
+	}
+	h.undo = h.undo[:len(h.undo)-1]
+	h.redo = append(h.redo, st)
+	return ev, nil
 }
 
-// Redo implements Planner.
-func (s *Service) Redo(context.Context, ClientID) (ChangeEvent, error) {
-	return ChangeEvent{}, fmt.Errorf("redo: %w", ErrUnimplemented)
+// Redo implements Planner. It re-applies the newest step of client's redo stack and moves it
+// back onto the undo stack.
+func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error) {
+	if err := validClient(client); err != nil {
+		return ChangeEvent{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.history.get(client)
+	if h == nil || len(h.redo) == 0 {
+		return ChangeEvent{Revision: s.revision}, nil
+	}
+	st := h.redo[len(h.redo)-1]
+	ev, err := s.apply(ctx, client, st, false)
+	if err != nil {
+		return ChangeEvent{}, fmt.Errorf("redo: %w", err)
+	}
+	h.redo = h.redo[:len(h.redo)-1]
+	h.undo = append(h.undo, st)
+	return ev, nil
 }
 
 // Subscribe implements Planner.
@@ -256,10 +295,25 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 	return ch
 }
 
-// apply is the one write path for every command: it persists m, then updates the in-memory
-// graph and publishes the change on behalf of client. If the store fails nothing changes and
+// apply is the one write path for every command, undo and redo: it persists st, then updates
+// the in-memory graph, records st in client's undo history if record is set, and publishes the
+// change on behalf of client. If the store fails nothing changes, nothing is recorded and
 // nothing is published. Must be called with mu held.
-func (s *Service) apply(ctx context.Context, client ClientID, m Mutation) (ChangeEvent, error) {
+func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
+	m := st.mutation()
+	if record {
+		// A new intent that brings a task into existence creates it: Insert, so the store also
+		// rejects an ID used by a deleted task. Undo and redo of an add upsert that same row.
+		var upsert []domain.Task
+		for _, t := range m.Upsert {
+			if st.before[t.ID] == nil {
+				m.Insert = append(m.Insert, t)
+			} else {
+				upsert = append(upsert, t)
+			}
+		}
+		m.Upsert = upsert
+	}
 	if err := s.store.Apply(ctx, m); err != nil {
 		return ChangeEvent{}, err
 	}
@@ -269,6 +323,9 @@ func (s *Service) apply(ctx context.Context, client ClientID, m Mutation) (Chang
 	}
 	for _, id := range m.Remove {
 		delete(s.tasks, id)
+	}
+	if record {
+		s.history.getOrCreate(client).push(st)
 	}
 	ev := ChangeEvent{Origin: client, Upserted: upserted, Removed: m.Remove}
 	s.publish(ev)

@@ -125,13 +125,29 @@ func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.
 }
 
 // Undo implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) Undo(context.Context, *connect.Request[dayplanv1.UndoRequest]) (*connect.Response[dayplanv1.UndoResponse], error) {
-	return nil, toConnectError(core.ErrUnimplemented)
+func (s *Server) Undo(ctx context.Context, req *connect.Request[dayplanv1.UndoRequest]) (*connect.Response[dayplanv1.UndoResponse], error) {
+	ev, err := s.planner.Undo(ctx, core.ClientID(req.Msg.GetClientId()))
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.UndoResponse{
+		Upserted:   tasksToProto(ev.Upserted),
+		RemovedIds: idsToProto(ev.Removed),
+		Revision:   ev.Revision,
+	}), nil
 }
 
 // Redo implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) Redo(context.Context, *connect.Request[dayplanv1.RedoRequest]) (*connect.Response[dayplanv1.RedoResponse], error) {
-	return nil, toConnectError(core.ErrUnimplemented)
+func (s *Server) Redo(ctx context.Context, req *connect.Request[dayplanv1.RedoRequest]) (*connect.Response[dayplanv1.RedoResponse], error) {
+	ev, err := s.planner.Redo(ctx, core.ClientID(req.Msg.GetClientId()))
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.RedoResponse{
+		Upserted:   tasksToProto(ev.Upserted),
+		RemovedIds: idsToProto(ev.Removed),
+		Revision:   ev.Revision,
+	}), nil
 }
 
 // WatchChanges implements dayplanv1connect.PlannerServiceHandler.
@@ -164,8 +180,6 @@ func toConnectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, core.ErrConflict):
 		return connect.NewError(connect.CodeAlreadyExists, err)
-	case errors.Is(err, core.ErrUnimplemented):
-		return connect.NewError(connect.CodeUnimplemented, err)
 	default:
 		return connect.NewError(connect.CodeInternal, err)
 	}

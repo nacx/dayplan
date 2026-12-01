@@ -86,16 +86,20 @@ func tasksToProto(ts []domain.Task) []*dayplanv1.Task {
 	return out
 }
 
-func changeToProto(ev core.ChangeEvent) *dayplanv1.WatchChangesResponse {
-	removed := make([]string, len(ev.Removed))
-	for i, id := range ev.Removed {
-		removed[i] = string(id)
+func idsToProto(ids []domain.ID) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = string(id)
 	}
+	return out
+}
+
+func changeToProto(ev core.ChangeEvent) *dayplanv1.WatchChangesResponse {
 	return &dayplanv1.WatchChangesResponse{
 		Revision:       ev.Revision,
 		OriginClientId: string(ev.Origin),
 		Upserted:       tasksToProto(ev.Upserted),
-		RemovedIds:     removed,
+		RemovedIds:     idsToProto(ev.Removed),
 	}
 }
 

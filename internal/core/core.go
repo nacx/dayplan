@@ -187,7 +187,4 @@ var (
 	// ErrConflict is returned (wrapped) when a client-chosen task ID was already used, live or
 	// soft-deleted. Store.Apply returns it for a conflicting Mutation.Insert.
 	ErrConflict = errors.New("already exists")
-	// ErrUnimplemented is returned by commands that are declared but not built yet. It is
-	// temporary: it goes away once every command is implemented.
-	ErrUnimplemented = errors.New("not implemented")
 )

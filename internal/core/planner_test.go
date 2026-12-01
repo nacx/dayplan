@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -468,6 +469,228 @@ func TestTaskCommandsStoreFailureLeavesStateUnchanged(t *testing.T) {
 			}
 			assertNoEvent(t, events)
 		})
+	}
+}
+
+func TestUndoRedoEachIntent(t *testing.T) {
+	ctx := context.Background()
+	str := func(v string) *string { return &v }
+	tests := []struct {
+		name string
+		do   func(s *Service) error
+	}{
+		{"add", func(s *Service) error {
+			_, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "new"})
+			return err
+		}},
+		{"title update", func(s *Service) error {
+			_, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: "open", Title: str("renamed")})
+			return err
+		}},
+		{"notes update", func(s *Service) error {
+			_, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: "open", Notes: str("new notes")})
+			return err
+		}},
+		{"complete", func(s *Service) error {
+			_, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "open"})
+			return err
+		}},
+		{"uncomplete", func(s *Service) error {
+			_, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: "done"})
+			return err
+		}},
+		{"delete", func(s *Service) error {
+			_, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "open"})
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			created := now.AddDate(0, 0, -1)
+			open := domain.Task{ID: "open", Day: today, Rank: "V", Title: "open", Notes: "old notes", CreatedAt: created, UpdatedAt: created}
+			done := domain.Task{ID: "done", Day: today, Rank: "l", Title: "done", CreatedAt: created}.Complete(created)
+			store := newMemStore(open, done)
+			s := newService(t, store)
+			before := maps.Clone(store.tasks)
+			if err := tt.do(s); err != nil {
+				t.Fatal(err)
+			}
+			after := maps.Clone(store.tasks)
+			events := s.Subscribe(ctx)
+			<-events // baseline
+
+			ev, err := s.Undo(ctx, "c1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ev.Revision != 2 || ev.Origin != "c1" {
+				t.Errorf("undo event = %+v, want origin c1 at revision 2", ev)
+			}
+			assertTasks(t, s, store, before)
+			if got := <-events; got.Revision != 2 || len(got.Upserted)+len(got.Removed) != 1 {
+				t.Errorf("published undo event = %+v, want one task at revision 2", got)
+			}
+
+			ev, err = s.Redo(ctx, "c1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ev.Revision != 3 || ev.Origin != "c1" {
+				t.Errorf("redo event = %+v, want origin c1 at revision 3", ev)
+			}
+			assertTasks(t, s, store, after)
+			if got := <-events; got.Revision != 3 {
+				t.Errorf("published redo event = %+v, want revision 3", got)
+			}
+		})
+	}
+}
+
+func TestUndoNotesSessionIsOneStep(t *testing.T) {
+	ctx := context.Background()
+	open := domain.Task{ID: "open", Day: today, Rank: "V", Title: "open"}
+	store := newMemStore(open)
+	s := newService(t, store)
+	before := maps.Clone(store.tasks)
+	for _, notes := range []string{"a", "ab", "abc"} {
+		if _, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: "open", Notes: &notes, Session: "s1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, before)
+	if ev, err := s.Undo(ctx, "c1"); err != nil || len(ev.Upserted)+len(ev.Removed) != 0 {
+		t.Errorf("second undo = %+v, %v, want nothing left to undo", ev, err)
+	}
+}
+
+func TestUndoRedoEmptyHistory(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(domain.Task{ID: "open", Day: today, Rank: "V"}))
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "other", ID: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	events := s.Subscribe(ctx)
+	<-events // baseline
+	for name, call := range map[string]func(context.Context, ClientID) (ChangeEvent, error){"undo": s.Undo, "redo": s.Redo} {
+		ev, err := call(ctx, "c1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Revision != 1 || len(ev.Upserted) != 0 || len(ev.Removed) != 0 {
+			t.Errorf("%s = %+v, want nothing at revision 1", name, ev)
+		}
+		if _, err := call(ctx, ""); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s without client err = %v, want ErrInvalid", name, err)
+		}
+	}
+	assertNoEvent(t, events)
+	if len(s.history.byClient) != 1 {
+		t.Errorf("undo/redo created histories: %v", s.history.byClient)
+	}
+}
+
+func TestUndoIsPerClientAndOrdered(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore()
+	s := newService(t, store)
+	add := func(client ClientID, title string) domain.Task {
+		t.Helper()
+		res, err := s.AddTask(ctx, AddTask{Client: client, Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Task
+	}
+	a1 := add("a", "a1")
+	afterA1 := maps.Clone(store.tasks)
+	add("a", "a2")
+	b1 := add("b", "b1")
+
+	ev, err := s.Undo(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ev.Removed, []domain.ID{"t002"}) {
+		t.Errorf("a's first undo removed %v, want its newest add t002", ev.Removed)
+	}
+	if _, err := s.Undo(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.tasks[a1.ID]; ok || store.tasks[b1.ID] != b1 {
+		t.Errorf("after a's undos the store = %v, want only b1", store.tasks)
+	}
+	if ev, _ := s.Undo(ctx, "a"); len(ev.Removed)+len(ev.Upserted) != 0 {
+		t.Errorf("a's third undo = %+v, want nothing", ev)
+	}
+	if _, err := s.Redo(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	afterA1[b1.ID] = b1
+	assertTasks(t, s, store, afterA1)
+}
+
+func TestUndoRedoStoreFailureKeepsStep(t *testing.T) {
+	ctx := context.Background()
+	open := domain.Task{ID: "open", Day: today, Rank: "V"}
+	store := newMemStore(open)
+	s := newService(t, store)
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	completed := maps.Clone(store.tasks)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	store.err = errors.New("disk full")
+	if _, err := s.Undo(ctx, "c1"); err == nil {
+		t.Fatal("undo: expected error")
+	}
+	assertTasks(t, s, store, completed)
+	assertNoEvent(t, events)
+	store.err = nil
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, map[domain.ID]domain.Task{"open": open})
+	<-events
+
+	store.err = errors.New("disk full")
+	if _, err := s.Redo(ctx, "c1"); err == nil {
+		t.Fatal("redo: expected error")
+	}
+	assertTasks(t, s, store, map[domain.ID]domain.Task{"open": open})
+	assertNoEvent(t, events)
+	store.err = nil
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, completed)
+}
+
+func TestFailedCommandRecordsNoStep(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(domain.Task{ID: "open", Day: today, Rank: "V"})
+	s := newService(t, store)
+	store.err = errors.New("disk full")
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "open"}); err == nil {
+		t.Fatal("expected error")
+	}
+	if h := s.history.get("c1"); h != nil && len(h.undo) != 0 {
+		t.Errorf("a failed command recorded %d steps", len(h.undo))
+	}
+}
+
+// assertTasks checks both the in-memory graph of s and store hold exactly want.
+func assertTasks(t *testing.T, s *Service, store *memStore, want map[domain.ID]domain.Task) {
+	t.Helper()
+	if !maps.Equal(s.tasks, want) {
+		t.Errorf("in-memory tasks = %+v, want %+v", s.tasks, want)
+	}
+	if !maps.Equal(store.tasks, want) {
+		t.Errorf("stored tasks = %+v, want %+v", store.tasks, want)
 	}
 }
 
