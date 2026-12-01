@@ -32,7 +32,12 @@ jobs:
           fetch-depth: 0 # `make breaking` compares against main
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: tools/go.mod # the highest go directive across the modules
+          cache-dependency-path: |
+            go.sum
+            api/go.sum
+            tools/go.sum
+            tools/protoc/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 24

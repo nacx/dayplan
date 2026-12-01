@@ -19,11 +19,14 @@ BIN      := bin
 UI       := ui
 API      := api
 
-# Pinned tools, run through `go run` so no global installs are needed.
-WAILS    := go run github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-BUF      := go run github.com/bufbuild/buf/cmd/buf@v1.75.0
-LINT     := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-ADDLIC   := go run github.com/google/addlicense@v1.2.0
+# Tools are pinned in tools/go.mod and run with `go tool` (ADR 0012): no global installs,
+# and the binaries are cached after the first run. -modfile is absolute because some recipes cd.
+ROOT     := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+GO_TOOL  := go tool -modfile=$(ROOT)tools/go.mod
+WAILS    := $(GO_TOOL) wails3
+BUF      := $(GO_TOOL) buf
+LINT     := $(GO_TOOL) golangci-lint
+ADDLIC   := $(GO_TOOL) addlicense
 
 LICENSE_HEADER := build/license-header.txt
 # Generated, vendored or binary content that must not get license headers.

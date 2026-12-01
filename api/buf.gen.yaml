@@ -24,14 +24,15 @@ managed:
     - module: buf.build/bufbuild/protovalidate
     - module: buf.build/googleapis/googleapis
 plugins:
-  # Plugins are pinned and run with `go run`, so no global installs are needed.
-  - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12"]
+  # Plugins are pinned in tools/protoc/go.mod and run with `go tool` (ADR 0012). They have their
+  # own module so their protobuf version matches the runtime in api/go.mod, not buf's.
+  - local: ["go", "tool", "-modfile=../tools/protoc/go.mod", "protoc-gen-go"]
     out: .
     opt: paths=source_relative
-  - local: ["go", "run", "connectrpc.com/connect/cmd/protoc-gen-connect-go@v1.21.1"]
+  - local: ["go", "tool", "-modfile=../tools/protoc/go.mod", "protoc-gen-connect-go"]
     out: .
     opt: paths=source_relative
-  - local: ["go", "run", "connectrpc.com/protoc-gen-connect-openapi@v0.30.0"]
+  - local: ["go", "tool", "-modfile=../tools/protoc/go.mod", "protoc-gen-connect-openapi"]
     out: openapi
     strategy: all
     opt:

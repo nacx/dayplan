@@ -7,7 +7,7 @@ A minimalist day planner for macOS. One list, everything edited in place, nothin
 - Go (see `go.mod`) and Xcode command line tools
 - Node.js 24+
 
-All other tools (Wails, buf, golangci-lint, protoc plugins) are pinned and run through `go run`.
+All other tools (Wails, buf, golangci-lint, addlicense, protoc plugins) are pinned in `tools/` and run with `go tool` (see [ADR 0012](docs/adr/0012-go-tool-modules.md)).
 
 ## Usage
 
@@ -37,6 +37,7 @@ Data lives in `~/Library/Application Support/dayplan/dayplan.db` (override with 
 | `main.go` | Composition root and Wails window |
 | `ui/` | Svelte 5 + TypeScript UI |
 | `build/` | macOS app metadata and icons |
+| `tools/` | Pinned dev tools (`tools/go.mod`) and protoc plugins (`tools/protoc/go.mod`), run with `go tool` |
 | `test/acceptance` | Black-box acceptance tests against the API |
 | `test/e2e` | End-to-end tests driving the real app |
 | `docs/` | [Tenets](docs/tenets.md), [architecture](docs/architecture.md), [design](docs/design.md), [ADRs](docs/adr/) |
