@@ -154,8 +154,8 @@ test("an empty title deletes the task", async ({ page }) => {
   await expect(rows).toHaveText(["Call mum", ""]);
 });
 
-// AC-15: Cmd+Z brings back a task deleted by an empty title (undo in the UI lands in slice 9).
-test.fixme("Cmd+Z restores a task deleted by an empty title", async ({ page }) => {
+// AC-15: Cmd+Z brings back a task deleted by an empty title.
+test("Cmd+Z restores a task deleted by an empty title", async ({ page }) => {
   await page.goto("/");
   await addTasks(page, "Buy milk", "Call mum");
   const rows = page.getByRole("option");

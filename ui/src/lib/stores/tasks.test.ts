@@ -277,6 +277,186 @@ describe("TaskStore mutations", () => {
   });
 });
 
+/** One step of the fake core's undo history. */
+type FakeStep = { id: string; before?: Task; after?: Task; session?: string };
+
+/**
+ * A fake core with an undo history, following internal/core: each command is one step, updates
+ * in the same session (with nothing to redo) are merged, a new step clears redo, and an empty
+ * undo or redo, or completing a done task, keeps the revision.
+ */
+function fakeCore(initial: Task[]) {
+  const tasks = new Map(initial.map((t) => [t.id, t]));
+  const core = {
+    tasks,
+    revision: 1n,
+    failNext: false,
+    undo: [] as FakeStep[],
+    redo: [] as FakeStep[],
+  };
+  const set = (id: string, t?: Task) => (t ? tasks.set(id, t) : tasks.delete(id));
+  const record = (id: string, after: Task | undefined, session?: string) => {
+    const before = tasks.get(id);
+    set(id, after);
+    core.revision++;
+    const top = core.undo.at(-1);
+    if (top && !core.redo.length && session && top.session === session && top.id === id) {
+      top.after = after;
+    } else {
+      core.redo = [];
+      core.undo.push({ id, before, after, session });
+    }
+    return { task: after, revision: core.revision };
+  };
+  const move = (from: FakeStep[], to: FakeStep[], state: (s: FakeStep) => Task | undefined) => {
+    if (core.failNext) {
+      core.failNext = false;
+      throw new ConnectError("disk full", Code.Internal);
+    }
+    const s = from.pop();
+    if (!s) return { revision: core.revision };
+    to.push(s);
+    const t = state(s);
+    set(s.id, t);
+    core.revision++;
+    return { upserted: t ? [t] : [], removedIds: t ? [] : [s.id], revision: core.revision };
+  };
+  const handlers: Partial<ServiceImpl<typeof PlannerService>> = {
+    addTask: (req) => record(req.taskId, task(req.taskId, "9", req.title)),
+    updateTask: (req) => {
+      const t = { ...tasks.get(req.task!.id)! };
+      const paths = req.updateMask?.paths ?? [];
+      if (paths.includes("title")) t.title = req.task!.title;
+      if (paths.includes("notes")) t.notes = req.task!.notes;
+      return record(t.id, t, req.editSession);
+    },
+    completeTask: (req) => {
+      const t = tasks.get(req.taskId)!;
+      if (t.phase === Phase.DONE) return { task: t, revision: core.revision };
+      return record(t.id, { ...t, phase: Phase.DONE });
+    },
+    deleteTask: (req) => ({ revision: record(req.taskId, undefined).revision }),
+    undo: () => move(core.undo, core.redo, (s) => s.before),
+    redo: () => move(core.redo, core.undo, (s) => s.after),
+  };
+  return { core, handlers };
+}
+
+/** The tasks as `title/phase/notes`, sorted by ID: what the user sees, without ranks or times. */
+const summary = (tasks: Map<string, Task>) =>
+  [...tasks.values()]
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .map((t) => `${t.title}/${t.phase === Phase.DONE ? "done" : "todo"}/${t.notes}`);
+
+describe("TaskStore undo and redo", () => {
+  it("predict each step the core reverts and re-applies, newest first", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    const matchesCore = () =>
+      vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+
+    const states = [summary(store.tasks)];
+    const id = store.add("b");
+    states.push(summary(store.tasks));
+    store.update("a", { title: "A" });
+    states.push(summary(store.tasks));
+    store.complete("a");
+    states.push(summary(store.tasks));
+    store.remove(id);
+    states.push(summary(store.tasks));
+    await matchesCore();
+
+    for (let i = states.length - 2; i >= 0; i--) {
+      store.undo();
+      expect(summary(store.tasks)).toEqual(states[i]); // predicted at once
+      await matchesCore();
+    }
+    const revision = core.revision;
+    store.undo(); // nothing to undo
+    expect(summary(store.tasks)).toEqual(states[0]);
+    await vi.waitFor(() => expect(core.undo).toHaveLength(0));
+    expect(core.revision).toBe(revision);
+
+    // Redo many at once: each is predicted on top of the previous one.
+    for (let i = 1; i < states.length; i++) {
+      store.redo();
+      expect(summary(store.tasks)).toEqual(states[i]);
+    }
+    await vi.waitFor(() => expect(core.redo).toHaveLength(0));
+    await matchesCore();
+    expect(store.notice).toBeNull();
+    store.stop();
+  });
+
+  it("drop the step of a command whose revision did not change", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    const id = store.add("b");
+    // Another client completes a; this client doesn't know yet, so its complete is a no-op.
+    core.tasks.set("a", { ...task("a", "1", "theirs"), phase: Phase.DONE });
+    store.complete("a");
+    await vi.waitFor(() => expect(store.tasks.get("a")?.title).toBe("theirs"));
+
+    store.undo(); // reverts the add, the core's newest step
+    expect(store.tasks.has(id)).toBe(false);
+    expect(store.tasks.get("a")?.phase).toBe(Phase.DONE);
+    await vi.waitFor(() => expect(core.tasks.has(id)).toBe(false));
+    expect(summary(store.tasks)).toEqual(summary(core.tasks));
+    store.stop();
+  });
+
+  it("have nothing to redo after a new command", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    const id = store.add("b");
+    store.undo();
+    store.complete("a");
+    const before = summary(store.tasks);
+    store.redo();
+    expect(summary(store.tasks)).toEqual(before);
+    expect(store.tasks.has(id)).toBe(false);
+    await vi.waitFor(() => expect(core.undo).toHaveLength(1));
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    store.stop();
+  });
+
+  it("make one step of a notes session", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    store.update("a", { notes: "n" }, "s1");
+    store.update("a", { notes: "no" }, "s1");
+    store.update("a", { notes: "notes" }, "s1");
+    store.undo();
+    expect(store.tasks.get("a")?.notes).toBe("");
+    store.redo();
+    expect(store.tasks.get("a")?.notes).toBe("notes");
+    await vi.waitFor(() => expect(core.revision).toBe(6n)); // 3 updates, undo, redo
+    expect(core.undo).toHaveLength(1);
+    expect(core.redo).toHaveLength(0);
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    store.stop();
+  });
+
+  it("keep the step of a failed undo, so undo retries it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    const id = store.add("b");
+    core.failNext = true;
+    store.undo();
+    expect(store.tasks.has(id)).toBe(false);
+    await vi.waitFor(() => expect(store.notice).toBe(ROLLBACK_NOTICE));
+    expect(store.tasks.has(id)).toBe(true); // rolled back
+
+    store.undo();
+    expect(store.tasks.has(id)).toBe(false);
+    await vi.waitFor(() => expect(core.tasks.has(id)).toBe(false));
+    expect(summary(store.tasks)).toEqual(summary(core.tasks));
+    vi.restoreAllMocks();
+    store.stop();
+  });
+});
+
 describe("TaskStore.forDay", () => {
   afterEach(() => localStorage.clear());
 

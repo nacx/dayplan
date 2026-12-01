@@ -31,9 +31,16 @@
     day: "numeric",
   });
 
-  // `h` toggles show completed from anywhere but a text field, like the list's keys.
+  // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
+  // `h` toggles show completed, Cmd+Z undoes and Cmd+Shift+Z redoes.
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
+    if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) store.redo();
+      else store.undo();
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey || e.key !== "h") return;
     e.preventDefault();
     store.showCompleted = !store.showCompleted;

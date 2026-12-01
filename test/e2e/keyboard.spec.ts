@@ -52,8 +52,8 @@ test("arrows and j/k move the selection row by row", async ({ page }) => {
   await expect(rows.nth(2)).toBeFocused();
 });
 
-// AC-21: adding, editing, cancelling and deleting all work from the keyboard alone.
-test("every built action is reachable from the keyboard", async ({ page }) => {
+// AC-21: every action in the key table (add, edit, cancel, delete, notes, complete, show completed, undo and redo) works from the keyboard alone.
+test("every action in the key table is reachable from the keyboard", async ({ page }) => {
   await page.goto("/");
   const rows = page.getByRole("option");
   const input = page.getByRole("textbox", { name: "New task" });
@@ -95,4 +95,30 @@ test("every built action is reachable from the keyboard", async ({ page }) => {
   await page.keyboard.press("Meta+Backspace");
   await expect(rows).toHaveText(["One", "Three", ""]);
   await expect(page.getByRole("option", { selected: true })).toHaveText("Three");
+
+  // Space expands the notes of the selected row; Esc saves them and collapses.
+  const three = rows.filter({ hasText: "Three" });
+  await page.keyboard.press("Space");
+  const notes = page.getByRole("textbox", { name: "Notes" });
+  await expect(notes).toBeFocused();
+  await page.keyboard.type("A note");
+  await page.keyboard.press("Escape");
+  await expect(notes).toHaveCount(0);
+  await expect(three.getByRole("img", { name: "Has notes" })).toBeVisible();
+
+  // x completes the selected row, which hides; h shows completed tasks and hides them again.
+  await page.keyboard.press("x");
+  await expect(rows).toHaveText(["One", ""]);
+  await page.keyboard.press("h");
+  await expect(rows).toHaveText(["One", "Three", ""]);
+  await expect(three.getByRole("checkbox", { name: "Done" })).toBeChecked();
+  await page.keyboard.press("h");
+  await expect(rows).toHaveText(["One", ""]);
+
+  // Cmd+Z undoes the complete; Cmd+Shift+Z redoes it.
+  await page.keyboard.press("Meta+z");
+  await expect(rows).toHaveText(["One", "Three", ""]);
+  await expect(three.getByRole("checkbox", { name: "Done" })).not.toBeChecked();
+  await page.keyboard.press("Meta+Shift+z");
+  await expect(rows).toHaveText(["One", ""]);
 });

@@ -21,6 +21,10 @@
 // server-confirmed base, so the view changes at once. Ops are sent one at a time, in order. A
 // confirmed op shows the server's result until the base catches up with its revision; a failed
 // one is dropped (later ops are reapplied) and a quiet notice is set.
+//
+// Undo and redo are ops too. The core keeps this client's undo history (ADR 0013); the store
+// mirrors it (`UndoMirror`) only to predict what an undo or redo will show. The core's answer
+// is the authority.
 import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampNow } from "@bufbuild/protobuf/wkt";
 import type { Date as PbDate } from "../../gen/google/type/date_pb";
@@ -47,6 +51,9 @@ export const MAX_TITLE_LEN = 1000;
 /** The longest notes the core accepts (domain.MaxNotesLen); inputs stop at it. */
 export const MAX_NOTES_LEN = 100_000;
 
+/** Steps the undo mirror keeps, as the core's history (core.historyLimit). */
+const HISTORY_LIMIT = 100;
+
 /** The local preference key of `showCompleted`. */
 const SHOW_COMPLETED_PREF = "dayplan.showCompleted";
 
@@ -56,10 +63,14 @@ type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removed
 type Op =
   | { kind: "add"; task: Task; after?: string } // client-chosen id: crypto.randomUUID()
   | { kind: "update"; id: string; title?: string; notes?: string; session?: string }
-  | { kind: "complete" | "uncomplete" | "delete"; id: string };
+  | { kind: "complete" | "uncomplete" | "delete"; id: string }
+  | { kind: "undo" | "redo"; changes: Task[]; removed: string[] }; // predicted from the mirror
 
-/** An op in the overlay: predicted until the core answers, then the core's confirmed change. */
-type Pending = { op: Op; confirmed?: ChangeEvent };
+/**
+ * An op in the overlay: predicted until the core answers, then the core's confirmed change.
+ * `recorded` is what the op did to the undo mirror.
+ */
+type Pending = { op: Op; confirmed?: ChangeEvent; recorded?: Recorded };
 
 export class TaskStore {
   /** The view: the confirmed base with the pending ops applied, in order. */
@@ -81,6 +92,8 @@ export class TaskStore {
   #pending: Pending[] = [];
   /** The send queue: each op is sent once the previous one is answered. */
   #tail: Promise<void> = Promise.resolve();
+  /** This client's undo history, as the core is expected to hold it. */
+  #mirror = new UndoMirror();
 
   constructor(client: PlannerClient) {
     this.#client = client;
@@ -190,46 +203,83 @@ export class TaskStore {
       rank: after ? this.#rankAfter(pbDay, after) : this.#rankAfterLast(pbDay),
       phase: Phase.TODO,
     });
-    this.#push({ kind: "add", task, after });
+    this.#intent(task.id, { kind: "add", task, after });
     return task.id;
   }
 
   /** Changes a task's title and/or notes; `session` makes one undo step of a notes session. */
   update(id: string, patch: { title?: string; notes?: string }, session?: string): void {
-    this.#push({ kind: "update", id, ...patch, session });
+    this.#intent(id, { kind: "update", id, ...patch, session }, session);
   }
 
   complete(id: string): void {
-    this.#push({ kind: "complete", id });
+    this.#intent(id, { kind: "complete", id });
   }
 
   uncomplete(id: string): void {
-    this.#push({ kind: "uncomplete", id });
+    this.#intent(id, { kind: "uncomplete", id });
   }
 
   remove(id: string): void {
-    this.#push({ kind: "delete", id });
+    this.#intent(id, { kind: "delete", id });
+  }
+
+  /** Reverts this client's most recent step. With nothing to undo nothing changes. */
+  undo(): void {
+    const r = this.#mirror.undo();
+    this.#push({ kind: "undo", ...restore(r?.step.id, r?.step.before) }, r?.recorded);
+  }
+
+  /** Re-applies this client's most recently undone step. With nothing to redo nothing changes. */
+  redo(): void {
+    const r = this.#mirror.redo();
+    this.#push({ kind: "redo", ...restore(r?.step.id, r?.step.after) }, r?.recorded);
+  }
+
+  /** Pushes the op of a user intent on task `id` and records it as a step in the undo mirror. */
+  #intent(id: string, op: Op, session?: string): void {
+    const before = this.tasks.get(id);
+    const p = this.#push(op);
+    p.recorded = this.#mirror.record({ id, before, after: this.tasks.get(id), session });
   }
 
   /** Applies the op to the view at once and queues it to be sent after the previous ones. */
-  #push(op: Op): void {
-    const p: Pending = { op };
+  #push(op: Op, recorded?: Recorded): Pending {
+    const p: Pending = { op, recorded };
     this.#pending.push(p);
     this.#render();
     this.#tail = this.#tail.then(() => this.#send(p));
+    return p;
   }
 
-  /** Sends one op. On success it keeps the core's result; on failure it rolls back. */
+  /**
+   * Sends one op. On success it keeps the core's result; on failure it rolls back. An answer
+   * without a new revision means the core recorded nothing (an idempotent complete, an empty
+   * undo), so the mirror takes the op's step back.
+   */
   async #send(p: Pending): Promise<void> {
+    const prev = this.#latestRevision();
     try {
       p.confirmed = await this.#call(p.op);
+      if (p.confirmed.revision > prev) p.recorded?.confirmed(p.confirmed);
+      else p.recorded?.unchanged();
     } catch (err) {
       if (this.#abort.signal.aborted) return;
       console.error("dayplan: change failed", err);
       this.#pending = this.#pending.filter((q) => q !== p);
+      p.recorded?.failed();
       this.notice = ROLLBACK_NOTICE;
     }
     this.#settle();
+  }
+
+  /** The newest revision this client knows of: the base's or a confirmed op's. */
+  #latestRevision(): bigint {
+    let r = this.revision;
+    for (const { confirmed } of this.#pending) {
+      if (confirmed && confirmed.revision > r) r = confirmed.revision;
+    }
+    return r;
   }
 
   /** Calls the core for one op and returns its outcome as a change. */
@@ -266,6 +316,10 @@ export class TaskStore {
         const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
         return { revision: res.revision, upserted: [], removedIds: [op.id] };
       }
+      case "undo":
+        return await this.#client.undo({ clientId }, opts);
+      case "redo":
+        return await this.#client.redo({ clientId }, opts);
     }
   }
 
@@ -290,10 +344,15 @@ export class TaskStore {
 
   /** The view after an op, as the core is expected to apply it. Ops on absent tasks are no-ops. */
   #predict(view: Map<string, Task>, op: Op): Map<string, Task> {
-    if (op.kind === "add") {
-      return view.has(op.task.id) ? view : this.#applyChange(view, [op.task], []);
+    switch (op.kind) {
+      case "add":
+        return view.has(op.task.id) ? view : this.#applyChange(view, [op.task], []);
+      case "delete":
+        return this.#applyChange(view, [], [op.id]);
+      case "undo":
+      case "redo":
+        return this.#applyChange(view, op.changes, op.removed);
     }
-    if (op.kind === "delete") return this.#applyChange(view, [], [op.id]);
     const t = view.get(op.id);
     if (!t) return view;
     let next: Task;
@@ -356,6 +415,141 @@ export class TaskStore {
   stop(): void {
     this.#abort.abort();
   }
+}
+
+/** One step of this client's undo history: a task's state before and after an intent. */
+type Step = {
+  id: string;
+  /** The task before the intent; undefined when it was absent (an add). */
+  before?: Task;
+  /** The task after the intent; undefined when it is absent (a delete). */
+  after?: Task;
+  /** The edit session of an update: one notes session is one step. */
+  session?: string;
+};
+
+/** What an op did to the undo mirror, settled by the core's answer. */
+type Recorded = {
+  /** The core applied the op: the step takes the core's states. */
+  confirmed(change: ChangeEvent): void;
+  /** The core answered without a new revision: it recorded, undid or redid nothing. */
+  unchanged(): void;
+  /** The core failed: its history is as it was before the op. */
+  failed(): void;
+};
+
+/**
+ * A mirror of this client's undo and redo stacks in the core (internal/core/undo.go), with the
+ * same rules: a new step clears redo, and an update in the same session as the newest step, on
+ * the same task and with nothing to redo, is merged into it. It only predicts: when the core
+ * answers otherwise, the core's change is shown.
+ */
+class UndoMirror {
+  #undo: Step[] = [];
+  #redo: Step[] = [];
+
+  /** Records the step of a new intent. */
+  record(s: Step): Recorded {
+    const top = this.#undo.at(-1);
+    if (top && !this.#redo.length && s.session && top.session === s.session && top.id === s.id) {
+      const prev = top.after;
+      top.after = s.after;
+      // Only while no later update of the session has replaced the after state.
+      const back = () => {
+        if (top.after === s.after) top.after = prev;
+      };
+      return {
+        confirmed: (c) => {
+          if (top.after === s.after) top.after = stateIn(c, top.id, top.after);
+        },
+        unchanged: back,
+        failed: back,
+      };
+    }
+    const redo = this.#redo;
+    this.#redo = [];
+    this.#undo.push(s);
+    if (this.#undo.length > HISTORY_LIMIT) this.#undo.shift();
+    // The core recorded nothing, so it kept its redo stack too, unless a later step cleared it.
+    const back = () => {
+      if (this.#undo.at(-1) === s && !this.#redo.length) this.#redo = redo;
+      drop(this.#undo, s);
+      drop(this.#redo, s);
+    };
+    return {
+      confirmed: (c) => {
+        s.after = stateIn(c, s.id, s.after);
+      },
+      unchanged: back,
+      failed: back,
+    };
+  }
+
+  /** Moves the newest step to the redo stack; undefined when there is nothing to undo. */
+  undo(): { step: Step; recorded: Recorded } | undefined {
+    const step = this.#undo.pop();
+    if (!step) return undefined;
+    this.#redo.push(step);
+    return {
+      step,
+      recorded: {
+        confirmed: (c) => {
+          step.before = stateIn(c, step.id, step.before);
+        },
+        // The core had nothing to undo: the step was never in its history.
+        unchanged: () => {
+          drop(this.#undo, step);
+          drop(this.#redo, step);
+        },
+        // A failed undo keeps its step, so Cmd+Z retries it.
+        failed: () => {
+          if (drop(this.#redo, step)) this.#undo.push(step);
+        },
+      },
+    };
+  }
+
+  /** Moves the newest undone step back to the undo stack; undefined when there is none. */
+  redo(): { step: Step; recorded: Recorded } | undefined {
+    const step = this.#redo.pop();
+    if (!step) return undefined;
+    this.#undo.push(step);
+    return {
+      step,
+      recorded: {
+        confirmed: (c) => {
+          step.after = stateIn(c, step.id, step.after);
+        },
+        unchanged: () => {
+          drop(this.#undo, step);
+          drop(this.#redo, step);
+        },
+        failed: () => {
+          if (drop(this.#undo, step)) this.#redo.push(step);
+        },
+      },
+    };
+  }
+}
+
+/** The change that puts task `id` in `state` (undefined = absent); none without an ID. */
+function restore(id: string | undefined, state: Task | undefined) {
+  if (state) return { changes: [state], removed: [] };
+  return { changes: [], removed: id ? [id] : [] };
+}
+
+/** Task `id`'s state after a change: upserted, removed (undefined) or untouched (`fallback`). */
+function stateIn(c: ChangeEvent, id: string, fallback: Task | undefined): Task | undefined {
+  const t = c.upserted.find((u) => u.id === id);
+  if (t) return t;
+  return c.removedIds.includes(id) ? undefined : fallback;
+}
+
+/** Removes `s` from `steps`; returns whether it was there. */
+function drop(steps: Step[], s: Step): boolean {
+  const i = steps.indexOf(s);
+  if (i >= 0) steps.splice(i, 1);
+  return i >= 0;
 }
 
 /** Whether the task is completed. */
