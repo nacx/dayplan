@@ -85,9 +85,9 @@ func (s *Service) Snapshot(_ context.Context, q SnapshotQuery) (Snapshot, error)
 
 // AddTask implements Planner.
 func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
-	title := strings.TrimSpace(cmd.Title)
-	if title == "" || len(title) > domain.MaxTitleLen {
-		return Result{}, fmt.Errorf("%w: title must have 1..%d bytes", ErrInvalid, domain.MaxTitleLen)
+	title, err := validTitle(cmd.Title)
+	if err != nil {
+		return Result{}, err
 	}
 	now := s.clock.Now()
 	day := cmd.Day
@@ -109,12 +109,11 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	if err := s.store.Apply(ctx, Mutation{Upsert: []domain.Task{t}}); err != nil {
+	ev, err := s.apply(ctx, cmd.Client, Mutation{Upsert: []domain.Task{t}})
+	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	s.tasks[t.ID] = t
-	s.publish(ChangeEvent{Origin: cmd.Client, Upserted: []domain.Task{t}})
-	return Result{Task: t, Revision: s.revision}, nil
+	return Result{Task: t, Revision: ev.Revision}, nil
 }
 
 // UpdateTask implements Planner.
@@ -163,6 +162,26 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 	return ch
 }
 
+// apply is the one write path for every command: it persists m, then updates the in-memory
+// graph and publishes the change on behalf of client. If the store fails nothing changes and
+// nothing is published. Must be called with mu held.
+func (s *Service) apply(ctx context.Context, client ClientID, m Mutation) (ChangeEvent, error) {
+	if err := s.store.Apply(ctx, m); err != nil {
+		return ChangeEvent{}, err
+	}
+	upserted := slices.Concat(m.Insert, m.Upsert)
+	for _, t := range upserted {
+		s.tasks[t.ID] = t
+	}
+	for _, id := range m.Remove {
+		delete(s.tasks, id)
+	}
+	ev := ChangeEvent{Origin: client, Upserted: upserted, Removed: m.Remove}
+	s.publish(ev)
+	ev.Revision = s.revision
+	return ev, nil
+}
+
 // publish bumps the revision and fans the event out. Must be called with mu held. A
 // subscriber whose buffer is full is dropped rather than blocking the writer.
 func (s *Service) publish(ev ChangeEvent) {
@@ -202,4 +221,13 @@ func sortTasks(ts []domain.Task) {
 	slices.SortFunc(ts, func(a, b domain.Task) int {
 		return cmp.Or(a.Day.Compare(b.Day), strings.Compare(a.Rank, b.Rank), strings.Compare(string(a.ID), string(b.ID)))
 	})
+}
+
+// validTitle trims title and checks it has 1..domain.MaxTitleLen bytes.
+func validTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	if title == "" || len(title) > domain.MaxTitleLen {
+		return "", fmt.Errorf("%w: title must have 1..%d bytes", ErrInvalid, domain.MaxTitleLen)
+	}
+	return title, nil
 }

@@ -69,10 +69,7 @@ export class TaskStore {
       const ev = r.value;
       if (ev.revision <= this.revision) continue;
       this.revision = ev.revision;
-      const next = new Map(this.tasks);
-      for (const t of ev.upserted) next.set(t.id, t);
-      for (const id of ev.removedIds) next.delete(id);
-      this.tasks = next;
+      this.#applyChange(ev.upserted, ev.removedIds);
     }
   }
 
@@ -82,7 +79,15 @@ export class TaskStore {
       title,
       day: day ? toPbDate(day) : undefined,
     });
-    if (res.task) this.tasks = new Map(this.tasks).set(res.task.id, res.task);
+    if (res.task) this.#applyChange([res.task], []);
+  }
+
+  /** Replaces the task map with a copy that has `upserted` set and `removed` deleted. */
+  #applyChange(upserted: Task[], removed: string[]): void {
+    const next = new Map(this.tasks);
+    for (const t of upserted) next.set(t.id, t);
+    for (const id of removed) next.delete(id);
+    this.tasks = next;
   }
 
   stop(): void {
