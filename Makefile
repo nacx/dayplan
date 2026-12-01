@@ -1,4 +1,4 @@
-# dayplan build. `make help` lists the targets. macOS only for now (see docs/adr/0001).
+# dayplan build. `make help` lists the targets. macOS only for now (see adr/0001).
 
 APP      := dayplan
 BIN      := bin
@@ -51,10 +51,21 @@ icons: ## Regenerate macOS icons from build/appicon.png
 check: lint test gen-check ## Everything CI runs
 
 .PHONY: test
-test: ui-deps ## Run Go and UI tests
-	go test -race ./...
+test: test-unit test-acceptance ## Run unit and acceptance tests
+
+.PHONY: test-unit
+test-unit: ui-deps ## Run unit tests (Go packages and UI)
+	go test -race ./internal/... .
 	cd $(API) && go test ./...
 	cd $(UI) && npm test
+
+.PHONY: test-acceptance
+test-acceptance: ## Run acceptance tests (real stack through the API, test/acceptance)
+	go test -race ./test/acceptance/...
+
+.PHONY: test-e2e
+test-e2e: ## Run end-to-end tests (real UI and core, test/e2e)
+	@echo "test/e2e is not set up yet: it arrives with the first UI feature (see test/e2e/README.md)" && exit 1
 
 .PHONY: bench
 bench: ## Run Go benchmarks (performance budgets, see docs/tenets.md)
@@ -89,7 +100,7 @@ clean: ## Remove build output
 
 .PHONY: help
 help: ## Show this help
-	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2} /^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2} /^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)}' $(MAKEFILE_LIST)
 
 # --- internal targets (used by `make dev` through build/config.yml) ---
 

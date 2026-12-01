@@ -1,5 +1,5 @@
 // Package sqlite is the SQLite implementation of core.Store. It is the only package that
-// imports the SQLite driver. See docs/adr/0002-local-sqlite-store.md.
+// imports the SQLite driver. See adr/0002-local-sqlite-store.md.
 package sqlite
 
 import (

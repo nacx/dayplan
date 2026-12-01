@@ -9,12 +9,22 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/genproto/googleapis/type/date"
 	"google.golang.org/protobuf/proto"
 
 	dayplanv1 "github.com/nacx/dayplan/api/dayplan/v1"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
+)
+
+type fixedClock time.Time
+
+func (c fixedClock) Now() time.Time { return time.Time(c) }
+
+var (
+	dateFrom = date.Date{Year: 2026, Month: 10, Day: 20}
+	dateTo   = date.Date{Year: 2027, Month: 1, Day: 12}
 )
 
 // nopStore keeps the benchmark on the request path (encoding, handler, core), not on disk.

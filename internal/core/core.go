@@ -1,7 +1,7 @@
 // Package core is the headless application: every rule, command and change notification of
 // dayplan lives here, behind the Planner interface. It knows nothing about UIs, transports or
 // databases; consumers reach it through an adapter and it reaches storage through Store.
-// See docs/adr/0003-headless-core-and-seams.md.
+// See adr/0003-headless-core-and-seams.md.
 package core
 
 import (
@@ -55,7 +55,7 @@ type ChangeEvent struct {
 
 // Store persists tasks. The core keeps the whole task graph in memory, so the store is only
 // read once, at startup, and written through on every command.
-// See docs/adr/0009-in-memory-graph-write-through.md.
+// See adr/0009-in-memory-graph-write-through.md.
 type Store interface {
 	// Load returns every live task.
 	Load(ctx context.Context) ([]domain.Task, error)

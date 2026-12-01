@@ -1,7 +1,7 @@
 // Package connectapi exposes core.Planner as the dayplan.v1.PlannerService Connect API. It is
 // a transport adapter only: it maps between protobuf and core types and holds no logic. It is
 // the only package (besides main) that imports generated API code.
-// See docs/adr/0004-protobuf-connect-api.md.
+// See adr/0004-protobuf-connect-api.md.
 package connectapi
 
 import (

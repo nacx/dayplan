@@ -33,4 +33,7 @@ Data lives in `~/Library/Application Support/dayplan/dayplan.db` (override with 
 | `main.go` | Composition root and Wails window |
 | `ui/` | Svelte 5 + TypeScript UI |
 | `build/` | macOS app metadata and icons |
-| `docs/` | [Tenets](docs/tenets.md), [architecture](docs/architecture.md), [design](docs/design.md), [ADRs](docs/adr/) |
+| `adr/` | [Architecture decision records](adr/) |
+| `test/acceptance` | Black-box acceptance tests against the API |
+| `test/e2e` | End-to-end tests driving the real app |
+| `docs/` | [Tenets](docs/tenets.md), [architecture](docs/architecture.md), [design](docs/design.md) |

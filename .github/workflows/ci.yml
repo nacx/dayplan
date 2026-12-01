@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   check:
-    # macOS only for now; the architecture keeps Linux possible (docs/adr/0001).
+    # macOS only for now; the architecture keeps Linux possible (adr/0001).
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

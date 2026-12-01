@@ -7,7 +7,7 @@ import (
 
 // Ranks are fractional indexes: strings over a base-62 alphabet, compared as plain strings,
 // that never end in the zero digit. Between any two ranks there is always another one, so
-// moving a task only rewrites the moved task's rank. See docs/adr/0006-fractional-ranking.md.
+// moving a task only rewrites the moved task's rank. See adr/0006-fractional-ranking.md.
 const rankDigits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 // ErrInvalidRank is returned for ranks that are malformed or out of order.

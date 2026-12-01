@@ -1,4 +1,4 @@
-# Protobuf module for the dayplan API. See docs/adr/0004-protobuf-connect-api.md.
+# Protobuf module for the dayplan API. See adr/0004-protobuf-connect-api.md.
 version: v2
 modules:
   - path: .

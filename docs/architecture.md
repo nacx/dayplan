@@ -2,7 +2,7 @@
 
 dayplan is a macOS desktop app (Linux later) made of a **headless Go core** and a **Svelte UI**
 that talks to it through a **Protobuf/Connect API**. The window is a Wails shell. The design
-follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
+follows [tenets.md](tenets.md); the decisions behind it are in [adr/](../adr/).
 
 ## Layers
 
@@ -81,6 +81,18 @@ Rules (in `domain` and `core`, unit-tested):
 
 Benchmarks (`make bench`) guard the budgets in tenet 9. On an M-series Mac with 10k tasks:
 a ±6-week snapshot through the full Connect path takes ~3.7 ms, a command ~0.25 ms.
+
+## Testing
+
+| Kind | Location | What it covers |
+|---|---|---|
+| Unit | next to the code: `*_test.go`, `ui/src/**/*.test.ts` | one package or component, table-driven, fakes for `Store` and `Clock` |
+| Acceptance | `test/acceptance` | the real stack (SQLite, core, Connect handler) through the generated API client only; one test per acceptance criterion |
+| End-to-end | `test/e2e` | the real UI against the real core: in-place editing, keyboard, drag and drop, performance budgets |
+| Benchmarks | next to the code (`Benchmark*`) | the budgets in tenet 9 |
+
+`make test` runs unit and acceptance tests, `make test-e2e` the end-to-end suite. See
+[adr/0010](../adr/0010-test-layout.md).
 
 ## Generated code
 
