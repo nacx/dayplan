@@ -26,7 +26,7 @@ import (
 	"google.golang.org/genproto/googleapis/type/date"
 	"google.golang.org/protobuf/proto"
 
-	dayplanv1 "github.com/nacx/dayplan/api/dayplan/v1"
+	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"

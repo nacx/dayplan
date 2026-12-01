@@ -665,8 +665,8 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\x0ePlannerService\x12g\n" +
 	"\vGetSnapshot\x12\x1e.dayplan.v1.GetSnapshotRequest\x1a\x1f.dayplan.v1.GetSnapshotResponse\"\x17\x82\xd3\xe4\x93\x02\x0e\x12\f/v1/snapshot\x90\x02\x01\x12X\n" +
 	"\aAddTask\x12\x1a.dayplan.v1.AddTaskRequest\x1a\x1b.dayplan.v1.AddTaskResponse\"\x14\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/tasks\x12S\n" +
-	"\fWatchChanges\x12\x1f.dayplan.v1.WatchChangesRequest\x1a .dayplan.v1.WatchChangesResponse0\x01B\x99\x01\n" +
-	"\x0ecom.dayplan.v1B\fPlannerProtoP\x01Z0github.com/nacx/dayplan/api/dayplan/v1;dayplanv1\xa2\x02\x03DXX\xaa\x02\n" +
+	"\fWatchChanges\x12\x1f.dayplan.v1.WatchChangesRequest\x1a .dayplan.v1.WatchChangesResponse0\x01B\x9d\x01\n" +
+	"\x0ecom.dayplan.v1B\fPlannerProtoP\x01Z4github.com/nacx/dayplan/api/gen/dayplan/v1;dayplanv1\xa2\x02\x03DXX\xaa\x02\n" +
 	"Dayplan.V1\xca\x02\n" +
 	"Dayplan\\V1\xe2\x02\x16Dayplan\\V1\\GPBMetadata\xea\x02\vDayplan::V1b\x06proto3"
 

@@ -20,7 +20,7 @@ import (
 	"google.golang.org/genproto/googleapis/type/date"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	dayplanv1 "github.com/nacx/dayplan/api/dayplan/v1"
+	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
 )

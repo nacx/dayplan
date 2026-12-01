@@ -15,11 +15,14 @@
 # Code generation for the API contract. Run `make gen` (runs buf from this directory); generated code is committed
 # and CI fails if regenerating it produces a diff.
 version: v2
+# Everything generated lands in gen/ (Go packages under gen/dayplan/v1, OpenAPI under gen/openapi),
+# kept apart from the hand-written protos. TypeScript goes to the UI.
+clean: true
 managed:
   enabled: true
   override:
     - file_option: go_package_prefix
-      value: github.com/nacx/dayplan/api
+      value: github.com/nacx/dayplan/api/gen
   disable:
     - module: buf.build/bufbuild/protovalidate
     - module: buf.build/googleapis/googleapis
@@ -27,13 +30,13 @@ plugins:
   # Plugins are pinned in tools/protoc/go.mod and run with `go tool` (ADR 0012). They have their
   # own module so their protobuf version matches the runtime in api/go.mod, not buf's.
   - local: ["go", "tool", "-modfile=../tools/protoc/go.mod", "protoc-gen-go"]
-    out: .
+    out: gen
     opt: paths=source_relative
   - local: ["go", "tool", "-modfile=../tools/protoc/go.mod", "protoc-gen-connect-go"]
-    out: .
+    out: gen
     opt: paths=source_relative
   - local: ["go", "tool", "-modfile=../tools/protoc/go.mod", "protoc-gen-connect-openapi"]
-    out: openapi
+    out: gen/openapi
     strategy: all
     opt:
       - path=dayplan.v1.openapi.yaml

@@ -23,7 +23,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/genproto/googleapis/type/date"
 
-	dayplanv1 "github.com/nacx/dayplan/api/dayplan/v1"
+	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 )
 
 var today = &date.Date{Year: 2026, Month: 12, Day: 1}

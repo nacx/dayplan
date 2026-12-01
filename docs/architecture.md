@@ -96,6 +96,6 @@ a ±6-week snapshot through the full Connect path takes ~3.7 ms, a command ~0.25
 
 ## Generated code
 
-`make gen` runs buf from `api/` and writes Go into `api/dayplan/v1`, OpenAPI into `api/openapi`,
+`make gen` runs buf from `api/` and writes Go into `api/gen/dayplan/v1`, OpenAPI into `api/gen/openapi`,
 and TypeScript into `ui/src/gen`. Generated code is committed; CI fails if it is stale
 (`make gen-check`) or if a PR breaks the API (`make breaking`).

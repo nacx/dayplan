@@ -8,7 +8,7 @@ other platforms later, with an OpenAPI description for third parties.
 **Decision.**
 - Define the API in Protobuf (`api/dayplan/v1`), validated with protovalidate and annotated with
   `google.api.http`. `api/` is its own Go module (`github.com/nacx/dayplan/api`) holding the
-  protos, buf config and generated Go and OpenAPI, so others can import the contract alone.
+  protos, buf config and generated Go and OpenAPI (under `api/gen`), so others can import the contract alone.
 - Serve it with `connect-go` (Connect, gRPC and gRPC-Web on one handler); the UI uses
   `@connectrpc/connect` + `protobuf-es` with binary protobuf.
 - In the desktop app the handler is mounted as Wails asset-server middleware: the UI calls the

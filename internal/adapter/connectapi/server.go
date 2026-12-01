@@ -26,8 +26,8 @@ import (
 	"connectrpc.com/connect"
 	"connectrpc.com/validate"
 
-	dayplanv1 "github.com/nacx/dayplan/api/dayplan/v1"
-	"github.com/nacx/dayplan/api/dayplan/v1/dayplanv1connect"
+	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
+	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 	"github.com/nacx/dayplan/internal/core"
 )
 

@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nacx/dayplan/api/dayplan/v1/dayplanv1connect"
+	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/store/sqlite"

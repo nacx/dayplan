@@ -34,7 +34,7 @@ ADDLIC   := $(GO_TOOL) addlicense
 LICENSE_HEADER := build/license-header.txt
 # Generated, vendored or binary content that must not get license headers.
 LICENSE_IGNORE := -ignore 'bin/**' -ignore 'ui/node_modules/**' -ignore 'ui/dist/**' \
-                  -ignore 'ui/src/gen/**' -ignore 'api/openapi/**' -ignore 'build/darwin/**'
+                  -ignore 'ui/src/gen/**' -ignore 'api/gen/**' -ignore 'build/darwin/**'
 
 export CGO_ENABLED := 1
 export MACOSX_DEPLOYMENT_TARGET := 13.0
