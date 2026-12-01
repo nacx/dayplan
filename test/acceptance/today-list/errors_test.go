@@ -59,6 +59,10 @@ func TestAC11_ErrorsChangeNothing(t *testing.T) {
 		_, err := c.AddTask(ctx, connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: client, Title: title}))
 		return err
 	}
+	addWithIDErr := func(client, id string) error {
+		_, err := c.AddTask(ctx, connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: client, Title: "x", TaskId: id}))
+		return err
+	}
 
 	tests := []struct {
 		name string
@@ -97,7 +101,12 @@ func TestAC11_ErrorsChangeNothing(t *testing.T) {
 			return err
 		}, connect.CodeInvalidArgument},
 
+		// Client-chosen ids on add: an id ever used, even by a deleted task, already exists.
+		{"add with live task id", func() error { return addWithIDErr(clientA, live.GetId()) }, connect.CodeAlreadyExists},
+		{"add with deleted task id", func() error { return addWithIDErr(clientB, deleted.GetId()) }, connect.CodeAlreadyExists},
+
 		// Malformed ids.
+		{"add malformed id", func() error { return addWithIDErr(clientA, "not-a-uuid") }, connect.CodeInvalidArgument},
 		{"complete malformed id", func() error { return completeErr(clientA, "not-a-uuid") }, connect.CodeInvalidArgument},
 		{"update malformed id", func() error { return update(clientA, "not-a-uuid", "x", "", "title") }, connect.CodeInvalidArgument},
 
