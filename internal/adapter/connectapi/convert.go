@@ -1,0 +1,85 @@
+package connectapi
+
+import (
+	"time"
+
+	"google.golang.org/genproto/googleapis/type/date"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	dayplanv1 "github.com/nacx/dayplan/api/dayplan/v1"
+	"github.com/nacx/dayplan/internal/core"
+	"github.com/nacx/dayplan/internal/domain"
+)
+
+func dayFromProto(d *date.Date) domain.Day {
+	if d == nil || d.GetYear() == 0 {
+		return domain.Day{}
+	}
+	return domain.NewDay(int(d.GetYear()), time.Month(d.GetMonth()), int(d.GetDay()))
+}
+
+func dayToProto(d domain.Day) *date.Date {
+	if d.IsZero() {
+		return nil
+	}
+	return &date.Date{Year: int32(d.Year), Month: int32(d.Month), Day: int32(d.Day)} //nolint:gosec // calendar values fit in int32
+}
+
+func timeToProto(t time.Time) *timestamppb.Timestamp {
+	if t.IsZero() {
+		return nil
+	}
+	return timestamppb.New(t)
+}
+
+var priorityToProto = map[domain.Priority]dayplanv1.Priority{
+	domain.PriorityNone:   dayplanv1.Priority_PRIORITY_UNSPECIFIED,
+	domain.PriorityLow:    dayplanv1.Priority_PRIORITY_LOW,
+	domain.PriorityMedium: dayplanv1.Priority_PRIORITY_MEDIUM,
+	domain.PriorityHigh:   dayplanv1.Priority_PRIORITY_HIGH,
+}
+
+var phaseToProto = map[domain.Phase]dayplanv1.Phase{
+	domain.PhaseTodo:  dayplanv1.Phase_PHASE_TODO,
+	domain.PhaseDoing: dayplanv1.Phase_PHASE_DOING,
+	domain.PhaseDone:  dayplanv1.Phase_PHASE_DONE,
+}
+
+func taskToProto(t domain.Task) *dayplanv1.Task {
+	return &dayplanv1.Task{
+		Id:            string(t.ID),
+		ParentId:      string(t.ParentID),
+		Day:           dayToProto(t.Day),
+		Rank:          t.Rank,
+		Title:         t.Title,
+		Notes:         t.Notes,
+		Priority:      priorityToProto[t.Priority],
+		Phase:         phaseToProto[t.Phase],
+		SnoozedUntil:  dayToProto(t.SnoozedUntil),
+		PostponeCount: int32(t.PostponeCount), //nolint:gosec // postpone counts are small
+		CreatedAt:     timeToProto(t.CreatedAt),
+		UpdatedAt:     timeToProto(t.UpdatedAt),
+		CompletedAt:   timeToProto(t.CompletedAt),
+	}
+}
+
+func tasksToProto(ts []domain.Task) []*dayplanv1.Task {
+	out := make([]*dayplanv1.Task, len(ts))
+	for i, t := range ts {
+		out[i] = taskToProto(t)
+	}
+	return out
+}
+
+func changeToProto(ev core.ChangeEvent) *dayplanv1.WatchChangesResponse {
+	removed := make([]string, len(ev.Removed))
+	for i, id := range ev.Removed {
+		removed[i] = string(id)
+	}
+	return &dayplanv1.WatchChangesResponse{
+		Revision:       ev.Revision,
+		OriginClientId: string(ev.Origin),
+		Upserted:       tasksToProto(ev.Upserted),
+		RemovedIds:     removed,
+	}
+}

@@ -1,0 +1,204 @@
+// Package sqlite is the SQLite implementation of core.Store. It is the only package that
+// imports the SQLite driver. See docs/adr/0002-local-sqlite-store.md.
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
+
+	"github.com/nacx/dayplan/internal/core"
+	"github.com/nacx/dayplan/internal/domain"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Store persists tasks in a single SQLite file.
+type Store struct {
+	db *sql.DB
+}
+
+var _ core.Store = (*Store)(nil)
+
+// Open opens (creating if needed) the database at path and applies pending migrations.
+func Open(ctx context.Context, path string) (*Store, error) {
+	q := url.Values{}
+	for _, p := range []string{"journal_mode(WAL)", "synchronous(NORMAL)", "foreign_keys(1)", "busy_timeout(5000)"} {
+		q.Add("_pragma", p)
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	// One connection: the core is the single writer, and SQLite serialises writes anyway.
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	if err := s.migrate(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+// migrate applies every migrations/NNNN_*.sql file whose number is above user_version.
+func (s *Store) migrate(ctx context.Context) error {
+	var current int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
+		return fmt.Errorf("read schema version: %w", err)
+	}
+	files, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		return err
+	}
+	sort.Strings(files)
+	for _, f := range files {
+		name := strings.TrimPrefix(f, "migrations/")
+		version, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
+		if err != nil {
+			return fmt.Errorf("migration %s: bad name: %w", name, err)
+		}
+		if version <= current {
+			continue
+		}
+		body, err := migrations.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		if err := s.inTx(ctx, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version))
+			return err
+		}); err != nil {
+			return fmt.Errorf("migration %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+const taskColumns = `id, parent_id, day, rank, title, notes, priority, phase, snoozed_until_day,
+	postpone_count, created_at, updated_at, completed_at`
+
+// Load implements core.Store.
+func (s *Store) Load(ctx context.Context) ([]domain.Task, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE deleted_at IS NULL")
+	if err != nil {
+		return nil, fmt.Errorf("load tasks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// Apply implements core.Store.
+func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		for _, t := range m.Upsert {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+				ON CONFLICT (id) DO UPDATE SET
+					parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
+					title = excluded.title, notes = excluded.notes, priority = excluded.priority,
+					phase = excluded.phase, snoozed_until_day = excluded.snoozed_until_day,
+					postpone_count = excluded.postpone_count, updated_at = excluded.updated_at,
+					completed_at = excluded.completed_at, deleted_at = NULL`,
+				string(t.ID), nullString(string(t.ParentID)), t.Day.String(), t.Rank, t.Title, t.Notes,
+				int(t.Priority), int(t.Phase), nullDay(t.SnoozedUntil), t.PostponeCount,
+				t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli(), nullTime(t.CompletedAt),
+			); err != nil {
+				return fmt.Errorf("upsert task %s: %w", t.ID, err)
+			}
+		}
+		now := time.Now().UnixMilli()
+		for _, id := range m.Remove {
+			if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
+				return fmt.Errorf("delete task %s: %w", id, err)
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	return tx.Commit()
+}
+
+func scanTask(rows *sql.Rows) (domain.Task, error) {
+	var (
+		t                    domain.Task
+		id, day              string
+		parent, snoozed      sql.NullString
+		created, updated     int64
+		completed            sql.NullInt64
+		priority, phase, ppc int
+	)
+	if err := rows.Scan(&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
+		&snoozed, &ppc, &created, &updated, &completed); err != nil {
+		return domain.Task{}, fmt.Errorf("scan task: %w", err)
+	}
+	var err error
+	if t.Day, err = domain.ParseDay(day); err != nil {
+		return domain.Task{}, fmt.Errorf("task %s: %w", id, err)
+	}
+	if snoozed.Valid {
+		if t.SnoozedUntil, err = domain.ParseDay(snoozed.String); err != nil {
+			return domain.Task{}, fmt.Errorf("task %s: %w", id, err)
+		}
+	}
+	if priority < int(domain.PriorityNone) || priority > int(domain.PriorityHigh) ||
+		phase < int(domain.PhaseTodo) || phase > int(domain.PhaseDone) {
+		return domain.Task{}, fmt.Errorf("task %s: invalid priority %d or phase %d", id, priority, phase)
+	}
+	t.ID, t.ParentID = domain.ID(id), domain.ID(parent.String)
+	t.Priority, t.Phase, t.PostponeCount = domain.Priority(priority), domain.Phase(phase), ppc //nolint:gosec // range checked above
+	t.CreatedAt, t.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
+	if completed.Valid {
+		t.CompletedAt = time.UnixMilli(completed.Int64)
+	}
+	return t, nil
+}
+
+func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
+
+func nullDay(d domain.Day) sql.NullString {
+	if d.IsZero() {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: d.String(), Valid: true}
+}
+
+func nullTime(t time.Time) sql.NullInt64 {
+	if t.IsZero() {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: t.UnixMilli(), Valid: true}
+}

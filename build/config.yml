@@ -1,0 +1,43 @@
+# Wails configuration: app metadata and `wails3 dev` (run through `make dev`).
+# After changing `info`, run `make icons` and review build/darwin/Info*.plist.
+version: '3'
+
+info:
+  companyName: "dayplan"
+  productName: "dayplan"
+  productIdentifier: "io.github.nacx.dayplan"
+  description: "A minimalist day planner"
+  copyright: "(c) 2026, dayplan authors"
+  comments: ""
+  version: "0.1.0"
+
+# `wails3 dev` watches the Go sources, rebuilds and restarts the app, and runs the Vite dev
+# server for the UI (hot reload). Each step is a make target, so `make` stays the only
+# entry point. wails3 dev exports FRONTEND_DEVSERVER_URL so the app proxies UI assets to Vite.
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 1000
+  ignore:
+    dir:
+      - .git
+      - node_modules
+      - ui
+      - bin
+      - gen
+      - api
+    file:
+      - .DS_Store
+      - .gitignore
+      - "*_test.go"
+    watched_extension:
+      - "*.go"
+    git_ignore: true
+  executes:
+    - cmd: make build-dev
+      type: blocking
+    - cmd: make ui-dev
+      type: background
+    - cmd: make run-dev
+      type: primary
+      exit_policy: shutdown

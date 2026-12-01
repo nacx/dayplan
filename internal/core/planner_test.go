@@ -1,0 +1,223 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nacx/dayplan/internal/domain"
+)
+
+// memStore is an in-memory Store for tests.
+type memStore struct {
+	tasks map[domain.ID]domain.Task
+	err   error
+}
+
+func newMemStore(ts ...domain.Task) *memStore {
+	m := &memStore{tasks: map[domain.ID]domain.Task{}}
+	for _, t := range ts {
+		m.tasks[t.ID] = t
+	}
+	return m
+}
+
+func (m *memStore) Load(context.Context) ([]domain.Task, error) {
+	out := make([]domain.Task, 0, len(m.tasks))
+	for _, t := range m.tasks {
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+func (m *memStore) Apply(_ context.Context, mu Mutation) error {
+	if m.err != nil {
+		return m.err
+	}
+	for _, t := range mu.Upsert {
+		m.tasks[t.ID] = t
+	}
+	for _, id := range mu.Remove {
+		delete(m.tasks, id)
+	}
+	return nil
+}
+
+type fixedClock time.Time
+
+func (c fixedClock) Now() time.Time { return time.Time(c) }
+
+var (
+	now   = time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	today = domain.DayOf(now)
+)
+
+func newService(t *testing.T, store *memStore) *Service {
+	t.Helper()
+	s, err := New(context.Background(), store, fixedClock(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	s.newID = func() domain.ID { n++; return domain.ID(fmt.Sprintf("t%03d", n)) }
+	return s
+}
+
+func TestAddTask(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore()
+	s := newService(t, store)
+
+	first, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "  write docs  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Title != "write docs" || first.Day != today || first.Phase != domain.PhaseTodo || first.CreatedAt != now {
+		t.Errorf("unexpected task %+v", first)
+	}
+	if _, ok := store.tasks[first.ID]; !ok {
+		t.Error("task was not persisted")
+	}
+	second, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Rank <= first.Rank {
+		t.Errorf("new task rank %q is not after %q", second.Rank, first.Rank)
+	}
+	other, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "later", Day: today.AddDays(3)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Day != today.AddDays(3) {
+		t.Errorf("day = %s, want %s", other.Day, today.AddDays(3))
+	}
+}
+
+func TestAddTaskInvalid(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore())
+	for _, title := range []string{"", "   ", strings.Repeat("x", domain.MaxTitleLen+1)} {
+		if _, err := s.AddTask(ctx, AddTask{Title: title}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("AddTask(%.10q) err = %v, want ErrInvalid", title, err)
+		}
+	}
+}
+
+func TestAddTaskStoreFailureLeavesStateUnchanged(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore()
+	s := newService(t, store)
+	store.err = errors.New("disk full")
+	if _, err := s.AddTask(ctx, AddTask{Title: "x"}); err == nil {
+		t.Fatal("expected error")
+	}
+	snap, err := s.Snapshot(ctx, today, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Tasks) != 0 || snap.Revision != 0 {
+		t.Errorf("state changed after failed command: %+v", snap)
+	}
+}
+
+func TestSnapshot(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(
+		domain.Task{ID: "old-open", Day: today.AddDays(-5), Rank: "V"},
+		domain.Task{ID: "old-done", Day: today.AddDays(-5), Rank: "V", Phase: domain.PhaseDone},
+		domain.Task{ID: "today-b", Day: today, Rank: "l"},
+		domain.Task{ID: "today-a", Day: today, Rank: "V"},
+		domain.Task{ID: "next-week", Day: today.AddDays(7), Rank: "V"},
+	))
+	snap, err := s.Snapshot(ctx, today, today.AddDays(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, tk := range snap.Tasks {
+		ids = append(ids, string(tk.ID))
+	}
+	if got, want := strings.Join(ids, ","), "old-open,today-a,today-b"; got != want {
+		t.Errorf("snapshot = %s, want %s", got, want)
+	}
+	if _, err := s.Snapshot(ctx, today, today.AddDays(-1)); !errors.Is(err, ErrInvalid) {
+		t.Errorf("inverted range err = %v, want ErrInvalid", err)
+	}
+}
+
+func TestSubscribe(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := newService(t, newMemStore())
+	events := s.Subscribe(ctx)
+	if ev := <-events; ev.Revision != 0 || len(ev.Upserted) != 0 {
+		t.Errorf("baseline event = %+v, want revision 0 and no changes", ev)
+	}
+
+	added, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-events:
+		if ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != added {
+			t.Errorf("unexpected event %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no event received")
+	}
+
+	cancel()
+	select {
+	case _, ok := <-events:
+		if ok {
+			t.Error("unexpected event after cancel")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("channel not closed after cancel")
+	}
+}
+
+func TestSlowSubscriberIsDropped(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore())
+	events := s.Subscribe(ctx)
+	for i := range subscriberBuffer + 1 {
+		if _, err := s.AddTask(ctx, AddTask{Title: fmt.Sprint(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := 0 // the baseline event takes one slot of the buffer
+	for range events {
+		n++
+	}
+	if n != subscriberBuffer {
+		t.Errorf("received %d events before close, want %d", n, subscriberBuffer)
+	}
+}
+
+// BenchmarkSnapshot measures a month snapshot over a 10k-task graph (budget: well under 16ms).
+func BenchmarkSnapshot(b *testing.B) {
+	var ts []domain.Task
+	for i := range 10_000 {
+		ts = append(ts, domain.Task{
+			ID:    domain.ID(fmt.Sprintf("t%05d", i)),
+			Day:   today.AddDays(i%365 - 180),
+			Rank:  fmt.Sprintf("V%04dV", i),
+			Phase: domain.Phase(i % 3),
+		})
+	}
+	s, err := New(context.Background(), newMemStore(ts...), fixedClock(now))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := s.Snapshot(context.Background(), today.AddDays(-42), today.AddDays(42)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

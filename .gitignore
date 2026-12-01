@@ -1,0 +1,15 @@
+# Build output
+/bin/
+/ui/dist/
+/build/darwin/*.app
+
+# Dependencies
+/ui/node_modules/
+
+# Local data and editor files
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+.idea/
+.vscode/

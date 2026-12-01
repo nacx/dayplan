@@ -1,0 +1,65 @@
+version: "2"
+
+linters:
+  enable:
+    - depguard
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+    - unconvert
+    - usestdlibvars
+  settings:
+    # Import boundaries between layers (docs/architecture.md). A violation fails CI.
+    depguard:
+      rules:
+        domain:
+          files: ["**/internal/domain/**"]
+          deny:
+            - pkg: github.com/nacx/dayplan
+              desc: "domain is the pure domain: no imports from the rest of dayplan"
+        core:
+          files: ["**/internal/core/**"]
+          deny:
+            - pkg: github.com/nacx/dayplan/internal/adapter
+              desc: "core must not know its consumers"
+            - pkg: github.com/nacx/dayplan/internal/store
+              desc: "core depends on the Store interface, never on an implementation"
+            - pkg: github.com/nacx/dayplan/api
+              desc: "API types stay in the adapter; core uses its own types"
+            - pkg: github.com/wailsapp/wails
+              desc: "core is UI-agnostic"
+            - pkg: modernc.org/sqlite
+              desc: "core is storage-agnostic"
+        store:
+          files: ["**/internal/store/**"]
+          deny:
+            - pkg: github.com/nacx/dayplan/internal/adapter
+              desc: "stores must not depend on adapters"
+            - pkg: github.com/nacx/dayplan/api
+              desc: "stores persist core types, not API types"
+            - pkg: github.com/wailsapp/wails
+              desc: "only main imports Wails"
+        adapters:
+          files: ["**/internal/adapter/**", "!$test"]
+          deny:
+            - pkg: github.com/nacx/dayplan/internal/store
+              desc: "adapters talk to core.Planner only"
+            - pkg: github.com/wailsapp/wails
+              desc: "only main imports Wails"
+            - pkg: modernc.org/sqlite
+              desc: "only internal/store/sqlite imports the driver"
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [gosec]
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes: [github.com/nacx/dayplan]

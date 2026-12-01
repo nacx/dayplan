@@ -1,0 +1,159 @@
+package core
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/google/uuid"
+
+	"github.com/nacx/dayplan/internal/domain"
+)
+
+// subscriberBuffer is how many events a subscriber may lag behind before it is dropped.
+const subscriberBuffer = 256
+
+// Service is the Planner implementation: an in-memory task graph, written through to a Store
+// by a single writer (commands are serialised by mu).
+type Service struct {
+	store Store
+	clock Clock
+	newID func() domain.ID
+
+	mu       sync.Mutex
+	tasks    map[domain.ID]domain.Task
+	revision uint64
+	subs     map[chan ChangeEvent]struct{}
+}
+
+var _ Planner = (*Service)(nil)
+
+// New loads every task from the store and returns a ready Service.
+func New(ctx context.Context, store Store, clock Clock) (*Service, error) {
+	loaded, err := store.Load(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load tasks: %w", err)
+	}
+	s := &Service{
+		store: store,
+		clock: clock,
+		newID: func() domain.ID { return domain.ID(uuid.Must(uuid.NewV7()).String()) },
+		tasks: make(map[domain.ID]domain.Task, len(loaded)),
+		subs:  make(map[chan ChangeEvent]struct{}),
+	}
+	for _, t := range loaded {
+		s.tasks[t.ID] = t
+	}
+	return s, nil
+}
+
+// Snapshot implements Planner.
+func (s *Service) Snapshot(_ context.Context, from, to domain.Day) (Snapshot, error) {
+	if from.IsZero() || to.IsZero() || to.Before(from) {
+		return Snapshot{}, fmt.Errorf("%w: range %s..%s", ErrInvalid, from, to)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := Snapshot{Revision: s.revision}
+	for _, t := range s.tasks {
+		if t.InRange(from, to) {
+			out.Tasks = append(out.Tasks, t)
+		}
+	}
+	sortTasks(out.Tasks)
+	return out, nil
+}
+
+// AddTask implements Planner.
+func (s *Service) AddTask(ctx context.Context, cmd AddTask) (domain.Task, error) {
+	title := strings.TrimSpace(cmd.Title)
+	if title == "" || len(title) > domain.MaxTitleLen {
+		return domain.Task{}, fmt.Errorf("%w: title must have 1..%d bytes", ErrInvalid, domain.MaxTitleLen)
+	}
+	now := s.clock.Now()
+	day := cmd.Day
+	if day.IsZero() {
+		day = domain.DayOf(now)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rank, err := domain.RankBetween(s.lastRank(day, ""), "")
+	if err != nil {
+		return domain.Task{}, fmt.Errorf("rank new task: %w", err)
+	}
+	t := domain.Task{
+		ID:        s.newID(),
+		Day:       day,
+		Rank:      rank,
+		Title:     title,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.store.Apply(ctx, Mutation{Upsert: []domain.Task{t}}); err != nil {
+		return domain.Task{}, fmt.Errorf("persist task: %w", err)
+	}
+	s.tasks[t.ID] = t
+	s.publish(ChangeEvent{Origin: cmd.Client, Upserted: []domain.Task{t}})
+	return t, nil
+}
+
+// Subscribe implements Planner.
+func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
+	ch := make(chan ChangeEvent, subscriberBuffer)
+	s.mu.Lock()
+	s.subs[ch] = struct{}{}
+	ch <- ChangeEvent{Revision: s.revision} // baseline: the subscription is live from here
+	s.mu.Unlock()
+	go func() {
+		<-ctx.Done()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.drop(ch)
+	}()
+	return ch
+}
+
+// publish bumps the revision and fans the event out. Must be called with mu held. A
+// subscriber whose buffer is full is dropped rather than blocking the writer.
+func (s *Service) publish(ev ChangeEvent) {
+	s.revision++
+	ev.Revision = s.revision
+	for ch := range s.subs {
+		select {
+		case ch <- ev:
+		default:
+			s.drop(ch)
+		}
+	}
+}
+
+// drop closes and forgets a subscriber. Must be called with mu held; safe to call twice.
+func (s *Service) drop(ch chan ChangeEvent) {
+	if _, ok := s.subs[ch]; ok {
+		delete(s.subs, ch)
+		close(ch)
+	}
+}
+
+// lastRank returns the highest rank among the children of parent on day ("" if none).
+// Must be called with mu held.
+func (s *Service) lastRank(day domain.Day, parent domain.ID) string {
+	last := ""
+	for _, t := range s.tasks {
+		if t.Day == day && t.ParentID == parent && t.Rank > last {
+			last = t.Rank
+		}
+	}
+	return last
+}
+
+// sortTasks orders tasks by day, then rank, then ID for a deterministic result.
+func sortTasks(ts []domain.Task) {
+	slices.SortFunc(ts, func(a, b domain.Task) int {
+		return cmp.Or(a.Day.Compare(b.Day), strings.Compare(a.Rank, b.Rank), strings.Compare(string(a.ID), string(b.ID)))
+	})
+}

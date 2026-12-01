@@ -1,0 +1,85 @@
+// Package connectapi exposes core.Planner as the dayplan.v1.PlannerService Connect API. It is
+// a transport adapter only: it maps between protobuf and core types and holds no logic. It is
+// the only package (besides main) that imports generated API code.
+// See docs/adr/0004-protobuf-connect-api.md.
+package connectapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"connectrpc.com/connect"
+	"connectrpc.com/validate"
+
+	dayplanv1 "github.com/nacx/dayplan/api/dayplan/v1"
+	"github.com/nacx/dayplan/api/dayplan/v1/dayplanv1connect"
+	"github.com/nacx/dayplan/internal/core"
+)
+
+// Server implements dayplanv1connect.PlannerServiceHandler on top of a core.Planner.
+type Server struct {
+	planner core.Planner
+}
+
+var _ dayplanv1connect.PlannerServiceHandler = (*Server)(nil)
+
+// NewHandler returns the path prefix and HTTP handler serving the API. The handler speaks the
+// Connect, gRPC and gRPC-Web protocols and validates requests against the proto constraints.
+func NewHandler(p core.Planner) (string, http.Handler) {
+	return dayplanv1connect.NewPlannerServiceHandler(&Server{planner: p},
+		connect.WithInterceptors(validate.NewInterceptor()))
+}
+
+// GetSnapshot implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1.GetSnapshotRequest]) (*connect.Response[dayplanv1.GetSnapshotResponse], error) {
+	snap, err := s.planner.Snapshot(ctx, dayFromProto(req.Msg.GetFrom()), dayFromProto(req.Msg.GetTo()))
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.GetSnapshotResponse{
+		Tasks:    tasksToProto(snap.Tasks),
+		Revision: snap.Revision,
+	}), nil
+}
+
+// AddTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.AddTaskRequest]) (*connect.Response[dayplanv1.AddTaskResponse], error) {
+	t, err := s.planner.AddTask(ctx, core.AddTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		Title:  req.Msg.GetTitle(),
+		Day:    dayFromProto(req.Msg.GetDay()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(t)}), nil
+}
+
+// WatchChanges implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) WatchChanges(ctx context.Context, _ *connect.Request[dayplanv1.WatchChangesRequest], stream *connect.ServerStream[dayplanv1.WatchChangesResponse]) error {
+	events := s.planner.Subscribe(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case ev, ok := <-events:
+			if !ok {
+				if ctx.Err() != nil {
+					return nil
+				}
+				return connect.NewError(connect.CodeAborted, errors.New("subscriber fell behind: reload and watch again"))
+			}
+			if err := stream.Send(changeToProto(ev)); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func toConnectError(err error) error {
+	if errors.Is(err, core.ErrInvalid) {
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	return connect.NewError(connect.CodeInternal, err)
+}

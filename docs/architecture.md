@@ -1,0 +1,89 @@
+# Architecture
+
+dayplan is a macOS desktop app (Linux later) made of a **headless Go core** and a **Svelte UI**
+that talks to it through a **Protobuf/Connect API**. The window is a Wails shell. The design
+follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
+
+## Layers
+
+```
+ Svelte UI (ui/) ── generated Connect client (protobuf-es), binary protobuf ──┐
+                                                                             ▼
+ Wails window ── asset server middleware (in-process, no TCP port) ──────────┐
+                                                                             ▼
+ internal/adapter/connectapi   implements the generated PlannerServiceHandler;
+        │                      maps API types <-> core types; streams changes
+        ▼
+ internal/core   core.Planner: queries + commands + Subscribe(ChangeEvent)
+        │        in-memory task graph, single writer, write-through to Store
+        ├──────────────────────┬────────────────────┐
+        ▼                      ▼                    ▼
+ internal/domain (pure domain)  core.Store          core.Clock
+                               └ internal/store/sqlite
+```
+
+| Package | Role | May import |
+|---|---|---|
+| `api/` (own Go module) | The contract: `dayplan/v1/*.proto`, buf config, generated Go and OpenAPI. Importable by other projects without the app | protobuf, connect |
+| `internal/domain` | Pure domain: `Task`, `Day`, `Priority`, `Phase`, ranks. No I/O | stdlib |
+| `internal/core` | The application. Defines `Planner` (what consumers use) and the `Store` and `Clock` seams it needs | `domain` |
+| `internal/store/sqlite` | `core.Store` on SQLite; the only importer of the driver | `core`, `domain` |
+| `internal/adapter/connectapi` | `core.Planner` as the Connect API; the only importer of generated API code | `core`, `domain`, `api` |
+| `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails | everything |
+| `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts` | generated TS in `ui/src/gen` |
+
+The rules in the last column are enforced by `depguard` in [`.golangci.yml`](../.golangci.yml).
+
+## Seams
+
+Each seam has one implementation today; the interface exists because a second is plausible.
+
+| Seam | Interface | Today | Later |
+|---|---|---|---|
+| Consumers → app | `dayplan.v1.PlannerService` | Connect handler inside the Wails asset server | the same handler on a real HTTP server (phone/web UI, CLI, REST via Vanguard) |
+| Adapter → core | `core.Planner` | `core.Service` | — |
+| Core → persistence | `core.Store` | SQLite | sync-capable or remote store |
+| Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
+| Time | `core.Clock` | `core.SystemClock` | fakes in tests |
+| UI → transport | Connect `Transport` in `client.ts` | same-origin fetch to the asset server | HTTP to a remote server |
+
+## Data flow
+
+- **Startup.** The core loads every live task into memory. The UI calls `WatchChanges`, waits
+  for its baseline message (the subscription is live), then calls `GetSnapshot` for today ±6
+  weeks and applies only events newer than the snapshot's revision. The window starts hidden
+  and is shown at the UI's first paint.
+- **Commands.** Each command validates, persists through `Store.Apply` in one transaction, then
+  updates the in-memory graph and publishes a `ChangeEvent`. A store failure leaves state
+  unchanged. Commands carry a `ClientID`: undo history is per client, and clients recognise
+  their own changes when they echo back.
+- **Undo** (to come): every mutation becomes a command with `Do`/`Undo`; a bounded per-client
+  stack. Deletes are soft (`deleted_at`) so they can be undone.
+- **Reads** never touch disk. Views in the UI are projections of one store.
+
+## Domain model
+
+`tasks`: `id`, `parent_id` (subtasks), `day` (subtasks carry their parent's), `rank`, `title`,
+`notes`, `priority`, `phase`, `completed_at`, `snoozed_until_day`, `postpone_count`, timestamps,
+`deleted_at`. `task_links`: `from_id`, `to_id`, `kind` (`blocks` hard, `depends_on` soft).
+
+Rules (in `domain` and `core`, unit-tested):
+- **Carry-over.** Unfinished tasks from past days show on today until done (`domain.Task.InRange`).
+- **Complete / reopen.** Completing sets `phase = done` and `completed_at`; completing carried-over
+  work moves its `day` to the completion day. Completed tasks hide unless "show completed" is on.
+- **Schedule / postpone / drag to a day** set `day`; postpone also bumps `postpone_count`.
+- **Snooze** hides a task until a day without changing its `day`.
+- **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished. Cycles
+  are rejected. `depends_on` is informational.
+- **Order** within `(day, parent)` uses fractional ranks: a move rewrites only the moved task.
+
+## Performance
+
+Benchmarks (`make bench`) guard the budgets in tenet 9. On an M-series Mac with 10k tasks:
+a ±6-week snapshot through the full Connect path takes ~3.7 ms, a command ~0.25 ms.
+
+## Generated code
+
+`make gen` runs buf from `api/` and writes Go into `api/dayplan/v1`, OpenAPI into `api/openapi`,
+and TypeScript into `ui/src/gen`. Generated code is committed; CI fails if it is stale
+(`make gen-check`) or if a PR breaks the API (`make breaking`).

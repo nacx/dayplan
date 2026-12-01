@@ -1,0 +1,65 @@
+package domain
+
+import "time"
+
+// ID identifies a task. IDs are opaque strings (UUIDv7, so they sort by creation time).
+type ID string
+
+// Priority of a task. The zero value means no priority.
+type Priority int8
+
+// Priorities, from lowest to highest.
+const (
+	PriorityNone Priority = iota
+	PriorityLow
+	PriorityMedium
+	PriorityHigh
+)
+
+// Phase is the progress state of a task. The zero value is PhaseTodo.
+type Phase int8
+
+// Phases.
+const (
+	PhaseTodo Phase = iota
+	PhaseDoing
+	PhaseDone
+)
+
+// MaxTitleLen is the maximum length of a task title, in bytes.
+const MaxTitleLen = 1000
+
+// Task is a unit of work planned for a day. It is a plain value: consumers get copies and
+// change tasks only through commands.
+type Task struct {
+	ID       ID
+	ParentID ID // empty for top-level tasks
+	// Day the task is planned for. Subtasks always carry their parent's day.
+	Day Day
+	// Rank orders tasks within (Day, ParentID) by plain string comparison. See Rank.
+	Rank     string
+	Title    string
+	Notes    string
+	Priority Priority
+	Phase    Phase
+	// SnoozedUntil hides the task until that day. Zero means not snoozed.
+	SnoozedUntil  Day
+	PostponeCount int
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	// CompletedAt is set while the task is done; zero otherwise.
+	CompletedAt time.Time
+}
+
+// Done reports whether the task is completed.
+func (t Task) Done() bool { return t.Phase == PhaseDone }
+
+// InRange reports whether the task belongs in a view of the days [from, to]: either it is
+// planned within the range, or it is unfinished work from before the range, which carries
+// over until it is completed.
+func (t Task) InRange(from, to Day) bool {
+	if t.Day.After(to) {
+		return false
+	}
+	return !t.Day.Before(from) || !t.Done()
+}

@@ -1,0 +1,29 @@
+# Code generation for the API contract. Run `make gen` (runs buf from this directory); generated code is committed
+# and CI fails if regenerating it produces a diff.
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/nacx/dayplan/api
+  disable:
+    - module: buf.build/bufbuild/protovalidate
+    - module: buf.build/googleapis/googleapis
+plugins:
+  # Plugins are pinned and run with `go run`, so no global installs are needed.
+  - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12"]
+    out: .
+    opt: paths=source_relative
+  - local: ["go", "run", "connectrpc.com/connect/cmd/protoc-gen-connect-go@v1.21.1"]
+    out: .
+    opt: paths=source_relative
+  - local: ["go", "run", "connectrpc.com/protoc-gen-connect-openapi@v0.30.0"]
+    out: openapi
+    strategy: all
+    opt:
+      - path=dayplan.v1.openapi.yaml
+      - features=google.api.http
+  - local: ../ui/node_modules/.bin/protoc-gen-es
+    out: ../ui/src/gen
+    include_imports: true
+    opt: target=ts

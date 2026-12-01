@@ -1,0 +1,72 @@
+package domain
+
+import (
+	"fmt"
+	"time"
+)
+
+// Day is a calendar date without time or time zone. Tasks are planned per day; dayplan has
+// no notion of clock time for planning. The zero Day means "no day".
+type Day struct {
+	Year  int
+	Month time.Month
+	Day   int
+}
+
+// DayOf returns the calendar day of t in t's location.
+func DayOf(t time.Time) Day {
+	y, m, d := t.Date()
+	return Day{Year: y, Month: m, Day: d}
+}
+
+// NewDay returns the normalised day for the given date (e.g. Jan 32 becomes Feb 1).
+func NewDay(year int, month time.Month, day int) Day {
+	return DayOf(time.Date(year, month, day, 0, 0, 0, 0, time.UTC))
+}
+
+// ParseDay parses a day in YYYY-MM-DD form.
+func ParseDay(s string) (Day, error) {
+	t, err := time.Parse(time.DateOnly, s)
+	if err != nil {
+		return Day{}, fmt.Errorf("parse day %q: %w", s, err)
+	}
+	return DayOf(t), nil
+}
+
+// IsZero reports whether d is the zero Day.
+func (d Day) IsZero() bool { return d == Day{} }
+
+// String formats the day as YYYY-MM-DD.
+func (d Day) String() string { return fmt.Sprintf("%04d-%02d-%02d", d.Year, d.Month, d.Day) }
+
+// Compare returns -1, 0 or +1 depending on whether d is before, equal to or after o.
+func (d Day) Compare(o Day) int {
+	switch {
+	case d.Year != o.Year:
+		return cmpInt(d.Year, o.Year)
+	case d.Month != o.Month:
+		return cmpInt(int(d.Month), int(o.Month))
+	default:
+		return cmpInt(d.Day, o.Day)
+	}
+}
+
+// Before reports whether d is strictly before o.
+func (d Day) Before(o Day) bool { return d.Compare(o) < 0 }
+
+// After reports whether d is strictly after o.
+func (d Day) After(o Day) bool { return d.Compare(o) > 0 }
+
+// AddDays returns the day n days after d (n may be negative).
+func (d Day) AddDays(n int) Day { return NewDay(d.Year, d.Month, d.Day+n) }
+
+func cmpInt(a, b int) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	default:
+		return 0
+	}
+}

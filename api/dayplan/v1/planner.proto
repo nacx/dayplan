@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+package dayplan.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+
+// PlannerService is the application API of dayplan. Every consumer (the desktop UI today; a
+// phone/web UI or a CLI later) talks to the core only through this service.
+//
+// Conventions:
+//   - Commands carry the caller's client_id, which scopes undo history and lets clients
+//     recognise their own changes when they come back through WatchChanges.
+//   - Days are calendar dates without time or time zone (google.type.Date).
+service PlannerService {
+  // GetSnapshot returns every live task whose day is in [from, to], plus every unfinished
+  // task from before `from` (unfinished work carries over to today), and the revision the
+  // snapshot corresponds to.
+  rpc GetSnapshot(GetSnapshotRequest) returns (GetSnapshotResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {get: "/v1/snapshot"};
+  }
+
+  // AddTask creates a task at the end of its day's list.
+  rpc AddTask(AddTaskRequest) returns (AddTaskResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks"
+      body: "*"
+    };
+  }
+
+  // WatchChanges streams every change made after the call, by any client. The first message
+  // carries only the current revision and confirms the subscription is live; to never miss a
+  // change, clients watch first, then call GetSnapshot, then apply the changes whose revision
+  // is newer than the snapshot's. A client that falls behind gets an ABORTED error and should
+  // start over.
+  rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
+}
+
+// Priority of a task. Unspecified means no priority.
+enum Priority {
+  PRIORITY_UNSPECIFIED = 0;
+  PRIORITY_LOW = 1;
+  PRIORITY_MEDIUM = 2;
+  PRIORITY_HIGH = 3;
+}
+
+// Phase is the progress state of a task.
+enum Phase {
+  PHASE_UNSPECIFIED = 0;
+  PHASE_TODO = 1;
+  PHASE_DOING = 2;
+  PHASE_DONE = 3;
+}
+
+// Task is a unit of work planned for a day.
+message Task {
+  string id = 1;
+  // Parent task for subtasks; empty for top-level tasks.
+  string parent_id = 2;
+  // Day the task is planned for. Subtasks always carry their parent's day.
+  google.type.Date day = 3;
+  // Opaque sort key within (day, parent_id); tasks are ordered by plain string comparison.
+  string rank = 4;
+  string title = 5;
+  string notes = 6;
+  Priority priority = 7;
+  Phase phase = 8;
+  // When set, the task is hidden until this day.
+  google.type.Date snoozed_until = 9;
+  int32 postpone_count = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  google.protobuf.Timestamp completed_at = 13;
+}
+
+message GetSnapshotRequest {
+  google.type.Date from = 1 [(buf.validate.field).required = true];
+  google.type.Date to = 2 [(buf.validate.field).required = true];
+}
+
+message GetSnapshotResponse {
+  repeated Task tasks = 1;
+  uint64 revision = 2;
+}
+
+message AddTaskRequest {
+  string client_id = 1 [(buf.validate.field).string.min_len = 1];
+  string title = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 1000
+  }];
+  // Day to plan the task for; defaults to today.
+  google.type.Date day = 3;
+}
+
+message AddTaskResponse {
+  Task task = 1;
+}
+
+message WatchChangesRequest {}
+
+message WatchChangesResponse {
+  // Monotonic revision after applying this change.
+  uint64 revision = 1;
+  // Client that issued the command that produced the change.
+  string origin_client_id = 2;
+  // Tasks created or updated by the change, in their new state.
+  repeated Task upserted = 3;
+  // Tasks removed by the change.
+  repeated string removed_ids = 4;
+}

@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # macOS only for now; the architecture keeps Linux possible (docs/adr/0001).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # `make breaking` compares against main
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Lint
+        run: make lint
+      - name: Test
+        run: make test
+      - name: Generated code is up to date
+        run: make gen-check
+      - name: No breaking API changes
+        if: github.event_name == 'pull_request'
+        run: make breaking
+      - name: Build app
+        run: make build

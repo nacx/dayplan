@@ -1,0 +1,352 @@
+openapi: 3.1.0
+info:
+  title: API
+  description: API documentation for API
+  version: 1.0.0
+paths:
+  /v1/snapshot:
+    get:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: GetSnapshot
+      description: |-
+        GetSnapshot returns every live task whose day is in [from, to], plus every unfinished
+         task from before `from` (unfinished work carries over to today), and the revision the
+         snapshot corresponds to.
+      operationId: dayplan.v1.PlannerService.GetSnapshot
+      parameters:
+        - name: from.year
+          in: query
+          description: |-
+            Year of the date. Must be from 1 to 9999, or 0 to specify a date without
+             a year.
+          schema:
+            type: integer
+            title: year
+            format: int32
+        - name: from.month
+          in: query
+          description: |-
+            Month of a year. Must be from 1 to 12, or 0 to specify a year without a
+             month and day.
+          schema:
+            type: integer
+            title: month
+            format: int32
+        - name: from.day
+          in: query
+          description: |-
+            Day of a month. Must be from 1 to 31 and valid for the year and month, or 0
+             to specify a year by itself or a year and month where the day isn't
+             significant.
+          schema:
+            type: integer
+            title: day
+            format: int32
+        - name: to.year
+          in: query
+          description: |-
+            Year of the date. Must be from 1 to 9999, or 0 to specify a date without
+             a year.
+          schema:
+            type: integer
+            title: year
+            format: int32
+        - name: to.month
+          in: query
+          description: |-
+            Month of a year. Must be from 1 to 12, or 0 to specify a year without a
+             month and day.
+          schema:
+            type: integer
+            title: month
+            format: int32
+        - name: to.day
+          in: query
+          description: |-
+            Day of a month. Must be from 1 to 31 and valid for the year and month, or 0
+             to specify a year by itself or a year and month where the day isn't
+             significant.
+          schema:
+            type: integer
+            title: day
+            format: int32
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.GetSnapshotResponse'
+  /v1/tasks:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: AddTask
+      description: AddTask creates a task at the end of its day's list.
+      operationId: dayplan.v1.PlannerService.AddTask
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.AddTaskRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.AddTaskResponse'
+components:
+  schemas:
+    dayplan.v1.AddTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          minLength: 1
+        title:
+          type: string
+          title: title
+          maxLength: 1000
+          minLength: 1
+        day:
+          title: day
+          description: Day to plan the task for; defaults to today.
+          $ref: '#/components/schemas/google.type.Date'
+      title: AddTaskRequest
+      additionalProperties: false
+    dayplan.v1.AddTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          $ref: '#/components/schemas/dayplan.v1.Task'
+      title: AddTaskResponse
+      additionalProperties: false
+    dayplan.v1.GetSnapshotRequest:
+      type: object
+      properties:
+        from:
+          title: from
+          $ref: '#/components/schemas/google.type.Date'
+        to:
+          title: to
+          $ref: '#/components/schemas/google.type.Date'
+      title: GetSnapshotRequest
+      required:
+        - from
+        - to
+      additionalProperties: false
+    dayplan.v1.GetSnapshotResponse:
+      type: object
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: tasks
+        revision:
+          type: string
+          title: revision
+          format: int64
+      title: GetSnapshotResponse
+      additionalProperties: false
+    dayplan.v1.Phase:
+      type: string
+      title: Phase
+      enum:
+        - PHASE_UNSPECIFIED
+        - PHASE_TODO
+        - PHASE_DOING
+        - PHASE_DONE
+      description: Phase is the progress state of a task.
+    dayplan.v1.Priority:
+      type: string
+      title: Priority
+      enum:
+        - PRIORITY_UNSPECIFIED
+        - PRIORITY_LOW
+        - PRIORITY_MEDIUM
+        - PRIORITY_HIGH
+      description: Priority of a task. Unspecified means no priority.
+    dayplan.v1.Task:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+        parentId:
+          type: string
+          title: parent_id
+          description: Parent task for subtasks; empty for top-level tasks.
+        day:
+          title: day
+          description: Day the task is planned for. Subtasks always carry their parent's day.
+          $ref: '#/components/schemas/google.type.Date'
+        rank:
+          type: string
+          title: rank
+          description: Opaque sort key within (day, parent_id); tasks are ordered by plain string comparison.
+        title:
+          type: string
+          title: title
+        notes:
+          type: string
+          title: notes
+        priority:
+          title: priority
+          $ref: '#/components/schemas/dayplan.v1.Priority'
+        phase:
+          title: phase
+          $ref: '#/components/schemas/dayplan.v1.Phase'
+        snoozedUntil:
+          title: snoozed_until
+          description: When set, the task is hidden until this day.
+          $ref: '#/components/schemas/google.type.Date'
+        postponeCount:
+          type: integer
+          title: postpone_count
+          format: int32
+        createdAt:
+          title: created_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        updatedAt:
+          title: updated_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        completedAt:
+          title: completed_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: Task
+      additionalProperties: false
+      description: Task is a unit of work planned for a day.
+    dayplan.v1.WatchChangesRequest:
+      type: object
+      title: WatchChangesRequest
+      additionalProperties: false
+    dayplan.v1.WatchChangesResponse:
+      type: object
+      properties:
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Monotonic revision after applying this change.
+        originClientId:
+          type: string
+          title: origin_client_id
+          description: Client that issued the command that produced the change.
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: Tasks created or updated by the change, in their new state.
+        removedIds:
+          type: array
+          items:
+            type: string
+          title: removed_ids
+          description: Tasks removed by the change.
+      title: WatchChangesResponse
+      additionalProperties: false
+    google.protobuf.Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+          description: A URL/resource name that uniquely identifies the type of the serialized message.
+      additionalProperties: true
+      description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message.
+    google.protobuf.Timestamp:
+      type: string
+      examples:
+        - "2023-01-15T01:30:15.01Z"
+        - "2024-12-25T12:00:00Z"
+      format: date-time
+      description: A point in time in RFC 3339 format, with up to nanosecond precision. Output uses UTC (`Z`); input may use an offset from UTC.
+    google.rpc.Status:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: The status code, which should be an enum value of google.rpc.Code.
+        message:
+          type: string
+          description: A developer-facing error message.
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/google.protobuf.Any'
+          description: A list of messages that carry the error details.
+      description: The Status type defines a logical error model suitable for gRPC and REST APIs.
+    google.type.Date:
+      type: object
+      properties:
+        year:
+          type: integer
+          title: year
+          format: int32
+          description: |-
+            Year of the date. Must be from 1 to 9999, or 0 to specify a date without
+             a year.
+        month:
+          type: integer
+          title: month
+          format: int32
+          description: |-
+            Month of a year. Must be from 1 to 12, or 0 to specify a year without a
+             month and day.
+        day:
+          type: integer
+          title: day
+          format: int32
+          description: |-
+            Day of a month. Must be from 1 to 31 and valid for the year and month, or 0
+             to specify a year by itself or a year and month where the day isn't
+             significant.
+      title: Date
+      additionalProperties: false
+      description: |-
+        Represents a whole or partial calendar date, such as a birthday. The time of
+         day and time zone are either specified elsewhere or are insignificant. The
+         date is relative to the Gregorian Calendar. This can represent one of the
+         following:
+
+         * A full date, with non-zero year, month, and day values.
+         * A month and day, with a zero year (for example, an anniversary).
+         * A year on its own, with a zero month and a zero day.
+         * A year and month, with a zero day (for example, a credit card expiration
+           date).
+
+         Related types:
+
+         * [google.type.TimeOfDay][google.type.TimeOfDay]
+         * [google.type.DateTime][google.type.DateTime]
+         * [google.protobuf.Timestamp][google.protobuf.Timestamp]
+security: []
+tags:
+  - name: dayplan.v1.PlannerService
+    description: |-
+      PlannerService is the application API of dayplan. Every consumer (the desktop UI today; a
+       phone/web UI or a CLI later) talks to the core only through this service.
+
+       Conventions:
+         - Commands carry the caller's client_id, which scopes undo history and lets clients
+           recognise their own changes when they come back through WatchChanges.
+         - Days are calendar dates without time or time zone (google.type.Date).
