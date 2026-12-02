@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="build/appicon.png" alt="dayplan" width="128" height="128">
+  <img src="build/appicon.png" alt="Dayplan" width="128" height="128">
 </p>
 
-<h1 align="center">dayplan</h1>
+<h1 align="center">Dayplan</h1>
 
 <p align="center">
   A minimalist day planner for macOS. One list, everything edited in place, nothing to wait for.
@@ -14,9 +14,9 @@
   <img src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white" alt="macOS 13+">
 </p>
 
-dayplan is a personal productivity app for macOS for planning your day and keeping track of what
-needs to get done. It is designed to stay out of your way, so you can spend your time on the work
-rather than on the tool. Everything is stored locally on your Mac.
+**Dayplan** is a personal productivity app for macOS for planning your day and keeping track of what needs to get done.
+It is designed to stay out of your way, so you can spend your time on the work rather than on the tool.
+Everything is stored locally on your Mac.
 
 ## Prerequisites
 
