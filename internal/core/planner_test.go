@@ -476,6 +476,83 @@ func TestUncompleteTask(t *testing.T) {
 	assertNoEvent(t, events)
 }
 
+func TestSetPriority(t *testing.T) {
+	ctx := context.Background()
+	created := now.Add(-time.Hour)
+	orig := domain.Task{ID: "t1", Day: today, Rank: "V", Title: "buy milk", Notes: "2 litres", CreatedAt: created, UpdatedAt: created}
+	store := newMemStore(orig)
+	s := newService(t, store)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "t1", Priority: domain.PriorityHigh})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := orig
+	want.Priority, want.UpdatedAt = domain.PriorityHigh, now
+	if res.Task != want || res.Revision != 1 {
+		t.Errorf("result = %+v, want %+v at revision 1", res, want)
+	}
+	if store.tasks["t1"] != want {
+		t.Errorf("stored = %+v, want %+v", store.tasks["t1"], want)
+	}
+	if ev := <-events; ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != want {
+		t.Errorf("event = %+v, want the task with high priority at revision 1", ev)
+	}
+
+	// Setting the priority the task already has is a no-op: same task, same revision, nothing published.
+	res, err = s.SetPriority(ctx, SetPriority{Client: "c2", ID: "t1", Priority: domain.PriorityHigh})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task != want || res.Revision != 1 {
+		t.Errorf("same priority = %+v, want unchanged task at revision 1", res)
+	}
+	assertNoEvent(t, events)
+
+	// The no-op records no step: undo reverts the first change.
+	if _, err := s.Undo(ctx, "c2"); err != nil {
+		t.Fatal(err)
+	}
+	assertNoEvent(t, events)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if store.tasks["t1"] != orig {
+		t.Errorf("after undo = %+v, want %+v", store.tasks["t1"], orig)
+	}
+
+	// Clearing it back to none is a change too.
+	if _, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "t1", Priority: domain.PriorityLow}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = s.SetPriority(ctx, SetPriority{Client: "c1", ID: "t1", Priority: domain.PriorityNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task.Priority != domain.PriorityNone || res.Revision != 4 {
+		t.Errorf("clear = %+v, want no priority at revision 4", res)
+	}
+}
+
+func TestSetPriorityDeletedTask(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(domain.Task{ID: "t1", Day: today, Rank: "V"}))
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "t1"}); err != nil {
+		t.Fatal(err)
+	}
+	events := s.Subscribe(ctx)
+	<-events // baseline
+	if _, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "t1", Priority: domain.PriorityLow}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want %v", err, ErrNotFound)
+	}
+	assertNoEvent(t, events)
+	if snap, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today}); err != nil || len(snap.Tasks) != 0 || snap.Revision != 1 {
+		t.Errorf("snapshot = %+v, %v, want no tasks at revision 1", snap, err)
+	}
+}
+
 func TestDeleteTask(t *testing.T) {
 	ctx := context.Background()
 	keep := domain.Task{ID: "keep", Day: today, Rank: "V"}
@@ -540,6 +617,26 @@ func TestTaskCommandsInvalid(t *testing.T) {
 			_, err := s.DeleteTask(ctx, DeleteTask{ID: "open"})
 			return err
 		}, ErrInvalid},
+		{"set priority unknown", func(s *Service) error {
+			_, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "nope", Priority: domain.PriorityLow})
+			return err
+		}, ErrNotFound},
+		{"set priority without client", func(s *Service) error {
+			_, err := s.SetPriority(ctx, SetPriority{ID: "open", Priority: domain.PriorityLow})
+			return err
+		}, ErrInvalid},
+		{"set priority with over-long client", func(s *Service) error {
+			_, err := s.SetPriority(ctx, SetPriority{Client: tooLong, ID: "open", Priority: domain.PriorityLow})
+			return err
+		}, ErrInvalid},
+		{"set unknown priority", func(s *Service) error {
+			_, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "open", Priority: 7})
+			return err
+		}, ErrInvalid},
+		{"set negative priority", func(s *Service) error {
+			_, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "open", Priority: -1})
+			return err
+		}, ErrInvalid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -574,6 +671,10 @@ func TestTaskCommandsStoreFailureLeavesStateUnchanged(t *testing.T) {
 		{"update", func(s *Service) error {
 			title := "renamed"
 			_, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: "open", Title: &title})
+			return err
+		}},
+		{"priority", func(s *Service) error {
+			_, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "open", Priority: domain.PriorityMedium})
 			return err
 		}},
 	}
@@ -626,6 +727,10 @@ func TestUndoRedoEachIntent(t *testing.T) {
 		}},
 		{"delete", func(s *Service) error {
 			_, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "open"})
+			return err
+		}},
+		{"priority", func(s *Service) error {
+			_, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "open", Priority: domain.PriorityHigh})
 			return err
 		}},
 	}

@@ -42,6 +42,12 @@ func TestStepMutationAndInverse(t *testing.T) {
 		!slices.Equal(m.Remove, []domain.ID{"a"}) {
 		t.Errorf("inverse mutation = %+v, want upsert b, c and remove a", m)
 	}
+
+	st = change("a", titled("a", "x"), titled("a", "y"))
+	st.session, st.kind = "s1", stepUpdate
+	if inv := st.inverse(); inv.session != "s1" || inv.kind != stepUpdate || inv.taskID != "a" {
+		t.Errorf("inverse = %+v, want session s1, kind update and task a", inv)
+	}
 }
 
 func TestHistoryPush(t *testing.T) {

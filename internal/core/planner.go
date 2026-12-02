@@ -17,7 +17,6 @@ package core
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -211,6 +210,7 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 	t.UpdatedAt = s.clock.Now()
 	st := change(t.ID, &old, &t)
 	st.session = cmd.Session
+	st.kind = stepUpdate
 	ev, err := s.apply(ctx, cmd.Client, st, true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
@@ -275,8 +275,30 @@ func (s *Service) StopTask(ctx context.Context, cmd StopTask) (Result, error) {
 }
 
 // SetPriority implements Planner.
-func (s *Service) SetPriority(_ context.Context, _ SetPriority) (Result, error) {
-	return Result{}, errors.New("SetPriority: not implemented")
+func (s *Service) SetPriority(ctx context.Context, cmd SetPriority) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if !cmd.Priority.Valid() {
+		return Result{}, fmt.Errorf("%w: unknown priority %d", ErrInvalid, cmd.Priority)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.Priority == cmd.Priority {
+		return Result{Task: old, Revision: s.revision}, nil
+	}
+	t := old.WithPriority(cmd.Priority, s.clock.Now())
+	st := change(t.ID, &old, &t)
+	st.kind = stepPriority
+	ev, err := s.apply(ctx, cmd.Client, st, true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
 }
 
 // setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise

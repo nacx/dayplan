@@ -28,11 +28,21 @@ const (
 	clientLimit  = 64  // client histories kept; the least recently used is evicted beyond it
 )
 
+// stepKind is the intent a step records, as far as coalescing needs to tell them apart.
+type stepKind int
+
+const (
+	stepOther    stepKind = iota // any intent that never coalesces on its own
+	stepUpdate                   // UpdateTask: coalesces by edit session
+	stepPriority                 // SetPriority: consecutive changes to one task coalesce
+)
+
 // step is one undoable intent: the state of every touched task before and after it.
 // A nil *Task means the task is absent in that state (not yet created, or deleted).
 type step struct {
 	before, after map[domain.ID]*domain.Task
 	session       string    // edit session of an update; "" for every other intent
+	kind          stepKind  // the intent, for coalescing
 	taskID        domain.ID // the task the session edits, for coalescing
 }
 
@@ -47,7 +57,7 @@ func change(id domain.ID, before, after *domain.Task) step {
 
 // inverse returns the step that reverts s.
 func (s step) inverse() step {
-	return step{before: s.after, after: s.before, session: s.session, taskID: s.taskID}
+	return step{before: s.after, after: s.before, session: s.session, kind: s.kind, taskID: s.taskID}
 }
 
 // mutation returns the Mutation that takes the store from s.before to s.after: present tasks
