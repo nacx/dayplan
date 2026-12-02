@@ -169,6 +169,44 @@ describe("TaskStore.cover", () => {
   });
 });
 
+describe("TaskStore.coverRange", () => {
+  it("loads only the days of a span that aren't loaded yet", async () => {
+    const requests: GetSnapshotRequest[] = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(PlannerService, {
+        getSnapshot(req) {
+          requests.push(req);
+          return { tasks: [], revision: 1n };
+        },
+        watchChanges: (_req, ctx) => eventQueue().stream(ctx.signal),
+      });
+    });
+    const store = new TaskStore(createClient(PlannerService, transport));
+    store.coverRange(addDays(new Date(), -100), addDays(new Date(), 100)); // not started: ignored
+    await store.start();
+    const at = (n: number) => toPbDate(addDays(new Date(), n));
+    const slices = () => requests.slice(1).map((r) => [dayKey(r.from), dayKey(r.to)]);
+
+    store.coverRange(addDays(new Date(), -7), addDays(new Date(), 7)); // inside the range
+    store.coverRange(addDays(new Date(), -50), addDays(new Date(), 10)); // earlier days only
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    store.coverRange(addDays(new Date(), -45), addDays(new Date(), 50)); // later days only
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    store.coverRange(addDays(new Date(), -60), addDays(new Date(), 60)); // both sides
+    await vi.waitFor(() => expect(requests).toHaveLength(5));
+    store.coverRange(addDays(new Date(), -60), addDays(new Date(), 60)); // already loaded
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(slices()).toEqual([
+      [dayKey(at(-50)), dayKey(at(-43))],
+      [dayKey(at(43)), dayKey(at(50))],
+      [dayKey(at(51)), dayKey(at(60))],
+      [dayKey(at(-60)), dayKey(at(-51))],
+    ]);
+    store.stop();
+  });
+});
+
 describe("TaskStore earlier days", () => {
   it("loads each day before the range a carried-over task comes from, once, in full", async () => {
     const old = toPbDate(addDays(new Date(), -50));
@@ -1552,6 +1590,99 @@ describe("TaskStore.forDay", () => {
     ]);
     store.showCompleted = true;
     expect(titles(store)).toEqual(["carried", "done-today", "today"]);
+    store.stop();
+  });
+
+  it("projects every day as a scan of the tasks with domain InRange would", async () => {
+    const now = new Date();
+    const on = (n: number) => toPbDate(addDays(now, n));
+    const at = (id: string, rank: string, day: number) => ({ ...task(id, rank), day: on(day) });
+    const done = (t: Task, day: number) => ({
+      ...t,
+      phase: Phase.DONE,
+      completedAt: timestampFromDate(addDays(now, day)),
+    });
+    const tasks = [
+      at("own", "5", 0),
+      at("own-2", "1", 0),
+      at("carried", "3", -2),
+      at("carried-2", "1", -1),
+      { ...at("doing", "2", -1), phase: Phase.DOING },
+      done(at("done-on-day", "4", 0), 0),
+      done(at("done-on-day-later", "6", 0), 1),
+      done(at("done-elsewhere-earlier", "2", -3), 0),
+      done(at("done-elsewhere-later", "1", 2), 0),
+      done(at("done-before", "7", -2), -2),
+      { ...at("done-undated", "8", -1), phase: Phase.DONE },
+      { ...at("sub", "0", 0), parentId: "own" },
+      { ...done(at("sub-done", "0", -1), 0), parentId: "carried" },
+      at("other-day", "1", 3),
+      at("tomorrow", "2", 1),
+    ];
+    // The old projection: one scan per day (domain.Task.InRange for [day, day]).
+    const inDay = (t: Task, key: string, carry: boolean) => {
+      if (t.phase === Phase.DONE && t.completedAt) {
+        const c = t.completedAt;
+        if (dayKey(toPbDate(new Date(Number(c.seconds) * 1000))) === key) return true;
+      }
+      const day = dayKey(t.day);
+      if (day > key) return false;
+      return day === key || (carry && t.phase !== Phase.DONE);
+    };
+    const scan = (day: Date, today: Date) => {
+      const key = dayKey(toPbDate(day));
+      const carry = key === dayKey(toPbDate(today));
+      return tasks
+        .filter((t) => !t.parentId && inDay(t, key, carry))
+        .sort(
+          (a, b) =>
+            dayKey(a.day).localeCompare(dayKey(b.day)) ||
+            (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0) ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        )
+        .map((t) => t.id);
+    };
+    const { store } = await startedStore(tasks, {});
+    const ids = (ts: Task[]) => ts.map((t) => t.id);
+
+    // Today as now and, after a midnight rollover, as tomorrow: the index stays the same.
+    for (const today of [0, 1]) {
+      for (let n = -4; n <= 4; n++) {
+        const day = addDays(now, n);
+        const name = `day ${n}, today ${today}`;
+        expect(ids(store.dayOrder(day, addDays(now, today))), name).toEqual(
+          scan(day, addDays(now, today)),
+        );
+        expect(ids(store.dayOrder(day)), name).toEqual(scan(day, day));
+        expect(ids(store.dayTasks(toPbDate(day))), name).toEqual(
+          tasks
+            .filter((t) => !t.parentId && dayKey(t.day) === dayKey(toPbDate(day)))
+            .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0))
+            .map((t) => t.id),
+        );
+      }
+    }
+    expect(ids(store.dayOrder(now))).toEqual([
+      "done-elsewhere-earlier",
+      "carried",
+      "carried-2",
+      "doing",
+      "own-2",
+      "done-on-day",
+      "own",
+      "done-on-day-later",
+      "done-elsewhere-later",
+    ]);
+    store.stop();
+  });
+
+  it("follows the tasks when they change", async () => {
+    const { store } = await startedStore([task("a", "1")], {});
+    const before = store.dayOrder(new Date());
+    expect(store.dayOrder(new Date())).toEqual(before);
+    store.tasks = new Map([...store.tasks, ["b", task("b", "0")]]);
+    expect(store.dayOrder(new Date()).map((t) => t.id)).toEqual(["b", "a"]);
+    expect(store.dayTasks(today).map((t) => t.id)).toEqual(["b", "a"]);
     store.stop();
   });
 

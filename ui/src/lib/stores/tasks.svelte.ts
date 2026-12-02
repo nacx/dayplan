@@ -142,6 +142,8 @@ export class TaskStore {
   #noticeId = 0;
   /** The candidate search in flight, aborted when a newer one starts. */
   #search: AbortController | undefined;
+  /** The per-day index of `tasks` (#indexed); not state, it follows `tasks`. */
+  #index: DayIndex | undefined;
 
   constructor(client: PlannerClient) {
     this.#client = client;
@@ -172,10 +174,15 @@ export class TaskStore {
   /** Top-level tasks of `day` in display order, completed ones included (forDay filters this). */
   dayOrder(day: Date, today: Date = day): Task[] {
     const key = dayKey(toPbDate(day));
-    const carry = key === dayKey(toPbDate(today));
-    return [...this.tasks.values()]
-      .filter((t) => !t.parentId && inDay(t, key, carry))
-      .sort(compareTasks);
+    const index = this.#indexed();
+    const own = index.byDay.get(key) ?? [];
+    // As domain.Task.InRange for [day, day]: the day's own tasks, done ones completed that day
+    // from other days and, on today only, unfinished ones from earlier days. The carry cut is
+    // made here, so the index doesn't depend on today.
+    const done = (index.byCompletion.get(key) ?? []).filter((t) => dayKey(t.day) !== key);
+    const carried = key === dayKey(toPbDate(today)) ? before(index.unfinished, key) : [];
+    if (!done.length && !carried.length) return [...own];
+    return [...carried, ...own, ...done].sort(compareTasks);
   }
 
   /**
@@ -185,10 +192,14 @@ export class TaskStore {
    * are not loaded.
    */
   dayTasks(day: PbDate): Task[] {
-    const key = dayKey(day);
-    return [...this.tasks.values()]
-      .filter((t) => !t.parentId && dayKey(t.day) === key)
-      .sort(compareTasks);
+    return [...(this.#indexed().byDay.get(dayKey(day)) ?? [])];
+  }
+
+  /** The day index of `tasks`, rebuilt on the first read after `tasks` is replaced. */
+  #indexed(): DayIndex {
+    const tasks = this.tasks;
+    if (this.#index?.of !== tasks) this.#index = indexDays(tasks);
+    return this.#index;
   }
 
   /**
@@ -213,32 +224,31 @@ export class TaskStore {
   }
 
   /**
-   * Extends the loaded range to RANGE_DAYS after `day` (the new today after a rollover), loading
+   * Extends the loaded range to RANGE_DAYS around `day` (the new today after a rollover), loading
    * the days not loaded yet in the background. Earlier days stay loaded.
    */
   cover(day: Date): void {
+    this.coverRange(addDays(day, -RANGE_DAYS), addDays(day, RANGE_DAYS));
+  }
+
+  /**
+   * Extends the loaded range to cover `from`..`to` (a calendar view's period and its
+   * neighbours), loading only the days not loaded yet, in the background. The range stays one
+   * span: the days between it and `from`..`to` load too.
+   */
+  coverRange(from: Date, to: Date): void {
     const loadedTo = this.#loadedTo;
     const loadedFrom = this.#loadedFrom;
     if (!loadedTo || !loadedFrom) return;
-    const to = addDays(day, RANGE_DAYS);
     if (dayKey(toPbDate(to)) > dayKey(toPbDate(loadedTo))) {
       this.#loadedTo = to;
       this.#queueLoad({ from: toPbDate(addDays(loadedTo, 1)), to: toPbDate(to) });
     }
     // Days before the range (the user went back in time) load the same way.
-    const from = addDays(day, -RANGE_DAYS);
     if (dayKey(toPbDate(from)) < dayKey(toPbDate(loadedFrom))) {
       this.#loadedFrom = from;
       this.#queueLoad({ from: toPbDate(from), to: toPbDate(addDays(loadedFrom, -1)) });
     }
-  }
-
-  /**
-   * Extends the loaded range to cover `from`..`to` (a calendar view's period and its
-   * neighbours), loading only the days not loaded yet, in the background.
-   */
-  coverRange(_: Date, __: Date): void {
-    throw new Error("not implemented");
   }
 
   /** Loads a range in the background, after the loads already queued. */
@@ -1081,17 +1091,48 @@ export function isDone(t: Task): boolean {
 }
 
 /**
- * domain.Task.InRange for the one-day range [key, key]. With `carry` off (a day other than
- * today), unfinished tasks from earlier days are not carried in: they show on their own day and
- * on today only.
+ * The view's top-level tasks grouped for the day projections, each group in the core's order:
+ * by own day, done ones by completion day, and every unfinished one. Nothing in it depends on
+ * today (dayOrder cuts the carried block when it reads), so a midnight rollover keeps it valid.
  */
-function inDay(t: Task, key: string, carry = true): boolean {
-  if (isDone(t) && t.completedAt && dayKey(toPbDate(timestampDate(t.completedAt))) === key) {
-    return true;
+type DayIndex = {
+  of: Map<string, Task>;
+  byDay: Map<string, Task[]>;
+  byCompletion: Map<string, Task[]>;
+  unfinished: Task[];
+};
+
+/** Indexes `tasks` in one pass (DayIndex). */
+function indexDays(tasks: Map<string, Task>): DayIndex {
+  const index: DayIndex = { of: tasks, byDay: new Map(), byCompletion: new Map(), unfinished: [] };
+  const add = (groups: Map<string, Task[]>, key: string, t: Task) => {
+    const group = groups.get(key);
+    if (group) group.push(t);
+    else groups.set(key, [t]);
+  };
+  for (const t of tasks.values()) {
+    if (t.parentId) continue;
+    add(index.byDay, dayKey(t.day), t);
+    if (!isDone(t)) index.unfinished.push(t);
+    else if (t.completedAt)
+      add(index.byCompletion, dayKey(toPbDate(timestampDate(t.completedAt))), t);
   }
-  const day = dayKey(t.day);
-  if (day > key) return false;
-  return day === key || (carry && !isDone(t));
+  for (const group of index.byDay.values()) group.sort(compareTasks);
+  for (const group of index.byCompletion.values()) group.sort(compareTasks);
+  index.unfinished.sort(compareTasks);
+  return index;
+}
+
+/** The leading tasks of `sorted` (in the core's order) whose day is before `key`. */
+function before(sorted: Task[], key: string): Task[] {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (dayKey(sorted[mid].day) < key) lo = mid + 1;
+    else hi = mid;
+  }
+  return sorted.slice(0, lo);
 }
 
 /** The core's task order (core.compareTasks): by day, rank, then ID. */

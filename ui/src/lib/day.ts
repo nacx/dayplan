@@ -64,37 +64,51 @@ export function msUntilNextDay(now: Date): number {
 }
 
 /** The Monday on or before `d`: weeks start on Monday. */
-export function startOfWeek(_: Date): Date {
-  throw new Error("not implemented");
+export function startOfWeek(d: Date): Date {
+  return addDays(d, -((d.getDay() + 6) % 7));
 }
 
 /** `d` moved `n` months, on the same day of the month, clamped to the month's last day. */
-export function addMonths(_: Date, __: number): Date {
-  throw new Error("not implemented");
+export function addMonths(d: Date, n: number): Date {
+  const out = new Date(d);
+  const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate();
+  out.setFullYear(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last));
+  return out;
 }
 
 /** The seven days, Monday to Sunday, of `d`'s week. */
-export function weekDays(_: Date): Date[] {
-  throw new Error("not implemented");
+export function weekDays(d: Date): Date[] {
+  const monday = startOfWeek(d);
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 }
 
 /** The month grid of `d`'s month: the Monday on or before the 1st to the Sunday on or after the
  *  last day, 28–42 days. */
-export function monthGrid(_: Date): Date[] {
-  throw new Error("not implemented");
+export function monthGrid(d: Date): Date[] {
+  const first = startOfWeek(new Date(d.getFullYear(), d.getMonth(), 1));
+  const last = addDays(startOfWeek(new Date(d.getFullYear(), d.getMonth() + 1, 0)), 6);
+  const out: Date[] = [];
+  for (let day = first; !isSameDay(day, last); day = addDays(day, 1)) out.push(day);
+  out.push(last);
+  return out;
 }
 
 /** The day as "Tuesday, December 1", in the user's locale (a cell's listbox label). */
-export function longDay(_: Date): string {
-  throw new Error("not implemented");
+export function longDay(d: Date): string {
+  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 }
 
 /** `d`'s week as "Nov 30 – Dec 6, 2026", in the user's locale. */
-export function weekLabel(_: Date): string {
-  throw new Error("not implemented");
+export function weekLabel(d: Date): string {
+  const monday = startOfWeek(d);
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).formatRange(monday, addDays(monday, 6));
 }
 
 /** `d`'s month as "December 2026", in the user's locale. */
-export function monthLabel(_: Date): string {
-  throw new Error("not implemented");
+export function monthLabel(d: Date): string {
+  return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
 }

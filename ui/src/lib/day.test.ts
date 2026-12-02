@@ -17,13 +17,22 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
+  addMonths,
   dayKey,
   isSameDay,
+  longDay,
+  monthGrid,
+  monthLabel,
   msUntilNextDay,
   otherDayLabel,
   shortDay,
+  startOfWeek,
   toPbDate,
+  weekDays,
+  weekLabel,
 } from "./day";
+
+const key = (d: Date) => dayKey(toPbDate(d));
 
 describe("day helpers", () => {
   it("formats and adds days across month boundaries", () => {
@@ -75,5 +84,70 @@ describe("day helpers", () => {
       expect(isSameDay(next, now), name).toBe(false);
       expect([next.getHours(), next.getMinutes()], name).toEqual([0, 0]);
     }
+  });
+
+  it("starts weeks on Monday, across Sunday and month ends", () => {
+    const cases: [string, Date, string][] = [
+      ["a Monday", new Date(2026, 10, 30), "2026-11-30"],
+      ["a Tuesday", new Date(2026, 11, 1, 15, 30), "2026-11-30"],
+      ["a Sunday", new Date(2026, 11, 6), "2026-11-30"],
+      ["the Monday after", new Date(2026, 11, 7), "2026-12-07"],
+      ["across the year", new Date(2027, 0, 1), "2026-12-28"],
+    ];
+    for (const [name, d, want] of cases) expect(key(startOfWeek(d)), name).toBe(want);
+    expect(weekDays(new Date(2026, 11, 6)).map(key)).toEqual([
+      "2026-11-30",
+      "2026-12-01",
+      "2026-12-02",
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-05",
+      "2026-12-06",
+    ]);
+  });
+
+  it("moves months on the same day, clamped to the month's last day", () => {
+    const cases: [string, Date, number, string][] = [
+      ["mid-month", new Date(2026, 11, 2), 1, "2027-01-02"],
+      ["Jan 31 to Feb 28", new Date(2027, 0, 31), 1, "2027-02-28"],
+      ["Jan 31 to Feb 29 in a leap year", new Date(2028, 0, 31), 1, "2028-02-29"],
+      ["Mar 31 back to Feb 28", new Date(2027, 2, 31), -1, "2027-02-28"],
+      ["Dec to Jan", new Date(2026, 11, 31), 1, "2027-01-31"],
+      ["Jan back to Dec", new Date(2027, 0, 15), -1, "2026-12-15"],
+      ["Oct 31 to Nov 30", new Date(2026, 9, 31), 1, "2026-11-30"],
+      ["a year", new Date(2028, 1, 29), 12, "2029-02-28"],
+    ];
+    for (const [name, d, n, want] of cases) expect(key(addMonths(d, n)), name).toBe(want);
+    const at = new Date(2026, 11, 2, 9, 30);
+    expect(addMonths(at, 1).getHours()).toBe(9);
+    expect(key(at)).toBe("2026-12-02");
+  });
+
+  it("covers a month with whole Monday-to-Sunday weeks", () => {
+    const cases: [string, Date, string, string, number][] = [
+      ["starts on Tuesday", new Date(2026, 11, 15), "2026-11-30", "2027-01-03", 35],
+      ["starts on Monday, ends on Sunday", new Date(2027, 1, 10), "2027-02-01", "2027-02-28", 28],
+      ["starts on Sunday", new Date(2026, 1, 1), "2026-01-26", "2026-03-01", 35],
+      ["six weeks", new Date(2026, 7, 31), "2026-07-27", "2026-09-06", 42],
+      ["starts on Monday", new Date(2026, 5, 1), "2026-06-01", "2026-07-05", 35],
+    ];
+    for (const [name, d, from, to, days] of cases) {
+      const grid = monthGrid(d);
+      expect(grid, name).toHaveLength(days);
+      expect(key(grid[0]), name).toBe(from);
+      expect(key(grid[grid.length - 1]), name).toBe(to);
+      expect(new Set(grid.map(key)).size, name).toBe(days);
+      expect(grid[0].getDay(), name).toBe(1);
+    }
+  });
+
+  it("labels days, weeks and months", () => {
+    const d = longDay(new Date(2026, 11, 1));
+    for (const part of ["Tuesday", "December", "1"]) expect(d).toContain(part);
+    const w = weekLabel(new Date(2026, 11, 2));
+    for (const part of ["Nov 30", "Dec 6", "2026"]) expect(w).toContain(part);
+    const y = weekLabel(new Date(2026, 11, 29));
+    for (const part of ["Dec 28", "2026", "Jan 3", "2027"]) expect(y).toContain(part);
+    expect(monthLabel(new Date(2026, 11, 31))).toBe("December 2026");
   });
 });
