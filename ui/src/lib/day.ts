@@ -28,6 +28,15 @@ export function dayKey(d: PbDate | undefined): string {
   return `${p(d.year, 4)}-${p(d.month)}-${p(d.day)}`;
 }
 
+/** The day as "Thu, Dec 3", in the user's locale. */
+export function shortDay(d: PbDate): string {
+  return new Date(d.year, d.month - 1, d.day).toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
 export function addDays(d: Date, n: number): Date {
   const out = new Date(d);
   out.setDate(out.getDate() + n);

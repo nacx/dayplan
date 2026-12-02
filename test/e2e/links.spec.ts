@@ -15,7 +15,7 @@
  */
 
 // AC-16..AC-23 of dependencies: linking tasks from the keyboard, the row glyphs, the links in the
-// expanded row and undo. The popover's specs are marked fixme until it exists (plan slice 7).
+// expanded row and undo.
 //
 // Accessible names these specs rely on (the UI slices implement them):
 // - the task list is the listbox "Tasks"; its rows are options named by title;
@@ -128,7 +128,7 @@ function popover(page: Page) {
 
 // AC-16: select B, `l`, type part of A's title, Enter: B is blocked at once, the popover stays
 // open with the filter cleared, and Esc closes it with B still selected.
-test.fixme("links from the keyboard and keeps the popover open", async ({ page }) => {
+test("links from the keyboard and keeps the popover open", async ({ page }) => {
   await page.goto("/");
   await addTasks(page, "Buy paint", "Paint the wall");
   await page.getByRole("textbox", { name: "New task" }).first().blur();
@@ -158,7 +158,7 @@ test.fixme("links from the keyboard and keeps the popover open", async ({ page }
 
 // AC-17: Tab switches to Depends on; a soft link shows the link glyph on both ends and blocks
 // nothing. A then blocking C shows the blocked glyph on C only.
-test.fixme("a soft link shows the link glyph on both tasks", async ({ page }) => {
+test("a soft link shows the link glyph on both tasks", async ({ page }) => {
   await page.goto("/");
   await addTasks(page, "Draft the plan", "Review the plan", "Present the plan");
   await page.getByRole("textbox", { name: "New task" }).first().blur();
@@ -197,7 +197,7 @@ test.fixme("a soft link shows the link glyph on both tasks", async ({ page }) =>
 });
 
 // AC-18: a linked task shows as linked with its kind; picking it with the same kind unlinks.
-test.fixme("picking a linked task with the same kind removes the link", async ({ page }) => {
+test("picking a linked task with the same kind removes the link", async ({ page }) => {
   const a = await seedTask(page, "Get keys");
   const b = await seedTask(page, "Open office");
   await seedLink(page, b, a, "LINK_KIND_BLOCKED_BY");
@@ -220,7 +220,7 @@ test.fixme("picking a linked task with the same kind removes the link", async ({
 
 // AC-19: with A blocks B and B blocks C, C is disabled on A for Blocked by ("would create a
 // cycle", Enter does nothing) and can be picked with Depends on.
-test.fixme("candidates that would create a cycle are disabled", async ({ page }) => {
+test("candidates that would create a cycle are disabled", async ({ page }) => {
   const a = await seedTask(page, "Design");
   const b = await seedTask(page, "Build");
   const c = await seedTask(page, "Release");
@@ -281,7 +281,7 @@ test("the expanded row lists links and unlinks in place", async ({ page }) => {
 });
 
 // AC-21: Cmd+Z removes a link just made, with its glyph; Cmd+Shift+Z brings both back.
-test.fixme("Cmd+Z undoes a link and Cmd+Shift+Z redoes it", async ({ page }) => {
+test("Cmd+Z undoes a link and Cmd+Shift+Z redoes it", async ({ page }) => {
   await page.goto("/");
   await addTasks(page, "Order parts", "Assemble");
   await page.getByRole("textbox", { name: "New task" }).first().blur();
@@ -323,7 +323,7 @@ test("completing the blocker updates the dependent's glyph", async ({ page }) =>
 });
 
 // AC-23: Esc on the popover with a filter typed closes it, links nothing, and list keys work.
-test.fixme("Esc closes the popover without changes", async ({ page }) => {
+test("Esc closes the popover without changes", async ({ page }) => {
   await page.goto("/");
   await addTasks(page, "Get approval", "Spend budget");
   await page.getByRole("textbox", { name: "New task" }).first().blur();

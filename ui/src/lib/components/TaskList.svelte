@@ -22,9 +22,10 @@
   saves and opens the notes), Shift+Enter expands or collapses the notes, Space (like a click on
   the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
   starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
-  none and Shift+P backwards, Esc steps back (closes the notes, then leaves the row for the bar, then clears
-  the bar) so a few presses always end at the empty bar, Cmd+Backspace deletes, and Alt+↑/↓
-  move the selected task up or down past the next visible row (presses in a row are one undo step). The day's own keys (←/→,
+  none and Shift+P backwards, `l` opens the link popover on the row, Esc steps back (closes the
+  notes, then leaves the row for the bar, then clears the bar) so a few presses always end at the
+  empty bar, Cmd+Backspace deletes, and Alt+↑/↓ move the selected task up or down past the next
+  visible row (presses in a row are one undo step). The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
   drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
@@ -42,6 +43,7 @@
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
+  import LinkPopover from "./LinkPopover.svelte";
   import TaskRow from "./TaskRow.svelte";
 
   /** The grace period if the `--grace` token can't be read (it is the token's value). */
@@ -101,6 +103,8 @@
   let expandedId = $state<string | null>(null);
   /** The task a new-task line was opened below (Enter on an edit), if any. */
   let openAfter = $state<string | null>(null);
+  /** The task the link popover is open on, if any, and its row. */
+  let linking = $state<{ id: string; anchor: HTMLElement } | null>(null);
   let belowDraft = $state("");
   let newInput: HTMLInputElement;
   /** Where a dragged task would land, shown as the drop indicator; null when not over a row. */
@@ -124,6 +128,10 @@
   let landed: string | null = null;
 
   const selected = $derived(tasks.findIndex((t) => t.id === selectedId));
+  /** The task the link popover is on, while it is the selected row. */
+  const linkTask = $derived(
+    linking && linking.id === selectedId ? tasks.find((t) => t.id === linking?.id) : undefined,
+  );
   // A line opened below the last row is the new-task line at the end.
   const below = $derived(
     openAfter && tasks.findIndex((t) => t.id === openAfter) < tasks.length - 1 ? openAfter : null,
@@ -324,8 +332,20 @@
     selectedId = null;
     editingId = null;
     expandedId = null;
+    linking = null;
     closeBelow();
   });
+
+  // The popover belongs to its row: selecting another one, or the row going away, closes it.
+  $effect.pre(() => {
+    if (linking && !linkTask) linking = null;
+  });
+
+  /** `l`: opens the link popover on the task's row. */
+  function openLink(id: string) {
+    const anchor = document.getElementById(`task-${id}`);
+    if (anchor) linking = { id, anchor };
+  }
 
   // An empty day opens ready to type: the caret on the new-task line is the invitation.
   onMount(() => {
@@ -486,6 +506,10 @@
         if (selected < 0) return;
         cycle(tasks[selected].id);
         break;
+      case "l":
+        if (selected < 0) return;
+        openLink(tasks[selected].id);
+        break;
       case "Escape":
         if (expandedId && expandedId === selectedId) {
           expandedId = null;
@@ -604,6 +628,15 @@
     {/if}
   {/each}
 </ul>
+{#if linking && linkTask}
+  <LinkPopover
+    {store}
+    task={linkTask}
+    anchor={linking.anchor}
+    {day}
+    onclose={() => (linking = null)}
+  />
+{/if}
 {#if tasks.length === 0}
   <p class="empty">
     {#if filtering}No matches.{:else if dayName === "today"}Nothing here yet. Type above to add your
@@ -620,6 +653,7 @@
   <span><kbd>p</kbd> priority</span>
   <span><kbd>⇧</kbd><kbd>↵</kbd> notes</span>
   <span><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> move</span>
+  <span><kbd>l</kbd> link</span>
   <span><kbd>←</kbd><kbd>→</kbd> day</span>
   <span><kbd>/</kbd> filter</span>
 </footer>
