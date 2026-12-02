@@ -17,7 +17,7 @@
 // Reordering from the keyboard (AC-14, AC-15, AC-16, AC-18): Alt+↑/↓ move the selected task past
 // the visible row above or below it.
 import type { Page } from "@playwright/test";
-import { addTasks, answers, expect, NOW, setNow, test } from "./fixtures";
+import { addTasks, answers, expect, NOW, rpc, SEED, seedTask, setNow, test } from "./fixtures";
 
 /** Opens today's list with the given tasks and leaves the new-task line, so keys reach the list. */
 async function open(page: Page, ...titles: string[]) {
@@ -215,4 +215,31 @@ test("a keyboard move with completed tasks hidden keeps them in place", async ({
   await expect(rows).toHaveText(["B", "A"]);
   await page.getByRole("button", { name: "Show completed" }).click();
   await expect(rows).toHaveText(["B", "A", "H"]);
+});
+
+// A completed task never changes day by a move (calendar-views ADR 0020): tasks of yesterday
+// completed today reorder among themselves with Alt+↑/↓ but never adopt today.
+test("Alt+arrows keep a completed task of another day on its day", async ({ page }) => {
+  const moved = answers(page, "MoveTask");
+  for (const t of ["Y", "Z"]) {
+    const id = await seedTask(page, t, "2026-11-30");
+    await rpc(page, "CompleteTask", { clientId: SEED, taskId: id });
+  }
+  await open(page, "A", "B");
+  const rows = page.getByRole("option");
+  await page.getByRole("button", { name: "Show completed" }).click();
+  await expect(rows).toHaveText(["Y", "Z", "A", "B"]);
+
+  await selectRow(page, "Y");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(rows).toHaveText(["Z", "Y", "A", "B"]);
+  await page.keyboard.press("Alt+ArrowDown"); // into today's tasks: nothing
+  await expect(rows).toHaveText(["Z", "Y", "A", "B"]);
+  await expect.poll(moved).toBe(1);
+
+  await page.reload();
+  await expect(rows).toHaveText(["Z", "Y", "A", "B"]);
+  await page.getByRole("button", { name: "Previous day" }).click();
+  await expect(rows).toHaveText(["Z", "Y"]);
+  expect(moved()).toBe(1);
 });

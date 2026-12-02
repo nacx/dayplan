@@ -49,7 +49,8 @@ the keyboard path to another day is scheduling's date popover (#9), which isn't 
 - **Drag to another day (amends 0007).** `dnd.ts` gains the day target: drag data carries the
   task's day, the cell it started in and whether it's done; a drop on a row lands on the cell's
   day at the drop point, a drop on a cell's empty area appends to the day. A completed task only
-  reorders within its own day.
+  reorders within its own day, in every view: in the list too, a task of an earlier day completed
+  today no longer adopts today, by drag or by Alt+↑/↓ (drag-reorder let it).
 - **Moves carry subtasks (amends 0017).** A move to another day rewrites the task and every
   descendant (each keeps its rank) in one step and one event, not one row.
 - **Session merges (amends 0013).** Same-session move steps merge their after states by union,

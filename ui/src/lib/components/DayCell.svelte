@@ -23,7 +23,7 @@
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import type { RowActions } from "../actions";
   import { dayKey, isSameDay, longDay, toPbDate } from "../day";
-  import type { DropTarget } from "../dnd";
+  import { dayDropTarget, type DropTarget } from "../dnd";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import { capRows } from "../view.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
@@ -148,6 +148,7 @@
   class:today={isToday}
   class:selected={focused}
   class:outside={dimmed}
+  class:drop={dropAt?.type === "day" && dropAt.day === key}
 >
   <button
     type="button"
@@ -219,13 +220,17 @@
       class:selected={more}
       aria-expanded={expanded}
       onclick={onexpandweek}
+      {@attach dayDropTarget({ day: () => key })}
     >
       {expanded ? "Show less" : `+${capped.hidden} more`}
     </button>
   {/if}
-  <!-- The empty area below the rows adds a task to the day; `n` is the keyboard equivalent. -->
+  <!--
+    The empty area below the rows adds a task to the day (`n` is the keyboard equivalent); a task
+    dropped on it, or on "+N more", goes to the end of the day.
+  -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="space" onclick={onaddopen}></div>
+  <div class="space" onclick={onaddopen} {@attach dayDropTarget({ day: () => key })}></div>
 </section>
 
 {#snippet line()}
@@ -367,5 +372,10 @@
   }
   .more:focus-visible {
     box-shadow: inset 0 0 0 1px var(--focus);
+  }
+  /* A dragged task would land at the end of this day: the hover tint over the cell's ground. */
+  .cell.drop,
+  .cell.month.drop {
+    background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
   }
 </style>

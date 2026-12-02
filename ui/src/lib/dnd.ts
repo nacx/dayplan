@@ -80,6 +80,15 @@ export function draggableTask(o: {
 }
 
 /**
+ * Whether the dragged task may land in the cell (or list) of `day` (dayKey). A completed task
+ * only reorders within the cell of its own day (ADR 0020): dragged from the cell of the day it
+ * was completed on, or onto another day, it has nowhere to land, so no indicator shows.
+ */
+export function canDrop(source: DragData, day: string): boolean {
+  return !source.done || (source.from === source.day && day === source.day);
+}
+
+/**
  * Makes the element a drop target for task `id`, shown in the cell (or list) of `day`, resolving
  * the closest edge: top or bottom.
  */
@@ -88,7 +97,8 @@ export function taskDropTarget(o: { id: string; day: () => string }): Attachment
     dropTargetForElements({
       element,
       // A task is not a target for itself: dropping it there changes nothing.
-      canDrop: ({ source }) => isDrag(source.data) && source.data.id !== o.id,
+      canDrop: ({ source }) =>
+        isDrag(source.data) && source.data.id !== o.id && canDrop(source.data, o.day()),
       getData: ({ input }) =>
         attachClosestEdge({ type: "row", id: o.id, day: o.day() } satisfies DropData, {
           element,
@@ -102,21 +112,34 @@ export function taskDropTarget(o: { id: string; day: () => string }): Attachment
  * Makes the element (a day cell's empty area) a drop target for day `day` (dayKey): a drop there
  * appends the task to the day.
  */
-export function dayDropTarget(_: { day: () => string }): Attachment<HTMLElement> {
-  throw new Error("not implemented");
+export function dayDropTarget(o: { day: () => string }): Attachment<HTMLElement> {
+  return (element) =>
+    dropTargetForElements({
+      element,
+      canDrop: ({ source }) => isDrag(source.data) && canDrop(source.data, o.day()),
+      getData: (): DropData => ({ type: "day", day: o.day() }),
+    });
 }
 
-/** The target under the pointer: the innermost drop target, read with its closest edge. */
-function resolve(
+/**
+ * The target under the pointer, from the drop targets innermost first: the innermost row, read
+ * with its closest edge, else the innermost day cell; null over neither.
+ */
+export function resolve(
   targets: readonly { data: Record<string | symbol, unknown> }[],
 ): DropTarget | null {
-  const data = targets[0]?.data;
-  if (data?.type !== "row" || typeof data.id !== "string" || typeof data.day !== "string") {
-    return null;
+  for (const { data } of targets) {
+    if (data.type !== "row" || typeof data.id !== "string" || typeof data.day !== "string") {
+      continue;
+    }
+    const edge = extractClosestEdge(data);
+    if (edge !== "top" && edge !== "bottom") return null;
+    return { type: "row", id: data.id, day: data.day, edge };
   }
-  const edge = extractClosestEdge(data);
-  if (edge !== "top" && edge !== "bottom") return null;
-  return { type: "row", id: data.id, day: data.day, edge };
+  for (const { data } of targets) {
+    if (data.type === "day" && typeof data.day === "string") return { type: "day", day: data.day };
+  }
+  return null;
 }
 
 /** A target's identity for the hover dedupe: type, ID, day and edge. */

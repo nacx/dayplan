@@ -1,0 +1,100 @@
+/**
+ * Copyright 2026 Ignasi Barrera
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { attachClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge";
+import type { Input } from "@atlaskit/pragmatic-drag-and-drop/types";
+import { describe, expect, it } from "vitest";
+import { canDrop, resolve, type DragData } from "./dnd";
+
+const drag = (o: Partial<DragData> = {}): DragData => ({
+  type: "task",
+  id: "t",
+  day: "2026-12-07",
+  from: "2026-12-07",
+  done: false,
+  ...o,
+});
+
+/** A 20 px high row at the top of the page. */
+const row = {
+  getBoundingClientRect: () => DOMRect.fromRect({ x: 0, y: 0, width: 100, height: 20 }),
+} as Element;
+
+/** A row target's data, read at `y` px from the row's top. */
+function rowData(id: string, day: string, y: number) {
+  const input: Input = {
+    altKey: false,
+    button: 0,
+    buttons: 1,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    clientX: 10,
+    clientY: y,
+    pageX: 10,
+    pageY: y,
+  };
+  return attachClosestEdge(
+    { type: "row", id, day },
+    { element: row, input, allowedEdges: ["top", "bottom"] },
+  );
+}
+
+describe("canDrop", () => {
+  it("lets an open task land on any day", () => {
+    expect(canDrop(drag(), "2026-12-07")).toBe(true);
+    expect(canDrop(drag(), "2026-12-09")).toBe(true);
+    // A carried-over task dragged from today's cell.
+    expect(canDrop(drag({ from: "2026-12-08" }), "2026-12-08")).toBe(true);
+  });
+
+  it("keeps a completed task within the cell of its own day", () => {
+    // AC-22
+    expect(canDrop(drag({ done: true }), "2026-12-07")).toBe(true);
+    expect(canDrop(drag({ done: true }), "2026-12-09")).toBe(false);
+    // From the cell of the day it was completed on, it can't land anywhere.
+    expect(canDrop(drag({ done: true, from: "2026-12-01" }), "2026-12-01")).toBe(false);
+    expect(canDrop(drag({ done: true, from: "2026-12-01" }), "2026-12-07")).toBe(false);
+  });
+});
+
+describe("resolve", () => {
+  it("reads a row with its closest edge", () => {
+    expect(resolve([{ data: rowData("a", "2026-12-07", 3) }])).toEqual({
+      type: "row",
+      id: "a",
+      day: "2026-12-07",
+      edge: "top",
+    });
+    expect(resolve([{ data: rowData("a", "2026-12-07", 17) }])).toMatchObject({ edge: "bottom" });
+  });
+
+  it("prefers the innermost row, then the day", () => {
+    const day = { data: { type: "day", day: "2026-12-09" } };
+    expect(resolve([{ data: rowData("a", "2026-12-09", 3) }, day])).toMatchObject({
+      type: "row",
+      id: "a",
+    });
+    expect(resolve([day, { data: rowData("a", "2026-12-09", 3) }])).toMatchObject({ type: "row" });
+    expect(resolve([day])).toEqual({ type: "day", day: "2026-12-09" });
+  });
+
+  it("is null over no target, or one it doesn't know", () => {
+    expect(resolve([])).toBeNull();
+    expect(resolve([{ data: { type: "other" } }])).toBeNull();
+    expect(resolve([{ data: { type: "row", id: "a", day: "2026-12-07" } }])).toBeNull();
+  });
+});

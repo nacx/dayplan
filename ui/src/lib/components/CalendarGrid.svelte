@@ -24,15 +24,28 @@
   Shift+↑/↓ a week back or ahead (month only), `n` opens a new-task line at the end of the day
   (as a click on the cell's empty area does) and `/` starts a filter; every row key works as in
   the list (Enter, Shift+Enter, Space, x, s, p/P, Cmd+Backspace, Alt+↑/↓). Esc collapses an
-  expanded week first, then steps back as in the list. ←/→ and `t` are the app's.
+  expanded week first, then steps back as in the list. ←/→ and `t` are the app's. Rows are
+  dragged within a day or to another one (dnd.ts): a drop between rows lands there by the cell's
+  landing rule, a drop on a cell's empty area at the end of the day (order.ts). Whenever a row
+  changes place or day, the rows slide to their new places (flip.ts).
 -->
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
   import { dayKey, isoWeek, startOfWeek, toPbDate } from "../day";
+  import { monitorTasks, type DragData, type DropTarget } from "../dnd";
+  import { createFlip, relocated } from "../flip";
   import { isTextField } from "../keys";
-  import { keyboardDrop, planMove, type DayTasks } from "../order";
+  import {
+    keyboardDrop,
+    planAppend,
+    planCellDrop,
+    planMove,
+    type DayTasks,
+    type Drop,
+    type MoveTarget,
+  } from "../order";
   import { capRows, dayName, dayStep, echoes, MONTH_CAP, rowStep } from "../view.svelte";
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
@@ -93,15 +106,17 @@
     shownPeriod = key;
     expandedWeek = null;
   });
-  /** The focused day's week, by its Monday (the key of its month row). */
-  const focusedWeek = $derived(dayKey(toPbDate(startOfWeek(view.focused))));
+  /** The week of `day`, by its Monday (the key of its month row). */
+  const weekOf = (day: Date) => dayKey(toPbDate(startOfWeek(day)));
+  /** The focused day's week. */
+  const focusedWeek = $derived(weekOf(view.focused));
   /** The focused cell has more rows than its cap: its "+N more" is a keyboard stop. */
   const hasMore = $derived(view.mode === "month" && focusedRows.length > MONTH_CAP);
-  /** The focused day's rows on screen: all of them, or the month's first MONTH_CAP. */
-  const shownRows = $derived(
-    capRows(focusedRows, view.mode === "month" && expandedWeek !== focusedWeek ? MONTH_CAP : null)
-      .shown,
-  );
+  /** A day's rows on screen: all of them, or the month's first MONTH_CAP unless its week is expanded. */
+  const onScreen = (rows: Task[], day: Date) =>
+    capRows(rows, view.mode === "month" && expandedWeek !== weekOf(day) ? MONTH_CAP : null).shown;
+  /** The focused day's rows on screen. */
+  const shownRows = $derived(onScreen(focusedRows, view.focused));
 
   /** Expands the week starting `monday`, or collapses it if it is the expanded one. */
   function toggleWeek(monday: string) {
@@ -256,6 +271,83 @@
     if (run?.id !== id) run = { id, session: crypto.randomUUID() };
     store.move(id, move, run.session);
   }
+
+  /** Where a dragged task would land: a row's edge (the indicator) or a day's empty area. */
+  let dropAt = $state<DropTarget | null>(null);
+  /** The grid, whose rows slide to their new places. */
+  let grid = $state<HTMLElement>();
+  /**
+   * Rows slide to their new places when one changes place or day, whatever moved it: a drop, a
+   * keyboard move, undo or redo, or another client. Echo renderings don't take part: each task
+   * slides from and to its canonical rendering.
+   */
+  const flip = createFlip(() => grid);
+  /** The canonical renderings, as "<dayKey>|<id>" in grid order, as last shown. */
+  let shownKeys: string[] = [];
+  /** Whether a row moved and the rows' old places are recorded, to slide from. */
+  let sliding = false;
+  /** The task just dropped: it lands where its drag preview was let go, without a slide. */
+  let landed: string | null = null;
+
+  // Before a row changes place or day, record where the rows are; once they show it, slide them.
+  $effect.pre(() => {
+    const keys = cells.flatMap((c) =>
+      c.rows.map((t) => `${c.day}|${t.id}`).filter((k) => !echoed.has(k)),
+    );
+    if (relocated(shownKeys, keys)) {
+      flip.before();
+      sliding = true;
+    }
+    shownKeys = keys;
+  });
+  $effect(() => {
+    void cells;
+    if (!sliding) return;
+    sliding = false;
+    flip.play(landed);
+  });
+
+  /**
+   * Drops the dragged task. On a row's edge, the drop point is between that row and the row shown
+   * on the other side of it in the cell (the dragged task left out), and the cell's landing rule
+   * places it, always on the cell's day; below the last shown row of a capped cell, or on a cell's
+   * empty area, it goes to the end of the day. A cancelled drop (`target` null) does nothing.
+   */
+  function dropTask(source: DragData, target: DropTarget | null) {
+    run = null;
+    const c = target && cells.find((c) => c.day === target.day);
+    const task = store.tasks.get(source.id);
+    if (!target || !c || !task) return;
+    const day = toPbDate(c.date);
+    let move: MoveTarget | null;
+    if (target.type === "day") move = planAppend(source.id, day, dayTasks);
+    else {
+      const shown = onScreen(c.rows, c.date);
+      const rows = shown.filter((t) => t.id !== source.id);
+      const i = rows.findIndex((t) => t.id === target.id);
+      if (i < 0) return;
+      if (target.edge === "bottom" && i === rows.length - 1 && shown.length < c.rows.length) {
+        move = planAppend(source.id, day, dayTasks);
+      } else {
+        const drop: Drop =
+          target.edge === "top"
+            ? { above: rows[i - 1]?.id, below: target.id }
+            : { above: target.id, below: rows[i + 1]?.id };
+        move = planCellDrop(task, drop, day, store.dayOrder(c.date, today), dayTasks);
+      }
+    }
+    if (!move) return;
+    landed = source.id;
+    store.move(source.id, move);
+    void tick().then(() => (landed = null));
+  }
+
+  onMount(() =>
+    monitorTasks({
+      onHover: (target) => (dropAt = target),
+      onDrop: dropTask,
+    }),
+  );
 
   /** Adds a task to the end of the focused day (the bar). */
   function add(title: string) {
@@ -436,7 +528,7 @@
     {editingId}
     {expandedId}
     leaving={(id) => grace.leaving.has(id) && !store.showCompleted}
-    dropAt={null}
+    {dropAt}
     adding={adding?.day === c.day}
     addAfter={adding?.after ?? null}
     more={moreStop && c.day === focusedKey}
@@ -458,7 +550,7 @@
 {/snippet}
 
 {#if view.mode === "month"}
-  <div class="grid month">
+  <div class="grid month" bind:this={grid}>
     <span class="wk"></span>
     {#each weekdays as name, i (i)}
       <span class="weekday" aria-hidden="true">{name}</span>
@@ -471,7 +563,7 @@
     {/each}
   </div>
 {:else}
-  <div class="grid week">
+  <div class="grid week" bind:this={grid}>
     {#each cells as c (c.day)}
       {@render dayCell(c, cells[0].day)}
     {/each}
