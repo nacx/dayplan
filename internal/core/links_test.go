@@ -1,0 +1,403 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"testing"
+
+	"github.com/nacx/dayplan/internal/domain"
+)
+
+// uid returns the canonical UUID of the n-th test task (link commands take UUIDs only).
+func uid(n int) domain.ID {
+	return domain.ID(fmt.Sprintf("00000000-0000-7000-8000-%012d", n))
+}
+
+// linkFixture returns a service over n open tasks uid(1)..uid(n) on today, and its store.
+func linkFixture(t *testing.T, n int) (*Service, *memStore) {
+	t.Helper()
+	var ts []domain.Task
+	for i := 1; i <= n; i++ {
+		ts = append(ts, domain.Task{ID: uid(i), Day: today, Rank: fmt.Sprintf("V%dV", i), Title: fmt.Sprint("task ", i)})
+	}
+	store := newMemStore(ts...)
+	return newService(t, store), store
+}
+
+// mustLink links dependent to prereq with kind for c1.
+func mustLink(t *testing.T, s *Service, dependent, prereq domain.ID, kind domain.LinkKind) ChangeEvent {
+	t.Helper()
+	ev, err := s.LinkTasks(context.Background(), LinkTasks{Client: "c1", Dependent: dependent, Prereq: prereq, Kind: kind})
+	if err != nil {
+		t.Fatalf("LinkTasks(%s, %s): %v", dependent, prereq, err)
+	}
+	return ev
+}
+
+// assertLinks checks that the store and the service hold exactly want.
+func assertLinks(t *testing.T, s *Service, store *memStore, want ...domain.Link) {
+	t.Helper()
+	wantMap := map[domain.Pair]domain.Link{}
+	for _, l := range want {
+		wantMap[l.Pair()] = l
+	}
+	if !maps.Equal(store.links, wantMap) {
+		t.Errorf("stored links = %v, want %v", store.links, wantMap)
+	}
+	if !maps.Equal(s.links.byPair, wantMap) {
+		t.Errorf("in-memory links = %v, want %v", s.links.byPair, wantMap)
+	}
+}
+
+func TestLinkTasks(t *testing.T) {
+	ctx := context.Background()
+	s, store := linkFixture(t, 2)
+	a, b := uid(1), uid(2)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	ev := mustLink(t, s, b, a, domain.LinkBlocks)
+	want := domain.Link{Prereq: a, Dependent: b, Kind: domain.LinkBlocks}
+	assertLinks(t, s, store, want)
+	if ev.Revision != 1 || ev.Origin != "c1" || !slices.Equal(ids(ev.Upserted), []domain.ID{a, b}) {
+		t.Errorf("event = %+v, want a and b at revision 1", ev)
+	}
+	wantRel := map[domain.ID]Relations{
+		a: {Links: []LinkRef{{Other: b, Role: domain.RoleBlocks}}},
+		b: {Links: []LinkRef{{Other: a, Role: domain.RoleBlockedBy}}, Blocked: true},
+	}
+	for id, rel := range wantRel {
+		if got := ev.Relations[id]; !equalRelations(got, rel) {
+			t.Errorf("relations of %s = %+v, want %+v", id, got, rel)
+		}
+	}
+	if got := <-events; got.Revision != 1 || len(got.Upserted) != 2 {
+		t.Errorf("published event = %+v, want a and b at revision 1", got)
+	}
+
+	// The same link again changes nothing.
+	ev = mustLink(t, s, b, a, domain.LinkBlocks)
+	if ev.Revision != 1 || len(ev.Upserted) != 0 {
+		t.Errorf("same link again = %+v, want nothing at revision 1", ev)
+	}
+	assertNoEvent(t, events)
+	if h := s.history.get("c1"); len(h.undo) != 1 {
+		t.Errorf("undo has %d steps, want 1", len(h.undo))
+	}
+
+	// Commands on a linked task return its relations.
+	res, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equalRelations(res.Relations, wantRel[a]) {
+		t.Errorf("CompleteTask relations = %+v, want %+v", res.Relations, wantRel[a])
+	}
+	snap, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel := snap.Relations[b]; !equalRelations(rel, Relations{Links: wantRel[b].Links}) {
+		t.Errorf("snapshot relations of b = %+v, want unblocked once a is done", rel)
+	}
+}
+
+func TestLinkTasksReplace(t *testing.T) {
+	s, store := linkFixture(t, 2)
+	a, b := uid(1), uid(2)
+	mustLink(t, s, b, a, domain.LinkDependsOn)
+
+	mustLink(t, s, b, a, domain.LinkBlocks) // another kind
+	assertLinks(t, s, store, domain.Link{Prereq: a, Dependent: b, Kind: domain.LinkBlocks})
+
+	ev := mustLink(t, s, a, b, domain.LinkBlocks) // another direction: no cycle, it replaces
+	assertLinks(t, s, store, domain.Link{Prereq: b, Dependent: a, Kind: domain.LinkBlocks})
+	if !ev.Relations[a].Blocked || ev.Relations[b].Blocked {
+		t.Errorf("relations = %+v, want only a blocked", ev.Relations)
+	}
+}
+
+func TestUnlinkTasks(t *testing.T) {
+	ctx := context.Background()
+	s, store := linkFixture(t, 3)
+	a, b, c := uid(1), uid(2), uid(3)
+	mustLink(t, s, b, a, domain.LinkBlocks)
+
+	ev, err := s.UnlinkTasks(ctx, UnlinkTasks{Client: "c1", A: b, B: c}) // no link
+	if err != nil || ev.Revision != 1 || len(ev.Upserted) != 0 {
+		t.Errorf("unlink without a link = %+v, %v, want nothing at revision 1", ev, err)
+	}
+	ev, err = s.UnlinkTasks(ctx, UnlinkTasks{Client: "c1", A: a, B: b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLinks(t, s, store)
+	if ev.Revision != 2 || !slices.Equal(ids(ev.Upserted), []domain.ID{a, b}) || ev.Relations[b].Blocked {
+		t.Errorf("unlink = %+v, want a and b unblocked at revision 2", ev)
+	}
+}
+
+func TestLinkTasksInvalid(t *testing.T) {
+	ctx := context.Background()
+	s, store := linkFixture(t, 2)
+	a, b := uid(1), uid(2)
+	unknown := uid(3)
+	tests := []struct {
+		name string
+		cmd  LinkTasks
+		want error
+	}{
+		{"no client", LinkTasks{Dependent: b, Prereq: a, Kind: domain.LinkBlocks}, ErrInvalid},
+		{"self link", LinkTasks{Client: "c1", Dependent: a, Prereq: a, Kind: domain.LinkBlocks}, ErrInvalid},
+		{"not a uuid", LinkTasks{Client: "c1", Dependent: "t001", Prereq: a, Kind: domain.LinkBlocks}, ErrInvalid},
+		{"upper case uuid", LinkTasks{Client: "c1", Dependent: b, Prereq: "00000000-0000-7000-8000-00000000000A", Kind: domain.LinkBlocks}, ErrInvalid},
+		{"no kind", LinkTasks{Client: "c1", Dependent: b, Prereq: a}, ErrInvalid},
+		{"unknown kind", LinkTasks{Client: "c1", Dependent: b, Prereq: a, Kind: 9}, ErrInvalid},
+		{"unknown dependent", LinkTasks{Client: "c1", Dependent: unknown, Prereq: a, Kind: domain.LinkBlocks}, ErrNotFound},
+		{"unknown prereq", LinkTasks{Client: "c1", Dependent: b, Prereq: unknown, Kind: domain.LinkDependsOn}, ErrNotFound},
+	}
+	for _, tt := range tests {
+		if _, err := s.LinkTasks(ctx, tt.cmd); !errors.Is(err, tt.want) {
+			t.Errorf("%s: err = %v, want %v", tt.name, err, tt.want)
+		}
+	}
+	for _, cmd := range []UnlinkTasks{{A: a, B: b}, {Client: "c1", A: a, B: a}, {Client: "c1", A: a, B: "x"}} {
+		if _, err := s.UnlinkTasks(ctx, cmd); !errors.Is(err, ErrInvalid) {
+			t.Errorf("UnlinkTasks(%+v) err = %v, want ErrInvalid", cmd, err)
+		}
+	}
+	if _, err := s.UnlinkTasks(ctx, UnlinkTasks{Client: "c1", A: a, B: unknown}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("UnlinkTasks(unknown) err = %v, want ErrNotFound", err)
+	}
+	assertLinks(t, s, store)
+	if s.revision != 0 || len(s.history.byClient) != 0 {
+		t.Errorf("rejected commands changed the planner: revision %d, histories %v", s.revision, s.history.byClient)
+	}
+}
+
+func TestLinkTasksStoreFailure(t *testing.T) {
+	ctx := context.Background()
+	s, store := linkFixture(t, 2)
+	store.err = errors.New("disk full")
+	events := s.Subscribe(ctx)
+	<-events // baseline
+	if _, err := s.LinkTasks(ctx, LinkTasks{Client: "c1", Dependent: uid(2), Prereq: uid(1), Kind: domain.LinkBlocks}); !errors.Is(err, store.err) {
+		t.Fatalf("err = %v, want the store's", err)
+	}
+	assertLinks(t, s, store)
+	assertNoEvent(t, events)
+	if s.history.get("c1") != nil {
+		t.Error("a failed link recorded an undo step")
+	}
+}
+
+func TestLinkCycles(t *testing.T) {
+	ctx := context.Background()
+	s, store := linkFixture(t, 4)
+	a, b, c, d := uid(1), uid(2), uid(3), uid(4)
+	chain := []domain.Link{
+		{Prereq: a, Dependent: b, Kind: domain.LinkBlocks},
+		{Prereq: b, Dependent: c, Kind: domain.LinkBlocks},
+		{Prereq: c, Dependent: d, Kind: domain.LinkDependsOn},
+	}
+	for _, l := range chain {
+		mustLink(t, s, l.Dependent, l.Prereq, l.Kind)
+	}
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	// c blocks a would close a → b → c → a.
+	if _, err := s.LinkTasks(ctx, LinkTasks{Client: "c1", Dependent: a, Prereq: c, Kind: domain.LinkBlocks}); !errors.Is(err, ErrPrecondition) {
+		t.Errorf("closing the chain: err = %v, want ErrPrecondition", err)
+	}
+	assertLinks(t, s, store, chain...)
+	assertNoEvent(t, events)
+
+	// A soft link never closes a cycle, and a soft link in the chain doesn't carry one.
+	mustLink(t, s, a, c, domain.LinkDependsOn)
+	mustLink(t, s, a, d, domain.LinkBlocks)
+	// Replacing that soft link with a hard one would close a → b → c → a.
+	if _, err := s.LinkTasks(ctx, LinkTasks{Client: "c1", Dependent: a, Prereq: c, Kind: domain.LinkBlocks}); !errors.Is(err, ErrPrecondition) {
+		t.Errorf("replace into a cycle: err = %v, want ErrPrecondition", err)
+	}
+	if l, _ := s.links.get(domain.PairOf(a, c)); l.Kind != domain.LinkDependsOn {
+		t.Errorf("a rejected replace changed the link to %+v", l)
+	}
+}
+
+func TestUndoRedoLinkChanges(t *testing.T) {
+	ctx := context.Background()
+	s, store := linkFixture(t, 2)
+	a, b := uid(1), uid(2)
+	hard := domain.Link{Prereq: a, Dependent: b, Kind: domain.LinkBlocks}
+	soft := domain.Link{Prereq: a, Dependent: b, Kind: domain.LinkDependsOn}
+
+	mustLink(t, s, b, a, domain.LinkBlocks)
+	mustLink(t, s, b, a, domain.LinkDependsOn)
+	if _, err := s.UnlinkTasks(ctx, UnlinkTasks{Client: "c1", A: a, B: b}); err != nil {
+		t.Fatal(err)
+	}
+	undo := [][]domain.Link{{soft}, {hard}, nil}
+	for i, want := range undo {
+		ev, err := s.Undo(ctx, "c1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertLinks(t, s, store, want...)
+		if !slices.Equal(ids(ev.Upserted), []domain.ID{a, b}) {
+			t.Errorf("undo %d upserted %v, want a and b", i+1, ids(ev.Upserted))
+		}
+	}
+	for _, want := range [][]domain.Link{{hard}, {soft}, nil} {
+		if _, err := s.Redo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		assertLinks(t, s, store, want...)
+	}
+}
+
+func TestUndoRecreatingCycleKeepsStep(t *testing.T) {
+	ctx := context.Background()
+	s, store := linkFixture(t, 3)
+	a, b, c := uid(1), uid(2), uid(3)
+	mustLink(t, s, b, a, domain.LinkBlocks) // a blocks b
+	mustLink(t, s, c, b, domain.LinkBlocks) // b blocks c
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: b}); err != nil {
+		t.Fatal(err)
+	}
+	// With b deleted its links are hidden, so c may block a.
+	if _, err := s.LinkTasks(ctx, LinkTasks{Client: "c2", Dependent: a, Prereq: c, Kind: domain.LinkBlocks}); err != nil {
+		t.Fatal(err)
+	}
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	// Bringing b back would close a → b → c → a.
+	if _, err := s.Undo(ctx, "c1"); !errors.Is(err, ErrPrecondition) {
+		t.Fatalf("undo of the delete: err = %v, want ErrPrecondition", err)
+	}
+	if _, ok := store.tasks[b]; ok {
+		t.Error("a rejected undo brought b back")
+	}
+	assertNoEvent(t, events)
+	if h := s.history.get("c1"); len(h.undo) != 3 || len(h.redo) != 0 {
+		t.Errorf("history = %d undo, %d redo steps, want the delete kept on undo", len(h.undo), len(h.redo))
+	}
+
+	// Once c no longer blocks a, the undo goes through and the links come back.
+	if _, err := s.Undo(ctx, "c2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.relations(c).Blocked {
+		t.Error("c is not blocked by b again after undoing the delete")
+	}
+}
+
+func TestRedoRecreatingCycleKeepsStep(t *testing.T) {
+	ctx := context.Background()
+	s, store := linkFixture(t, 3)
+	a, b, c := uid(1), uid(2), uid(3)
+	mustLink(t, s, c, b, domain.LinkBlocks) // b blocks c
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []LinkTasks{
+		{Client: "c2", Dependent: b, Prereq: a, Kind: domain.LinkBlocks}, // a blocks b
+		{Client: "c2", Dependent: a, Prereq: c, Kind: domain.LinkBlocks}, // c blocks a
+	} {
+		if _, err := s.LinkTasks(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := maps.Clone(store.links)
+	if _, err := s.Redo(ctx, "c1"); !errors.Is(err, ErrPrecondition) {
+		t.Fatalf("redo: err = %v, want ErrPrecondition", err)
+	}
+	if !maps.Equal(store.links, before) {
+		t.Errorf("a rejected redo changed the links: %v", store.links)
+	}
+	if h := s.history.get("c1"); len(h.redo) != 1 || len(h.undo) != 0 {
+		t.Errorf("history = %d undo, %d redo steps, want the link kept on redo", len(h.undo), len(h.redo))
+	}
+}
+
+func TestRelationsHideDeletedEnds(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkFixture(t, 2)
+	a, b := uid(1), uid(2)
+	mustLink(t, s, b, a, domain.LinkBlocks)
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: a}); err != nil {
+		t.Fatal(err)
+	}
+	if rel := s.relations(b); len(rel.Links) != 0 || rel.Blocked {
+		t.Errorf("relations of b = %+v, want none while a is deleted", rel)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if rel := s.relations(b); !rel.Blocked || len(rel.Links) != 1 {
+		t.Errorf("relations of b = %+v, want blocked by a again", rel)
+	}
+}
+
+func TestRelationsSorted(t *testing.T) {
+	s, _ := linkFixture(t, 5)
+	x := uid(3)
+	mustLink(t, s, uid(5), x, domain.LinkDependsOn) // x needed by 5
+	mustLink(t, s, x, uid(4), domain.LinkDependsOn) // x depends on 4
+	mustLink(t, s, uid(2), x, domain.LinkBlocks)    // x blocks 2
+	mustLink(t, s, x, uid(1), domain.LinkBlocks)    // x blocked by 1
+	want := []LinkRef{
+		{Other: uid(1), Role: domain.RoleBlockedBy},
+		{Other: uid(2), Role: domain.RoleBlocks},
+		{Other: uid(4), Role: domain.RoleDependsOn},
+		{Other: uid(5), Role: domain.RoleNeededBy},
+	}
+	if got := s.relations(x); !slices.Equal(got.Links, want) || !got.Blocked {
+		t.Errorf("relations = %+v, want %+v blocked", got, want)
+	}
+}
+
+func TestNewLoadsLinks(t *testing.T) {
+	store := newMemStore(domain.Task{ID: uid(1), Day: today, Rank: "V"}, domain.Task{ID: uid(2), Day: today, Rank: "W"})
+	l := domain.Link{Prereq: uid(1), Dependent: uid(2), Kind: domain.LinkBlocks}
+	store.links[l.Pair()] = l
+	s := newService(t, store)
+	if !s.relations(uid(2)).Blocked {
+		t.Error("a loaded link doesn't block its dependent")
+	}
+}
+
+// ids returns the IDs of ts, in order.
+func ids(ts []domain.Task) []domain.ID {
+	out := make([]domain.ID, len(ts))
+	for i, t := range ts {
+		out[i] = t.ID
+	}
+	return out
+}
+
+// equalRelations compares two Relations.
+func equalRelations(a, b Relations) bool {
+	return a.Blocked == b.Blocked && slices.Equal(a.Links, b.Links)
+}

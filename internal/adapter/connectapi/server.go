@@ -59,7 +59,7 @@ func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&dayplanv1.GetSnapshotResponse{
-		Tasks:         tasksToProto(snap.Tasks),
+		Tasks:         tasksToProto(snap.Tasks, snap.Relations),
 		Revision:      snap.Revision,
 		NextPageToken: snap.NextPageToken,
 	}), nil
@@ -202,7 +202,7 @@ func (s *Server) Undo(ctx context.Context, req *connect.Request[dayplanv1.UndoRe
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&dayplanv1.UndoResponse{
-		Upserted:   tasksToProto(ev.Upserted),
+		Upserted:   tasksToProto(ev.Upserted, ev.Relations),
 		RemovedIds: idsToProto(ev.Removed),
 		Revision:   ev.Revision,
 	}), nil
@@ -215,7 +215,7 @@ func (s *Server) Redo(ctx context.Context, req *connect.Request[dayplanv1.RedoRe
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&dayplanv1.RedoResponse{
-		Upserted:   tasksToProto(ev.Upserted),
+		Upserted:   tasksToProto(ev.Upserted, ev.Relations),
 		RemovedIds: idsToProto(ev.Removed),
 		Revision:   ev.Revision,
 	}), nil
@@ -244,22 +244,35 @@ func (s *Server) WatchChanges(ctx context.Context, _ *connect.Request[dayplanv1.
 
 // LinkTasks implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) LinkTasks(ctx context.Context, req *connect.Request[dayplanv1.LinkTasksRequest]) (*connect.Response[dayplanv1.LinkTasksResponse], error) {
-	_, err := s.planner.LinkTasks(ctx, core.LinkTasks{
+	ev, err := s.planner.LinkTasks(ctx, core.LinkTasks{
 		Client:    core.ClientID(req.Msg.GetClientId()),
 		Dependent: domain.ID(req.Msg.GetTaskId()),
 		Prereq:    domain.ID(req.Msg.GetPrerequisiteTaskId()),
+		Kind:      linkKindFromProto(req.Msg.GetKind()),
 	})
-	return nil, toConnectError(err)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.LinkTasksResponse{
+		Upserted: tasksToProto(ev.Upserted, ev.Relations),
+		Revision: ev.Revision,
+	}), nil
 }
 
 // UnlinkTasks implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) UnlinkTasks(ctx context.Context, req *connect.Request[dayplanv1.UnlinkTasksRequest]) (*connect.Response[dayplanv1.UnlinkTasksResponse], error) {
-	_, err := s.planner.UnlinkTasks(ctx, core.UnlinkTasks{
+	ev, err := s.planner.UnlinkTasks(ctx, core.UnlinkTasks{
 		Client: core.ClientID(req.Msg.GetClientId()),
 		A:      domain.ID(req.Msg.GetTaskId()),
 		B:      domain.ID(req.Msg.GetOtherTaskId()),
 	})
-	return nil, toConnectError(err)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.UnlinkTasksResponse{
+		Upserted: tasksToProto(ev.Upserted, ev.Relations),
+		Revision: ev.Revision,
+	}), nil
 }
 
 // SearchLinkCandidates implements dayplanv1connect.PlannerServiceHandler.

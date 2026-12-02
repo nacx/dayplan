@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -47,6 +48,7 @@ type Service struct {
 
 	mu       sync.Mutex
 	tasks    map[domain.ID]domain.Task
+	links    linkGraph // every stored link; see links.go
 	revision uint64
 	subs     map[chan ChangeEvent]struct{}
 	history  histories
@@ -67,17 +69,23 @@ type Service struct {
 
 var _ Planner = (*Service)(nil)
 
-// New loads every task from the store and returns a ready Service, configured by opts.
+// New loads every task and link from the store and returns a ready Service, configured by
+// opts.
 func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Service, error) {
 	loaded, err := store.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load tasks: %w", err)
+	}
+	links, err := store.LoadLinks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load links: %w", err)
 	}
 	s := &Service{
 		store: store,
 		clock: clock,
 		newID: func() domain.ID { return domain.ID(uuid.Must(uuid.NewV7()).String()) },
 		tasks: make(map[domain.ID]domain.Task, len(loaded)),
+		links: newLinkGraph(links),
 		subs:  make(map[chan ChangeEvent]struct{}),
 
 		pendingSubs: make(map[chan int]struct{}),
@@ -117,6 +125,10 @@ func (s *Service) Snapshot(_ context.Context, q SnapshotQuery) (Snapshot, error)
 	sortTasks(tasks)
 	out := Snapshot{Revision: s.revision}
 	out.Tasks, out.NextPageToken = page(tasks, pageSize(q.PageSize), from, to)
+	out.Relations = make(map[domain.ID]Relations, len(out.Tasks))
+	for _, t := range out.Tasks {
+		out.Relations[t.ID] = s.relations(t.ID)
+	}
 	return out, nil
 }
 
@@ -169,7 +181,7 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return Result{Task: t, Revision: ev.Revision}, nil
+	return s.result(t, ev.Revision), nil
 }
 
 // UpdateTask implements Planner.
@@ -215,7 +227,7 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return Result{Task: t, Revision: ev.Revision}, nil
+	return s.result(t, ev.Revision), nil
 }
 
 // CompleteTask implements Planner.
@@ -230,14 +242,14 @@ func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, e
 		return Result{}, err
 	}
 	if old.Done() {
-		return Result{Task: old, Revision: s.revision}, nil
+		return s.result(old, s.revision), nil
 	}
 	t := old.Complete(s.clock.Now())
 	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return Result{Task: t, Revision: ev.Revision}, nil
+	return s.result(t, ev.Revision), nil
 }
 
 // UncompleteTask implements Planner.
@@ -252,14 +264,14 @@ func (s *Service) UncompleteTask(ctx context.Context, cmd UncompleteTask) (Resul
 		return Result{}, err
 	}
 	if !old.Done() {
-		return Result{Task: old, Revision: s.revision}, nil
+		return s.result(old, s.revision), nil
 	}
 	t := old.Reopen(s.clock.Now())
 	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return Result{Task: t, Revision: ev.Revision}, nil
+	return s.result(t, ev.Revision), nil
 }
 
 // StartTask implements Planner.
@@ -289,7 +301,7 @@ func (s *Service) SetPriority(ctx context.Context, cmd SetPriority) (Result, err
 		return Result{}, err
 	}
 	if old.Priority == cmd.Priority {
-		return Result{Task: old, Revision: s.revision}, nil
+		return s.result(old, s.revision), nil
 	}
 	t := old.WithPriority(cmd.Priority, s.clock.Now())
 	st := change(t.ID, &old, &t)
@@ -298,7 +310,7 @@ func (s *Service) SetPriority(ctx context.Context, cmd SetPriority) (Result, err
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return Result{Task: t, Revision: ev.Revision}, nil
+	return s.result(t, ev.Revision), nil
 }
 
 // setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise
@@ -316,14 +328,14 @@ func (s *Service) setPhase(ctx context.Context, client ClientID, id domain.ID,
 		return Result{}, err
 	}
 	if !applies(old) {
-		return Result{Task: old, Revision: s.revision}, nil
+		return s.result(old, s.revision), nil
 	}
 	t := to(old, s.clock.Now())
 	ev, err := s.apply(ctx, client, change(t.ID, &old, &t), true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return Result{Task: t, Revision: ev.Revision}, nil
+	return s.result(t, ev.Revision), nil
 }
 
 // MoveTask implements Planner. Stateless checks come first (ErrInvalid), then the neighbours
@@ -388,7 +400,7 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 			at = len(sib)
 		}
 		if before == at {
-			return Result{Task: old, Revision: s.revision}, nil
+			return s.result(old, s.revision), nil
 		}
 	}
 	var lo, hi string
@@ -409,7 +421,7 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return Result{Task: t, Revision: ev.Revision}, nil
+	return s.result(t, ev.Revision), nil
 }
 
 // DeleteTask implements Planner.
@@ -477,13 +489,53 @@ func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error
 }
 
 // LinkTasks implements Planner.
-func (s *Service) LinkTasks(context.Context, LinkTasks) (ChangeEvent, error) {
-	return ChangeEvent{}, fmt.Errorf("%w: LinkTasks", ErrNotImplemented)
+func (s *Service) LinkTasks(ctx context.Context, cmd LinkTasks) (ChangeEvent, error) {
+	if err := validPair(cmd.Client, cmd.Dependent, cmd.Prereq); err != nil {
+		return ChangeEvent{}, err
+	}
+	if cmd.Kind != domain.LinkBlocks && cmd.Kind != domain.LinkDependsOn {
+		return ChangeEvent{}, fmt.Errorf("%w: unknown link kind %d", ErrInvalid, cmd.Kind)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.getBoth(cmd.Dependent, cmd.Prereq); err != nil {
+		return ChangeEvent{}, err
+	}
+	l := domain.Link{Prereq: cmd.Prereq, Dependent: cmd.Dependent, Kind: cmd.Kind}
+	var before *domain.Link
+	if old, ok := s.links.get(l.Pair()); ok {
+		if old == l {
+			return ChangeEvent{Revision: s.revision}, nil
+		}
+		before = &old
+	}
+	ev, err := s.apply(ctx, cmd.Client, linkChange(l.Pair(), before, &l), true)
+	if err != nil {
+		return ChangeEvent{}, fmt.Errorf("link tasks: %w", err)
+	}
+	return ev, nil
 }
 
 // UnlinkTasks implements Planner.
-func (s *Service) UnlinkTasks(context.Context, UnlinkTasks) (ChangeEvent, error) {
-	return ChangeEvent{}, fmt.Errorf("%w: UnlinkTasks", ErrNotImplemented)
+func (s *Service) UnlinkTasks(ctx context.Context, cmd UnlinkTasks) (ChangeEvent, error) {
+	if err := validPair(cmd.Client, cmd.A, cmd.B); err != nil {
+		return ChangeEvent{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.getBoth(cmd.A, cmd.B); err != nil {
+		return ChangeEvent{}, err
+	}
+	p := domain.PairOf(cmd.A, cmd.B)
+	old, ok := s.links.get(p)
+	if !ok {
+		return ChangeEvent{Revision: s.revision}, nil
+	}
+	ev, err := s.apply(ctx, cmd.Client, linkChange(p, &old, nil), true)
+	if err != nil {
+		return ChangeEvent{}, fmt.Errorf("unlink tasks: %w", err)
+	}
+	return ev, nil
 }
 
 // SearchLinkCandidates implements Planner.
@@ -507,11 +559,16 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 	return ch
 }
 
-// apply is the one write path for every command, undo and redo: it persists st, then updates
-// the in-memory graph, records st in client's undo history if record is set, and publishes the
-// change on behalf of client. If the store fails nothing changes, nothing is recorded and
-// nothing is published. Must be called with mu held.
+// apply is the one write path for every command, undo and redo: it checks that st leaves no
+// cycle of live Blocks links (ErrPrecondition), persists st, then updates the in-memory graph,
+// records st in client's undo history if record is set, and publishes the change on behalf of
+// client. The event upserts the live tasks st changes and both ends of the links it writes,
+// with their relations. If the check or the store fails nothing changes, nothing is recorded
+// and nothing is published. Must be called with mu held.
 func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
+	if err := s.checkCycles(st); err != nil {
+		return ChangeEvent{}, err
+	}
 	m := st.mutation()
 	if record {
 		// A new intent that brings a task into existence creates it: Insert, so the store also
@@ -536,10 +593,33 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	for _, id := range m.Remove {
 		delete(s.tasks, id)
 	}
+	for _, p := range m.LinkRemove {
+		s.links.remove(p)
+	}
+	for _, l := range m.LinkUpsert {
+		s.links.set(l)
+	}
+	// Both ends of a written link change relations: add the live ones the step didn't upsert.
+	if len(st.linksAfter) > 0 {
+		for _, p := range slices.SortedFunc(maps.Keys(st.linksAfter), comparePairs) {
+			for _, id := range []domain.ID{p.Lo, p.Hi} {
+				t, live := s.tasks[id]
+				if live && !slices.ContainsFunc(upserted, func(u domain.Task) bool { return u.ID == id }) {
+					upserted = append(upserted, t)
+				}
+			}
+		}
+	}
 	if record {
 		s.history.getOrCreate(client).push(st)
 	}
 	ev := ChangeEvent{Origin: client, Upserted: upserted, Removed: m.Remove}
+	if len(upserted) > 0 {
+		ev.Relations = make(map[domain.ID]Relations, len(upserted))
+		for _, t := range upserted {
+			ev.Relations[t.ID] = s.relations(t.ID)
+		}
+	}
 	s.publish(ev)
 	ev.Revision = s.revision
 	return ev, nil
@@ -567,6 +647,16 @@ func (s *Service) drop(ch chan ChangeEvent) {
 		delete(s.subs, ch)
 		close(ch)
 	}
+}
+
+// getBoth checks that the tasks a and b are live, failing like get otherwise. Must be called
+// with mu held.
+func (s *Service) getBoth(a, b domain.ID) error {
+	if _, err := s.get(a); err != nil {
+		return err
+	}
+	_, err := s.get(b)
+	return err
 }
 
 // get returns the live task with the given id, or an error wrapping ErrNotFound if it is
@@ -660,6 +750,23 @@ func validTitle(title string) (string, error) {
 		return "", fmt.Errorf("%w: title must have 1..%d characters", ErrInvalid, domain.MaxTitleLen)
 	}
 	return title, nil
+}
+
+// validPair checks the issuing client and that a and b are two different task IDs in canonical
+// UUID form.
+func validPair(client ClientID, a, b domain.ID) error {
+	if err := validClient(client); err != nil {
+		return err
+	}
+	for _, id := range []domain.ID{a, b} {
+		if !canonicalUUID(id) {
+			return fmt.Errorf("%w: task id %q is not a UUID", ErrInvalid, id)
+		}
+	}
+	if a == b {
+		return fmt.Errorf("%w: a task can't be linked to itself", ErrInvalid)
+	}
+	return nil
 }
 
 // validClient checks the issuing client has 1..maxClientLen characters.

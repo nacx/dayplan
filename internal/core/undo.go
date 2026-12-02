@@ -38,13 +38,15 @@ const (
 	stepMove                     // MoveTask: coalesces by move session (a keyboard run)
 )
 
-// step is one undoable intent: the state of every touched task before and after it.
-// A nil *Task means the task is absent in that state (not yet created, or deleted).
+// step is one undoable intent: the state of every touched task and link pair before and after
+// it. A nil *Task means the task is absent in that state (not yet created, or deleted); a nil
+// *Link means the pair has no link. See docs/adr/0018-task-links.md.
 type step struct {
-	before, after map[domain.ID]*domain.Task
-	session       string    // edit or move session of an update or move; "" for every other intent
-	kind          stepKind  // the intent, for coalescing
-	taskID        domain.ID // the task the step changes, for coalescing
+	before, after           map[domain.ID]*domain.Task
+	linksBefore, linksAfter map[domain.Pair]*domain.Link
+	session                 string    // edit or move session of an update or move; "" for every other intent
+	kind                    stepKind  // the intent, for coalescing
+	taskID                  domain.ID // the task the step changes, for coalescing
 }
 
 // change returns the step of one task going from before to after (nil = absent).
@@ -56,13 +58,27 @@ func change(id domain.ID, before, after *domain.Task) step {
 	}
 }
 
+// linkChange returns the step of the link on pair p going from before to after (nil = no
+// link). It holds no task states and is of kind stepOther, so it never coalesces.
+func linkChange(p domain.Pair, before, after *domain.Link) step {
+	return step{
+		linksBefore: map[domain.Pair]*domain.Link{p: before},
+		linksAfter:  map[domain.Pair]*domain.Link{p: after},
+	}
+}
+
 // inverse returns the step that reverts s.
 func (s step) inverse() step {
-	return step{before: s.after, after: s.before, session: s.session, kind: s.kind, taskID: s.taskID}
+	return step{
+		before: s.after, after: s.before,
+		linksBefore: s.linksAfter, linksAfter: s.linksBefore,
+		session: s.session, kind: s.kind, taskID: s.taskID,
+	}
 }
 
 // mutation returns the Mutation that takes the store from s.before to s.after: present tasks
-// are upserted (which also undeletes them) and absent ones removed. The result is sorted by ID.
+// are upserted (which also undeletes them) and absent ones removed, then present links are
+// upserted and absent ones removed. Tasks are sorted by ID and links by pair.
 func (s step) mutation() Mutation {
 	var m Mutation
 	for _, id := range slices.Sorted(maps.Keys(s.after)) {
@@ -70,6 +86,13 @@ func (s step) mutation() Mutation {
 			m.Upsert = append(m.Upsert, *t)
 		} else {
 			m.Remove = append(m.Remove, id)
+		}
+	}
+	for _, p := range slices.SortedFunc(maps.Keys(s.linksAfter), comparePairs) {
+		if l := s.linksAfter[p]; l != nil {
+			m.LinkUpsert = append(m.LinkUpsert, *l)
+		} else {
+			m.LinkRemove = append(m.LinkRemove, p)
 		}
 	}
 	return m

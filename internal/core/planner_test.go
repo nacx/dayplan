@@ -31,11 +31,12 @@ import (
 // memStore is an in-memory Store for tests.
 type memStore struct {
 	tasks map[domain.ID]domain.Task
+	links map[domain.Pair]domain.Link
 	err   error
 }
 
 func newMemStore(ts ...domain.Task) *memStore {
-	m := &memStore{tasks: map[domain.ID]domain.Task{}}
+	m := &memStore{tasks: map[domain.ID]domain.Task{}, links: map[domain.Pair]domain.Link{}}
 	for _, t := range ts {
 		m.tasks[t.ID] = t
 	}
@@ -50,7 +51,9 @@ func (m *memStore) Load(context.Context) ([]domain.Task, error) {
 	return out, nil
 }
 
-func (m *memStore) LoadLinks(context.Context) ([]domain.Link, error) { return nil, nil }
+func (m *memStore) LoadLinks(context.Context) ([]domain.Link, error) {
+	return slices.Collect(maps.Values(m.links)), nil
+}
 
 func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 	if m.err != nil {
@@ -66,6 +69,12 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 	}
 	for _, id := range mu.Remove {
 		delete(m.tasks, id)
+	}
+	for _, p := range mu.LinkRemove {
+		delete(m.links, p)
+	}
+	for _, l := range mu.LinkUpsert {
+		m.links[l.Pair()] = l
 	}
 	return nil
 }
