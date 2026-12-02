@@ -437,6 +437,22 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	return s.result(t, ev.Revision), nil
 }
 
+// NestTask implements Planner. See docs/adr/0019-subtasks.md.
+func (s *Service) NestTask(_ context.Context, _ NestTask) (Result, error) {
+	return Result{}, fmt.Errorf("%w: not implemented", ErrPrecondition)
+}
+
+// UnnestTask implements Planner. See docs/adr/0019-subtasks.md.
+func (s *Service) UnnestTask(_ context.Context, _ UnnestTask) (Result, error) {
+	return Result{}, fmt.Errorf("%w: not implemented", ErrPrecondition)
+}
+
+// SetCollapsed implements Planner. It applies without recording an undo step (a view
+// preference, ADR 0019).
+func (s *Service) SetCollapsed(_ context.Context, _ SetCollapsed) (Result, error) {
+	return Result{}, fmt.Errorf("%w: not implemented", ErrPrecondition)
+}
+
 // DeleteTask implements Planner.
 func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error) {
 	if err := validClient(cmd.Client); err != nil {

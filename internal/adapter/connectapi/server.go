@@ -326,6 +326,21 @@ func (s *Server) WatchPendingCount(ctx context.Context, _ *connect.Request[daypl
 	}
 }
 
+// NestTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) NestTask(_ context.Context, _ *connect.Request[dayplanv1.NestTaskRequest]) (*connect.Response[dayplanv1.NestTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("NestTask is not implemented"))
+}
+
+// UnnestTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) UnnestTask(_ context.Context, _ *connect.Request[dayplanv1.UnnestTaskRequest]) (*connect.Response[dayplanv1.UnnestTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("UnnestTask is not implemented"))
+}
+
+// SetCollapsed implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SetCollapsed(_ context.Context, _ *connect.Request[dayplanv1.SetCollapsedRequest]) (*connect.Response[dayplanv1.SetCollapsedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SetCollapsed is not implemented"))
+}
+
 // toConnectError maps core errors to Connect codes; unknown errors are internal.
 func toConnectError(err error) error {
 	switch {

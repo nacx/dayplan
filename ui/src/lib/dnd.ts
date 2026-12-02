@@ -33,8 +33,11 @@ export type DragData = { type: "task"; id: string };
 /** The data a drop target registers. #8 adds a make-child edge, #11 { type: "day"; day }. */
 export type DropData = { type: "row"; id: string };
 
-/** Resolved drop target passed to the monitor; #8 adds edge "child", #11 adds { type: "day"; day }. */
-export type DropTarget = { type: "row"; id: string; edge: "top" | "bottom" };
+/**
+ * Resolved drop target passed to the monitor: a gap above or below a row, or "child" (make the
+ * dragged task the row's last subtask, ADR 0019); #11 adds { type: "day"; day }.
+ */
+export type DropTarget = { type: "row"; id: string; edge: "top" | "bottom" | "child" };
 
 const isDrag = (d: Record<string | symbol, unknown>): d is DragData =>
   d.type === "task" && typeof d.id === "string";

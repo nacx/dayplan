@@ -28,14 +28,20 @@ import { rankBetween } from "./rank";
 export interface Drop {
   above?: string;
   below?: string;
+  /** The sibling list the drop lands in: a parent's ID, "" for the top level (ADR 0019). */
+  parent?: string;
 }
 
-/** Where a move lands: the target day and the adjacent neighbours in that day's full order. */
+/**
+ * Where a move lands: the target day, the parent ("" for the top level) and the adjacent
+ * neighbours among that parent's children in that day's full order.
+ */
 export interface MoveTarget {
   day: PbDate;
   after?: Task;
   before?: Task;
   rank: string;
+  parent: string;
 }
 
 /** Every top-level task planned for a day, done or not, in the core's order (TaskStore.dayTasks). */
@@ -114,6 +120,7 @@ export function planMove(
     after,
     before,
     rank: tied ? "" : rankBetween(after?.rank ?? "", before?.rank ?? ""),
+    parent: "",
   };
 }
 

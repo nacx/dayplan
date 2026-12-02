@@ -257,6 +257,7 @@ describe("planMove", () => {
       after: a,
       before: b1,
       rank: "",
+      parent: "",
     });
   });
 

@@ -96,6 +96,14 @@ const (
 	// PlannerServiceSearchLinkCandidatesProcedure is the fully-qualified name of the PlannerService's
 	// SearchLinkCandidates RPC.
 	PlannerServiceSearchLinkCandidatesProcedure = "/dayplan.v1.PlannerService/SearchLinkCandidates"
+	// PlannerServiceNestTaskProcedure is the fully-qualified name of the PlannerService's NestTask RPC.
+	PlannerServiceNestTaskProcedure = "/dayplan.v1.PlannerService/NestTask"
+	// PlannerServiceUnnestTaskProcedure is the fully-qualified name of the PlannerService's UnnestTask
+	// RPC.
+	PlannerServiceUnnestTaskProcedure = "/dayplan.v1.PlannerService/UnnestTask"
+	// PlannerServiceSetCollapsedProcedure is the fully-qualified name of the PlannerService's
+	// SetCollapsed RPC.
+	PlannerServiceSetCollapsedProcedure = "/dayplan.v1.PlannerService/SetCollapsed"
 )
 
 // PlannerServiceClient is a client for the dayplan.v1.PlannerService service.
@@ -108,9 +116,14 @@ type PlannerServiceClient interface {
 	// Errors: INVALID_ARGUMENT for a bad range or page token.
 	GetSnapshot(context.Context, *connect.Request[v1.GetSnapshotRequest]) (*connect.Response[v1.GetSnapshotResponse], error)
 	// AddTask creates a task right after after_task_id when given (first of the day if that task
-	// is carried over from an earlier day), otherwise at the end of its day's list.
-	// Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
-	// NOT_FOUND for an unknown or deleted after_task_id.
+	// is carried over from an earlier day), otherwise at the end of its day's list. With
+	// parent_task_id it creates a subtask on the parent's day, after after_task_id or as the
+	// parent's last subtask.
+	// Errors: INVALID_ARGUMENT (also parent_task_id equal to task_id or after_task_id),
+	// ALREADY_EXISTS for a task_id ever used (even by a deleted task), NOT_FOUND for an unknown or
+	// deleted after_task_id, FAILED_PRECONDITION when the parent is unknown, deleted, a subtask or
+	// done, day differs from the parent's, after_task_id is not a subtask of the parent, or
+	// after_task_id is a subtask and no parent is given.
 	AddTask(context.Context, *connect.Request[v1.AddTaskRequest]) (*connect.Response[v1.AddTaskResponse], error)
 	// UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
 	// task; every other field of task is ignored.
@@ -142,35 +155,41 @@ type PlannerServiceClient interface {
 	// don't break the run), are undone as one step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
-	// MoveTask places a top-level task in a day's order: right after after_task_id (empty: it
-	// becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
-	// must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
-	// when the day has no other top-level task. A day other than the task's own moves it to that
-	// day, keeping its creation and completion times. Placing a task where it already is is a no-op:
-	// no undo step, unchanged revision.
-	// Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
-	// task, equal neighbours) or when the task to move is a subtask; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
-	// the request no longer fits the stored order: a neighbour unknown, deleted, a subtask or on
-	// another day, neighbours not adjacent, or equal neighbour ranks (a tie, which a refresh does
-	// not fix until ranks are rebalanced). Otherwise a client seeing
+	// MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
+	// task's current parent, empty means the top level) on a day: right after after_task_id
+	// (empty: it becomes first) and right before before_task_id (empty: it becomes last). The two
+	// neighbours must be adjacent siblings in the current order of (day, parent), ignoring the
+	// moved task; both empty is valid only when there is no other sibling. A target parent fixes
+	// the day: the parent's day, and a different day is FAILED_PRECONDITION. A day other than the
+	// task's own moves it to that day, keeping its creation and completion times, and its
+	// subtasks move with it. Placing a task where it already is, under the same parent, is a
+	// no-op: no undo step, unchanged revision.
+	// Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour or parent
+	// equal to the task, equal neighbours, a neighbour equal to the parent); NOT_FOUND for an
+	// unknown or deleted task; FAILED_PRECONDITION when the request no longer fits the stored
+	// order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
+	// another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
+	// not fix until ranks are rebalanced), or a parent that is unknown, deleted, a subtask or done,
+	// or a task with subtasks placed under a parent. Otherwise a client seeing
 	// FAILED_PRECONDITION should refresh its view and retry.
 	MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error)
-	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged, with its
-	// links. While a task is deleted its links are hidden and don't block; the changes to the
-	// linked tasks are delivered through WatchChanges.
+	// DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
+	// unchanged, with their links. While a task is deleted its links are hidden and don't block;
+	// the changes to the linked tasks are delivered through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
 	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
 	// succeeds, changes nothing and returns the unchanged revision.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
 	// reverted against the current state; FAILED_PRECONDITION when reverting it would create a
-	// cycle of BLOCKED_BY links. A failed undo keeps the step.
+	// cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
+	// parent since). A failed undo keeps the step.
 	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
 	// Redo re-applies the most recently undone command of client_id. Any new command of that
 	// client clears what can be redone.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
 	// re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
-	// a cycle of BLOCKED_BY links. A failed redo keeps the step.
+	// a cycle of BLOCKED_BY links or break the subtask rules. A failed redo keeps the step.
 	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a
@@ -209,6 +228,24 @@ type PlannerServiceClient interface {
 	// at most 20 tasks; it is a bounded type-ahead, not a list.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
+	// NestTask makes a top-level task the last subtask of another top-level task. The task takes
+	// its parent's day; a collapsed parent is expanded. Undoable as one step.
+	// Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
+	// unknown or deleted task; FAILED_PRECONDITION when the task is a subtask or has subtasks, or
+	// the parent is unknown, deleted, a subtask or done.
+	NestTask(context.Context, *connect.Request[v1.NestTaskRequest]) (*connect.Response[v1.NestTaskResponse], error)
+	// UnnestTask makes a subtask top-level, directly after its former parent, on the same day. Its
+	// sibling subtasks stay under the parent; a done subtask of an open parent stays done.
+	// Undoable as one step.
+	// Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
+	// the task is top-level.
+	UnnestTask(context.Context, *connect.Request[v1.UnnestTaskRequest]) (*connect.Response[v1.UnnestTaskResponse], error)
+	// SetCollapsed shows or hides a task's subtasks in views. It is a view preference: it is
+	// stored and streamed but records no undo step, undo and redo never change it, and it does not
+	// end a move or edit session run. It is allowed on any task and only affects views of its
+	// subtasks. Setting the current value is a no-op: unchanged revision.
+	// Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task.
+	SetCollapsed(context.Context, *connect.Request[v1.SetCollapsedRequest]) (*connect.Response[v1.SetCollapsedResponse], error)
 }
 
 // NewPlannerServiceClient constructs a client for the dayplan.v1.PlannerService service. By
@@ -333,6 +370,24 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		nestTask: connect.NewClient[v1.NestTaskRequest, v1.NestTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceNestTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("NestTask")),
+			connect.WithClientOptions(opts...),
+		),
+		unnestTask: connect.NewClient[v1.UnnestTaskRequest, v1.UnnestTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceUnnestTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("UnnestTask")),
+			connect.WithClientOptions(opts...),
+		),
+		setCollapsed: connect.NewClient[v1.SetCollapsedRequest, v1.SetCollapsedResponse](
+			httpClient,
+			baseURL+PlannerServiceSetCollapsedProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("SetCollapsed")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -356,6 +411,9 @@ type plannerServiceClient struct {
 	linkTasks            *connect.Client[v1.LinkTasksRequest, v1.LinkTasksResponse]
 	unlinkTasks          *connect.Client[v1.UnlinkTasksRequest, v1.UnlinkTasksResponse]
 	searchLinkCandidates *connect.Client[v1.SearchLinkCandidatesRequest, v1.SearchLinkCandidatesResponse]
+	nestTask             *connect.Client[v1.NestTaskRequest, v1.NestTaskResponse]
+	unnestTask           *connect.Client[v1.UnnestTaskRequest, v1.UnnestTaskResponse]
+	setCollapsed         *connect.Client[v1.SetCollapsedRequest, v1.SetCollapsedResponse]
 }
 
 // GetSnapshot calls dayplan.v1.PlannerService.GetSnapshot.
@@ -448,6 +506,21 @@ func (c *plannerServiceClient) SearchLinkCandidates(ctx context.Context, req *co
 	return c.searchLinkCandidates.CallUnary(ctx, req)
 }
 
+// NestTask calls dayplan.v1.PlannerService.NestTask.
+func (c *plannerServiceClient) NestTask(ctx context.Context, req *connect.Request[v1.NestTaskRequest]) (*connect.Response[v1.NestTaskResponse], error) {
+	return c.nestTask.CallUnary(ctx, req)
+}
+
+// UnnestTask calls dayplan.v1.PlannerService.UnnestTask.
+func (c *plannerServiceClient) UnnestTask(ctx context.Context, req *connect.Request[v1.UnnestTaskRequest]) (*connect.Response[v1.UnnestTaskResponse], error) {
+	return c.unnestTask.CallUnary(ctx, req)
+}
+
+// SetCollapsed calls dayplan.v1.PlannerService.SetCollapsed.
+func (c *plannerServiceClient) SetCollapsed(ctx context.Context, req *connect.Request[v1.SetCollapsedRequest]) (*connect.Response[v1.SetCollapsedResponse], error) {
+	return c.setCollapsed.CallUnary(ctx, req)
+}
+
 // PlannerServiceHandler is an implementation of the dayplan.v1.PlannerService service.
 type PlannerServiceHandler interface {
 	// GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
@@ -458,9 +531,14 @@ type PlannerServiceHandler interface {
 	// Errors: INVALID_ARGUMENT for a bad range or page token.
 	GetSnapshot(context.Context, *connect.Request[v1.GetSnapshotRequest]) (*connect.Response[v1.GetSnapshotResponse], error)
 	// AddTask creates a task right after after_task_id when given (first of the day if that task
-	// is carried over from an earlier day), otherwise at the end of its day's list.
-	// Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
-	// NOT_FOUND for an unknown or deleted after_task_id.
+	// is carried over from an earlier day), otherwise at the end of its day's list. With
+	// parent_task_id it creates a subtask on the parent's day, after after_task_id or as the
+	// parent's last subtask.
+	// Errors: INVALID_ARGUMENT (also parent_task_id equal to task_id or after_task_id),
+	// ALREADY_EXISTS for a task_id ever used (even by a deleted task), NOT_FOUND for an unknown or
+	// deleted after_task_id, FAILED_PRECONDITION when the parent is unknown, deleted, a subtask or
+	// done, day differs from the parent's, after_task_id is not a subtask of the parent, or
+	// after_task_id is a subtask and no parent is given.
 	AddTask(context.Context, *connect.Request[v1.AddTaskRequest]) (*connect.Response[v1.AddTaskResponse], error)
 	// UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
 	// task; every other field of task is ignored.
@@ -492,35 +570,41 @@ type PlannerServiceHandler interface {
 	// don't break the run), are undone as one step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
-	// MoveTask places a top-level task in a day's order: right after after_task_id (empty: it
-	// becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
-	// must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
-	// when the day has no other top-level task. A day other than the task's own moves it to that
-	// day, keeping its creation and completion times. Placing a task where it already is is a no-op:
-	// no undo step, unchanged revision.
-	// Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
-	// task, equal neighbours) or when the task to move is a subtask; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
-	// the request no longer fits the stored order: a neighbour unknown, deleted, a subtask or on
-	// another day, neighbours not adjacent, or equal neighbour ranks (a tie, which a refresh does
-	// not fix until ranks are rebalanced). Otherwise a client seeing
+	// MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
+	// task's current parent, empty means the top level) on a day: right after after_task_id
+	// (empty: it becomes first) and right before before_task_id (empty: it becomes last). The two
+	// neighbours must be adjacent siblings in the current order of (day, parent), ignoring the
+	// moved task; both empty is valid only when there is no other sibling. A target parent fixes
+	// the day: the parent's day, and a different day is FAILED_PRECONDITION. A day other than the
+	// task's own moves it to that day, keeping its creation and completion times, and its
+	// subtasks move with it. Placing a task where it already is, under the same parent, is a
+	// no-op: no undo step, unchanged revision.
+	// Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour or parent
+	// equal to the task, equal neighbours, a neighbour equal to the parent); NOT_FOUND for an
+	// unknown or deleted task; FAILED_PRECONDITION when the request no longer fits the stored
+	// order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
+	// another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
+	// not fix until ranks are rebalanced), or a parent that is unknown, deleted, a subtask or done,
+	// or a task with subtasks placed under a parent. Otherwise a client seeing
 	// FAILED_PRECONDITION should refresh its view and retry.
 	MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error)
-	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged, with its
-	// links. While a task is deleted its links are hidden and don't block; the changes to the
-	// linked tasks are delivered through WatchChanges.
+	// DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
+	// unchanged, with their links. While a task is deleted its links are hidden and don't block;
+	// the changes to the linked tasks are delivered through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
 	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
 	// succeeds, changes nothing and returns the unchanged revision.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
 	// reverted against the current state; FAILED_PRECONDITION when reverting it would create a
-	// cycle of BLOCKED_BY links. A failed undo keeps the step.
+	// cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
+	// parent since). A failed undo keeps the step.
 	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
 	// Redo re-applies the most recently undone command of client_id. Any new command of that
 	// client clears what can be redone.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
 	// re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
-	// a cycle of BLOCKED_BY links. A failed redo keeps the step.
+	// a cycle of BLOCKED_BY links or break the subtask rules. A failed redo keeps the step.
 	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a
@@ -559,6 +643,24 @@ type PlannerServiceHandler interface {
 	// at most 20 tasks; it is a bounded type-ahead, not a list.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
+	// NestTask makes a top-level task the last subtask of another top-level task. The task takes
+	// its parent's day; a collapsed parent is expanded. Undoable as one step.
+	// Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
+	// unknown or deleted task; FAILED_PRECONDITION when the task is a subtask or has subtasks, or
+	// the parent is unknown, deleted, a subtask or done.
+	NestTask(context.Context, *connect.Request[v1.NestTaskRequest]) (*connect.Response[v1.NestTaskResponse], error)
+	// UnnestTask makes a subtask top-level, directly after its former parent, on the same day. Its
+	// sibling subtasks stay under the parent; a done subtask of an open parent stays done.
+	// Undoable as one step.
+	// Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
+	// the task is top-level.
+	UnnestTask(context.Context, *connect.Request[v1.UnnestTaskRequest]) (*connect.Response[v1.UnnestTaskResponse], error)
+	// SetCollapsed shows or hides a task's subtasks in views. It is a view preference: it is
+	// stored and streamed but records no undo step, undo and redo never change it, and it does not
+	// end a move or edit session run. It is allowed on any task and only affects views of its
+	// subtasks. Setting the current value is a no-op: unchanged revision.
+	// Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task.
+	SetCollapsed(context.Context, *connect.Request[v1.SetCollapsedRequest]) (*connect.Response[v1.SetCollapsedResponse], error)
 }
 
 // NewPlannerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -679,6 +781,24 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceNestTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceNestTaskProcedure,
+		svc.NestTask,
+		connect.WithSchema(plannerServiceMethods.ByName("NestTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceUnnestTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceUnnestTaskProcedure,
+		svc.UnnestTask,
+		connect.WithSchema(plannerServiceMethods.ByName("UnnestTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceSetCollapsedHandler := connect.NewUnaryHandler(
+		PlannerServiceSetCollapsedProcedure,
+		svc.SetCollapsed,
+		connect.WithSchema(plannerServiceMethods.ByName("SetCollapsed")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/dayplan.v1.PlannerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PlannerServiceGetSnapshotProcedure:
@@ -717,6 +837,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceUnlinkTasksHandler.ServeHTTP(w, r)
 		case PlannerServiceSearchLinkCandidatesProcedure:
 			plannerServiceSearchLinkCandidatesHandler.ServeHTTP(w, r)
+		case PlannerServiceNestTaskProcedure:
+			plannerServiceNestTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceUnnestTaskProcedure:
+			plannerServiceUnnestTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceSetCollapsedProcedure:
+			plannerServiceSetCollapsedHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -796,4 +922,16 @@ func (UnimplementedPlannerServiceHandler) UnlinkTasks(context.Context, *connect.
 
 func (UnimplementedPlannerServiceHandler) SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SearchLinkCandidates is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) NestTask(context.Context, *connect.Request[v1.NestTaskRequest]) (*connect.Response[v1.NestTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.NestTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) UnnestTask(context.Context, *connect.Request[v1.UnnestTaskRequest]) (*connect.Response[v1.UnnestTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.UnnestTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) SetCollapsed(context.Context, *connect.Request[v1.SetCollapsedRequest]) (*connect.Response[v1.SetCollapsedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetCollapsed is not implemented"))
 }

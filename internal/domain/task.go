@@ -69,6 +69,12 @@ type Task struct {
 	UpdatedAt     time.Time
 	// CompletedAt is set while the task is done; zero otherwise.
 	CompletedAt time.Time
+	// Collapsed hides the task's subtasks in views. A view preference: commands never change
+	// it except SetCollapsed and NestTask (which expands the new parent); undo and redo keep it.
+	Collapsed bool
+	// CompletedWithParent is set on a subtask that its parent's completion completed, so
+	// reopening the parent reopens exactly those. Any other phase change clears it.
+	CompletedWithParent bool
 }
 
 // Done reports whether the task is completed.
@@ -136,5 +142,27 @@ func (t Task) MoveTo(day Day, rank string, now time.Time) Task {
 	t.Day = day
 	t.Rank = rank
 	t.UpdatedAt = now
+	return t
+}
+
+// NestUnder returns t as a subtask of parent at rank, updated at the given instant: it takes the
+// parent's day, and CompletedWithParent is cleared. Creation and completion times and the phase
+// never change. See docs/adr/0019-subtasks.md.
+func (t Task) NestUnder(parent Task, rank string, at time.Time) Task {
+	t.ParentID = parent.ID
+	t.Day = parent.Day
+	t.Rank = rank
+	t.CompletedWithParent = false
+	t.UpdatedAt = at
+	return t
+}
+
+// Unnest returns t as a top-level task at rank, updated at the given instant, keeping its day;
+// CompletedWithParent is cleared. Creation and completion times and the phase never change.
+func (t Task) Unnest(rank string, at time.Time) Task {
+	t.ParentID = ""
+	t.Rank = rank
+	t.CompletedWithParent = false
+	t.UpdatedAt = at
 	return t
 }

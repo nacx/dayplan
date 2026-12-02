@@ -85,8 +85,11 @@
     query?: string;
     /** The task is from an earlier day than the one shown (carried over). */
     carried?: boolean;
-    /** A dragged task would land on this side of the row (the drop indicator), if any. */
-    drop?: "top" | "bottom" | null;
+    /**
+     * A dragged task would land on this side of the row (the drop indicator), or under it as its
+     * last subtask ("child"), if any.
+     */
+    drop?: "top" | "bottom" | "child" | null;
     /** The row was clicked outside its title and controls. */
     onselect: () => void;
     /** The title was clicked. */

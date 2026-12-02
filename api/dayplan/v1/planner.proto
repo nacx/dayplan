@@ -34,7 +34,13 @@ import "google/type/date.proto";
 //     command changed nothing and recorded no undo step.
 //   - Tasks whose links or blocked state change as a consequence of a command (e.g. dependents
 //     of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
-//     command's response carries only its own tasks.
+//     command's response carries only its own tasks and the subtasks or parent it changed with
+//     them.
+//   - Subtasks nest one level deep: a subtask's parent is a top-level task on the same day, and
+//     a done parent has no open subtasks. Commands keep this true: moving a parent to another
+//     day carries its subtasks, completing it completes its open subtasks, reopening it reopens
+//     the subtasks its completion closed, reopening a subtask of a done parent reopens the
+//     parent, and deleting a parent deletes its subtasks, each as one undo step.
 service PlannerService {
   // GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
   // unfinished tasks from earlier days (carried over), and tasks completed within the range
@@ -48,9 +54,14 @@ service PlannerService {
   }
 
   // AddTask creates a task right after after_task_id when given (first of the day if that task
-  // is carried over from an earlier day), otherwise at the end of its day's list.
-  // Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
-  // NOT_FOUND for an unknown or deleted after_task_id.
+  // is carried over from an earlier day), otherwise at the end of its day's list. With
+  // parent_task_id it creates a subtask on the parent's day, after after_task_id or as the
+  // parent's last subtask.
+  // Errors: INVALID_ARGUMENT (also parent_task_id equal to task_id or after_task_id),
+  // ALREADY_EXISTS for a task_id ever used (even by a deleted task), NOT_FOUND for an unknown or
+  // deleted after_task_id, FAILED_PRECONDITION when the parent is unknown, deleted, a subtask or
+  // done, day differs from the parent's, after_task_id is not a subtask of the parent, or
+  // after_task_id is a subtask and no parent is given.
   rpc AddTask(AddTaskRequest) returns (AddTaskResponse) {
     option (google.api.http) = {
       post: "/v1/tasks"
@@ -124,17 +135,22 @@ service PlannerService {
     };
   }
 
-  // MoveTask places a top-level task in a day's order: right after after_task_id (empty: it
-  // becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
-  // must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
-  // when the day has no other top-level task. A day other than the task's own moves it to that
-  // day, keeping its creation and completion times. Placing a task where it already is is a no-op:
-  // no undo step, unchanged revision.
-  // Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
-  // task, equal neighbours) or when the task to move is a subtask; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
-  // the request no longer fits the stored order: a neighbour unknown, deleted, a subtask or on
-  // another day, neighbours not adjacent, or equal neighbour ranks (a tie, which a refresh does
-  // not fix until ranks are rebalanced). Otherwise a client seeing
+  // MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
+  // task's current parent, empty means the top level) on a day: right after after_task_id
+  // (empty: it becomes first) and right before before_task_id (empty: it becomes last). The two
+  // neighbours must be adjacent siblings in the current order of (day, parent), ignoring the
+  // moved task; both empty is valid only when there is no other sibling. A target parent fixes
+  // the day: the parent's day, and a different day is FAILED_PRECONDITION. A day other than the
+  // task's own moves it to that day, keeping its creation and completion times, and its
+  // subtasks move with it. Placing a task where it already is, under the same parent, is a
+  // no-op: no undo step, unchanged revision.
+  // Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour or parent
+  // equal to the task, equal neighbours, a neighbour equal to the parent); NOT_FOUND for an
+  // unknown or deleted task; FAILED_PRECONDITION when the request no longer fits the stored
+  // order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
+  // another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
+  // not fix until ranks are rebalanced), or a parent that is unknown, deleted, a subtask or done,
+  // or a task with subtasks placed under a parent. Otherwise a client seeing
   // FAILED_PRECONDITION should refresh its view and retry.
   rpc MoveTask(MoveTaskRequest) returns (MoveTaskResponse) {
     option (google.api.http) = {
@@ -143,9 +159,9 @@ service PlannerService {
     };
   }
 
-  // DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged, with its
-  // links. While a task is deleted its links are hidden and don't block; the changes to the
-  // linked tasks are delivered through WatchChanges.
+  // DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
+  // unchanged, with their links. While a task is deleted its links are hidden and don't block;
+  // the changes to the linked tasks are delivered through WatchChanges.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
   rpc DeleteTask(DeleteTaskRequest) returns (DeleteTaskResponse) {
     option (google.api.http) = {delete: "/v1/tasks/{task_id}"};
@@ -155,7 +171,8 @@ service PlannerService {
   // succeeds, changes nothing and returns the unchanged revision.
   // Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
   // reverted against the current state; FAILED_PRECONDITION when reverting it would create a
-  // cycle of BLOCKED_BY links. A failed undo keeps the step.
+  // cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
+  // parent since). A failed undo keeps the step.
   rpc Undo(UndoRequest) returns (UndoResponse) {
     option (google.api.http) = {
       post: "/v1/history:undo"
@@ -167,7 +184,7 @@ service PlannerService {
   // client clears what can be redone.
   // Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
   // re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
-  // a cycle of BLOCKED_BY links. A failed redo keeps the step.
+  // a cycle of BLOCKED_BY links or break the subtask rules. A failed redo keeps the step.
   rpc Redo(RedoRequest) returns (RedoResponse) {
     option (google.api.http) = {
       post: "/v1/history:redo"
@@ -232,6 +249,42 @@ service PlannerService {
   rpc SearchLinkCandidates(SearchLinkCandidatesRequest) returns (SearchLinkCandidatesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
     option (google.api.http) = {get: "/v1/tasks/{task_id}/linkCandidates"};
+  }
+
+  // NestTask makes a top-level task the last subtask of another top-level task. The task takes
+  // its parent's day; a collapsed parent is expanded. Undoable as one step.
+  // Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
+  // unknown or deleted task; FAILED_PRECONDITION when the task is a subtask or has subtasks, or
+  // the parent is unknown, deleted, a subtask or done.
+  rpc NestTask(NestTaskRequest) returns (NestTaskResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:nest"
+      body: "*"
+    };
+  }
+
+  // UnnestTask makes a subtask top-level, directly after its former parent, on the same day. Its
+  // sibling subtasks stay under the parent; a done subtask of an open parent stays done.
+  // Undoable as one step.
+  // Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
+  // the task is top-level.
+  rpc UnnestTask(UnnestTaskRequest) returns (UnnestTaskResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:unnest"
+      body: "*"
+    };
+  }
+
+  // SetCollapsed shows or hides a task's subtasks in views. It is a view preference: it is
+  // stored and streamed but records no undo step, undo and redo never change it, and it does not
+  // end a move or edit session run. It is allowed on any task and only affects views of its
+  // subtasks. Setting the current value is a no-op: unchanged revision.
+  // Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task.
+  rpc SetCollapsed(SetCollapsedRequest) returns (SetCollapsedResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:setCollapsed"
+      body: "*"
+    };
   }
 }
 
@@ -328,6 +381,13 @@ message Task {
   // Whether any task that blocks this one is unfinished. Derived by the server. Output only;
   // ignored in requests.
   bool blocked = 15;
+  // Whether views hide the task's subtasks. A view preference, changed only by SetCollapsed
+  // and by NestTask (which expands the new parent); undo never changes it. Output only; ignored
+  // in requests.
+  bool collapsed = 16;
+  // Whether this subtask was completed by its parent's completion, so reopening the parent
+  // reopens it. Cleared by any other phase change. Output only; ignored in requests.
+  bool completed_with_parent = 17;
 }
 
 // GetSnapshotRequest selects a page of the tasks in a range of days.
@@ -360,6 +420,16 @@ message GetSnapshotResponse {
 
 // AddTaskRequest creates a task.
 message AddTaskRequest {
+  option (buf.validate.message).cel = {
+    id: "add_task.parent_not_self"
+    message: "parent_task_id must differ from task_id"
+    expression: "this.parent_task_id == '' || this.parent_task_id != this.task_id"
+  };
+  option (buf.validate.message).cel = {
+    id: "add_task.after_not_parent"
+    message: "after_task_id must differ from parent_task_id"
+    expression: "this.parent_task_id == '' || this.after_task_id != this.parent_task_id"
+  };
   // Client issuing the command; scopes its undo history.
   string client_id = 1 [(buf.validate.field).string = {
     min_len: 1
@@ -382,8 +452,16 @@ message AddTaskRequest {
   // Optional task (UUID) to insert after: the new task is placed right after it in its day's
   // order. If that task's day is earlier than the new task's day (carried over), the new task
   // goes first in its own day; if it is later, last. Empty means at the end. An unknown or
-  // deleted task is NOT_FOUND.
+  // deleted task is NOT_FOUND. With parent_task_id it must be a subtask of that parent; without
+  // it, it must be a top-level task.
   string after_task_id = 5 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // Optional parent task (UUID): the new task is created as its subtask, on the parent's day
+  // (day must be unset or equal), after after_task_id or as the parent's last subtask. Empty
+  // means a top-level task. The parent must be a live, top-level task that isn't done.
+  string parent_task_id = 6 [
     (buf.validate.field).string.uuid = true,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
   ];
@@ -463,6 +541,10 @@ message CompleteTaskResponse {
   Task task = 1;
   // Revision after the command; unchanged when the task was already done (no undo step).
   uint64 revision = 2;
+  // Tasks the command changed: the task and every subtask or parent it changed with it, in
+  // their new state, with their links and blocked state. Tasks whose blocked state changed as a
+  // consequence arrive through WatchChanges. Empty when nothing changed.
+  repeated Task upserted = 3;
 }
 
 // UncompleteTaskRequest marks a done task as not done.
@@ -482,6 +564,10 @@ message UncompleteTaskResponse {
   Task task = 1;
   // Revision after the command; unchanged when the task wasn't done (no undo step).
   uint64 revision = 2;
+  // Tasks the command changed: the task and every subtask or parent it changed with it, in
+  // their new state, with their links and blocked state. Tasks whose blocked state changed as a
+  // consequence arrive through WatchChanges. Empty when nothing changed.
+  repeated Task upserted = 3;
 }
 
 // StartTaskRequest marks a task in progress.
@@ -501,6 +587,10 @@ message StartTaskResponse {
   Task task = 1;
   // Revision after the command; unchanged when the task was already in progress (no undo step).
   uint64 revision = 2;
+  // Tasks the command changed: the task and every subtask or parent it changed with it, in
+  // their new state, with their links and blocked state. Tasks whose blocked state changed as a
+  // consequence arrive through WatchChanges. Empty when nothing changed.
+  repeated Task upserted = 3;
 }
 
 // StopTaskRequest marks a task in progress as not started.
@@ -520,6 +610,10 @@ message StopTaskResponse {
   Task task = 1;
   // Revision after the command; unchanged when the task wasn't in progress (no undo step).
   uint64 revision = 2;
+  // Tasks the command changed: the task and every subtask or parent it changed with it, in
+  // their new state, with their links and blocked state. Tasks whose blocked state changed as a
+  // consequence arrive through WatchChanges. Empty when nothing changed.
+  repeated Task upserted = 3;
 }
 
 // SetPriorityRequest sets or clears the priority of a task.
@@ -559,12 +653,22 @@ message MoveTaskRequest {
     message: "after_task_id and before_task_id must differ"
     expression: "this.after_task_id == '' || this.after_task_id != this.before_task_id"
   };
+  option (buf.validate.message).cel = {
+    id: "move_task.parent_not_self"
+    message: "parent_task_id must differ from task_id"
+    expression: "this.parent_task_id != this.task_id"
+  };
+  option (buf.validate.message).cel = {
+    id: "move_task.neighbour_not_parent"
+    message: "after_task_id and before_task_id must differ from parent_task_id"
+    expression: "this.parent_task_id == '' || (this.after_task_id != this.parent_task_id && this.before_task_id != this.parent_task_id)"
+  };
   // Client issuing the command; scopes its undo history.
   string client_id = 1 [(buf.validate.field).string = {
     min_len: 1
     max_len: 64
   }];
-  // Task to move (UUID). A subtask is INVALID_ARGUMENT.
+  // Task to move (UUID): a top-level task or a subtask.
   string task_id = 2 [(buf.validate.field).string.uuid = true];
   // Target day; unset means the task's current day. An impossible date is INVALID_ARGUMENT.
   google.type.Date day = 3 [(buf.validate.field).cel = {
@@ -572,12 +676,12 @@ message MoveTaskRequest {
     message: "day must have year 1..9999, month 1..12 and day 1..31"
     expression: "this.year >= 1 && this.year <= 9999 && this.month >= 1 && this.month <= 12 && this.day >= 1 && this.day <= 31"
   }];
-  // Optional task (UUID) that will come right before the moved task; empty means first.
+  // Optional sibling (UUID) that will come right before the moved task; empty means first.
   string after_task_id = 4 [
     (buf.validate.field).string.uuid = true,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
   ];
-  // Optional task (UUID) that will come right after the moved task; empty means last.
+  // Optional sibling (UUID) that will come right after the moved task; empty means last.
   string before_task_id = 5 [
     (buf.validate.field).string.uuid = true,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
@@ -586,6 +690,14 @@ message MoveTaskRequest {
   // session form one undo step (a keyboard run). Moves never merge with edits, even if the same
   // string was used as an edit_session. At most 64 characters.
   string move_session = 6 [(buf.validate.field).string.max_len = 64];
+  // Optional target parent, with explicit presence: unset keeps the task's current parent (a
+  // reorder among its siblings); empty moves it to the top level; a UUID places it under that
+  // task, which fixes the day to the parent's. The neighbours are siblings under this parent.
+  optional string parent_task_id = 7 [(buf.validate.field).cel = {
+    id: "move_task.parent_task_id.uuid_or_empty"
+    message: "parent_task_id must be empty (top level) or a UUID"
+    expression: "this == '' || this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')"
+  }];
 }
 
 // MoveTaskResponse is the outcome of MoveTask.
@@ -594,6 +706,10 @@ message MoveTaskResponse {
   Task task = 1;
   // Revision after the command; unchanged when the task was already there (no undo step).
   uint64 revision = 2;
+  // Tasks the command changed: the task and every subtask or parent it changed with it, in
+  // their new state, with their links and blocked state. Tasks whose blocked state changed as a
+  // consequence arrive through WatchChanges. Empty when nothing changed.
+  repeated Task upserted = 3;
 }
 
 // DeleteTaskRequest removes a task.
@@ -611,6 +727,8 @@ message DeleteTaskRequest {
 message DeleteTaskResponse {
   // Revision after the change.
   uint64 revision = 1;
+  // Tasks removed: the task and its subtasks.
+  repeated string removed_ids = 2;
 }
 
 // UndoRequest reverts the most recent undoable command of a client.
@@ -781,4 +899,78 @@ message LinkCandidate {
 message SearchLinkCandidatesResponse {
   // Matching candidates, closest to the requested day first.
   repeated LinkCandidate candidates = 1;
+}
+
+// NestTaskRequest makes task_id the last subtask of parent_task_id.
+message NestTaskRequest {
+  option (buf.validate.message).cel = {
+    id: "nest_task.parent_not_self"
+    message: "parent_task_id must differ from task_id"
+    expression: "this.parent_task_id != this.task_id"
+  };
+  // Client issuing the command; scopes its undo history (1..64 characters).
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task to nest (UUID): a top-level task without subtasks.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+  // New parent (UUID): a live top-level task that isn't done.
+  string parent_task_id = 3 [(buf.validate.field).string.uuid = true];
+}
+
+// NestTaskResponse is the outcome of NestTask.
+message NestTaskResponse {
+  // The nested task.
+  Task task = 1;
+  // Revision after the command.
+  uint64 revision = 2;
+  // Tasks the command changed: the nested task and, when it was collapsed, the parent, in their
+  // new state, with their links and blocked state. Tasks whose blocked state changed as a
+  // consequence arrive through WatchChanges.
+  repeated Task upserted = 3;
+}
+
+// UnnestTaskRequest makes a subtask top-level.
+message UnnestTaskRequest {
+  // Client issuing the command; scopes its undo history (1..64 characters).
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Subtask to make top-level (UUID).
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// UnnestTaskResponse is the outcome of UnnestTask.
+message UnnestTaskResponse {
+  // The task, now top-level.
+  Task task = 1;
+  // Revision after the command.
+  uint64 revision = 2;
+  // Tasks the command changed, in their new state, with their links and blocked state. Tasks
+  // whose blocked state changed as a consequence arrive through WatchChanges.
+  repeated Task upserted = 3;
+}
+
+// SetCollapsedRequest shows or hides a task's subtasks in views.
+message SetCollapsedRequest {
+  // Client issuing the command (1..64 characters); no undo step is recorded.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task whose subtasks are shown or hidden (UUID).
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+  // Whether to hide the subtasks, required: omitting the field is INVALID_ARGUMENT, never a
+  // silent expand.
+  optional bool collapsed = 3 [(buf.validate.field).required = true];
+}
+
+// SetCollapsedResponse is the outcome of SetCollapsed.
+message SetCollapsedResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task already had that value.
+  uint64 revision = 2;
 }

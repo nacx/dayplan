@@ -45,6 +45,7 @@ import { errors } from "../errors.svelte";
 import { isBlocked, predictLink, predictUnlink } from "../links";
 import type { MoveTarget } from "../order";
 import { rankBetween } from "../rank";
+import type { Row } from "../tree";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
 const RANGE_DAYS = 42;
@@ -80,7 +81,7 @@ type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removed
 
 /** A user intent, applied to the view at once and then sent to the core. */
 type Op =
-  | { kind: "add"; task: Task; after?: string } // client-chosen id: crypto.randomUUID()
+  | { kind: "add"; task: Task; after?: string; parent?: string } // id: crypto.randomUUID()
   | { kind: "update"; id: string; title?: string; notes?: string; session?: string }
   | { kind: "complete" | "uncomplete" | "start" | "stop" | "delete"; id: string }
   | { kind: "setPriority"; id: string; priority: Priority }
@@ -95,6 +96,9 @@ type Op =
     }
   | { kind: "link"; dependent: string; prereq: string; linkKind: LinkKind }
   | { kind: "unlink"; a: string; b: string }
+  | { kind: "nest"; id: string; parent: string }
+  | { kind: "unnest"; id: string }
+  | { kind: "setCollapsed"; id: string; collapsed: boolean } // never enters UndoMirror
   | { kind: "undo" | "redo"; changes: Task[]; removed: string[] }; // predicted from the mirror
 
 /**
@@ -392,9 +396,10 @@ export class TaskStore {
 
   /**
    * Adds a task with the given title to `day` (default today), right after task `after` or, when
-   * not given, at the end; returns its ID.
+   * not given, at the end; returns its ID. With `parent`, it is that task's subtask (ADR 0019).
    */
-  add(title: string, day: Date = new Date(), after?: string): string {
+  add(title: string, day: Date = new Date(), after?: string, parent?: string): string {
+    if (parent) throw new Error("not implemented");
     const pbDay = toPbDate(day);
     const task = create(TaskSchema, {
       id: crypto.randomUUID(),
@@ -468,6 +473,34 @@ export class TaskStore {
   /** Removes the link between tasks `a` and `b`, whatever its kind or direction. One undo step. */
   unlink(a: string, b: string): void {
     this.#intentMany([a, b], { kind: "unlink", a, b });
+  }
+
+  /** The task's subtasks in the view, in order (rank, then ID). */
+  childrenOf(id: string): Task[] {
+    throw new Error("not implemented");
+  }
+
+  /**
+   * The visible rows of `day` (tree.ts rows): its top-level tasks as forDay, each followed by its
+   * visible subtasks, filtered by `query`.
+   */
+  rows(day: PbDate, keep: ReadonlySet<string>, today: PbDate, query: string): Row[] {
+    throw new Error("not implemented");
+  }
+
+  /** Makes a top-level task the last subtask of `parent` (expanding it). One undo step. */
+  nest(id: string, parent: string): void {
+    throw new Error("not implemented");
+  }
+
+  /** Makes a subtask top-level, right after its parent. One undo step. */
+  unnest(id: string): void {
+    throw new Error("not implemented");
+  }
+
+  /** Shows or hides a task's subtasks; a view preference that never enters the undo mirror. */
+  setCollapsed(id: string, collapsed: boolean): void {
+    throw new Error("not implemented");
   }
 
   /** Whether the task is blocked in the view: an unfinished task blocks it (links.ts). */
@@ -650,6 +683,10 @@ export class TaskStore {
         return await this.#client.undo({ clientId }, opts);
       case "redo":
         return await this.#client.redo({ clientId }, opts);
+      case "nest":
+      case "unnest":
+      case "setCollapsed":
+        throw new Error("not implemented");
       case "move": {
         const req = {
           clientId,
@@ -697,6 +734,10 @@ export class TaskStore {
         return predictLink(view, op.dependent, op.prereq, op.linkKind);
       case "unlink":
         return predictUnlink(view, op.a, op.b);
+      case "nest":
+      case "unnest":
+      case "setCollapsed":
+        throw new Error("not implemented");
     }
     const t = view.get(op.id);
     if (!t) return view;

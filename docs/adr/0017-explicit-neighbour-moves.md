@@ -17,7 +17,8 @@
 # 17. Explicit-neighbour moves; the UI interprets drops
 
 **Status:** accepted (2026-12-02), builds on [0006](0006-fractional-ranking.md) and
-[0007](0007-pragmatic-dnd.md)
+[0007](0007-pragmatic-dnd.md), refined by [0019](0019-subtasks.md) (subtask parents, a parent's
+move carries its subtasks)
 
 **Context.** Reordering a day's list by drag and drop or by keyboard needs a rule for where a task
 lands. The reading of a drop depends on the view: which rows are visible (a filter, show
