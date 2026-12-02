@@ -497,7 +497,7 @@ test("a month step clamps the day to the shorter month", slice(5), async ({ page
 // AC-14: j/k move through Monday's rows and stop at the ends, Shift+→ selects Tuesday's first
 // row, Shift+↓ does nothing in week view and selects the day a week later in month view, and
 // Shift+→ past Sunday moves one week.
-test.fixme("grid keys move the selection through rows and days", slice(6), async ({ page }) => {
+test("grid keys move the selection through rows and days", slice(6), async ({ page }) => {
   const [mon, tue] = ["2026-12-07", "2026-12-08"]; // next week: nothing carried over
   for (const t of ["M1", "M2", "M3"]) await seedTask(page, t, mon);
   for (const t of ["T1", "T2"]) await seedTask(page, t, tue);
@@ -555,7 +555,7 @@ test.fixme("grid keys move the selection through rows and days", slice(6), async
 
 // AC-15: on a task selected in a week cell, p, an Enter edit and x each show in the cell at once
 // and in the list for that day.
-test.fixme("row actions work in a week cell", slice(6), async ({ page }) => {
+test("row actions work in a week cell", slice(6), async ({ page }) => {
   await seedTask(page, "Write report", TUE);
   await seedTask(page, "Call mum", TUE);
   await open(page);
@@ -596,7 +596,7 @@ test.fixme("row actions work in a week cell", slice(6), async ({ page }) => {
 
 // AC-16: a click on Thursday's empty area opens a line at its end; Enter adds the task at the end
 // of Thursday and opens another line below; n on a selected day does the same.
-test.fixme("tasks are added in a cell", slice(6), async ({ page }) => {
+test("tasks are added in a cell", slice(6), async ({ page }) => {
   const adding = inflight(page, "AddTask");
   await seedTask(page, "Existing", THU);
   await open(page);
@@ -644,7 +644,7 @@ test.fixme("tasks are added in a cell", slice(6), async ({ page }) => {
 // AC-26: h in week view shows completed tasks dimmed in place, in week, month and list alike,
 // and hiding them hides them in each; a task completed in a cell with the setting off stays for
 // the grace period, then hides.
-test.fixme("show completed applies to every view", slice(6), async ({ page }) => {
+test("show completed applies to every view", slice(6), async ({ page }) => {
   const done = await seedTask(page, "Done task", TUE);
   await seedTask(page, "Open task", TUE);
   await seedTask(page, "Wednesday task", WED);
@@ -690,7 +690,7 @@ test.fixme("show completed applies to every view", slice(6), async ({ page }) =>
 
 // AC-27: /milk in week view shows only "buy milk" in week, month and list (on Monday), with
 // Wednesday's cell empty; "+N more" counts only matches; clearing the filter brings all back.
-test.fixme("the filter applies to every view", slice(6), async ({ page }) => {
+test("the filter applies to every view", slice(6), async ({ page }) => {
   const [mon, wed, thu] = ["2026-12-07", "2026-12-09", "2026-12-10"]; // nothing carried over
   await seedTask(page, "buy milk", mon);
   await seedTask(page, "write report", wed);

@@ -26,9 +26,11 @@ import { Today } from "./today.svelte";
 import {
   capRows,
   dayName,
+  dayStep,
   echoes,
   MONTH_CAP,
   periodLabel,
+  rowStep,
   VIEW_PREF,
   ViewState,
 } from "./view.svelte";
@@ -231,5 +233,69 @@ describe("capRows", () => {
     expect(odd.hidden).toBe(0);
     filter.clear();
     expect(capRows(store.forDay(THU).filter(filter.matches), MONTH_CAP).hidden).toBe(2);
+  });
+});
+
+describe("rowStep", () => {
+  it("moves through the rows and stops at the ends", () => {
+    expect(rowStep(0, 1, 3, false)).toBe(1);
+    expect(rowStep(2, 1, 3, false)).toBe(2);
+    expect(rowStep(1, -1, 3, false)).toBe(0);
+    expect(rowStep(0, -1, 3, false)).toBe(0);
+  });
+
+  it("starts at the first row going down and the last going up", () => {
+    expect(rowStep(-1, 1, 3, false)).toBe(0);
+    expect(rowStep(-1, -1, 3, false)).toBe(2);
+  });
+
+  it("stops at +N more after the last shown row", () => {
+    expect(rowStep(3, 1, 4, true)).toBe(4);
+    expect(rowStep(4, 1, 4, true)).toBe(4);
+    expect(rowStep(4, -1, 4, true)).toBe(3);
+    expect(rowStep(-1, -1, 4, true)).toBe(4);
+  });
+
+  it("has nowhere to go in an empty cell", () => {
+    expect(rowStep(-1, 1, 0, false)).toBe(-1);
+    expect(rowStep(-1, -1, 0, false)).toBe(-1);
+  });
+});
+
+describe("dayStep", () => {
+  const sun = new Date(2026, 11, 13);
+
+  it("selects the previous and next day in both grids", () => {
+    for (const mode of ["week", "month"] as const) {
+      expect(key(dayStep(mode, sun, "ArrowLeft")!)).toBe("2026-12-12");
+      expect(key(dayStep(mode, sun, "ArrowRight")!)).toBe("2026-12-14");
+    }
+  });
+
+  it("moves a week up or down in the month view only", () => {
+    expect(dayStep("week", sun, "ArrowUp")).toBeNull();
+    expect(dayStep("week", sun, "ArrowDown")).toBeNull();
+    expect(key(dayStep("month", sun, "ArrowUp")!)).toBe("2026-12-06");
+    expect(key(dayStep("month", sun, "ArrowDown")!)).toBe("2026-12-20");
+  });
+
+  it("ignores other keys", () => {
+    expect(dayStep("month", sun, "Enter")).toBeNull();
+  });
+
+  it("moves the week once past Sunday", () => {
+    vi.useFakeTimers({ now: sun });
+    try {
+      const view = new ViewState(new Today());
+      view.switchTo("week");
+      expect(key(view.period.from)).toBe("2026-12-07");
+      view.focusDay(dayStep("week", view.focused, "ArrowRight")!);
+      expect(key(view.focused)).toBe("2026-12-14");
+      expect(key(view.period.from)).toBe("2026-12-14");
+      expect(key(view.period.to)).toBe("2026-12-20");
+    } finally {
+      vi.useRealTimers();
+      localStorage.clear();
+    }
   });
 });

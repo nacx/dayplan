@@ -18,15 +18,22 @@
   The week or month view (ADR 0020): the command bar, the header (passed in), then a grid of day
   cells. Week: seven columns, the focused day's wide with full rows, the others compact. Month:
   a week-number column and 4–6 rows of day cards, capped at MONTH_CAP rows with "+N more". It owns
-  the grid's selection and keys, the one drag monitor and the cell new-task line.
+  the grid's selection and keys, the one drag monitor and the cell new-task line. Keys (spec
+  "Grid keys"): j/k and ↓/↑ move within the focused day's rows and stop at the ends ("+N more" is
+  the stop after a capped cell's last row), Shift+←/→ select the previous or next day and
+  Shift+↑/↓ a week back or ahead (month only), `n` opens a new-task line at the end of the day
+  (as a click on the cell's empty area does) and `/` starts a filter; every row key works as in
+  the list (Enter, Shift+Enter, Space, x, s, p/P, Cmd+Backspace, Alt+↑/↓). Esc collapses an
+  expanded week first, then steps back as in the list. ←/→ and `t` are the app's.
 -->
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
-  import { dayKey, isoWeek, toPbDate } from "../day";
+  import { dayKey, isoWeek, startOfWeek, toPbDate } from "../day";
   import { isTextField } from "../keys";
-  import { dayName, echoes, MONTH_CAP } from "../view.svelte";
+  import { keyboardDrop, planMove, type DayTasks } from "../order";
+  import { capRows, dayName, dayStep, echoes, MONTH_CAP, rowStep } from "../view.svelte";
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
   import type { Filter } from "../filter.svelte";
@@ -86,35 +93,67 @@
     shownPeriod = key;
     expandedWeek = null;
   });
+  /** The focused day's week, by its Monday (the key of its month row). */
+  const focusedWeek = $derived(dayKey(toPbDate(startOfWeek(view.focused))));
+  /** The focused cell has more rows than its cap: its "+N more" is a keyboard stop. */
+  const hasMore = $derived(view.mode === "month" && focusedRows.length > MONTH_CAP);
+  /** The focused day's rows on screen: all of them, or the month's first MONTH_CAP. */
+  const shownRows = $derived(
+    capRows(focusedRows, view.mode === "month" && expandedWeek !== focusedWeek ? MONTH_CAP : null)
+      .shown,
+  );
 
   /** Expands the week starting `monday`, or collapses it if it is the expanded one. */
   function toggleWeek(monday: string) {
     expandedWeek = expandedWeek === monday ? null : monday;
   }
 
-  // Esc collapses an expanded week, before anything else it would do (slice 6's key table).
-  function keydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
-    if (e.key === "Escape" && expandedWeek !== null) {
-      expandedWeek = null;
-      e.preventDefault();
-    }
-  }
-
   /** The task whose title is being edited, if any (always in the focused day's cell). */
   let editingId = $state<string | null>(null);
   /** The task whose notes are shown, if any (always in the focused day's cell). */
   let expandedId = $state<string | null>(null);
+  /**
+   * The new-task line, if open: always in the focused day's cell, below row `after` (null for
+   * the end of the day). Each task added moves it below that task, so adds in a row keep order.
+   */
+  let adding = $state<{ day: string; after: string | null } | null>(null);
+  /** The keyboard selection is on the focused cell's "+N more" (no row is selected then). */
+  let onMore = $state(false);
+  const moreStop = $derived(onMore && hasMore && view.selectedId === null);
+  /** The selected row's place among the focused day's rows on screen ("+N more" is the one after). */
+  const selected = $derived(
+    moreStop ? shownRows.length : shownRows.findIndex((t) => t.id === view.selectedId),
+  );
+  /** The selected task, if it is a row on screen. */
+  const selectedTask = $derived<Task | undefined>(shownRows[selected]);
+  let bar: CommandBar;
+  /**
+   * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
+   * Any other key, a pointer press or a change of selection ends the run.
+   */
+  let run: { id: string; session: string } | null = null;
+
+  // Selecting a row leaves "+N more"; a change of selection ends a keyboard run.
+  $effect.pre(() => {
+    if (view.selectedId !== null) onMore = false;
+  });
+  $effect(() => {
+    if (run && run.id !== view.selectedId) run = null;
+  });
 
   // Focusing another day (a switch of view, a step, a click on a day) selects in its cell: the
-  // selected task if it shows there, else the day's first row. An edit or open notes stay behind.
+  // selected task if it shows there, else the day's first row. An edit, open notes or a new-task
+  // line stay behind (a line opened on the day just focused, by a click on its cell, stays).
   let shownFocus: string | undefined;
   $effect.pre(() => {
     const key = focusedKey;
     if (key === shownFocus) return;
     shownFocus = key;
     untrack(() => {
-      if (!focusedRows.some((t) => t.id === view.selectedId)) {
+      onMore = false;
+      if (adding?.day !== key) adding = null;
+      if (adding) view.selectedId = null;
+      else if (!focusedRows.some((t) => t.id === view.selectedId)) {
         view.selectedId = focusedRows[0]?.id ?? null;
       }
       editingId = null;
@@ -143,13 +182,38 @@
     expandedId = expandedId === id ? null : id;
   }
 
+  /** j/k: selects the next row of the focused day in direction `dir`, or its "+N more". */
+  function step(dir: 1 | -1) {
+    const i = rowStep(selected, dir, shownRows.length, hasMore);
+    if (i < 0) return;
+    if (i < shownRows.length) {
+      view.selectedId = shownRows[i].id;
+      return;
+    }
+    view.selectedId = null;
+    onMore = true;
+  }
+
+  /** Puts the caret in the bar, leaving the rows. */
+  function focusBar() {
+    view.selectedId = null;
+    onMore = false;
+    adding = null;
+    bar.focus();
+  }
+
   function commit(task: Task, title: string, then: "none" | "next" | "notes") {
     editingId = null;
     if (!store.tasks.has(task.id)) return;
     // A blank title deletes the task: the selection moves off it first.
-    if (!title.trim()) leave(task.id);
+    const blank = !title.trim();
+    if (blank) leave(task.id);
     actions.commit(task, title);
-    if (then === "notes" && title.trim()) expandedId = task.id;
+    if (blank) return;
+    if (then === "notes") {
+      view.selectedId = task.id;
+      expandedId = task.id;
+    } else if (then === "next") openLine(task.id);
   }
 
   /** The task is going away: the selection moves to the next row of the focused day (or the previous one). */
@@ -175,23 +239,182 @@
 
   const actions = $derived(rowActions(store, grace, hide));
 
-  /** Adds a task to the end of the focused day. */
+  /** A day's full order, for planMove: another day's block shows only part of it. */
+  const dayTasks: DayTasks = (d) => store.dayTasks(d);
+
+  /**
+   * Alt+↑/↓: moves the selected task past the row above or below it in the focused cell, by the
+   * landing rule; at an end of the cell, or where it would not change the order, it does nothing.
+   */
+  function moveSelected(dir: "up" | "down") {
+    const id = selectedTask?.id;
+    if (!id) return;
+    const day = toPbDate(view.focused);
+    const drop = keyboardDrop(shownRows, id, dir, day);
+    const move = drop && planMove(store.dayOrder(view.focused, today), id, drop, day, dayTasks);
+    if (!move) return;
+    if (run?.id !== id) run = { id, session: crypto.randomUUID() };
+    store.move(id, move, run.session);
+  }
+
+  /** Adds a task to the end of the focused day (the bar). */
   function add(title: string) {
     const trimmed = title.trim();
     if (trimmed) store.add(trimmed, view.focused);
   }
+
+  /** Opens the focused day's new-task line, below row `after` (null: at the end of the day). */
+  function openLine(after: string | null) {
+    adding = { day: focusedKey, after };
+    view.selectedId = null;
+    onMore = false;
+  }
+
+  /** A click on `day`'s empty area: focuses the day and opens its new-task line at the end. */
+  function openLineIn(day: Date) {
+    view.focusDay(day);
+    adding = { day: dayKey(toPbDate(day)), after: null };
+    view.selectedId = null;
+    onMore = false;
+  }
+
+  /** Adds the line's task to `day`, below the line's row (else at the end); the line moves below it. */
+  function submitLine(day: Date, title: string) {
+    const trimmed = title.trim();
+    if (!trimmed || !adding) return;
+    adding = { ...adding, after: store.add(trimmed, day, adding.after ?? undefined) };
+  }
+
+  /**
+   * Keys on the new-task line: ↑ and Esc go back to the row it is below (the last row for the
+   * line at the end), ↓ to the next one.
+   */
+  function lineKeydown(e: KeyboardEvent) {
+    if (e.isComposing || !adding) return;
+    const after = adding.after;
+    const at = after === null ? -1 : shownRows.findIndex((t) => t.id === after);
+    const anchor = at >= 0 ? at : shownRows.length - 1;
+    let to: number;
+    if (e.key === "ArrowUp" || e.key === "Escape") to = anchor;
+    else if (e.key === "ArrowDown" && anchor < shownRows.length - 1) to = anchor + 1;
+    else return;
+    e.preventDefault();
+    const rows = shownRows;
+    // Leave the field first: a selected row only takes the focus from outside a text field.
+    (e.currentTarget as HTMLInputElement).blur();
+    view.selectedId = rows[to]?.id ?? null;
+  }
+
+  /** Keys that only modify others (e.g. Alt pressed again between moves) don't end a run. */
+  const MODIFIERS = new Set(["Alt", "Shift", "Meta", "Control"]);
+
+  function keydown(e: KeyboardEvent) {
+    const moveKey = e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown");
+    if (!moveKey && !MODIFIERS.has(e.key)) run = null;
+    if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
+    const task = selectedTask;
+    if (e.metaKey && e.key === "Backspace") {
+      if (task) {
+        e.preventDefault();
+        remove(task);
+      }
+      return;
+    }
+    if (moveKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      moveSelected(e.key === "ArrowUp" ? "up" : "down");
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.shiftKey && e.key.startsWith("Arrow")) {
+      const day = dayStep(view.mode, view.focused, e.key);
+      if (!day) return;
+      e.preventDefault();
+      selectDay(day);
+      return;
+    }
+    switch (e.key) {
+      case "ArrowDown":
+      case "j":
+        step(1);
+        break;
+      case "ArrowUp":
+      case "k":
+        step(-1);
+        break;
+      case "n":
+        openLine(null);
+        break;
+      case "/":
+        filter.open();
+        focusBar();
+        break;
+      case "Enter":
+        if (moreStop && !e.shiftKey) {
+          toggleWeek(focusedWeek);
+          break;
+        }
+        if (!task) return;
+        if (e.shiftKey) expand(view.focused, task.id);
+        else edit(view.focused, task.id);
+        break;
+      case "x":
+        if (!task) return;
+        actions.toggleDone(task);
+        break;
+      case "s":
+        if (!task) return;
+        actions.toggleDoing(task);
+        break;
+      case "p":
+        if (!task) return;
+        actions.cyclePriority(task, 1);
+        break;
+      case "P":
+        if (!task || !e.shiftKey) return;
+        actions.cyclePriority(task, -1);
+        break;
+      case " ":
+        if (!task) return;
+        actions.cycle(task);
+        break;
+      case "Escape":
+        // An expanded week collapses first.
+        if (expandedWeek !== null) {
+          expandedWeek = null;
+          break;
+        }
+        if (expandedId && expandedId === view.selectedId) {
+          expandedId = null;
+          break;
+        }
+        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filter
+        // stays while a row is selected, so Esc from a match returns to the filter.
+        if (!task) filter.clear();
+        focusBar();
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
 </script>
 
 <CommandBar
+  bind:this={bar}
   {filter}
   dayName={dayName(view.focused, view.offset)}
-  matches={focusedRows.length}
+  matches={shownRows.length}
   onsubmit={add}
-  onfocus={() => (view.selectedId = null)}
-  onleave={() => {}}
+  onfocus={() => {
+    view.selectedId = null;
+    onMore = false;
+  }}
+  onleave={(to) =>
+    (view.selectedId = (to === "first" ? shownRows[0] : shownRows.at(-1))?.id ?? null)}
 />
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydown={keydown} onpointerdown={() => (run = null)} />
 
 {@render header()}
 
@@ -214,7 +437,9 @@
     {expandedId}
     leaving={(id) => grace.leaving.has(id) && !store.showCompleted}
     dropAt={null}
-    adding={false}
+    adding={adding?.day === c.day}
+    addAfter={adding?.after ?? null}
+    more={moreStop && c.day === focusedKey}
     {actions}
     query={filter.query}
     onselectday={() => selectDay(c.date)}
@@ -225,8 +450,10 @@
     onexpand={(id) => expand(c.date, id)}
     ondelete={remove}
     onexpandweek={() => toggleWeek(week)}
-    onadd={() => {}}
-    onaddclose={() => {}}
+    onaddopen={() => openLineIn(c.date)}
+    onadd={(title) => submitLine(c.date, title)}
+    onaddkeydown={lineKeydown}
+    onaddclose={() => (adding = null)}
   />
 {/snippet}
 
@@ -251,7 +478,48 @@
   </div>
 {/if}
 
+<footer class="hints" aria-hidden="true">
+  <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
+  <span><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd> day</span>
+  {#if view.mode === "month"}<span><kbd>⇧</kbd><kbd>↑</kbd><kbd>↓</kbd> week</span>{/if}
+  <span><kbd>↵</kbd> edit</span>
+  <span><kbd>␣</kbd> status</span>
+  <span><kbd>x</kbd> done</span>
+  <span><kbd>p</kbd> priority</span>
+  <span><kbd>n</kbd> new</span>
+  <span><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> move</span>
+  <span><kbd>←</kbd><kbd>→</kbd> {view.mode}</span>
+  <span><kbd>/</kbd> filter</span>
+</footer>
+
 <style>
+  kbd {
+    display: inline-block;
+    min-width: 18px;
+    padding: 2px 5px;
+    margin: 0 1px;
+    border: 1px solid var(--separator);
+    border-radius: 4px;
+    font:
+      500 11px/1.2 ui-monospace,
+      "SF Mono",
+      Menlo,
+      monospace;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .hints {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-1) 12px;
+    margin-top: 20px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .hints span {
+    white-space: nowrap;
+  }
   .grid {
     margin-top: var(--space-2);
   }

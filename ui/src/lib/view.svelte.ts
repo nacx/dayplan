@@ -107,6 +107,33 @@ export function capRows<T>(rows: readonly T[], cap: number | null): { shown: T[]
   return { shown: rows.slice(0, cap), hidden: rows.length - cap };
 }
 
+/**
+ * The grid's j/k (↓/↑) step within the focused cell: from row `at` (-1 when none is selected) to
+ * the next row in direction `dir`, stopping at the ends. `rows` is the number of rows shown; with
+ * `more` (a capped cell's "+N more"), index `rows` is one more stop after the last row. Nothing
+ * selected starts at the first row going down and at the last stop going up; no stops gives -1.
+ */
+export function rowStep(at: number, dir: 1 | -1, rows: number, more: boolean): number {
+  const last = more ? rows : rows - 1;
+  if (last < 0) return -1;
+  if (at < 0) return dir > 0 ? 0 : last;
+  return Math.min(Math.max(at + dir, 0), last);
+}
+
+/**
+ * The day Shift+arrow `key` selects from `focused` in view `mode`: ←/→ the previous or next day,
+ * ↑/↓ a week back or ahead in the month view only. Null when the key doesn't move the day.
+ * The period follows the focused day, so Shift+→ on a Sunday shows the next week.
+ */
+export function dayStep(mode: ViewMode, focused: Date, key: string): Date | null {
+  if (key === "ArrowLeft") return addDays(focused, -1);
+  if (key === "ArrowRight") return addDays(focused, 1);
+  if (mode !== "month") return null;
+  if (key === "ArrowUp") return addDays(focused, -7);
+  if (key === "ArrowDown") return addDays(focused, 7);
+  return null;
+}
+
 /** The whole days from `a` to `b` (calendar days, so a 23- or 25-hour day still counts one). */
 function daysFrom(a: Date, b: Date): number {
   const ua = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());

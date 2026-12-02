@@ -26,6 +26,7 @@
   import type { DropTarget } from "../dnd";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import { capRows } from "../view.svelte";
+  import NewTaskLine from "./NewTaskLine.svelte";
   import TaskRow from "./TaskRow.svelte";
 
   let {
@@ -45,6 +46,9 @@
     expandedId,
     leaving,
     dropAt,
+    adding,
+    addAfter,
+    more,
     actions,
     query,
     onselectday,
@@ -55,6 +59,10 @@
     onexpand,
     ondelete,
     onexpandweek,
+    onaddopen,
+    onadd,
+    onaddkeydown,
+    onaddclose,
   }: {
     /** The store, read for the rows' links. */
     store: TaskStore;
@@ -86,6 +94,10 @@
     dropAt: DropTarget | null;
     /** The cell's new-task line is open. */
     adding: boolean;
+    /** The row the new-task line shows below; null (or a row not shown) for the end of the cell. */
+    addAfter: string | null;
+    /** The keyboard selection is on "+N more" (the stop after the last shown row). */
+    more: boolean;
     actions: RowActions;
     /** The filter, lower-cased. */
     query: string;
@@ -101,8 +113,13 @@
     ondelete: (t: Task) => void;
     /** "+N more" was clicked: expand or collapse the cell's week. */
     onexpandweek: () => void;
+    /** The cell's empty area was clicked: open its new-task line. */
+    onaddopen: () => void;
     /** The new-task line submitted `title`. */
     onadd: (title: string) => void;
+    /** Keys the new-task line doesn't handle itself (↑, ↓, Esc). */
+    onaddkeydown: (e: KeyboardEvent) => void;
+    /** The new-task line was left empty. */
     onaddclose: () => void;
   } = $props();
 
@@ -116,6 +133,10 @@
   const capped = $derived(capRows(rows, expanded ? null : cap));
   /** Rows past the cap, expanded or not: the cell has a "+N more" toggle. */
   const over = $derived(cap !== null && rows.length > cap);
+  /** The row the new-task line follows, when it shows in the cell; null puts it at the end. */
+  const lineAfter = $derived(
+    adding && addAfter !== null && capped.shown.some((t) => t.id === addAfter) ? addAfter : null,
+  );
 </script>
 
 <section
@@ -183,14 +204,33 @@
         onunlink={(other) => store.unlink(task.id, other)}
         onpriority={() => actions.cyclePriority(task, 1)}
       />
+      {#if adding && task.id === lineAfter}
+        {@render line()}
+      {/if}
     {/each}
+    {#if adding && lineAfter === null}
+      {@render line()}
+    {/if}
   </ul>
   {#if over}
-    <button type="button" class="more" aria-expanded={expanded} onclick={onexpandweek}>
+    <button
+      type="button"
+      class="more"
+      class:selected={more}
+      aria-expanded={expanded}
+      onclick={onexpandweek}
+    >
       {expanded ? "Show less" : `+${capped.hidden} more`}
     </button>
   {/if}
+  <!-- The empty area below the rows adds a task to the day; `n` is the keyboard equivalent. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="space" onclick={onaddopen}></div>
 </section>
+
+{#snippet line()}
+  <NewTaskLine onsubmit={onadd} onkeydown={onaddkeydown} onclose={onaddclose} />
+{/snippet}
 
 <style>
   .cell {
@@ -248,6 +288,10 @@
   }
   .outside .date {
     color: var(--text-muted);
+  }
+  .space {
+    flex: 1;
+    min-height: var(--space-3);
   }
   .rows {
     list-style: none;
@@ -312,6 +356,10 @@
     transition:
       background var(--motion-fast) var(--ease),
       color var(--motion-fast) var(--ease);
+  }
+  .more.selected {
+    background: var(--surface-selected);
+    color: var(--text);
   }
   .more:hover {
     background: var(--surface-hover);
