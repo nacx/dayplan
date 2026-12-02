@@ -142,7 +142,7 @@ service PlannerService {
   rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
 
   // GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
-  // done, planned for today or an earlier day (carried over), and not snoozed past today.
+  // done, planned for today or an earlier day (carried over).
   // "Today" is the local day of the machine running the core.
   // Errors: none in normal operation.
   rpc GetPendingCount(GetPendingCountRequest) returns (GetPendingCountResponse) {

@@ -139,7 +139,7 @@ type PlannerServiceClient interface {
 	// start over.
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest]) (*connect.ServerStreamForClient[v1.WatchChangesResponse], error)
 	// GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
-	// done, planned for today or an earlier day (carried over), and not snoozed past today.
+	// done, planned for today or an earlier day (carried over).
 	// "Today" is the local day of the machine running the core.
 	// Errors: none in normal operation.
 	GetPendingCount(context.Context, *connect.Request[v1.GetPendingCountRequest]) (*connect.Response[v1.GetPendingCountResponse], error)
@@ -382,7 +382,7 @@ type PlannerServiceHandler interface {
 	// start over.
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest], *connect.ServerStream[v1.WatchChangesResponse]) error
 	// GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
-	// done, planned for today or an earlier day (carried over), and not snoozed past today.
+	// done, planned for today or an earlier day (carried over).
 	// "Today" is the local day of the machine running the core.
 	// Errors: none in normal operation.
 	GetPendingCount(context.Context, *connect.Request[v1.GetPendingCountRequest]) (*connect.Response[v1.GetPendingCountResponse], error)
