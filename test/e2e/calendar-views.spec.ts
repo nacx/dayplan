@@ -1,0 +1,745 @@
+/**
+ * Copyright 2026 Ignasi Barrera
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Week and month views (calendar-views AC-1..AC-5, AC-7..AC-16, AC-26, AC-27): switching, what
+// the cells show, stepping through periods, the grid keys, adding in a cell, show completed and
+// the filter. Drag and drop is calendar-drag.spec.ts, the switch budget calendar-perf.spec.ts.
+// The UI contract these specs rely on is listed in calendar.ts. Tests are `test.fixme` until the
+// slice named in their annotation builds them; that slice turns them into `test`.
+import type { Page } from "@playwright/test";
+import {
+  bar,
+  cell,
+  cellDays,
+  cellRow,
+  cellRows,
+  daysBetween,
+  FRI,
+  greyed,
+  header,
+  inflight,
+  listRows,
+  MON,
+  open,
+  plusDays,
+  SAT,
+  selectedRow,
+  slice,
+  SUN,
+  tab,
+  THU,
+  TUE,
+  WED,
+} from "./calendar";
+import { expect, rpc, SEED, seedTask, setDelay, setNow, test } from "./fixtures";
+
+/** Completes a task through the API, at the core's current time. */
+async function seedComplete(page: Page, id: string): Promise<void> {
+  await rpc(page, "CompleteTask", { clientId: SEED, taskId: id });
+}
+
+/** Waits until no snapshot read is in flight (the initial load and any prefetch are done). */
+async function loaded(page: Page, snapshots: () => number): Promise<void> {
+  await expect.poll(snapshots).toBe(0);
+}
+
+/** The days of the week containing NOW, Monday to Sunday. */
+const WEEK = daysBetween(MON, SUN);
+/** The days of December 2026's month grid: Monday 30 November to Sunday 3 January. */
+const DECEMBER = daysBetween(MON, "2027-01-03");
+
+// AC-1: w shows the week containing today (seven columns, Monday first), Shift+L the list of
+// today, with the same tasks for each day.
+test.fixme("w shows this week and Shift+L the list of today", slice(4), async ({ page }) => {
+  await seedTask(page, "Plan sprint", TUE);
+  await seedTask(page, "Review PR", TUE);
+  await seedTask(page, "Dentist", THU);
+  await seedTask(page, "Gym", SAT);
+  await open(page);
+  await expect(tab(page, "List view")).toHaveAttribute("aria-selected", "true");
+
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => cellDays(page)).toEqual(WEEK);
+  await expect(header(page)).toContainText("Nov 30 – Dec 6, 2026");
+  await expect(cell(page, MON)).toContainText("Mon");
+  await expect(cell(page, MON)).toContainText("30");
+  await expect(cell(page, SUN)).toContainText("Sun");
+  await expect(cell(page, SUN)).toContainText("6");
+  await expect(cell(page, TUE)).toHaveClass(/\btoday\b/);
+  await expect(cellRows(page, TUE)).toHaveText(["Plan sprint", "Review PR"]);
+  await expect(cellRows(page, THU)).toHaveText(["Dentist"]);
+  await expect(cellRows(page, SAT)).toHaveText(["Gym"]);
+  for (const day of [MON, WED, FRI, SUN]) await expect(cellRows(page, day)).toHaveCount(0);
+  await expect(page.getByRole("listbox", { name: "Tasks" })).toHaveCount(0);
+
+  await page.keyboard.press("Shift+L");
+  await expect(tab(page, "List view")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "false");
+  await expect(page.getByRole("heading")).toHaveText("Tue, Dec 1");
+  await expect(listRows(page)).toHaveText(["Plan sprint", "Review PR"]);
+  await expect(page.locator("[data-day]")).toHaveCount(0);
+});
+
+// AC-1: w, m, Shift+L: the week, then the month containing today (weeks starting Monday, today
+// marked), then the list of today, with the same tasks for each day in every view.
+test.fixme("m shows this month with today marked", slice(5), async ({ page }) => {
+  await seedTask(page, "Plan sprint", TUE);
+  await seedTask(page, "Dentist", THU);
+  await seedTask(page, "New year", "2027-01-01");
+  await open(page);
+
+  await page.keyboard.press("w");
+  await expect.poll(() => cellDays(page)).toEqual(WEEK);
+  await page.keyboard.press("m");
+  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+  await expect(header(page)).toContainText(/December\s*2026/);
+  await expect.poll(() => cellDays(page)).toEqual(DECEMBER);
+  await expect(cell(page, TUE)).toHaveClass(/\btoday\b/);
+  await expect(page.locator("[data-day].today")).toHaveCount(1);
+  await expect(cellRows(page, TUE)).toHaveText(["Plan sprint"]);
+  await expect(cellRows(page, THU)).toHaveText(["Dentist"]);
+  await expect(cellRows(page, "2027-01-01")).toHaveText(["New year"]);
+
+  await page.keyboard.press("Shift+L");
+  await expect(tab(page, "List view")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading")).toHaveText("Tue, Dec 1");
+  await expect(listRows(page)).toHaveText(["Plan sprint"]);
+});
+
+// AC-2: the Week and List tabs switch the view with one click and mark the current one.
+test.fixme("the Week and List tabs switch the view", slice(4), async ({ page }) => {
+  await seedTask(page, "Plan sprint", TUE);
+  await open(page);
+
+  await tab(page, "Week view").click();
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "List view")).toHaveAttribute("aria-selected", "false");
+  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "false");
+  await expect.poll(() => cellDays(page)).toEqual(WEEK);
+  await expect(cellRows(page, TUE)).toHaveText(["Plan sprint"]);
+
+  await tab(page, "List view").click();
+  await expect(tab(page, "List view")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "false");
+  await expect(page.getByRole("heading")).toHaveText("Tue, Dec 1");
+  await expect(listRows(page)).toHaveText(["Plan sprint"]);
+});
+
+// AC-2: the Month tab switches to the month with one click and marks it.
+test.fixme("the Month tab switches to the month view", slice(5), async ({ page }) => {
+  await seedTask(page, "Plan sprint", TUE);
+  await open(page);
+
+  await tab(page, "Month view").click();
+  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "List view")).toHaveAttribute("aria-selected", "false");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "false");
+  await expect.poll(() => cellDays(page)).toEqual(DECEMBER);
+  await expect(cellRows(page, TUE)).toHaveText(["Plan sprint"]);
+
+  await tab(page, "Week view").click();
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => cellDays(page)).toEqual(WEEK);
+});
+
+/** Day D for AC-3: Wednesday 18 November 2026, outside the current week and month. */
+const D = "2026-11-18";
+
+/** Opens the list and steps back from today to D. */
+async function openOnD(page: Page): Promise<void> {
+  await seedTask(page, "Old errand", D);
+  await open(page);
+  for (let i = 0; i < 13; i++) await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("heading")).toContainText("Nov 18");
+  await expect(listRows(page)).toHaveText(["Old errand"]);
+}
+
+// AC-3: from the list on D, the week shows D's week with D's cell selected, and the list comes
+// back on D.
+test.fixme("switching to the week keeps the focused day", slice(4), async ({ page }) => {
+  await openOnD(page);
+
+  await page.keyboard.press("w");
+  await expect.poll(() => cellDays(page)).toEqual(daysBetween("2026-11-16", "2026-11-22"));
+  await expect(header(page)).toContainText("Nov 16 – 22, 2026");
+  await expect(cell(page, D)).toHaveClass(/\bselected\b/);
+  await expect(page.locator("[data-day].selected")).toHaveCount(1);
+  await expect(cellRows(page, D)).toHaveText(["Old errand"]);
+
+  await page.keyboard.press("Shift+L");
+  await expect(page.getByRole("heading")).toContainText("Nov 18");
+  await expect(listRows(page)).toHaveText(["Old errand"]);
+});
+
+// AC-3: list on D → week → month → list: D's week, then D's month, each with D's cell
+// selected, then the list on D.
+test.fixme("switching through every view keeps the focused day", slice(5), async ({ page }) => {
+  await openOnD(page);
+
+  await page.keyboard.press("w");
+  await expect(cell(page, D)).toHaveClass(/\bselected\b/);
+  await page.keyboard.press("m");
+  await expect(header(page)).toContainText(/November\s*2026/);
+  // November 2026 starts on a Sunday and ends on a Monday: Monday 26 October to Sunday 6 December.
+  await expect.poll(() => cellDays(page)).toEqual(daysBetween("2026-10-26", SUN));
+  await expect(cell(page, D)).toHaveClass(/\bselected\b/);
+  await expect(page.locator("[data-day].selected")).toHaveCount(1);
+  await expect(cellRows(page, D)).toHaveText(["Old errand"]);
+
+  await page.keyboard.press("Shift+L");
+  await expect(page.getByRole("heading")).toContainText("Nov 18");
+  await expect(listRows(page)).toHaveText(["Old errand"]);
+});
+
+// AC-4: L, w and m typed in a title edit or in the filter go into the text; the view stays.
+test.fixme("view keys are typed into text fields", slice(3), async ({ page }) => {
+  await seedTask(page, "Buy milk", TUE);
+  await open(page);
+
+  await listRows(page).getByText("Buy milk").click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Lwm");
+  await expect(title).toHaveValue("Buy milk Lwm");
+  await expect(tab(page, "List view")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading")).toHaveText("Tue, Dec 1");
+  await title.press("Escape");
+
+  // In week view, typed in the filter.
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  await bar(page).focus();
+  await page.keyboard.type("/mLw");
+  await expect(bar(page)).toHaveValue("mLw"); // "/" is the filter command, not text
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  await expect(header(page)).toContainText("Nov 30 – Dec 6, 2026");
+});
+
+// AC-5: the last view is remembered: after a restart the app opens in month view, on today's
+// month, even if another month was shown.
+test.fixme("the last view is remembered across launches", slice(3), async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("m");
+  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+  await expect(header(page)).toContainText(/December\s*2026/);
+  await page.keyboard.press("ArrowRight");
+  await expect(header(page)).toContainText(/January\s*2027/);
+
+  await page.reload();
+  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+  await expect(header(page)).toContainText(/December\s*2026/);
+});
+
+/** Seeds Wednesday's W3, W1, W2 (in that order), Thursday's T1, T2 and Saturday's S1. */
+async function seedWeek(page: Page): Promise<void> {
+  const w1 = await seedTask(page, "W1", WED);
+  await seedTask(page, "W2", WED);
+  const w3 = await seedTask(page, "W3", WED);
+  await rpc(page, "MoveTask", { clientId: SEED, taskId: w3, beforeTaskId: w1 });
+  await seedTask(page, "T1", THU);
+  await seedTask(page, "T2", THU);
+  await seedTask(page, "S1", SAT);
+}
+
+// AC-7: each week cell lists exactly its day's tasks, in the list's order for that day.
+test.fixme("week cells show each day's tasks in order", slice(4), async ({ page }) => {
+  await seedWeek(page);
+  await open(page);
+
+  await page.keyboard.press("w");
+  await expect(cellRows(page, WED)).toHaveText(["W3", "W1", "W2"]);
+  await expect(cellRows(page, THU)).toHaveText(["T1", "T2"]);
+  await expect(cellRows(page, SAT)).toHaveText(["S1"]);
+  for (const day of [MON, TUE, FRI, SUN]) await expect(cellRows(page, day)).toHaveCount(0);
+
+  // The list for Wednesday and Thursday reads the same.
+  await page.keyboard.press("Shift+L");
+  await page.keyboard.press("ArrowRight");
+  await expect(listRows(page)).toHaveText(["W3", "W1", "W2"]);
+  await page.keyboard.press("ArrowRight");
+  await expect(listRows(page)).toHaveText(["T1", "T2"]);
+});
+
+// AC-7: each month cell lists exactly its day's tasks, in the same order.
+test.fixme("month cells show each day's tasks in order", slice(5), async ({ page }) => {
+  await seedWeek(page);
+  await open(page);
+
+  await page.keyboard.press("m");
+  await expect(cellRows(page, WED)).toHaveText(["W3", "W1", "W2"]);
+  await expect(cellRows(page, THU)).toHaveText(["T1", "T2"]);
+  await expect(cellRows(page, SAT)).toHaveText(["S1"]);
+  for (const day of [MON, TUE, FRI, SUN]) await expect(cellRows(page, day)).toHaveCount(0);
+});
+
+// AC-8: an unfinished task from Monday shows in Monday's cell and, with the carried glyph, in
+// today's; a task completed today shows in today's cell.
+test.fixme(
+  "carried-over tasks show in their day and in today's cell",
+  slice(4),
+  async ({ page }) => {
+    await seedTask(page, "Carried", MON);
+    const done = await seedTask(page, "Finished", MON);
+    await seedComplete(page, done); // completed on C = today
+    await seedTask(page, "Today's", TUE);
+    await open(page);
+
+    await page.keyboard.press("w");
+    await page.keyboard.press("h"); // completed tasks only show with show completed on
+    await expect(cellRow(page, MON, "Carried")).toHaveCount(1);
+    await expect(
+      cellRow(page, MON, "Carried").getByRole("img", { name: "Carried over" }),
+    ).toHaveCount(0);
+    await expect(cellRow(page, TUE, "Carried")).toHaveCount(1);
+    await expect(
+      cellRow(page, TUE, "Carried").getByRole("img", { name: "Carried over" }),
+    ).toBeVisible();
+    await expect(cellRow(page, TUE, "Finished")).toHaveCount(1);
+    await expect(
+      cellRow(page, TUE, "Finished").getByRole("checkbox", { name: "Done" }),
+    ).toBeChecked();
+    await expect(cellRow(page, TUE, "Today's")).toHaveCount(1);
+    // As in the list of today.
+    await page.keyboard.press("Shift+L");
+    await expect(listRows(page).filter({ hasText: "Carried" })).toHaveCount(1);
+    await expect(listRows(page).filter({ hasText: "Finished" })).toHaveCount(1);
+  },
+);
+
+// AC-9: December 2026 starts on a Tuesday: the first row starts with Monday 30 November, quieter,
+// and its task is shown and usable.
+test.fixme("neighbouring-month days are shown quieter and usable", slice(5), async ({ page }) => {
+  await seedTask(page, "November task", MON);
+  await open(page);
+
+  await page.keyboard.press("m");
+  const days = await cellDays(page);
+  expect(days[0]).toBe(MON);
+  await expect(cell(page, MON)).toHaveClass(/\boutside\b/);
+  await expect(cell(page, "2027-01-03")).toHaveClass(/\boutside\b/);
+  await expect(cell(page, TUE)).not.toHaveClass(/\boutside\b/);
+  await expect(cell(page, "2026-12-31")).not.toHaveClass(/\boutside\b/);
+  const shade = (day: string, n: string) =>
+    cell(page, day)
+      .getByText(n, { exact: true })
+      .evaluate((e) => getComputedStyle(e).color);
+  await expect.poll(async () => (await shade(MON, "30")) !== (await shade(WED, "2"))).toBe(true);
+
+  // Usable: its check starts the task.
+  const check = cellRow(page, MON, "November task").getByRole("checkbox", { name: "Done" });
+  await check.click();
+  await expect(check).toHaveAttribute("aria-checked", "mixed");
+});
+
+// AC-10: a day with more rows than a month cell shows ends with "+N more"; clicking it (or
+// Enter) shows all of that week's tasks in place, and clicking again (or Esc) collapses it.
+test.fixme("month overflow expands its week in place", slice(5), async ({ page }) => {
+  for (let i = 1; i <= 6; i++) await seedTask(page, `T${i}`, THU);
+  for (let i = 1; i <= 5; i++) await seedTask(page, `F${i}`, FRI);
+  await open(page);
+
+  await page.keyboard.press("m");
+  const more = cell(page, THU).locator("button[aria-expanded]");
+  const fridayMore = cell(page, FRI).locator("button[aria-expanded]");
+  await expect(cellRows(page, THU)).toHaveText(["T1", "T2", "T3", "T4"]);
+  await expect(more).toHaveText("+2 more");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(cellRows(page, FRI)).toHaveText(["F1", "F2", "F3", "F4"]);
+  await expect(fridayMore).toHaveText("+1 more");
+
+  // A click expands the whole week row: Thursday and Friday show every task.
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(cellRows(page, THU)).toHaveText(["T1", "T2", "T3", "T4", "T5", "T6"]);
+  await expect(cellRows(page, FRI)).toHaveText(["F1", "F2", "F3", "F4", "F5"]);
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(cellRows(page, THU)).toHaveText(["T1", "T2", "T3", "T4"]);
+  await expect(cellRows(page, FRI)).toHaveText(["F1", "F2", "F3", "F4"]);
+
+  // Enter expands, Esc collapses.
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await expect(cellRows(page, THU)).toHaveCount(6);
+  await page.keyboard.press("Escape");
+  await expect(cellRows(page, THU)).toHaveCount(4);
+  await expect(more).toHaveText("+2 more");
+});
+
+// AC-11: in week view, → → ← shows the next week with its tasks at once, even while the core is
+// slow, and t returns to the week containing today.
+test.fixme("arrows step weeks with their tasks shown at once", slice(4), async ({ page }) => {
+  const snapshots = inflight(page, "GetSnapshot");
+  await seedTask(page, "Next Tuesday", "2026-12-08");
+  await seedTask(page, "Following Tuesday", "2026-12-15");
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(header(page)).toContainText("Nov 30 – Dec 6, 2026");
+  await loaded(page, snapshots);
+  await setDelay(page, 3000); // a fetch made at the step would show late
+
+  await page.keyboard.press("ArrowRight");
+  await expect(header(page)).toContainText("Dec 7 – 13, 2026");
+  await expect(cellRows(page, "2026-12-08")).toHaveText(["Next Tuesday"], { timeout: 1000 });
+  await page.keyboard.press("ArrowRight");
+  await expect(header(page)).toContainText("Dec 14 – 20, 2026");
+  await expect(cellRows(page, "2026-12-15")).toHaveText(["Following Tuesday"], { timeout: 1000 });
+  await page.keyboard.press("ArrowLeft");
+  await expect(header(page)).toContainText("Dec 7 – 13, 2026");
+  await expect.poll(() => cellDays(page)).toEqual(daysBetween("2026-12-07", "2026-12-13"));
+  await expect(cellRows(page, "2026-12-08")).toHaveText(["Next Tuesday"], { timeout: 1000 });
+  await expect(page.getByRole("button", { name: "Next week" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Previous week" })).toBeVisible();
+
+  await page.keyboard.press("t");
+  await expect(header(page)).toContainText("Nov 30 – Dec 6, 2026");
+  await expect.poll(() => cellDays(page)).toEqual(WEEK);
+  await expect(page.getByRole("button", { name: "Today", exact: true })).toHaveCount(0);
+
+  // The header's › steps too, and its Today control comes back to this week.
+  await page.getByRole("button", { name: "Next week" }).click();
+  await expect(header(page)).toContainText("Dec 7 – 13, 2026");
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(header(page)).toContainText("Nov 30 – Dec 6, 2026");
+});
+
+// AC-11: in month view, → → ← steps one month each with its tasks shown at once, and t returns
+// to the month containing today.
+test.fixme("arrows step months with their tasks shown at once", slice(5), async ({ page }) => {
+  const snapshots = inflight(page, "GetSnapshot");
+  await seedTask(page, "January task", "2027-01-15");
+  await seedTask(page, "February task", "2027-02-10");
+  await open(page);
+  await page.keyboard.press("m");
+  await expect(header(page)).toContainText(/December\s*2026/);
+  await loaded(page, snapshots);
+  await setDelay(page, 3000);
+
+  await page.keyboard.press("ArrowRight");
+  await expect(header(page)).toContainText(/January\s*2027/);
+  await expect(cellRows(page, "2027-01-15")).toHaveText(["January task"], { timeout: 1000 });
+  await page.keyboard.press("ArrowRight");
+  await expect(header(page)).toContainText(/February\s*2027/);
+  await expect(cellRows(page, "2027-02-10")).toHaveText(["February task"], { timeout: 1000 });
+  await page.keyboard.press("ArrowLeft");
+  await expect(header(page)).toContainText(/January\s*2027/);
+  await expect(cellRows(page, "2027-01-15")).toHaveText(["January task"], { timeout: 1000 });
+  await expect(page.getByRole("button", { name: "Next month" })).toBeVisible();
+
+  await page.keyboard.press("t");
+  await expect(header(page)).toContainText(/December\s*2026/);
+  await expect.poll(() => cellDays(page)).toEqual(DECEMBER);
+});
+
+// AC-12: tasks two months before and after today, outside the initial load, are already there
+// when the month view steps to them, even with the core slowed down at the step.
+test.fixme("neighbouring months are loaded ahead", slice(5), async ({ page }) => {
+  const snapshots = inflight(page, "GetSnapshot");
+  await seedTask(page, "October task", "2026-10-01");
+  await seedTask(page, "February task", "2027-02-01");
+  await open(page);
+  await page.keyboard.press("m");
+  await expect(header(page)).toContainText(/December\s*2026/);
+
+  // Back: November, then October.
+  await loaded(page, snapshots);
+  await page.keyboard.press("ArrowLeft");
+  await expect(header(page)).toContainText(/November\s*2026/);
+  await loaded(page, snapshots);
+  await setDelay(page, 5000);
+  await page.keyboard.press("ArrowLeft");
+  await expect(header(page)).toContainText(/October\s*2026/);
+  await expect(cellRows(page, "2026-10-01")).toHaveText(["October task"], { timeout: 1000 });
+
+  // Forward: January, then February.
+  await setDelay(page, 0);
+  await page.keyboard.press("t");
+  await expect(header(page)).toContainText(/December\s*2026/);
+  await loaded(page, snapshots);
+  await page.keyboard.press("ArrowRight");
+  await expect(header(page)).toContainText(/January\s*2027/);
+  await loaded(page, snapshots);
+  await setDelay(page, 5000);
+  await page.keyboard.press("ArrowRight");
+  await expect(header(page)).toContainText(/February\s*2027/);
+  await expect(cellRows(page, "2027-02-01")).toHaveText(["February task"], { timeout: 1000 });
+});
+
+// AC-13: → in the month view focused on January 31 shows February with its last day selected.
+test.fixme("a month step clamps the day to the shorter month", slice(5), async ({ page }) => {
+  await setNow(page, "2027-01-31T09:00:00+01:00");
+  await open(page);
+  await page.keyboard.press("m");
+  await expect(header(page)).toContainText(/January\s*2027/);
+  await expect(cell(page, "2027-01-31")).toHaveClass(/\bselected\b/);
+
+  await page.keyboard.press("ArrowRight");
+  await expect(header(page)).toContainText(/February\s*2027/);
+  await expect(cell(page, "2027-02-28")).toHaveClass(/\bselected\b/);
+  await expect(page.locator("[data-day].selected")).toHaveCount(1);
+});
+
+// AC-14: j/k move through Monday's rows and stop at the ends, Shift+→ selects Tuesday's first
+// row, Shift+↓ does nothing in week view and selects the day a week later in month view, and
+// Shift+→ past Sunday moves one week.
+test.fixme("grid keys move the selection through rows and days", slice(6), async ({ page }) => {
+  const [mon, tue] = ["2026-12-07", "2026-12-08"]; // next week: nothing carried over
+  for (const t of ["M1", "M2", "M3"]) await seedTask(page, t, mon);
+  for (const t of ["T1", "T2"]) await seedTask(page, t, tue);
+  await seedTask(page, "Later", "2026-12-15");
+  await open(page);
+  await page.keyboard.press("w");
+  await page.keyboard.press("ArrowRight"); // the week of 7 December, focused on Tuesday 8
+  await expect(cell(page, tue)).toHaveClass(/\bselected\b/);
+  await expect(selectedRow(page)).toHaveText("T1");
+
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect(cell(page, mon)).toHaveClass(/\bselected\b/);
+  await expect(selectedRow(page)).toHaveText("M1");
+  for (const [key, want] of [
+    ["j", "M2"],
+    ["ArrowDown", "M3"],
+    ["j", "M3"], // stops at the last row
+    ["k", "M2"],
+    ["ArrowUp", "M1"],
+    ["k", "M1"], // stops at the first row
+  ]) {
+    await page.keyboard.press(key);
+    await expect(selectedRow(page)).toHaveText(want);
+    await expect(selectedRow(page)).toHaveCount(1);
+    await expect(cell(page, mon)).toHaveClass(/\bselected\b/);
+  }
+
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(cell(page, tue)).toHaveClass(/\bselected\b/);
+  await expect(selectedRow(page)).toHaveText("T1");
+
+  // Shift+↓ only moves a week in month view.
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(cell(page, tue)).toHaveClass(/\bselected\b/);
+  await expect(header(page)).toContainText("Dec 7 – 13, 2026");
+
+  await page.keyboard.press("m");
+  await expect(cell(page, tue)).toHaveClass(/\bselected\b/);
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(cell(page, "2026-12-15")).toHaveClass(/\bselected\b/);
+  await expect(selectedRow(page)).toHaveText("Later");
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(cell(page, tue)).toHaveClass(/\bselected\b/);
+
+  // Shift+→ on Sunday selects the next Monday and moves the week once.
+  await page.keyboard.press("w");
+  await expect(header(page)).toContainText("Dec 7 – 13, 2026");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowRight");
+  await expect(cell(page, "2026-12-13")).toHaveClass(/\bselected\b/);
+  await expect(header(page)).toContainText("Dec 7 – 13, 2026");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(header(page)).toContainText("Dec 14 – 20, 2026");
+  await expect(cell(page, "2026-12-14")).toHaveClass(/\bselected\b/);
+});
+
+// AC-15: on a task selected in a week cell, p, an Enter edit and x each show in the cell at once
+// and in the list for that day.
+test.fixme("row actions work in a week cell", slice(6), async ({ page }) => {
+  await seedTask(page, "Write report", TUE);
+  await seedTask(page, "Call mum", TUE);
+  await open(page);
+  await page.keyboard.press("h"); // keep the completed row in sight
+  await page.keyboard.press("w");
+  await expect(selectedRow(page)).toHaveText("Write report");
+  const row = cellRows(page, TUE).first();
+
+  await page.keyboard.press("p");
+  await expect(row.getByRole("button", { name: /^Priority: / })).toHaveAccessibleName(
+    "Priority: low",
+  );
+
+  await page.keyboard.press("Enter");
+  const title = cell(page, TUE).getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" draft");
+  await page.keyboard.press("Enter");
+  await expect(cellRows(page, TUE).first()).toHaveText("Write report draft");
+  await page.keyboard.press("Escape"); // leaves the line Enter opened, if any
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
+
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowLeft"); // reselects Tuesday's first row
+  await expect(selectedRow(page)).toHaveText("Write report draft");
+  await page.keyboard.press("x");
+  await expect(row.getByRole("checkbox", { name: "Done" })).toBeChecked();
+
+  await page.keyboard.press("Shift+L");
+  const first = listRows(page).first();
+  await expect(listRows(page)).toHaveText(["Write report draft", "Call mum"]);
+  await expect(first.getByRole("checkbox", { name: "Done" })).toBeChecked();
+  await expect(first.getByRole("button", { name: /^Priority: / })).toHaveAccessibleName(
+    "Priority: low",
+  );
+});
+
+// AC-16: a click on Thursday's empty area opens a line at its end; Enter adds the task at the end
+// of Thursday and opens another line below; n on a selected day does the same.
+test.fixme("tasks are added in a cell", slice(6), async ({ page }) => {
+  const adding = inflight(page, "AddTask");
+  await seedTask(page, "Existing", THU);
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(cellRows(page, THU)).toHaveText(["Existing"]);
+
+  const box = (await cell(page, THU).boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
+  const line = cell(page, THU).getByRole("textbox", { name: "New task" });
+  await expect(line).toBeFocused();
+  await page.keyboard.type("Book flights");
+  await page.keyboard.press("Enter");
+  await expect(cellRows(page, THU).filter({ hasText: /\S/ })).toHaveText([
+    "Existing",
+    "Book flights",
+  ]);
+  await expect(line).toBeFocused();
+  await expect(line).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(line).toHaveCount(0);
+  await expect.poll(adding).toBe(0);
+
+  await page.reload(); // still the week view, focused on today
+  await expect(cellRows(page, THU)).toHaveText(["Existing", "Book flights"]);
+  await bar(page).blur();
+
+  // n on Friday, selected from the keyboard; adds chain in order.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowRight");
+  await expect(cell(page, FRI)).toHaveClass(/\bselected\b/);
+  await page.keyboard.press("n");
+  const friday = cell(page, FRI).getByRole("textbox", { name: "New task" });
+  await expect(friday).toBeFocused();
+  await page.keyboard.type("Pack");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Charge camera");
+  await page.keyboard.press("Enter");
+  await expect(cellRows(page, FRI).filter({ hasText: /\S/ })).toHaveText(["Pack", "Charge camera"]);
+  await page.keyboard.press("Escape");
+  await expect(friday).toHaveCount(0);
+  await expect.poll(adding).toBe(0);
+  await page.reload();
+  await expect(cellRows(page, FRI)).toHaveText(["Pack", "Charge camera"]);
+});
+
+// AC-26: h in week view shows completed tasks dimmed in place, in week, month and list alike,
+// and hiding them hides them in each; a task completed in a cell with the setting off stays for
+// the grace period, then hides.
+test.fixme("show completed applies to every view", slice(6), async ({ page }) => {
+  const done = await seedTask(page, "Done task", TUE);
+  await seedTask(page, "Open task", TUE);
+  await seedTask(page, "Wednesday task", WED);
+  await seedComplete(page, done);
+  await open(page);
+  const toggle = page.getByRole("button", { name: "Show completed" });
+  await page.keyboard.press("w");
+  await expect(cellRows(page, TUE)).toHaveText(["Open task"]);
+
+  await page.keyboard.press("h");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(cellRows(page, TUE)).toHaveText(["Done task", "Open task"]);
+  await expect(cellRow(page, TUE, "Done task").getByRole("checkbox")).toBeChecked();
+  await expect
+    .poll(() => greyed(cellRow(page, TUE, "Done task").getByText("Done task")))
+    .toBe(true);
+  await page.keyboard.press("m");
+  await expect(cellRows(page, TUE)).toHaveText(["Done task", "Open task"]);
+  await expect
+    .poll(() => greyed(cellRow(page, TUE, "Done task").getByText("Done task")))
+    .toBe(true);
+  await page.keyboard.press("Shift+L");
+  await expect(listRows(page)).toHaveText(["Done task", "Open task"]);
+
+  await page.keyboard.press("h");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(listRows(page)).toHaveText(["Open task"]);
+  await page.keyboard.press("w");
+  await expect(cellRows(page, TUE)).toHaveText(["Open task"]);
+  await expect(cellRows(page, WED)).toHaveText(["Wednesday task"]);
+  await page.keyboard.press("m");
+  await expect(cellRows(page, TUE)).toHaveText(["Open task"]);
+
+  // Completed in a cell with the setting off: visible for the grace period, then hidden.
+  await page.keyboard.press("w");
+  await expect(selectedRow(page)).toHaveText("Open task");
+  await page.keyboard.press("x");
+  await expect(cellRow(page, TUE, "Open task").getByRole("checkbox")).toBeChecked();
+  await expect(cellRow(page, TUE, "Open task")).toHaveCount(1); // dimmed, still in the cell
+  await page.clock.runFor(1000); // well past the grace period
+  await expect(cellRows(page, TUE)).toHaveCount(0);
+});
+
+// AC-27: /milk in week view shows only "buy milk" in week, month and list (on Monday), with
+// Wednesday's cell empty; "+N more" counts only matches; clearing the filter brings all back.
+test.fixme("the filter applies to every view", slice(6), async ({ page }) => {
+  const [mon, wed, thu] = ["2026-12-07", "2026-12-09", "2026-12-10"]; // nothing carried over
+  await seedTask(page, "buy milk", mon);
+  await seedTask(page, "write report", wed);
+  for (const t of ["oat milk 1", "bread", "oat milk 2", "eggs", "oat milk 3", "oat milk 4"]) {
+    await seedTask(page, t, thu);
+  }
+  await seedTask(page, "oat milk 5", thu);
+  await open(page);
+  await page.keyboard.press("w");
+  await page.keyboard.press("ArrowRight"); // the week of 7 December, focused on Tuesday 8
+  await page.keyboard.press("Shift+ArrowLeft"); // Monday 7
+
+  await page.keyboard.press("/");
+  await expect(bar(page)).toBeFocused();
+  await page.keyboard.type("milk");
+  await expect(cellRows(page, mon)).toHaveText(["buy milk"]);
+  await expect(cellRows(page, wed)).toHaveCount(0);
+  await expect(cellRows(page, thu)).toHaveText([
+    "oat milk 1",
+    "oat milk 2",
+    "oat milk 3",
+    "oat milk 4",
+    "oat milk 5",
+  ]);
+  await expect.poll(() => cellDays(page)).toEqual(daysBetween(mon, plusDays(mon, 6)));
+  await bar(page).blur();
+
+  await page.keyboard.press("m");
+  await expect(bar(page)).toHaveValue("milk");
+  await expect(cellRows(page, mon)).toHaveText(["buy milk"]);
+  await expect(cellRows(page, wed)).toHaveCount(0);
+  await expect(cellRows(page, thu)).toHaveCount(4);
+  await expect(cell(page, thu).locator("button[aria-expanded]")).toHaveText("+1 more");
+
+  await page.keyboard.press("Shift+L");
+  await expect(page.getByRole("heading")).toContainText("Dec 7");
+  await expect(listRows(page)).toHaveText(["buy milk"]);
+  await expect(bar(page)).toHaveValue("milk");
+
+  // Clearing it brings every task back, in every view.
+  await bar(page).focus();
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveValue("");
+  await expect(listRows(page)).toHaveText(["buy milk"]);
+  await bar(page).blur();
+  await page.keyboard.press("m");
+  await expect(cellRows(page, wed)).toHaveText(["write report"]);
+  await expect(cell(page, thu).locator("button[aria-expanded]")).toHaveText("+3 more");
+  await page.keyboard.press("w");
+  await expect(cellRows(page, wed)).toHaveText(["write report"]);
+  await expect(cellRows(page, thu)).toHaveCount(7);
+});

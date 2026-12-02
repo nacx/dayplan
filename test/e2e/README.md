@@ -26,15 +26,17 @@ Name it after the flow, `<flow>.spec.ts`, and import `test` and `expect` from
 [`fixtures.ts`](fixtures.ts), not from `@playwright/test`. The fixtures reset the server before
 every test and install the browser clock at `NOW` (Tuesday 1 December 2026, 09:00). Then:
 
-| Helper                      | Does                                                                          |
-| --------------------------- | ----------------------------------------------------------------------------- |
-| `setNow(page, iso)`         | Moves both clocks, the browser's and the core's (e.g. to test a day rollover) |
-| `setDelay(page, ms)`        | Delays every API call by `ms` (e.g. to check the UI never waits)              |
-| `failNextWrites(page, n)`   | Makes the next `n` database writes fail (e.g. to check rollback)              |
-| `reset(page, now?)`         | Starts over with an empty database (the fixture already does this)            |
-| `addTasks(page, ...titles)` | Adds tasks from the new-task line and waits until the core has saved them     |
-| `answers(page, rpc)`        | Counts the core's successful answers to `rpc` (e.g. `"MoveTask"`)             |
-| `settled(page)`             | Waits until the rows' slides have finished, before measuring rows             |
+| Helper                        | Does                                                                                      |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| `setNow(page, iso)`           | Moves both clocks, the browser's and the core's (e.g. to test a day rollover)             |
+| `setDelay(page, ms)`          | Delays every API call by `ms` (e.g. to check the UI never waits)                          |
+| `failNextWrites(page, n)`     | Makes the next `n` database writes fail (e.g. to check rollback)                          |
+| `reset(page, now?)`           | Starts over with an empty database (the fixture already does this)                        |
+| `addTasks(page, ...titles)`   | Adds tasks from the new-task line and waits until the core has saved them                 |
+| `answers(page, rpc)`          | Counts the core's successful answers to `rpc` (e.g. `"MoveTask"`)                         |
+| `settled(page)`               | Waits until the rows' slides have finished, before measuring rows                         |
+| `seedTask(page, title, day?)` | Adds a task through the API under the `SEED` client, so the UI's undo history stays empty |
+| `rpc(page, method, body)`     | Calls any planner RPC with Connect JSON (e.g. `CompleteTask`, `MoveTask`) as seed data    |
 
 Delays and failures last until the next reset, so they never leak into another test. Tests run
 one at a time, since they share one server.

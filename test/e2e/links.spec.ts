@@ -25,31 +25,7 @@
 // - the expanded row's links are groups named "Blocked by", "Blocks", "Depends on", "Needed by",
 //   each link with an "Unlink" button.
 import type { Locator, Page } from "@playwright/test";
-import { addTasks, expect, test } from "./fixtures";
-
-/** The Connect procedure prefix of the planner service. */
-const API = "/dayplan.v1.PlannerService";
-
-/** The client ID used to seed data through the API, so the UI's own undo history stays empty. */
-const SEED = "e2e-seed";
-
-/** Calls a planner RPC with the Connect JSON protocol and returns the decoded response. */
-async function rpc<T>(page: Page, method: string, body: object): Promise<T> {
-  const res = await page.request.post(`${API}/${method}`, { data: body });
-  if (!res.ok()) throw new Error(`${method}: ${res.status()} ${await res.text()}`);
-  return (await res.json()) as T;
-}
-
-/** Adds a task through the API (on `day`, "YYYY-MM-DD", or today) and returns its ID. */
-async function seedTask(page: Page, title: string, day?: string): Promise<string> {
-  const body: Record<string, unknown> = { clientId: SEED, title };
-  if (day) {
-    const [year, month, d] = day.split("-").map(Number);
-    body.day = { year, month, day: d };
-  }
-  const res = await rpc<{ task: { id: string } }>(page, "AddTask", body);
-  return res.task.id;
-}
+import { addTasks, expect, rpc, SEED, seedTask, test } from "./fixtures";
 
 /** Links `dependent` to `prereq` through the API: "dependent <kind> prereq". */
 async function seedLink(
