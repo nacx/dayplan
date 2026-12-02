@@ -17,10 +17,11 @@
 // Drag and drop reordering in the day list (AC-7, AC-12, AC-13, AC-17, AC-18). Rows are dragged
 // with Playwright's mouse (down, move in steps, up), which WebKit turns into native drag events.
 import type { Locator, Page } from "@playwright/test";
-import { addTasks, answers, expect, failNextWrites, setDelay, test } from "./fixtures";
+import { addTasks, answers, expect, failNextWrites, setDelay, settled, test } from "./fixtures";
 
 /** Presses on `row` and moves the pointer, in steps, to the `edge` of `over`, without dropping. */
 async function dragTo(page: Page, row: Locator, over: Locator, edge: "top" | "bottom") {
+  await settled(page); // rows still sliding after the last move aren't where they'll be
   const from = (await row.boundingBox())!;
   const to = (await over.boundingBox())!;
   await page.mouse.move(from.x + 40, from.y + from.height / 2);

@@ -76,6 +76,14 @@ export function answers(page: Page, rpc: string): () => number {
   return () => n;
 }
 
+/**
+ * Waits until the rows' slides (and any other animation) have finished, so they sit in their
+ * places: measure rows with this before pointing at them after a reorder.
+ */
+export async function settled(page: Page): Promise<void> {
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+}
+
 /** A report the UI sent to the core's log (apphttp.Report). */
 export type Report = {
   kind: "error" | "warn" | "ready";

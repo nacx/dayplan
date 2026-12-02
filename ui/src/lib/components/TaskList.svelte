@@ -28,13 +28,15 @@
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
   drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
+  Whenever the order changes, the rows slide to their new places (flip.ts).
 -->
 <script lang="ts">
-  import { onDestroy, onMount, type Snippet } from "svelte";
+  import { onDestroy, onMount, tick, type Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { SvelteSet } from "svelte/reactivity";
   import { dayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
+  import { createFlip, reordered } from "../flip";
   import { isTextField } from "../keys";
   import { cssMs } from "../motion";
   import { keyboardDrop, planMove, type Drop } from "../order";
@@ -108,6 +110,18 @@
    * Any other key, a pointer press or a change of selection ends the run.
    */
   let run: { id: string; session: string } | null = null;
+  let list: HTMLUListElement;
+  /**
+   * Rows slide to their new places when the order changes, whatever changed it: a drop, a
+   * keyboard move, undo or redo, or another client.
+   */
+  const flip = createFlip(() => list);
+  /** The rows' order, by ID, as last shown. */
+  let shownIds: string[] = [];
+  /** Whether the order changed and the rows' old places are recorded, to slide from. */
+  let sliding = false;
+  /** The task just dropped: it lands where its drag preview was let go, without a slide. */
+  let landed: string | null = null;
 
   const selected = $derived(tasks.findIndex((t) => t.id === selectedId));
   // A line opened below the last row is the new-task line at the end.
@@ -248,7 +262,10 @@
         ? { above: rows[i - 1]?.id, below: target.id }
         : { above: target.id, below: rows[i + 1]?.id };
     const move = planMove(store.dayOrder(day, today), source.id, drop, toPbDate(day));
-    if (move) store.move(source.id, move);
+    if (!move) return;
+    landed = source.id;
+    store.move(source.id, move);
+    void tick().then(() => (landed = null));
   }
 
   /**
@@ -264,6 +281,22 @@
     if (run?.id !== id) run = { id, session: crypto.randomUUID() };
     store.move(id, move, run.session);
   }
+
+  // Before the rows change order, record where they are; once they show the new order, slide them.
+  $effect.pre(() => {
+    const ids = tasks.map((t) => t.id);
+    if (reordered(shownIds, ids)) {
+      flip.before();
+      sliding = true;
+    }
+    shownIds = ids;
+  });
+  $effect(() => {
+    void tasks;
+    if (!sliding) return;
+    sliding = false;
+    flip.play(landed);
+  });
 
   // A change of selection ends a keyboard run.
   $effect(() => {
@@ -519,7 +552,7 @@
 
 {@render header({ open, doing })}
 
-<ul class="list" role="listbox" aria-label="Tasks">
+<ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
   {#each tasks as task, i (task.id)}
     <TaskRow
       {task}

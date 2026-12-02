@@ -230,6 +230,7 @@
 <li
   bind:this={row}
   id="task-{task.id}"
+  data-id={task.id}
   class="row"
   class:selected
   class:editing
