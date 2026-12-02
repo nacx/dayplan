@@ -20,7 +20,14 @@
   blur with nothing typed closes it.
 -->
 <script lang="ts">
-  let props: {
+  import type { Attachment } from "svelte/attachments";
+  import { MAX_TITLE_LEN } from "../stores/tasks.svelte";
+
+  let {
+    onsubmit,
+    onkeydown,
+    onclose,
+  }: {
     /** Enter with a non-blank `title`. */
     onsubmit: (title: string) => void;
     /** Keys the line doesn't handle itself (↑, ↓, Esc go back to the rows). */
@@ -28,4 +35,75 @@
     /** The line was left empty. */
     onclose: () => void;
   } = $props();
+
+  let draft = $state("");
+
+  function submit(e: SubmitEvent) {
+    e.preventDefault();
+    const title = draft;
+    draft = "";
+    if (title.trim()) onsubmit(title);
+  }
+
+  const focusOnMount: Attachment<HTMLInputElement> = (el) => el.focus();
 </script>
+
+<li class="row new" role="option" aria-selected="true">
+  <form onsubmit={submit}>
+    <span class="plus" aria-hidden="true">
+      <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" /></svg>
+    </span>
+    <input
+      bind:value={draft}
+      maxlength={MAX_TITLE_LEN}
+      placeholder="Add a task"
+      aria-label="New task"
+      {onkeydown}
+      onblur={() => {
+        if (!draft.trim()) onclose();
+      }}
+      {@attach focusOnMount}
+    />
+  </form>
+</li>
+
+<style>
+  svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .row {
+    padding: 8px var(--space-3);
+    border-radius: var(--radius-row);
+    line-height: var(--line);
+  }
+  .new {
+    background: var(--surface-selected);
+  }
+  .new form {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .plus {
+    display: flex;
+    flex: none;
+    width: 17px;
+    height: var(--glyph);
+    color: var(--accent);
+  }
+  .new input {
+    all: unset;
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+  }
+  .new input::placeholder {
+    color: var(--text-muted);
+  }
+</style>

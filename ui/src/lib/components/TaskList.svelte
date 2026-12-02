@@ -33,18 +33,19 @@
 -->
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
-  import type { Attachment } from "svelte/attachments";
+  import type { Task } from "../../gen/dayplan/v1/planner_pb";
+  import { rowActions } from "../actions";
   import { dayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { createFlip, reordered } from "../flip";
   import { isTextField } from "../keys";
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
-  import { nextPriority, type Direction } from "../priority";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
-  import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
+  import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
   import CommandBar from "./CommandBar.svelte";
   import LinkPopover from "./LinkPopover.svelte";
+  import NewTaskLine from "./NewTaskLine.svelte";
   import TaskRow from "./TaskRow.svelte";
 
   let {
@@ -90,7 +91,6 @@
   let openAfter = $state<string | null>(null);
   /** The task the link popover is open on, if any, and its row. */
   let linking = $state<{ id: string; anchor: HTMLElement } | null>(null);
-  let belowDraft = $state("");
   let bar: CommandBar;
   /** Where a dragged task would land, shown as the drop indicator; null when not over a row. */
   let dropAt = $state<DropTarget | null>(null);
@@ -140,84 +140,40 @@
     editingId = id;
   }
 
-  function commit(id: string, title: string, then: "none" | "next" | "notes") {
+  function commit(task: Task, title: string, then: "none" | "next" | "notes") {
     editingId = null;
-    const task = store.tasks.get(id);
-    if (!task) return;
-    const trimmed = title.trim();
-    if (!trimmed) {
-      remove(id);
-      return;
-    }
-    if (trimmed !== task.title) store.update(id, { title: trimmed });
+    if (!store.tasks.has(task.id)) return;
+    // A blank title deletes the task: the selection moves off it first.
+    const blank = !title.trim();
+    if (blank) leave(task.id);
+    actions.commit(task, title);
+    if (blank) return;
     if (then === "notes") {
-      selectedId = id;
-      expandedId = id;
+      selectedId = task.id;
+      expandedId = task.id;
       return;
     }
     if (then !== "next") return;
     selectedId = null;
-    if (tasks.at(-1)?.id === id) bar.focus();
-    else openAfter = id;
+    if (tasks.at(-1)?.id === task.id) bar.focus();
+    else openAfter = task.id;
   }
 
   function cancel() {
     editingId = null;
   }
 
-  /** Deletes the task, moving the selection to the next row (or the previous one). */
-  function remove(id: string) {
+  /** The task is going away: the selection moves to the next row (or the previous one). */
+  function leave(id: string) {
     const i = tasks.findIndex((t) => t.id === id);
     if (selectedId === id) selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
     if (editingId === id) editingId = null;
-    store.remove(id);
   }
 
-  type Status = "open" | "doing" | "done";
-  const statusOf = (t: { phase: number }): Status =>
-    isDone(t as never) ? "done" : isDoing(t as never) ? "doing" : "open";
-  /** A click on the check and Space: open → in progress → done → open. */
-  const NEXT: Record<Status, Status> = { open: "doing", doing: "done", done: "open" };
-
-  /**
-   * Moves the task to `to`. With completed tasks hidden, a task that reaches done stays for the
-   * grace period, then hides; changing it again meanwhile keeps it.
-   */
-  function setStatus(id: string, to: Status) {
-    const task = store.tasks.get(id);
-    if (!task) return;
-    const from = statusOf(task);
-    if (from === to) return;
-    grace.cancel(id);
-    if (to === "done") store.complete(id);
-    else if (to === "doing") store.startTask(id);
-    else if (from === "done") store.uncomplete(id);
-    else store.stopTask(id);
-    if (to !== "done" || store.showCompleted) return;
-    grace.start(id, hide);
-  }
-
-  function cycle(id: string) {
-    const task = store.tasks.get(id);
-    if (task) setStatus(id, NEXT[statusOf(task)]);
-  }
-
-  /** `x`: complete, or reopen a completed task. */
-  function toggleDone(id: string) {
-    const task = store.tasks.get(id);
-    if (task) setStatus(id, isDone(task) ? "open" : "done");
-  }
-
-  /** `s`: start, or stop a task in progress. */
-  function toggleDoing(id: string) {
-    const task = store.tasks.get(id);
-    if (task) setStatus(id, isDoing(task) ? "open" : "doing");
-  }
-
-  /** `p` and a click on the dot: the next priority (`dir` 1), or the previous one (Shift+P). */
-  function cyclePriority(id: string, dir: Direction) {
-    const task = store.tasks.get(id);
-    if (task) store.setPriority(id, nextPriority(task.priority, dir));
+  /** Deletes the task, moving the selection off it. */
+  function remove(task: Task) {
+    leave(task.id);
+    actions.remove(task);
   }
 
   /** A task's grace period ends; if it hides, the selection moves to the next row. */
@@ -228,6 +184,8 @@
       selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
     }
   }
+
+  const actions = $derived(rowActions(store, grace, hide));
 
   /** A day's full order, for planMove: another day's block shows only part of it. */
   const dayTasks: DayTasks = (d) => store.dayTasks(d);
@@ -334,10 +292,6 @@
     expandedId = expandedId === id ? null : id;
   }
 
-  function saveNotes(id: string, notes: string, session: string) {
-    if (store.tasks.has(id)) store.update(id, { notes }, session);
-  }
-
   /** Adds a task to the day, after task `after` (else at the end); returns its ID, if added. */
   function add(title: string, after?: string): string | undefined {
     const trimmed = title.trim();
@@ -346,16 +300,13 @@
 
   // The task goes right below the row the line was opened after, and the line moves below it
   // for the next one, so tasks typed in a row keep their order.
-  function submitBelow(e: SubmitEvent) {
-    e.preventDefault();
-    const id = add(belowDraft, openAfter ?? undefined);
-    belowDraft = "";
+  function submitBelow(title: string) {
+    const id = add(title, openAfter ?? undefined);
     if (id) openAfter = id;
   }
 
   function closeBelow() {
     openAfter = null;
-    belowDraft = "";
   }
 
   /**
@@ -376,8 +327,6 @@
     if (to !== null) select(to);
   }
 
-  const focusOnMount: Attachment<HTMLInputElement> = (el) => el.focus();
-
   /** Keys that only modify others (e.g. Alt pressed again between moves) don't end a run. */
   const MODIFIERS = new Set(["Alt", "Shift", "Meta", "Control"]);
 
@@ -388,7 +337,7 @@
     if (e.metaKey && e.key === "Backspace") {
       if (selectedId && selected >= 0) {
         e.preventDefault();
-        remove(selectedId);
+        remove(tasks[selected]);
       }
       return;
     }
@@ -421,23 +370,23 @@
         break;
       case "x":
         if (selected < 0) return;
-        toggleDone(tasks[selected].id);
+        actions.toggleDone(tasks[selected]);
         break;
       case "s":
         if (selected < 0) return;
-        toggleDoing(tasks[selected].id);
+        actions.toggleDoing(tasks[selected]);
         break;
       case "p":
         if (selected < 0) return;
-        cyclePriority(tasks[selected].id, 1);
+        actions.cyclePriority(tasks[selected], 1);
         break;
       case "P":
         if (selected < 0 || !e.shiftKey) return;
-        cyclePriority(tasks[selected].id, -1);
+        actions.cyclePriority(tasks[selected], -1);
         break;
       case " ":
         if (selected < 0) return;
-        cycle(tasks[selected].id);
+        actions.cycle(tasks[selected]);
         break;
       case "l":
         if (selected < 0) return;
@@ -495,34 +444,21 @@
       {day}
       onselect={() => select(i)}
       onedit={() => edit(task.id)}
-      oncommit={(title, then) => commit(task.id, title, then)}
+      oncommit={(title, then) => commit(task, title, then)}
       oncancel={cancel}
-      ontoggle={() => cycle(task.id)}
-      onnotes={(notes, session) => saveNotes(task.id, notes, session)}
+      ontoggle={() => actions.cycle(task)}
+      onnotes={(notes, session) => actions.saveNotes(task, notes, session)}
       onexpand={() => expand(task.id)}
-      ondelete={() => remove(task.id)}
+      ondelete={() => remove(task)}
       onunlink={(other) => store.unlink(task.id, other)}
-      onpriority={() => cyclePriority(task.id, 1)}
+      onpriority={() => actions.cyclePriority(task, 1)}
     />
     {#if task.id === below}
-      <li class="row new" role="option" aria-selected="true">
-        <form onsubmit={submitBelow}>
-          <span class="plus" aria-hidden="true">
-            <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" /></svg>
-          </span>
-          <input
-            bind:value={belowDraft}
-            maxlength={MAX_TITLE_LEN}
-            placeholder="Add a task"
-            aria-label="New task"
-            onkeydown={(e) => lineKeydown(e, i)}
-            onblur={() => {
-              if (!belowDraft.trim()) closeBelow();
-            }}
-            {@attach focusOnMount}
-          />
-        </form>
-      </li>
+      <NewTaskLine
+        onsubmit={submitBelow}
+        onkeydown={(e) => lineKeydown(e, i)}
+        onclose={closeBelow}
+      />
     {/if}
   {/each}
 </ul>
@@ -557,15 +493,6 @@
 </footer>
 
 <style>
-  svg {
-    width: 100%;
-    height: 100%;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6px;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
   kbd {
     display: inline-block;
     min-width: 18px;
@@ -585,35 +512,6 @@
     list-style: none;
     margin: 0;
     padding: 0;
-  }
-  .row {
-    padding: 8px var(--space-3);
-    border-radius: var(--radius-row);
-    line-height: var(--line);
-  }
-  .new {
-    background: var(--surface-selected);
-  }
-  .new form {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  .plus {
-    display: flex;
-    flex: none;
-    width: 17px;
-    height: var(--glyph);
-    color: var(--accent);
-  }
-  .new input {
-    all: unset;
-    flex: 1;
-    min-width: 0;
-    color: var(--text);
-  }
-  .new input::placeholder {
-    color: var(--text-muted);
   }
   .empty {
     margin: var(--space-4) 0;

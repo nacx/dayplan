@@ -19,7 +19,8 @@
 
 import type { Task } from "../gen/dayplan/v1/planner_pb";
 import type { Grace } from "./grace.svelte";
-import type { TaskStore } from "./stores/tasks.svelte";
+import { nextPriority } from "./priority";
+import { isDoing, isDone, type TaskStore } from "./stores/tasks.svelte";
 
 /** What a row can do to its task. */
 export interface RowActions {
@@ -33,13 +34,67 @@ export interface RowActions {
   cyclePriority(t: Task, dir: 1 | -1): void;
   /** Cmd+Backspace or the delete button. */
   remove(t: Task): void;
-  /** An edit of the title ended with `title` (a blank title deletes a new task). */
+  /** An edit of the title ended with `title` (a blank title deletes the task). */
   commit(t: Task, title: string): void;
   /** The notes changed to `text` in the editing session `session`. */
   saveNotes(t: Task, text: string, session: string): void;
 }
 
-/** onhide runs when a completed row's grace ends, so the view can move its selection. */
-export function rowActions(_: TaskStore, __: Grace, ___: (id: string) => void): RowActions {
-  throw new Error("not implemented");
+type Status = "open" | "doing" | "done";
+const statusOf = (t: Task): Status => (isDone(t) ? "done" : isDoing(t) ? "doing" : "open");
+/** A click on the check and Space: open → in progress → done → open. */
+const NEXT: Record<Status, Status> = { open: "doing", doing: "done", done: "open" };
+
+/**
+ * onhide runs when a completed row's grace ends, so the view can move its selection. Each action
+ * reads the task's current state from the store, and does nothing if it is gone.
+ */
+export function rowActions(
+  store: TaskStore,
+  grace: Grace,
+  onhide: (id: string) => void,
+): RowActions {
+  /**
+   * Moves the task to `to`. With completed tasks hidden, a task that reaches done stays for the
+   * grace period, then hides; changing it again meanwhile keeps it.
+   */
+  function setStatus(id: string, to: (from: Status) => Status) {
+    const task = store.tasks.get(id);
+    if (!task) return;
+    const from = statusOf(task);
+    const next = to(from);
+    if (from === next) return;
+    grace.cancel(id);
+    if (next === "done") store.complete(id);
+    else if (next === "doing") store.startTask(id);
+    else if (from === "done") store.uncomplete(id);
+    else store.stopTask(id);
+    if (next !== "done" || store.showCompleted) return;
+    grace.start(id, onhide);
+  }
+
+  function remove(t: Task) {
+    store.remove(t.id);
+  }
+
+  return {
+    toggleDone: (t) => setStatus(t.id, (from) => (from === "done" ? "open" : "done")),
+    toggleDoing: (t) => setStatus(t.id, (from) => (from === "doing" ? "open" : "doing")),
+    cycle: (t) => setStatus(t.id, (from) => NEXT[from]),
+    cyclePriority(t, dir) {
+      const task = store.tasks.get(t.id);
+      if (task) store.setPriority(t.id, nextPriority(task.priority, dir));
+    },
+    remove,
+    commit(t, title) {
+      const task = store.tasks.get(t.id);
+      if (!task) return;
+      const trimmed = title.trim();
+      if (!trimmed) remove(task);
+      else if (trimmed !== task.title) store.update(t.id, { title: trimmed });
+    },
+    saveNotes(t, text, session) {
+      if (store.tasks.has(t.id)) store.update(t.id, { notes: text }, session);
+    },
+  };
 }
