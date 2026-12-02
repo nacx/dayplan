@@ -31,11 +31,12 @@ import (
 // memStore is an in-memory Store for tests.
 type memStore struct {
 	tasks map[domain.ID]domain.Task
+	links map[domain.Pair]domain.Link
 	err   error
 }
 
 func newMemStore(ts ...domain.Task) *memStore {
-	m := &memStore{tasks: map[domain.ID]domain.Task{}}
+	m := &memStore{tasks: map[domain.ID]domain.Task{}, links: map[domain.Pair]domain.Link{}}
 	for _, t := range ts {
 		m.tasks[t.ID] = t
 	}
@@ -48,6 +49,10 @@ func (m *memStore) Load(context.Context) ([]domain.Task, error) {
 		out = append(out, t)
 	}
 	return out, nil
+}
+
+func (m *memStore) LoadLinks(context.Context) ([]domain.Link, error) {
+	return slices.Collect(maps.Values(m.links)), nil
 }
 
 func (m *memStore) Apply(_ context.Context, mu Mutation) error {
@@ -64,6 +69,12 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 	}
 	for _, id := range mu.Remove {
 		delete(m.tasks, id)
+	}
+	for _, p := range mu.LinkRemove {
+		delete(m.links, p)
+	}
+	for _, l := range mu.LinkUpsert {
+		m.links[l.Pair()] = l
 	}
 	return nil
 }
@@ -1367,27 +1378,48 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 	}
 }
 
-// BenchmarkSnapshot measures a month snapshot over a 10k-task graph (budget: well under 16ms).
+// BenchmarkSnapshot measures a month snapshot over a 10k-task graph, without links and with
+// 5k links (half of them across days, so pages carry related tasks) (budget: well under 16ms).
 func BenchmarkSnapshot(b *testing.B) {
-	var ts []domain.Task
+	for _, links := range []int{0, 5_000} {
+		b.Run(fmt.Sprintf("links=%d", links), func(b *testing.B) {
+			store := newMemStore(benchTasks()...)
+			for i := range links {
+				// Disjoint pairs (2i, 2i+1): no cycles; consecutive tasks are on different days.
+				l := domain.Link{Prereq: benchID(2 * i), Dependent: benchID(2*i + 1), Kind: domain.LinkKind(1 + i%2)}
+				store.links[l.Pair()] = l
+			}
+			s, err := New(context.Background(), store, fixedClock(now))
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.ResetTimer()
+			for b.Loop() {
+				if _, err := s.Snapshot(context.Background(), SnapshotQuery{From: today.AddDays(-42), To: today.AddDays(42)}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// benchID returns the ID of the i-th task of benchTasks.
+func benchID(i int) domain.ID {
+	return domain.ID(fmt.Sprintf("t%05d", i))
+}
+
+// benchTasks returns the 10k tasks of the benchmark graph, spread over a year around today.
+func benchTasks() []domain.Task {
+	ts := make([]domain.Task, 0, 10_000)
 	for i := range 10_000 {
 		ts = append(ts, domain.Task{
-			ID:    domain.ID(fmt.Sprintf("t%05d", i)),
+			ID:    benchID(i),
 			Day:   today.AddDays(i%365 - 180),
 			Rank:  fmt.Sprintf("V%04dV", i),
 			Phase: domain.Phase(i % 3),
 		})
 	}
-	s, err := New(context.Background(), newMemStore(ts...), fixedClock(now))
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.ResetTimer()
-	for b.Loop() {
-		if _, err := s.Snapshot(context.Background(), SnapshotQuery{From: today.AddDays(-42), To: today.AddDays(42)}); err != nil {
-			b.Fatal(err)
-		}
-	}
+	return ts
 }
 
 // BenchmarkPublishWithPendingWatcher measures a complete plus an uncomplete, each changing the

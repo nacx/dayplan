@@ -25,18 +25,10 @@ import (
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 )
 
+// Feature-specific helpers; the shared ones (Add, Complete, Undo, …) are in the harness.
+
 // client is the client ID used by the tests.
 const client = "client-a"
-
-// pendingCount reads the current pending count with GetPendingCount.
-func pendingCount(t *testing.T, c dayplanv1connect.PlannerServiceClient) int32 {
-	t.Helper()
-	res, err := c.GetPendingCount(context.Background(), connect.NewRequest(&dayplanv1.GetPendingCountRequest{}))
-	if err != nil {
-		t.Fatalf("GetPendingCount: %v", err)
-	}
-	return res.Msg.GetCount()
-}
 
 // countWatcher is an open WatchPendingCount stream.
 type countWatcher struct {

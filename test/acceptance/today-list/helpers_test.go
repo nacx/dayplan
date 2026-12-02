@@ -15,20 +15,17 @@
 package todaylist_test
 
 import (
-	"context"
-	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
-	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 	"github.com/nacx/dayplan/test/acceptance/harness"
 )
 
-// Feature-specific helpers; the shared ones (Add, Complete, Undo, TodayList, SetNotes, Watch, …)
-// are in the harness.
+// Feature-specific helpers; the shared ones (Add, Complete, Undo, TodayList, SetNotes, SetTitle,
+// Watch, …) are in the harness.
 
 // Client IDs used by the tests.
 const (
@@ -49,14 +46,4 @@ func updateReq(client, id, title, notes string, paths ...string) *connect.Reques
 		Task:       &dayplanv1.Task{Id: id, Title: title, Notes: notes},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: paths},
 	})
-}
-
-// setTitle updates the title of a task (mask = title).
-func setTitle(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id, title string) *dayplanv1.UpdateTaskResponse {
-	t.Helper()
-	res, err := c.UpdateTask(context.Background(), updateReq(client, id, title, "", "title"))
-	if err != nil {
-		t.Fatalf("UpdateTask(title %q): %v", title, err)
-	}
-	return res.Msg
 }

@@ -85,7 +85,36 @@ var phaseToProto = map[domain.Phase]dayplanv1.Phase{
 	domain.PhaseDone:  dayplanv1.Phase_PHASE_DONE,
 }
 
-func taskToProto(t domain.Task) *dayplanv1.Task {
+var linkRoleToProto = map[domain.LinkRole]dayplanv1.LinkRole{
+	domain.RoleBlockedBy: dayplanv1.LinkRole_LINK_ROLE_BLOCKED_BY,
+	domain.RoleBlocks:    dayplanv1.LinkRole_LINK_ROLE_BLOCKS,
+	domain.RoleDependsOn: dayplanv1.LinkRole_LINK_ROLE_DEPENDS_ON,
+	domain.RoleNeededBy:  dayplanv1.LinkRole_LINK_ROLE_NEEDED_BY,
+}
+
+// linkKindFromProto maps a link kind read from the dependent; an unknown kind maps to the zero
+// domain.LinkKind, which the core rejects.
+func linkKindFromProto(k dayplanv1.LinkKind) domain.LinkKind {
+	switch k {
+	case dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY:
+		return domain.LinkBlocks
+	case dayplanv1.LinkKind_LINK_KIND_DEPENDS_ON:
+		return domain.LinkDependsOn
+	default:
+		return 0
+	}
+}
+
+// taskToProto maps a task and its derived link state. Taking rel makes every call site say
+// where the task's relations come from.
+func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
+	var links []*dayplanv1.TaskLink
+	if len(rel.Links) > 0 {
+		links = make([]*dayplanv1.TaskLink, len(rel.Links))
+		for i, l := range rel.Links {
+			links[i] = &dayplanv1.TaskLink{TaskId: string(l.Other), Role: linkRoleToProto[l.Role]}
+		}
+	}
 	return &dayplanv1.Task{
 		Id:            string(t.ID),
 		ParentId:      string(t.ParentID),
@@ -100,13 +129,28 @@ func taskToProto(t domain.Task) *dayplanv1.Task {
 		CreatedAt:     timeToProto(t.CreatedAt),
 		UpdatedAt:     timeToProto(t.UpdatedAt),
 		CompletedAt:   timeToProto(t.CompletedAt),
+		Links:         links,
+		Blocked:       rel.Blocked,
 	}
 }
 
-func tasksToProto(ts []domain.Task) []*dayplanv1.Task {
+// tasksToProto maps tasks with their relations from rel (zero for a task missing from it).
+func tasksToProto(ts []domain.Task, rel map[domain.ID]core.Relations) []*dayplanv1.Task {
 	out := make([]*dayplanv1.Task, len(ts))
 	for i, t := range ts {
-		out[i] = taskToProto(t)
+		out[i] = taskToProto(t, rel[t.ID])
+	}
+	return out
+}
+
+// candidatesToProto maps link candidates. Their notes are left out to keep each keystroke's
+// response small (the contract says candidate notes are always empty).
+func candidatesToProto(cs []core.Candidate) []*dayplanv1.LinkCandidate {
+	out := make([]*dayplanv1.LinkCandidate, len(cs))
+	for i, c := range cs {
+		t := c.Task
+		t.Notes = ""
+		out[i] = &dayplanv1.LinkCandidate{Task: taskToProto(t, c.Relations), CreatesCycle: c.Cycle}
 	}
 	return out
 }
@@ -123,7 +167,7 @@ func changeToProto(ev core.ChangeEvent) *dayplanv1.WatchChangesResponse {
 	return &dayplanv1.WatchChangesResponse{
 		Revision:       ev.Revision,
 		OriginClientId: string(ev.Origin),
-		Upserted:       tasksToProto(ev.Upserted),
+		Upserted:       tasksToProto(ev.Upserted, ev.Relations),
 		RemovedIds:     idsToProto(ev.Removed),
 	}
 }

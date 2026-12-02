@@ -68,7 +68,7 @@ var intents = []intent{
 	{
 		name: "title update",
 		do: func(t *testing.T, c dayplanv1connect.PlannerServiceClient, f fixture) (string, uint64) {
-			return f.target.GetId(), setTitle(t, c, clientA, f.target.GetId(), "Renamed").GetRevision()
+			return f.target.GetId(), harness.SetTitle(t, c, clientA, f.target.GetId(), "Renamed").GetRevision()
 		},
 	},
 	{
@@ -180,7 +180,7 @@ func TestAC8_Redo(t *testing.T) {
 	t.Run("new intent clears redo", func(t *testing.T) {
 		c := harness.NewClient(t)
 		f := newFixture(t, c)
-		setTitle(t, c, clientA, f.target.GetId(), "Renamed")
+		harness.SetTitle(t, c, clientA, f.target.GetId(), "Renamed")
 		harness.Undo(t, c, clientA)
 		harness.Complete(t, c, clientA, f.first.GetId())
 		before := harness.TodayList(t, c)
@@ -203,7 +203,7 @@ func TestAC8_Redo(t *testing.T) {
 func TestAC9_UndoPerClientOrdered(t *testing.T) {
 	c := harness.NewClient(t)
 	a1 := harness.Add(t, c, clientA, "A1", nil)
-	setTitle(t, c, clientA, a1.GetId(), "A1 edited")
+	harness.SetTitle(t, c, clientA, a1.GetId(), "A1 edited")
 	b1 := harness.Add(t, c, clientB, "B1", nil)
 	b1Before := harness.TodayList(t, c).Find(b1.GetId())
 

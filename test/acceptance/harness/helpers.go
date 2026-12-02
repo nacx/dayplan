@@ -57,6 +57,16 @@ func Start(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id str
 	return res.Msg
 }
 
+// Stop marks a task in progress as not started.
+func Stop(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.StopTaskResponse {
+	t.Helper()
+	res, err := c.StopTask(context.Background(), connect.NewRequest(&dayplanv1.StopTaskRequest{ClientId: client, TaskId: id}))
+	if err != nil {
+		t.Fatalf("StopTask: %v", err)
+	}
+	return res.Msg
+}
+
 // Complete marks a task done.
 func Complete(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.CompleteTaskResponse {
 	t.Helper()
@@ -122,9 +132,12 @@ func SetNotes(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id,
 }
 
 // Snapshot is the whole content of a range: every page concatenated, plus the revision of the
-// first page. Tasks come in the snapshot order (day, rank, id), which is the list order.
+// first page. Tasks come in the snapshot order (day, rank, id), which is the list order. Related
+// holds the related tasks of every page as sent (a task may repeat across pages); Equal and
+// SameTasks compare Tasks only.
 type Snapshot struct {
 	Tasks    []*dayplanv1.Task
+	Related  []*dayplanv1.Task
 	Revision uint64
 }
 
@@ -203,6 +216,7 @@ func SnapshotRange(t testing.TB, c dayplanv1connect.PlannerServiceClient, from, 
 			out.Revision = res.Msg.GetRevision()
 		}
 		out.Tasks = append(out.Tasks, res.Msg.GetTasks()...)
+		out.Related = append(out.Related, res.Msg.GetRelated()...)
 		token = res.Msg.GetNextPageToken()
 		if token == "" {
 			return out
@@ -263,4 +277,28 @@ func Upserted(ev interface{ GetUpserted() []*dayplanv1.Task }, id string) *daypl
 		}
 	}
 	return nil
+}
+
+// SetTitle updates the title of a task for client (mask = title).
+func SetTitle(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id, title string) *dayplanv1.UpdateTaskResponse {
+	t.Helper()
+	res, err := c.UpdateTask(context.Background(), connect.NewRequest(&dayplanv1.UpdateTaskRequest{
+		ClientId:   client,
+		Task:       &dayplanv1.Task{Id: id, Title: title},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+	}))
+	if err != nil {
+		t.Fatalf("UpdateTask(title %q): %v", title, err)
+	}
+	return res.Msg
+}
+
+// PendingCount reads the current pending count with GetPendingCount.
+func PendingCount(t testing.TB, c dayplanv1connect.PlannerServiceClient) int32 {
+	t.Helper()
+	res, err := c.GetPendingCount(context.Background(), connect.NewRequest(&dayplanv1.GetPendingCountRequest{}))
+	if err != nil {
+		t.Fatalf("GetPendingCount: %v", err)
+	}
+	return res.Msg.GetCount()
 }

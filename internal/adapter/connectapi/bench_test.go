@@ -44,8 +44,9 @@ var (
 // nopStore keeps the benchmark on the request path (encoding, handler, core), not on disk.
 type nopStore struct{ tasks []domain.Task }
 
-func (s nopStore) Load(context.Context) ([]domain.Task, error) { return s.tasks, nil }
-func (nopStore) Apply(context.Context, core.Mutation) error    { return nil }
+func (s nopStore) Load(context.Context) ([]domain.Task, error)    { return s.tasks, nil }
+func (nopStore) Apply(context.Context, core.Mutation) error       { return nil }
+func (nopStore) LoadLinks(context.Context) ([]domain.Link, error) { return nil, nil }
 
 // benchHandler serves requests the way the Wails asset server does: an in-process
 // http.Handler call with no network, using the Connect protocol with binary protobuf.

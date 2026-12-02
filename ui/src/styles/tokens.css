@@ -37,6 +37,8 @@
   --motion-fast: 120ms;
   --motion: 160ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* Stacking: the sticky bar is 2, popovers above the list and the bar, the notice on top (5). */
+  --z-popover: 4;
   /* How long a task completed with show completed off stays visible before it hides. */
   --grace: 600ms;
 
@@ -45,6 +47,8 @@
   /* The command bar: the brightest surface. */
   --surface: #ffffff;
   --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  /* Anchored popovers (one shared look): lifted like the bar, with a hairline edge. */
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
   --surface-hover: rgb(0 0 0 / 3.5%);
   --surface-selected: rgb(242 84 27 / 9%);
   --text: #18181b;
@@ -76,6 +80,7 @@
     --bg: #141416;
     --surface: #202024;
     --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
     --surface-hover: rgb(255 255 255 / 4.5%);
     --surface-selected: rgb(255 122 69 / 13%);
     --text: #f4f4f5;

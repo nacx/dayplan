@@ -50,6 +50,26 @@ func TestStepMutationAndInverse(t *testing.T) {
 	}
 }
 
+func TestLinkStepMutationAndInverse(t *testing.T) {
+	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
+	ba := domain.Link{Prereq: "b", Dependent: "a", Kind: domain.LinkDependsOn}
+	cd := domain.Link{Prereq: "c", Dependent: "d", Kind: domain.LinkBlocks}
+	st := linkChange(ab.Pair(), &ab, &ba)
+	st.linksBefore[cd.Pair()], st.linksAfter[cd.Pair()] = &cd, nil
+	m := st.mutation()
+	if len(m.Upsert)+len(m.Insert)+len(m.Remove) != 0 || !slices.Equal(m.LinkUpsert, []domain.Link{ba}) ||
+		!slices.Equal(m.LinkRemove, []domain.Pair{cd.Pair()}) {
+		t.Errorf("mutation = %+v, want upsert b→a and remove c-d", m)
+	}
+	m = st.inverse().mutation()
+	if !slices.Equal(m.LinkUpsert, []domain.Link{ab, cd}) || len(m.LinkRemove) != 0 {
+		t.Errorf("inverse mutation = %+v, want upsert a→b and c→d", m)
+	}
+	if st.session != "" {
+		t.Errorf("link step has session %q, want none (never coalesces)", st.session)
+	}
+}
+
 func TestHistoryPush(t *testing.T) {
 	var h history
 	h.push(change("a", nil, titled("a", "x")))

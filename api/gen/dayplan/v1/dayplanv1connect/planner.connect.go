@@ -87,6 +87,15 @@ const (
 	// PlannerServiceWatchPendingCountProcedure is the fully-qualified name of the PlannerService's
 	// WatchPendingCount RPC.
 	PlannerServiceWatchPendingCountProcedure = "/dayplan.v1.PlannerService/WatchPendingCount"
+	// PlannerServiceLinkTasksProcedure is the fully-qualified name of the PlannerService's LinkTasks
+	// RPC.
+	PlannerServiceLinkTasksProcedure = "/dayplan.v1.PlannerService/LinkTasks"
+	// PlannerServiceUnlinkTasksProcedure is the fully-qualified name of the PlannerService's
+	// UnlinkTasks RPC.
+	PlannerServiceUnlinkTasksProcedure = "/dayplan.v1.PlannerService/UnlinkTasks"
+	// PlannerServiceSearchLinkCandidatesProcedure is the fully-qualified name of the PlannerService's
+	// SearchLinkCandidates RPC.
+	PlannerServiceSearchLinkCandidatesProcedure = "/dayplan.v1.PlannerService/SearchLinkCandidates"
 )
 
 // PlannerServiceClient is a client for the dayplan.v1.PlannerService service.
@@ -109,10 +118,12 @@ type PlannerServiceClient interface {
 	UpdateTask(context.Context, *connect.Request[v1.UpdateTaskRequest]) (*connect.Response[v1.UpdateTaskResponse], error)
 	// CompleteTask marks a task done now. Its day and creation time never change. Completing a
 	// done task is a no-op: it keeps its completed_at, records no undo step and returns the
-	// unchanged revision.
+	// unchanged revision. Its dependents' blocked state changes are delivered through
+	// WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
-	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op. Its
+	// dependents' blocked state changes are delivered through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
 	// StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
@@ -144,24 +155,29 @@ type PlannerServiceClient interface {
 	// not fix until ranks are rebalanced). Otherwise a client seeing
 	// FAILED_PRECONDITION should refresh its view and retry.
 	MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error)
-	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged, with its
+	// links. While a task is deleted its links are hidden and don't block; the changes to the
+	// linked tasks are delivered through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
 	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
 	// succeeds, changes nothing and returns the unchanged revision.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-	// reverted against the current state.
+	// reverted against the current state; FAILED_PRECONDITION when reverting it would create a
+	// cycle of BLOCKED_BY links. A failed undo keeps the step.
 	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
 	// Redo re-applies the most recently undone command of client_id. Any new command of that
 	// client clears what can be redone.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-	// re-applied against the current state.
+	// re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
+	// a cycle of BLOCKED_BY links. A failed redo keeps the step.
 	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a
 	// change, clients watch first, then call GetSnapshot, then apply the changes whose revision
 	// is newer than the snapshot's. A client that falls behind gets an ABORTED error and should
-	// start over.
+	// start over. Each change also carries the tasks whose links or blocked state it changed
+	// (e.g. the dependents of a completed blocker).
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest]) (*connect.ServerStreamForClient[v1.WatchChangesResponse], error)
 	// GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
 	// done, planned for today or an earlier day (carried over).
@@ -175,6 +191,24 @@ type PlannerServiceClient interface {
 	// the client cancels or the connection closes (e.g. on server shutdown); a client that still
 	// wants updates resubscribes.
 	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest]) (*connect.ServerStreamForClient[v1.WatchPendingCountResponse], error)
+	// LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
+	// the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
+	// two tasks: linking a linked pair again with another kind or direction replaces the link, and
+	// the same link again changes nothing (unchanged revision, no undo step). Undoable.
+	// Errors: INVALID_ARGUMENT (same task twice, unspecified kind), NOT_FOUND for an unknown or
+	// deleted task, FAILED_PRECONDITION when a BLOCKED_BY link would create a cycle.
+	LinkTasks(context.Context, *connect.Request[v1.LinkTasksRequest]) (*connect.Response[v1.LinkTasksResponse], error)
+	// UnlinkTasks removes the link between two tasks, whatever its kind or direction. Removing a
+	// link that doesn't exist changes nothing (unchanged revision, no undo step). Undoable.
+	// Errors: INVALID_ARGUMENT (same task twice), NOT_FOUND for an unknown or deleted task.
+	UnlinkTasks(context.Context, *connect.Request[v1.UnlinkTasksRequest]) (*connect.Response[v1.UnlinkTasksResponse], error)
+	// SearchLinkCandidates returns the tasks a task can be linked to: unfinished, top-level tasks
+	// from any day, other than the task itself, whose title contains the query (case-insensitive),
+	// closest to the given day first. Leading and trailing whitespace in the query is ignored; a
+	// blank query returns the given day's tasks, carried-over ones included, in list order. Returns
+	// at most 20 tasks; it is a bounded type-ahead, not a list.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
 }
 
 // NewPlannerServiceClient constructs a client for the dayplan.v1.PlannerService service. By
@@ -280,26 +314,48 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("WatchPendingCount")),
 			connect.WithClientOptions(opts...),
 		),
+		linkTasks: connect.NewClient[v1.LinkTasksRequest, v1.LinkTasksResponse](
+			httpClient,
+			baseURL+PlannerServiceLinkTasksProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("LinkTasks")),
+			connect.WithClientOptions(opts...),
+		),
+		unlinkTasks: connect.NewClient[v1.UnlinkTasksRequest, v1.UnlinkTasksResponse](
+			httpClient,
+			baseURL+PlannerServiceUnlinkTasksProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("UnlinkTasks")),
+			connect.WithClientOptions(opts...),
+		),
+		searchLinkCandidates: connect.NewClient[v1.SearchLinkCandidatesRequest, v1.SearchLinkCandidatesResponse](
+			httpClient,
+			baseURL+PlannerServiceSearchLinkCandidatesProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("SearchLinkCandidates")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // plannerServiceClient implements PlannerServiceClient.
 type plannerServiceClient struct {
-	getSnapshot       *connect.Client[v1.GetSnapshotRequest, v1.GetSnapshotResponse]
-	addTask           *connect.Client[v1.AddTaskRequest, v1.AddTaskResponse]
-	updateTask        *connect.Client[v1.UpdateTaskRequest, v1.UpdateTaskResponse]
-	completeTask      *connect.Client[v1.CompleteTaskRequest, v1.CompleteTaskResponse]
-	uncompleteTask    *connect.Client[v1.UncompleteTaskRequest, v1.UncompleteTaskResponse]
-	startTask         *connect.Client[v1.StartTaskRequest, v1.StartTaskResponse]
-	stopTask          *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
-	setPriority       *connect.Client[v1.SetPriorityRequest, v1.SetPriorityResponse]
-	moveTask          *connect.Client[v1.MoveTaskRequest, v1.MoveTaskResponse]
-	deleteTask        *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
-	undo              *connect.Client[v1.UndoRequest, v1.UndoResponse]
-	redo              *connect.Client[v1.RedoRequest, v1.RedoResponse]
-	watchChanges      *connect.Client[v1.WatchChangesRequest, v1.WatchChangesResponse]
-	getPendingCount   *connect.Client[v1.GetPendingCountRequest, v1.GetPendingCountResponse]
-	watchPendingCount *connect.Client[v1.WatchPendingCountRequest, v1.WatchPendingCountResponse]
+	getSnapshot          *connect.Client[v1.GetSnapshotRequest, v1.GetSnapshotResponse]
+	addTask              *connect.Client[v1.AddTaskRequest, v1.AddTaskResponse]
+	updateTask           *connect.Client[v1.UpdateTaskRequest, v1.UpdateTaskResponse]
+	completeTask         *connect.Client[v1.CompleteTaskRequest, v1.CompleteTaskResponse]
+	uncompleteTask       *connect.Client[v1.UncompleteTaskRequest, v1.UncompleteTaskResponse]
+	startTask            *connect.Client[v1.StartTaskRequest, v1.StartTaskResponse]
+	stopTask             *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
+	setPriority          *connect.Client[v1.SetPriorityRequest, v1.SetPriorityResponse]
+	moveTask             *connect.Client[v1.MoveTaskRequest, v1.MoveTaskResponse]
+	deleteTask           *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
+	undo                 *connect.Client[v1.UndoRequest, v1.UndoResponse]
+	redo                 *connect.Client[v1.RedoRequest, v1.RedoResponse]
+	watchChanges         *connect.Client[v1.WatchChangesRequest, v1.WatchChangesResponse]
+	getPendingCount      *connect.Client[v1.GetPendingCountRequest, v1.GetPendingCountResponse]
+	watchPendingCount    *connect.Client[v1.WatchPendingCountRequest, v1.WatchPendingCountResponse]
+	linkTasks            *connect.Client[v1.LinkTasksRequest, v1.LinkTasksResponse]
+	unlinkTasks          *connect.Client[v1.UnlinkTasksRequest, v1.UnlinkTasksResponse]
+	searchLinkCandidates *connect.Client[v1.SearchLinkCandidatesRequest, v1.SearchLinkCandidatesResponse]
 }
 
 // GetSnapshot calls dayplan.v1.PlannerService.GetSnapshot.
@@ -377,6 +433,21 @@ func (c *plannerServiceClient) WatchPendingCount(ctx context.Context, req *conne
 	return c.watchPendingCount.CallServerStream(ctx, req)
 }
 
+// LinkTasks calls dayplan.v1.PlannerService.LinkTasks.
+func (c *plannerServiceClient) LinkTasks(ctx context.Context, req *connect.Request[v1.LinkTasksRequest]) (*connect.Response[v1.LinkTasksResponse], error) {
+	return c.linkTasks.CallUnary(ctx, req)
+}
+
+// UnlinkTasks calls dayplan.v1.PlannerService.UnlinkTasks.
+func (c *plannerServiceClient) UnlinkTasks(ctx context.Context, req *connect.Request[v1.UnlinkTasksRequest]) (*connect.Response[v1.UnlinkTasksResponse], error) {
+	return c.unlinkTasks.CallUnary(ctx, req)
+}
+
+// SearchLinkCandidates calls dayplan.v1.PlannerService.SearchLinkCandidates.
+func (c *plannerServiceClient) SearchLinkCandidates(ctx context.Context, req *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error) {
+	return c.searchLinkCandidates.CallUnary(ctx, req)
+}
+
 // PlannerServiceHandler is an implementation of the dayplan.v1.PlannerService service.
 type PlannerServiceHandler interface {
 	// GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
@@ -397,10 +468,12 @@ type PlannerServiceHandler interface {
 	UpdateTask(context.Context, *connect.Request[v1.UpdateTaskRequest]) (*connect.Response[v1.UpdateTaskResponse], error)
 	// CompleteTask marks a task done now. Its day and creation time never change. Completing a
 	// done task is a no-op: it keeps its completed_at, records no undo step and returns the
-	// unchanged revision.
+	// unchanged revision. Its dependents' blocked state changes are delivered through
+	// WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
-	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op. Its
+	// dependents' blocked state changes are delivered through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
 	// StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
@@ -432,24 +505,29 @@ type PlannerServiceHandler interface {
 	// not fix until ranks are rebalanced). Otherwise a client seeing
 	// FAILED_PRECONDITION should refresh its view and retry.
 	MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error)
-	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged, with its
+	// links. While a task is deleted its links are hidden and don't block; the changes to the
+	// linked tasks are delivered through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
 	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
 	// succeeds, changes nothing and returns the unchanged revision.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-	// reverted against the current state.
+	// reverted against the current state; FAILED_PRECONDITION when reverting it would create a
+	// cycle of BLOCKED_BY links. A failed undo keeps the step.
 	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
 	// Redo re-applies the most recently undone command of client_id. Any new command of that
 	// client clears what can be redone.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-	// re-applied against the current state.
+	// re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
+	// a cycle of BLOCKED_BY links. A failed redo keeps the step.
 	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a
 	// change, clients watch first, then call GetSnapshot, then apply the changes whose revision
 	// is newer than the snapshot's. A client that falls behind gets an ABORTED error and should
-	// start over.
+	// start over. Each change also carries the tasks whose links or blocked state it changed
+	// (e.g. the dependents of a completed blocker).
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest], *connect.ServerStream[v1.WatchChangesResponse]) error
 	// GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
 	// done, planned for today or an earlier day (carried over).
@@ -463,6 +541,24 @@ type PlannerServiceHandler interface {
 	// the client cancels or the connection closes (e.g. on server shutdown); a client that still
 	// wants updates resubscribes.
 	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest], *connect.ServerStream[v1.WatchPendingCountResponse]) error
+	// LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
+	// the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
+	// two tasks: linking a linked pair again with another kind or direction replaces the link, and
+	// the same link again changes nothing (unchanged revision, no undo step). Undoable.
+	// Errors: INVALID_ARGUMENT (same task twice, unspecified kind), NOT_FOUND for an unknown or
+	// deleted task, FAILED_PRECONDITION when a BLOCKED_BY link would create a cycle.
+	LinkTasks(context.Context, *connect.Request[v1.LinkTasksRequest]) (*connect.Response[v1.LinkTasksResponse], error)
+	// UnlinkTasks removes the link between two tasks, whatever its kind or direction. Removing a
+	// link that doesn't exist changes nothing (unchanged revision, no undo step). Undoable.
+	// Errors: INVALID_ARGUMENT (same task twice), NOT_FOUND for an unknown or deleted task.
+	UnlinkTasks(context.Context, *connect.Request[v1.UnlinkTasksRequest]) (*connect.Response[v1.UnlinkTasksResponse], error)
+	// SearchLinkCandidates returns the tasks a task can be linked to: unfinished, top-level tasks
+	// from any day, other than the task itself, whose title contains the query (case-insensitive),
+	// closest to the given day first. Leading and trailing whitespace in the query is ignored; a
+	// blank query returns the given day's tasks, carried-over ones included, in list order. Returns
+	// at most 20 tasks; it is a bounded type-ahead, not a list.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
 }
 
 // NewPlannerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -564,6 +660,25 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("WatchPendingCount")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceLinkTasksHandler := connect.NewUnaryHandler(
+		PlannerServiceLinkTasksProcedure,
+		svc.LinkTasks,
+		connect.WithSchema(plannerServiceMethods.ByName("LinkTasks")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceUnlinkTasksHandler := connect.NewUnaryHandler(
+		PlannerServiceUnlinkTasksProcedure,
+		svc.UnlinkTasks,
+		connect.WithSchema(plannerServiceMethods.ByName("UnlinkTasks")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceSearchLinkCandidatesHandler := connect.NewUnaryHandler(
+		PlannerServiceSearchLinkCandidatesProcedure,
+		svc.SearchLinkCandidates,
+		connect.WithSchema(plannerServiceMethods.ByName("SearchLinkCandidates")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/dayplan.v1.PlannerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PlannerServiceGetSnapshotProcedure:
@@ -596,6 +711,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceGetPendingCountHandler.ServeHTTP(w, r)
 		case PlannerServiceWatchPendingCountProcedure:
 			plannerServiceWatchPendingCountHandler.ServeHTTP(w, r)
+		case PlannerServiceLinkTasksProcedure:
+			plannerServiceLinkTasksHandler.ServeHTTP(w, r)
+		case PlannerServiceUnlinkTasksProcedure:
+			plannerServiceUnlinkTasksHandler.ServeHTTP(w, r)
+		case PlannerServiceSearchLinkCandidatesProcedure:
+			plannerServiceSearchLinkCandidatesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -663,4 +784,16 @@ func (UnimplementedPlannerServiceHandler) GetPendingCount(context.Context, *conn
 
 func (UnimplementedPlannerServiceHandler) WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest], *connect.ServerStream[v1.WatchPendingCountResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchPendingCount is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) LinkTasks(context.Context, *connect.Request[v1.LinkTasksRequest]) (*connect.Response[v1.LinkTasksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.LinkTasks is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) UnlinkTasks(context.Context, *connect.Request[v1.UnlinkTasksRequest]) (*connect.Response[v1.UnlinkTasksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.UnlinkTasks is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SearchLinkCandidates is not implemented"))
 }

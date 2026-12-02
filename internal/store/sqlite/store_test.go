@@ -153,6 +153,140 @@ func TestDeleteThenUpsertRoundTrip(t *testing.T) {
 	}
 }
 
+// seedTasks stores live tasks with the given IDs.
+func seedTasks(t *testing.T, s *Store, ids ...domain.ID) {
+	t.Helper()
+	ts := time.UnixMilli(1)
+	var tasks []domain.Task
+	for _, id := range ids {
+		tasks = append(tasks, domain.Task{ID: id, Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: string(id), CreatedAt: ts, UpdatedAt: ts})
+	}
+	if err := s.Apply(context.Background(), core.Mutation{Insert: tasks}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// loadLinks returns the stored links keyed by pair.
+func loadLinks(t *testing.T, s *Store) map[domain.Pair]domain.Link {
+	t.Helper()
+	links, err := s.LoadLinks(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[domain.Pair]domain.Link{}
+	for _, l := range links {
+		if _, dup := out[l.Pair()]; dup {
+			t.Fatalf("two links on pair %v: %+v", l.Pair(), links)
+		}
+		out[l.Pair()] = l
+	}
+	return out
+}
+
+func TestLinksRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s, path := openTemp(t)
+	seedTasks(t, s, "a", "b", "c")
+	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
+	cb := domain.Link{Prereq: "c", Dependent: "b", Kind: domain.LinkDependsOn}
+	if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{ab, cb}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+
+	s2, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s2.Close() }()
+	got := loadLinks(t, s2)
+	if len(got) != 2 || got[ab.Pair()] != ab || got[cb.Pair()] != cb {
+		t.Errorf("LoadLinks = %+v, want %+v and %+v", got, ab, cb)
+	}
+
+	// Removing is by pair, whatever the order; removing an absent link is not an error.
+	if err := s2.Apply(ctx, core.Mutation{LinkRemove: []domain.Pair{domain.PairOf("b", "a"), domain.PairOf("a", "c")}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadLinks(t, s2); len(got) != 1 || got[cb.Pair()] != cb {
+		t.Errorf("after remove: LoadLinks = %+v, want only %+v", got, cb)
+	}
+}
+
+func TestLinkUpsertReplacesPair(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	seedTasks(t, s, "a", "b")
+	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
+	ba := domain.Link{Prereq: "b", Dependent: "a", Kind: domain.LinkDependsOn}
+	for _, l := range []domain.Link{ab, ba} {
+		if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{l}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadLinks(t, s); len(got) != 1 || got[l.Pair()] != l {
+			t.Errorf("after upsert %+v: LoadLinks = %+v", l, got)
+		}
+	}
+
+	// Removes run before upserts, so a mutation can remove and recreate the same pair.
+	if err := s.Apply(ctx, core.Mutation{LinkRemove: []domain.Pair{ab.Pair()}, LinkUpsert: []domain.Link{ab}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadLinks(t, s); len(got) != 1 || got[ab.Pair()] != ab {
+		t.Errorf("after remove+upsert: LoadLinks = %+v, want %+v", got, ab)
+	}
+}
+
+func TestSelfLinkRejected(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	seedTasks(t, s, "a", "b")
+	ok := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
+	self := domain.Link{Prereq: "a", Dependent: "a", Kind: domain.LinkBlocks}
+	if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{ok, self}}); err == nil {
+		t.Fatal("Apply with a self link succeeded")
+	}
+	// The whole mutation is rolled back.
+	if got := loadLinks(t, s); len(got) != 0 {
+		t.Errorf("LoadLinks = %+v, want none", got)
+	}
+}
+
+func TestLinksKeptAcrossSoftDelete(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	seedTasks(t, s, "a", "b")
+	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
+	if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{ab}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadLinks(t, s); len(got) != 1 || got[ab.Pair()] != ab {
+		t.Errorf("after deleting a: LoadLinks = %+v, want %+v", got, ab)
+	}
+}
+
+func TestLoadLinksUnknownKind(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	seedTasks(t, s, "a", "b")
+	if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{{Prereq: "a", Dependent: "b"}}}); err == nil {
+		t.Error("Apply with an invalid link kind succeeded")
+	}
+	// Bypass the CHECK constraint to simulate a kind written by a newer version.
+	if _, err := s.db.ExecContext(ctx, "PRAGMA ignore_check_constraints = ON"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, "INSERT INTO task_links (from_id, to_id, kind) VALUES ('a', 'b', 'later')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LoadLinks(ctx); err == nil {
+		t.Error("LoadLinks with an unknown kind succeeded")
+	}
+}
+
 func equalTask(a, b domain.Task) bool {
 	return a.ID == b.ID && a.ParentID == b.ParentID && a.Day == b.Day && a.Rank == b.Rank &&
 		a.Title == b.Title && a.Notes == b.Notes && a.Priority == b.Priority && a.Phase == b.Phase &&

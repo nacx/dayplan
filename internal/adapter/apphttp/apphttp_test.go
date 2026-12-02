@@ -71,6 +71,19 @@ func TestFailedAPICallIsLogged(t *testing.T) {
 	}
 }
 
+func TestCancelledAPICallIsNotAnError(t *testing.T) {
+	var log bytes.Buffer
+	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(499) })
+	logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	rec := serve(t, api, apphttp.Options{Logger: logger}, http.MethodPost, prefix+"SearchLinkCandidates", "")
+	if rec.Code != 499 {
+		t.Fatalf("status = %d, want 499", rec.Code)
+	}
+	if strings.Contains(log.String(), "level=ERROR") || !strings.Contains(log.String(), "level=DEBUG msg=\"api call cancelled\"") {
+		t.Fatalf("log = %q, want the cancelled call at debug level only", log.String())
+	}
+}
+
 func TestNonAPIGoesToAssets(t *testing.T) {
 	rec := serve(t, http.NotFoundHandler(), apphttp.Options{}, http.MethodGet, "/index.html", "")
 	if rec.Body.String() != "asset" {

@@ -30,7 +30,35 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dayplan/v1/planner.proto.
  */
 export const file_dayplan_v1_planner: GenFile = /*@__PURE__*/
-  fileDesc("ChhkYXlwbGFuL3YxL3BsYW5uZXIucHJvdG8SCmRheXBsYW4udjEijwMKBFRhc2sSCgoCaWQYASABKAkSEQoJcGFyZW50X2lkGAIgASgJEh4KA2RheRgDIAEoCzIRLmdvb2dsZS50eXBlLkRhdGUSDAoEcmFuaxgEIAEoCRINCgV0aXRsZRgFIAEoCRINCgVub3RlcxgGIAEoCRImCghwcmlvcml0eRgHIAEoDjIULmRheXBsYW4udjEuUHJpb3JpdHkSIAoFcGhhc2UYCCABKA4yES5kYXlwbGFuLnYxLlBoYXNlEigKDXNub296ZWRfdW50aWwYCSABKAsyES5nb29nbGUudHlwZS5EYXRlEhYKDnBvc3Rwb25lX2NvdW50GAogASgFEi4KCmNyZWF0ZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbXBsZXRlZF9hdBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAingEKEkdldFNuYXBzaG90UmVxdWVzdBInCgRmcm9tGAEgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZUIGukgDyAEBEiUKAnRvGAIgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZUIGukgDyAEBEhoKCXBhZ2Vfc2l6ZRgDIAEoBUIHukgEGgIoABIcCgpwYWdlX3Rva2VuGAQgASgJQgi6SAVyAxiAECJhChNHZXRTbmFwc2hvdFJlc3BvbnNlEh8KBXRhc2tzGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCSKrAQoOQWRkVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoFdGl0bGUYAiABKAlCCrpIB3IFEAEY6AcSHgoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZRIcCgd0YXNrX2lkGAQgASgJQgu6SAjYAQFyA7ABARIiCg1hZnRlcl90YXNrX2lkGAUgASgJQgu6SAjYAQFyA7ABASJDCg9BZGRUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCK1BQoRVXBkYXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASJgoEdGFzaxgCIAEoCzIQLmRheXBsYW4udjEuVGFza0IGukgDyAEBEpcBCgt1cGRhdGVfbWFzaxgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE1hc2tCZrpIY7oBTAoVdXBkYXRlX21hc2subm9uX2VtcHR5Eh11cGRhdGVfbWFzayBtdXN0IG5vdCBiZSBlbXB0eRoUc2l6ZSh0aGlzLnBhdGhzKSA+IDDIAQHiAQ4SBXRpdGxlEgVub3RlcxIdCgxlZGl0X3Nlc3Npb24YBCABKAlCB7pIBHICGEA6oAO6SJwDGqgBChF1cGRhdGVfdGFzay50aXRsZRIsdGl0bGUgbXVzdCBiZSAxLi4xMDAwIGNoYXJhY3RlcnMgd2hlbiBtYXNrZWQaZSEoJ3RpdGxlJyBpbiB0aGlzLnVwZGF0ZV9tYXNrLnBhdGhzKSB8fCAoc2l6ZSh0aGlzLnRhc2sudGl0bGUpID49IDEgJiYgc2l6ZSh0aGlzLnRhc2sudGl0bGUpIDw9IDEwMDApGl0KEXVwZGF0ZV90YXNrLm5vdGVzEidub3RlcyBtdXN0IGJlIGF0IG1vc3QgMTAwMDAwIGNoYXJhY3RlcnMaH3NpemUodGhpcy50YXNrLm5vdGVzKSA8PSAxMDAwMDAajwEKDnVwZGF0ZV90YXNrLmlkEhZ0YXNrLmlkIG11c3QgYmUgYSBVVUlEGmV0aGlzLnRhc2suaWQubWF0Y2hlcygnXlswLTlhLWZBLUZdezh9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezEyfSQnKSJGChJVcGRhdGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJOChNDb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkgKFENvbXBsZXRlVGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiUAoVVW5jb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkoKFlVuY29tcGxldGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJLChBTdGFydFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkUKEVN0YXJ0VGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiSgoPU3RvcFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkQKEFN0b3BUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCKUAQoSU2V0UHJpb3JpdHlSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBEjgKCHByaW9yaXR5GAMgASgOMhQuZGF5cGxhbi52MS5Qcmlvcml0eUILukgIyAEBggECEAFIAIgBAUILCglfcHJpb3JpdHkiRwoTU2V0UHJpb3JpdHlSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIt4FCg9Nb3ZlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQES5AEKA2RheRgDIAEoCzIRLmdvb2dsZS50eXBlLkRhdGVCwwG6SL8BugG7AQoTbW92ZV90YXNrLmRheS52YWxpZBI1ZGF5IG11c3QgaGF2ZSB5ZWFyIDEuLjk5OTksIG1vbnRoIDEuLjEyIGFuZCBkYXkgMS4uMzEabXRoaXMueWVhciA+PSAxICYmIHRoaXMueWVhciA8PSA5OTk5ICYmIHRoaXMubW9udGggPj0gMSAmJiB0aGlzLm1vbnRoIDw9IDEyICYmIHRoaXMuZGF5ID49IDEgJiYgdGhpcy5kYXkgPD0gMzESIgoNYWZ0ZXJfdGFza19pZBgEIAEoCUILukgI2AEBcgOwAQESIwoOYmVmb3JlX3Rhc2tfaWQYBSABKAlCC7pICNgBAXIDsAEBEh0KDG1vdmVfc2Vzc2lvbhgGIAEoCUIHukgEcgIYQDrCArpIvgIapAEKHG1vdmVfdGFzay5uZWlnaGJvdXJfbm90X3NlbGYSOWFmdGVyX3Rhc2tfaWQgYW5kIGJlZm9yZV90YXNrX2lkIG11c3QgZGlmZmVyIGZyb20gdGFza19pZBpJdGhpcy5hZnRlcl90YXNrX2lkICE9IHRoaXMudGFza19pZCAmJiB0aGlzLmJlZm9yZV90YXNrX2lkICE9IHRoaXMudGFza19pZBqUAQodbW92ZV90YXNrLm5laWdoYm91cnNfZGlzdGluY3QSLGFmdGVyX3Rhc2tfaWQgYW5kIGJlZm9yZV90YXNrX2lkIG11c3QgZGlmZmVyGkV0aGlzLmFmdGVyX3Rhc2tfaWQgPT0gJycgfHwgdGhpcy5hZnRlcl90YXNrX2lkICE9IHRoaXMuYmVmb3JlX3Rhc2tfaWQiRAoQTW92ZVRhc2tSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIkwKEURlbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIiYKEkRlbGV0ZVRhc2tSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoBCIrCgtVbmRvUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQCJZCgxVbmRvUmVzcG9uc2USIgoIdXBzZXJ0ZWQYASADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEwoLcmVtb3ZlZF9pZHMYAiADKAkSEAoIcmV2aXNpb24YAyABKAQiKwoLUmVkb1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEAiWQoMUmVkb1Jlc3BvbnNlEiIKCHVwc2VydGVkGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhMKC3JlbW92ZWRfaWRzGAIgAygJEhAKCHJldmlzaW9uGAMgASgEIhUKE1dhdGNoQ2hhbmdlc1JlcXVlc3QiewoUV2F0Y2hDaGFuZ2VzUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAQSGAoQb3JpZ2luX2NsaWVudF9pZBgCIAEoCRIiCgh1cHNlcnRlZBgDIAMoCzIQLmRheXBsYW4udjEuVGFzaxITCgtyZW1vdmVkX2lkcxgEIAMoCSIYChZHZXRQZW5kaW5nQ291bnRSZXF1ZXN0IigKF0dldFBlbmRpbmdDb3VudFJlc3BvbnNlEg0KBWNvdW50GAEgASgFIhoKGFdhdGNoUGVuZGluZ0NvdW50UmVxdWVzdCIqChlXYXRjaFBlbmRpbmdDb3VudFJlc3BvbnNlEg0KBWNvdW50GAEgASgFKl4KCFByaW9yaXR5EhgKFFBSSU9SSVRZX1VOU1BFQ0lGSUVEEAASEAoMUFJJT1JJVFlfTE9XEAESEwoPUFJJT1JJVFlfTUVESVVNEAISEQoNUFJJT1JJVFlfSElHSBADKk8KBVBoYXNlEhUKEVBIQVNFX1VOU1BFQ0lGSUVEEAASDgoKUEhBU0VfVE9ETxABEg8KC1BIQVNFX0RPSU5HEAISDgoKUEhBU0VfRE9ORRADMtQMCg5QbGFubmVyU2VydmljZRJnCgtHZXRTbmFwc2hvdBIeLmRheXBsYW4udjEuR2V0U25hcHNob3RSZXF1ZXN0Gh8uZGF5cGxhbi52MS5HZXRTbmFwc2hvdFJlc3BvbnNlIheQAgGC0+STAg4SDC92MS9zbmFwc2hvdBJYCgdBZGRUYXNrEhouZGF5cGxhbi52MS5BZGRUYXNrUmVxdWVzdBobLmRheXBsYW4udjEuQWRkVGFza1Jlc3BvbnNlIhSC0+STAg46ASoiCS92MS90YXNrcxJuCgpVcGRhdGVUYXNrEh0uZGF5cGxhbi52MS5VcGRhdGVUYXNrUmVxdWVzdBoeLmRheXBsYW4udjEuVXBkYXRlVGFza1Jlc3BvbnNlIiGC0+STAhs6BHRhc2syEy92MS90YXNrcy97dGFzay5pZH0SegoMQ29tcGxldGVUYXNrEh8uZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXF1ZXN0GiAuZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXNwb25zZSIngtPkkwIhOgEqIhwvdjEvdGFza3Mve3Rhc2tfaWR9OmNvbXBsZXRlEoIBCg5VbmNvbXBsZXRlVGFzaxIhLmRheXBsYW4udjEuVW5jb21wbGV0ZVRhc2tSZXF1ZXN0GiIuZGF5cGxhbi52MS5VbmNvbXBsZXRlVGFza1Jlc3BvbnNlIimC0+STAiM6ASoiHi92MS90YXNrcy97dGFza19pZH06dW5jb21wbGV0ZRJuCglTdGFydFRhc2sSHC5kYXlwbGFuLnYxLlN0YXJ0VGFza1JlcXVlc3QaHS5kYXlwbGFuLnYxLlN0YXJ0VGFza1Jlc3BvbnNlIiSC0+STAh46ASoiGS92MS90YXNrcy97dGFza19pZH06c3RhcnQSagoIU3RvcFRhc2sSGy5kYXlwbGFuLnYxLlN0b3BUYXNrUmVxdWVzdBocLmRheXBsYW4udjEuU3RvcFRhc2tSZXNwb25zZSIjgtPkkwIdOgEqIhgvdjEvdGFza3Mve3Rhc2tfaWR9OnN0b3ASegoLU2V0UHJpb3JpdHkSHi5kYXlwbGFuLnYxLlNldFByaW9yaXR5UmVxdWVzdBofLmRheXBsYW4udjEuU2V0UHJpb3JpdHlSZXNwb25zZSIqgtPkkwIkOgEqIh8vdjEvdGFza3Mve3Rhc2tfaWR9OnNldFByaW9yaXR5EmoKCE1vdmVUYXNrEhsuZGF5cGxhbi52MS5Nb3ZlVGFza1JlcXVlc3QaHC5kYXlwbGFuLnYxLk1vdmVUYXNrUmVzcG9uc2UiI4LT5JMCHToBKiIYL3YxL3Rhc2tzL3t0YXNrX2lkfTptb3ZlEmgKCkRlbGV0ZVRhc2sSHS5kYXlwbGFuLnYxLkRlbGV0ZVRhc2tSZXF1ZXN0Gh4uZGF5cGxhbi52MS5EZWxldGVUYXNrUmVzcG9uc2UiG4LT5JMCFSoTL3YxL3Rhc2tzL3t0YXNrX2lkfRJWCgRVbmRvEhcuZGF5cGxhbi52MS5VbmRvUmVxdWVzdBoYLmRheXBsYW4udjEuVW5kb1Jlc3BvbnNlIhuC0+STAhU6ASoiEC92MS9oaXN0b3J5OnVuZG8SVgoEUmVkbxIXLmRheXBsYW4udjEuUmVkb1JlcXVlc3QaGC5kYXlwbGFuLnYxLlJlZG9SZXNwb25zZSIbgtPkkwIVOgEqIhAvdjEvaGlzdG9yeTpyZWRvElMKDFdhdGNoQ2hhbmdlcxIfLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVxdWVzdBogLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVzcG9uc2UwARJ3Cg9HZXRQZW5kaW5nQ291bnQSIi5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlcXVlc3QaIy5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlc3BvbnNlIhuQAgGC0+STAhISEC92MS9wZW5kaW5nQ291bnQSYgoRV2F0Y2hQZW5kaW5nQ291bnQSJC5kYXlwbGFuLnYxLldhdGNoUGVuZGluZ0NvdW50UmVxdWVzdBolLmRheXBsYW4udjEuV2F0Y2hQZW5kaW5nQ291bnRSZXNwb25zZTABQp0BCg5jb20uZGF5cGxhbi52MUIMUGxhbm5lclByb3RvUAFaNGdpdGh1Yi5jb20vbmFjeC9kYXlwbGFuL2FwaS9nZW4vZGF5cGxhbi92MTtkYXlwbGFudjGiAgNEWFiqAgpEYXlwbGFuLlYxygIKRGF5cGxhblxWMeICFkRheXBsYW5cVjFcR1BCTWV0YWRhdGHqAgtEYXlwbGFuOjpWMWIGcHJvdG8z", [file_buf_validate_validate, file_google_api_annotations, file_google_protobuf_field_mask, file_google_protobuf_timestamp, file_google_type_date]);
+  fileDesc("ChhkYXlwbGFuL3YxL3BsYW5uZXIucHJvdG8SCmRheXBsYW4udjEiPwoIVGFza0xpbmsSDwoHdGFza19pZBgBIAEoCRIiCgRyb2xlGAIgASgOMhQuZGF5cGxhbi52MS5MaW5rUm9sZSLFAwoEVGFzaxIKCgJpZBgBIAEoCRIRCglwYXJlbnRfaWQYAiABKAkSHgoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZRIMCgRyYW5rGAQgASgJEg0KBXRpdGxlGAUgASgJEg0KBW5vdGVzGAYgASgJEiYKCHByaW9yaXR5GAcgASgOMhQuZGF5cGxhbi52MS5Qcmlvcml0eRIgCgVwaGFzZRgIIAEoDjIRLmRheXBsYW4udjEuUGhhc2USKAoNc25vb3plZF91bnRpbBgJIAEoCzIRLmdvb2dsZS50eXBlLkRhdGUSFgoOcG9zdHBvbmVfY291bnQYCiABKAUSLgoKY3JlYXRlZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgMIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMY29tcGxldGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIjCgVsaW5rcxgOIAMoCzIULmRheXBsYW4udjEuVGFza0xpbmsSDwoHYmxvY2tlZBgPIAEoCCKeAQoSR2V0U25hcHNob3RSZXF1ZXN0EicKBGZyb20YASABKAsyES5nb29nbGUudHlwZS5EYXRlQga6SAPIAQESJQoCdG8YAiABKAsyES5nb29nbGUudHlwZS5EYXRlQga6SAPIAQESGgoJcGFnZV9zaXplGAMgASgFQge6SAQaAigAEhwKCnBhZ2VfdG9rZW4YBCABKAlCCLpIBXIDGIAQIoQBChNHZXRTbmFwc2hvdFJlc3BvbnNlEh8KBXRhc2tzGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCRIhCgdyZWxhdGVkGAQgAygLMhAuZGF5cGxhbi52MS5UYXNrIqsBCg5BZGRUYXNrUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgV0aXRsZRgCIAEoCUIKukgHcgUQARjoBxIeCgNkYXkYAyABKAsyES5nb29nbGUudHlwZS5EYXRlEhwKB3Rhc2tfaWQYBCABKAlCC7pICNgBAXIDsAEBEiIKDWFmdGVyX3Rhc2tfaWQYBSABKAlCC7pICNgBAXIDsAEBIkMKD0FkZFRhc2tSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIrUFChFVcGRhdGVUYXNrUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBImCgR0YXNrGAIgASgLMhAuZGF5cGxhbi52MS5UYXNrQga6SAPIAQESlwEKC3VwZGF0ZV9tYXNrGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLkZpZWxkTWFza0JmukhjugFMChV1cGRhdGVfbWFzay5ub25fZW1wdHkSHXVwZGF0ZV9tYXNrIG11c3Qgbm90IGJlIGVtcHR5GhRzaXplKHRoaXMucGF0aHMpID4gMMgBAeIBDhIFdGl0bGUSBW5vdGVzEh0KDGVkaXRfc2Vzc2lvbhgEIAEoCUIHukgEcgIYQDqgA7pInAMaqAEKEXVwZGF0ZV90YXNrLnRpdGxlEix0aXRsZSBtdXN0IGJlIDEuLjEwMDAgY2hhcmFjdGVycyB3aGVuIG1hc2tlZBplISgndGl0bGUnIGluIHRoaXMudXBkYXRlX21hc2sucGF0aHMpIHx8IChzaXplKHRoaXMudGFzay50aXRsZSkgPj0gMSAmJiBzaXplKHRoaXMudGFzay50aXRsZSkgPD0gMTAwMCkaXQoRdXBkYXRlX3Rhc2subm90ZXMSJ25vdGVzIG11c3QgYmUgYXQgbW9zdCAxMDAwMDAgY2hhcmFjdGVycxofc2l6ZSh0aGlzLnRhc2subm90ZXMpIDw9IDEwMDAwMBqPAQoOdXBkYXRlX3Rhc2suaWQSFnRhc2suaWQgbXVzdCBiZSBhIFVVSUQaZXRoaXMudGFzay5pZC5tYXRjaGVzKCdeWzAtOWEtZkEtRl17OH0tWzAtOWEtZkEtRl17NH0tWzAtOWEtZkEtRl17NH0tWzAtOWEtZkEtRl17NH0tWzAtOWEtZkEtRl17MTJ9JCcpIkYKElVwZGF0ZVRhc2tSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIk4KE0NvbXBsZXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiSAoUQ29tcGxldGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJQChVVbmNvbXBsZXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiSgoWVW5jb21wbGV0ZVRhc2tSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIksKEFN0YXJ0VGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiRQoRU3RhcnRUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJKCg9TdG9wVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiRAoQU3RvcFRhc2tSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIpQBChJTZXRQcmlvcml0eVJlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQESOAoIcHJpb3JpdHkYAyABKA4yFC5kYXlwbGFuLnYxLlByaW9yaXR5Qgu6SAjIAQGCAQIQAUgAiAEBQgsKCV9wcmlvcml0eSJHChNTZXRQcmlvcml0eVJlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQi3gUKD01vdmVUYXNrUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgd0YXNrX2lkGAIgASgJQgi6SAVyA7ABARLkAQoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZULDAbpIvwG6AbsBChNtb3ZlX3Rhc2suZGF5LnZhbGlkEjVkYXkgbXVzdCBoYXZlIHllYXIgMS4uOTk5OSwgbW9udGggMS4uMTIgYW5kIGRheSAxLi4zMRptdGhpcy55ZWFyID49IDEgJiYgdGhpcy55ZWFyIDw9IDk5OTkgJiYgdGhpcy5tb250aCA+PSAxICYmIHRoaXMubW9udGggPD0gMTIgJiYgdGhpcy5kYXkgPj0gMSAmJiB0aGlzLmRheSA8PSAzMRIiCg1hZnRlcl90YXNrX2lkGAQgASgJQgu6SAjYAQFyA7ABARIjCg5iZWZvcmVfdGFza19pZBgFIAEoCUILukgI2AEBcgOwAQESHQoMbW92ZV9zZXNzaW9uGAYgASgJQge6SARyAhhAOsICuki+AhqkAQocbW92ZV90YXNrLm5laWdoYm91cl9ub3Rfc2VsZhI5YWZ0ZXJfdGFza19pZCBhbmQgYmVmb3JlX3Rhc2tfaWQgbXVzdCBkaWZmZXIgZnJvbSB0YXNrX2lkGkl0aGlzLmFmdGVyX3Rhc2tfaWQgIT0gdGhpcy50YXNrX2lkICYmIHRoaXMuYmVmb3JlX3Rhc2tfaWQgIT0gdGhpcy50YXNrX2lkGpQBCh1tb3ZlX3Rhc2submVpZ2hib3Vyc19kaXN0aW5jdBIsYWZ0ZXJfdGFza19pZCBhbmQgYmVmb3JlX3Rhc2tfaWQgbXVzdCBkaWZmZXIaRXRoaXMuYWZ0ZXJfdGFza19pZCA9PSAnJyB8fCB0aGlzLmFmdGVyX3Rhc2tfaWQgIT0gdGhpcy5iZWZvcmVfdGFza19pZCJEChBNb3ZlVGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiTAoRRGVsZXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiJgoSRGVsZXRlVGFza1Jlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgEIisKC1VuZG9SZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAIlkKDFVuZG9SZXNwb25zZRIiCgh1cHNlcnRlZBgBIAMoCzIQLmRheXBsYW4udjEuVGFzaxITCgtyZW1vdmVkX2lkcxgCIAMoCRIQCghyZXZpc2lvbhgDIAEoBCIrCgtSZWRvUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQCJZCgxSZWRvUmVzcG9uc2USIgoIdXBzZXJ0ZWQYASADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEwoLcmVtb3ZlZF9pZHMYAiADKAkSEAoIcmV2aXNpb24YAyABKAQiFQoTV2F0Y2hDaGFuZ2VzUmVxdWVzdCJ7ChRXYXRjaENoYW5nZXNSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoBBIYChBvcmlnaW5fY2xpZW50X2lkGAIgASgJEiIKCHVwc2VydGVkGAMgAygLMhAuZGF5cGxhbi52MS5UYXNrEhMKC3JlbW92ZWRfaWRzGAQgAygJIhgKFkdldFBlbmRpbmdDb3VudFJlcXVlc3QiKAoXR2V0UGVuZGluZ0NvdW50UmVzcG9uc2USDQoFY291bnQYASABKAUiGgoYV2F0Y2hQZW5kaW5nQ291bnRSZXF1ZXN0IioKGVdhdGNoUGVuZGluZ0NvdW50UmVzcG9uc2USDQoFY291bnQYASABKAUimAIKEExpbmtUYXNrc1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQESJgoUcHJlcmVxdWlzaXRlX3Rhc2tfaWQYAyABKAlCCLpIBXIDsAEBEi4KBGtpbmQYBCABKA4yFC5kYXlwbGFuLnYxLkxpbmtLaW5kQgq6SAeCAQQQASAAOnO6SHAabgoTbGlua190YXNrcy5kaXN0aW5jdBIsdGFza19pZCBhbmQgcHJlcmVxdWlzaXRlX3Rhc2tfaWQgbXVzdCBkaWZmZXIaKXRoaXMudGFza19pZCAhPSB0aGlzLnByZXJlcXVpc2l0ZV90YXNrX2lkIkkKEUxpbmtUYXNrc1Jlc3BvbnNlEiIKCHVwc2VydGVkGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEItcBChJVbmxpbmtUYXNrc1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQESHwoNb3RoZXJfdGFza19pZBgDIAEoCUIIukgFcgOwAQE6Z7pIZBpiChV1bmxpbmtfdGFza3MuZGlzdGluY3QSJXRhc2tfaWQgYW5kIG90aGVyX3Rhc2tfaWQgbXVzdCBkaWZmZXIaInRoaXMudGFza19pZCAhPSB0aGlzLm90aGVyX3Rhc2tfaWQiSwoTVW5saW5rVGFza3NSZXNwb25zZRIiCgh1cHNlcnRlZBgBIAMoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCLkAgobU2VhcmNoTGlua0NhbmRpZGF0ZXNSZXF1ZXN0EhkKB3Rhc2tfaWQYASABKAlCCLpIBXIDsAEBEhcKBXF1ZXJ5GAIgASgJQgi6SAVyAxjoBxL0AQoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZULTAbpIzwG6AcgBCiBzZWFyY2hfbGlua19jYW5kaWRhdGVzLmRheS52YWxpZBI1ZGF5IG11c3QgaGF2ZSB5ZWFyIDEuLjk5OTksIG1vbnRoIDEuLjEyIGFuZCBkYXkgMS4uMzEabXRoaXMueWVhciA+PSAxICYmIHRoaXMueWVhciA8PSA5OTk5ICYmIHRoaXMubW9udGggPj0gMSAmJiB0aGlzLm1vbnRoIDw9IDEyICYmIHRoaXMuZGF5ID49IDEgJiYgdGhpcy5kYXkgPD0gMzHIAQESGgoJcGFnZV9zaXplGAQgASgFQge6SAQaAigAIkYKDUxpbmtDYW5kaWRhdGUSHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIVCg1jcmVhdGVzX2N5Y2xlGAIgASgIIk0KHFNlYXJjaExpbmtDYW5kaWRhdGVzUmVzcG9uc2USLQoKY2FuZGlkYXRlcxgBIAMoCzIZLmRheXBsYW4udjEuTGlua0NhbmRpZGF0ZSpeCghQcmlvcml0eRIYChRQUklPUklUWV9VTlNQRUNJRklFRBAAEhAKDFBSSU9SSVRZX0xPVxABEhMKD1BSSU9SSVRZX01FRElVTRACEhEKDVBSSU9SSVRZX0hJR0gQAypPCgVQaGFzZRIVChFQSEFTRV9VTlNQRUNJRklFRBAAEg4KClBIQVNFX1RPRE8QARIPCgtQSEFTRV9ET0lORxACEg4KClBIQVNFX0RPTkUQAypZCghMaW5rS2luZBIZChVMSU5LX0tJTkRfVU5TUEVDSUZJRUQQABIYChRMSU5LX0tJTkRfQkxPQ0tFRF9CWRABEhgKFExJTktfS0lORF9ERVBFTkRTX09OEAIqiAEKCExpbmtSb2xlEhkKFUxJTktfUk9MRV9VTlNQRUNJRklFRBAAEhgKFExJTktfUk9MRV9CTE9DS0VEX0JZEAESFAoQTElOS19ST0xFX0JMT0NLUxACEhgKFExJTktfUk9MRV9ERVBFTkRTX09OEAMSFwoTTElOS19ST0xFX05FRURFRF9CWRAEMtUPCg5QbGFubmVyU2VydmljZRJnCgtHZXRTbmFwc2hvdBIeLmRheXBsYW4udjEuR2V0U25hcHNob3RSZXF1ZXN0Gh8uZGF5cGxhbi52MS5HZXRTbmFwc2hvdFJlc3BvbnNlIheQAgGC0+STAg4SDC92MS9zbmFwc2hvdBJYCgdBZGRUYXNrEhouZGF5cGxhbi52MS5BZGRUYXNrUmVxdWVzdBobLmRheXBsYW4udjEuQWRkVGFza1Jlc3BvbnNlIhSC0+STAg46ASoiCS92MS90YXNrcxJuCgpVcGRhdGVUYXNrEh0uZGF5cGxhbi52MS5VcGRhdGVUYXNrUmVxdWVzdBoeLmRheXBsYW4udjEuVXBkYXRlVGFza1Jlc3BvbnNlIiGC0+STAhs6BHRhc2syEy92MS90YXNrcy97dGFzay5pZH0SegoMQ29tcGxldGVUYXNrEh8uZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXF1ZXN0GiAuZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXNwb25zZSIngtPkkwIhOgEqIhwvdjEvdGFza3Mve3Rhc2tfaWR9OmNvbXBsZXRlEoIBCg5VbmNvbXBsZXRlVGFzaxIhLmRheXBsYW4udjEuVW5jb21wbGV0ZVRhc2tSZXF1ZXN0GiIuZGF5cGxhbi52MS5VbmNvbXBsZXRlVGFza1Jlc3BvbnNlIimC0+STAiM6ASoiHi92MS90YXNrcy97dGFza19pZH06dW5jb21wbGV0ZRJuCglTdGFydFRhc2sSHC5kYXlwbGFuLnYxLlN0YXJ0VGFza1JlcXVlc3QaHS5kYXlwbGFuLnYxLlN0YXJ0VGFza1Jlc3BvbnNlIiSC0+STAh46ASoiGS92MS90YXNrcy97dGFza19pZH06c3RhcnQSagoIU3RvcFRhc2sSGy5kYXlwbGFuLnYxLlN0b3BUYXNrUmVxdWVzdBocLmRheXBsYW4udjEuU3RvcFRhc2tSZXNwb25zZSIjgtPkkwIdOgEqIhgvdjEvdGFza3Mve3Rhc2tfaWR9OnN0b3ASegoLU2V0UHJpb3JpdHkSHi5kYXlwbGFuLnYxLlNldFByaW9yaXR5UmVxdWVzdBofLmRheXBsYW4udjEuU2V0UHJpb3JpdHlSZXNwb25zZSIqgtPkkwIkOgEqIh8vdjEvdGFza3Mve3Rhc2tfaWR9OnNldFByaW9yaXR5EmoKCE1vdmVUYXNrEhsuZGF5cGxhbi52MS5Nb3ZlVGFza1JlcXVlc3QaHC5kYXlwbGFuLnYxLk1vdmVUYXNrUmVzcG9uc2UiI4LT5JMCHToBKiIYL3YxL3Rhc2tzL3t0YXNrX2lkfTptb3ZlEmgKCkRlbGV0ZVRhc2sSHS5kYXlwbGFuLnYxLkRlbGV0ZVRhc2tSZXF1ZXN0Gh4uZGF5cGxhbi52MS5EZWxldGVUYXNrUmVzcG9uc2UiG4LT5JMCFSoTL3YxL3Rhc2tzL3t0YXNrX2lkfRJWCgRVbmRvEhcuZGF5cGxhbi52MS5VbmRvUmVxdWVzdBoYLmRheXBsYW4udjEuVW5kb1Jlc3BvbnNlIhuC0+STAhU6ASoiEC92MS9oaXN0b3J5OnVuZG8SVgoEUmVkbxIXLmRheXBsYW4udjEuUmVkb1JlcXVlc3QaGC5kYXlwbGFuLnYxLlJlZG9SZXNwb25zZSIbgtPkkwIVOgEqIhAvdjEvaGlzdG9yeTpyZWRvElMKDFdhdGNoQ2hhbmdlcxIfLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVxdWVzdBogLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVzcG9uc2UwARJ3Cg9HZXRQZW5kaW5nQ291bnQSIi5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlcXVlc3QaIy5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlc3BvbnNlIhuQAgGC0+STAhISEC92MS9wZW5kaW5nQ291bnQSYgoRV2F0Y2hQZW5kaW5nQ291bnQSJC5kYXlwbGFuLnYxLldhdGNoUGVuZGluZ0NvdW50UmVxdWVzdBolLmRheXBsYW4udjEuV2F0Y2hQZW5kaW5nQ291bnRSZXNwb25zZTABEm0KCUxpbmtUYXNrcxIcLmRheXBsYW4udjEuTGlua1Rhc2tzUmVxdWVzdBodLmRheXBsYW4udjEuTGlua1Rhc2tzUmVzcG9uc2UiI4LT5JMCHToBKiIYL3YxL3Rhc2tzL3t0YXNrX2lkfTpsaW5rEnUKC1VubGlua1Rhc2tzEh4uZGF5cGxhbi52MS5VbmxpbmtUYXNrc1JlcXVlc3QaHy5kYXlwbGFuLnYxLlVubGlua1Rhc2tzUmVzcG9uc2UiJYLT5JMCHzoBKiIaL3YxL3Rhc2tzL3t0YXNrX2lkfTp1bmxpbmsSmAEKFFNlYXJjaExpbmtDYW5kaWRhdGVzEicuZGF5cGxhbi52MS5TZWFyY2hMaW5rQ2FuZGlkYXRlc1JlcXVlc3QaKC5kYXlwbGFuLnYxLlNlYXJjaExpbmtDYW5kaWRhdGVzUmVzcG9uc2UiLZACAYLT5JMCJBIiL3YxL3Rhc2tzL3t0YXNrX2lkfS9saW5rQ2FuZGlkYXRlc0KdAQoOY29tLmRheXBsYW4udjFCDFBsYW5uZXJQcm90b1ABWjRnaXRodWIuY29tL25hY3gvZGF5cGxhbi9hcGkvZ2VuL2RheXBsYW4vdjE7ZGF5cGxhbnYxogIDRFhYqgIKRGF5cGxhbi5WMcoCCkRheXBsYW5cVjHiAhZEYXlwbGFuXFYxXEdQQk1ldGFkYXRh6gILRGF5cGxhbjo6VjFiBnByb3RvMw", [file_buf_validate_validate, file_google_api_annotations, file_google_protobuf_field_mask, file_google_protobuf_timestamp, file_google_type_date]);
+
+/**
+ * TaskLink is one live link as seen from a task.
+ *
+ * @generated from message dayplan.v1.TaskLink
+ */
+export type TaskLink = Message<"dayplan.v1.TaskLink"> & {
+  /**
+   * ID of the task at the other end.
+   *
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * How the link reads from this task.
+   *
+   * @generated from field: dayplan.v1.LinkRole role = 2;
+   */
+  role: LinkRole;
+};
+
+/**
+ * Describes the message dayplan.v1.TaskLink.
+ * Use `create(TaskLinkSchema)` to create a new message.
+ */
+export const TaskLinkSchema: GenMessage<TaskLink> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 0);
 
 /**
  * Task is a unit of work planned for a day.
@@ -129,6 +157,23 @@ export type Task = Message<"dayplan.v1.Task"> & {
    * @generated from field: google.protobuf.Timestamp completed_at = 13;
    */
   completedAt?: Timestamp | undefined;
+
+  /**
+   * Live links of the task (links to deleted tasks are hidden), sorted by role then task ID.
+   * The other task may be outside the requested range, and links of related tasks may name
+   * tasks not in the snapshot. No fixed bound per task. Output only; ignored in requests.
+   *
+   * @generated from field: repeated dayplan.v1.TaskLink links = 14;
+   */
+  links: TaskLink[];
+
+  /**
+   * Whether any task that blocks this one is unfinished. Derived by the server. Output only;
+   * ignored in requests.
+   *
+   * @generated from field: bool blocked = 15;
+   */
+  blocked: boolean;
 };
 
 /**
@@ -136,7 +181,7 @@ export type Task = Message<"dayplan.v1.Task"> & {
  * Use `create(TaskSchema)` to create a new message.
  */
 export const TaskSchema: GenMessage<Task> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 0);
+  messageDesc(file_dayplan_v1_planner, 1);
 
 /**
  * GetSnapshotRequest selects a page of the tasks in a range of days.
@@ -179,7 +224,7 @@ export type GetSnapshotRequest = Message<"dayplan.v1.GetSnapshotRequest"> & {
  * Use `create(GetSnapshotRequestSchema)` to create a new message.
  */
 export const GetSnapshotRequestSchema: GenMessage<GetSnapshotRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 1);
+  messageDesc(file_dayplan_v1_planner, 2);
 
 /**
  * GetSnapshotResponse is one page of a snapshot.
@@ -207,6 +252,16 @@ export type GetSnapshotResponse = Message<"dayplan.v1.GetSnapshotResponse"> & {
    * @generated from field: string next_page_token = 3;
    */
   nextPageToken: string;
+
+  /**
+   * Live tasks at the other end of a link of a task in this page and not in it (any day), at
+   * most one entry per distinct task, so a client can show every link without extra reads. A
+   * task may appear in several pages. Bounded by the links of the page's tasks (not by
+   * page_size); BenchmarkSnapshot with links guards the budget.
+   *
+   * @generated from field: repeated dayplan.v1.Task related = 4;
+   */
+  related: Task[];
 };
 
 /**
@@ -214,7 +269,7 @@ export type GetSnapshotResponse = Message<"dayplan.v1.GetSnapshotResponse"> & {
  * Use `create(GetSnapshotResponseSchema)` to create a new message.
  */
 export const GetSnapshotResponseSchema: GenMessage<GetSnapshotResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 2);
+  messageDesc(file_dayplan_v1_planner, 3);
 
 /**
  * AddTaskRequest creates a task.
@@ -268,7 +323,7 @@ export type AddTaskRequest = Message<"dayplan.v1.AddTaskRequest"> & {
  * Use `create(AddTaskRequestSchema)` to create a new message.
  */
 export const AddTaskRequestSchema: GenMessage<AddTaskRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 3);
+  messageDesc(file_dayplan_v1_planner, 4);
 
 /**
  * AddTaskResponse is the outcome of AddTask.
@@ -296,7 +351,7 @@ export type AddTaskResponse = Message<"dayplan.v1.AddTaskResponse"> & {
  * Use `create(AddTaskResponseSchema)` to create a new message.
  */
 export const AddTaskResponseSchema: GenMessage<AddTaskResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 4);
+  messageDesc(file_dayplan_v1_planner, 5);
 
 /**
  * UpdateTaskRequest changes the free-text fields of a task named by update_mask.
@@ -339,7 +394,7 @@ export type UpdateTaskRequest = Message<"dayplan.v1.UpdateTaskRequest"> & {
  * Use `create(UpdateTaskRequestSchema)` to create a new message.
  */
 export const UpdateTaskRequestSchema: GenMessage<UpdateTaskRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 5);
+  messageDesc(file_dayplan_v1_planner, 6);
 
 /**
  * UpdateTaskResponse is the outcome of UpdateTask.
@@ -367,7 +422,7 @@ export type UpdateTaskResponse = Message<"dayplan.v1.UpdateTaskResponse"> & {
  * Use `create(UpdateTaskResponseSchema)` to create a new message.
  */
 export const UpdateTaskResponseSchema: GenMessage<UpdateTaskResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 6);
+  messageDesc(file_dayplan_v1_planner, 7);
 
 /**
  * CompleteTaskRequest marks a task done.
@@ -395,7 +450,7 @@ export type CompleteTaskRequest = Message<"dayplan.v1.CompleteTaskRequest"> & {
  * Use `create(CompleteTaskRequestSchema)` to create a new message.
  */
 export const CompleteTaskRequestSchema: GenMessage<CompleteTaskRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 7);
+  messageDesc(file_dayplan_v1_planner, 8);
 
 /**
  * CompleteTaskResponse is the outcome of CompleteTask.
@@ -423,7 +478,7 @@ export type CompleteTaskResponse = Message<"dayplan.v1.CompleteTaskResponse"> & 
  * Use `create(CompleteTaskResponseSchema)` to create a new message.
  */
 export const CompleteTaskResponseSchema: GenMessage<CompleteTaskResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 8);
+  messageDesc(file_dayplan_v1_planner, 9);
 
 /**
  * UncompleteTaskRequest marks a done task as not done.
@@ -451,7 +506,7 @@ export type UncompleteTaskRequest = Message<"dayplan.v1.UncompleteTaskRequest"> 
  * Use `create(UncompleteTaskRequestSchema)` to create a new message.
  */
 export const UncompleteTaskRequestSchema: GenMessage<UncompleteTaskRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 9);
+  messageDesc(file_dayplan_v1_planner, 10);
 
 /**
  * UncompleteTaskResponse is the outcome of UncompleteTask.
@@ -479,7 +534,7 @@ export type UncompleteTaskResponse = Message<"dayplan.v1.UncompleteTaskResponse"
  * Use `create(UncompleteTaskResponseSchema)` to create a new message.
  */
 export const UncompleteTaskResponseSchema: GenMessage<UncompleteTaskResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 10);
+  messageDesc(file_dayplan_v1_planner, 11);
 
 /**
  * StartTaskRequest marks a task in progress.
@@ -507,7 +562,7 @@ export type StartTaskRequest = Message<"dayplan.v1.StartTaskRequest"> & {
  * Use `create(StartTaskRequestSchema)` to create a new message.
  */
 export const StartTaskRequestSchema: GenMessage<StartTaskRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 11);
+  messageDesc(file_dayplan_v1_planner, 12);
 
 /**
  * StartTaskResponse is the outcome of StartTask.
@@ -535,7 +590,7 @@ export type StartTaskResponse = Message<"dayplan.v1.StartTaskResponse"> & {
  * Use `create(StartTaskResponseSchema)` to create a new message.
  */
 export const StartTaskResponseSchema: GenMessage<StartTaskResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 12);
+  messageDesc(file_dayplan_v1_planner, 13);
 
 /**
  * StopTaskRequest marks a task in progress as not started.
@@ -563,7 +618,7 @@ export type StopTaskRequest = Message<"dayplan.v1.StopTaskRequest"> & {
  * Use `create(StopTaskRequestSchema)` to create a new message.
  */
 export const StopTaskRequestSchema: GenMessage<StopTaskRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 13);
+  messageDesc(file_dayplan_v1_planner, 14);
 
 /**
  * StopTaskResponse is the outcome of StopTask.
@@ -591,7 +646,7 @@ export type StopTaskResponse = Message<"dayplan.v1.StopTaskResponse"> & {
  * Use `create(StopTaskResponseSchema)` to create a new message.
  */
 export const StopTaskResponseSchema: GenMessage<StopTaskResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 14);
+  messageDesc(file_dayplan_v1_planner, 15);
 
 /**
  * SetPriorityRequest sets or clears the priority of a task.
@@ -627,7 +682,7 @@ export type SetPriorityRequest = Message<"dayplan.v1.SetPriorityRequest"> & {
  * Use `create(SetPriorityRequestSchema)` to create a new message.
  */
 export const SetPriorityRequestSchema: GenMessage<SetPriorityRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 15);
+  messageDesc(file_dayplan_v1_planner, 16);
 
 /**
  * SetPriorityResponse is the outcome of SetPriority.
@@ -655,7 +710,7 @@ export type SetPriorityResponse = Message<"dayplan.v1.SetPriorityResponse"> & {
  * Use `create(SetPriorityResponseSchema)` to create a new message.
  */
 export const SetPriorityResponseSchema: GenMessage<SetPriorityResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 16);
+  messageDesc(file_dayplan_v1_planner, 17);
 
 /**
  * MoveTaskRequest places a task in a day's order.
@@ -713,7 +768,7 @@ export type MoveTaskRequest = Message<"dayplan.v1.MoveTaskRequest"> & {
  * Use `create(MoveTaskRequestSchema)` to create a new message.
  */
 export const MoveTaskRequestSchema: GenMessage<MoveTaskRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 17);
+  messageDesc(file_dayplan_v1_planner, 18);
 
 /**
  * MoveTaskResponse is the outcome of MoveTask.
@@ -741,7 +796,7 @@ export type MoveTaskResponse = Message<"dayplan.v1.MoveTaskResponse"> & {
  * Use `create(MoveTaskResponseSchema)` to create a new message.
  */
 export const MoveTaskResponseSchema: GenMessage<MoveTaskResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 18);
+  messageDesc(file_dayplan_v1_planner, 19);
 
 /**
  * DeleteTaskRequest removes a task.
@@ -769,7 +824,7 @@ export type DeleteTaskRequest = Message<"dayplan.v1.DeleteTaskRequest"> & {
  * Use `create(DeleteTaskRequestSchema)` to create a new message.
  */
 export const DeleteTaskRequestSchema: GenMessage<DeleteTaskRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 19);
+  messageDesc(file_dayplan_v1_planner, 20);
 
 /**
  * DeleteTaskResponse is the outcome of DeleteTask.
@@ -790,7 +845,7 @@ export type DeleteTaskResponse = Message<"dayplan.v1.DeleteTaskResponse"> & {
  * Use `create(DeleteTaskResponseSchema)` to create a new message.
  */
 export const DeleteTaskResponseSchema: GenMessage<DeleteTaskResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 20);
+  messageDesc(file_dayplan_v1_planner, 21);
 
 /**
  * UndoRequest reverts the most recent undoable command of a client.
@@ -811,7 +866,7 @@ export type UndoRequest = Message<"dayplan.v1.UndoRequest"> & {
  * Use `create(UndoRequestSchema)` to create a new message.
  */
 export const UndoRequestSchema: GenMessage<UndoRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 21);
+  messageDesc(file_dayplan_v1_planner, 22);
 
 /**
  * UndoResponse is the change applied by Undo.
@@ -820,7 +875,8 @@ export const UndoRequestSchema: GenMessage<UndoRequest> = /*@__PURE__*/
  */
 export type UndoResponse = Message<"dayplan.v1.UndoResponse"> & {
   /**
-   * Tasks restored or changed by the undo, in their new state.
+   * Tasks restored or changed by the undo, in their new state, including the tasks whose links
+   * or blocked state it changed.
    *
    * @generated from field: repeated dayplan.v1.Task upserted = 1;
    */
@@ -846,7 +902,7 @@ export type UndoResponse = Message<"dayplan.v1.UndoResponse"> & {
  * Use `create(UndoResponseSchema)` to create a new message.
  */
 export const UndoResponseSchema: GenMessage<UndoResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 22);
+  messageDesc(file_dayplan_v1_planner, 23);
 
 /**
  * RedoRequest re-applies the most recently undone command of a client.
@@ -867,7 +923,7 @@ export type RedoRequest = Message<"dayplan.v1.RedoRequest"> & {
  * Use `create(RedoRequestSchema)` to create a new message.
  */
 export const RedoRequestSchema: GenMessage<RedoRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 23);
+  messageDesc(file_dayplan_v1_planner, 24);
 
 /**
  * RedoResponse is the change applied by Redo.
@@ -876,7 +932,8 @@ export const RedoRequestSchema: GenMessage<RedoRequest> = /*@__PURE__*/
  */
 export type RedoResponse = Message<"dayplan.v1.RedoResponse"> & {
   /**
-   * Tasks created or changed by the redo, in their new state.
+   * Tasks created or changed by the redo, in their new state, including the tasks whose links
+   * or blocked state it changed.
    *
    * @generated from field: repeated dayplan.v1.Task upserted = 1;
    */
@@ -902,7 +959,7 @@ export type RedoResponse = Message<"dayplan.v1.RedoResponse"> & {
  * Use `create(RedoResponseSchema)` to create a new message.
  */
 export const RedoResponseSchema: GenMessage<RedoResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 24);
+  messageDesc(file_dayplan_v1_planner, 25);
 
 /**
  * WatchChangesRequest subscribes to the change stream. It has no parameters.
@@ -917,7 +974,7 @@ export type WatchChangesRequest = Message<"dayplan.v1.WatchChangesRequest"> & {
  * Use `create(WatchChangesRequestSchema)` to create a new message.
  */
 export const WatchChangesRequestSchema: GenMessage<WatchChangesRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 25);
+  messageDesc(file_dayplan_v1_planner, 26);
 
 /**
  * WatchChangesResponse is one change, or the baseline message that opens the stream.
@@ -940,7 +997,8 @@ export type WatchChangesResponse = Message<"dayplan.v1.WatchChangesResponse"> & 
   originClientId: string;
 
   /**
-   * Tasks created or updated by the change, in their new state.
+   * Tasks created or updated by the change, in their new state, including the tasks whose
+   * links or blocked state it changed (e.g. the dependents of a completed blocker).
    *
    * @generated from field: repeated dayplan.v1.Task upserted = 3;
    */
@@ -959,7 +1017,7 @@ export type WatchChangesResponse = Message<"dayplan.v1.WatchChangesResponse"> & 
  * Use `create(WatchChangesResponseSchema)` to create a new message.
  */
 export const WatchChangesResponseSchema: GenMessage<WatchChangesResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 26);
+  messageDesc(file_dayplan_v1_planner, 27);
 
 /**
  * GetPendingCountRequest asks for the current pending count. It has no fields.
@@ -974,7 +1032,7 @@ export type GetPendingCountRequest = Message<"dayplan.v1.GetPendingCountRequest"
  * Use `create(GetPendingCountRequestSchema)` to create a new message.
  */
 export const GetPendingCountRequestSchema: GenMessage<GetPendingCountRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 27);
+  messageDesc(file_dayplan_v1_planner, 28);
 
 /**
  * GetPendingCountResponse carries the pending count.
@@ -995,7 +1053,7 @@ export type GetPendingCountResponse = Message<"dayplan.v1.GetPendingCountRespons
  * Use `create(GetPendingCountResponseSchema)` to create a new message.
  */
 export const GetPendingCountResponseSchema: GenMessage<GetPendingCountResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 28);
+  messageDesc(file_dayplan_v1_planner, 29);
 
 /**
  * WatchPendingCountRequest opens a pending-count stream. It has no fields.
@@ -1010,7 +1068,7 @@ export type WatchPendingCountRequest = Message<"dayplan.v1.WatchPendingCountRequ
  * Use `create(WatchPendingCountRequestSchema)` to create a new message.
  */
 export const WatchPendingCountRequestSchema: GenMessage<WatchPendingCountRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 29);
+  messageDesc(file_dayplan_v1_planner, 30);
 
 /**
  * WatchPendingCountResponse is one value of the pending count.
@@ -1031,7 +1089,237 @@ export type WatchPendingCountResponse = Message<"dayplan.v1.WatchPendingCountRes
  * Use `create(WatchPendingCountResponseSchema)` to create a new message.
  */
 export const WatchPendingCountResponseSchema: GenMessage<WatchPendingCountResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 30);
+  messageDesc(file_dayplan_v1_planner, 31);
+
+/**
+ * LinkTasksRequest links task_id (the dependent) to prerequisite_task_id.
+ *
+ * @generated from message dayplan.v1.LinkTasksRequest
+ */
+export type LinkTasksRequest = Message<"dayplan.v1.LinkTasksRequest"> & {
+  /**
+   * Client issuing the command; scopes undo history (1..64 characters).
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * ID of the dependent task: the one that is blocked by, or depends on, the prerequisite.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * ID of the prerequisite task the dependent waits on.
+   *
+   * @generated from field: string prerequisite_task_id = 3;
+   */
+  prerequisiteTaskId: string;
+
+  /**
+   * Kind of link, read as "task_id <kind> prerequisite_task_id".
+   *
+   * @generated from field: dayplan.v1.LinkKind kind = 4;
+   */
+  kind: LinkKind;
+};
+
+/**
+ * Describes the message dayplan.v1.LinkTasksRequest.
+ * Use `create(LinkTasksRequestSchema)` to create a new message.
+ */
+export const LinkTasksRequestSchema: GenMessage<LinkTasksRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 32);
+
+/**
+ * LinkTasksResponse is the outcome of LinkTasks.
+ *
+ * @generated from message dayplan.v1.LinkTasksResponse
+ */
+export type LinkTasksResponse = Message<"dayplan.v1.LinkTasksResponse"> & {
+  /**
+   * Tasks whose links or blocked state changed (both ends of the link, and the other end of a
+   * replaced link), with their new state. Empty when nothing changed.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 1;
+   */
+  upserted: Task[];
+
+  /**
+   * Revision after the command; unchanged when the link already existed (no undo step).
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.LinkTasksResponse.
+ * Use `create(LinkTasksResponseSchema)` to create a new message.
+ */
+export const LinkTasksResponseSchema: GenMessage<LinkTasksResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 33);
+
+/**
+ * UnlinkTasksRequest removes the link between task_id and other_task_id, in either direction.
+ *
+ * @generated from message dayplan.v1.UnlinkTasksRequest
+ */
+export type UnlinkTasksRequest = Message<"dayplan.v1.UnlinkTasksRequest"> & {
+  /**
+   * Client issuing the command; scopes undo history (1..64 characters).
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * ID of one of the two linked tasks.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * ID of the other linked task.
+   *
+   * @generated from field: string other_task_id = 3;
+   */
+  otherTaskId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.UnlinkTasksRequest.
+ * Use `create(UnlinkTasksRequestSchema)` to create a new message.
+ */
+export const UnlinkTasksRequestSchema: GenMessage<UnlinkTasksRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 34);
+
+/**
+ * UnlinkTasksResponse is the outcome of UnlinkTasks.
+ *
+ * @generated from message dayplan.v1.UnlinkTasksResponse
+ */
+export type UnlinkTasksResponse = Message<"dayplan.v1.UnlinkTasksResponse"> & {
+  /**
+   * Both tasks with their new links and blocked state. Empty when nothing changed.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 1;
+   */
+  upserted: Task[];
+
+  /**
+   * Revision after the command; unchanged when there was no link (no undo step).
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.UnlinkTasksResponse.
+ * Use `create(UnlinkTasksResponseSchema)` to create a new message.
+ */
+export const UnlinkTasksResponseSchema: GenMessage<UnlinkTasksResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 35);
+
+/**
+ * SearchLinkCandidatesRequest asks which tasks task_id can be linked to.
+ *
+ * @generated from message dayplan.v1.SearchLinkCandidatesRequest
+ */
+export type SearchLinkCandidatesRequest = Message<"dayplan.v1.SearchLinkCandidatesRequest"> & {
+  /**
+   * ID of the task to link from.
+   *
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * Title fragment to match (at most 1000 characters). Leading and trailing spaces are ignored;
+   * a blank query lists the tasks of day.
+   *
+   * @generated from field: string query = 2;
+   */
+  query: string;
+
+  /**
+   * Day the user is viewing: an empty query lists it, and matches sort by distance to it.
+   *
+   * @generated from field: google.type.Date day = 3;
+   */
+  day?: Date | undefined;
+
+  /**
+   * Maximum number of candidates; 0 means 20, and larger values are clamped to 20. Results
+   * beyond 20 are not reachable: this is a bounded type-ahead with no page token (ADR 0018).
+   *
+   * @generated from field: int32 page_size = 4;
+   */
+  pageSize: number;
+};
+
+/**
+ * Describes the message dayplan.v1.SearchLinkCandidatesRequest.
+ * Use `create(SearchLinkCandidatesRequestSchema)` to create a new message.
+ */
+export const SearchLinkCandidatesRequestSchema: GenMessage<SearchLinkCandidatesRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 36);
+
+/**
+ * LinkCandidate is a task that can be linked to.
+ *
+ * @generated from message dayplan.v1.LinkCandidate
+ */
+export type LinkCandidate = Message<"dayplan.v1.LinkCandidate"> & {
+  /**
+   * The candidate task, with its links and blocked state. Its notes are always empty here, to
+   * keep each keystroke's response small; read the task itself for its notes.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Whether linking the requesting task as blocked by this one would create a cycle, computed
+   * as if any existing link between the two tasks were replaced first. Such a BLOCKED_BY link is
+   * rejected; a DEPENDS_ON link is not.
+   *
+   * @generated from field: bool creates_cycle = 2;
+   */
+  createsCycle: boolean;
+};
+
+/**
+ * Describes the message dayplan.v1.LinkCandidate.
+ * Use `create(LinkCandidateSchema)` to create a new message.
+ */
+export const LinkCandidateSchema: GenMessage<LinkCandidate> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 37);
+
+/**
+ * SearchLinkCandidatesResponse is the outcome of SearchLinkCandidates.
+ *
+ * @generated from message dayplan.v1.SearchLinkCandidatesResponse
+ */
+export type SearchLinkCandidatesResponse = Message<"dayplan.v1.SearchLinkCandidatesResponse"> & {
+  /**
+   * Matching candidates, closest to the requested day first.
+   *
+   * @generated from field: repeated dayplan.v1.LinkCandidate candidates = 1;
+   */
+  candidates: LinkCandidate[];
+};
+
+/**
+ * Describes the message dayplan.v1.SearchLinkCandidatesResponse.
+ * Use `create(SearchLinkCandidatesResponseSchema)` to create a new message.
+ */
+export const SearchLinkCandidatesResponseSchema: GenMessage<SearchLinkCandidatesResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 38);
 
 /**
  * Priority of a task. Unspecified means no priority.
@@ -1116,6 +1404,89 @@ export const PhaseSchema: GenEnum<Phase> = /*@__PURE__*/
   enumDesc(file_dayplan_v1_planner, 1);
 
 /**
+ * LinkKind is the kind of a link, read from the dependent task (task_id): "task_id <kind>
+ * prerequisite_task_id", the same reading as LinkRole on Task.links.
+ *
+ * @generated from enum dayplan.v1.LinkKind
+ */
+export enum LinkKind {
+  /**
+   * Unknown kind; rejected in requests.
+   *
+   * @generated from enum value: LINK_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Hard: task_id is blocked by prerequisite_task_id while that task is unfinished.
+   *
+   * @generated from enum value: LINK_KIND_BLOCKED_BY = 1;
+   */
+  BLOCKED_BY = 1,
+
+  /**
+   * Soft: task_id depends on prerequisite_task_id (informational only).
+   *
+   * @generated from enum value: LINK_KIND_DEPENDS_ON = 2;
+   */
+  DEPENDS_ON = 2,
+}
+
+/**
+ * Describes the enum dayplan.v1.LinkKind.
+ */
+export const LinkKindSchema: GenEnum<LinkKind> = /*@__PURE__*/
+  enumDesc(file_dayplan_v1_planner, 2);
+
+/**
+ * LinkRole is how a link reads from the task that carries it.
+ *
+ * @generated from enum dayplan.v1.LinkRole
+ */
+export enum LinkRole {
+  /**
+   * Unknown role; never sent by the server.
+   *
+   * @generated from enum value: LINK_ROLE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * This task is blocked by the other task while that one is unfinished.
+   *
+   * @generated from enum value: LINK_ROLE_BLOCKED_BY = 1;
+   */
+  BLOCKED_BY = 1,
+
+  /**
+   * This task blocks the other task.
+   *
+   * @generated from enum value: LINK_ROLE_BLOCKS = 2;
+   */
+  BLOCKS = 2,
+
+  /**
+   * This task depends on the other task (soft).
+   *
+   * @generated from enum value: LINK_ROLE_DEPENDS_ON = 3;
+   */
+  DEPENDS_ON = 3,
+
+  /**
+   * The other task depends on this task (soft).
+   *
+   * @generated from enum value: LINK_ROLE_NEEDED_BY = 4;
+   */
+  NEEDED_BY = 4,
+}
+
+/**
+ * Describes the enum dayplan.v1.LinkRole.
+ */
+export const LinkRoleSchema: GenEnum<LinkRole> = /*@__PURE__*/
+  enumDesc(file_dayplan_v1_planner, 3);
+
+/**
  * PlannerService is the application API of dayplan. Every consumer (the desktop UI today; a
  * phone/web UI or a CLI later) talks to the core only through this service.
  *
@@ -1126,6 +1497,9 @@ export const PhaseSchema: GenEnum<Phase> = /*@__PURE__*/
  *   - Days are calendar dates without time or time zone (google.type.Date).
  *   - Mutation responses carry the revision after the change; an unchanged revision means the
  *     command changed nothing and recorded no undo step.
+ *   - Tasks whose links or blocked state change as a consequence of a command (e.g. dependents
+ *     of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
+ *     command's response carries only its own tasks.
  *
  * @generated from service dayplan.v1.PlannerService
  */
@@ -1173,7 +1547,8 @@ export const PlannerService: GenService<{
   /**
    * CompleteTask marks a task done now. Its day and creation time never change. Completing a
    * done task is a no-op: it keeps its completed_at, records no undo step and returns the
-   * unchanged revision.
+   * unchanged revision. Its dependents' blocked state changes are delivered through
+   * WatchChanges.
    * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
    *
    * @generated from rpc dayplan.v1.PlannerService.CompleteTask
@@ -1184,7 +1559,8 @@ export const PlannerService: GenService<{
     output: typeof CompleteTaskResponseSchema;
   },
   /**
-   * UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+   * UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op. Its
+   * dependents' blocked state changes are delivered through WatchChanges.
    * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
    *
    * @generated from rpc dayplan.v1.PlannerService.UncompleteTask
@@ -1256,7 +1632,9 @@ export const PlannerService: GenService<{
     output: typeof MoveTaskResponseSchema;
   },
   /**
-   * DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+   * DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged, with its
+   * links. While a task is deleted its links are hidden and don't block; the changes to the
+   * linked tasks are delivered through WatchChanges.
    * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
    *
    * @generated from rpc dayplan.v1.PlannerService.DeleteTask
@@ -1270,7 +1648,8 @@ export const PlannerService: GenService<{
    * Undo reverts the most recent undoable command of client_id. With nothing to undo it
    * succeeds, changes nothing and returns the unchanged revision.
    * Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-   * reverted against the current state.
+   * reverted against the current state; FAILED_PRECONDITION when reverting it would create a
+   * cycle of BLOCKED_BY links. A failed undo keeps the step.
    *
    * @generated from rpc dayplan.v1.PlannerService.Undo
    */
@@ -1283,7 +1662,8 @@ export const PlannerService: GenService<{
    * Redo re-applies the most recently undone command of client_id. Any new command of that
    * client clears what can be redone.
    * Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-   * re-applied against the current state.
+   * re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
+   * a cycle of BLOCKED_BY links. A failed redo keeps the step.
    *
    * @generated from rpc dayplan.v1.PlannerService.Redo
    */
@@ -1297,7 +1677,8 @@ export const PlannerService: GenService<{
    * carries only the current revision and confirms the subscription is live; to never miss a
    * change, clients watch first, then call GetSnapshot, then apply the changes whose revision
    * is newer than the snapshot's. A client that falls behind gets an ABORTED error and should
-   * start over.
+   * start over. Each change also carries the tasks whose links or blocked state it changed
+   * (e.g. the dependents of a completed blocker).
    *
    * @generated from rpc dayplan.v1.PlannerService.WatchChanges
    */
@@ -1333,6 +1714,48 @@ export const PlannerService: GenService<{
     methodKind: "server_streaming";
     input: typeof WatchPendingCountRequestSchema;
     output: typeof WatchPendingCountResponseSchema;
+  },
+  /**
+   * LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
+   * the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
+   * two tasks: linking a linked pair again with another kind or direction replaces the link, and
+   * the same link again changes nothing (unchanged revision, no undo step). Undoable.
+   * Errors: INVALID_ARGUMENT (same task twice, unspecified kind), NOT_FOUND for an unknown or
+   * deleted task, FAILED_PRECONDITION when a BLOCKED_BY link would create a cycle.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.LinkTasks
+   */
+  linkTasks: {
+    methodKind: "unary";
+    input: typeof LinkTasksRequestSchema;
+    output: typeof LinkTasksResponseSchema;
+  },
+  /**
+   * UnlinkTasks removes the link between two tasks, whatever its kind or direction. Removing a
+   * link that doesn't exist changes nothing (unchanged revision, no undo step). Undoable.
+   * Errors: INVALID_ARGUMENT (same task twice), NOT_FOUND for an unknown or deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.UnlinkTasks
+   */
+  unlinkTasks: {
+    methodKind: "unary";
+    input: typeof UnlinkTasksRequestSchema;
+    output: typeof UnlinkTasksResponseSchema;
+  },
+  /**
+   * SearchLinkCandidates returns the tasks a task can be linked to: unfinished, top-level tasks
+   * from any day, other than the task itself, whose title contains the query (case-insensitive),
+   * closest to the given day first. Leading and trailing whitespace in the query is ignored; a
+   * blank query returns the given day's tasks, carried-over ones included, in list order. Returns
+   * at most 20 tasks; it is a bounded type-ahead, not a list.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.SearchLinkCandidates
+   */
+  searchLinkCandidates: {
+    methodKind: "unary";
+    input: typeof SearchLinkCandidatesRequestSchema;
+    output: typeof SearchLinkCandidatesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_dayplan_v1_planner, 0);
