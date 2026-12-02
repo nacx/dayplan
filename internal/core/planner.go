@@ -476,6 +476,21 @@ func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error
 	return ev, nil
 }
 
+// LinkTasks implements Planner.
+func (s *Service) LinkTasks(context.Context, LinkTasks) (ChangeEvent, error) {
+	return ChangeEvent{}, fmt.Errorf("%w: LinkTasks", ErrNotImplemented)
+}
+
+// UnlinkTasks implements Planner.
+func (s *Service) UnlinkTasks(context.Context, UnlinkTasks) (ChangeEvent, error) {
+	return ChangeEvent{}, fmt.Errorf("%w: UnlinkTasks", ErrNotImplemented)
+}
+
+// SearchLinkCandidates implements Planner.
+func (s *Service) SearchLinkCandidates(context.Context, CandidateQuery) ([]Candidate, error) {
+	return nil, fmt.Errorf("%w: SearchLinkCandidates", ErrNotImplemented)
+}
+
 // Subscribe implements Planner.
 func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 	ch := make(chan ChangeEvent, subscriberBuffer)

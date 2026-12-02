@@ -60,9 +60,9 @@ Each seam has one implementation today; the interface exists because a second is
   updates the in-memory graph and publishes a `ChangeEvent`. A store failure leaves state
   unchanged. Commands carry a `ClientID`: undo history is per client, and clients recognise
   their own changes when they echo back.
-- **Undo** (ADR 0005, 0013): every command records one undo step, the before and after state of
-  each task it touched. Each client has its own undo and redo stacks in the core (100 steps,
-  64 clients, in memory). Undo applies the "before" states and redo the "after" states through
+- **Undo** (ADR 0005, 0013, 0018): every command records one undo step, the before and after
+  state of each task and each link pair it touched. Each client has its own undo and redo
+  stacks in the core (100 steps, 64 clients, in memory). Undo applies the "before" states and redo the "after" states through
   the same path as any command. Deletes are soft (`deleted_at`), so undoing one is an upsert.
   Consecutive steps of one kind on one task coalesce (an edit session, a run of priority changes)
   until another step, an undo or a redo ends the run.
@@ -72,7 +72,8 @@ Each seam has one implementation today; the interface exists because a second is
 
 `tasks`: `id`, `parent_id` (subtasks), `day` (subtasks carry their parent's), `rank`, `title`,
 `notes`, `priority`, `phase`, `completed_at`, `snoozed_until_day`, `postpone_count`, timestamps,
-`deleted_at`. `task_links`: `from_id`, `to_id`, `kind` (`blocks` hard, `depends_on` soft).
+`deleted_at`. `task_links`: `from_id` (the prerequisite), `to_id` (the dependent), `kind`
+(`blocks` hard, `depends_on` soft); at most one link per unordered pair of tasks (ADR 0018).
 
 Rules (in `domain` and `core`, unit-tested):
 - **Carry-over.** Unfinished tasks from past days show on today until done (`domain.Task.InRange`).
@@ -83,7 +84,8 @@ Rules (in `domain` and `core`, unit-tested):
 - **Schedule / postpone / drag to a day** set `day`; postpone also bumps `postpone_count`.
 - **Snooze** hides a task until a day without changing its `day`.
 - **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished. Cycles
-  are rejected. `depends_on` is informational.
+  are rejected. `depends_on` is informational. A link is live while both its tasks are live, so
+  a deleted task's links are hidden and come back when the delete is undone (ADR 0018).
 - **Order** within `(day, parent)` uses fractional ranks: a move rewrites only the moved task.
 
 ## Performance

@@ -13,7 +13,8 @@ paths:
         Redo re-applies the most recently undone command of client_id. Any new command of that
          client clears what can be redone.
          Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-         re-applied against the current state.
+         re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
+         a cycle of BLOCKED_BY links. A failed redo keeps the step.
       operationId: dayplan.v1.PlannerService.Redo
       requestBody:
         content:
@@ -43,7 +44,8 @@ paths:
         Undo reverts the most recent undoable command of client_id. With nothing to undo it
          succeeds, changes nothing and returns the unchanged revision.
          Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-         reverted against the current state.
+         reverted against the current state; FAILED_PRECONDITION when reverting it would create a
+         cycle of BLOCKED_BY links. A failed undo keeps the step.
       operationId: dayplan.v1.PlannerService.Undo
       requestBody:
         content:
@@ -285,7 +287,9 @@ paths:
         - dayplan.v1.PlannerService
       summary: DeleteTask
       description: |-
-        DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+        DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged, with its
+         links. While a task is deleted its links are hidden and don't block; the changes to the
+         linked tasks are delivered through WatchChanges.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
       operationId: dayplan.v1.PlannerService.DeleteTask
       parameters:
@@ -318,6 +322,85 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.DeleteTaskResponse'
+  /v1/tasks/{taskId}/linkCandidates:
+    get:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: SearchLinkCandidates
+      description: |-
+        SearchLinkCandidates returns the tasks a task can be linked to: unfinished, top-level tasks
+         from any day, other than the task itself, whose title contains the query (case-insensitive),
+         closest to the given day first. An empty query returns the given day's tasks, carried-over
+         ones included, in list order. Returns at most 20 tasks; it is a bounded type-ahead, not a list.
+         Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+      operationId: dayplan.v1.PlannerService.SearchLinkCandidates
+      parameters:
+        - name: taskId
+          in: path
+          description: ID of the task to link from.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+        - name: query
+          in: query
+          description: Title fragment to match (at most 1000 characters); empty lists the tasks of day.
+          schema:
+            type: string
+            title: query
+            maxLength: 1000
+        - name: day.year
+          in: query
+          description: |-
+            Year of the date. Must be from 1 to 9999, or 0 to specify a date without
+             a year.
+          schema:
+            type: integer
+            title: year
+            format: int32
+        - name: day.month
+          in: query
+          description: |-
+            Month of a year. Must be from 1 to 12, or 0 to specify a year without a
+             month and day.
+          schema:
+            type: integer
+            title: month
+            format: int32
+        - name: day.day
+          in: query
+          description: |-
+            Day of a month. Must be from 1 to 31 and valid for the year and month, or 0
+             to specify a year by itself or a year and month where the day isn't
+             significant.
+          schema:
+            type: integer
+            title: day
+            format: int32
+        - name: pageSize
+          in: query
+          description: |-
+            Maximum number of candidates; 0 means 20, and larger values are clamped to 20. Results
+             beyond 20 are not reachable: this is a bounded type-ahead with no page token (ADR 0018).
+          schema:
+            type: integer
+            title: page_size
+            minimum: 0
+            format: int32
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.SearchLinkCandidatesResponse'
   /v1/tasks/{taskId}:complete:
     post:
       tags:
@@ -326,7 +409,8 @@ paths:
       description: |-
         CompleteTask marks a task done now. Its day and creation time never change. Completing a
          done task is a no-op: it keeps its completed_at, records no undo step and returns the
-         unchanged revision.
+         unchanged revision. Its dependents' blocked state changes are delivered through
+         WatchChanges.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
       operationId: dayplan.v1.PlannerService.CompleteTask
       parameters:
@@ -367,6 +451,71 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.CompleteTaskResponse'
+  /v1/tasks/{taskId}:link:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: LinkTasks
+      description: |-
+        LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
+         the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
+         two tasks: linking a linked pair again with another kind or direction replaces the link, and
+         the same link again changes nothing (unchanged revision, no undo step). Undoable.
+         Errors: INVALID_ARGUMENT (same task twice, unspecified kind), NOT_FOUND for an unknown or
+         deleted task, FAILED_PRECONDITION when a BLOCKED_BY link would create a cycle.
+      operationId: dayplan.v1.PlannerService.LinkTasks
+      parameters:
+        - name: taskId
+          in: path
+          description: 'ID of the dependent task: the one that is blocked by, or depends on, the prerequisite.'
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command; scopes undo history (1..64 characters).
+                prerequisiteTaskId:
+                  type: string
+                  title: prerequisite_task_id
+                  format: uuid
+                  description: ID of the prerequisite task the dependent waits on.
+                kind:
+                  not:
+                    enum:
+                      - LINK_KIND_UNSPECIFIED
+                  title: kind
+                  description: Kind of link, read as "task_id <kind> prerequisite_task_id".
+                  $ref: '#/components/schemas/dayplan.v1.LinkKind'
+              title: LinkTasksRequest
+              additionalProperties: false
+              description: |
+                LinkTasksRequest links task_id (the dependent) to prerequisite_task_id.
+                link_tasks.distinct // task_id and prerequisite_task_id must differ
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.LinkTasksResponse'
   /v1/tasks/{taskId}:move:
     post:
       tags:
@@ -615,7 +764,8 @@ paths:
         - dayplan.v1.PlannerService
       summary: UncompleteTask
       description: |-
-        UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+        UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op. Its
+         dependents' blocked state changes are delivered through WatchChanges.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
       operationId: dayplan.v1.PlannerService.UncompleteTask
       parameters:
@@ -656,6 +806,61 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.UncompleteTaskResponse'
+  /v1/tasks/{taskId}:unlink:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: UnlinkTasks
+      description: |-
+        UnlinkTasks removes the link between two tasks, whatever its kind or direction. Removing a
+         link that doesn't exist changes nothing (unchanged revision, no undo step). Undoable.
+         Errors: INVALID_ARGUMENT (same task twice), NOT_FOUND for an unknown or deleted task.
+      operationId: dayplan.v1.PlannerService.UnlinkTasks
+      parameters:
+        - name: taskId
+          in: path
+          description: ID of one of the two linked tasks.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command; scopes undo history (1..64 characters).
+                otherTaskId:
+                  type: string
+                  title: other_task_id
+                  format: uuid
+                  description: ID of the other linked task.
+              title: UnlinkTasksRequest
+              additionalProperties: false
+              description: |
+                UnlinkTasksRequest removes the link between task_id and other_task_id, in either direction.
+                unlink_tasks.distinct // task_id and other_task_id must differ
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.UnlinkTasksResponse'
 components:
   schemas:
     dayplan.v1.AddTaskRequest:
@@ -836,9 +1041,108 @@ components:
           type: string
           title: next_page_token
           description: Token for the next page; empty on the last page.
+        related:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: related
+          description: |-
+            Live tasks at the other end of a link of a task in this page and not in it (any day), at
+             most one entry per distinct task, so a client can show every link without extra reads. A
+             task may appear in several pages. Bounded by the links of the page's tasks (not by
+             page_size); BenchmarkSnapshot with links guards the budget.
       title: GetSnapshotResponse
       additionalProperties: false
       description: GetSnapshotResponse is one page of a snapshot.
+    dayplan.v1.LinkCandidate:
+      type: object
+      properties:
+        task:
+          title: task
+          description: |-
+            The candidate task, with its links and blocked state. Its notes are always empty here, to
+             keep each keystroke's response small; read the task itself for its notes.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        createsCycle:
+          type: boolean
+          title: creates_cycle
+          description: |-
+            Whether linking the requesting task as blocked by this one would create a cycle, computed
+             as if any existing link between the two tasks were replaced first. Such a BLOCKED_BY link is
+             rejected; a DEPENDS_ON link is not.
+      title: LinkCandidate
+      additionalProperties: false
+      description: LinkCandidate is a task that can be linked to.
+    dayplan.v1.LinkKind:
+      type: string
+      title: LinkKind
+      enum:
+        - LINK_KIND_UNSPECIFIED
+        - LINK_KIND_BLOCKED_BY
+        - LINK_KIND_DEPENDS_ON
+      description: |-
+        LinkKind is the kind of a link, read from the dependent task (task_id): "task_id <kind>
+         prerequisite_task_id", the same reading as LinkRole on Task.links.
+    dayplan.v1.LinkRole:
+      type: string
+      title: LinkRole
+      enum:
+        - LINK_ROLE_UNSPECIFIED
+        - LINK_ROLE_BLOCKED_BY
+        - LINK_ROLE_BLOCKS
+        - LINK_ROLE_DEPENDS_ON
+        - LINK_ROLE_NEEDED_BY
+      description: LinkRole is how a link reads from the task that carries it.
+    dayplan.v1.LinkTasksRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command; scopes undo history (1..64 characters).
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: 'ID of the dependent task: the one that is blocked by, or depends on, the prerequisite.'
+        prerequisiteTaskId:
+          type: string
+          title: prerequisite_task_id
+          format: uuid
+          description: ID of the prerequisite task the dependent waits on.
+        kind:
+          not:
+            enum:
+              - LINK_KIND_UNSPECIFIED
+          title: kind
+          description: Kind of link, read as "task_id <kind> prerequisite_task_id".
+          $ref: '#/components/schemas/dayplan.v1.LinkKind'
+      title: LinkTasksRequest
+      additionalProperties: false
+      description: |
+        LinkTasksRequest links task_id (the dependent) to prerequisite_task_id.
+        link_tasks.distinct // task_id and prerequisite_task_id must differ
+    dayplan.v1.LinkTasksResponse:
+      type: object
+      properties:
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks whose links or blocked state changed (both ends of the link, and the other end of a
+             replaced link), with their new state. Empty when nothing changed.
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the link already existed (no undo step).
+      title: LinkTasksResponse
+      additionalProperties: false
+      description: LinkTasksResponse is the outcome of LinkTasks.
     dayplan.v1.MoveTaskRequest:
       type: object
       properties:
@@ -936,7 +1240,9 @@ components:
           items:
             $ref: '#/components/schemas/dayplan.v1.Task'
           title: upserted
-          description: Tasks created or changed by the redo, in their new state.
+          description: |-
+            Tasks created or changed by the redo, in their new state, including the tasks whose links
+             or blocked state it changed.
         removedIds:
           type: array
           items:
@@ -951,6 +1257,50 @@ components:
       title: RedoResponse
       additionalProperties: false
       description: RedoResponse is the change applied by Redo.
+    dayplan.v1.SearchLinkCandidatesRequest:
+      type: object
+      properties:
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: ID of the task to link from.
+        query:
+          type: string
+          title: query
+          maxLength: 1000
+          description: Title fragment to match (at most 1000 characters); empty lists the tasks of day.
+        day:
+          title: day
+          description: |
+            Day the user is viewing: an empty query lists it, and matches sort by distance to it.
+            search_link_candidates.day.valid // day must have year 1..9999, month 1..12 and day 1..31
+          $ref: '#/components/schemas/google.type.Date'
+        pageSize:
+          type: integer
+          title: page_size
+          minimum: 0
+          format: int32
+          description: |-
+            Maximum number of candidates; 0 means 20, and larger values are clamped to 20. Results
+             beyond 20 are not reachable: this is a bounded type-ahead with no page token (ADR 0018).
+      title: SearchLinkCandidatesRequest
+      required:
+        - day
+      additionalProperties: false
+      description: SearchLinkCandidatesRequest asks which tasks task_id can be linked to.
+    dayplan.v1.SearchLinkCandidatesResponse:
+      type: object
+      properties:
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.LinkCandidate'
+          title: candidates
+          description: Matching candidates, closest to the requested day first.
+      title: SearchLinkCandidatesResponse
+      additionalProperties: false
+      description: SearchLinkCandidatesResponse is the outcome of SearchLinkCandidates.
     dayplan.v1.SetPriorityRequest:
       type: object
       properties:
@@ -1115,9 +1465,38 @@ components:
           title: completed_at
           description: When the task was completed; unset while it isn't done.
           $ref: '#/components/schemas/google.protobuf.Timestamp'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.TaskLink'
+          title: links
+          description: |-
+            Live links of the task (links to deleted tasks are hidden), sorted by role then task ID.
+             The other task may be outside the requested range, and links of related tasks may name
+             tasks not in the snapshot. No fixed bound per task. Output only; ignored in requests.
+        blocked:
+          type: boolean
+          title: blocked
+          description: |-
+            Whether any task that blocks this one is unfinished. Derived by the server. Output only;
+             ignored in requests.
       title: Task
       additionalProperties: false
       description: Task is a unit of work planned for a day.
+    dayplan.v1.TaskLink:
+      type: object
+      properties:
+        taskId:
+          type: string
+          title: task_id
+          description: ID of the task at the other end.
+        role:
+          title: role
+          description: How the link reads from this task.
+          $ref: '#/components/schemas/dayplan.v1.LinkRole'
+      title: TaskLink
+      additionalProperties: false
+      description: TaskLink is one live link as seen from a task.
     dayplan.v1.UncompleteTaskRequest:
       type: object
       properties:
@@ -1170,7 +1549,9 @@ components:
           items:
             $ref: '#/components/schemas/dayplan.v1.Task'
           title: upserted
-          description: Tasks restored or changed by the undo, in their new state.
+          description: |-
+            Tasks restored or changed by the undo, in their new state, including the tasks whose links
+             or blocked state it changed.
         removedIds:
           type: array
           items:
@@ -1185,6 +1566,47 @@ components:
       title: UndoResponse
       additionalProperties: false
       description: UndoResponse is the change applied by Undo.
+    dayplan.v1.UnlinkTasksRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command; scopes undo history (1..64 characters).
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: ID of one of the two linked tasks.
+        otherTaskId:
+          type: string
+          title: other_task_id
+          format: uuid
+          description: ID of the other linked task.
+      title: UnlinkTasksRequest
+      additionalProperties: false
+      description: |
+        UnlinkTasksRequest removes the link between task_id and other_task_id, in either direction.
+        unlink_tasks.distinct // task_id and other_task_id must differ
+    dayplan.v1.UnlinkTasksResponse:
+      type: object
+      properties:
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: Both tasks with their new links and blocked state. Empty when nothing changed.
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when there was no link (no undo step).
+      title: UnlinkTasksResponse
+      additionalProperties: false
+      description: UnlinkTasksResponse is the outcome of UnlinkTasks.
     dayplan.v1.UpdateTaskRequest:
       type: object
       properties:
@@ -1259,7 +1681,9 @@ components:
           items:
             $ref: '#/components/schemas/dayplan.v1.Task'
           title: upserted
-          description: Tasks created or updated by the change, in their new state.
+          description: |-
+            Tasks created or updated by the change, in their new state, including the tasks whose
+             links or blocked state it changed (e.g. the dependents of a completed blocker).
         removedIds:
           type: array
           items:
@@ -1377,3 +1801,6 @@ tags:
          - Days are calendar dates without time or time zone (google.type.Date).
          - Mutation responses carry the revision after the change; an unchanged revision means the
            command changed nothing and recorded no undo step.
+         - Tasks whose links or blocked state change as a consequence of a command (e.g. dependents
+           of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
+           command's response carries only its own tasks.

@@ -34,8 +34,8 @@ type ClientID string
 //
 // Every command validates its Client (1..64 characters) and returns an error wrapping ErrInvalid
 // for bad input, ErrNotFound for an unknown or deleted task, ErrConflict for an ID that was
-// already used, and ErrPrecondition for a valid command that doesn't fit the current state. A
-// failed command changes nothing.
+// already used, and ErrPrecondition for a valid command that doesn't fit the current state (such
+// as a cycle of Blocks links). A failed command changes nothing.
 type Planner interface {
 	// Snapshot returns one page of the tasks in [q.From, q.To] (see domain.Task.InRange), in
 	// (day, rank, id) order, and the revision it corresponds to.
@@ -87,6 +87,18 @@ type Planner interface {
 	// whenever it changes, after a change is applied or when the local day rolls over. A slow
 	// reader is never dropped: it gets the latest value. The channel is closed when ctx is done.
 	WatchPendingCount(ctx context.Context) <-chan int
+	// LinkTasks links cmd.Dependent to cmd.Prereq with cmd.Kind, replacing any link between
+	// the two. The same link again changes nothing: no undo step, and the revision stays the
+	// same. A Blocks link that would create a cycle is ErrPrecondition.
+	LinkTasks(ctx context.Context, cmd LinkTasks) (ChangeEvent, error)
+	// UnlinkTasks removes the link between cmd.A and cmd.B, whatever its kind or direction.
+	// Without a link it changes nothing and records no undo step.
+	UnlinkTasks(ctx context.Context, cmd UnlinkTasks) (ChangeEvent, error)
+	// SearchLinkCandidates returns at most q.Limit (clamped to MaxCandidates) live, top-level,
+	// unfinished tasks other than q.For that it can be linked to: those whose title contains
+	// q.Query (case-insensitive), closest to q.Near first, or, for an empty query, the tasks of
+	// q.Near (carried-over ones included) in list order.
+	SearchLinkCandidates(ctx context.Context, q CandidateQuery) ([]Candidate, error)
 }
 
 // Option configures a Service.
@@ -130,6 +142,11 @@ type Snapshot struct {
 	Revision uint64
 	// NextPageToken fetches the next page; "" on the last page.
 	NextPageToken string
+	// Related are the live tasks at the other end of a link of a task in Tasks that aren't in
+	// Tasks (any day), each once.
+	Related []domain.Task
+	// Relations are the derived link state of every task in Tasks and Related.
+	Relations map[domain.ID]Relations
 }
 
 // Result is the outcome of a command on one task: the task after it and the revision after
@@ -137,6 +154,8 @@ type Snapshot struct {
 type Result struct {
 	Task     domain.Task
 	Revision uint64
+	// Relations are the derived link state of Task.
+	Relations Relations
 }
 
 // AddTask is the command to create a task.
@@ -223,12 +242,74 @@ type DeleteTask struct {
 	ID     domain.ID
 }
 
+// LinkTasks is the command to link a task to another task it waits on.
+type LinkTasks struct {
+	Client ClientID
+	// Dependent is the task that is blocked by, or depends on, Prereq.
+	Dependent domain.ID
+	// Prereq is the task Dependent waits on. It must differ from Dependent.
+	Prereq domain.ID
+	// Kind is the kind of link: domain.LinkBlocks or domain.LinkDependsOn.
+	Kind domain.LinkKind
+}
+
+// UnlinkTasks is the command to remove the link between two tasks, whatever its kind or
+// direction.
+type UnlinkTasks struct {
+	Client ClientID
+	A, B   domain.ID
+}
+
+// MaxCandidates is the largest number of candidates SearchLinkCandidates returns.
+const MaxCandidates = 20
+
+// CandidateQuery asks which tasks For can be linked to.
+type CandidateQuery struct {
+	For domain.ID
+	// Query is a title fragment, matched case-insensitively after trimming; "" lists the tasks
+	// of Near (carried-over ones included).
+	Query string
+	// Near is the viewed day: an empty Query lists it, and matches sort by distance to it.
+	Near domain.Day
+	// Limit is the maximum number of candidates: 0 or more than MaxCandidates means
+	// MaxCandidates (clamped, never rejected); a negative Limit is ErrInvalid.
+	Limit int
+}
+
+// Candidate is a task that CandidateQuery.For may be linked to.
+type Candidate struct {
+	Task domain.Task
+	// Relations are the candidate's own links and blocked state.
+	Relations Relations
+	// Cycle reports whether linking For as blocked by Task would create a cycle, as if any
+	// existing link between the two were replaced first.
+	Cycle bool
+}
+
+// LinkRef is one live link as seen from a task.
+type LinkRef struct {
+	// Other is the task at the other end.
+	Other domain.ID
+	// Role is how the link reads from the task.
+	Role domain.LinkRole
+}
+
+// Relations are a task's derived link state: its live links (both ends live) and whether it is
+// blocked. They are derived on read, never stored.
+type Relations struct {
+	// Links are sorted by Role, then Other.
+	Links   []LinkRef
+	Blocked bool
+}
+
 // ChangeEvent describes one applied command.
 type ChangeEvent struct {
 	Revision uint64
 	Origin   ClientID
 	Upserted []domain.Task
 	Removed  []domain.ID
+	// Relations are the derived link state of every task in Upserted.
+	Relations map[domain.ID]Relations
 }
 
 // Store persists tasks. The core keeps the whole task graph in memory, so the store is only
@@ -237,6 +318,9 @@ type ChangeEvent struct {
 type Store interface {
 	// Load returns every live task.
 	Load(ctx context.Context) ([]domain.Task, error)
+	// LoadLinks returns every stored link, whatever the state of its tasks (links of deleted
+	// tasks are kept, so undoing the delete restores them).
+	LoadLinks(ctx context.Context) ([]domain.Link, error)
 	// Apply persists a mutation atomically.
 	Apply(ctx context.Context, m Mutation) error
 }
@@ -248,6 +332,11 @@ type Mutation struct {
 	Insert []domain.Task
 	Upsert []domain.Task
 	Remove []domain.ID
+	// LinkUpsert stores links, each replacing any link on the same domain.Pair.
+	LinkUpsert []domain.Link
+	// LinkRemove deletes the link on each pair; an absent link is not an error. Removes are
+	// applied before upserts.
+	LinkRemove []domain.Pair
 }
 
 // Clock tells the current time. Injected so day rules can be tested.
@@ -270,6 +359,9 @@ var (
 	// soft-deleted. Store.Apply returns it for a conflicting Mutation.Insert.
 	ErrConflict = errors.New("already exists")
 	// ErrPrecondition is returned (wrapped) when a command is valid but doesn't apply to the
-	// current state, such as neighbours that are no longer adjacent.
+	// current state, such as neighbours that are no longer adjacent or a link that would create a
+	// cycle.
 	ErrPrecondition = errors.New("failed precondition")
+	// ErrNotImplemented is returned (wrapped) by Planner methods whose behaviour isn't built yet.
+	ErrNotImplemented = errors.New("not implemented")
 )

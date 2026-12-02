@@ -127,6 +127,11 @@ func (s *Store) Load(ctx context.Context) ([]domain.Task, error) {
 	return out, rows.Err()
 }
 
+// LoadLinks implements core.Store.
+func (s *Store) LoadLinks(context.Context) ([]domain.Link, error) {
+	return nil, nil // task_links is read once the core uses links
+}
+
 // Apply implements core.Store.
 func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {

@@ -85,7 +85,9 @@ var phaseToProto = map[domain.Phase]dayplanv1.Phase{
 	domain.PhaseDone:  dayplanv1.Phase_PHASE_DONE,
 }
 
-func taskToProto(t domain.Task) *dayplanv1.Task {
+// taskToProto maps a task and its derived link state. Taking rel makes every call site say
+// where the task's relations come from.
+func taskToProto(t domain.Task, _ core.Relations) *dayplanv1.Task {
 	return &dayplanv1.Task{
 		Id:            string(t.ID),
 		ParentId:      string(t.ParentID),
@@ -106,7 +108,7 @@ func taskToProto(t domain.Task) *dayplanv1.Task {
 func tasksToProto(ts []domain.Task) []*dayplanv1.Task {
 	out := make([]*dayplanv1.Task, len(ts))
 	for i, t := range ts {
-		out[i] = taskToProto(t)
+		out[i] = taskToProto(t, core.Relations{})
 	}
 	return out
 }

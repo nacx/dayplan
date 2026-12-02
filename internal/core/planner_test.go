@@ -50,6 +50,8 @@ func (m *memStore) Load(context.Context) ([]domain.Task, error) {
 	return out, nil
 }
 
+func (m *memStore) LoadLinks(context.Context) ([]domain.Link, error) { return nil, nil }
+
 func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 	if m.err != nil {
 		return m.err

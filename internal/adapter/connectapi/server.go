@@ -77,7 +77,7 @@ func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.Add
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
 // UpdateTask implements dayplanv1connect.PlannerServiceHandler.
@@ -90,7 +90,7 @@ func (s *Server) UpdateTask(ctx context.Context, req *connect.Request[dayplanv1.
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.UpdateTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.UpdateTaskResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
 // CompleteTask implements dayplanv1connect.PlannerServiceHandler.
@@ -102,7 +102,7 @@ func (s *Server) CompleteTask(ctx context.Context, req *connect.Request[dayplanv
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.CompleteTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.CompleteTaskResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
 // UncompleteTask implements dayplanv1connect.PlannerServiceHandler.
@@ -114,7 +114,7 @@ func (s *Server) UncompleteTask(ctx context.Context, req *connect.Request[daypla
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.UncompleteTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.UncompleteTaskResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
 // StartTask implements dayplanv1connect.PlannerServiceHandler.
@@ -126,7 +126,7 @@ func (s *Server) StartTask(ctx context.Context, req *connect.Request[dayplanv1.S
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.StartTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.StartTaskResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
 // StopTask implements dayplanv1connect.PlannerServiceHandler.
@@ -138,7 +138,7 @@ func (s *Server) StopTask(ctx context.Context, req *connect.Request[dayplanv1.St
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.StopTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.StopTaskResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
 // SetPriority implements dayplanv1connect.PlannerServiceHandler.
@@ -160,7 +160,7 @@ func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.SetPriorityResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.SetPriorityResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
 // MoveTask implements dayplanv1connect.PlannerServiceHandler.
@@ -180,7 +180,7 @@ func (s *Server) MoveTask(ctx context.Context, req *connect.Request[dayplanv1.Mo
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.MoveTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.MoveTaskResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
 // DeleteTask implements dayplanv1connect.PlannerServiceHandler.
@@ -242,6 +242,36 @@ func (s *Server) WatchChanges(ctx context.Context, _ *connect.Request[dayplanv1.
 	}
 }
 
+// LinkTasks implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) LinkTasks(ctx context.Context, req *connect.Request[dayplanv1.LinkTasksRequest]) (*connect.Response[dayplanv1.LinkTasksResponse], error) {
+	_, err := s.planner.LinkTasks(ctx, core.LinkTasks{
+		Client:    core.ClientID(req.Msg.GetClientId()),
+		Dependent: domain.ID(req.Msg.GetTaskId()),
+		Prereq:    domain.ID(req.Msg.GetPrerequisiteTaskId()),
+	})
+	return nil, toConnectError(err)
+}
+
+// UnlinkTasks implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) UnlinkTasks(ctx context.Context, req *connect.Request[dayplanv1.UnlinkTasksRequest]) (*connect.Response[dayplanv1.UnlinkTasksResponse], error) {
+	_, err := s.planner.UnlinkTasks(ctx, core.UnlinkTasks{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		A:      domain.ID(req.Msg.GetTaskId()),
+		B:      domain.ID(req.Msg.GetOtherTaskId()),
+	})
+	return nil, toConnectError(err)
+}
+
+// SearchLinkCandidates implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SearchLinkCandidates(ctx context.Context, req *connect.Request[dayplanv1.SearchLinkCandidatesRequest]) (*connect.Response[dayplanv1.SearchLinkCandidatesResponse], error) {
+	_, err := s.planner.SearchLinkCandidates(ctx, core.CandidateQuery{
+		For:   domain.ID(req.Msg.GetTaskId()),
+		Query: req.Msg.GetQuery(),
+		Limit: int(req.Msg.GetPageSize()),
+	})
+	return nil, toConnectError(err)
+}
+
 // GetPendingCount implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) GetPendingCount(ctx context.Context, _ *connect.Request[dayplanv1.GetPendingCountRequest]) (*connect.Response[dayplanv1.GetPendingCountResponse], error) {
 	n, err := s.planner.PendingCount(ctx)
@@ -285,6 +315,8 @@ func toConnectError(err error) error {
 		return connect.NewError(connect.CodeAlreadyExists, err)
 	case errors.Is(err, core.ErrPrecondition):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, core.ErrNotImplemented):
+		return connect.NewError(connect.CodeUnimplemented, err)
 	default:
 		return connect.NewError(connect.CodeInternal, err)
 	}
