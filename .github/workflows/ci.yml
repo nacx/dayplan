@@ -48,6 +48,18 @@ jobs:
       - uses: ./.github/actions/setup
       - run: make test
 
+  e2e:
+    name: end-to-end tests (WebKit)
+    runs-on: ubuntu-latest
+    env:
+      GOFLAGS: -tags=purego
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      # WebKit needs system libraries on Linux; make test-e2e installs the browser itself.
+      - run: cd test/e2e && npm ci && npx playwright install-deps webkit
+      - run: make test-e2e
+
   check:
     name: generated code, license headers and formatting are committed
     runs-on: ubuntu-latest
@@ -63,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # `make breaking` compares against main
+          fetch-depth: 0 # `make breaking` compares against origin/main
       - uses: ./.github/actions/setup
         with:
           node: "false"
@@ -72,7 +84,7 @@ jobs:
   build:
     # macOS runners are expensive and queue for long: only build once the cheap
     # Linux checks pass.
-    needs: [lint, check, test]
+    needs: [lint, check, test, e2e]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +97,7 @@ jobs:
     needs:
       - lint
       - test
+      - e2e
       - check
       - breaking
       - build

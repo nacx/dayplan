@@ -1,0 +1,87 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package domain
+
+import (
+	"testing"
+	"time"
+)
+
+func TestTaskInRange(t *testing.T) {
+	from, to := NewDay(2026, 12, 1), NewDay(2026, 12, 7)
+	at := func(d Day) time.Time { return time.Date(d.Year, d.Month, d.Day, 15, 0, 0, 0, time.UTC) }
+	tests := []struct {
+		name string
+		task Task
+		want bool
+	}{
+		{"inside", Task{Day: from.AddDays(2)}, true},
+		{"after range", Task{Day: to.AddDays(1)}, false},
+		{"unfinished before range carries over", Task{Day: from.AddDays(-3)}, true},
+		{"done before range", Task{Day: from.AddDays(-3), Phase: PhaseDone}, false},
+		{"done inside", Task{Day: to, Phase: PhaseDone}, true},
+		{"carried over, completed within range", Task{Day: from.AddDays(-3), Phase: PhaseDone, CompletedAt: at(from)}, true},
+		{"carried over, completed before range", Task{Day: from.AddDays(-3), Phase: PhaseDone, CompletedAt: at(from.AddDays(-1))}, false},
+		{"planned after range, completed within range", Task{Day: to.AddDays(2), Phase: PhaseDone, CompletedAt: at(to)}, true},
+		{"planned after range, completed after range", Task{Day: to.AddDays(2), Phase: PhaseDone, CompletedAt: at(to.AddDays(1))}, false},
+		{"not done ignores a stale completion time", Task{Day: to.AddDays(2), CompletedAt: at(from)}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.task.InRange(from, to); got != tt.want {
+				t.Errorf("InRange = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTaskCompleteAndReopen(t *testing.T) {
+	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	later := at.Add(time.Hour)
+	task := Task{ID: "t1", Day: DayOf(created), Rank: "V", Title: "file taxes", CreatedAt: created, UpdatedAt: created}
+
+	tests := []struct {
+		name string
+		got  Task
+		want Task
+	}{
+		{
+			name: "complete an open task",
+			got:  task.Complete(at),
+			want: Task{ID: "t1", Day: DayOf(created), Rank: "V", Title: "file taxes", Phase: PhaseDone, CreatedAt: created, UpdatedAt: at, CompletedAt: at},
+		},
+		{
+			name: "reopen a done task",
+			got:  task.Complete(at).Reopen(later),
+			want: Task{ID: "t1", Day: DayOf(created), Rank: "V", Title: "file taxes", Phase: PhaseTodo, CreatedAt: created, UpdatedAt: later},
+		},
+		{
+			name: "reopen a task in progress",
+			got:  Task{ID: "t1", Phase: PhaseDoing, CreatedAt: created}.Reopen(later),
+			want: Task{ID: "t1", Phase: PhaseTodo, CreatedAt: created, UpdatedAt: later},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Errorf("got  %+v\nwant %+v", tt.got, tt.want)
+			}
+		})
+	}
+	if task.Done() || !task.CompletedAt.IsZero() {
+		t.Errorf("Complete changed the receiver: %+v", task)
+	}
+}

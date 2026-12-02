@@ -33,3 +33,18 @@ export function addDays(d: Date, n: number): Date {
   out.setDate(out.getDate() + n);
   return out;
 }
+
+/** Whether two times fall on the same local calendar day. */
+export function isSameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+/** Milliseconds from `now` to the next local midnight (days can be 23 or 25 hours long). */
+export function msUntilNextDay(now: Date): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next.getTime() - now.getTime();
+}

@@ -16,7 +16,7 @@
 
 # 11. Intent RPCs, paginated reads, optimistic UI
 
-**Status:** accepted (2026-12-01)
+**Status:** accepted (2026-12-01), refined by [0014](0014-optimistic-overlay-client-ids.md)
 
 **Context.** The core is command-based: one undoable command per user intent (ADR 0005). The UI
 must never wait (tenet 9) and never make the user click through pages (tenet 3). Lists of tasks

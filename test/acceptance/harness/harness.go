@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package acceptance_test
+// Package harness wires the real stack (SQLite store, core, Connect API) for the acceptance
+// tests in test/acceptance and its per-feature folders, and fixes the time they run at.
+package harness
 
 import (
 	"context"
@@ -21,6 +23,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"google.golang.org/genproto/googleapis/type/date"
 
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
@@ -32,12 +36,15 @@ type fixedClock time.Time
 
 func (c fixedClock) Now() time.Time { return time.Time(c) }
 
-// now is the fixed "current time" every acceptance test runs at.
-var now = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
+// Now is the fixed "current time" every acceptance test runs at.
+var Now = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
 
-// newClient wires the real stack (sqlite store, core, Connect handler) behind an HTTP test
+// Today is the calendar day of Now.
+var Today = &date.Date{Year: 2026, Month: 12, Day: 1}
+
+// NewClient wires the real stack (sqlite store, core, Connect handler) behind an HTTP test
 // server, exactly as main does, and returns a generated client for it.
-func newClient(t *testing.T) dayplanv1connect.PlannerServiceClient {
+func NewClient(t testing.TB) dayplanv1connect.PlannerServiceClient {
 	t.Helper()
 	ctx := context.Background()
 	store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "dayplan.db"))
@@ -45,7 +52,7 @@ func newClient(t *testing.T) dayplanv1connect.PlannerServiceClient {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	planner, err := core.New(ctx, store, fixedClock(now))
+	planner, err := core.New(ctx, store, fixedClock(Now))
 	if err != nil {
 		t.Fatal(err)
 	}

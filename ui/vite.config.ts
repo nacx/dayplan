@@ -27,6 +27,8 @@ export default defineConfig({
   build: { target: "safari16" },
   test: {
     environment: "jsdom",
+    // A zone with daylight saving time, as the e2e tests, so day math is tested across it.
+    env: { TZ: "Europe/Madrid" },
   },
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
 });

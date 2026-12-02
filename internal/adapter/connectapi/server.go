@@ -29,6 +29,7 @@ import (
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 	"github.com/nacx/dayplan/internal/core"
+	"github.com/nacx/dayplan/internal/domain"
 )
 
 // Server implements dayplanv1connect.PlannerServiceHandler on top of a core.Planner.
@@ -47,27 +48,134 @@ func NewHandler(p core.Planner) (string, http.Handler) {
 
 // GetSnapshot implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1.GetSnapshotRequest]) (*connect.Response[dayplanv1.GetSnapshotResponse], error) {
-	snap, err := s.planner.Snapshot(ctx, dayFromProto(req.Msg.GetFrom()), dayFromProto(req.Msg.GetTo()))
+	snap, err := s.planner.Snapshot(ctx, core.SnapshotQuery{
+		From:      dayFromProto(req.Msg.GetFrom()),
+		To:        dayFromProto(req.Msg.GetTo()),
+		PageSize:  int(req.Msg.GetPageSize()),
+		PageToken: req.Msg.GetPageToken(),
+	})
 	if err != nil {
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&dayplanv1.GetSnapshotResponse{
-		Tasks:    tasksToProto(snap.Tasks),
-		Revision: snap.Revision,
+		Tasks:         tasksToProto(snap.Tasks),
+		Revision:      snap.Revision,
+		NextPageToken: snap.NextPageToken,
 	}), nil
 }
 
 // AddTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.AddTaskRequest]) (*connect.Response[dayplanv1.AddTaskResponse], error) {
-	t, err := s.planner.AddTask(ctx, core.AddTask{
+	res, err := s.planner.AddTask(ctx, core.AddTask{
 		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
 		Title:  req.Msg.GetTitle(),
 		Day:    dayFromProto(req.Msg.GetDay()),
+		After:  domain.ID(req.Msg.GetAfterTaskId()),
 	})
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(t)}), nil
+	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
+// UpdateTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) UpdateTask(ctx context.Context, req *connect.Request[dayplanv1.UpdateTaskRequest]) (*connect.Response[dayplanv1.UpdateTaskResponse], error) {
+	cmd, err := updateFromProto(req.Msg)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.UpdateTask(ctx, cmd)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.UpdateTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
+// CompleteTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) CompleteTask(ctx context.Context, req *connect.Request[dayplanv1.CompleteTaskRequest]) (*connect.Response[dayplanv1.CompleteTaskResponse], error) {
+	res, err := s.planner.CompleteTask(ctx, core.CompleteTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.CompleteTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
+// UncompleteTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) UncompleteTask(ctx context.Context, req *connect.Request[dayplanv1.UncompleteTaskRequest]) (*connect.Response[dayplanv1.UncompleteTaskResponse], error) {
+	res, err := s.planner.UncompleteTask(ctx, core.UncompleteTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.UncompleteTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
+// StartTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) StartTask(ctx context.Context, req *connect.Request[dayplanv1.StartTaskRequest]) (*connect.Response[dayplanv1.StartTaskResponse], error) {
+	res, err := s.planner.StartTask(ctx, core.StartTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.StartTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
+// StopTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) StopTask(ctx context.Context, req *connect.Request[dayplanv1.StopTaskRequest]) (*connect.Response[dayplanv1.StopTaskResponse], error) {
+	res, err := s.planner.StopTask(ctx, core.StopTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.StopTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
+// DeleteTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.DeleteTaskRequest]) (*connect.Response[dayplanv1.DeleteTaskResponse], error) {
+	ev, err := s.planner.DeleteTask(ctx, core.DeleteTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.DeleteTaskResponse{Revision: ev.Revision}), nil
+}
+
+// Undo implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) Undo(ctx context.Context, req *connect.Request[dayplanv1.UndoRequest]) (*connect.Response[dayplanv1.UndoResponse], error) {
+	ev, err := s.planner.Undo(ctx, core.ClientID(req.Msg.GetClientId()))
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.UndoResponse{
+		Upserted:   tasksToProto(ev.Upserted),
+		RemovedIds: idsToProto(ev.Removed),
+		Revision:   ev.Revision,
+	}), nil
+}
+
+// Redo implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) Redo(ctx context.Context, req *connect.Request[dayplanv1.RedoRequest]) (*connect.Response[dayplanv1.RedoResponse], error) {
+	ev, err := s.planner.Redo(ctx, core.ClientID(req.Msg.GetClientId()))
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.RedoResponse{
+		Upserted:   tasksToProto(ev.Upserted),
+		RemovedIds: idsToProto(ev.Removed),
+		Revision:   ev.Revision,
+	}), nil
 }
 
 // WatchChanges implements dayplanv1connect.PlannerServiceHandler.
@@ -91,9 +199,16 @@ func (s *Server) WatchChanges(ctx context.Context, _ *connect.Request[dayplanv1.
 	}
 }
 
+// toConnectError maps core errors to Connect codes; unknown errors are internal.
 func toConnectError(err error) error {
-	if errors.Is(err, core.ErrInvalid) {
+	switch {
+	case errors.Is(err, core.ErrInvalid):
 		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, core.ErrNotFound):
+		return connect.NewError(connect.CodeNotFound, err)
+	case errors.Is(err, core.ErrConflict):
+		return connect.NewError(connect.CodeAlreadyExists, err)
+	default:
+		return connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewError(connect.CodeInternal, err)
 }

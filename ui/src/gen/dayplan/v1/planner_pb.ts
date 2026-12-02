@@ -20,8 +20,8 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import { file_buf_validate_validate } from "../../buf/validate/validate_pb";
 import { file_google_api_annotations } from "../../google/api/annotations_pb";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { FieldMask, Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_field_mask, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Date } from "../../google/type/date_pb";
 import { file_google_type_date } from "../../google/type/date_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -30,7 +30,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dayplan/v1/planner.proto.
  */
 export const file_dayplan_v1_planner: GenFile = /*@__PURE__*/
-  fileDesc("ChhkYXlwbGFuL3YxL3BsYW5uZXIucHJvdG8SCmRheXBsYW4udjEijwMKBFRhc2sSCgoCaWQYASABKAkSEQoJcGFyZW50X2lkGAIgASgJEh4KA2RheRgDIAEoCzIRLmdvb2dsZS50eXBlLkRhdGUSDAoEcmFuaxgEIAEoCRINCgV0aXRsZRgFIAEoCRINCgVub3RlcxgGIAEoCRImCghwcmlvcml0eRgHIAEoDjIULmRheXBsYW4udjEuUHJpb3JpdHkSIAoFcGhhc2UYCCABKA4yES5kYXlwbGFuLnYxLlBoYXNlEigKDXNub296ZWRfdW50aWwYCSABKAsyES5nb29nbGUudHlwZS5EYXRlEhYKDnBvc3Rwb25lX2NvdW50GAogASgFEi4KCmNyZWF0ZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbXBsZXRlZF9hdBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiZAoSR2V0U25hcHNob3RSZXF1ZXN0EicKBGZyb20YASABKAsyES5nb29nbGUudHlwZS5EYXRlQga6SAPIAQESJQoCdG8YAiABKAsyES5nb29nbGUudHlwZS5EYXRlQga6SAPIAQEiSAoTR2V0U25hcHNob3RSZXNwb25zZRIfCgV0YXNrcxgBIAMoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJnCg5BZGRUYXNrUmVxdWVzdBIaCgljbGllbnRfaWQYASABKAlCB7pIBHICEAESGQoFdGl0bGUYAiABKAlCCrpIB3IFEAEY6AcSHgoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZSIxCg9BZGRUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzayIVChNXYXRjaENoYW5nZXNSZXF1ZXN0InsKFFdhdGNoQ2hhbmdlc1Jlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgEEhgKEG9yaWdpbl9jbGllbnRfaWQYAiABKAkSIgoIdXBzZXJ0ZWQYAyADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEwoLcmVtb3ZlZF9pZHMYBCADKAkqXgoIUHJpb3JpdHkSGAoUUFJJT1JJVFlfVU5TUEVDSUZJRUQQABIQCgxQUklPUklUWV9MT1cQARITCg9QUklPUklUWV9NRURJVU0QAhIRCg1QUklPUklUWV9ISUdIEAMqTwoFUGhhc2USFQoRUEhBU0VfVU5TUEVDSUZJRUQQABIOCgpQSEFTRV9UT0RPEAESDwoLUEhBU0VfRE9JTkcQAhIOCgpQSEFTRV9ET05FEAMyqAIKDlBsYW5uZXJTZXJ2aWNlEmcKC0dldFNuYXBzaG90Eh4uZGF5cGxhbi52MS5HZXRTbmFwc2hvdFJlcXVlc3QaHy5kYXlwbGFuLnYxLkdldFNuYXBzaG90UmVzcG9uc2UiF5ACAYLT5JMCDhIML3YxL3NuYXBzaG90ElgKB0FkZFRhc2sSGi5kYXlwbGFuLnYxLkFkZFRhc2tSZXF1ZXN0GhsuZGF5cGxhbi52MS5BZGRUYXNrUmVzcG9uc2UiFILT5JMCDjoBKiIJL3YxL3Rhc2tzElMKDFdhdGNoQ2hhbmdlcxIfLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVxdWVzdBogLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVzcG9uc2UwAUKdAQoOY29tLmRheXBsYW4udjFCDFBsYW5uZXJQcm90b1ABWjRnaXRodWIuY29tL25hY3gvZGF5cGxhbi9hcGkvZ2VuL2RheXBsYW4vdjE7ZGF5cGxhbnYxogIDRFhYqgIKRGF5cGxhbi5WMcoCCkRheXBsYW5cVjHiAhZEYXlwbGFuXFYxXEdQQk1ldGFkYXRh6gILRGF5cGxhbjo6VjFiBnByb3RvMw", [file_buf_validate_validate, file_google_api_annotations, file_google_protobuf_timestamp, file_google_type_date]);
+  fileDesc("ChhkYXlwbGFuL3YxL3BsYW5uZXIucHJvdG8SCmRheXBsYW4udjEijwMKBFRhc2sSCgoCaWQYASABKAkSEQoJcGFyZW50X2lkGAIgASgJEh4KA2RheRgDIAEoCzIRLmdvb2dsZS50eXBlLkRhdGUSDAoEcmFuaxgEIAEoCRINCgV0aXRsZRgFIAEoCRINCgVub3RlcxgGIAEoCRImCghwcmlvcml0eRgHIAEoDjIULmRheXBsYW4udjEuUHJpb3JpdHkSIAoFcGhhc2UYCCABKA4yES5kYXlwbGFuLnYxLlBoYXNlEigKDXNub296ZWRfdW50aWwYCSABKAsyES5nb29nbGUudHlwZS5EYXRlEhYKDnBvc3Rwb25lX2NvdW50GAogASgFEi4KCmNyZWF0ZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbXBsZXRlZF9hdBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAingEKEkdldFNuYXBzaG90UmVxdWVzdBInCgRmcm9tGAEgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZUIGukgDyAEBEiUKAnRvGAIgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZUIGukgDyAEBEhoKCXBhZ2Vfc2l6ZRgDIAEoBUIHukgEGgIoABIcCgpwYWdlX3Rva2VuGAQgASgJQgi6SAVyAxiAECJhChNHZXRTbmFwc2hvdFJlc3BvbnNlEh8KBXRhc2tzGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCSKrAQoOQWRkVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoFdGl0bGUYAiABKAlCCrpIB3IFEAEY6AcSHgoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZRIcCgd0YXNrX2lkGAQgASgJQgu6SAjYAQFyA7ABARIiCg1hZnRlcl90YXNrX2lkGAUgASgJQgu6SAjYAQFyA7ABASJDCg9BZGRUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCK1BQoRVXBkYXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASJgoEdGFzaxgCIAEoCzIQLmRheXBsYW4udjEuVGFza0IGukgDyAEBEpcBCgt1cGRhdGVfbWFzaxgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE1hc2tCZrpIY7oBTAoVdXBkYXRlX21hc2subm9uX2VtcHR5Eh11cGRhdGVfbWFzayBtdXN0IG5vdCBiZSBlbXB0eRoUc2l6ZSh0aGlzLnBhdGhzKSA+IDDIAQHiAQ4SBXRpdGxlEgVub3RlcxIdCgxlZGl0X3Nlc3Npb24YBCABKAlCB7pIBHICGEA6oAO6SJwDGqgBChF1cGRhdGVfdGFzay50aXRsZRIsdGl0bGUgbXVzdCBiZSAxLi4xMDAwIGNoYXJhY3RlcnMgd2hlbiBtYXNrZWQaZSEoJ3RpdGxlJyBpbiB0aGlzLnVwZGF0ZV9tYXNrLnBhdGhzKSB8fCAoc2l6ZSh0aGlzLnRhc2sudGl0bGUpID49IDEgJiYgc2l6ZSh0aGlzLnRhc2sudGl0bGUpIDw9IDEwMDApGl0KEXVwZGF0ZV90YXNrLm5vdGVzEidub3RlcyBtdXN0IGJlIGF0IG1vc3QgMTAwMDAwIGNoYXJhY3RlcnMaH3NpemUodGhpcy50YXNrLm5vdGVzKSA8PSAxMDAwMDAajwEKDnVwZGF0ZV90YXNrLmlkEhZ0YXNrLmlkIG11c3QgYmUgYSBVVUlEGmV0aGlzLnRhc2suaWQubWF0Y2hlcygnXlswLTlhLWZBLUZdezh9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezEyfSQnKSJGChJVcGRhdGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJOChNDb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkgKFENvbXBsZXRlVGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiUAoVVW5jb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkoKFlVuY29tcGxldGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJLChBTdGFydFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkUKEVN0YXJ0VGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiSgoPU3RvcFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkQKEFN0b3BUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJMChFEZWxldGVUYXNrUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgd0YXNrX2lkGAIgASgJQgi6SAVyA7ABASImChJEZWxldGVUYXNrUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAQiKwoLVW5kb1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEAiWQoMVW5kb1Jlc3BvbnNlEiIKCHVwc2VydGVkGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhMKC3JlbW92ZWRfaWRzGAIgAygJEhAKCHJldmlzaW9uGAMgASgEIisKC1JlZG9SZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAIlkKDFJlZG9SZXNwb25zZRIiCgh1cHNlcnRlZBgBIAMoCzIQLmRheXBsYW4udjEuVGFzaxITCgtyZW1vdmVkX2lkcxgCIAMoCRIQCghyZXZpc2lvbhgDIAEoBCIVChNXYXRjaENoYW5nZXNSZXF1ZXN0InsKFFdhdGNoQ2hhbmdlc1Jlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgEEhgKEG9yaWdpbl9jbGllbnRfaWQYAiABKAkSIgoIdXBzZXJ0ZWQYAyADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEwoLcmVtb3ZlZF9pZHMYBCADKAkqXgoIUHJpb3JpdHkSGAoUUFJJT1JJVFlfVU5TUEVDSUZJRUQQABIQCgxQUklPUklUWV9MT1cQARITCg9QUklPUklUWV9NRURJVU0QAhIRCg1QUklPUklUWV9ISUdIEAMqTwoFUGhhc2USFQoRUEhBU0VfVU5TUEVDSUZJRUQQABIOCgpQSEFTRV9UT0RPEAESDwoLUEhBU0VfRE9JTkcQAhIOCgpQSEFTRV9ET05FEAMyjwkKDlBsYW5uZXJTZXJ2aWNlEmcKC0dldFNuYXBzaG90Eh4uZGF5cGxhbi52MS5HZXRTbmFwc2hvdFJlcXVlc3QaHy5kYXlwbGFuLnYxLkdldFNuYXBzaG90UmVzcG9uc2UiF5ACAYLT5JMCDhIML3YxL3NuYXBzaG90ElgKB0FkZFRhc2sSGi5kYXlwbGFuLnYxLkFkZFRhc2tSZXF1ZXN0GhsuZGF5cGxhbi52MS5BZGRUYXNrUmVzcG9uc2UiFILT5JMCDjoBKiIJL3YxL3Rhc2tzEm4KClVwZGF0ZVRhc2sSHS5kYXlwbGFuLnYxLlVwZGF0ZVRhc2tSZXF1ZXN0Gh4uZGF5cGxhbi52MS5VcGRhdGVUYXNrUmVzcG9uc2UiIYLT5JMCGzoEdGFzazITL3YxL3Rhc2tzL3t0YXNrLmlkfRJ6CgxDb21wbGV0ZVRhc2sSHy5kYXlwbGFuLnYxLkNvbXBsZXRlVGFza1JlcXVlc3QaIC5kYXlwbGFuLnYxLkNvbXBsZXRlVGFza1Jlc3BvbnNlIieC0+STAiE6ASoiHC92MS90YXNrcy97dGFza19pZH06Y29tcGxldGUSggEKDlVuY29tcGxldGVUYXNrEiEuZGF5cGxhbi52MS5VbmNvbXBsZXRlVGFza1JlcXVlc3QaIi5kYXlwbGFuLnYxLlVuY29tcGxldGVUYXNrUmVzcG9uc2UiKYLT5JMCIzoBKiIeL3YxL3Rhc2tzL3t0YXNrX2lkfTp1bmNvbXBsZXRlEm4KCVN0YXJ0VGFzaxIcLmRheXBsYW4udjEuU3RhcnRUYXNrUmVxdWVzdBodLmRheXBsYW4udjEuU3RhcnRUYXNrUmVzcG9uc2UiJILT5JMCHjoBKiIZL3YxL3Rhc2tzL3t0YXNrX2lkfTpzdGFydBJqCghTdG9wVGFzaxIbLmRheXBsYW4udjEuU3RvcFRhc2tSZXF1ZXN0GhwuZGF5cGxhbi52MS5TdG9wVGFza1Jlc3BvbnNlIiOC0+STAh06ASoiGC92MS90YXNrcy97dGFza19pZH06c3RvcBJoCgpEZWxldGVUYXNrEh0uZGF5cGxhbi52MS5EZWxldGVUYXNrUmVxdWVzdBoeLmRheXBsYW4udjEuRGVsZXRlVGFza1Jlc3BvbnNlIhuC0+STAhUqEy92MS90YXNrcy97dGFza19pZH0SVgoEVW5kbxIXLmRheXBsYW4udjEuVW5kb1JlcXVlc3QaGC5kYXlwbGFuLnYxLlVuZG9SZXNwb25zZSIbgtPkkwIVOgEqIhAvdjEvaGlzdG9yeTp1bmRvElYKBFJlZG8SFy5kYXlwbGFuLnYxLlJlZG9SZXF1ZXN0GhguZGF5cGxhbi52MS5SZWRvUmVzcG9uc2UiG4LT5JMCFToBKiIQL3YxL2hpc3Rvcnk6cmVkbxJTCgxXYXRjaENoYW5nZXMSHy5kYXlwbGFuLnYxLldhdGNoQ2hhbmdlc1JlcXVlc3QaIC5kYXlwbGFuLnYxLldhdGNoQ2hhbmdlc1Jlc3BvbnNlMAFCnQEKDmNvbS5kYXlwbGFuLnYxQgxQbGFubmVyUHJvdG9QAVo0Z2l0aHViLmNvbS9uYWN4L2RheXBsYW4vYXBpL2dlbi9kYXlwbGFuL3YxO2RheXBsYW52MaICA0RYWKoCCkRheXBsYW4uVjHKAgpEYXlwbGFuXFYx4gIWRGF5cGxhblxWMVxHUEJNZXRhZGF0YeoCC0RheXBsYW46OlYxYgZwcm90bzM", [file_buf_validate_validate, file_google_api_annotations, file_google_protobuf_field_mask, file_google_protobuf_timestamp, file_google_type_date]);
 
 /**
  * Task is a unit of work planned for a day.
@@ -39,6 +39,8 @@ export const file_dayplan_v1_planner: GenFile = /*@__PURE__*/
  */
 export type Task = Message<"dayplan.v1.Task"> & {
   /**
+   * Unique ID of the task (a UUID).
+   *
    * @generated from field: string id = 1;
    */
   id: string;
@@ -51,7 +53,8 @@ export type Task = Message<"dayplan.v1.Task"> & {
   parentId: string;
 
   /**
-   * Day the task is planned for. Subtasks always carry their parent's day.
+   * Day the task is planned for. Subtasks always carry their parent's day. Completing a task
+   * never changes it.
    *
    * @generated from field: google.type.Date day = 3;
    */
@@ -65,21 +68,29 @@ export type Task = Message<"dayplan.v1.Task"> & {
   rank: string;
 
   /**
+   * Title of the task (1..1000 characters).
+   *
    * @generated from field: string title = 5;
    */
   title: string;
 
   /**
+   * Free-text notes (at most 100000 characters); empty when there are none.
+   *
    * @generated from field: string notes = 6;
    */
   notes: string;
 
   /**
+   * Priority of the task; unspecified means no priority.
+   *
    * @generated from field: dayplan.v1.Priority priority = 7;
    */
   priority: Priority;
 
   /**
+   * Progress state of the task.
+   *
    * @generated from field: dayplan.v1.Phase phase = 8;
    */
   phase: Phase;
@@ -92,21 +103,29 @@ export type Task = Message<"dayplan.v1.Task"> & {
   snoozedUntil?: Date | undefined;
 
   /**
+   * Number of times the task was postponed to a later day.
+   *
    * @generated from field: int32 postpone_count = 10;
    */
   postponeCount: number;
 
   /**
+   * When the task was created. Never changes.
+   *
    * @generated from field: google.protobuf.Timestamp created_at = 11;
    */
   createdAt?: Timestamp | undefined;
 
   /**
+   * When the task last changed.
+   *
    * @generated from field: google.protobuf.Timestamp updated_at = 12;
    */
   updatedAt?: Timestamp | undefined;
 
   /**
+   * When the task was completed; unset while it isn't done.
+   *
    * @generated from field: google.protobuf.Timestamp completed_at = 13;
    */
   completedAt?: Timestamp | undefined;
@@ -120,18 +139,39 @@ export const TaskSchema: GenMessage<Task> = /*@__PURE__*/
   messageDesc(file_dayplan_v1_planner, 0);
 
 /**
+ * GetSnapshotRequest selects a page of the tasks in a range of days.
+ *
  * @generated from message dayplan.v1.GetSnapshotRequest
  */
 export type GetSnapshotRequest = Message<"dayplan.v1.GetSnapshotRequest"> & {
   /**
+   * First day of the range (inclusive).
+   *
    * @generated from field: google.type.Date from = 1;
    */
   from?: Date | undefined;
 
   /**
+   * Last day of the range (inclusive).
+   *
    * @generated from field: google.type.Date to = 2;
    */
   to?: Date | undefined;
+
+  /**
+   * Maximum tasks per page; 0 means the server default (500). Larger values are clamped to 1000.
+   *
+   * @generated from field: int32 page_size = 3;
+   */
+  pageSize: number;
+
+  /**
+   * next_page_token of the previous page; empty for the first page. A token from another range
+   * is INVALID_ARGUMENT.
+   *
+   * @generated from field: string page_token = 4;
+   */
+  pageToken: string;
 };
 
 /**
@@ -142,18 +182,31 @@ export const GetSnapshotRequestSchema: GenMessage<GetSnapshotRequest> = /*@__PUR
   messageDesc(file_dayplan_v1_planner, 1);
 
 /**
+ * GetSnapshotResponse is one page of a snapshot.
+ *
  * @generated from message dayplan.v1.GetSnapshotResponse
  */
 export type GetSnapshotResponse = Message<"dayplan.v1.GetSnapshotResponse"> & {
   /**
+   * Tasks of this page, in (day, rank, id) order.
+   *
    * @generated from field: repeated dayplan.v1.Task tasks = 1;
    */
   tasks: Task[];
 
   /**
+   * Revision at the time this page was read.
+   *
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
+
+  /**
+   * Token for the next page; empty on the last page.
+   *
+   * @generated from field: string next_page_token = 3;
+   */
+  nextPageToken: string;
 };
 
 /**
@@ -164,15 +217,21 @@ export const GetSnapshotResponseSchema: GenMessage<GetSnapshotResponse> = /*@__P
   messageDesc(file_dayplan_v1_planner, 2);
 
 /**
+ * AddTaskRequest creates a task.
+ *
  * @generated from message dayplan.v1.AddTaskRequest
  */
 export type AddTaskRequest = Message<"dayplan.v1.AddTaskRequest"> & {
   /**
+   * Client issuing the command; scopes its undo history.
+   *
    * @generated from field: string client_id = 1;
    */
   clientId: string;
 
   /**
+   * Title of the task (1..1000 characters after trimming).
+   *
    * @generated from field: string title = 2;
    */
   title: string;
@@ -183,6 +242,25 @@ export type AddTaskRequest = Message<"dayplan.v1.AddTaskRequest"> & {
    * @generated from field: google.type.Date day = 3;
    */
   day?: Date | undefined;
+
+  /**
+   * Optional client-chosen ID (UUID), so the client can refer to the task before the response
+   * arrives. Empty means the server generates one. An ID that was ever used, including by a
+   * deleted task, is ALREADY_EXISTS; a retry with a used ID is not idempotent.
+   *
+   * @generated from field: string task_id = 4;
+   */
+  taskId: string;
+
+  /**
+   * Optional task (UUID) to insert after: the new task is placed right after it in its day's
+   * order. If that task's day is earlier than the new task's day (carried over), the new task
+   * goes first in its own day; if it is later, last. Empty means at the end. An unknown or
+   * deleted task is NOT_FOUND.
+   *
+   * @generated from field: string after_task_id = 5;
+   */
+  afterTaskId: string;
 };
 
 /**
@@ -193,13 +271,24 @@ export const AddTaskRequestSchema: GenMessage<AddTaskRequest> = /*@__PURE__*/
   messageDesc(file_dayplan_v1_planner, 3);
 
 /**
+ * AddTaskResponse is the outcome of AddTask.
+ *
  * @generated from message dayplan.v1.AddTaskResponse
  */
 export type AddTaskResponse = Message<"dayplan.v1.AddTaskResponse"> & {
   /**
+   * The created task.
+   *
    * @generated from field: dayplan.v1.Task task = 1;
    */
   task?: Task | undefined;
+
+  /**
+   * Revision after the change.
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
 };
 
 /**
@@ -210,6 +299,464 @@ export const AddTaskResponseSchema: GenMessage<AddTaskResponse> = /*@__PURE__*/
   messageDesc(file_dayplan_v1_planner, 4);
 
 /**
+ * UpdateTaskRequest changes the free-text fields of a task named by update_mask.
+ *
+ * @generated from message dayplan.v1.UpdateTaskRequest
+ */
+export type UpdateTaskRequest = Message<"dayplan.v1.UpdateTaskRequest"> & {
+  /**
+   * Client issuing the command.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * The task: id plus the new values of the masked fields.
+   *
+   * @generated from field: dayplan.v1.Task task = 2;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Paths to change: "title" and/or "notes". An empty mask is INVALID_ARGUMENT (never "all").
+   *
+   * @generated from field: google.protobuf.FieldMask update_mask = 3;
+   */
+  updateMask?: FieldMask | undefined;
+
+  /**
+   * Optional editing session: consecutive updates of the same task by the same client with the
+   * same session form one undo step.
+   *
+   * @generated from field: string edit_session = 4;
+   */
+  editSession: string;
+};
+
+/**
+ * Describes the message dayplan.v1.UpdateTaskRequest.
+ * Use `create(UpdateTaskRequestSchema)` to create a new message.
+ */
+export const UpdateTaskRequestSchema: GenMessage<UpdateTaskRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 5);
+
+/**
+ * UpdateTaskResponse is the outcome of UpdateTask.
+ *
+ * @generated from message dayplan.v1.UpdateTaskResponse
+ */
+export type UpdateTaskResponse = Message<"dayplan.v1.UpdateTaskResponse"> & {
+  /**
+   * The task after the change.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Revision after the change.
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.UpdateTaskResponse.
+ * Use `create(UpdateTaskResponseSchema)` to create a new message.
+ */
+export const UpdateTaskResponseSchema: GenMessage<UpdateTaskResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 6);
+
+/**
+ * CompleteTaskRequest marks a task done.
+ *
+ * @generated from message dayplan.v1.CompleteTaskRequest
+ */
+export type CompleteTaskRequest = Message<"dayplan.v1.CompleteTaskRequest"> & {
+  /**
+   * Client issuing the command.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Task to complete.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.CompleteTaskRequest.
+ * Use `create(CompleteTaskRequestSchema)` to create a new message.
+ */
+export const CompleteTaskRequestSchema: GenMessage<CompleteTaskRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 7);
+
+/**
+ * CompleteTaskResponse is the outcome of CompleteTask.
+ *
+ * @generated from message dayplan.v1.CompleteTaskResponse
+ */
+export type CompleteTaskResponse = Message<"dayplan.v1.CompleteTaskResponse"> & {
+  /**
+   * The task after the command.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Revision after the command; unchanged when the task was already done (no undo step).
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.CompleteTaskResponse.
+ * Use `create(CompleteTaskResponseSchema)` to create a new message.
+ */
+export const CompleteTaskResponseSchema: GenMessage<CompleteTaskResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 8);
+
+/**
+ * UncompleteTaskRequest marks a done task as not done.
+ *
+ * @generated from message dayplan.v1.UncompleteTaskRequest
+ */
+export type UncompleteTaskRequest = Message<"dayplan.v1.UncompleteTaskRequest"> & {
+  /**
+   * Client issuing the command.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Task to mark as not done.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.UncompleteTaskRequest.
+ * Use `create(UncompleteTaskRequestSchema)` to create a new message.
+ */
+export const UncompleteTaskRequestSchema: GenMessage<UncompleteTaskRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 9);
+
+/**
+ * UncompleteTaskResponse is the outcome of UncompleteTask.
+ *
+ * @generated from message dayplan.v1.UncompleteTaskResponse
+ */
+export type UncompleteTaskResponse = Message<"dayplan.v1.UncompleteTaskResponse"> & {
+  /**
+   * The task after the command.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Revision after the command; unchanged when the task wasn't done (no undo step).
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.UncompleteTaskResponse.
+ * Use `create(UncompleteTaskResponseSchema)` to create a new message.
+ */
+export const UncompleteTaskResponseSchema: GenMessage<UncompleteTaskResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 10);
+
+/**
+ * StartTaskRequest marks a task in progress.
+ *
+ * @generated from message dayplan.v1.StartTaskRequest
+ */
+export type StartTaskRequest = Message<"dayplan.v1.StartTaskRequest"> & {
+  /**
+   * Client issuing the command.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Task to start.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.StartTaskRequest.
+ * Use `create(StartTaskRequestSchema)` to create a new message.
+ */
+export const StartTaskRequestSchema: GenMessage<StartTaskRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 11);
+
+/**
+ * StartTaskResponse is the outcome of StartTask.
+ *
+ * @generated from message dayplan.v1.StartTaskResponse
+ */
+export type StartTaskResponse = Message<"dayplan.v1.StartTaskResponse"> & {
+  /**
+   * The task after the command.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Revision after the command; unchanged when the task was already in progress (no undo step).
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.StartTaskResponse.
+ * Use `create(StartTaskResponseSchema)` to create a new message.
+ */
+export const StartTaskResponseSchema: GenMessage<StartTaskResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 12);
+
+/**
+ * StopTaskRequest marks a task in progress as not started.
+ *
+ * @generated from message dayplan.v1.StopTaskRequest
+ */
+export type StopTaskRequest = Message<"dayplan.v1.StopTaskRequest"> & {
+  /**
+   * Client issuing the command.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Task to stop.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.StopTaskRequest.
+ * Use `create(StopTaskRequestSchema)` to create a new message.
+ */
+export const StopTaskRequestSchema: GenMessage<StopTaskRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 13);
+
+/**
+ * StopTaskResponse is the outcome of StopTask.
+ *
+ * @generated from message dayplan.v1.StopTaskResponse
+ */
+export type StopTaskResponse = Message<"dayplan.v1.StopTaskResponse"> & {
+  /**
+   * The task after the command.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Revision after the command; unchanged when the task wasn't in progress (no undo step).
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.StopTaskResponse.
+ * Use `create(StopTaskResponseSchema)` to create a new message.
+ */
+export const StopTaskResponseSchema: GenMessage<StopTaskResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 14);
+
+/**
+ * DeleteTaskRequest removes a task.
+ *
+ * @generated from message dayplan.v1.DeleteTaskRequest
+ */
+export type DeleteTaskRequest = Message<"dayplan.v1.DeleteTaskRequest"> & {
+  /**
+   * Client issuing the command.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Task to delete.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.DeleteTaskRequest.
+ * Use `create(DeleteTaskRequestSchema)` to create a new message.
+ */
+export const DeleteTaskRequestSchema: GenMessage<DeleteTaskRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 15);
+
+/**
+ * DeleteTaskResponse is the outcome of DeleteTask.
+ *
+ * @generated from message dayplan.v1.DeleteTaskResponse
+ */
+export type DeleteTaskResponse = Message<"dayplan.v1.DeleteTaskResponse"> & {
+  /**
+   * Revision after the change.
+   *
+   * @generated from field: uint64 revision = 1;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.DeleteTaskResponse.
+ * Use `create(DeleteTaskResponseSchema)` to create a new message.
+ */
+export const DeleteTaskResponseSchema: GenMessage<DeleteTaskResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 16);
+
+/**
+ * UndoRequest reverts the most recent undoable command of a client.
+ *
+ * @generated from message dayplan.v1.UndoRequest
+ */
+export type UndoRequest = Message<"dayplan.v1.UndoRequest"> & {
+  /**
+   * Client whose most recent command is undone.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.UndoRequest.
+ * Use `create(UndoRequestSchema)` to create a new message.
+ */
+export const UndoRequestSchema: GenMessage<UndoRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 17);
+
+/**
+ * UndoResponse is the change applied by Undo.
+ *
+ * @generated from message dayplan.v1.UndoResponse
+ */
+export type UndoResponse = Message<"dayplan.v1.UndoResponse"> & {
+  /**
+   * Tasks restored or changed by the undo, in their new state.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 1;
+   */
+  upserted: Task[];
+
+  /**
+   * Tasks removed by the undo (e.g. undoing an add).
+   *
+   * @generated from field: repeated string removed_ids = 2;
+   */
+  removedIds: string[];
+
+  /**
+   * Revision after the undo; unchanged when there was nothing to undo.
+   *
+   * @generated from field: uint64 revision = 3;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.UndoResponse.
+ * Use `create(UndoResponseSchema)` to create a new message.
+ */
+export const UndoResponseSchema: GenMessage<UndoResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 18);
+
+/**
+ * RedoRequest re-applies the most recently undone command of a client.
+ *
+ * @generated from message dayplan.v1.RedoRequest
+ */
+export type RedoRequest = Message<"dayplan.v1.RedoRequest"> & {
+  /**
+   * Client whose most recently undone command is re-applied.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.RedoRequest.
+ * Use `create(RedoRequestSchema)` to create a new message.
+ */
+export const RedoRequestSchema: GenMessage<RedoRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 19);
+
+/**
+ * RedoResponse is the change applied by Redo.
+ *
+ * @generated from message dayplan.v1.RedoResponse
+ */
+export type RedoResponse = Message<"dayplan.v1.RedoResponse"> & {
+  /**
+   * Tasks created or changed by the redo, in their new state.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 1;
+   */
+  upserted: Task[];
+
+  /**
+   * Tasks removed by the redo.
+   *
+   * @generated from field: repeated string removed_ids = 2;
+   */
+  removedIds: string[];
+
+  /**
+   * Revision after the redo; unchanged when there was nothing to redo.
+   *
+   * @generated from field: uint64 revision = 3;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.RedoResponse.
+ * Use `create(RedoResponseSchema)` to create a new message.
+ */
+export const RedoResponseSchema: GenMessage<RedoResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 20);
+
+/**
+ * WatchChangesRequest subscribes to the change stream. It has no parameters.
+ *
  * @generated from message dayplan.v1.WatchChangesRequest
  */
 export type WatchChangesRequest = Message<"dayplan.v1.WatchChangesRequest"> & {
@@ -220,9 +767,11 @@ export type WatchChangesRequest = Message<"dayplan.v1.WatchChangesRequest"> & {
  * Use `create(WatchChangesRequestSchema)` to create a new message.
  */
 export const WatchChangesRequestSchema: GenMessage<WatchChangesRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 5);
+  messageDesc(file_dayplan_v1_planner, 21);
 
 /**
+ * WatchChangesResponse is one change, or the baseline message that opens the stream.
+ *
  * @generated from message dayplan.v1.WatchChangesResponse
  */
 export type WatchChangesResponse = Message<"dayplan.v1.WatchChangesResponse"> & {
@@ -234,7 +783,7 @@ export type WatchChangesResponse = Message<"dayplan.v1.WatchChangesResponse"> & 
   revision: bigint;
 
   /**
-   * Client that issued the command that produced the change.
+   * Client that issued the command that produced the change; empty on the baseline message.
    *
    * @generated from field: string origin_client_id = 2;
    */
@@ -260,7 +809,7 @@ export type WatchChangesResponse = Message<"dayplan.v1.WatchChangesResponse"> & 
  * Use `create(WatchChangesResponseSchema)` to create a new message.
  */
 export const WatchChangesResponseSchema: GenMessage<WatchChangesResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 6);
+  messageDesc(file_dayplan_v1_planner, 22);
 
 /**
  * Priority of a task. Unspecified means no priority.
@@ -269,21 +818,29 @@ export const WatchChangesResponseSchema: GenMessage<WatchChangesResponse> = /*@_
  */
 export enum Priority {
   /**
+   * No priority.
+   *
    * @generated from enum value: PRIORITY_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Low priority.
+   *
    * @generated from enum value: PRIORITY_LOW = 1;
    */
   LOW = 1,
 
   /**
+   * Medium priority.
+   *
    * @generated from enum value: PRIORITY_MEDIUM = 2;
    */
   MEDIUM = 2,
 
   /**
+   * High priority.
+   *
    * @generated from enum value: PRIORITY_HIGH = 3;
    */
   HIGH = 3,
@@ -302,21 +859,29 @@ export const PrioritySchema: GenEnum<Priority> = /*@__PURE__*/
  */
 export enum Phase {
   /**
+   * Unknown phase; never sent by the server.
+   *
    * @generated from enum value: PHASE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Not started.
+   *
    * @generated from enum value: PHASE_TODO = 1;
    */
   TODO = 1,
 
   /**
+   * In progress.
+   *
    * @generated from enum value: PHASE_DOING = 2;
    */
   DOING = 2,
 
   /**
+   * Completed; completed_at tells when.
+   *
    * @generated from enum value: PHASE_DONE = 3;
    */
   DONE = 3,
@@ -333,17 +898,23 @@ export const PhaseSchema: GenEnum<Phase> = /*@__PURE__*/
  * phone/web UI or a CLI later) talks to the core only through this service.
  *
  * Conventions:
- *   - Commands carry the caller's client_id, which scopes undo history and lets clients
- *     recognise their own changes when they come back through WatchChanges.
+ *   - Commands carry the caller's client_id (1..64 characters), which scopes undo history and
+ *     lets clients recognise their own changes when they come back through WatchChanges.
+ *   - Task IDs are UUIDs.
  *   - Days are calendar dates without time or time zone (google.type.Date).
+ *   - Mutation responses carry the revision after the change; an unchanged revision means the
+ *     command changed nothing and recorded no undo step.
  *
  * @generated from service dayplan.v1.PlannerService
  */
 export const PlannerService: GenService<{
   /**
-   * GetSnapshot returns every live task whose day is in [from, to], plus every unfinished
-   * task from before `from` (unfinished work carries over to today), and the revision the
-   * snapshot corresponds to.
+   * GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
+   * unfinished tasks from earlier days (carried over), and tasks completed within the range
+   * whatever their day. Pages follow the order (day, rank, id). Every page carries the current
+   * revision; a client watches first, pages to the end, then applies the events newer than the
+   * first page's revision.
+   * Errors: INVALID_ARGUMENT for a bad range or page token.
    *
    * @generated from rpc dayplan.v1.PlannerService.GetSnapshot
    */
@@ -353,7 +924,10 @@ export const PlannerService: GenService<{
     output: typeof GetSnapshotResponseSchema;
   },
   /**
-   * AddTask creates a task at the end of its day's list.
+   * AddTask creates a task right after after_task_id when given (first of the day if that task
+   * is carried over from an earlier day), otherwise at the end of its day's list.
+   * Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
+   * NOT_FOUND for an unknown or deleted after_task_id.
    *
    * @generated from rpc dayplan.v1.PlannerService.AddTask
    */
@@ -361,6 +935,104 @@ export const PlannerService: GenService<{
     methodKind: "unary";
     input: typeof AddTaskRequestSchema;
     output: typeof AddTaskResponseSchema;
+  },
+  /**
+   * UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
+   * task; every other field of task is ignored.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.UpdateTask
+   */
+  updateTask: {
+    methodKind: "unary";
+    input: typeof UpdateTaskRequestSchema;
+    output: typeof UpdateTaskResponseSchema;
+  },
+  /**
+   * CompleteTask marks a task done now. Its day and creation time never change. Completing a
+   * done task is a no-op: it keeps its completed_at, records no undo step and returns the
+   * unchanged revision.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.CompleteTask
+   */
+  completeTask: {
+    methodKind: "unary";
+    input: typeof CompleteTaskRequestSchema;
+    output: typeof CompleteTaskResponseSchema;
+  },
+  /**
+   * UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.UncompleteTask
+   */
+  uncompleteTask: {
+    methodKind: "unary";
+    input: typeof UncompleteTaskRequestSchema;
+    output: typeof UncompleteTaskResponseSchema;
+  },
+  /**
+   * StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
+   * cleared. Starting a task in progress is a no-op: it records no undo step and returns the
+   * unchanged revision.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.StartTask
+   */
+  startTask: {
+    methodKind: "unary";
+    input: typeof StartTaskRequestSchema;
+    output: typeof StartTaskResponseSchema;
+  },
+  /**
+   * StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
+   * progress it is a no-op.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.StopTask
+   */
+  stopTask: {
+    methodKind: "unary";
+    input: typeof StopTaskRequestSchema;
+    output: typeof StopTaskResponseSchema;
+  },
+  /**
+   * DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.DeleteTask
+   */
+  deleteTask: {
+    methodKind: "unary";
+    input: typeof DeleteTaskRequestSchema;
+    output: typeof DeleteTaskResponseSchema;
+  },
+  /**
+   * Undo reverts the most recent undoable command of client_id. With nothing to undo it
+   * succeeds, changes nothing and returns the unchanged revision.
+   * Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+   * reverted against the current state.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.Undo
+   */
+  undo: {
+    methodKind: "unary";
+    input: typeof UndoRequestSchema;
+    output: typeof UndoResponseSchema;
+  },
+  /**
+   * Redo re-applies the most recently undone command of client_id. Any new command of that
+   * client clears what can be redone.
+   * Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+   * re-applied against the current state.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.Redo
+   */
+  redo: {
+    methodKind: "unary";
+    input: typeof RedoRequestSchema;
+    output: typeof RedoResponseSchema;
   },
   /**
    * WatchChanges streams every change made after the call, by any client. The first message

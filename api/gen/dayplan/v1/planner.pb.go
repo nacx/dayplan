@@ -26,6 +26,7 @@ import (
 	date "google.golang.org/genproto/googleapis/type/date"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	fieldmaskpb "google.golang.org/protobuf/types/known/fieldmaskpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -43,10 +44,14 @@ const (
 type Priority int32
 
 const (
+	// No priority.
 	Priority_PRIORITY_UNSPECIFIED Priority = 0
-	Priority_PRIORITY_LOW         Priority = 1
-	Priority_PRIORITY_MEDIUM      Priority = 2
-	Priority_PRIORITY_HIGH        Priority = 3
+	// Low priority.
+	Priority_PRIORITY_LOW Priority = 1
+	// Medium priority.
+	Priority_PRIORITY_MEDIUM Priority = 2
+	// High priority.
+	Priority_PRIORITY_HIGH Priority = 3
 )
 
 // Enum value maps for Priority.
@@ -96,10 +101,14 @@ func (Priority) EnumDescriptor() ([]byte, []int) {
 type Phase int32
 
 const (
+	// Unknown phase; never sent by the server.
 	Phase_PHASE_UNSPECIFIED Phase = 0
-	Phase_PHASE_TODO        Phase = 1
-	Phase_PHASE_DOING       Phase = 2
-	Phase_PHASE_DONE        Phase = 3
+	// Not started.
+	Phase_PHASE_TODO Phase = 1
+	// In progress.
+	Phase_PHASE_DOING Phase = 2
+	// Completed; completed_at tells when.
+	Phase_PHASE_DONE Phase = 3
 )
 
 // Enum value maps for Phase.
@@ -148,22 +157,32 @@ func (Phase) EnumDescriptor() ([]byte, []int) {
 // Task is a unit of work planned for a day.
 type Task struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Unique ID of the task (a UUID).
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Parent task for subtasks; empty for top-level tasks.
 	ParentId string `protobuf:"bytes,2,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
-	// Day the task is planned for. Subtasks always carry their parent's day.
+	// Day the task is planned for. Subtasks always carry their parent's day. Completing a task
+	// never changes it.
 	Day *date.Date `protobuf:"bytes,3,opt,name=day,proto3" json:"day,omitempty"`
 	// Opaque sort key within (day, parent_id); tasks are ordered by plain string comparison.
-	Rank     string   `protobuf:"bytes,4,opt,name=rank,proto3" json:"rank,omitempty"`
-	Title    string   `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
-	Notes    string   `protobuf:"bytes,6,opt,name=notes,proto3" json:"notes,omitempty"`
+	Rank string `protobuf:"bytes,4,opt,name=rank,proto3" json:"rank,omitempty"`
+	// Title of the task (1..1000 characters).
+	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
+	// Free-text notes (at most 100000 characters); empty when there are none.
+	Notes string `protobuf:"bytes,6,opt,name=notes,proto3" json:"notes,omitempty"`
+	// Priority of the task; unspecified means no priority.
 	Priority Priority `protobuf:"varint,7,opt,name=priority,proto3,enum=dayplan.v1.Priority" json:"priority,omitempty"`
-	Phase    Phase    `protobuf:"varint,8,opt,name=phase,proto3,enum=dayplan.v1.Phase" json:"phase,omitempty"`
+	// Progress state of the task.
+	Phase Phase `protobuf:"varint,8,opt,name=phase,proto3,enum=dayplan.v1.Phase" json:"phase,omitempty"`
 	// When set, the task is hidden until this day.
-	SnoozedUntil  *date.Date             `protobuf:"bytes,9,opt,name=snoozed_until,json=snoozedUntil,proto3" json:"snoozed_until,omitempty"`
-	PostponeCount int32                  `protobuf:"varint,10,opt,name=postpone_count,json=postponeCount,proto3" json:"postpone_count,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	SnoozedUntil *date.Date `protobuf:"bytes,9,opt,name=snoozed_until,json=snoozedUntil,proto3" json:"snoozed_until,omitempty"`
+	// Number of times the task was postponed to a later day.
+	PostponeCount int32 `protobuf:"varint,10,opt,name=postpone_count,json=postponeCount,proto3" json:"postpone_count,omitempty"`
+	// When the task was created. Never changes.
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// When the task last changed.
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// When the task was completed; unset while it isn't done.
 	CompletedAt   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -290,10 +309,18 @@ func (x *Task) GetCompletedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// GetSnapshotRequest selects a page of the tasks in a range of days.
 type GetSnapshotRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	From          *date.Date             `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
-	To            *date.Date             `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// First day of the range (inclusive).
+	From *date.Date `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
+	// Last day of the range (inclusive).
+	To *date.Date `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
+	// Maximum tasks per page; 0 means the server default (500). Larger values are clamped to 1000.
+	PageSize int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// next_page_token of the previous page; empty for the first page. A token from another range
+	// is INVALID_ARGUMENT.
+	PageToken     string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -342,10 +369,29 @@ func (x *GetSnapshotRequest) GetTo() *date.Date {
 	return nil
 }
 
+func (x *GetSnapshotRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *GetSnapshotRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// GetSnapshotResponse is one page of a snapshot.
 type GetSnapshotResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Tasks         []*Task                `protobuf:"bytes,1,rep,name=tasks,proto3" json:"tasks,omitempty"`
-	Revision      uint64                 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tasks of this page, in (day, rank, id) order.
+	Tasks []*Task `protobuf:"bytes,1,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	// Revision at the time this page was read.
+	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	// Token for the next page; empty on the last page.
+	NextPageToken string `protobuf:"bytes,3,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -394,12 +440,31 @@ func (x *GetSnapshotResponse) GetRevision() uint64 {
 	return 0
 }
 
+func (x *GetSnapshotResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+// AddTaskRequest creates a task.
 type AddTaskRequest struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	ClientId string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	Title    string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client issuing the command; scopes its undo history.
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Title of the task (1..1000 characters after trimming).
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// Day to plan the task for; defaults to today.
-	Day           *date.Date `protobuf:"bytes,3,opt,name=day,proto3" json:"day,omitempty"`
+	Day *date.Date `protobuf:"bytes,3,opt,name=day,proto3" json:"day,omitempty"`
+	// Optional client-chosen ID (UUID), so the client can refer to the task before the response
+	// arrives. Empty means the server generates one. An ID that was ever used, including by a
+	// deleted task, is ALREADY_EXISTS; a retry with a used ID is not idempotent.
+	TaskId string `protobuf:"bytes,4,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// Optional task (UUID) to insert after: the new task is placed right after it in its day's
+	// order. If that task's day is earlier than the new task's day (carried over), the new task
+	// goes first in its own day; if it is later, last. Empty means at the end. An unknown or
+	// deleted task is NOT_FOUND.
+	AfterTaskId   string `protobuf:"bytes,5,opt,name=after_task_id,json=afterTaskId,proto3" json:"after_task_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -455,9 +520,27 @@ func (x *AddTaskRequest) GetDay() *date.Date {
 	return nil
 }
 
+func (x *AddTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *AddTaskRequest) GetAfterTaskId() string {
+	if x != nil {
+		return x.AfterTaskId
+	}
+	return ""
+}
+
+// AddTaskResponse is the outcome of AddTask.
 type AddTaskResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Task          *Task                  `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The created task.
+	Task *Task `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	// Revision after the change.
+	Revision      uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -499,6 +582,904 @@ func (x *AddTaskResponse) GetTask() *Task {
 	return nil
 }
 
+func (x *AddTaskResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// UpdateTaskRequest changes the free-text fields of a task named by update_mask.
+type UpdateTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client issuing the command.
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// The task: id plus the new values of the masked fields.
+	Task *Task `protobuf:"bytes,2,opt,name=task,proto3" json:"task,omitempty"`
+	// Paths to change: "title" and/or "notes". An empty mask is INVALID_ARGUMENT (never "all").
+	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,3,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// Optional editing session: consecutive updates of the same task by the same client with the
+	// same session form one undo step.
+	EditSession   string `protobuf:"bytes,4,opt,name=edit_session,json=editSession,proto3" json:"edit_session,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateTaskRequest) Reset() {
+	*x = UpdateTaskRequest{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTaskRequest) ProtoMessage() {}
+
+func (x *UpdateTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateTaskRequest.ProtoReflect.Descriptor instead.
+func (*UpdateTaskRequest) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *UpdateTaskRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *UpdateTaskRequest) GetTask() *Task {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *UpdateTaskRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
+	if x != nil {
+		return x.UpdateMask
+	}
+	return nil
+}
+
+func (x *UpdateTaskRequest) GetEditSession() string {
+	if x != nil {
+		return x.EditSession
+	}
+	return ""
+}
+
+// UpdateTaskResponse is the outcome of UpdateTask.
+type UpdateTaskResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The task after the change.
+	Task *Task `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	// Revision after the change.
+	Revision      uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateTaskResponse) Reset() {
+	*x = UpdateTaskResponse{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTaskResponse) ProtoMessage() {}
+
+func (x *UpdateTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateTaskResponse.ProtoReflect.Descriptor instead.
+func (*UpdateTaskResponse) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *UpdateTaskResponse) GetTask() *Task {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *UpdateTaskResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// CompleteTaskRequest marks a task done.
+type CompleteTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client issuing the command.
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Task to complete.
+	TaskId        string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteTaskRequest) Reset() {
+	*x = CompleteTaskRequest{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteTaskRequest) ProtoMessage() {}
+
+func (x *CompleteTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteTaskRequest.ProtoReflect.Descriptor instead.
+func (*CompleteTaskRequest) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CompleteTaskRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *CompleteTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+// CompleteTaskResponse is the outcome of CompleteTask.
+type CompleteTaskResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The task after the command.
+	Task *Task `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	// Revision after the command; unchanged when the task was already done (no undo step).
+	Revision      uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteTaskResponse) Reset() {
+	*x = CompleteTaskResponse{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteTaskResponse) ProtoMessage() {}
+
+func (x *CompleteTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteTaskResponse.ProtoReflect.Descriptor instead.
+func (*CompleteTaskResponse) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *CompleteTaskResponse) GetTask() *Task {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *CompleteTaskResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// UncompleteTaskRequest marks a done task as not done.
+type UncompleteTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client issuing the command.
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Task to mark as not done.
+	TaskId        string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UncompleteTaskRequest) Reset() {
+	*x = UncompleteTaskRequest{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UncompleteTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UncompleteTaskRequest) ProtoMessage() {}
+
+func (x *UncompleteTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UncompleteTaskRequest.ProtoReflect.Descriptor instead.
+func (*UncompleteTaskRequest) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *UncompleteTaskRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *UncompleteTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+// UncompleteTaskResponse is the outcome of UncompleteTask.
+type UncompleteTaskResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The task after the command.
+	Task *Task `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	// Revision after the command; unchanged when the task wasn't done (no undo step).
+	Revision      uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UncompleteTaskResponse) Reset() {
+	*x = UncompleteTaskResponse{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UncompleteTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UncompleteTaskResponse) ProtoMessage() {}
+
+func (x *UncompleteTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UncompleteTaskResponse.ProtoReflect.Descriptor instead.
+func (*UncompleteTaskResponse) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *UncompleteTaskResponse) GetTask() *Task {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *UncompleteTaskResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// StartTaskRequest marks a task in progress.
+type StartTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client issuing the command.
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Task to start.
+	TaskId        string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartTaskRequest) Reset() {
+	*x = StartTaskRequest{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartTaskRequest) ProtoMessage() {}
+
+func (x *StartTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartTaskRequest.ProtoReflect.Descriptor instead.
+func (*StartTaskRequest) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *StartTaskRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *StartTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+// StartTaskResponse is the outcome of StartTask.
+type StartTaskResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The task after the command.
+	Task *Task `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	// Revision after the command; unchanged when the task was already in progress (no undo step).
+	Revision      uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartTaskResponse) Reset() {
+	*x = StartTaskResponse{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartTaskResponse) ProtoMessage() {}
+
+func (x *StartTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartTaskResponse.ProtoReflect.Descriptor instead.
+func (*StartTaskResponse) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *StartTaskResponse) GetTask() *Task {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *StartTaskResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// StopTaskRequest marks a task in progress as not started.
+type StopTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client issuing the command.
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Task to stop.
+	TaskId        string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopTaskRequest) Reset() {
+	*x = StopTaskRequest{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopTaskRequest) ProtoMessage() {}
+
+func (x *StopTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopTaskRequest.ProtoReflect.Descriptor instead.
+func (*StopTaskRequest) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *StopTaskRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *StopTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+// StopTaskResponse is the outcome of StopTask.
+type StopTaskResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The task after the command.
+	Task *Task `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	// Revision after the command; unchanged when the task wasn't in progress (no undo step).
+	Revision      uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopTaskResponse) Reset() {
+	*x = StopTaskResponse{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopTaskResponse) ProtoMessage() {}
+
+func (x *StopTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopTaskResponse.ProtoReflect.Descriptor instead.
+func (*StopTaskResponse) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *StopTaskResponse) GetTask() *Task {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *StopTaskResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// DeleteTaskRequest removes a task.
+type DeleteTaskRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client issuing the command.
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Task to delete.
+	TaskId        string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteTaskRequest) Reset() {
+	*x = DeleteTaskRequest{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteTaskRequest) ProtoMessage() {}
+
+func (x *DeleteTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteTaskRequest.ProtoReflect.Descriptor instead.
+func (*DeleteTaskRequest) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *DeleteTaskRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *DeleteTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+// DeleteTaskResponse is the outcome of DeleteTask.
+type DeleteTaskResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Revision after the change.
+	Revision      uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteTaskResponse) Reset() {
+	*x = DeleteTaskResponse{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteTaskResponse) ProtoMessage() {}
+
+func (x *DeleteTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteTaskResponse.ProtoReflect.Descriptor instead.
+func (*DeleteTaskResponse) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *DeleteTaskResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// UndoRequest reverts the most recent undoable command of a client.
+type UndoRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client whose most recent command is undone.
+	ClientId      string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UndoRequest) Reset() {
+	*x = UndoRequest{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UndoRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UndoRequest) ProtoMessage() {}
+
+func (x *UndoRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UndoRequest.ProtoReflect.Descriptor instead.
+func (*UndoRequest) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *UndoRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+// UndoResponse is the change applied by Undo.
+type UndoResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tasks restored or changed by the undo, in their new state.
+	Upserted []*Task `protobuf:"bytes,1,rep,name=upserted,proto3" json:"upserted,omitempty"`
+	// Tasks removed by the undo (e.g. undoing an add).
+	RemovedIds []string `protobuf:"bytes,2,rep,name=removed_ids,json=removedIds,proto3" json:"removed_ids,omitempty"`
+	// Revision after the undo; unchanged when there was nothing to undo.
+	Revision      uint64 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UndoResponse) Reset() {
+	*x = UndoResponse{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UndoResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UndoResponse) ProtoMessage() {}
+
+func (x *UndoResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UndoResponse.ProtoReflect.Descriptor instead.
+func (*UndoResponse) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *UndoResponse) GetUpserted() []*Task {
+	if x != nil {
+		return x.Upserted
+	}
+	return nil
+}
+
+func (x *UndoResponse) GetRemovedIds() []string {
+	if x != nil {
+		return x.RemovedIds
+	}
+	return nil
+}
+
+func (x *UndoResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// RedoRequest re-applies the most recently undone command of a client.
+type RedoRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client whose most recently undone command is re-applied.
+	ClientId      string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RedoRequest) Reset() {
+	*x = RedoRequest{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RedoRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RedoRequest) ProtoMessage() {}
+
+func (x *RedoRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RedoRequest.ProtoReflect.Descriptor instead.
+func (*RedoRequest) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *RedoRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+// RedoResponse is the change applied by Redo.
+type RedoResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tasks created or changed by the redo, in their new state.
+	Upserted []*Task `protobuf:"bytes,1,rep,name=upserted,proto3" json:"upserted,omitempty"`
+	// Tasks removed by the redo.
+	RemovedIds []string `protobuf:"bytes,2,rep,name=removed_ids,json=removedIds,proto3" json:"removed_ids,omitempty"`
+	// Revision after the redo; unchanged when there was nothing to redo.
+	Revision      uint64 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RedoResponse) Reset() {
+	*x = RedoResponse{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RedoResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RedoResponse) ProtoMessage() {}
+
+func (x *RedoResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RedoResponse.ProtoReflect.Descriptor instead.
+func (*RedoResponse) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *RedoResponse) GetUpserted() []*Task {
+	if x != nil {
+		return x.Upserted
+	}
+	return nil
+}
+
+func (x *RedoResponse) GetRemovedIds() []string {
+	if x != nil {
+		return x.RemovedIds
+	}
+	return nil
+}
+
+func (x *RedoResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// WatchChangesRequest subscribes to the change stream. It has no parameters.
 type WatchChangesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -507,7 +1488,7 @@ type WatchChangesRequest struct {
 
 func (x *WatchChangesRequest) Reset() {
 	*x = WatchChangesRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[5]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -519,7 +1500,7 @@ func (x *WatchChangesRequest) String() string {
 func (*WatchChangesRequest) ProtoMessage() {}
 
 func (x *WatchChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[5]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -532,14 +1513,15 @@ func (x *WatchChangesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchChangesRequest.ProtoReflect.Descriptor instead.
 func (*WatchChangesRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{5}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{21}
 }
 
+// WatchChangesResponse is one change, or the baseline message that opens the stream.
 type WatchChangesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Monotonic revision after applying this change.
 	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// Client that issued the command that produced the change.
+	// Client that issued the command that produced the change; empty on the baseline message.
 	OriginClientId string `protobuf:"bytes,2,opt,name=origin_client_id,json=originClientId,proto3" json:"origin_client_id,omitempty"`
 	// Tasks created or updated by the change, in their new state.
 	Upserted []*Task `protobuf:"bytes,3,rep,name=upserted,proto3" json:"upserted,omitempty"`
@@ -551,7 +1533,7 @@ type WatchChangesResponse struct {
 
 func (x *WatchChangesResponse) Reset() {
 	*x = WatchChangesResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[6]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -563,7 +1545,7 @@ func (x *WatchChangesResponse) String() string {
 func (*WatchChangesResponse) ProtoMessage() {}
 
 func (x *WatchChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[6]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -576,7 +1558,7 @@ func (x *WatchChangesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchChangesResponse.ProtoReflect.Descriptor instead.
 func (*WatchChangesResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{6}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *WatchChangesResponse) GetRevision() uint64 {
@@ -612,7 +1594,7 @@ var File_dayplan_v1_planner_proto protoreflect.FileDescriptor
 const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\n" +
 	"\x18dayplan/v1/planner.proto\x12\n" +
-	"dayplan.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16google/type/date.proto\"\x87\x04\n" +
+	"dayplan.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16google/type/date.proto\"\x87\x04\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tparent_id\x18\x02 \x01(\tR\bparentId\x12#\n" +
@@ -629,20 +1611,83 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"created_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
 	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12=\n" +
-	"\fcompleted_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\"n\n" +
+	"\fcompleted_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\"\xbd\x01\n" +
 	"\x12GetSnapshotRequest\x12-\n" +
 	"\x04from\x18\x01 \x01(\v2\x11.google.type.DateB\x06\xbaH\x03\xc8\x01\x01R\x04from\x12)\n" +
-	"\x02to\x18\x02 \x01(\v2\x11.google.type.DateB\x06\xbaH\x03\xc8\x01\x01R\x02to\"Y\n" +
+	"\x02to\x18\x02 \x01(\v2\x11.google.type.DateB\x06\xbaH\x03\xc8\x01\x01R\x02to\x12$\n" +
+	"\tpage_size\x18\x03 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00R\bpageSize\x12'\n" +
+	"\n" +
+	"page_token\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x10R\tpageToken\"\x81\x01\n" +
 	"\x13GetSnapshotResponse\x12&\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x10.dayplan.v1.TaskR\x05tasks\x12\x1a\n" +
-	"\brevision\x18\x02 \x01(\x04R\brevision\"}\n" +
-	"\x0eAddTaskRequest\x12$\n" +
-	"\tclient_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\bclientId\x12 \n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\x12&\n" +
+	"\x0fnext_page_token\x18\x03 \x01(\tR\rnextPageToken\"\xd6\x01\n" +
+	"\x0eAddTaskRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12 \n" +
 	"\x05title\x18\x02 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xe8\aR\x05title\x12#\n" +
-	"\x03day\x18\x03 \x01(\v2\x11.google.type.DateR\x03day\"7\n" +
+	"\x03day\x18\x03 \x01(\v2\x11.google.type.DateR\x03day\x12$\n" +
+	"\atask_id\x18\x04 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06taskId\x12/\n" +
+	"\rafter_task_id\x18\x05 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\vafterTaskId\"S\n" +
 	"\x0fAddTaskResponse\x12$\n" +
-	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\"\x15\n" +
+	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\"\xde\x05\n" +
+	"\x11UpdateTaskRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12,\n" +
+	"\x04task\x18\x02 \x01(\v2\x10.dayplan.v1.TaskB\x06\xbaH\x03\xc8\x01\x01R\x04task\x12\xa3\x01\n" +
+	"\vupdate_mask\x18\x03 \x01(\v2\x1a.google.protobuf.FieldMaskBf\xbaHc\xba\x01L\n" +
+	"\x15update_mask.non_empty\x12\x1dupdate_mask must not be empty\x1a\x14size(this.paths) > 0\xc8\x01\x01\xe2\x01\x0e\x12\x05title\x12\x05notesR\n" +
+	"updateMask\x12*\n" +
+	"\fedit_session\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@R\veditSession:\xa0\x03\xbaH\x9c\x03\x1a\xa8\x01\n" +
+	"\x11update_task.title\x12,title must be 1..1000 characters when masked\x1ae!('title' in this.update_mask.paths) || (size(this.task.title) >= 1 && size(this.task.title) <= 1000)\x1a]\n" +
+	"\x11update_task.notes\x12'notes must be at most 100000 characters\x1a\x1fsize(this.task.notes) <= 100000\x1a\x8f\x01\n" +
+	"\x0eupdate_task.id\x12\x16task.id must be a UUID\x1aethis.task.id.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')\"V\n" +
+	"\x12UpdateTaskResponse\x12$\n" +
+	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\"`\n" +
+	"\x13CompleteTaskRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12!\n" +
+	"\atask_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06taskId\"X\n" +
+	"\x14CompleteTaskResponse\x12$\n" +
+	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\"b\n" +
+	"\x15UncompleteTaskRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12!\n" +
+	"\atask_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06taskId\"Z\n" +
+	"\x16UncompleteTaskResponse\x12$\n" +
+	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\"]\n" +
+	"\x10StartTaskRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12!\n" +
+	"\atask_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06taskId\"U\n" +
+	"\x11StartTaskResponse\x12$\n" +
+	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\"\\\n" +
+	"\x0fStopTaskRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12!\n" +
+	"\atask_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06taskId\"T\n" +
+	"\x10StopTaskResponse\x12$\n" +
+	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\"^\n" +
+	"\x11DeleteTaskRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12!\n" +
+	"\atask_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06taskId\"0\n" +
+	"\x12DeleteTaskResponse\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\x04R\brevision\"5\n" +
+	"\vUndoRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\"y\n" +
+	"\fUndoResponse\x12,\n" +
+	"\bupserted\x18\x01 \x03(\v2\x10.dayplan.v1.TaskR\bupserted\x12\x1f\n" +
+	"\vremoved_ids\x18\x02 \x03(\tR\n" +
+	"removedIds\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\x04R\brevision\"5\n" +
+	"\vRedoRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\"y\n" +
+	"\fRedoResponse\x12,\n" +
+	"\bupserted\x18\x01 \x03(\v2\x10.dayplan.v1.TaskR\bupserted\x12\x1f\n" +
+	"\vremoved_ids\x18\x02 \x03(\tR\n" +
+	"removedIds\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\x04R\brevision\"\x15\n" +
 	"\x13WatchChangesRequest\"\xab\x01\n" +
 	"\x14WatchChangesResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12(\n" +
@@ -661,10 +1706,20 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"PHASE_TODO\x10\x01\x12\x0f\n" +
 	"\vPHASE_DOING\x10\x02\x12\x0e\n" +
 	"\n" +
-	"PHASE_DONE\x10\x032\xa8\x02\n" +
+	"PHASE_DONE\x10\x032\x8f\t\n" +
 	"\x0ePlannerService\x12g\n" +
 	"\vGetSnapshot\x12\x1e.dayplan.v1.GetSnapshotRequest\x1a\x1f.dayplan.v1.GetSnapshotResponse\"\x17\x82\xd3\xe4\x93\x02\x0e\x12\f/v1/snapshot\x90\x02\x01\x12X\n" +
-	"\aAddTask\x12\x1a.dayplan.v1.AddTaskRequest\x1a\x1b.dayplan.v1.AddTaskResponse\"\x14\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/tasks\x12S\n" +
+	"\aAddTask\x12\x1a.dayplan.v1.AddTaskRequest\x1a\x1b.dayplan.v1.AddTaskResponse\"\x14\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/tasks\x12n\n" +
+	"\n" +
+	"UpdateTask\x12\x1d.dayplan.v1.UpdateTaskRequest\x1a\x1e.dayplan.v1.UpdateTaskResponse\"!\x82\xd3\xe4\x93\x02\x1b:\x04task2\x13/v1/tasks/{task.id}\x12z\n" +
+	"\fCompleteTask\x12\x1f.dayplan.v1.CompleteTaskRequest\x1a .dayplan.v1.CompleteTaskResponse\"'\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/v1/tasks/{task_id}:complete\x12\x82\x01\n" +
+	"\x0eUncompleteTask\x12!.dayplan.v1.UncompleteTaskRequest\x1a\".dayplan.v1.UncompleteTaskResponse\")\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/v1/tasks/{task_id}:uncomplete\x12n\n" +
+	"\tStartTask\x12\x1c.dayplan.v1.StartTaskRequest\x1a\x1d.dayplan.v1.StartTaskResponse\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/tasks/{task_id}:start\x12j\n" +
+	"\bStopTask\x12\x1b.dayplan.v1.StopTaskRequest\x1a\x1c.dayplan.v1.StopTaskResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/tasks/{task_id}:stop\x12h\n" +
+	"\n" +
+	"DeleteTask\x12\x1d.dayplan.v1.DeleteTaskRequest\x1a\x1e.dayplan.v1.DeleteTaskResponse\"\x1b\x82\xd3\xe4\x93\x02\x15*\x13/v1/tasks/{task_id}\x12V\n" +
+	"\x04Undo\x12\x17.dayplan.v1.UndoRequest\x1a\x18.dayplan.v1.UndoResponse\"\x1b\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/v1/history:undo\x12V\n" +
+	"\x04Redo\x12\x17.dayplan.v1.RedoRequest\x1a\x18.dayplan.v1.RedoResponse\"\x1b\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/v1/history:redo\x12S\n" +
 	"\fWatchChanges\x12\x1f.dayplan.v1.WatchChangesRequest\x1a .dayplan.v1.WatchChangesResponse0\x01B\x9d\x01\n" +
 	"\x0ecom.dayplan.v1B\fPlannerProtoP\x01Z4github.com/nacx/dayplan/api/gen/dayplan/v1;dayplanv1\xa2\x02\x03DXX\xaa\x02\n" +
 	"Dayplan.V1\xca\x02\n" +
@@ -683,45 +1738,87 @@ func file_dayplan_v1_planner_proto_rawDescGZIP() []byte {
 }
 
 var file_dayplan_v1_planner_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_dayplan_v1_planner_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_dayplan_v1_planner_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_dayplan_v1_planner_proto_goTypes = []any{
-	(Priority)(0),                 // 0: dayplan.v1.Priority
-	(Phase)(0),                    // 1: dayplan.v1.Phase
-	(*Task)(nil),                  // 2: dayplan.v1.Task
-	(*GetSnapshotRequest)(nil),    // 3: dayplan.v1.GetSnapshotRequest
-	(*GetSnapshotResponse)(nil),   // 4: dayplan.v1.GetSnapshotResponse
-	(*AddTaskRequest)(nil),        // 5: dayplan.v1.AddTaskRequest
-	(*AddTaskResponse)(nil),       // 6: dayplan.v1.AddTaskResponse
-	(*WatchChangesRequest)(nil),   // 7: dayplan.v1.WatchChangesRequest
-	(*WatchChangesResponse)(nil),  // 8: dayplan.v1.WatchChangesResponse
-	(*date.Date)(nil),             // 9: google.type.Date
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(Priority)(0),                  // 0: dayplan.v1.Priority
+	(Phase)(0),                     // 1: dayplan.v1.Phase
+	(*Task)(nil),                   // 2: dayplan.v1.Task
+	(*GetSnapshotRequest)(nil),     // 3: dayplan.v1.GetSnapshotRequest
+	(*GetSnapshotResponse)(nil),    // 4: dayplan.v1.GetSnapshotResponse
+	(*AddTaskRequest)(nil),         // 5: dayplan.v1.AddTaskRequest
+	(*AddTaskResponse)(nil),        // 6: dayplan.v1.AddTaskResponse
+	(*UpdateTaskRequest)(nil),      // 7: dayplan.v1.UpdateTaskRequest
+	(*UpdateTaskResponse)(nil),     // 8: dayplan.v1.UpdateTaskResponse
+	(*CompleteTaskRequest)(nil),    // 9: dayplan.v1.CompleteTaskRequest
+	(*CompleteTaskResponse)(nil),   // 10: dayplan.v1.CompleteTaskResponse
+	(*UncompleteTaskRequest)(nil),  // 11: dayplan.v1.UncompleteTaskRequest
+	(*UncompleteTaskResponse)(nil), // 12: dayplan.v1.UncompleteTaskResponse
+	(*StartTaskRequest)(nil),       // 13: dayplan.v1.StartTaskRequest
+	(*StartTaskResponse)(nil),      // 14: dayplan.v1.StartTaskResponse
+	(*StopTaskRequest)(nil),        // 15: dayplan.v1.StopTaskRequest
+	(*StopTaskResponse)(nil),       // 16: dayplan.v1.StopTaskResponse
+	(*DeleteTaskRequest)(nil),      // 17: dayplan.v1.DeleteTaskRequest
+	(*DeleteTaskResponse)(nil),     // 18: dayplan.v1.DeleteTaskResponse
+	(*UndoRequest)(nil),            // 19: dayplan.v1.UndoRequest
+	(*UndoResponse)(nil),           // 20: dayplan.v1.UndoResponse
+	(*RedoRequest)(nil),            // 21: dayplan.v1.RedoRequest
+	(*RedoResponse)(nil),           // 22: dayplan.v1.RedoResponse
+	(*WatchChangesRequest)(nil),    // 23: dayplan.v1.WatchChangesRequest
+	(*WatchChangesResponse)(nil),   // 24: dayplan.v1.WatchChangesResponse
+	(*date.Date)(nil),              // 25: google.type.Date
+	(*timestamppb.Timestamp)(nil),  // 26: google.protobuf.Timestamp
+	(*fieldmaskpb.FieldMask)(nil),  // 27: google.protobuf.FieldMask
 }
 var file_dayplan_v1_planner_proto_depIdxs = []int32{
-	9,  // 0: dayplan.v1.Task.day:type_name -> google.type.Date
+	25, // 0: dayplan.v1.Task.day:type_name -> google.type.Date
 	0,  // 1: dayplan.v1.Task.priority:type_name -> dayplan.v1.Priority
 	1,  // 2: dayplan.v1.Task.phase:type_name -> dayplan.v1.Phase
-	9,  // 3: dayplan.v1.Task.snoozed_until:type_name -> google.type.Date
-	10, // 4: dayplan.v1.Task.created_at:type_name -> google.protobuf.Timestamp
-	10, // 5: dayplan.v1.Task.updated_at:type_name -> google.protobuf.Timestamp
-	10, // 6: dayplan.v1.Task.completed_at:type_name -> google.protobuf.Timestamp
-	9,  // 7: dayplan.v1.GetSnapshotRequest.from:type_name -> google.type.Date
-	9,  // 8: dayplan.v1.GetSnapshotRequest.to:type_name -> google.type.Date
+	25, // 3: dayplan.v1.Task.snoozed_until:type_name -> google.type.Date
+	26, // 4: dayplan.v1.Task.created_at:type_name -> google.protobuf.Timestamp
+	26, // 5: dayplan.v1.Task.updated_at:type_name -> google.protobuf.Timestamp
+	26, // 6: dayplan.v1.Task.completed_at:type_name -> google.protobuf.Timestamp
+	25, // 7: dayplan.v1.GetSnapshotRequest.from:type_name -> google.type.Date
+	25, // 8: dayplan.v1.GetSnapshotRequest.to:type_name -> google.type.Date
 	2,  // 9: dayplan.v1.GetSnapshotResponse.tasks:type_name -> dayplan.v1.Task
-	9,  // 10: dayplan.v1.AddTaskRequest.day:type_name -> google.type.Date
+	25, // 10: dayplan.v1.AddTaskRequest.day:type_name -> google.type.Date
 	2,  // 11: dayplan.v1.AddTaskResponse.task:type_name -> dayplan.v1.Task
-	2,  // 12: dayplan.v1.WatchChangesResponse.upserted:type_name -> dayplan.v1.Task
-	3,  // 13: dayplan.v1.PlannerService.GetSnapshot:input_type -> dayplan.v1.GetSnapshotRequest
-	5,  // 14: dayplan.v1.PlannerService.AddTask:input_type -> dayplan.v1.AddTaskRequest
-	7,  // 15: dayplan.v1.PlannerService.WatchChanges:input_type -> dayplan.v1.WatchChangesRequest
-	4,  // 16: dayplan.v1.PlannerService.GetSnapshot:output_type -> dayplan.v1.GetSnapshotResponse
-	6,  // 17: dayplan.v1.PlannerService.AddTask:output_type -> dayplan.v1.AddTaskResponse
-	8,  // 18: dayplan.v1.PlannerService.WatchChanges:output_type -> dayplan.v1.WatchChangesResponse
-	16, // [16:19] is the sub-list for method output_type
-	13, // [13:16] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	2,  // 12: dayplan.v1.UpdateTaskRequest.task:type_name -> dayplan.v1.Task
+	27, // 13: dayplan.v1.UpdateTaskRequest.update_mask:type_name -> google.protobuf.FieldMask
+	2,  // 14: dayplan.v1.UpdateTaskResponse.task:type_name -> dayplan.v1.Task
+	2,  // 15: dayplan.v1.CompleteTaskResponse.task:type_name -> dayplan.v1.Task
+	2,  // 16: dayplan.v1.UncompleteTaskResponse.task:type_name -> dayplan.v1.Task
+	2,  // 17: dayplan.v1.StartTaskResponse.task:type_name -> dayplan.v1.Task
+	2,  // 18: dayplan.v1.StopTaskResponse.task:type_name -> dayplan.v1.Task
+	2,  // 19: dayplan.v1.UndoResponse.upserted:type_name -> dayplan.v1.Task
+	2,  // 20: dayplan.v1.RedoResponse.upserted:type_name -> dayplan.v1.Task
+	2,  // 21: dayplan.v1.WatchChangesResponse.upserted:type_name -> dayplan.v1.Task
+	3,  // 22: dayplan.v1.PlannerService.GetSnapshot:input_type -> dayplan.v1.GetSnapshotRequest
+	5,  // 23: dayplan.v1.PlannerService.AddTask:input_type -> dayplan.v1.AddTaskRequest
+	7,  // 24: dayplan.v1.PlannerService.UpdateTask:input_type -> dayplan.v1.UpdateTaskRequest
+	9,  // 25: dayplan.v1.PlannerService.CompleteTask:input_type -> dayplan.v1.CompleteTaskRequest
+	11, // 26: dayplan.v1.PlannerService.UncompleteTask:input_type -> dayplan.v1.UncompleteTaskRequest
+	13, // 27: dayplan.v1.PlannerService.StartTask:input_type -> dayplan.v1.StartTaskRequest
+	15, // 28: dayplan.v1.PlannerService.StopTask:input_type -> dayplan.v1.StopTaskRequest
+	17, // 29: dayplan.v1.PlannerService.DeleteTask:input_type -> dayplan.v1.DeleteTaskRequest
+	19, // 30: dayplan.v1.PlannerService.Undo:input_type -> dayplan.v1.UndoRequest
+	21, // 31: dayplan.v1.PlannerService.Redo:input_type -> dayplan.v1.RedoRequest
+	23, // 32: dayplan.v1.PlannerService.WatchChanges:input_type -> dayplan.v1.WatchChangesRequest
+	4,  // 33: dayplan.v1.PlannerService.GetSnapshot:output_type -> dayplan.v1.GetSnapshotResponse
+	6,  // 34: dayplan.v1.PlannerService.AddTask:output_type -> dayplan.v1.AddTaskResponse
+	8,  // 35: dayplan.v1.PlannerService.UpdateTask:output_type -> dayplan.v1.UpdateTaskResponse
+	10, // 36: dayplan.v1.PlannerService.CompleteTask:output_type -> dayplan.v1.CompleteTaskResponse
+	12, // 37: dayplan.v1.PlannerService.UncompleteTask:output_type -> dayplan.v1.UncompleteTaskResponse
+	14, // 38: dayplan.v1.PlannerService.StartTask:output_type -> dayplan.v1.StartTaskResponse
+	16, // 39: dayplan.v1.PlannerService.StopTask:output_type -> dayplan.v1.StopTaskResponse
+	18, // 40: dayplan.v1.PlannerService.DeleteTask:output_type -> dayplan.v1.DeleteTaskResponse
+	20, // 41: dayplan.v1.PlannerService.Undo:output_type -> dayplan.v1.UndoResponse
+	22, // 42: dayplan.v1.PlannerService.Redo:output_type -> dayplan.v1.RedoResponse
+	24, // 43: dayplan.v1.PlannerService.WatchChanges:output_type -> dayplan.v1.WatchChangesResponse
+	33, // [33:44] is the sub-list for method output_type
+	22, // [22:33] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_dayplan_v1_planner_proto_init() }
@@ -735,7 +1832,7 @@ func file_dayplan_v1_planner_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dayplan_v1_planner_proto_rawDesc), len(file_dayplan_v1_planner_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   7,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

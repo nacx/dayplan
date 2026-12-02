@@ -31,12 +31,40 @@ import (
 type ClientID string
 
 // Planner is the application API. Every consumer (through its adapter) uses only this.
+//
+// Every command validates its Client (1..64 characters) and returns an error wrapping ErrInvalid
+// for bad input, ErrNotFound for an unknown or deleted task, and ErrConflict for an ID that
+// was already used. A failed command changes nothing.
 type Planner interface {
-	// Snapshot returns the tasks for the days [from, to] (see domain.Task.InRange) and the
-	// revision they correspond to.
-	Snapshot(ctx context.Context, from, to domain.Day) (Snapshot, error)
-	// AddTask creates a task at the end of its day's list.
-	AddTask(ctx context.Context, cmd AddTask) (domain.Task, error)
+	// Snapshot returns one page of the tasks in [q.From, q.To] (see domain.Task.InRange), in
+	// (day, rank, id) order, and the revision it corresponds to.
+	Snapshot(ctx context.Context, q SnapshotQuery) (Snapshot, error)
+	// AddTask creates a task right after After when given (first of the day if that task is
+	// carried over), otherwise at the end of its day's list.
+	AddTask(ctx context.Context, cmd AddTask) (Result, error)
+	// UpdateTask changes the title and/or notes of a task.
+	UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error)
+	// CompleteTask marks a task done now, keeping its day and creation time. Completing a done
+	// task changes nothing: no undo step, and the revision stays the same.
+	CompleteTask(ctx context.Context, cmd CompleteTask) (Result, error)
+	// UncompleteTask marks a done task as not done. On a task that isn't done it changes
+	// nothing.
+	UncompleteTask(ctx context.Context, cmd UncompleteTask) (Result, error)
+	// StartTask marks a task in progress, reopening it if it was done. Starting a task in
+	// progress changes nothing and records no undo step.
+	StartTask(ctx context.Context, cmd StartTask) (Result, error)
+	// StopTask marks a task in progress as not started. On a task that isn't in progress it
+	// changes nothing and records no undo step.
+	StopTask(ctx context.Context, cmd StopTask) (Result, error)
+	// DeleteTask removes a task (a soft delete, so it can be undone). It returns the published
+	// event.
+	DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error)
+	// Undo reverts the most recent undoable command of client. With nothing to undo it returns
+	// ChangeEvent{Revision: <current>} and publishes nothing.
+	Undo(ctx context.Context, client ClientID) (ChangeEvent, error)
+	// Redo re-applies the most recently undone command of client. With nothing to redo it
+	// returns ChangeEvent{Revision: <current>} and publishes nothing.
+	Redo(ctx context.Context, client ClientID) (ChangeEvent, error)
 	// Subscribe streams every change made after the call. The first event is a baseline with
 	// only the current revision: once it arrives, no later change can be missed, so a client
 	// subscribes, then takes a Snapshot, then applies the events newer than the snapshot.
@@ -45,18 +73,96 @@ type Planner interface {
 	Subscribe(ctx context.Context) <-chan ChangeEvent
 }
 
-// Snapshot is a consistent view of the tasks at a revision.
+// Snapshot page sizes.
+const (
+	// DefaultPageSize is the page size used when a SnapshotQuery asks for none.
+	DefaultPageSize = 500
+	// MaxPageSize is the largest page size; larger requests are clamped to it.
+	MaxPageSize = 1000
+)
+
+// SnapshotQuery selects a page of the tasks in [From, To] (see domain.Task.InRange).
+type SnapshotQuery struct {
+	From, To domain.Day
+	// PageSize is the maximum number of tasks in the page: 0 means DefaultPageSize, and
+	// values above MaxPageSize are clamped.
+	PageSize int
+	// PageToken is the opaque NextPageToken of a previous Snapshot; "" asks for the first page.
+	PageToken string
+}
+
+// Snapshot is a consistent view of (a page of) the tasks at a revision.
 type Snapshot struct {
 	Tasks    []domain.Task
+	Revision uint64
+	// NextPageToken fetches the next page; "" on the last page.
+	NextPageToken string
+}
+
+// Result is the outcome of a command on one task: the task after it and the revision after
+// it (unchanged when the command changed nothing).
+type Result struct {
+	Task     domain.Task
 	Revision uint64
 }
 
 // AddTask is the command to create a task.
 type AddTask struct {
 	Client ClientID
-	Title  string
+	// ID is an optional client-chosen ID (a UUID); empty means one is generated. An ID that
+	// isn't a UUID is ErrInvalid; one that was ever used, even by a deleted task, ErrConflict.
+	ID    domain.ID
+	Title string
 	// Day to plan the task for; the zero Day means today.
 	Day domain.Day
+	// After is an optional task to insert right after in Day's order; empty means at the end.
+	// If its day is earlier than Day (carried over) the task goes first in Day, if later, last.
+	// An unknown task is ErrNotFound.
+	After domain.ID
+}
+
+// UpdateTask is the command to change the free-text fields of a task.
+type UpdateTask struct {
+	Client ClientID
+	ID     domain.ID
+	// Title is the new title (trimmed, must not be blank); nil leaves it unchanged.
+	Title *string
+	// Notes are the new notes (at most domain.MaxNotesLen characters); nil leaves them unchanged.
+	Notes *string
+	// Session, when non-empty, coalesces consecutive updates of the same task by the same
+	// client with the same session into one undo step (a notes-editing session). At most 64
+	// characters.
+	Session string
+}
+
+// CompleteTask is the command to mark a task done.
+type CompleteTask struct {
+	Client ClientID
+	ID     domain.ID
+}
+
+// UncompleteTask is the command to mark a done task as not done.
+type UncompleteTask struct {
+	Client ClientID
+	ID     domain.ID
+}
+
+// StartTask is the command to mark a task in progress.
+type StartTask struct {
+	Client ClientID
+	ID     domain.ID
+}
+
+// StopTask is the command to mark a task in progress as not started.
+type StopTask struct {
+	Client ClientID
+	ID     domain.ID
+}
+
+// DeleteTask is the command to remove a task.
+type DeleteTask struct {
+	Client ClientID
+	ID     domain.ID
 }
 
 // ChangeEvent describes one applied command.
@@ -79,6 +185,9 @@ type Store interface {
 
 // Mutation is a set of changes that must be persisted atomically.
 type Mutation struct {
+	// Insert creates tasks that must not exist yet, live or soft-deleted. The store rejects a
+	// conflict with an error wrapping ErrConflict, and applies nothing of the mutation.
+	Insert []domain.Task
 	Upsert []domain.Task
 	Remove []domain.ID
 }
@@ -94,5 +203,12 @@ type SystemClock struct{}
 // Now returns the current local time.
 func (SystemClock) Now() time.Time { return time.Now() }
 
-// ErrInvalid is returned (wrapped) when a command or query has invalid arguments.
-var ErrInvalid = errors.New("invalid argument")
+var (
+	// ErrInvalid is returned (wrapped) when a command or query has invalid arguments.
+	ErrInvalid = errors.New("invalid argument")
+	// ErrNotFound is returned (wrapped) when a command names an unknown or deleted task.
+	ErrNotFound = errors.New("not found")
+	// ErrConflict is returned (wrapped) when a client-chosen task ID was already used, live or
+	// soft-deleted. Store.Apply returns it for a conflicting Mutation.Insert.
+	ErrConflict = errors.New("already exists")
+)

@@ -41,25 +41,3 @@ func TestDay(t *testing.T) {
 		t.Error("IsZero is wrong")
 	}
 }
-
-func TestTaskInRange(t *testing.T) {
-	from, to := NewDay(2026, 12, 1), NewDay(2026, 12, 7)
-	tests := []struct {
-		name string
-		task Task
-		want bool
-	}{
-		{"inside", Task{Day: from.AddDays(2)}, true},
-		{"after range", Task{Day: to.AddDays(1)}, false},
-		{"unfinished before range carries over", Task{Day: from.AddDays(-3)}, true},
-		{"done before range", Task{Day: from.AddDays(-3), Phase: PhaseDone}, false},
-		{"done inside", Task{Day: to, Phase: PhaseDone}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.task.InRange(from, to); got != tt.want {
-				t.Errorf("InRange = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}

@@ -52,6 +52,27 @@ const (
 	PlannerServiceGetSnapshotProcedure = "/dayplan.v1.PlannerService/GetSnapshot"
 	// PlannerServiceAddTaskProcedure is the fully-qualified name of the PlannerService's AddTask RPC.
 	PlannerServiceAddTaskProcedure = "/dayplan.v1.PlannerService/AddTask"
+	// PlannerServiceUpdateTaskProcedure is the fully-qualified name of the PlannerService's UpdateTask
+	// RPC.
+	PlannerServiceUpdateTaskProcedure = "/dayplan.v1.PlannerService/UpdateTask"
+	// PlannerServiceCompleteTaskProcedure is the fully-qualified name of the PlannerService's
+	// CompleteTask RPC.
+	PlannerServiceCompleteTaskProcedure = "/dayplan.v1.PlannerService/CompleteTask"
+	// PlannerServiceUncompleteTaskProcedure is the fully-qualified name of the PlannerService's
+	// UncompleteTask RPC.
+	PlannerServiceUncompleteTaskProcedure = "/dayplan.v1.PlannerService/UncompleteTask"
+	// PlannerServiceStartTaskProcedure is the fully-qualified name of the PlannerService's StartTask
+	// RPC.
+	PlannerServiceStartTaskProcedure = "/dayplan.v1.PlannerService/StartTask"
+	// PlannerServiceStopTaskProcedure is the fully-qualified name of the PlannerService's StopTask RPC.
+	PlannerServiceStopTaskProcedure = "/dayplan.v1.PlannerService/StopTask"
+	// PlannerServiceDeleteTaskProcedure is the fully-qualified name of the PlannerService's DeleteTask
+	// RPC.
+	PlannerServiceDeleteTaskProcedure = "/dayplan.v1.PlannerService/DeleteTask"
+	// PlannerServiceUndoProcedure is the fully-qualified name of the PlannerService's Undo RPC.
+	PlannerServiceUndoProcedure = "/dayplan.v1.PlannerService/Undo"
+	// PlannerServiceRedoProcedure is the fully-qualified name of the PlannerService's Redo RPC.
+	PlannerServiceRedoProcedure = "/dayplan.v1.PlannerService/Redo"
 	// PlannerServiceWatchChangesProcedure is the fully-qualified name of the PlannerService's
 	// WatchChanges RPC.
 	PlannerServiceWatchChangesProcedure = "/dayplan.v1.PlannerService/WatchChanges"
@@ -59,12 +80,52 @@ const (
 
 // PlannerServiceClient is a client for the dayplan.v1.PlannerService service.
 type PlannerServiceClient interface {
-	// GetSnapshot returns every live task whose day is in [from, to], plus every unfinished
-	// task from before `from` (unfinished work carries over to today), and the revision the
-	// snapshot corresponds to.
+	// GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
+	// unfinished tasks from earlier days (carried over), and tasks completed within the range
+	// whatever their day. Pages follow the order (day, rank, id). Every page carries the current
+	// revision; a client watches first, pages to the end, then applies the events newer than the
+	// first page's revision.
+	// Errors: INVALID_ARGUMENT for a bad range or page token.
 	GetSnapshot(context.Context, *connect.Request[v1.GetSnapshotRequest]) (*connect.Response[v1.GetSnapshotResponse], error)
-	// AddTask creates a task at the end of its day's list.
+	// AddTask creates a task right after after_task_id when given (first of the day if that task
+	// is carried over from an earlier day), otherwise at the end of its day's list.
+	// Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
+	// NOT_FOUND for an unknown or deleted after_task_id.
 	AddTask(context.Context, *connect.Request[v1.AddTaskRequest]) (*connect.Response[v1.AddTaskResponse], error)
+	// UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
+	// task; every other field of task is ignored.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	UpdateTask(context.Context, *connect.Request[v1.UpdateTaskRequest]) (*connect.Response[v1.UpdateTaskResponse], error)
+	// CompleteTask marks a task done now. Its day and creation time never change. Completing a
+	// done task is a no-op: it keeps its completed_at, records no undo step and returns the
+	// unchanged revision.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
+	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
+	// StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
+	// cleared. Starting a task in progress is a no-op: it records no undo step and returns the
+	// unchanged revision.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error)
+	// StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
+	// progress it is a no-op.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
+	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
+	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
+	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
+	// succeeds, changes nothing and returns the unchanged revision.
+	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+	// reverted against the current state.
+	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
+	// Redo re-applies the most recently undone command of client_id. Any new command of that
+	// client clears what can be redone.
+	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+	// re-applied against the current state.
+	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a
 	// change, clients watch first, then call GetSnapshot, then apply the changes whose revision
@@ -97,6 +158,54 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("AddTask")),
 			connect.WithClientOptions(opts...),
 		),
+		updateTask: connect.NewClient[v1.UpdateTaskRequest, v1.UpdateTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceUpdateTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("UpdateTask")),
+			connect.WithClientOptions(opts...),
+		),
+		completeTask: connect.NewClient[v1.CompleteTaskRequest, v1.CompleteTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceCompleteTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("CompleteTask")),
+			connect.WithClientOptions(opts...),
+		),
+		uncompleteTask: connect.NewClient[v1.UncompleteTaskRequest, v1.UncompleteTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceUncompleteTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("UncompleteTask")),
+			connect.WithClientOptions(opts...),
+		),
+		startTask: connect.NewClient[v1.StartTaskRequest, v1.StartTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceStartTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("StartTask")),
+			connect.WithClientOptions(opts...),
+		),
+		stopTask: connect.NewClient[v1.StopTaskRequest, v1.StopTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceStopTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("StopTask")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteTask: connect.NewClient[v1.DeleteTaskRequest, v1.DeleteTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceDeleteTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("DeleteTask")),
+			connect.WithClientOptions(opts...),
+		),
+		undo: connect.NewClient[v1.UndoRequest, v1.UndoResponse](
+			httpClient,
+			baseURL+PlannerServiceUndoProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("Undo")),
+			connect.WithClientOptions(opts...),
+		),
+		redo: connect.NewClient[v1.RedoRequest, v1.RedoResponse](
+			httpClient,
+			baseURL+PlannerServiceRedoProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("Redo")),
+			connect.WithClientOptions(opts...),
+		),
 		watchChanges: connect.NewClient[v1.WatchChangesRequest, v1.WatchChangesResponse](
 			httpClient,
 			baseURL+PlannerServiceWatchChangesProcedure,
@@ -108,9 +217,17 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // plannerServiceClient implements PlannerServiceClient.
 type plannerServiceClient struct {
-	getSnapshot  *connect.Client[v1.GetSnapshotRequest, v1.GetSnapshotResponse]
-	addTask      *connect.Client[v1.AddTaskRequest, v1.AddTaskResponse]
-	watchChanges *connect.Client[v1.WatchChangesRequest, v1.WatchChangesResponse]
+	getSnapshot    *connect.Client[v1.GetSnapshotRequest, v1.GetSnapshotResponse]
+	addTask        *connect.Client[v1.AddTaskRequest, v1.AddTaskResponse]
+	updateTask     *connect.Client[v1.UpdateTaskRequest, v1.UpdateTaskResponse]
+	completeTask   *connect.Client[v1.CompleteTaskRequest, v1.CompleteTaskResponse]
+	uncompleteTask *connect.Client[v1.UncompleteTaskRequest, v1.UncompleteTaskResponse]
+	startTask      *connect.Client[v1.StartTaskRequest, v1.StartTaskResponse]
+	stopTask       *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
+	deleteTask     *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
+	undo           *connect.Client[v1.UndoRequest, v1.UndoResponse]
+	redo           *connect.Client[v1.RedoRequest, v1.RedoResponse]
+	watchChanges   *connect.Client[v1.WatchChangesRequest, v1.WatchChangesResponse]
 }
 
 // GetSnapshot calls dayplan.v1.PlannerService.GetSnapshot.
@@ -123,6 +240,46 @@ func (c *plannerServiceClient) AddTask(ctx context.Context, req *connect.Request
 	return c.addTask.CallUnary(ctx, req)
 }
 
+// UpdateTask calls dayplan.v1.PlannerService.UpdateTask.
+func (c *plannerServiceClient) UpdateTask(ctx context.Context, req *connect.Request[v1.UpdateTaskRequest]) (*connect.Response[v1.UpdateTaskResponse], error) {
+	return c.updateTask.CallUnary(ctx, req)
+}
+
+// CompleteTask calls dayplan.v1.PlannerService.CompleteTask.
+func (c *plannerServiceClient) CompleteTask(ctx context.Context, req *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error) {
+	return c.completeTask.CallUnary(ctx, req)
+}
+
+// UncompleteTask calls dayplan.v1.PlannerService.UncompleteTask.
+func (c *plannerServiceClient) UncompleteTask(ctx context.Context, req *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error) {
+	return c.uncompleteTask.CallUnary(ctx, req)
+}
+
+// StartTask calls dayplan.v1.PlannerService.StartTask.
+func (c *plannerServiceClient) StartTask(ctx context.Context, req *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error) {
+	return c.startTask.CallUnary(ctx, req)
+}
+
+// StopTask calls dayplan.v1.PlannerService.StopTask.
+func (c *plannerServiceClient) StopTask(ctx context.Context, req *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error) {
+	return c.stopTask.CallUnary(ctx, req)
+}
+
+// DeleteTask calls dayplan.v1.PlannerService.DeleteTask.
+func (c *plannerServiceClient) DeleteTask(ctx context.Context, req *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error) {
+	return c.deleteTask.CallUnary(ctx, req)
+}
+
+// Undo calls dayplan.v1.PlannerService.Undo.
+func (c *plannerServiceClient) Undo(ctx context.Context, req *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error) {
+	return c.undo.CallUnary(ctx, req)
+}
+
+// Redo calls dayplan.v1.PlannerService.Redo.
+func (c *plannerServiceClient) Redo(ctx context.Context, req *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error) {
+	return c.redo.CallUnary(ctx, req)
+}
+
 // WatchChanges calls dayplan.v1.PlannerService.WatchChanges.
 func (c *plannerServiceClient) WatchChanges(ctx context.Context, req *connect.Request[v1.WatchChangesRequest]) (*connect.ServerStreamForClient[v1.WatchChangesResponse], error) {
 	return c.watchChanges.CallServerStream(ctx, req)
@@ -130,12 +287,52 @@ func (c *plannerServiceClient) WatchChanges(ctx context.Context, req *connect.Re
 
 // PlannerServiceHandler is an implementation of the dayplan.v1.PlannerService service.
 type PlannerServiceHandler interface {
-	// GetSnapshot returns every live task whose day is in [from, to], plus every unfinished
-	// task from before `from` (unfinished work carries over to today), and the revision the
-	// snapshot corresponds to.
+	// GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
+	// unfinished tasks from earlier days (carried over), and tasks completed within the range
+	// whatever their day. Pages follow the order (day, rank, id). Every page carries the current
+	// revision; a client watches first, pages to the end, then applies the events newer than the
+	// first page's revision.
+	// Errors: INVALID_ARGUMENT for a bad range or page token.
 	GetSnapshot(context.Context, *connect.Request[v1.GetSnapshotRequest]) (*connect.Response[v1.GetSnapshotResponse], error)
-	// AddTask creates a task at the end of its day's list.
+	// AddTask creates a task right after after_task_id when given (first of the day if that task
+	// is carried over from an earlier day), otherwise at the end of its day's list.
+	// Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
+	// NOT_FOUND for an unknown or deleted after_task_id.
 	AddTask(context.Context, *connect.Request[v1.AddTaskRequest]) (*connect.Response[v1.AddTaskResponse], error)
+	// UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
+	// task; every other field of task is ignored.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	UpdateTask(context.Context, *connect.Request[v1.UpdateTaskRequest]) (*connect.Response[v1.UpdateTaskResponse], error)
+	// CompleteTask marks a task done now. Its day and creation time never change. Completing a
+	// done task is a no-op: it keeps its completed_at, records no undo step and returns the
+	// unchanged revision.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
+	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
+	// StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
+	// cleared. Starting a task in progress is a no-op: it records no undo step and returns the
+	// unchanged revision.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error)
+	// StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
+	// progress it is a no-op.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
+	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
+	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
+	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
+	// succeeds, changes nothing and returns the unchanged revision.
+	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+	// reverted against the current state.
+	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
+	// Redo re-applies the most recently undone command of client_id. Any new command of that
+	// client clears what can be redone.
+	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+	// re-applied against the current state.
+	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a
 	// change, clients watch first, then call GetSnapshot, then apply the changes whose revision
@@ -164,6 +361,54 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("AddTask")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceUpdateTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceUpdateTaskProcedure,
+		svc.UpdateTask,
+		connect.WithSchema(plannerServiceMethods.ByName("UpdateTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceCompleteTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceCompleteTaskProcedure,
+		svc.CompleteTask,
+		connect.WithSchema(plannerServiceMethods.ByName("CompleteTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceUncompleteTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceUncompleteTaskProcedure,
+		svc.UncompleteTask,
+		connect.WithSchema(plannerServiceMethods.ByName("UncompleteTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceStartTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceStartTaskProcedure,
+		svc.StartTask,
+		connect.WithSchema(plannerServiceMethods.ByName("StartTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceStopTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceStopTaskProcedure,
+		svc.StopTask,
+		connect.WithSchema(plannerServiceMethods.ByName("StopTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceDeleteTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceDeleteTaskProcedure,
+		svc.DeleteTask,
+		connect.WithSchema(plannerServiceMethods.ByName("DeleteTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceUndoHandler := connect.NewUnaryHandler(
+		PlannerServiceUndoProcedure,
+		svc.Undo,
+		connect.WithSchema(plannerServiceMethods.ByName("Undo")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceRedoHandler := connect.NewUnaryHandler(
+		PlannerServiceRedoProcedure,
+		svc.Redo,
+		connect.WithSchema(plannerServiceMethods.ByName("Redo")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceWatchChangesHandler := connect.NewServerStreamHandler(
 		PlannerServiceWatchChangesProcedure,
 		svc.WatchChanges,
@@ -176,6 +421,22 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceGetSnapshotHandler.ServeHTTP(w, r)
 		case PlannerServiceAddTaskProcedure:
 			plannerServiceAddTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceUpdateTaskProcedure:
+			plannerServiceUpdateTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceCompleteTaskProcedure:
+			plannerServiceCompleteTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceUncompleteTaskProcedure:
+			plannerServiceUncompleteTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceStartTaskProcedure:
+			plannerServiceStartTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceStopTaskProcedure:
+			plannerServiceStopTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceDeleteTaskProcedure:
+			plannerServiceDeleteTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceUndoProcedure:
+			plannerServiceUndoHandler.ServeHTTP(w, r)
+		case PlannerServiceRedoProcedure:
+			plannerServiceRedoHandler.ServeHTTP(w, r)
 		case PlannerServiceWatchChangesProcedure:
 			plannerServiceWatchChangesHandler.ServeHTTP(w, r)
 		default:
@@ -193,6 +454,38 @@ func (UnimplementedPlannerServiceHandler) GetSnapshot(context.Context, *connect.
 
 func (UnimplementedPlannerServiceHandler) AddTask(context.Context, *connect.Request[v1.AddTaskRequest]) (*connect.Response[v1.AddTaskResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.AddTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) UpdateTask(context.Context, *connect.Request[v1.UpdateTaskRequest]) (*connect.Response[v1.UpdateTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.UpdateTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.CompleteTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.UncompleteTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.StartTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.StopTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.DeleteTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.Undo is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.Redo is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest], *connect.ServerStream[v1.WatchChangesResponse]) error {

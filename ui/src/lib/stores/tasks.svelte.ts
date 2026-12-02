@@ -16,78 +16,720 @@
 
 // The UI's single source of truth: the task graph for the loaded range, kept in sync with the
 // core through WatchChanges. Views are projections of this store.
-import type { Task } from "../../gen/dayplan/v1/planner_pb";
+//
+// Mutations are optimistic (ADR 0014): each one becomes a pending op on top of the
+// server-confirmed base, so the view changes at once. Ops are sent one at a time, in order. A
+// confirmed op shows the server's result until the base catches up with its revision; a failed
+// one is dropped (later ops are reapplied) and a quiet notice is set.
+//
+// Undo and redo are ops too. The core keeps this client's undo history (ADR 0013); the store
+// mirrors it (`UndoMirror`) only to predict what an undo or redo will show. The core's answer
+// is the authority.
+import { create } from "@bufbuild/protobuf";
+import { timestampDate, timestampNow } from "@bufbuild/protobuf/wkt";
+import type { Date as PbDate } from "../../gen/google/type/date_pb";
+import {
+  Phase,
+  TaskSchema,
+  type Task,
+  type WatchChangesResponse,
+} from "../../gen/dayplan/v1/planner_pb";
 import { clientId, type PlannerClient } from "../api/client";
 import { addDays, dayKey, toPbDate } from "../day";
+import { loadPref, savePref } from "../prefs";
+import { errors } from "../errors.svelte";
+import { rankBetween } from "../rank";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
 const RANGE_DAYS = 42;
 
+/** Shown when a change is rolled back. */
+export const ROLLBACK_NOTICE = "Couldn't save — change reverted";
+
+/**
+ * A quiet message for the user. Each one is a distinct value (`id`), so a repeated message
+ * restarts its visible period and is announced again.
+ */
+export type Notice = { text: string; id: number };
+
+/** The delay before resubscribing after the change stream ends, doubled on each retry. */
+const RESYNC_MIN_MS = 500;
+
+/** The longest delay between resubscribe attempts. */
+const RESYNC_MAX_MS = 30_000;
+
+/** The longest title the core accepts (domain.MaxTitleLen); inputs stop at it. */
+export const MAX_TITLE_LEN = 1000;
+
+/** The longest notes the core accepts (domain.MaxNotesLen); inputs stop at it. */
+export const MAX_NOTES_LEN = 100_000;
+
+/** Steps the undo mirror keeps, as the core's history (core.historyLimit). */
+const HISTORY_LIMIT = 100;
+
+/** The local preference key of `showCompleted`. */
+const SHOW_COMPLETED_PREF = "dayplan.showCompleted";
+
+type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removedIds">;
+
+/** A user intent, applied to the view at once and then sent to the core. */
+type Op =
+  | { kind: "add"; task: Task; after?: string } // client-chosen id: crypto.randomUUID()
+  | { kind: "update"; id: string; title?: string; notes?: string; session?: string }
+  | { kind: "complete" | "uncomplete" | "start" | "stop" | "delete"; id: string }
+  | { kind: "undo" | "redo"; changes: Task[]; removed: string[] }; // predicted from the mirror
+
+/**
+ * An op in the overlay: predicted until the core answers, then the core's confirmed change.
+ * `recorded` is what the op did to the undo mirror.
+ */
+type Pending = { op: Op; confirmed?: ChangeEvent; recorded?: Recorded };
+
 export class TaskStore {
+  /** The view: the confirmed base with the pending ops applied, in order. */
   tasks = $state<Map<string, Task>>(new Map());
+  /** The revision of the confirmed base. */
   revision = 0n;
   ready = $state(false);
+  /** A quiet message for the user (a rolled-back change), or null. */
+  notice = $state<Notice | null>(null);
+  #showCompleted = $state(loadPref(SHOW_COMPLETED_PREF, false));
 
   #client: PlannerClient;
   #abort = new AbortController();
+  /** Change events received while the snapshot pages load; null once they are replayed. */
+  #buffered: ChangeEvent[] | null = null;
+  /** The server-confirmed tasks, at `revision`. */
+  #base = new Map<string, Task>();
+  /** Ops not yet in the base, oldest first. */
+  #pending: Pending[] = [];
+  /** The send queue: each op is sent once the previous one is answered. */
+  #tail: Promise<void> = Promise.resolve();
+  /** This client's undo history, as the core is expected to hold it. */
+  #mirror = new UndoMirror();
+  /** The last day of the loaded range, once started; events keep every loaded task current. */
+  #loadedTo: Date | undefined;
+  /** The first day of the loaded range, once started. */
+  #loadedFrom: Date | undefined;
+  /**
+   * The snapshot loads, one after another: the pages after the first, range extensions and the
+   * reloads after the change stream ends.
+   */
+  #loading: Promise<void> = Promise.resolve();
+  /** Resubscribe attempts since the change stream last delivered a change; sets the backoff. */
+  #retries = 0;
+  /** The ID of the last notice. */
+  #noticeId = 0;
 
   constructor(client: PlannerClient) {
     this.#client = client;
   }
 
-  /** Tasks planned for (or carried over to) the given day, in rank order. */
-  forDay(day: Date): Task[] {
-    const key = dayKey(toPbDate(day));
-    const isToday = key === dayKey(toPbDate(new Date()));
-    return [...this.tasks.values()]
-      .filter((t) => !t.parentId)
-      .filter((t) => {
-        const k = dayKey(t.day);
-        return k === key || (isToday && k < key && !t.completedAt);
-      })
-      .sort((a, b) => dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank));
+  /** Whether views include completed tasks: a local preference that persists, off by default. */
+  get showCompleted(): boolean {
+    return this.#showCompleted;
   }
 
-  /** Watches first, then snapshots, so no change can be missed in between. */
+  set showCompleted(on: boolean) {
+    this.#showCompleted = on;
+    savePref(SHOW_COMPLETED_PREF, on);
+  }
+
+  /**
+   * Tasks in the view of the given day, in order: as domain.Task.InRange, the day's tasks,
+   * unfinished ones carried over from earlier days and ones completed that day. Completed tasks
+   * are left out unless `showCompleted` is set or their ID is in `keep` (e.g. ones in their
+   * grace period).
+   * Unfinished tasks are carried over into `today` only (it defaults to `day`).
+   */
+  forDay(day: Date, keep?: ReadonlySet<string>, today: Date = day): Task[] {
+    const key = dayKey(toPbDate(day));
+    const carry = key === dayKey(toPbDate(today));
+    const shown = (t: Task) => this.showCompleted || !isDone(t) || !!keep?.has(t.id);
+    return [...this.tasks.values()]
+      .filter((t) => !t.parentId && inDay(t, key, carry) && shown(t))
+      .sort(
+        (a, b) =>
+          dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id),
+      );
+  }
+
+  /**
+   * Watches first, then snapshots, so no change can be missed in between. Resolves once the
+   * first page is in (`ready`); the remaining pages load in the background, in order, while
+   * change events are buffered and then replayed if newer than the first page.
+   */
   async start(): Promise<void> {
     const stream = this.#client.watchChanges({}, { signal: this.#abort.signal });
     const it = stream[Symbol.asyncIterator]();
     await it.next(); // baseline: the subscription is live
     const today = new Date();
-    const snap = await this.#client.getSnapshot({
+    const range = {
       from: toPbDate(addDays(today, -RANGE_DAYS)),
       to: toPbDate(addDays(today, RANGE_DAYS)),
-    });
-    this.tasks = new Map(snap.tasks.map((t) => [t.id, t]));
-    this.revision = snap.revision;
+    };
+    const first = await this.#client.getSnapshot(range, { signal: this.#abort.signal });
+    this.#base = new Map(first.tasks.map((t) => [t.id, t]));
+    this.revision = first.revision;
+    this.#render();
     this.ready = true;
-    void this.#consume(it);
+    this.#loadedFrom = addDays(today, -RANGE_DAYS);
+    this.#loadedTo = addDays(today, RANGE_DAYS);
+    this.#buffered = [];
+    void this.#consume(it, this.#abort.signal);
+    this.#loading = this.#loadRest(range, first.nextPageToken);
   }
 
-  async #consume(it: AsyncIterator<{ revision: bigint; upserted: Task[]; removedIds: string[] }>) {
-    for (let r = await it.next(); !r.done; r = await it.next()) {
-      const ev = r.value;
-      if (ev.revision <= this.revision) continue;
-      this.revision = ev.revision;
-      const next = new Map(this.tasks);
-      for (const t of ev.upserted) next.set(t.id, t);
-      for (const id of ev.removedIds) next.delete(id);
-      this.tasks = next;
+  /**
+   * Extends the loaded range to RANGE_DAYS after `day` (the new today after a rollover), loading
+   * the days not loaded yet in the background. Earlier days stay loaded.
+   */
+  cover(day: Date): void {
+    const loadedTo = this.#loadedTo;
+    const loadedFrom = this.#loadedFrom;
+    if (!loadedTo || !loadedFrom) return;
+    const to = addDays(day, RANGE_DAYS);
+    if (dayKey(toPbDate(to)) > dayKey(toPbDate(loadedTo))) {
+      this.#loadedTo = to;
+      this.#queueLoad({ from: toPbDate(addDays(loadedTo, 1)), to: toPbDate(to) });
+    }
+    // Days before the range (the user went back in time) load the same way.
+    const from = addDays(day, -RANGE_DAYS);
+    if (dayKey(toPbDate(from)) < dayKey(toPbDate(loadedFrom))) {
+      this.#loadedFrom = from;
+      this.#queueLoad({ from: toPbDate(from), to: toPbDate(addDays(loadedFrom, -1)) });
     }
   }
 
-  async add(title: string, day?: Date): Promise<void> {
-    const res = await this.#client.addTask({
-      clientId,
-      title,
-      day: day ? toPbDate(day) : undefined,
+  /** Loads a range in the background, after the loads already queued. */
+  #queueLoad(range: { from: PbDate; to: PbDate }): void {
+    this.#loading = this.#loading.then(() => {
+      this.#buffered = [];
+      return this.#loadRest(range);
     });
-    if (res.task) this.tasks = new Map(this.tasks).set(res.task.id, res.task);
+  }
+
+  /**
+   * Fetches a range's pages from `token` (from the first page when undefined), then replays the
+   * events buffered meanwhile.
+   */
+  async #loadRest(range: { from: PbDate; to: PbDate }, token?: string): Promise<void> {
+    try {
+      while (token !== "") {
+        const page = await this.#client.getSnapshot(
+          { ...range, pageToken: token },
+          { signal: this.#abort.signal },
+        );
+        this.#base = this.#applyChange(this.#base, page.tasks, []);
+        this.#render();
+        token = page.nextPageToken;
+      }
+    } catch (err) {
+      if (!this.#abort.signal.aborted) errors.report(err, "Couldn't load all your tasks");
+    } finally {
+      const buffered = this.#buffered ?? [];
+      this.#buffered = null;
+      for (const ev of buffered) this.#applyEvent(ev);
+    }
+  }
+
+  /**
+   * Applies (or buffers) the events of a change stream until it ends. A stream that ends without
+   * being aborted (e.g. ABORTED after falling behind) is replaced: see #resync.
+   */
+  async #consume(it: AsyncIterator<ChangeEvent>, signal: AbortSignal) {
+    try {
+      for (let r = await it.next(); !r.done; r = await it.next()) {
+        this.#retries = 0;
+        if (this.#buffered) this.#buffered.push(r.value);
+        else this.#applyEvent(r.value);
+      }
+    } catch (err) {
+      if (!signal.aborted) errors.warn(err, "Change stream ended; reconnecting");
+    }
+    if (signal.aborted) return;
+    this.#loading = this.#loading.then(() => this.#resync());
+  }
+
+  /**
+   * Starts over after the change stream ends, in the order of `start`: watches again, then
+   * reloads the whole loaded range into a fresh base. Pending ops are kept; the confirmed ones the
+   * reload covers are retired. Attempts back off, so a stream that keeps failing doesn't spin.
+   */
+  async #resync(): Promise<void> {
+    const from = this.#loadedFrom;
+    const to = this.#loadedTo;
+    if (!from || !to) return;
+    while (!this.#abort.signal.aborted) {
+      const delay = Math.min(RESYNC_MAX_MS, RESYNC_MIN_MS * 2 ** this.#retries);
+      this.#retries++;
+      await sleep(delay, this.#abort.signal);
+      // Each attempt has its own stream, aborted if the attempt fails or the store stops.
+      const watch = new AbortController();
+      const stop = () => watch.abort();
+      this.#abort.signal.addEventListener("abort", stop, { once: true });
+      try {
+        const stream = this.#client.watchChanges({}, { signal: watch.signal });
+        const it = stream[Symbol.asyncIterator]();
+        await it.next(); // baseline: the subscription is live
+        this.#buffered = [];
+        void this.#consume(it, watch.signal);
+        const range = { from: toPbDate(from), to: toPbDate(to) };
+        const base = new Map<string, Task>();
+        let revision: bigint | undefined;
+        let token: string | undefined;
+        while (token !== "") {
+          const page = await this.#client.getSnapshot(
+            { ...range, pageToken: token },
+            { signal: this.#abort.signal },
+          );
+          revision ??= page.revision;
+          for (const t of page.tasks) base.set(t.id, t);
+          token = page.nextPageToken;
+        }
+        this.#base = base;
+        this.revision = revision ?? this.revision;
+        const buffered = this.#buffered;
+        this.#buffered = null;
+        for (const ev of buffered) this.#applyEvent(ev);
+        this.#settle();
+        return;
+      } catch (err) {
+        this.#buffered = null;
+        watch.abort();
+        this.#abort.signal.removeEventListener("abort", stop);
+        if (!this.#abort.signal.aborted) errors.warn(err, "Couldn't reconnect; retrying");
+      }
+    }
+  }
+
+  /** Applies a change event newer than the current revision; older ones are already in. */
+  #applyEvent(ev: ChangeEvent): void {
+    if (ev.revision <= this.revision) return;
+    this.revision = ev.revision;
+    this.#base = this.#applyChange(this.#base, ev.upserted, ev.removedIds);
+    this.#settle();
+  }
+
+  /**
+   * Adds a task with the given title to `day` (default today), right after task `after` or, when
+   * not given, at the end; returns its ID.
+   */
+  add(title: string, day: Date = new Date(), after?: string): string {
+    const pbDay = toPbDate(day);
+    const task = create(TaskSchema, {
+      id: crypto.randomUUID(),
+      title,
+      day: pbDay,
+      rank: after ? this.#rankAfter(pbDay, after) : this.#rankAfterLast(pbDay),
+      phase: Phase.TODO,
+    });
+    this.#intent(task.id, { kind: "add", task, after });
+    return task.id;
+  }
+
+  /** Changes a task's title and/or notes; `session` makes one undo step of a notes session. */
+  update(id: string, patch: { title?: string; notes?: string }, session?: string): void {
+    this.#intent(id, { kind: "update", id, ...patch, session }, session);
+  }
+
+  complete(id: string): void {
+    this.#intent(id, { kind: "complete", id });
+  }
+
+  uncomplete(id: string): void {
+    this.#intent(id, { kind: "uncomplete", id });
+  }
+
+  /** Marks a task in progress (a done one is reopened). */
+  startTask(id: string): void {
+    this.#intent(id, { kind: "start", id });
+  }
+
+  /** Marks a task in progress as not started. */
+  stopTask(id: string): void {
+    this.#intent(id, { kind: "stop", id });
+  }
+
+  remove(id: string): void {
+    this.#intent(id, { kind: "delete", id });
+  }
+
+  /** Reverts this client's most recent step. With nothing to undo nothing changes. */
+  undo(): void {
+    const r = this.#mirror.undo();
+    this.#push({ kind: "undo", ...restore(r?.step.id, r?.step.before) }, r?.recorded);
+  }
+
+  /** Re-applies this client's most recently undone step. With nothing to redo nothing changes. */
+  redo(): void {
+    const r = this.#mirror.redo();
+    this.#push({ kind: "redo", ...restore(r?.step.id, r?.step.after) }, r?.recorded);
+  }
+
+  /** Pushes the op of a user intent on task `id` and records it as a step in the undo mirror. */
+  #intent(id: string, op: Op, session?: string): void {
+    const before = this.tasks.get(id);
+    const p = this.#push(op);
+    p.recorded = this.#mirror.record({ id, before, after: this.tasks.get(id), session });
+  }
+
+  /** Applies the op to the view at once and queues it to be sent after the previous ones. */
+  #push(op: Op, recorded?: Recorded): Pending {
+    const p: Pending = { op, recorded };
+    this.#pending.push(p);
+    this.#render();
+    this.#tail = this.#tail.then(() => this.#send(p));
+    return p;
+  }
+
+  /**
+   * Sends one op. On success it keeps the core's result; on failure it rolls back. An answer
+   * without a new revision means the core recorded nothing (an idempotent complete, an empty
+   * undo), so the mirror takes the op's step back.
+   */
+  async #send(p: Pending): Promise<void> {
+    const prev = this.#latestRevision();
+    try {
+      p.confirmed = await this.#call(p.op);
+      if (p.confirmed.revision > prev) p.recorded?.confirmed(p.confirmed);
+      else p.recorded?.unchanged();
+    } catch (err) {
+      if (this.#abort.signal.aborted) return;
+      errors.warn(err, "A change couldn't be saved and was reverted");
+      this.#pending = this.#pending.filter((q) => q !== p);
+      p.recorded?.failed();
+      this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
+    }
+    this.#settle();
+  }
+
+  /** The newest revision this client knows of: the base's or a confirmed op's. */
+  #latestRevision(): bigint {
+    let r = this.revision;
+    for (const { confirmed } of this.#pending) {
+      if (confirmed && confirmed.revision > r) r = confirmed.revision;
+    }
+    return r;
+  }
+
+  /** Calls the core for one op and returns its outcome as a change. */
+  async #call(op: Op): Promise<ChangeEvent> {
+    const opts = { signal: this.#abort.signal };
+    const changed = (res: { task?: Task; revision: bigint }): ChangeEvent => ({
+      revision: res.revision,
+      upserted: res.task ? [res.task] : [],
+      removedIds: [],
+    });
+    switch (op.kind) {
+      case "add": {
+        const { id, title, day } = op.task;
+        const req = { clientId, taskId: id, title, day, afterTaskId: op.after };
+        return changed(await this.#client.addTask(req, opts));
+      }
+      case "update": {
+        const paths = [];
+        if (op.title !== undefined) paths.push("title");
+        if (op.notes !== undefined) paths.push("notes");
+        const req = {
+          clientId,
+          task: { id: op.id, title: op.title, notes: op.notes },
+          updateMask: { paths },
+          editSession: op.session,
+        };
+        return changed(await this.#client.updateTask(req, opts));
+      }
+      case "complete":
+        return changed(await this.#client.completeTask({ clientId, taskId: op.id }, opts));
+      case "uncomplete":
+        return changed(await this.#client.uncompleteTask({ clientId, taskId: op.id }, opts));
+      case "start":
+        return changed(await this.#client.startTask({ clientId, taskId: op.id }, opts));
+      case "stop":
+        return changed(await this.#client.stopTask({ clientId, taskId: op.id }, opts));
+      case "delete": {
+        const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
+        return { revision: res.revision, upserted: [], removedIds: [op.id] };
+      }
+      case "undo":
+        return await this.#client.undo({ clientId }, opts);
+      case "redo":
+        return await this.#client.redo({ clientId }, opts);
+    }
+  }
+
+  /** Drops the confirmed ops the base has caught up with, then recomputes the view. */
+  #settle(): void {
+    this.#pending = this.#pending.filter(
+      (p) => !p.confirmed || p.confirmed.revision > this.revision,
+    );
+    this.#render();
+  }
+
+  /** Recomputes the view: the base with every pending op applied, in order. */
+  #render(): void {
+    let view = this.#base;
+    for (const { op, confirmed } of this.#pending) {
+      view = confirmed
+        ? this.#applyChange(view, confirmed.upserted, confirmed.removedIds)
+        : this.#predict(view, op);
+    }
+    this.tasks = view;
+  }
+
+  /** The view after an op, as the core is expected to apply it. Ops on absent tasks are no-ops. */
+  #predict(view: Map<string, Task>, op: Op): Map<string, Task> {
+    switch (op.kind) {
+      case "add":
+        return view.has(op.task.id) ? view : this.#applyChange(view, [op.task], []);
+      case "delete":
+        return this.#applyChange(view, [], [op.id]);
+      case "undo":
+      case "redo":
+        return this.#applyChange(view, op.changes, op.removed);
+    }
+    const t = view.get(op.id);
+    if (!t) return view;
+    let next: Task;
+    switch (op.kind) {
+      case "update":
+        next = { ...t, title: op.title ?? t.title, notes: op.notes ?? t.notes };
+        break;
+      case "complete":
+        next = { ...t, phase: Phase.DONE, completedAt: timestampNow() };
+        break;
+      case "uncomplete":
+        if (!isDone(t)) return view;
+        next = { ...t, phase: Phase.TODO, completedAt: undefined };
+        break;
+      case "start":
+        next = { ...t, phase: Phase.DOING, completedAt: undefined };
+        break;
+      case "stop":
+        if (!isDoing(t)) return view;
+        next = { ...t, phase: Phase.TODO };
+        break;
+    }
+    return this.#applyChange(view, [next], []);
+  }
+
+  /** Returns a copy of `base` with `upserted` set and `removed` deleted. */
+  #applyChange(base: Map<string, Task>, upserted: Task[], removed: string[]): Map<string, Task> {
+    const next = new Map(base);
+    for (const t of upserted) next.set(t.id, t);
+    for (const id of removed) next.delete(id);
+    return next;
+  }
+
+  /**
+   * A rank after every top-level task of the day in the view, so an added task shows last until
+   * the core assigns its real rank (also last). Ranks compare as strings, so any extension of
+   * the highest one sorts after it.
+   */
+  #rankAfterLast(day: PbDate): string {
+    const key = dayKey(day);
+    let last = "";
+    for (const t of this.tasks.values()) {
+      if (!t.parentId && dayKey(t.day) === key && t.rank > last) last = t.rank;
+    }
+    return last + "z";
+  }
+
+  /**
+   * The rank the core gives a task added to `day` after task `after` (AddTaskRequest
+   * after_task_id): right after it among the day's top-level tasks; first in the day when it is
+   * carried over from an earlier day, last when it is on a later one or not in the view.
+   */
+  #rankAfter(day: PbDate, after: string): string {
+    const a = this.tasks.get(after);
+    const key = dayKey(day);
+    const afterKey = a && dayKey(a.day);
+    if (!a || !afterKey || afterKey > key) return this.#rankAfterLast(day);
+    const prev = afterKey < key ? "" : a.rank;
+    let next = "";
+    for (const t of this.tasks.values()) {
+      if (!t.parentId && dayKey(t.day) === key && t.rank > prev && (!next || t.rank < next)) {
+        next = t.rank;
+      }
+    }
+    return rankBetween(prev, next);
   }
 
   stop(): void {
     this.#abort.abort();
   }
+}
+
+/** One step of this client's undo history: a task's state before and after an intent. */
+type Step = {
+  id: string;
+  /** The task before the intent; undefined when it was absent (an add). */
+  before?: Task;
+  /** The task after the intent; undefined when it is absent (a delete). */
+  after?: Task;
+  /** The edit session of an update: one notes session is one step. */
+  session?: string;
+};
+
+/** What an op did to the undo mirror, settled by the core's answer. */
+type Recorded = {
+  /** The core applied the op: the step takes the core's states. */
+  confirmed(change: ChangeEvent): void;
+  /** The core answered without a new revision: it recorded, undid or redid nothing. */
+  unchanged(): void;
+  /** The core failed: its history is as it was before the op. */
+  failed(): void;
+};
+
+/**
+ * A mirror of this client's undo and redo stacks in the core (internal/core/undo.go), with the
+ * same rules: a new step clears redo, and an update in the same session as the newest step, on
+ * the same task and with nothing to redo, is merged into it. It only predicts: when the core
+ * answers otherwise, the core's change is shown.
+ */
+class UndoMirror {
+  #undo: Step[] = [];
+  #redo: Step[] = [];
+
+  /** Records the step of a new intent. */
+  record(s: Step): Recorded {
+    const top = this.#undo.at(-1);
+    if (top && !this.#redo.length && s.session && top.session === s.session && top.id === s.id) {
+      const prev = top.after;
+      top.after = s.after;
+      // Only while no later update of the session has replaced the after state.
+      const back = () => {
+        if (top.after === s.after) top.after = prev;
+      };
+      return {
+        confirmed: (c) => {
+          if (top.after === s.after) top.after = stateIn(c, top.id, top.after);
+        },
+        unchanged: back,
+        failed: back,
+      };
+    }
+    const redo = this.#redo;
+    this.#redo = [];
+    this.#undo.push(s);
+    if (this.#undo.length > HISTORY_LIMIT) this.#undo.shift();
+    // The core recorded nothing, so it kept its redo stack too, unless a later step cleared it.
+    const back = () => {
+      if (this.#undo.at(-1) === s && !this.#redo.length) this.#redo = redo;
+      drop(this.#undo, s);
+      drop(this.#redo, s);
+    };
+    return {
+      confirmed: (c) => {
+        s.after = stateIn(c, s.id, s.after);
+      },
+      unchanged: back,
+      failed: back,
+    };
+  }
+
+  /** Moves the newest step to the redo stack; undefined when there is nothing to undo. */
+  undo(): { step: Step; recorded: Recorded } | undefined {
+    const step = this.#undo.pop();
+    if (!step) return undefined;
+    this.#redo.push(step);
+    return {
+      step,
+      recorded: {
+        confirmed: (c) => {
+          step.before = stateIn(c, step.id, step.before);
+        },
+        // The core had nothing to undo: the step was never in its history.
+        unchanged: () => {
+          drop(this.#undo, step);
+          drop(this.#redo, step);
+        },
+        // A failed undo keeps its step, so Cmd+Z retries it.
+        failed: () => {
+          if (drop(this.#redo, step)) this.#undo.push(step);
+        },
+      },
+    };
+  }
+
+  /** Moves the newest undone step back to the undo stack; undefined when there is none. */
+  redo(): { step: Step; recorded: Recorded } | undefined {
+    const step = this.#redo.pop();
+    if (!step) return undefined;
+    this.#undo.push(step);
+    return {
+      step,
+      recorded: {
+        confirmed: (c) => {
+          step.after = stateIn(c, step.id, step.after);
+        },
+        unchanged: () => {
+          drop(this.#undo, step);
+          drop(this.#redo, step);
+        },
+        failed: () => {
+          if (drop(this.#undo, step)) this.#redo.push(step);
+        },
+      },
+    };
+  }
+}
+
+/** The change that puts task `id` in `state` (undefined = absent); none without an ID. */
+function restore(id: string | undefined, state: Task | undefined) {
+  if (state) return { changes: [state], removed: [] };
+  return { changes: [], removed: id ? [id] : [] };
+}
+
+/** Task `id`'s state after a change: upserted, removed (undefined) or untouched (`fallback`). */
+function stateIn(c: ChangeEvent, id: string, fallback: Task | undefined): Task | undefined {
+  const t = c.upserted.find((u) => u.id === id);
+  if (t) return t;
+  return c.removedIds.includes(id) ? undefined : fallback;
+}
+
+/** Removes `s` from `steps`; returns whether it was there. */
+function drop(steps: Step[], s: Step): boolean {
+  const i = steps.indexOf(s);
+  if (i >= 0) steps.splice(i, 1);
+  return i >= 0;
+}
+
+/** Resolves after `ms` milliseconds, or at once when `signal` is aborted. */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+  });
+}
+
+/** Whether the task is in progress. */
+export function isDoing(t: Task): boolean {
+  return t.phase === Phase.DOING;
+}
+
+/** Whether the task is completed. */
+export function isDone(t: Task): boolean {
+  return t.phase === Phase.DONE;
+}
+
+/**
+ * domain.Task.InRange for the one-day range [key, key]. With `carry` off (a day other than
+ * today), unfinished tasks from earlier days are not carried in: they show on their own day and
+ * on today only.
+ */
+function inDay(t: Task, key: string, carry = true): boolean {
+  if (isDone(t) && t.completedAt && dayKey(toPbDate(timestampDate(t.completedAt))) === key) {
+    return true;
+  }
+  const day = dayKey(t.day);
+  if (day > key) return false;
+  return day === key || (carry && !isDone(t));
 }
 
 function cmp(a: string, b: string): number {

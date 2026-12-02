@@ -1,0 +1,486 @@
+<!--
+  Copyright 2026 Ignasi Barrera
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+
+<!--
+  One task in a list: the check, the title (edited in place, matches of a filter marked), a
+  notes glyph when it has notes, and, on the row the user is on, a disclosure that expands the
+  notes field below the title and a delete button. It is an option of the
+  parent listbox and takes focus while selected (roving focus), so keys reach the list and
+  screen readers follow the selection. The parent owns selection, edit and expanded state, by
+  task ID. Notes save as the user types; each focus of the notes field is one editing session.
+-->
+<script lang="ts">
+  import { untrack } from "svelte";
+  import type { Attachment } from "svelte/attachments";
+  import type { Task } from "../../gen/dayplan/v1/planner_pb";
+  import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
+
+  /** How long typing in the notes pauses before they are saved, in milliseconds. */
+  const NOTES_SAVE_MS = 300;
+
+  let {
+    task,
+    selected,
+    editing,
+    expanded,
+    leaving,
+    query = "",
+    onselect,
+    onedit,
+    oncommit,
+    oncancel,
+    ontoggle,
+    onnotes,
+    onexpand,
+    ondelete,
+  }: {
+    task: Task;
+    selected: boolean;
+    editing: boolean;
+    /** The notes field is shown. */
+    expanded: boolean;
+    /** Completed in its grace period: about to hide. */
+    leaving: boolean;
+    /** The list filter, lower-cased; its first match in the title is marked. */
+    query?: string;
+    /** The row was clicked outside its title and controls. */
+    onselect: () => void;
+    /** The title was clicked. */
+    onedit: () => void;
+    /**
+     * The edit ended with `title`: with Enter (`next`, add the next task), Shift+Enter (`notes`,
+     * write a longer description) or by leaving the field (`none`).
+     */
+    oncommit: (title: string, then: "none" | "next" | "notes") => void;
+    /** The edit was cancelled with Esc. */
+    oncancel: () => void;
+    /** The check was clicked: open → in progress → done → open. */
+    ontoggle: () => void;
+    /** The notes changed to `text` in the editing session `session`. */
+    onnotes: (text: string, session: string) => void;
+    /** The disclosure was clicked, or Esc left the notes field: expand or collapse. */
+    onexpand: () => void;
+    /** The delete button was clicked. */
+    ondelete: () => void;
+  } = $props();
+
+  const done = $derived(isDone(task));
+  const doing = $derived(isDoing(task));
+  const checkTip = $derived(
+    done
+      ? "Done · click to reopen"
+      : doing
+        ? "In progress · click to complete"
+        : "Click to start · click again to complete",
+  );
+  /** The title split around the filter's first match, or null when there is none. */
+  const marked = $derived.by(() => {
+    if (!query) return null;
+    const i = task.title.toLowerCase().indexOf(query);
+    if (i < 0) return null;
+    const j = i + query.length;
+    return [task.title.slice(0, i), task.title.slice(i, j), task.title.slice(j)] as const;
+  });
+
+  let row: HTMLLIElement;
+  let titleEl: HTMLSpanElement | undefined = $state();
+  let input: HTMLInputElement | undefined = $state();
+  let notesEl: HTMLTextAreaElement | undefined = $state();
+  let draft = $state("");
+  /** Set once the current edit has been committed or cancelled, so a later blur is ignored. */
+  let ended = false;
+  let notes = $state("");
+  /** The notes editing session, from focusing the field to leaving it; null when not editing. */
+  let session: string | null = null;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Roving focus: the selected row holds the focus while it is not being edited, unless the
+  // user has just moved into a text field elsewhere (e.g. clicked the new-task line).
+  $effect(() => {
+    if (!selected || editing) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+    row.focus();
+  });
+
+  // Expanding moves the focus into the notes, so the user can type at once. Declared after the
+  // roving focus, so it wins when both run.
+  $effect(() => {
+    const el = notesEl;
+    if (el) untrack(() => el.focus());
+  });
+
+  // Each edit starts from the title at that moment, with the caret at the end. Later changes
+  // to the task (e.g. from another client) don't touch the draft.
+  $effect(() => {
+    if (!editing || !input) return;
+    const el = input;
+    untrack(() => {
+      ended = false;
+      draft = task.title;
+      el.value = draft;
+      el.focus();
+      el.setSelectionRange(draft.length, draft.length);
+    });
+  });
+
+  // Outside an editing session the field shows the task's notes, including other clients'
+  // changes; during one it keeps what the user types.
+  $effect(() => {
+    const current = task.notes;
+    if (session === null) notes = current;
+  });
+
+  // The field grows with its text.
+  $effect(() => {
+    if (!notesEl) return;
+    void notes;
+    notesEl.style.height = "auto";
+    notesEl.style.height = `${notesEl.scrollHeight}px`;
+  });
+
+  /** Saves the notes now if they changed in this session. */
+  function saveNotes() {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    if (session !== null && notes !== task.notes) onnotes(notes, session);
+  }
+
+  // A field removed while being edited (e.g. the row collapsed or hid) still saves what was typed.
+  const notesField: Attachment<HTMLTextAreaElement> = () => () => {
+    saveNotes();
+    session = null;
+  };
+
+  function click(e: MouseEvent) {
+    if (editing) return;
+    if (titleEl?.contains(e.target as Node)) onedit();
+    else onselect();
+  }
+
+  function end(then: "none" | "next" | "notes") {
+    if (ended) return;
+    ended = true;
+    oncommit(draft, then);
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      end(e.shiftKey ? "notes" : "next");
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      ended = true;
+      oncancel();
+    }
+  }
+
+  function notesKeydown(e: KeyboardEvent) {
+    if (e.key !== "Escape" || e.isComposing) return;
+    e.preventDefault();
+    row.focus(); // leaves the field, which saves the notes
+    onexpand();
+  }
+</script>
+
+<!-- The keyboard equivalents of a click (select, Enter to edit, x, Space) are TaskList's keys. -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<li
+  bind:this={row}
+  id="task-{task.id}"
+  class="row"
+  class:selected
+  class:editing
+  class:done
+  class:doing
+  class:leaving
+  role="option"
+  aria-selected={selected}
+  aria-labelledby="title-{task.id}"
+  tabindex={selected ? 0 : -1}
+  onclick={click}
+>
+  <div class="line">
+    <button
+      type="button"
+      class="check"
+      role="checkbox"
+      aria-checked={done ? "true" : doing ? "mixed" : "false"}
+      aria-label="Done"
+      title={checkTip}
+      tabindex="-1"
+      onclick={(e) => {
+        e.stopPropagation();
+        ontoggle();
+      }}
+    >
+      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 7.2 6 9.5l4.5-5" /></svg>
+    </button>
+    {#if editing}
+      <input
+        bind:this={input}
+        bind:value={draft}
+        id="title-{task.id}"
+        class="title"
+        maxlength={MAX_TITLE_LEN}
+        aria-label="Title"
+        onkeydown={keydown}
+        onblur={() => end("none")}
+      />
+    {:else}
+      <span bind:this={titleEl} id="title-{task.id}" class="title">
+        {#if marked}{marked[0]}<mark>{marked[1]}</mark>{marked[2]}{:else}{task.title}{/if}
+      </span>
+    {/if}
+    {#if doing && !editing}
+      <span class="tag">In progress</span>
+    {/if}
+    {#if task.notes}
+      <span class="glyph" role="img" aria-label="Has notes">
+        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
+      </span>
+    {/if}
+    <button
+      type="button"
+      class="glyph quiet disclosure"
+      aria-label="Notes"
+      aria-expanded={expanded}
+      tabindex="-1"
+      onclick={(e) => {
+        e.stopPropagation();
+        onexpand();
+      }}
+    >
+      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
+    </button>
+    <button
+      type="button"
+      class="glyph quiet delete"
+      aria-label="Delete"
+      title="Delete (⌘⌫)"
+      tabindex="-1"
+      onclick={(e) => {
+        e.stopPropagation();
+        ondelete();
+      }}
+    >
+      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 4l6 6M10 4l-6 6" /></svg>
+    </button>
+  </div>
+  {#if expanded}
+    <textarea
+      bind:this={notesEl}
+      bind:value={notes}
+      class="notes"
+      rows="1"
+      maxlength={MAX_NOTES_LEN}
+      placeholder="Notes"
+      aria-label="Notes"
+      onfocus={() => (session = crypto.randomUUID())}
+      oninput={() => {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(saveNotes, NOTES_SAVE_MS);
+      }}
+      onblur={() => {
+        saveNotes();
+        session = null;
+      }}
+      onkeydown={notesKeydown}
+      {@attach notesField}></textarea>
+  {/if}
+</li>
+
+<style>
+  .row {
+    position: relative;
+    padding: 8px var(--space-3);
+    border-radius: var(--radius-row);
+    line-height: var(--line);
+    outline: none;
+  }
+  .row:hover {
+    background: var(--surface-hover);
+  }
+  /* The row the user is on: a tint and a short accent bar, never an outline. */
+  .row.selected {
+    background: var(--surface-selected);
+  }
+  .row.selected::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 9px;
+    bottom: 9px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  /* Completed tasks: a quieter check and a grey title that stays readable. */
+  .row.done .title {
+    color: var(--text-muted);
+  }
+  /* A completed task fades out at the end of its grace period, then hides. */
+  .row.leaving {
+    animation: leave var(--motion) var(--ease) calc(var(--grace) - var(--motion)) forwards;
+  }
+  @keyframes leave {
+    to {
+      opacity: 0;
+    }
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  button {
+    all: unset;
+    flex: none;
+    cursor: default;
+  }
+  .check {
+    display: grid;
+    place-items: center;
+    width: 17px;
+    height: 17px;
+    box-sizing: border-box;
+    border: var(--glyph-stroke) solid var(--text-faint);
+    border-radius: 5px;
+    color: transparent;
+    transition:
+      background var(--motion-fast) var(--ease),
+      border-color var(--motion-fast) var(--ease);
+  }
+  .check:hover {
+    border-color: var(--accent);
+  }
+  .check[aria-checked="true"] {
+    background: var(--done-check);
+    border-color: var(--done-check);
+    color: var(--surface);
+  }
+  /* In progress: an accent outline with a small accent square inside. */
+  .check[aria-checked="mixed"] {
+    border-color: var(--accent);
+    border-width: 1.75px;
+  }
+  .check[aria-checked="mixed"]::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .check[aria-checked="mixed"] svg {
+    display: none;
+  }
+  .tag {
+    flex: none;
+    font-size: 11.5px;
+    font-weight: 550;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .check svg {
+    width: 11px;
+    height: 11px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* The title takes its own width, so the tag and notes glyph sit right after it. */
+  .title {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    cursor: text;
+  }
+  mark {
+    background: var(--mark);
+    color: inherit;
+    border-radius: 2px;
+  }
+  input.title {
+    all: unset;
+    flex: 1;
+    color: var(--text);
+  }
+  .glyph {
+    display: flex;
+    width: var(--glyph);
+    height: var(--glyph);
+    color: var(--text-faint);
+  }
+  .glyph svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--glyph-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* The disclosure and delete are quiet: shown on the row the user is on, or while open. */
+  .quiet {
+    padding: 3px;
+    margin: -3px;
+    border-radius: var(--radius);
+    color: var(--text-muted);
+    opacity: 0;
+    transition:
+      opacity var(--motion-fast) var(--ease),
+      transform var(--motion-fast) var(--ease);
+  }
+  .quiet:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .disclosure {
+    margin-left: auto;
+  }
+  .delete:hover {
+    color: var(--error);
+  }
+  .row:hover .quiet,
+  .row.selected .quiet,
+  .disclosure[aria-expanded="true"] {
+    opacity: 1;
+  }
+  .disclosure[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+  .disclosure svg {
+    transition: transform var(--motion-fast) var(--ease);
+  }
+  .notes {
+    all: unset;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: var(--space-1);
+    padding-left: calc(17px + var(--space-3));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+    line-height: var(--line);
+    color: var(--text);
+  }
+  .notes::placeholder {
+    color: var(--text-faint);
+  }
+</style>

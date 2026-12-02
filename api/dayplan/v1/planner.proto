@@ -18,6 +18,7 @@ package dayplan.v1;
 
 import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
+import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "google/type/date.proto";
 
@@ -25,22 +26,110 @@ import "google/type/date.proto";
 // phone/web UI or a CLI later) talks to the core only through this service.
 //
 // Conventions:
-//   - Commands carry the caller's client_id, which scopes undo history and lets clients
-//     recognise their own changes when they come back through WatchChanges.
+//   - Commands carry the caller's client_id (1..64 characters), which scopes undo history and
+//     lets clients recognise their own changes when they come back through WatchChanges.
+//   - Task IDs are UUIDs.
 //   - Days are calendar dates without time or time zone (google.type.Date).
+//   - Mutation responses carry the revision after the change; an unchanged revision means the
+//     command changed nothing and recorded no undo step.
 service PlannerService {
-  // GetSnapshot returns every live task whose day is in [from, to], plus every unfinished
-  // task from before `from` (unfinished work carries over to today), and the revision the
-  // snapshot corresponds to.
+  // GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
+  // unfinished tasks from earlier days (carried over), and tasks completed within the range
+  // whatever their day. Pages follow the order (day, rank, id). Every page carries the current
+  // revision; a client watches first, pages to the end, then applies the events newer than the
+  // first page's revision.
+  // Errors: INVALID_ARGUMENT for a bad range or page token.
   rpc GetSnapshot(GetSnapshotRequest) returns (GetSnapshotResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
     option (google.api.http) = {get: "/v1/snapshot"};
   }
 
-  // AddTask creates a task at the end of its day's list.
+  // AddTask creates a task right after after_task_id when given (first of the day if that task
+  // is carried over from an earlier day), otherwise at the end of its day's list.
+  // Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
+  // NOT_FOUND for an unknown or deleted after_task_id.
   rpc AddTask(AddTaskRequest) returns (AddTaskResponse) {
     option (google.api.http) = {
       post: "/v1/tasks"
+      body: "*"
+    };
+  }
+
+  // UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
+  // task; every other field of task is ignored.
+  // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+  rpc UpdateTask(UpdateTaskRequest) returns (UpdateTaskResponse) {
+    option (google.api.http) = {
+      patch: "/v1/tasks/{task.id}"
+      body: "task"
+    };
+  }
+
+  // CompleteTask marks a task done now. Its day and creation time never change. Completing a
+  // done task is a no-op: it keeps its completed_at, records no undo step and returns the
+  // unchanged revision.
+  // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+  rpc CompleteTask(CompleteTaskRequest) returns (CompleteTaskResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:complete"
+      body: "*"
+    };
+  }
+
+  // UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
+  // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+  rpc UncompleteTask(UncompleteTaskRequest) returns (UncompleteTaskResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:uncomplete"
+      body: "*"
+    };
+  }
+
+  // StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
+  // cleared. Starting a task in progress is a no-op: it records no undo step and returns the
+  // unchanged revision.
+  // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+  rpc StartTask(StartTaskRequest) returns (StartTaskResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:start"
+      body: "*"
+    };
+  }
+
+  // StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
+  // progress it is a no-op.
+  // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+  rpc StopTask(StopTaskRequest) returns (StopTaskResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:stop"
+      body: "*"
+    };
+  }
+
+  // DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
+  // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
+  rpc DeleteTask(DeleteTaskRequest) returns (DeleteTaskResponse) {
+    option (google.api.http) = {delete: "/v1/tasks/{task_id}"};
+  }
+
+  // Undo reverts the most recent undoable command of client_id. With nothing to undo it
+  // succeeds, changes nothing and returns the unchanged revision.
+  // Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+  // reverted against the current state.
+  rpc Undo(UndoRequest) returns (UndoResponse) {
+    option (google.api.http) = {
+      post: "/v1/history:undo"
+      body: "*"
+    };
+  }
+
+  // Redo re-applies the most recently undone command of client_id. Any new command of that
+  // client clears what can be redone.
+  // Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
+  // re-applied against the current state.
+  rpc Redo(RedoRequest) returns (RedoResponse) {
+    option (google.api.http) = {
+      post: "/v1/history:redo"
       body: "*"
     };
   }
@@ -55,71 +144,309 @@ service PlannerService {
 
 // Priority of a task. Unspecified means no priority.
 enum Priority {
+  // No priority.
   PRIORITY_UNSPECIFIED = 0;
+  // Low priority.
   PRIORITY_LOW = 1;
+  // Medium priority.
   PRIORITY_MEDIUM = 2;
+  // High priority.
   PRIORITY_HIGH = 3;
 }
 
 // Phase is the progress state of a task.
 enum Phase {
+  // Unknown phase; never sent by the server.
   PHASE_UNSPECIFIED = 0;
+  // Not started.
   PHASE_TODO = 1;
+  // In progress.
   PHASE_DOING = 2;
+  // Completed; completed_at tells when.
   PHASE_DONE = 3;
 }
 
 // Task is a unit of work planned for a day.
 message Task {
+  // Unique ID of the task (a UUID).
   string id = 1;
   // Parent task for subtasks; empty for top-level tasks.
   string parent_id = 2;
-  // Day the task is planned for. Subtasks always carry their parent's day.
+  // Day the task is planned for. Subtasks always carry their parent's day. Completing a task
+  // never changes it.
   google.type.Date day = 3;
   // Opaque sort key within (day, parent_id); tasks are ordered by plain string comparison.
   string rank = 4;
+  // Title of the task (1..1000 characters).
   string title = 5;
+  // Free-text notes (at most 100000 characters); empty when there are none.
   string notes = 6;
+  // Priority of the task; unspecified means no priority.
   Priority priority = 7;
+  // Progress state of the task.
   Phase phase = 8;
   // When set, the task is hidden until this day.
   google.type.Date snoozed_until = 9;
+  // Number of times the task was postponed to a later day.
   int32 postpone_count = 10;
+  // When the task was created. Never changes.
   google.protobuf.Timestamp created_at = 11;
+  // When the task last changed.
   google.protobuf.Timestamp updated_at = 12;
+  // When the task was completed; unset while it isn't done.
   google.protobuf.Timestamp completed_at = 13;
 }
 
+// GetSnapshotRequest selects a page of the tasks in a range of days.
 message GetSnapshotRequest {
+  // First day of the range (inclusive).
   google.type.Date from = 1 [(buf.validate.field).required = true];
+  // Last day of the range (inclusive).
   google.type.Date to = 2 [(buf.validate.field).required = true];
+  // Maximum tasks per page; 0 means the server default (500). Larger values are clamped to 1000.
+  int32 page_size = 3 [(buf.validate.field).int32.gte = 0];
+  // next_page_token of the previous page; empty for the first page. A token from another range
+  // is INVALID_ARGUMENT.
+  string page_token = 4 [(buf.validate.field).string.max_len = 2048];
 }
 
+// GetSnapshotResponse is one page of a snapshot.
 message GetSnapshotResponse {
+  // Tasks of this page, in (day, rank, id) order.
   repeated Task tasks = 1;
+  // Revision at the time this page was read.
   uint64 revision = 2;
+  // Token for the next page; empty on the last page.
+  string next_page_token = 3;
 }
 
+// AddTaskRequest creates a task.
 message AddTaskRequest {
-  string client_id = 1 [(buf.validate.field).string.min_len = 1];
+  // Client issuing the command; scopes its undo history.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Title of the task (1..1000 characters after trimming).
   string title = 2 [(buf.validate.field).string = {
     min_len: 1
     max_len: 1000
   }];
   // Day to plan the task for; defaults to today.
   google.type.Date day = 3;
+  // Optional client-chosen ID (UUID), so the client can refer to the task before the response
+  // arrives. Empty means the server generates one. An ID that was ever used, including by a
+  // deleted task, is ALREADY_EXISTS; a retry with a used ID is not idempotent.
+  string task_id = 4 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // Optional task (UUID) to insert after: the new task is placed right after it in its day's
+  // order. If that task's day is earlier than the new task's day (carried over), the new task
+  // goes first in its own day; if it is later, last. Empty means at the end. An unknown or
+  // deleted task is NOT_FOUND.
+  string after_task_id = 5 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
 }
 
+// AddTaskResponse is the outcome of AddTask.
 message AddTaskResponse {
+  // The created task.
   Task task = 1;
+  // Revision after the change.
+  uint64 revision = 2;
 }
 
+// UpdateTaskRequest changes the free-text fields of a task named by update_mask.
+message UpdateTaskRequest {
+  option (buf.validate.message).cel = {
+    id: "update_task.title"
+    message: "title must be 1..1000 characters when masked"
+    expression: "!('title' in this.update_mask.paths) || (size(this.task.title) >= 1 && size(this.task.title) <= 1000)"
+  };
+  option (buf.validate.message).cel = {
+    id: "update_task.notes"
+    message: "notes must be at most 100000 characters"
+    expression: "size(this.task.notes) <= 100000"
+  };
+  option (buf.validate.message).cel = {
+    id: "update_task.id"
+    message: "task.id must be a UUID"
+    expression: "this.task.id.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')"
+  };
+
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // The task: id plus the new values of the masked fields.
+  Task task = 2 [(buf.validate.field).required = true];
+  // Paths to change: "title" and/or "notes". An empty mask is INVALID_ARGUMENT (never "all").
+  google.protobuf.FieldMask update_mask = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).field_mask.in = "title",
+    (buf.validate.field).field_mask.in = "notes",
+    (buf.validate.field).cel = {
+      id: "update_mask.non_empty"
+      message: "update_mask must not be empty"
+      expression: "size(this.paths) > 0"
+    }
+  ];
+  // Optional editing session: consecutive updates of the same task by the same client with the
+  // same session form one undo step.
+  string edit_session = 4 [(buf.validate.field).string.max_len = 64];
+}
+
+// UpdateTaskResponse is the outcome of UpdateTask.
+message UpdateTaskResponse {
+  // The task after the change.
+  Task task = 1;
+  // Revision after the change.
+  uint64 revision = 2;
+}
+
+// CompleteTaskRequest marks a task done.
+message CompleteTaskRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task to complete.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// CompleteTaskResponse is the outcome of CompleteTask.
+message CompleteTaskResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task was already done (no undo step).
+  uint64 revision = 2;
+}
+
+// UncompleteTaskRequest marks a done task as not done.
+message UncompleteTaskRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task to mark as not done.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// UncompleteTaskResponse is the outcome of UncompleteTask.
+message UncompleteTaskResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task wasn't done (no undo step).
+  uint64 revision = 2;
+}
+
+// StartTaskRequest marks a task in progress.
+message StartTaskRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task to start.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// StartTaskResponse is the outcome of StartTask.
+message StartTaskResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task was already in progress (no undo step).
+  uint64 revision = 2;
+}
+
+// StopTaskRequest marks a task in progress as not started.
+message StopTaskRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task to stop.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// StopTaskResponse is the outcome of StopTask.
+message StopTaskResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task wasn't in progress (no undo step).
+  uint64 revision = 2;
+}
+
+// DeleteTaskRequest removes a task.
+message DeleteTaskRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task to delete.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// DeleteTaskResponse is the outcome of DeleteTask.
+message DeleteTaskResponse {
+  // Revision after the change.
+  uint64 revision = 1;
+}
+
+// UndoRequest reverts the most recent undoable command of a client.
+message UndoRequest {
+  // Client whose most recent command is undone.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+// UndoResponse is the change applied by Undo.
+message UndoResponse {
+  // Tasks restored or changed by the undo, in their new state.
+  repeated Task upserted = 1;
+  // Tasks removed by the undo (e.g. undoing an add).
+  repeated string removed_ids = 2;
+  // Revision after the undo; unchanged when there was nothing to undo.
+  uint64 revision = 3;
+}
+
+// RedoRequest re-applies the most recently undone command of a client.
+message RedoRequest {
+  // Client whose most recently undone command is re-applied.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+// RedoResponse is the change applied by Redo.
+message RedoResponse {
+  // Tasks created or changed by the redo, in their new state.
+  repeated Task upserted = 1;
+  // Tasks removed by the redo.
+  repeated string removed_ids = 2;
+  // Revision after the redo; unchanged when there was nothing to redo.
+  uint64 revision = 3;
+}
+
+// WatchChangesRequest subscribes to the change stream. It has no parameters.
 message WatchChangesRequest {}
 
+// WatchChangesResponse is one change, or the baseline message that opens the stream.
 message WatchChangesResponse {
   // Monotonic revision after applying this change.
   uint64 revision = 1;
-  // Client that issued the command that produced the change.
+  // Client that issued the command that produced the change; empty on the baseline message.
   string origin_client_id = 2;
   // Tasks created or updated by the change, in their new state.
   repeated Task upserted = 3;

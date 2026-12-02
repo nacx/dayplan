@@ -56,7 +56,7 @@ func benchHandler(b *testing.B, n int) (string, http.Handler) {
 	var ts []domain.Task
 	for i := range n {
 		ts = append(ts, domain.Task{
-			ID: domain.ID(fmt.Sprintf("t%05d", i)), Day: today.AddDays(i%365 - 180),
+			ID: benchID(i), Day: today.AddDays(i%365 - 180),
 			Rank: fmt.Sprintf("V%05dV", i), Title: fmt.Sprintf("task number %d with a realistic title", i),
 			CreatedAt: now, UpdatedAt: now,
 		})
@@ -68,7 +68,13 @@ func benchHandler(b *testing.B, n int) (string, http.Handler) {
 	return connectapi.NewHandler(p)
 }
 
-func call(b *testing.B, h http.Handler, path string, body []byte) {
+// benchID returns the UUID of the i-th benchmark task (task IDs must be UUIDs on the API).
+func benchID(i int) domain.ID {
+	return domain.ID(fmt.Sprintf("00000000-0000-7000-8000-%012d", i))
+}
+
+// call sends one request and returns the response body.
+func call(b *testing.B, h http.Handler, path string, body []byte) []byte {
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/proto")
 	rec := httptest.NewRecorder()
@@ -76,22 +82,81 @@ func call(b *testing.B, h http.Handler, path string, body []byte) {
 	if rec.Code != http.StatusOK {
 		b.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
 	}
+	return rec.Body.Bytes()
+}
+
+func marshal(b *testing.B, m proto.Message) []byte {
+	b.Helper()
+	body, err := proto.Marshal(m)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return body
 }
 
 // BenchmarkAddTaskRPC: one command round trip (the hot path of typing a task).
 func BenchmarkAddTaskRPC(b *testing.B) {
 	prefix, h := benchHandler(b, 10_000)
-	body, _ := proto.Marshal(&dayplanv1.AddTaskRequest{ClientId: "c", Title: "write the docs"})
+	body := marshal(b, &dayplanv1.AddTaskRequest{ClientId: "c", Title: "write the docs"})
 	for b.Loop() {
 		call(b, h, prefix+"AddTask", body)
 	}
 }
 
-// BenchmarkSnapshotRPC: the startup load of +-6 weeks out of 10k tasks.
+// BenchmarkSnapshotRPC: the startup load of +-6 weeks out of 10k tasks, paged with the
+// default page size. ms/page is the budget that matters: the UI renders after the first page.
 func BenchmarkSnapshotRPC(b *testing.B) {
 	prefix, h := benchHandler(b, 10_000)
-	body, _ := proto.Marshal(&dayplanv1.GetSnapshotRequest{From: &dateFrom, To: &dateTo})
+	pages := 0
 	for b.Loop() {
-		call(b, h, prefix+"GetSnapshot", body)
+		token := ""
+		for {
+			body := call(b, h, prefix+"GetSnapshot", marshal(b, &dayplanv1.GetSnapshotRequest{From: &dateFrom, To: &dateTo, PageToken: token}))
+			pages++
+			var res dayplanv1.GetSnapshotResponse
+			if err := proto.Unmarshal(body, &res); err != nil {
+				b.Fatal(err)
+			}
+			if token = res.GetNextPageToken(); token == "" {
+				break
+			}
+		}
+	}
+	b.ReportMetric(b.Elapsed().Seconds()*1000/float64(pages), "ms/page")
+	b.ReportMetric(float64(pages)/float64(b.N), "pages/op")
+}
+
+// BenchmarkCompleteTaskRPC: one complete or uncomplete round trip (alternating, so every call
+// changes the task, records an undo step and publishes).
+func BenchmarkCompleteTaskRPC(b *testing.B) {
+	prefix, h := benchHandler(b, 10_000)
+	id := string(benchID(0))
+	complete := marshal(b, &dayplanv1.CompleteTaskRequest{ClientId: "c", TaskId: id})
+	uncomplete := marshal(b, &dayplanv1.UncompleteTaskRequest{ClientId: "c", TaskId: id})
+	done := false
+	for b.Loop() {
+		if done {
+			call(b, h, prefix+"UncompleteTask", uncomplete)
+		} else {
+			call(b, h, prefix+"CompleteTask", complete)
+		}
+		done = !done
+	}
+}
+
+// BenchmarkUndoRPC: one undo or redo round trip (alternating over the same completed task).
+func BenchmarkUndoRPC(b *testing.B) {
+	prefix, h := benchHandler(b, 10_000)
+	call(b, h, prefix+"CompleteTask", marshal(b, &dayplanv1.CompleteTaskRequest{ClientId: "c", TaskId: string(benchID(0))}))
+	undo := marshal(b, &dayplanv1.UndoRequest{ClientId: "c"})
+	redo := marshal(b, &dayplanv1.RedoRequest{ClientId: "c"})
+	undone := false
+	for b.Loop() {
+		if undone {
+			call(b, h, prefix+"Redo", redo)
+		} else {
+			call(b, h, prefix+"Undo", undo)
+		}
+		undone = !undone
 	}
 }

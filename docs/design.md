@@ -7,8 +7,13 @@ components use tokens, never raw values.
   headings 22 px / 600. Text is the interface: metadata never competes with titles.
 - **Space.** 4 / 6 / 10 / 16 / 32 px scale. Rows breathe; the list is centred with a max width
   of 720 px so lines stay readable.
-- **Color.** Near-neutral surfaces, one accent, light and dark themes via `prefers-color-scheme`.
-  Hover is a 4–6% tint, not a border. Completed tasks are dimmed, not struck through loudly.
+- **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
+  leading `/` filters the list in place. Below it, a small uppercase date header with the open
+  count and the show-completed toggle, then the rows and a footer of key hints.
+- **Color.** Graphite neutrals, one orange accent, light and dark themes via
+  `prefers-color-scheme`. Hover is a tint, not a border; the selected row is a tint plus a short
+  accent bar. No focus rings on the bar, rows, title edits or notes: the caret is the cue.
+  Completed tasks get a toned-down orange check and a grey (still readable) title.
 - **Glyphs.** Priority, phase, blocked, carried-over and links are small, quiet glyphs beside the
   title, never badges with text.
 - **Motion.** 120 ms for feedback, 160 ms for layout changes, `cubic-bezier(0.2, 0, 0, 1)`.

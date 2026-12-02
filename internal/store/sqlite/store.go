@@ -29,7 +29,8 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" driver
+	driver "modernc.org/sqlite" // registers the "sqlite" driver
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
@@ -129,6 +130,17 @@ func (s *Store) Load(ctx context.Context) ([]domain.Task, error) {
 // Apply implements core.Store.
 func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
+		for _, t := range m.Insert {
+			// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
+			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
+			); err != nil {
+				if isPrimaryKeyViolation(err) {
+					return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
+				}
+				return fmt.Errorf("insert task %s: %w", t.ID, err)
+			}
+		}
 		for _, t := range m.Upsert {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
@@ -137,10 +149,7 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 					title = excluded.title, notes = excluded.notes, priority = excluded.priority,
 					phase = excluded.phase, snoozed_until_day = excluded.snoozed_until_day,
 					postpone_count = excluded.postpone_count, updated_at = excluded.updated_at,
-					completed_at = excluded.completed_at, deleted_at = NULL`,
-				string(t.ID), nullString(string(t.ParentID)), t.Day.String(), t.Rank, t.Title, t.Notes,
-				int(t.Priority), int(t.Phase), nullDay(t.SnoozedUntil), t.PostponeCount,
-				t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli(), nullTime(t.CompletedAt),
+					completed_at = excluded.completed_at, deleted_at = NULL`, taskArgs(t)...,
 			); err != nil {
 				return fmt.Errorf("upsert task %s: %w", t.ID, err)
 			}
@@ -164,6 +173,21 @@ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return errors.Join(err, tx.Rollback())
 	}
 	return tx.Commit()
+}
+
+// taskArgs returns the values of t for the taskColumns, in order.
+func taskArgs(t domain.Task) []any {
+	return []any{
+		string(t.ID), nullString(string(t.ParentID)), t.Day.String(), t.Rank, t.Title, t.Notes,
+		int(t.Priority), int(t.Phase), nullDay(t.SnoozedUntil), t.PostponeCount,
+		t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli(), nullTime(t.CompletedAt),
+	}
+}
+
+// isPrimaryKeyViolation reports whether err is SQLite rejecting a duplicate primary key.
+func isPrimaryKeyViolation(err error) bool {
+	var serr *driver.Error
+	return errors.As(err, &serr) && serr.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
 }
 
 func scanTask(rows *sql.Rows) (domain.Task, error) {

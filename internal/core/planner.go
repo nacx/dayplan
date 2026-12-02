@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -29,6 +31,12 @@ import (
 
 // subscriberBuffer is how many events a subscriber may lag behind before it is dropped.
 const subscriberBuffer = 256
+
+// maxClientLen is the maximum length of a ClientID, in characters.
+const maxClientLen = 64
+
+// maxSessionLen is the maximum length of an UpdateTask.Session, in characters.
+const maxSessionLen = 64
 
 // Service is the Planner implementation: an in-memory task graph, written through to a Store
 // by a single writer (commands are serialised by mu).
@@ -41,6 +49,7 @@ type Service struct {
 	tasks    map[domain.ID]domain.Task
 	revision uint64
 	subs     map[chan ChangeEvent]struct{}
+	history  histories
 }
 
 var _ Planner = (*Service)(nil)
@@ -64,28 +73,47 @@ func New(ctx context.Context, store Store, clock Clock) (*Service, error) {
 	return s, nil
 }
 
-// Snapshot implements Planner.
-func (s *Service) Snapshot(_ context.Context, from, to domain.Day) (Snapshot, error) {
+// Snapshot implements Planner. Pages are a keyset over (day, rank, id); see page.go.
+func (s *Service) Snapshot(_ context.Context, q SnapshotQuery) (Snapshot, error) {
+	from, to := q.From, q.To
 	if from.IsZero() || to.IsZero() || to.Before(from) {
 		return Snapshot{}, fmt.Errorf("%w: range %s..%s", ErrInvalid, from, to)
 	}
+	var start *cursor
+	if q.PageToken != "" {
+		c, err := decodeCursor(q.PageToken, from, to)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		start = &c
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := Snapshot{Revision: s.revision}
+	var tasks []domain.Task
 	for _, t := range s.tasks {
-		if t.InRange(from, to) {
-			out.Tasks = append(out.Tasks, t)
+		if t.InRange(from, to) && (start == nil || start.after(t)) {
+			tasks = append(tasks, t)
 		}
 	}
-	sortTasks(out.Tasks)
+	sortTasks(tasks)
+	out := Snapshot{Revision: s.revision}
+	out.Tasks, out.NextPageToken = page(tasks, pageSize(q.PageSize), from, to)
 	return out, nil
 }
 
 // AddTask implements Planner.
-func (s *Service) AddTask(ctx context.Context, cmd AddTask) (domain.Task, error) {
-	title := strings.TrimSpace(cmd.Title)
-	if title == "" || len(title) > domain.MaxTitleLen {
-		return domain.Task{}, fmt.Errorf("%w: title must have 1..%d bytes", ErrInvalid, domain.MaxTitleLen)
+func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	title, err := validTitle(cmd.Title)
+	if err != nil {
+		return Result{}, err
+	}
+	if cmd.ID != "" {
+		if _, err := uuid.Parse(string(cmd.ID)); err != nil {
+			return Result{}, fmt.Errorf("%w: task id %q is not a UUID", ErrInvalid, cmd.ID)
+		}
 	}
 	now := s.clock.Now()
 	day := cmd.Day
@@ -95,24 +123,222 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (domain.Task, error)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rank, err := domain.RankBetween(s.lastRank(day, ""), "")
+	id := cmd.ID
+	if id != "" {
+		if _, ok := s.tasks[id]; ok {
+			return Result{}, fmt.Errorf("%w: task %q", ErrConflict, id)
+		}
+	}
+	rank, err := s.newRank(day, cmd.After)
 	if err != nil {
-		return domain.Task{}, fmt.Errorf("rank new task: %w", err)
+		return Result{}, fmt.Errorf("rank new task: %w", err)
+	}
+	if id == "" {
+		id = s.newID()
 	}
 	t := domain.Task{
-		ID:        s.newID(),
+		ID:        id,
 		Day:       day,
 		Rank:      rank,
 		Title:     title,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	if err := s.store.Apply(ctx, Mutation{Upsert: []domain.Task{t}}); err != nil {
-		return domain.Task{}, fmt.Errorf("persist task: %w", err)
+	// apply inserts it (see there): the store also rejects an ID used by a deleted task, which
+	// the in-memory check above can't see.
+	ev, err := s.apply(ctx, cmd.Client, change(id, nil, &t), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	s.tasks[t.ID] = t
-	s.publish(ChangeEvent{Origin: cmd.Client, Upserted: []domain.Task{t}})
-	return t, nil
+	return Result{Task: t, Revision: ev.Revision}, nil
+}
+
+// UpdateTask implements Planner.
+func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if cmd.Title == nil && cmd.Notes == nil {
+		return Result{}, fmt.Errorf("%w: nothing to update", ErrInvalid)
+	}
+	var title string
+	if cmd.Title != nil {
+		var err error
+		if title, err = validTitle(*cmd.Title); err != nil {
+			return Result{}, err
+		}
+	}
+	if cmd.Notes != nil && utf8.RuneCountInString(*cmd.Notes) > domain.MaxNotesLen {
+		return Result{}, fmt.Errorf("%w: notes must have at most %d characters", ErrInvalid, domain.MaxNotesLen)
+	}
+	if utf8.RuneCountInString(cmd.Session) > maxSessionLen {
+		return Result{}, fmt.Errorf("%w: session must have at most %d characters", ErrInvalid, maxSessionLen)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	t := old
+	if cmd.Title != nil {
+		t.Title = title
+	}
+	if cmd.Notes != nil {
+		t.Notes = *cmd.Notes
+	}
+	t.UpdatedAt = s.clock.Now()
+	st := change(t.ID, &old, &t)
+	st.session = cmd.Session
+	ev, err := s.apply(ctx, cmd.Client, st, true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
+}
+
+// CompleteTask implements Planner.
+func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.Done() {
+		return Result{Task: old, Revision: s.revision}, nil
+	}
+	t := old.Complete(s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
+}
+
+// UncompleteTask implements Planner.
+func (s *Service) UncompleteTask(ctx context.Context, cmd UncompleteTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if !old.Done() {
+		return Result{Task: old, Revision: s.revision}, nil
+	}
+	t := old.Reopen(s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
+}
+
+// StartTask implements Planner.
+func (s *Service) StartTask(ctx context.Context, cmd StartTask) (Result, error) {
+	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase != domain.PhaseDoing },
+		domain.Task.Start)
+}
+
+// StopTask implements Planner.
+func (s *Service) StopTask(ctx context.Context, cmd StopTask) (Result, error) {
+	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase == domain.PhaseDoing },
+		domain.Task.Reopen)
+}
+
+// setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise
+// it changes nothing and returns the current revision.
+func (s *Service) setPhase(ctx context.Context, client ClientID, id domain.ID,
+	applies func(domain.Task) bool, to func(domain.Task, time.Time) domain.Task,
+) (Result, error) {
+	if err := validClient(client); err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(id)
+	if err != nil {
+		return Result{}, err
+	}
+	if !applies(old) {
+		return Result{Task: old, Revision: s.revision}, nil
+	}
+	t := to(old, s.clock.Now())
+	ev, err := s.apply(ctx, client, change(t.ID, &old, &t), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
+}
+
+// DeleteTask implements Planner.
+func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return ChangeEvent{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return ChangeEvent{}, err
+	}
+	ev, err := s.apply(ctx, cmd.Client, change(cmd.ID, &old, nil), true)
+	if err != nil {
+		return ChangeEvent{}, fmt.Errorf("delete task: %w", err)
+	}
+	return ev, nil
+}
+
+// Undo implements Planner. It reverts the newest step of client's undo stack and moves it
+// onto the redo stack.
+func (s *Service) Undo(ctx context.Context, client ClientID) (ChangeEvent, error) {
+	if err := validClient(client); err != nil {
+		return ChangeEvent{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.history.get(client)
+	if h == nil || len(h.undo) == 0 {
+		return ChangeEvent{Revision: s.revision}, nil
+	}
+	st := h.undo[len(h.undo)-1]
+	ev, err := s.apply(ctx, client, st.inverse(), false)
+	if err != nil {
+		return ChangeEvent{}, fmt.Errorf("undo: %w", err)
+	}
+	h.undo = h.undo[:len(h.undo)-1]
+	h.redo = append(h.redo, st)
+	return ev, nil
+}
+
+// Redo implements Planner. It re-applies the newest step of client's redo stack and moves it
+// back onto the undo stack.
+func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error) {
+	if err := validClient(client); err != nil {
+		return ChangeEvent{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.history.get(client)
+	if h == nil || len(h.redo) == 0 {
+		return ChangeEvent{Revision: s.revision}, nil
+	}
+	st := h.redo[len(h.redo)-1]
+	ev, err := s.apply(ctx, client, st, false)
+	if err != nil {
+		return ChangeEvent{}, fmt.Errorf("redo: %w", err)
+	}
+	h.redo = h.redo[:len(h.redo)-1]
+	h.undo = append(h.undo, st)
+	return ev, nil
 }
 
 // Subscribe implements Planner.
@@ -129,6 +355,44 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 		s.drop(ch)
 	}()
 	return ch
+}
+
+// apply is the one write path for every command, undo and redo: it persists st, then updates
+// the in-memory graph, records st in client's undo history if record is set, and publishes the
+// change on behalf of client. If the store fails nothing changes, nothing is recorded and
+// nothing is published. Must be called with mu held.
+func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
+	m := st.mutation()
+	if record {
+		// A new intent that brings a task into existence creates it: Insert, so the store also
+		// rejects an ID used by a deleted task. Undo and redo of an add upsert that same row.
+		var upsert []domain.Task
+		for _, t := range m.Upsert {
+			if st.before[t.ID] == nil {
+				m.Insert = append(m.Insert, t)
+			} else {
+				upsert = append(upsert, t)
+			}
+		}
+		m.Upsert = upsert
+	}
+	if err := s.store.Apply(ctx, m); err != nil {
+		return ChangeEvent{}, err
+	}
+	upserted := slices.Concat(m.Insert, m.Upsert)
+	for _, t := range upserted {
+		s.tasks[t.ID] = t
+	}
+	for _, id := range m.Remove {
+		delete(s.tasks, id)
+	}
+	if record {
+		s.history.getOrCreate(client).push(st)
+	}
+	ev := ChangeEvent{Origin: client, Upserted: upserted, Removed: m.Remove}
+	s.publish(ev)
+	ev.Revision = s.revision
+	return ev, nil
 }
 
 // publish bumps the revision and fans the event out. Must be called with mu held. A
@@ -153,6 +417,16 @@ func (s *Service) drop(ch chan ChangeEvent) {
 	}
 }
 
+// get returns the live task with the given id, or an error wrapping ErrNotFound if it is
+// unknown or deleted. Must be called with mu held.
+func (s *Service) get(id domain.ID) (domain.Task, error) {
+	t, ok := s.tasks[id]
+	if !ok {
+		return domain.Task{}, fmt.Errorf("%w: task %q", ErrNotFound, id)
+	}
+	return t, nil
+}
+
 // lastRank returns the highest rank among the children of parent on day ("" if none).
 // Must be called with mu held.
 func (s *Service) lastRank(day domain.Day, parent domain.ID) string {
@@ -165,9 +439,58 @@ func (s *Service) lastRank(day domain.Day, parent domain.ID) string {
 	return last
 }
 
+// newRank returns the rank of a new top-level task on day: right after the task after, or at
+// the end when after is empty. An after task on an earlier day (carried over) puts it first in
+// day, one on a later day last. Must be called with mu held.
+func (s *Service) newRank(day domain.Day, after domain.ID) (string, error) {
+	if after == "" {
+		return domain.RankBetween(s.lastRank(day, ""), "")
+	}
+	a, err := s.get(after)
+	if err != nil {
+		return "", err
+	}
+	switch c := a.Day.Compare(day); {
+	case c < 0:
+		return domain.RankBetween("", s.nextRank(day, "", ""))
+	case c > 0:
+		return domain.RankBetween(s.lastRank(day, ""), "")
+	}
+	return domain.RankBetween(a.Rank, s.nextRank(day, "", a.Rank))
+}
+
+// nextRank returns the lowest rank above rank among the children of parent on day ("" if
+// none). Must be called with mu held.
+func (s *Service) nextRank(day domain.Day, parent domain.ID, rank string) string {
+	next := ""
+	for _, t := range s.tasks {
+		if t.Day == day && t.ParentID == parent && t.Rank > rank && (next == "" || t.Rank < next) {
+			next = t.Rank
+		}
+	}
+	return next
+}
+
 // sortTasks orders tasks by day, then rank, then ID for a deterministic result.
 func sortTasks(ts []domain.Task) {
 	slices.SortFunc(ts, func(a, b domain.Task) int {
 		return cmp.Or(a.Day.Compare(b.Day), strings.Compare(a.Rank, b.Rank), strings.Compare(string(a.ID), string(b.ID)))
 	})
+}
+
+// validTitle trims title and checks it has 1..domain.MaxTitleLen characters.
+func validTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	if title == "" || utf8.RuneCountInString(title) > domain.MaxTitleLen {
+		return "", fmt.Errorf("%w: title must have 1..%d characters", ErrInvalid, domain.MaxTitleLen)
+	}
+	return title, nil
+}
+
+// validClient checks the issuing client has 1..maxClientLen characters.
+func validClient(client ClientID) error {
+	if client == "" || utf8.RuneCountInString(string(client)) > maxClientLen {
+		return fmt.Errorf("%w: client must have 1..%d characters", ErrInvalid, maxClientLen)
+	}
+	return nil
 }

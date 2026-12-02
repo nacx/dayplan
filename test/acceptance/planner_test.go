@@ -21,16 +21,14 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"google.golang.org/genproto/googleapis/type/date"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
+	"github.com/nacx/dayplan/test/acceptance/harness"
 )
-
-var today = &date.Date{Year: 2026, Month: 12, Day: 1}
 
 func TestAddAndSnapshot(t *testing.T) {
 	ctx := context.Background()
-	c := newClient(t)
+	c := harness.NewClient(t)
 
 	added, err := c.AddTask(ctx, connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: "c1", Title: "write docs"}))
 	if err != nil {
@@ -42,7 +40,7 @@ func TestAddAndSnapshot(t *testing.T) {
 		t.Errorf("unexpected task %v", got)
 	}
 
-	snap, err := c.GetSnapshot(ctx, connect.NewRequest(&dayplanv1.GetSnapshotRequest{From: today, To: today}))
+	snap, err := c.GetSnapshot(ctx, connect.NewRequest(&dayplanv1.GetSnapshotRequest{From: harness.Today, To: harness.Today}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +51,7 @@ func TestAddAndSnapshot(t *testing.T) {
 
 func TestValidation(t *testing.T) {
 	ctx := context.Background()
-	c := newClient(t)
+	c := harness.NewClient(t)
 	tests := map[string]error{
 		"empty title": func() error {
 			_, err := c.AddTask(ctx, connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: "c1"}))
@@ -68,7 +66,7 @@ func TestValidation(t *testing.T) {
 			return err
 		}(),
 		"missing range": func() error {
-			_, err := c.GetSnapshot(ctx, connect.NewRequest(&dayplanv1.GetSnapshotRequest{From: today}))
+			_, err := c.GetSnapshot(ctx, connect.NewRequest(&dayplanv1.GetSnapshotRequest{From: harness.Today}))
 			return err
 		}(),
 	}
@@ -82,7 +80,7 @@ func TestValidation(t *testing.T) {
 func TestWatchChanges(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c := newClient(t)
+	c := harness.NewClient(t)
 
 	stream, err := c.WatchChanges(ctx, connect.NewRequest(&dayplanv1.WatchChangesRequest{}))
 	if err != nil {
