@@ -16,12 +16,27 @@ package core
 
 import (
 	"context"
-	"errors"
+
+	"github.com/nacx/dayplan/internal/domain"
 )
 
 // PendingCount implements Planner.
 func (s *Service) PendingCount(context.Context) (int, error) {
-	return 0, errors.New("not implemented")
+	today := domain.DayOf(s.clock.Now())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.countPending(today), nil
+}
+
+// countPending returns how many tasks are pending on today. Callers hold mu.
+func (s *Service) countPending(today domain.Day) int {
+	n := 0
+	for _, t := range s.tasks {
+		if t.Pending(today) {
+			n++
+		}
+	}
+	return n
 }
 
 // WatchPendingCount implements Planner.
