@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nacx/dayplan/internal/domain"
@@ -543,6 +544,163 @@ func TestNewLoadsLinks(t *testing.T) {
 	}
 }
 
+// search runs a candidate search for task for and returns the candidates' IDs.
+func search(t *testing.T, s *Service, q CandidateQuery) ([]Candidate, []domain.ID) {
+	t.Helper()
+	cands, err := s.SearchLinkCandidates(context.Background(), q)
+	if err != nil {
+		t.Fatalf("SearchLinkCandidates(%+v): %v", q, err)
+	}
+	out := make([]domain.ID, len(cands))
+	for i, c := range cands {
+		out[i] = c.Task.ID
+	}
+	return cands, out
+}
+
+func TestSearchLinkCandidatesFilters(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(
+		domain.Task{ID: uid(1), Day: today, Rank: "V", Title: "Report review"},
+		domain.Task{ID: uid(2), Day: today, Rank: "W", Title: "Write REPORT"},
+		domain.Task{ID: uid(3), Day: today, Rank: "X", Title: "Report done", Phase: domain.PhaseDone, CompletedAt: now},
+		domain.Task{ID: uid(4), Day: today, Rank: "Y", Title: "Report gone"},
+		domain.Task{ID: uid(5), Day: today, Rank: "V", Title: "Report subtask", ParentID: uid(2)},
+		domain.Task{ID: uid(6), Day: today, Rank: "Z", Title: "Unrelated"},
+		domain.Task{ID: uid(7), Day: today.AddDays(-2), Rank: "V", Title: "Carried report"},
+		domain.Task{ID: uid(8), Day: today.AddDays(2), Rank: "V", Title: "Later report", Notes: "kept in the core"},
+	))
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: uid(4)}); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name  string
+		query string
+		want  []domain.ID
+	}{
+		{"matches any case, trimmed", "  rEpOrT ", []domain.ID{uid(2), uid(7), uid(8)}},
+		{"no match", "nothing", []domain.ID{}},
+		{"empty lists the day with carry-over, in list order", "", []domain.ID{uid(7), uid(2), uid(6)}},
+		{"blank is empty", "   ", []domain.ID{uid(7), uid(2), uid(6)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cands, got := search(t, s, CandidateQuery{For: uid(1), Query: tt.query, Near: today})
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("candidates = %v, want %v", got, tt.want)
+			}
+			for _, c := range cands {
+				if c.Task.ID == uid(8) && c.Task.Notes == "" {
+					t.Error("the core blanked a candidate's notes; that is the adapter's job")
+				}
+			}
+		})
+	}
+}
+
+func TestSearchLinkCandidatesOrdersByDistance(t *testing.T) {
+	s := newService(t, newMemStore(
+		domain.Task{ID: uid(1), Day: today, Rank: "V", Title: "self"},
+		domain.Task{ID: uid(2), Day: today.AddDays(3), Rank: "V", Title: "x +3"},
+		domain.Task{ID: uid(3), Day: today.AddDays(-3), Rank: "W", Title: "x -3 second"},
+		domain.Task{ID: uid(4), Day: today.AddDays(-3), Rank: "V", Title: "x -3 first"},
+		domain.Task{ID: uid(5), Day: today.AddDays(-1), Rank: "V", Title: "x -1"},
+		domain.Task{ID: uid(6), Day: today.AddDays(40), Rank: "V", Title: "x +40"}, // across a month end
+		domain.Task{ID: uid(7), Day: today, Rank: "Z", Title: "x today"},
+	))
+	_, got := search(t, s, CandidateQuery{For: uid(1), Query: "x", Near: today})
+	// Same distance: the earlier day first, then rank.
+	want := []domain.ID{uid(7), uid(5), uid(4), uid(3), uid(2), uid(6)}
+	if !slices.Equal(got, want) {
+		t.Errorf("candidates = %v, want %v", got, want)
+	}
+}
+
+func TestSearchLinkCandidatesLimit(t *testing.T) {
+	ts := []domain.Task{{ID: uid(0), Day: today, Rank: "A", Title: "self"}}
+	for i := 1; i <= 30; i++ {
+		ts = append(ts, domain.Task{ID: uid(i), Day: today.AddDays(i), Rank: "V", Title: "match"})
+	}
+	s := newService(t, newMemStore(ts...))
+	for limit, want := range map[int]int{0: MaxCandidates, 3: 3, MaxCandidates: MaxCandidates, 21: MaxCandidates, 1000: MaxCandidates} {
+		_, got := search(t, s, CandidateQuery{For: uid(0), Query: "match", Near: today, Limit: limit})
+		if len(got) != want {
+			t.Errorf("limit %d: %d candidates, want %d", limit, len(got), want)
+		}
+		if len(got) > 0 && got[0] != uid(1) {
+			t.Errorf("limit %d: first candidate %s, want the closest %s", limit, got[0], uid(1))
+		}
+	}
+}
+
+func TestSearchLinkCandidatesInvalid(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkFixture(t, 2)
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: uid(2)}); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		q    CandidateQuery
+		want error
+	}{
+		{"negative limit", CandidateQuery{For: uid(1), Near: today, Limit: -1}, ErrInvalid},
+		{"no day", CandidateQuery{For: uid(1)}, ErrInvalid},
+		{"query too long", CandidateQuery{For: uid(1), Near: today, Query: strings.Repeat("é", maxQueryLen+1)}, ErrInvalid},
+		{"unknown task", CandidateQuery{For: uid(9), Near: today}, ErrNotFound},
+		{"deleted task", CandidateQuery{For: uid(2), Near: today}, ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := s.SearchLinkCandidates(ctx, tt.q); !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+		})
+	}
+	if _, err := s.SearchLinkCandidates(ctx, CandidateQuery{For: uid(1), Near: today, Query: strings.Repeat("é", maxQueryLen)}); err != nil {
+		t.Errorf("a %d-character query: %v", maxQueryLen, err)
+	}
+}
+
+func TestSearchLinkCandidatesCycleAndRelations(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkFixture(t, 5)
+	a, b, c, d, e := uid(1), uid(2), uid(3), uid(4), uid(5)
+	mustLink(t, s, b, a, domain.LinkBlocks)    // a → b
+	mustLink(t, s, c, b, domain.LinkBlocks)    // b → c
+	mustLink(t, s, d, c, domain.LinkDependsOn) // soft: never a cycle
+	mustLink(t, s, e, a, domain.LinkDependsOn)
+
+	cycles := func() map[domain.ID]bool {
+		cands, _ := search(t, s, CandidateQuery{For: a, Near: today})
+		out := map[domain.ID]bool{}
+		for _, cand := range cands {
+			out[cand.Task.ID] = cand.Cycle
+		}
+		return out
+	}
+	// a blocked by c closes a → b → c; a blocked by b replaces a → b first, so no cycle.
+	want := map[domain.ID]bool{b: false, c: true, d: false, e: false}
+	if got := cycles(); !maps.Equal(got, want) {
+		t.Errorf("cycles = %v, want %v", got, want)
+	}
+
+	cands, _ := search(t, s, CandidateQuery{For: a, Query: "task 3", Near: today})
+	wantRel := Relations{Links: []LinkRef{{Other: b, Role: domain.RoleBlockedBy}, {Other: d, Role: domain.RoleNeededBy}}, Blocked: true}
+	if len(cands) != 1 || !equalRelations(cands[0].Relations, wantRel) {
+		t.Errorf("candidate c = %+v, want relations %+v", cands, wantRel)
+	}
+
+	// Deleting b hides its links: c is no longer reachable from a.
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: b}); err != nil {
+		t.Fatal(err)
+	}
+	if got := cycles(); got[c] {
+		t.Errorf("cycles = %v, want none once b is deleted", got)
+	}
+}
+
 // ids returns the IDs of ts, in order.
 func ids(ts []domain.Task) []domain.ID {
 	out := make([]domain.ID, len(ts))
@@ -577,5 +735,34 @@ func BenchmarkCompleteWithDependents(b *testing.B) {
 		if _, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: "blocker"}); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// BenchmarkSearchLinkCandidates measures one type-ahead keystroke over 10k tasks with 5k links:
+// a title search matching every task (worst case: all of them sorted by distance), and the
+// empty query listing a day (budget: well under 16ms).
+func BenchmarkSearchLinkCandidates(b *testing.B) {
+	ts := benchTasks()
+	for i := range ts {
+		ts[i].Title = fmt.Sprintf("task number %d with a realistic title", i)
+	}
+	store := newMemStore(ts...)
+	for i := range 5_000 {
+		l := domain.Link{Prereq: benchID(2 * i), Dependent: benchID(2*i + 1), Kind: domain.LinkKind(1 + i%2)}
+		store.links[l.Pair()] = l
+	}
+	s, err := New(context.Background(), store, fixedClock(now))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, query := range []string{"TASK", ""} {
+		b.Run(fmt.Sprintf("query=%q", query), func(b *testing.B) {
+			q := CandidateQuery{For: benchID(1), Query: query, Near: today}
+			for b.Loop() {
+				if _, err := s.SearchLinkCandidates(context.Background(), q); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

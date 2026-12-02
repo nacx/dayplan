@@ -18,6 +18,8 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
 )
@@ -222,6 +224,51 @@ func (s *Service) affected(touched []domain.ID, rel0 map[domain.ID]Relations) ([
 		slices.SortFunc(tasks, func(a, b domain.Task) int { return cmp.Compare(a.ID, b.ID) })
 	}
 	return tasks, rel
+}
+
+// wouldCycle reports whether linking dependent as blocked by prereq would close a cycle of
+// live Blocks links, as if any existing link between the two were replaced first. Must be
+// called with mu held.
+func (s *Service) wouldCycle(dependent, prereq domain.ID) bool {
+	replaced := domain.PairOf(dependent, prereq)
+	return domain.Reaches(dependent, prereq, func(id domain.ID) []domain.ID {
+		var out []domain.ID
+		for p := range s.links.byTask[id] {
+			if p == replaced {
+				continue
+			}
+			if l := s.links.byPair[p]; l.Kind == domain.LinkBlocks && l.Prereq == id && s.isLive(l.Dependent) {
+				out = append(out, l.Dependent)
+			}
+		}
+		return out
+	})
+}
+
+// sortByDistance orders tasks by how many days they are from near, then like sortTasks.
+func sortByDistance(ts []domain.Task, near domain.Day) {
+	origin := dayNumber(near)
+	type match struct {
+		dist int64
+		t    domain.Task
+	}
+	ms := make([]match, len(ts))
+	for i, t := range ts {
+		d := dayNumber(t.Day) - origin
+		ms[i] = match{dist: max(d, -d), t: t}
+	}
+	slices.SortFunc(ms, func(a, b match) int {
+		return cmp.Or(cmp.Compare(a.dist, b.dist), a.t.Day.Compare(b.t.Day),
+			strings.Compare(a.t.Rank, b.t.Rank), strings.Compare(string(a.t.ID), string(b.t.ID)))
+	})
+	for i, m := range ms {
+		ts[i] = m.t
+	}
+}
+
+// dayNumber returns the number of days from the Unix epoch to d.
+func dayNumber(d domain.Day) int64 {
+	return time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Unix() / (24 * 60 * 60)
 }
 
 // result returns the Result of a command that leaves t at revision, with t's relations. Must

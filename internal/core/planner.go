@@ -35,6 +35,9 @@ const subscriberBuffer = 256
 // maxClientLen is the maximum length of a ClientID, in characters.
 const maxClientLen = 64
 
+// maxQueryLen is the maximum length of a candidate search query, in characters.
+const maxQueryLen = 1000
+
 // maxSessionLen is the maximum length of an UpdateTask.Session or MoveTask.Session, in characters.
 const maxSessionLen = 64
 
@@ -548,9 +551,60 @@ func (s *Service) UnlinkTasks(ctx context.Context, cmd UnlinkTasks) (ChangeEvent
 	return ev, nil
 }
 
-// SearchLinkCandidates implements Planner.
-func (s *Service) SearchLinkCandidates(context.Context, CandidateQuery) ([]Candidate, error) {
-	return nil, fmt.Errorf("%w: SearchLinkCandidates", ErrNotImplemented)
+// SearchLinkCandidates implements Planner. It is a linear scan, like lastRank; relations and
+// cycles are only worked out for the returned candidates.
+func (s *Service) SearchLinkCandidates(_ context.Context, q CandidateQuery) ([]Candidate, error) {
+	limit, err := candidateLimit(q.Limit)
+	if err != nil {
+		return nil, err
+	}
+	if q.Near.IsZero() {
+		return nil, fmt.Errorf("%w: candidates need a day", ErrInvalid)
+	}
+	query := strings.TrimSpace(q.Query)
+	if utf8.RuneCountInString(query) > maxQueryLen {
+		return nil, fmt.Errorf("%w: query must have at most %d characters", ErrInvalid, maxQueryLen)
+	}
+	query = strings.ToLower(query)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.get(q.For); err != nil {
+		return nil, err
+	}
+	var matches []domain.Task
+	for _, t := range s.tasks {
+		if t.ID == q.For || t.ParentID != "" || t.Done() {
+			continue
+		}
+		if query == "" && t.InRange(q.Near, q.Near) ||
+			query != "" && strings.Contains(strings.ToLower(t.Title), query) {
+			matches = append(matches, t)
+		}
+	}
+	if query == "" {
+		sortTasks(matches)
+	} else {
+		sortByDistance(matches, q.Near)
+	}
+	matches = matches[:min(len(matches), limit)]
+	out := make([]Candidate, len(matches))
+	for i, t := range matches {
+		out[i] = Candidate{Task: t, Relations: s.relations(t.ID), Cycle: s.wouldCycle(q.For, t.ID)}
+	}
+	return out, nil
+}
+
+// candidateLimit clamps a candidate limit to 1..MaxCandidates (0 means MaxCandidates); a
+// negative one is ErrInvalid.
+func candidateLimit(n int) (int, error) {
+	switch {
+	case n < 0:
+		return 0, fmt.Errorf("%w: limit must not be negative", ErrInvalid)
+	case n == 0 || n > MaxCandidates:
+		return MaxCandidates, nil
+	default:
+		return n, nil
+	}
 }
 
 // Subscribe implements Planner.

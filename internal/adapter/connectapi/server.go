@@ -278,12 +278,20 @@ func (s *Server) UnlinkTasks(ctx context.Context, req *connect.Request[dayplanv1
 
 // SearchLinkCandidates implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) SearchLinkCandidates(ctx context.Context, req *connect.Request[dayplanv1.SearchLinkCandidatesRequest]) (*connect.Response[dayplanv1.SearchLinkCandidatesResponse], error) {
-	_, err := s.planner.SearchLinkCandidates(ctx, core.CandidateQuery{
+	near, err := dayFromProtoStrict(req.Msg.GetDay())
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	cands, err := s.planner.SearchLinkCandidates(ctx, core.CandidateQuery{
 		For:   domain.ID(req.Msg.GetTaskId()),
 		Query: req.Msg.GetQuery(),
+		Near:  near,
 		Limit: int(req.Msg.GetPageSize()),
 	})
-	return nil, toConnectError(err)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SearchLinkCandidatesResponse{Candidates: candidatesToProto(cands)}), nil
 }
 
 // GetPendingCount implements dayplanv1connect.PlannerServiceHandler.
@@ -329,8 +337,6 @@ func toConnectError(err error) error {
 		return connect.NewError(connect.CodeAlreadyExists, err)
 	case errors.Is(err, core.ErrPrecondition):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
-	case errors.Is(err, core.ErrNotImplemented):
-		return connect.NewError(connect.CodeUnimplemented, err)
 	default:
 		return connect.NewError(connect.CodeInternal, err)
 	}

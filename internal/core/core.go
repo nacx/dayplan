@@ -362,6 +362,4 @@ var (
 	// current state, such as neighbours that are no longer adjacent or a link that would create a
 	// cycle.
 	ErrPrecondition = errors.New("failed precondition")
-	// ErrNotImplemented is returned (wrapped) by Planner methods whose behaviour isn't built yet.
-	ErrNotImplemented = errors.New("not implemented")
 )

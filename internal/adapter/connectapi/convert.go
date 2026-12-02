@@ -143,6 +143,18 @@ func tasksToProto(ts []domain.Task, rel map[domain.ID]core.Relations) []*dayplan
 	return out
 }
 
+// candidatesToProto maps link candidates. Their notes are left out to keep each keystroke's
+// response small (the contract says candidate notes are always empty).
+func candidatesToProto(cs []core.Candidate) []*dayplanv1.LinkCandidate {
+	out := make([]*dayplanv1.LinkCandidate, len(cs))
+	for i, c := range cs {
+		t := c.Task
+		t.Notes = ""
+		out[i] = &dayplanv1.LinkCandidate{Task: taskToProto(t, c.Relations), CreatesCycle: c.Cycle}
+	}
+	return out
+}
+
 func idsToProto(ids []domain.ID) []string {
 	out := make([]string, len(ids))
 	for i, id := range ids {
