@@ -37,8 +37,11 @@ type Link struct {
 type Pair struct{ Lo, Hi ID }
 
 // PairOf returns the Pair of a and b, whatever their order. a == b is the caller's error.
-func PairOf(a, b ID) Pair { //nolint:revive // stub: the rule lands with its table tests
-	return Pair{}
+func PairOf(a, b ID) Pair {
+	if b < a {
+		a, b = b, a
+	}
+	return Pair{Lo: a, Hi: b}
 }
 
 // Pair returns the unordered pair of tasks l joins.
@@ -61,18 +64,52 @@ const (
 
 // Role returns how l reads from task id, and the other task. ok is false if id isn't an end
 // of l.
-func (l Link) Role(id ID) (role LinkRole, other ID, ok bool) { //nolint:revive // stub: the rule lands with its table tests
+func (l Link) Role(id ID) (role LinkRole, other ID, ok bool) {
+	switch {
+	case id == l.Dependent && l.Kind == LinkBlocks:
+		return RoleBlockedBy, l.Prereq, true
+	case id == l.Prereq && l.Kind == LinkBlocks:
+		return RoleBlocks, l.Dependent, true
+	case id == l.Dependent && l.Kind == LinkDependsOn:
+		return RoleDependsOn, l.Prereq, true
+	case id == l.Prereq && l.Kind == LinkDependsOn:
+		return RoleNeededBy, l.Dependent, true
+	}
 	return 0, "", false
 }
 
 // Reaches reports whether to is reachable from from by following next (prerequisite →
-// dependents). It is an iterative depth-first search that visits each task once.
-func Reaches(from, to ID, next func(ID) []ID) bool { //nolint:revive // stub: the rule lands with its table tests
+// dependents). A task reaches itself. It is an iterative depth-first search that visits each
+// task once.
+func Reaches(from, to ID, next func(ID) []ID) bool {
+	if from == to {
+		return true
+	}
+	seen := map[ID]bool{from: true}
+	stack := []ID{from}
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, n := range next(id) {
+			if n == to {
+				return true
+			}
+			if !seen[n] {
+				seen[n] = true
+				stack = append(stack, n)
+			}
+		}
+	}
 	return false
 }
 
 // Blocked reports whether task id is blocked given its live links and whether each
 // prerequisite is done: true if any Blocks link into id has an unfinished prerequisite.
-func Blocked(id ID, links []Link, done func(ID) bool) bool { //nolint:revive // stub: the rule lands with its table tests
+func Blocked(id ID, links []Link, done func(ID) bool) bool {
+	for _, l := range links {
+		if l.Kind == LinkBlocks && l.Dependent == id && !done(l.Prereq) {
+			return true
+		}
+	}
 	return false
 }

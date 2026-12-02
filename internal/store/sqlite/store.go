@@ -127,10 +127,44 @@ func (s *Store) Load(ctx context.Context) ([]domain.Task, error) {
 	return out, rows.Err()
 }
 
-// LoadLinks implements core.Store.
-func (s *Store) LoadLinks(context.Context) ([]domain.Link, error) {
-	return nil, nil // task_links is read once the core uses links
+// LoadLinks implements core.Store. It returns every stored link, including links of
+// soft-deleted tasks.
+func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT from_id, to_id, kind FROM task_links")
+	if err != nil {
+		return nil, fmt.Errorf("load links: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Link
+	for rows.Next() {
+		var from, to, kind string
+		if err := rows.Scan(&from, &to, &kind); err != nil {
+			return nil, fmt.Errorf("scan link: %w", err)
+		}
+		k, ok := linkKinds[kind]
+		if !ok {
+			return nil, fmt.Errorf("link %s→%s: unknown kind %q", from, to, kind)
+		}
+		out = append(out, domain.Link{Prereq: domain.ID(from), Dependent: domain.ID(to), Kind: k})
+	}
+	return out, rows.Err()
 }
+
+// linkKinds maps the task_links.kind column to domain link kinds.
+var linkKinds = map[string]domain.LinkKind{"blocks": domain.LinkBlocks, "depends_on": domain.LinkDependsOn}
+
+// linkKindColumn returns the task_links.kind value of k.
+func linkKindColumn(k domain.LinkKind) (string, error) {
+	for col, kind := range linkKinds {
+		if kind == k {
+			return col, nil
+		}
+	}
+	return "", fmt.Errorf("unknown link kind %d", k)
+}
+
+// deletePairLink is the statement that removes the link on an unordered pair, if any.
+const deletePairLink = "DELETE FROM task_links WHERE min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
 
 // Apply implements core.Store.
 func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
@@ -163,6 +197,25 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		for _, id := range m.Remove {
 			if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
 				return fmt.Errorf("delete task %s: %w", id, err)
+			}
+		}
+		for _, p := range m.LinkRemove {
+			if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
+				return fmt.Errorf("unlink %s %s: %w", p.Lo, p.Hi, err)
+			}
+		}
+		for _, l := range m.LinkUpsert {
+			kind, err := linkKindColumn(l.Kind)
+			if err != nil {
+				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+			}
+			p := l.Pair()
+			if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
+				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO task_links (from_id, to_id, kind) VALUES (?, ?, ?)",
+				string(l.Prereq), string(l.Dependent), kind); err != nil {
+				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
 			}
 		}
 		return nil
