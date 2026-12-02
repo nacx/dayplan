@@ -315,7 +315,7 @@
     neighbouring-month days outlined with no fill, today outlined in the accent.
   */
   .cell.month {
-    padding: var(--space-1) 3px var(--space-2);
+    padding: var(--space-1) 3px;
     background: var(--surface);
     box-shadow: var(--card-shadow);
   }
@@ -331,8 +331,23 @@
   }
   .month .day {
     gap: 6px;
-    margin-bottom: 2px;
-    padding: 2px 5px;
+    padding: 1px 5px;
+    line-height: 18px;
+  }
+  /*
+    The month's rows are denser than the week's, so a busy month fits a laptop screen (AC-28):
+    a 22 px row, its 17 px check and one 18 px line of text, still a comfortable target.
+  */
+  .month :global(.row.compact) {
+    padding: 2px 6px;
+    line-height: 18px;
+  }
+  .month .space {
+    min-height: var(--space-2);
+  }
+  .month :global(.row.compact.selected::before) {
+    top: 5px;
+    bottom: 5px;
   }
   .month.selected .day {
     background: var(--surface-selected);
@@ -356,7 +371,7 @@
   .more {
     all: unset;
     align-self: flex-start;
-    margin: 2px 0 0 3px;
+    margin: 1px 0 0 3px;
     padding: 1px 6px;
     border-radius: var(--radius);
     font-size: 11px;

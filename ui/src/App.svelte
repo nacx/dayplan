@@ -25,6 +25,7 @@
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { Today } from "./lib/today.svelte";
   import { dayName, ViewState } from "./lib/view.svelte";
+  import { WindowFit } from "./lib/windowfit";
   import CalendarGrid from "./lib/components/CalendarGrid.svelte";
   import TaskList from "./lib/components/TaskList.svelte";
   import ViewTabs from "./lib/components/ViewTabs.svelte";
@@ -63,6 +64,32 @@
     store.coverRange(addDays(from, -span), addDays(to, span));
   });
 
+  // The window fits the view shown (AC-28): on launch, before the window first shows, and on
+  // every switch of view or month of another height, after the view renders. A manual resize
+  // lasts until then. `fitted` is the launch's fit, which the first Show waits for.
+  const fit = new WindowFit(Window);
+  const weeks = $derived(view.period.days.length / 7);
+  let fitted: Promise<void> = Promise.resolve();
+  $effect(() => {
+    fitted = fit.fit(view.mode, weeks);
+  });
+
+  // A switch of view starts at the top, with the period header and the bar in place, whatever
+  // the last view was scrolled to; then the selected row, if any, comes into view. After the
+  // new view renders (tick), so its rows exist and their focus has already moved, and again
+  // once the window has its new size (WebKit scrolls to the focused element on a resize).
+  const top = () => {
+    window.scrollTo(0, 0);
+    document
+      .querySelector("main [role=option][aria-selected=true]")
+      ?.scrollIntoView?.({ block: "nearest" });
+  };
+  $effect(() => {
+    void view.mode;
+    void tick().then(top);
+    void fitted.then(top);
+  });
+
   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
   // `h` toggles show completed, ←/→ (without Shift, which selects days in a grid) step to the
   // previous or next day, week or month, `t` back to today, `L`/`w`/`m` show the list, week or
@@ -93,13 +120,13 @@
       .start()
       .then(() => errors.ready(`${store.tasks.size} tasks loaded`))
       .catch((err) => errors.report(err, "Couldn't load your tasks"))
-      // The window starts hidden; show it once the first view is in the DOM. Not after
-      // requestAnimationFrame: WebKit runs no frames in a hidden window, so it would never fire.
-      // Outside the desktop app (e2e) there is no window to show; the core's fallback in
-      // main.go shows it anyway if this fails.
+      // The window starts hidden; show it once the first view is in the DOM, at the view's size.
+      // Not after requestAnimationFrame: WebKit runs no frames in a hidden window, so it would
+      // never fire. Outside the desktop app (e2e) there is no window to show; the core's
+      // fallback in main.go shows it anyway if this fails.
       .finally(
         () =>
-          void tick().then(() =>
+          void Promise.all([fitted, tick()]).then(() =>
             Window.Show().catch((err) => errors.warn(err, "Couldn't show the window")),
           ),
       );

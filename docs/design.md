@@ -25,6 +25,20 @@ components use tokens, never raw values.
   animate, except the week's focus column (below). Motion turns off under
   `prefers-reduced-motion`.
 - **Window.** Hidden title bar with translucent backdrop; the header is the drag region.
+- **Window fit.** Each view has its own window size, applied on launch and on every switch of
+  view (or to a month of another height), around the window's centre and inside the screen's
+  visible area (never under the menu bar or the Dock), capped to it. A manual resize lasts until
+  the next switch. Sizes ([`windowfit.ts`](../ui/src/lib/windowfit.ts)), in points:
+
+  | View  | Size                                             | Why                                                      |
+  | ----- | ------------------------------------------------ | -------------------------------------------------------- |
+  | List  | 784 × 720                                        | the 720 px column and its gutters, no wide empty margins |
+  | Week  | 1520 × 860                                       | narrow columns show about 15 characters of a title       |
+  | Month | 1600 × (250 + 150 per week): 1000 or 1150 points | every week of a busy month, four rows each               |
+
+  On a 14" or 16" MacBook (a 994 point visible area) a five-week month fits whole and a six-week
+  one is capped, so its last week needs a scroll. A switch starts at the top of the new view,
+  then brings the selected row into view.
 
 ## Views
 
@@ -42,7 +56,10 @@ year. ‹ › step a whole week or month, and "Today" comes back to it.
   columns. Weekend columns are narrower (0.7 against 1) and use the quieter `--surface-weekend`.
   Days of a neighbouring month are outlined cards with no fill and muted text; today's card has a
   1.5 px accent outline, an accent day number and a small uppercase "Today". The 1st names its
-  month. A card shows at most four rows, then a "+N more" that expands that week in place.
+  month. A card shows at most four rows, then a "+N more" that expands that week in place. Month
+  cards are denser than the week's columns, so a busy month fits a laptop screen: 22 px compact
+  rows (one 18 px line beside the 17 px check, still a comfortable target), a tighter day heading
+  and "+N more", about 150 px per busy week.
 - **Week: the focus column.** The focused day's column is wide (`flex-grow` 3.2 against 1) on a
   raised `--surface` card with `--bar-shadow`, and shows full rows with their glyphs. The other
   six show compact rows and their open count in the day's heading. Columns are never capped.

@@ -32,6 +32,7 @@ import {
   header,
   inflight,
   listRows,
+  longDay,
   MON,
   open,
   plusDays,
@@ -122,6 +123,36 @@ test("m shows this month with today marked", slice(5), async ({ page }) => {
   await expect(tab(page, "List view")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading")).toHaveText("Tue, Dec 1");
   await expect(listRows(page)).toHaveText(["Plan sprint"]);
+});
+
+// AC-28: a switch starts at the top, with the header in place, whatever the last view was
+// scrolled to: from a list scrolled down to a low row, and from a month scrolled down.
+test("a switch of view shows the header, not the last view's scroll", async ({ page }) => {
+  // A short window, so the month scrolls too.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  for (let i = 1; i <= 40; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
+  await open(page);
+  for (let i = 0; i < 35; i++) await page.keyboard.press("j");
+  await expect(selectedRow(page)).toHaveText("Task 35");
+  await expect(header(page)).not.toBeInViewport();
+
+  await page.keyboard.press("m");
+  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+  await expect(header(page)).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+
+  // Scrolled down in the month with nothing selected (an empty day focused): the week starts at
+  // the top too.
+  await cell(page, WED)
+    .getByRole("button", { name: longDay(WED) })
+    .click();
+  await expect(selectedRow(page)).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(header(page)).not.toBeInViewport();
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  await expect(header(page)).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 // AC-2: the Week and List tabs switch the view with one click and mark the current one.
