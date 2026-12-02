@@ -21,10 +21,17 @@ export type Direction = 1 | -1;
 
 /** The next priority in the cycle none → low → medium → high → none (dir 1), or backwards. */
 export function nextPriority(p: Priority, dir: Direction): Priority {
-  throw new Error("not implemented");
+  return ((p + dir + 4) % 4) as Priority;
 }
 
 /** "none" | "low" | "medium" | "high", for accessible names and tooltips. */
 export function priorityLabel(p: Priority): string {
-  throw new Error("not implemented");
+  return LABELS[p] ?? LABELS[Priority.UNSPECIFIED];
 }
+
+const LABELS: Record<Priority, string> = {
+  [Priority.UNSPECIFIED]: "none",
+  [Priority.LOW]: "low",
+  [Priority.MEDIUM]: "medium",
+  [Priority.HIGH]: "high",
+};

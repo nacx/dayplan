@@ -30,6 +30,7 @@ import { timestampDate, timestampNow } from "@bufbuild/protobuf/wkt";
 import type { Date as PbDate } from "../../gen/google/type/date_pb";
 import {
   Phase,
+  type Priority,
   TaskSchema,
   type Task,
   type WatchChangesResponse,
@@ -77,6 +78,7 @@ type Op =
   | { kind: "add"; task: Task; after?: string } // client-chosen id: crypto.randomUUID()
   | { kind: "update"; id: string; title?: string; notes?: string; session?: string }
   | { kind: "complete" | "uncomplete" | "start" | "stop" | "delete"; id: string }
+  | { kind: "setPriority"; id: string; priority: Priority }
   | { kind: "undo" | "redo"; changes: Task[]; removed: string[] }; // predicted from the mirror
 
 /**
@@ -355,6 +357,14 @@ export class TaskStore {
     this.#intent(id, { kind: "delete", id });
   }
 
+  /**
+   * Sets a task's priority (UNSPECIFIED clears it). Consecutive changes to the same task are one
+   * undo step.
+   */
+  setPriority(id: string, priority: Priority): void {
+    this.#intent(id, { kind: "setPriority", id, priority });
+  }
+
   /** Reverts this client's most recent step. With nothing to undo nothing changes. */
   undo(): void {
     const r = this.#mirror.undo();
@@ -371,7 +381,13 @@ export class TaskStore {
   #intent(id: string, op: Op, session?: string): void {
     const before = this.tasks.get(id);
     const p = this.#push(op);
-    p.recorded = this.#mirror.record({ id, before, after: this.tasks.get(id), session });
+    p.recorded = this.#mirror.record({
+      id,
+      kind: op.kind,
+      before,
+      after: this.tasks.get(id),
+      session,
+    });
   }
 
   /** Applies the op to the view at once and queues it to be sent after the previous ones. */
@@ -447,6 +463,10 @@ export class TaskStore {
         return changed(await this.#client.startTask({ clientId, taskId: op.id }, opts));
       case "stop":
         return changed(await this.#client.stopTask({ clientId, taskId: op.id }, opts));
+      case "setPriority": {
+        const req = { clientId, taskId: op.id, priority: op.priority };
+        return changed(await this.#client.setPriority(req, opts));
+      }
       case "delete": {
         const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
         return { revision: res.revision, upserted: [], removedIds: [op.id] };
@@ -509,6 +529,10 @@ export class TaskStore {
         if (!isDoing(t)) return view;
         next = { ...t, phase: Phase.TODO };
         break;
+      case "setPriority":
+        if (t.priority === op.priority) return view;
+        next = { ...t, priority: op.priority };
+        break;
     }
     return this.#applyChange(view, [next], []);
   }
@@ -563,6 +587,8 @@ export class TaskStore {
 /** One step of this client's undo history: a task's state before and after an intent. */
 type Step = {
   id: string;
+  /** The intent's op kind: only steps of the same kind may merge. */
+  kind: Op["kind"];
   /** The task before the intent; undefined when it was absent (an add). */
   before?: Task;
   /** The task after the intent; undefined when it is absent (a delete). */
@@ -583,22 +609,36 @@ type Recorded = {
 
 /**
  * A mirror of this client's undo and redo stacks in the core (internal/core/undo.go), with the
- * same rules: a new step clears redo, and an update in the same session as the newest step, on
- * the same task and with nothing to redo, is merged into it. It only predicts: when the core
- * answers otherwise, the core's change is shown.
+ * same rules: a new step clears redo, and a step that `merges` with the newest one is merged
+ * into it. A successful undo or redo seals the history, so the next step starts a new one. It
+ * only predicts: when the core answers otherwise, the core's change is shown.
  */
 class UndoMirror {
   #undo: Step[] = [];
   #redo: Step[] = [];
+  /** Whether the next step starts a new one (core history.sealed). */
+  #sealed = false;
+  /** Counts the changes to the stacks, so a settled record knows whether one came after it. */
+  #version = 0;
 
   /** Records the step of a new intent. */
   record(s: Step): Recorded {
     const top = this.#undo.at(-1);
-    if (top && !this.#redo.length && s.session && top.session === s.session && top.id === s.id) {
+    const merge = !!top && this.#merges(top, s);
+    // The core clears the seal only when it records a step, so an op that records nothing
+    // (unchanged or failed) puts it back, unless the mirror changed since.
+    const sealed = this.#sealed;
+    this.#sealed = false;
+    const version = ++this.#version;
+    const unseal = () => {
+      if (this.#version === version) this.#sealed = sealed;
+    };
+    if (top && merge) {
       const prev = top.after;
       top.after = s.after;
-      // Only while no later update of the session has replaced the after state.
+      // Only while no later step of the run has replaced the after state.
       const back = () => {
+        unseal();
         if (top.after === s.after) top.after = prev;
       };
       return {
@@ -615,6 +655,7 @@ class UndoMirror {
     if (this.#undo.length > HISTORY_LIMIT) this.#undo.shift();
     // The core recorded nothing, so it kept its redo stack too, unless a later step cleared it.
     const back = () => {
+      unseal();
       if (this.#undo.at(-1) === s && !this.#redo.length) this.#redo = redo;
       drop(this.#undo, s);
       drop(this.#redo, s);
@@ -628,10 +669,29 @@ class UndoMirror {
     };
   }
 
+  /**
+   * The TS twin of the core's history.merges: s merges into top when both have the same kind and
+   * task, there is nothing to redo and the history is not sealed. Updates also need the same
+   * non-empty session; a run of priority changes needs nothing more; other kinds never merge.
+   */
+  #merges(top: Step, s: Step): boolean {
+    if (this.#sealed || this.#redo.length || top.kind !== s.kind || top.id !== s.id) return false;
+    switch (s.kind) {
+      case "update":
+        return !!s.session && top.session === s.session;
+      case "setPriority":
+        return true;
+      default:
+        return false;
+    }
+  }
+
   /** Moves the newest step to the redo stack; undefined when there is nothing to undo. */
   undo(): { step: Step; recorded: Recorded } | undefined {
     const step = this.#undo.pop();
     if (!step) return undefined;
+    this.#sealed = true;
+    this.#version++;
     this.#redo.push(step);
     return {
       step,
@@ -656,6 +716,8 @@ class UndoMirror {
   redo(): { step: Step; recorded: Recorded } | undefined {
     const step = this.#redo.pop();
     if (!step) return undefined;
+    this.#sealed = true;
+    this.#version++;
     this.#undo.push(step);
     return {
       step,
