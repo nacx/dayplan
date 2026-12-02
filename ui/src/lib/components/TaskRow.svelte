@@ -136,6 +136,11 @@
   /** The DOM ID suffix: an echo's IDs carry its cell's day, so they stay unique. */
   const suffix = $derived(echo ? `-${cell}` : "");
   const doing = $derived(isDoing(task));
+  /**
+   * The row shows its affordances: always in a list, only while selected in a calendar cell. A
+   * compact row doesn't render the ones it hides, so a month of cells stays light (AC-6).
+   */
+  const full = $derived(!compact || selected);
   const priority = $derived(priorityLabel(task.priority));
   const checkTip = $derived(
     done
@@ -340,7 +345,7 @@
         {#if marked}{marked[0]}<mark>{marked[1]}</mark>{marked[2]}{:else}{task.title}{/if}
       </span>
     {/if}
-    {#if !editing}
+    {#if !editing && (full || task.priority !== Priority.UNSPECIFIED)}
       <button
         type="button"
         class="glyph priority"
@@ -357,17 +362,19 @@
         <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4" /></svg>
       </button>
     {/if}
-    {#if doing && !editing}
+    {#if doing && !editing && full}
       <span class="tag">In progress</span>
     {/if}
-    {#if carried}
+    {#if carried && full}
       <span class="glyph" role="img" aria-label="Carried over">
         <svg viewBox="0 0 14 14" aria-hidden="true">
           <path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5" />
         </svg>
       </span>
     {/if}
-    {#if blocked}
+    {#if !full}
+      <!-- The other glyphs and the quiet controls show once a compact row is selected. -->
+    {:else if blocked}
       <span class="glyph blocked" role="img" aria-label="Blocked" title={blockedTip}>
         <svg viewBox="0 0 14 14" aria-hidden="true">
           <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
@@ -382,14 +389,14 @@
         </svg>
       </span>
     {/if}
-    {#if task.notes}
+    {#if task.notes && full}
       <span class="glyph" role="img" aria-label="Has notes">
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
       </span>
     {/if}
-    <!-- A compact row hides its affordances until selected; the disclosure isn't even rendered,
-         so a month cell's one aria-expanded control is its "+N more". -->
-    {#if !compact || selected}
+    <!-- The disclosure and delete aren't rendered on an unselected compact row either, so a month
+         cell's one aria-expanded control is its "+N more". -->
+    {#if full}
       <button
         type="button"
         class="glyph quiet disclosure"
@@ -403,22 +410,22 @@
       >
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
       </button>
+      <button
+        type="button"
+        class="glyph quiet delete"
+        aria-label="Delete"
+        title="Delete (⌘⌫)"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          ondelete();
+        }}
+      >
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5" />
+        </svg>
+      </button>
     {/if}
-    <button
-      type="button"
-      class="glyph quiet delete"
-      aria-label="Delete"
-      title="Delete (⌘⌫)"
-      tabindex="-1"
-      onclick={(e) => {
-        e.stopPropagation();
-        ondelete();
-      }}
-    >
-      <svg viewBox="0 0 14 14" aria-hidden="true">
-        <path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5" />
-      </svg>
-    </button>
   </div>
   {#if expanded}
     <textarea
@@ -472,10 +479,6 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-  /* Only the check, the title and a set priority dot, until the row is selected. */
-  .row.compact:not(.selected) :is(.quiet, .tag, [role="img"]) {
-    display: none;
   }
   /* The row the user is on: a tint and a short accent bar, never an outline. */
   .row.selected {

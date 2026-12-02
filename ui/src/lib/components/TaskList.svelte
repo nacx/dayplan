@@ -47,6 +47,7 @@
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
+  import { Reveal } from "../reveal.svelte";
   import type { ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
   import CommandBar from "./CommandBar.svelte";
@@ -86,6 +87,9 @@
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
   const tasks = $derived(filter.query ? all.filter(filter.matches) : all);
+  /** A long day renders its first rows in the first frame, so a view switch shows at once. */
+  const reveal = new Reveal();
+  onMount(() => reveal.start());
   /** The task whose title is being edited, if any. */
   let editingId = $state<string | null>(null);
   /** The task whose notes are shown, if any. */
@@ -433,7 +437,7 @@
 {@render header({ open, doing })}
 
 <ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
-  {#each tasks as task, i (task.id)}
+  {#each reveal.rows(tasks) as task, i (task.id)}
     <TaskRow
       {task}
       query={filter.query}

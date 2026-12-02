@@ -52,7 +52,9 @@ WebKit has no tracing protocol, so frame budgets are measured in the page: the s
 time of every `requestAnimationFrame` while it drives the UI and checks the gaps between frames.
 [`reorder-perf.spec.ts`](reorder-perf.spec.ts) drags a row over 200 tasks, one pointer move a
 frame, and allows at most one dropped frame (a gap under 32 ms); the drop must be on screen in
-the next frame. These specs are tagged `@perf` and run locally with the rest (`make test-e2e`). CI skips them
+the next frame. [`calendar-perf.spec.ts`](calendar-perf.spec.ts) switches between the list, week
+and month with 1,000 tasks, and each switch must be on screen within 50 ms of the key press.
+These specs are tagged `@perf` and run locally with the rest (`make test-e2e`). CI skips them
 (`make test-e2e E2E_ARGS='--grep-invert @perf'`): its shared Linux runners render WebKit without a
 GPU and miss frames for reasons unrelated to the app (127 ms gaps where a Mac shows 24-29 ms).
 Run them alone with `make test-e2e E2E_ARGS='--grep @perf'`, and before merging any change to

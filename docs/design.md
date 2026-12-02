@@ -6,7 +6,8 @@ components use tokens, never raw values.
 - **Type.** System font only (SF Pro on macOS); no web fonts. Base 14 px, line height 1.45; day
   headings 22 px / 600. Text is the interface: metadata never competes with titles.
 - **Space.** 4 / 6 / 10 / 16 / 32 px scale. Rows breathe; the list is centred with a max width
-  of 720 px so lines stay readable.
+  of 720 px so lines stay readable. The week and month grids are the exception: seven columns
+  need the width, so they use the whole window.
 - **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
   leading `/` filters the list in place. Below it, a small uppercase date header with the open
   count and the show-completed toggle, then the rows and a footer of key hints.
@@ -20,6 +21,71 @@ components use tokens, never raw values.
 - **Priority.** A small dot after the title, the same size at every level: grey for low, amber
   for medium, red for high (`--priority-*`); no priority shows a faint ring on hover and selection.
 - **Motion.** 120 ms for feedback, 160 ms for layout changes, `cubic-bezier(0.2, 0, 0, 1)`.
-  Reorders and moves use FLIP; only `transform` and `opacity` animate. Motion turns off under
+  Reorders and moves use FLIP, also across calendar cells; only `transform` and `opacity`
+  animate, except the week's focus column (below). Motion turns off under
   `prefers-reduced-motion`.
 - **Window.** Hidden title bar with translucent backdrop; the header is the drag region.
+
+## Views
+
+A glyph selector at the right of the header, before the show-completed toggle, switches between
+the day list, the week and the month, and the choice is remembered. It is three small icon
+toggles (list, week and month glyphs, stroked like the row glyphs), not text tabs: the current
+one is `--surface-selected` with the accent, the others muted with a hover tint. Their tooltips
+name the key ("List view (L)"). In a grid, the header shows the period instead of the day: the
+week's range ("Nov 30 – Dec 6, 2026") or, in the month, its title at 22 px / 600 with a muted
+year. ‹ › step a whole week or month, and "Today" comes back to it.
+
+- **Month: soft cards.** Each day is a rounded card (`--radius-row`, `--surface`,
+  `--card-shadow`) on the background, with a `--grid-gap` (6 px) between them. Weeks start on
+  Monday; a narrow first column shows the ISO week number (`W49`) and weekday names head the
+  columns. Weekend columns are narrower (0.7 against 1) and use the quieter `--surface-weekend`.
+  Days of a neighbouring month are outlined cards with no fill and muted text; today's card has a
+  1.5 px accent outline, an accent day number and a small uppercase "Today". The 1st names its
+  month. A card shows at most four rows, then a "+N more" that expands that week in place.
+- **Week: the focus column.** The focused day's column is wide (`flex-grow` 3.2 against 1) on a
+  raised `--surface` card with `--bar-shadow`, and shows full rows with their glyphs. The other
+  six show compact rows and their open count in the day's heading. Columns are never capped.
+  When the focus moves, the widths animate with `flex-grow` at 160 ms: a layout change the user
+  asks for, and the one exception to "only `transform` and `opacity` animate". It snaps under
+  reduced motion.
+- **Compact rows.** Calendar cells (all of the month, the week's narrow columns) use one smaller
+  line: the check, the title with an ellipsis, and the priority dot when it is set. The other
+  glyphs and the quiet actions show once the row is selected.
+- **Twins.** A task carried over from an earlier day shows in its own day's cell and in today's
+  (with the carried glyph); a task completed on a later day shows in both too. Only the one in
+  its own day slides when tasks move.
+
+## Keys
+
+Everywhere, outside a text field:
+
+| Key       | Action                             |
+| --------- | ---------------------------------- |
+| `Shift+L` | List view                          |
+| `w`       | Week view                          |
+| `m`       | Month view                         |
+| ← / →     | Previous / next day, week or month |
+| `t`       | Back to today                      |
+| `h`       | Show or hide completed tasks       |
+| ⌘Z / ⌘⇧Z  | Undo / redo                        |
+
+In the week and month grids, the row keys act on the focused day's cell, as the list's act on its
+rows (the list also has `l` to link tasks):
+
+| Key                   | Action                                                                 |
+| --------------------- | ---------------------------------------------------------------------- |
+| `Shift+←` / `Shift+→` | Focus the previous / next day (the period follows)                     |
+| `Shift+↑` / `Shift+↓` | Focus the same weekday a week before / after (month only)              |
+| `j` / `k`, ↓ / ↑      | Next / previous row of the day, then the "+N more" stop                |
+| `Enter`               | Edit the title; on "+N more", expand or collapse the week              |
+| `Shift+Enter`         | Show the notes                                                         |
+| `n`                   | New task at the end of the day                                         |
+| `x` / `s` / `Space`   | Done / in progress / cycle the status                                  |
+| `p` / `Shift+P`       | Next / previous priority                                               |
+| `Alt+↑` / `Alt+↓`     | Move the task up / down within the day                                 |
+| ⌘⌫                    | Delete the task                                                        |
+| `/`                   | Filter, across every view                                              |
+| `Esc`                 | Collapse the expanded week, else close the notes, else back to the bar |
+
+Moving a task to another day is a drag for now: the keyboard path comes with scheduling.

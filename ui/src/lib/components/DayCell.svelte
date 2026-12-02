@@ -20,10 +20,12 @@
   target that appends to the day, a click adds a task) and, when adding, a new-task line.
 -->
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import type { RowActions } from "../actions";
   import { dayKey, isSameDay, longDay, toPbDate } from "../day";
   import { dayDropTarget, type DropTarget } from "../dnd";
+  import { Reveal } from "../reveal.svelte";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import { capRows } from "../view.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
@@ -131,6 +133,9 @@
   const isToday = $derived(isSameDay(day, today));
   /** The rows shown and the number past the cap ("+N more"), after show completed and the filter. */
   const capped = $derived(capRows(rows, expanded ? null : cap));
+  /** A long day renders its first rows in the first frame, so a view switch shows at once. */
+  const reveal = new Reveal();
+  onMount(() => reveal.start());
   /** Rows past the cap, expanded or not: the cell has a "+N more" toggle. */
   const over = $derived(cap !== null && rows.length > cap);
   /** The row the new-task line follows, when it shows in the cell; null puts it at the end. */
@@ -174,7 +179,7 @@
     {/if}
   </button>
   <ul class="rows" role="listbox" aria-label={longDay(day)}>
-    {#each capped.shown as task (task.id)}
+    {#each reveal.rows(capped.shown) as task (task.id)}
       <TaskRow
         {task}
         {query}
