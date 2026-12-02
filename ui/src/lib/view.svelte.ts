@@ -19,10 +19,15 @@
 // list's), the task selected in every view, and the period shown around the focused day.
 // App owns one ViewState and mounts exactly one view over it.
 
+import { addDays, addMonths, monthGrid, monthLabel, weekDays, weekLabel } from "./day";
+import { loadPrefChoice, savePrefChoice } from "./prefs";
 import type { Today } from "./today.svelte";
 
 /** The views: one day's list, a week of seven columns, a month of weeks. */
 export type ViewMode = "list" | "week" | "month";
+
+/** Every view, in the selector's order. */
+export const MODES: readonly ViewMode[] = ["list", "week", "month"];
 
 /** The preference key of the last view shown. */
 export const VIEW_PREF = "dayplan.view";
@@ -40,6 +45,30 @@ export interface Period {
   label: string;
 }
 
+const short = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString(undefined, o);
+
+/** How view `mode` names the period around `d`: "Tue, Dec 1", "Nov 30 – Dec 6, 2026", "December 2026". */
+export function periodLabel(mode: ViewMode, d: Date): string {
+  if (mode === "week") return weekLabel(d);
+  if (mode === "month") return monthLabel(d);
+  return short(d, { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** How day `d`, `offset` days from today, reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
+export function dayName(d: Date, offset: number): string {
+  if (offset === 0) return "today";
+  if (offset === -1) return "yesterday";
+  if (offset === 1) return "tomorrow";
+  return periodLabel("list", d);
+}
+
+/** The whole days from `a` to `b` (calendar days, so a 23- or 25-hour day still counts one). */
+function daysFrom(a: Date, b: Date): number {
+  const ua = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+  const ub = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.round((ub - ua) / 86_400_000);
+}
+
 export class ViewState {
   /** The view shown. */
   mode = $state<ViewMode>("list");
@@ -48,35 +77,55 @@ export class ViewState {
   /** The selected task, shared by every view; null when none. */
   selectedId = $state<string | null>(null);
 
-  constructor(_: Today) {}
+  #today: Today;
+  #focused = $derived.by(() => addDays(this.#today.date, this.offset));
+  #period = $derived.by((): Period => {
+    const d = this.#focused;
+    const days = this.mode === "week" ? weekDays(d) : this.mode === "month" ? monthGrid(d) : [d];
+    return {
+      mode: this.mode,
+      from: days[0],
+      to: days[days.length - 1],
+      days,
+      label: periodLabel(this.mode, d),
+    };
+  });
+
+  constructor(today: Today) {
+    this.#today = today;
+    this.mode = loadPrefChoice(VIEW_PREF, "list", MODES);
+  }
 
   /** The focused day: today plus offset. */
   get focused(): Date {
-    throw new Error("not implemented");
+    return this.#focused;
   }
 
   /** The days shown around the focused day: the day (list), its week, or its month's grid. */
   get period(): Period {
-    throw new Error("not implemented");
+    return this.#period;
   }
 
   /** Shows view `mode`, keeping the focused day and the selection, and remembers it. */
-  switchTo(_: ViewMode): void {
-    throw new Error("not implemented");
+  switchTo(mode: ViewMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    savePrefChoice(VIEW_PREF, mode);
   }
 
   /** Moves the focused day one period: a day, a week, or a month (clamped to its last day). */
-  step(_: -1 | 1): void {
-    throw new Error("not implemented");
+  step(dir: -1 | 1): void {
+    if (this.mode === "month") this.focusDay(addMonths(this.#focused, dir));
+    else this.offset += this.mode === "week" ? 7 * dir : dir;
   }
 
   /** Focuses `day` (Shift+arrows, a click on a day's header or cell). */
-  focusDay(_: Date): void {
-    throw new Error("not implemented");
+  focusDay(day: Date): void {
+    this.offset = daysFrom(this.#today.date, day);
   }
 
   /** Focuses today. */
   home(): void {
-    throw new Error("not implemented");
+    this.offset = 0;
   }
 }

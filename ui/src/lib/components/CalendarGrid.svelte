@@ -22,6 +22,8 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { dayName } from "../view.svelte";
+  import CommandBar from "./CommandBar.svelte";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import type { TaskStore } from "../stores/tasks.svelte";
@@ -44,4 +46,21 @@
     /** The view's header, shown below the bar. */
     header: Snippet;
   } = $props();
+
+  /** Adds a task to the end of the focused day. */
+  function add(title: string) {
+    const trimmed = title.trim();
+    if (trimmed) store.add(trimmed, view.focused);
+  }
 </script>
+
+<CommandBar
+  {filter}
+  dayName={dayName(view.focused, view.offset)}
+  matches={0}
+  onsubmit={add}
+  onfocus={() => (view.selectedId = null)}
+  onleave={() => {}}
+/>
+
+{@render header()}

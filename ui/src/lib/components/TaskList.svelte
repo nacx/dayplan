@@ -42,6 +42,7 @@
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
+  import type { ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
   import CommandBar from "./CommandBar.svelte";
   import LinkPopover from "./LinkPopover.svelte";
@@ -50,21 +51,18 @@
 
   let {
     store,
-    day,
+    view,
     today,
-    offset,
     dayName,
     grace,
     filter,
     header,
   }: {
     store: TaskStore;
-    /** The day shown. */
-    day: Date;
+    /** The shown day (its focused day and offset from today) and the selection, shared by every view. */
+    view: ViewState;
     /** The current day: only its view carries over unfinished tasks from earlier days. */
     today: Date;
-    /** The day shown, in days from today; changes when the user moves to another day. */
-    offset: number;
     /** How the day reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
     dayName: string;
     /** The grace periods of completions, shared by every view. */
@@ -75,14 +73,14 @@
     header: Snippet<[{ open: number; doing: number }]>;
   } = $props();
 
+  /** The day shown. */
+  const day = $derived(view.focused);
   const all = $derived(store.forDay(day, grace.leaving, today));
   /** The day shown, as a key: rows from an earlier day are carried over. */
   const dayShown = $derived(dayKey(toPbDate(day)));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
   const tasks = $derived(filter.query ? all.filter(filter.matches) : all);
-  /** The selected task, if any. */
-  let selectedId = $state<string | null>(null);
   /** The task whose title is being edited, if any. */
   let editingId = $state<string | null>(null);
   /** The task whose notes are shown, if any. */
@@ -112,10 +110,10 @@
   /** The task just dropped: it lands where its drag preview was let go, without a slide. */
   let landed: string | null = null;
 
-  const selected = $derived(tasks.findIndex((t) => t.id === selectedId));
+  const selected = $derived(tasks.findIndex((t) => t.id === view.selectedId));
   /** The task the link popover is on, while it is the selected row. */
   const linkTask = $derived(
-    linking && linking.id === selectedId ? tasks.find((t) => t.id === linking?.id) : undefined,
+    linking && linking.id === view.selectedId ? tasks.find((t) => t.id === linking?.id) : undefined,
   );
   // A line opened below the last row is the new-task line at the end.
   const below = $derived(
@@ -125,18 +123,18 @@
   /** Selects row `i`, kept within the list. */
   function select(i: number) {
     closeBelow();
-    selectedId = tasks[Math.min(Math.max(i, 0), tasks.length - 1)]?.id ?? null;
+    view.selectedId = tasks[Math.min(Math.max(i, 0), tasks.length - 1)]?.id ?? null;
   }
 
   function focusNew() {
-    selectedId = null;
+    view.selectedId = null;
     closeBelow();
     bar.focus();
   }
 
   function edit(id: string) {
     closeBelow();
-    selectedId = id;
+    view.selectedId = id;
     editingId = id;
   }
 
@@ -149,12 +147,12 @@
     actions.commit(task, title);
     if (blank) return;
     if (then === "notes") {
-      selectedId = task.id;
+      view.selectedId = task.id;
       expandedId = task.id;
       return;
     }
     if (then !== "next") return;
-    selectedId = null;
+    view.selectedId = null;
     if (tasks.at(-1)?.id === task.id) bar.focus();
     else openAfter = task.id;
   }
@@ -166,7 +164,7 @@
   /** The task is going away: the selection moves to the next row (or the previous one). */
   function leave(id: string) {
     const i = tasks.findIndex((t) => t.id === id);
-    if (selectedId === id) selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
+    if (view.selectedId === id) view.selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
     if (editingId === id) editingId = null;
   }
 
@@ -180,8 +178,8 @@
   function hide(id: string) {
     const i = tasks.findIndex((t) => t.id === id);
     const task = tasks[i];
-    if (selectedId === id && task && isDone(task) && !store.showCompleted) {
-      selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
+    if (view.selectedId === id && task && isDone(task) && !store.showCompleted) {
+      view.selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
     }
   }
 
@@ -244,7 +242,7 @@
 
   // A change of selection ends a keyboard run.
   $effect(() => {
-    if (run && run.id !== selectedId) run = null;
+    if (run && run.id !== view.selectedId) run = null;
   });
 
   onMount(() =>
@@ -255,14 +253,15 @@
   );
 
   // Going to another day starts it fresh: no selection, edit or open notes carried along. A
-  // rollover at midnight keeps them: the offset from today stays the same.
+  // rollover at midnight keeps them: the offset from today stays the same. Coming from another
+  // view keeps the selection: the list mounts with the offset it shows.
   let shownOffset: number | undefined;
   $effect.pre(() => {
     const prev = shownOffset;
-    if (offset === prev) return;
-    shownOffset = offset;
+    if (view.offset === prev) return;
+    shownOffset = view.offset;
     if (prev === undefined) return;
-    selectedId = null;
+    view.selectedId = null;
     editingId = null;
     expandedId = null;
     linking = null;
@@ -288,7 +287,7 @@
   /** Expands or collapses the task's notes; the task becomes the selected one. */
   function expand(id: string) {
     closeBelow();
-    selectedId = id;
+    view.selectedId = id;
     expandedId = expandedId === id ? null : id;
   }
 
@@ -335,7 +334,7 @@
     if (!moveKey && !MODIFIERS.has(e.key)) run = null;
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
     if (e.metaKey && e.key === "Backspace") {
-      if (selectedId && selected >= 0) {
+      if (view.selectedId && selected >= 0) {
         e.preventDefault();
         remove(tasks[selected]);
       }
@@ -393,7 +392,7 @@
         openLink(tasks[selected].id);
         break;
       case "Escape":
-        if (expandedId && expandedId === selectedId) {
+        if (expandedId && expandedId === view.selectedId) {
           expandedId = null;
           break;
         }
@@ -418,7 +417,7 @@
   matches={tasks.length}
   onsubmit={(title) => add(title)}
   onfocus={() => {
-    selectedId = null;
+    view.selectedId = null;
     closeBelow();
   }}
   onleave={(to) => select(to === "first" ? 0 : tasks.length - 1)}
@@ -433,7 +432,7 @@
       query={filter.query}
       carried={dayKey(task.day) < dayShown}
       drop={dropAt?.type === "row" && dropAt.id === task.id ? dropAt.edge : null}
-      selected={task.id === selectedId}
+      selected={task.id === view.selectedId}
       editing={task.id === editingId}
       expanded={task.id === expandedId}
       leaving={grace.leaving.has(task.id) && !store.showCompleted}

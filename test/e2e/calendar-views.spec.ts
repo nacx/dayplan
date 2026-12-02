@@ -206,7 +206,7 @@ test.fixme("switching through every view keeps the focused day", slice(5), async
 });
 
 // AC-4: L, w and m typed in a title edit or in the filter go into the text; the view stays.
-test.fixme("view keys are typed into text fields", slice(3), async ({ page }) => {
+test("view keys are typed into text fields", slice(3), async ({ page }) => {
   await seedTask(page, "Buy milk", TUE);
   await open(page);
 
@@ -232,7 +232,7 @@ test.fixme("view keys are typed into text fields", slice(3), async ({ page }) =>
 
 // AC-5: the last view is remembered: after a restart the app opens in month view, on today's
 // month, even if another month was shown.
-test.fixme("the last view is remembered across launches", slice(3), async ({ page }) => {
+test("the last view is remembered across launches", slice(3), async ({ page }) => {
   await open(page);
   await page.keyboard.press("m");
   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
