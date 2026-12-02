@@ -181,7 +181,17 @@ async function wheelDown(page: Page, dy: number, scroller = region(page)): Promi
   const box = (await scroller.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, dy);
-  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  // A wheel scroll lands over several frames (slower on CI): wait until it has started and then
+  // stopped moving, so later position reads all see the same scrollTop.
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const now = await scroller.evaluate((el) => el.scrollTop);
+      const settled = now > 0 && now === last;
+      last = now;
+      return settled;
+    })
+    .toBe(true);
 }
 
 /** The key hints are on screen in full, at the bottom of the window. */
