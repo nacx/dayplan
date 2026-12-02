@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// The landing rule of a move (ADR 0016): the UI reads a drop point in the view (the visible rows
+// The landing rule of a move (ADR 0017): the UI reads a drop point in the view (the visible rows
 // around it, the carried-over and completed groups, hidden rows) and turns it into an explicit
 // target, the task's adjacent neighbours in the full order of the target day, which the core
 // checks and places with the same rank the UI predicts. Pure, no Svelte.
@@ -38,21 +38,28 @@ export interface MoveTarget {
   rank: string;
 }
 
+/** Every top-level task planned for a day, done or not, in the core's order (TaskStore.dayTasks). */
+export type DayTasks = (day: PbDate) => readonly Task[];
+
 /**
- * Applies the landing rule (spec "Where the task lands") over `order`, the full top-level order of
- * the viewed day including hidden rows (TaskStore.dayOrder). Returns null for a no-op, and for a
- * drop it can't place: an unknown task or row, or no row around it. Neighbours whose ranks tie
- * (nothing sorts between them until ranks are rebalanced, ADR 0006 and 0016) still give the
- * target, with an empty rank: TaskStore.move answers it with the quiet notice.
+ * Applies the landing rule (spec "Where the task lands") to a drop in the view of `viewDay`.
+ * `order` is the view's full top-level order, hidden rows included (TaskStore.dayOrder): it holds
+ * only part of an earlier day (its unfinished tasks and those completed on the viewed day), so the
+ * neighbours, the no-op check and the rank come from the target day's full order, `dayTasks`, as
+ * the core checks them. Returns null for a no-op, and for a drop it can't place: an unknown task,
+ * one with no day, an unknown row, or no row around it. Neighbours whose ranks tie (nothing sorts
+ * between them until ranks are rebalanced, ADR 0006 and 0017) still give the target, with an empty
+ * rank: TaskStore.move answers it with the quiet notice.
  */
 export function planMove(
   order: readonly Task[],
   id: string,
   drop: Drop,
   viewDay: PbDate,
+  dayTasks: DayTasks,
 ): MoveTarget | null {
   const task = order.find((t) => t.id === id);
-  if (!task) return null;
+  if (!task?.day) return null;
   const rest = order.filter((t) => t !== task);
   const above = rest.find((t) => t.id === drop.above);
   const below = rest.find((t) => t.id === drop.below);
@@ -82,25 +89,28 @@ export function planMove(
     day = home;
     at = groupOf(point) < home ? "first" : "last";
   }
+  const target = day === own ? viewDay : task.day;
 
-  // Neighbours within the target day only, so hidden rows stay together and the task sits right
-  // after the visible row it was dropped below.
-  const group = rest.filter((t) => groupOf(t) === day);
+  // Neighbours in the target day's full order, so hidden rows (filtered out, completed, or not
+  // part of this view) stay together and the task sits right after the visible row it was
+  // dropped below.
+  const full = dayTasks(target);
+  const group = full.filter((t) => t.id !== id);
+  const index = (t: Task) => group.findIndex((g) => g.id === t.id);
   let after: Task | undefined;
   if (at === "last") after = group.at(-1);
-  else if (at === "between" && above && groupOf(above) === day) after = above;
-  else if (at === "between" && below) after = group[group.indexOf(below) - 1];
-  const before = after ? group[group.indexOf(after) + 1] : group[0];
+  else if (at === "between" && above && groupOf(above) === day) after = group[index(above)];
+  else if (at === "between" && below) after = group[index(below) - 1];
+  const before = after ? group[index(after) + 1] : group[0];
 
   if (day === home) {
-    // Already there: its neighbours within its day are the same.
-    const i = order.indexOf(task);
-    const sameDay = (t?: Task) => (t && groupOf(t) === home ? t : undefined);
-    if (sameDay(order[i - 1]) === after && sameDay(order[i + 1]) === before) return null;
+    // Already there: its neighbours in its day's full order are the same.
+    const i = full.findIndex((t) => t.id === id);
+    if (i >= 0 && full[i - 1]?.id === after?.id && full[i + 1]?.id === before?.id) return null;
   }
   const tied = after !== undefined && before !== undefined && after.rank >= before.rank;
   return {
-    day: day === own ? viewDay : task.day!,
+    day: target,
     after,
     before,
     rank: tied ? "" : rankBetween(after?.rank ?? "", before?.rank ?? ""),

@@ -110,6 +110,41 @@ test("Alt+arrows across the carried-over boundary", async ({ page }) => {
   expect(moved()).toBe(1);
 });
 
+// AC-6: within a carried-over block, Alt+↓ moves a task past a task completed on that earlier day (not shown today) and the order holds after a reload.
+test("Alt+arrows within a carried-over block with tasks completed on that day", async ({
+  page,
+}) => {
+  const moved = answers(page, "MoveTask");
+  await setNow(page, "2026-11-30T09:00:00+01:00");
+  await page.goto("/");
+  await addTasks(page, "X1", "X2", "Y", "X3");
+  await page.getByRole("textbox", { name: "New task" }).blur();
+  await selectRow(page, "Y");
+  await page.keyboard.press("x");
+  await expect(
+    page.getByRole("option", { name: "Y" }).getByRole("checkbox", { name: "Done" }),
+  ).toBeChecked();
+  await setNow(page, NOW);
+  await page.reload();
+  await expect(page.getByRole("heading")).toHaveText("Tue, Dec 1");
+  const rows = page.getByRole("option");
+  await expect(rows).toHaveText(["X1", "X2", "X3"]);
+  await page.getByRole("textbox", { name: "New task" }).blur();
+
+  await selectRow(page, "X1");
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(rows).toHaveText(["X2", "X3", "X1"]);
+  await expect.poll(moved).toBe(2);
+  await expect(page.getByRole("status")).toHaveText("");
+
+  await page.reload();
+  await expect(rows).toHaveText(["X2", "X3", "X1"]);
+  await expect(
+    rows.filter({ hasText: "X1" }).getByRole("img", { name: "Carried over" }),
+  ).toBeVisible();
+});
+
 // AC-16: Alt+↓ three times then Cmd+Z restores the order: the run is one undo step.
 test("consecutive keyboard moves undo together", async ({ page }) => {
   const moved = answers(page, "MoveTask");

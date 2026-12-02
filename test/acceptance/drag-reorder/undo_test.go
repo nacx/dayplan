@@ -28,53 +28,53 @@ func TestAC8_UndoAndRedoAMove(t *testing.T) {
 	t.Run("within the day", func(t *testing.T) {
 		c := harness.NewClient(t)
 		ts := addTasks(t, c, "A", "B", "C")
-		before := today(t, c)
+		before := harness.TodayList(t, c)
 		moved := move(t, c, moveReq{client: clientA, id: ts[2].GetId(), after: ts[0].GetId(), before: ts[1].GetId()})
-		w := watch(t, c)
+		w := harness.Watch(t, c)
 
-		u := undo(t, c, clientA)
+		u := harness.Undo(t, c, clientA)
 
 		restored := wantOrder(t, c, "A", "B", "C")
-		if !restored.sameTasks(before) {
-			t.Errorf("after undo the list is not its prior state:\nwant %v\ngot  %v", before.tasks, restored.tasks)
+		if !restored.SameTasks(before) {
+			t.Errorf("after undo the list is not its prior state:\nwant %v\ngot  %v", before.Tasks, restored.Tasks)
 		}
 		if u.GetRevision() <= moved.GetRevision() {
 			t.Errorf("undo revision = %d, want after the move's %d", u.GetRevision(), moved.GetRevision())
 		}
-		if got, want := upserted(w.next(t), ts[2].GetId()), before.find(ts[2].GetId()); !proto.Equal(got, want) {
+		if got, want := harness.Upserted(w.Next(t), ts[2].GetId()), before.Find(ts[2].GetId()); !proto.Equal(got, want) {
 			t.Errorf("undo event task = %v, want the prior state %v", got, want)
 		}
 
-		r := redo(t, c, clientA)
+		r := harness.Redo(t, c, clientA)
 
 		s := wantOrder(t, c, "A", "C", "B")
 		if r.GetRevision() <= u.GetRevision() {
 			t.Errorf("redo revision = %d, want after the undo's %d", r.GetRevision(), u.GetRevision())
 		}
-		if got := s.find(ts[2].GetId()); got.GetRank() != moved.GetTask().GetRank() {
+		if got := s.Find(ts[2].GetId()); got.GetRank() != moved.GetTask().GetRank() {
 			t.Errorf("redone rank = %q, want the move's %q", got.GetRank(), moved.GetTask().GetRank())
 		}
 	})
 
 	t.Run("adopted task returns to its day", func(t *testing.T) {
 		c := harness.NewClient(t)
-		x := add(t, c, clientB, "X", dayOffset(-1))
+		x := harness.Add(t, c, clientB, "X", harness.DayOffset(-1))
 		ts := addTasks(t, c, "A", "B")
-		before := today(t, c)
+		before := harness.TodayList(t, c)
 		move(t, c, moveReq{client: clientA, id: x.GetId(), day: harness.Today, after: ts[0].GetId(), before: ts[1].GetId()})
 		wantOrder(t, c, "A", "X", "B")
 
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 
 		restored := wantOrder(t, c, "X", "A", "B")
-		if got, want := restored.find(x.GetId()), before.find(x.GetId()); !proto.Equal(got, want) {
-			t.Errorf("after undo X = %v, want its prior state %v (day %v)", got, want, dayOffset(-1))
+		if got, want := restored.Find(x.GetId()), before.Find(x.GetId()); !proto.Equal(got, want) {
+			t.Errorf("after undo X = %v, want its prior state %v (day %v)", got, want, harness.DayOffset(-1))
 		}
 
-		redo(t, c, clientA)
+		harness.Redo(t, c, clientA)
 
 		s := wantOrder(t, c, "A", "X", "B")
-		if got := s.find(x.GetId()).GetDay(); !sameDay(got, harness.Today) {
+		if got := s.Find(x.GetId()).GetDay(); !sameDay(got, harness.Today) {
 			t.Errorf("after redo X day = %v, want today %v", got, harness.Today)
 		}
 	})
@@ -87,25 +87,25 @@ func TestAC16_MoveSessionIsOneUndoStep(t *testing.T) {
 		c := harness.NewClient(t)
 		ts := addTasks(t, c, "A", "B", "C", "D")
 		a, b, cc, d := ts[0].GetId(), ts[1].GetId(), ts[2].GetId(), ts[3].GetId()
-		before := today(t, c)
+		before := harness.TodayList(t, c)
 
 		move(t, c, moveReq{client: clientA, id: a, after: b, before: cc, session: "run-1"})
 		move(t, c, moveReq{client: clientA, id: a, after: cc, before: d, session: "run-1"})
 		move(t, c, moveReq{client: clientA, id: a, after: d, session: "run-1"})
 		wantOrder(t, c, "B", "C", "D", "A")
 
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 
-		if restored := wantOrder(t, c, "A", "B", "C", "D"); !restored.sameTasks(before) {
-			t.Errorf("after one undo the list is not its state before the run:\nwant %v\ngot  %v", before.tasks, restored.tasks)
+		if restored := wantOrder(t, c, "A", "B", "C", "D"); !restored.SameTasks(before) {
+			t.Errorf("after one undo the list is not its state before the run:\nwant %v\ngot  %v", before.Tasks, restored.Tasks)
 		}
 		// The run was the only step: a second undo has nothing to undo.
-		rev := today(t, c).revision
-		if u := undo(t, c, clientA); u.GetRevision() != rev || len(u.GetUpserted()) != 0 {
+		rev := harness.TodayList(t, c).Revision
+		if u := harness.Undo(t, c, clientA); u.GetRevision() != rev || len(u.GetUpserted()) != 0 {
 			t.Errorf("second undo = %v, want nothing undone at revision %d", u, rev)
 		}
 
-		redo(t, c, clientA)
+		harness.Redo(t, c, clientA)
 		wantOrder(t, c, "B", "C", "D", "A")
 	})
 
@@ -119,10 +119,10 @@ func TestAC16_MoveSessionIsOneUndoStep(t *testing.T) {
 		move(t, c, moveReq{client: clientA, id: d, after: b, before: cc, session: "run-1"})
 		wantOrder(t, c, "A", "B", "D", "C")
 
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 		wantOrder(t, c, "A", "D", "B", "C")
 
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 		wantOrder(t, c, "A", "B", "C", "D")
 	})
 
@@ -135,7 +135,7 @@ func TestAC16_MoveSessionIsOneUndoStep(t *testing.T) {
 		move(t, c, moveReq{client: clientA, id: a, after: cc})
 		wantOrder(t, c, "B", "C", "A")
 
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 		wantOrder(t, c, "B", "A", "C")
 	})
 
@@ -149,7 +149,7 @@ func TestAC16_MoveSessionIsOneUndoStep(t *testing.T) {
 		move(t, c, moveReq{client: clientA, id: cc, before: b, session: "run-1"})
 		wantOrder(t, c, "C", "B", "A")
 
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 		wantOrder(t, c, "B", "A", "C")
 	})
 }

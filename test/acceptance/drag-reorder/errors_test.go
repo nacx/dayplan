@@ -29,9 +29,9 @@ import (
 )
 
 // everything reads every task the tests create: carried-over (yesterday) to tomorrow.
-func everything(t *testing.T, c dayplanv1connect.PlannerServiceClient) snapshot {
+func everything(t *testing.T, c dayplanv1connect.PlannerServiceClient) harness.Snapshot {
 	t.Helper()
-	return snapshotRange(t, c, dayOffset(-1), dayOffset(1))
+	return harness.SnapshotRange(t, c, harness.DayOffset(-1), harness.DayOffset(1), 0)
 }
 
 // AC-10: a move of an unknown or deleted task is not-found; a malformed request is
@@ -40,12 +40,12 @@ func everything(t *testing.T, c dayplanv1connect.PlannerServiceClient) snapshot 
 func TestAC10_MoveErrorsChangeNothing(t *testing.T) {
 	c := harness.NewClient(t)
 	// Today: A, B, C, E. Carried over: X (yesterday). Tomorrow: Y. Deleted: D (today).
-	x := add(t, c, clientB, "X", dayOffset(-1)).GetId()
+	x := harness.Add(t, c, clientB, "X", harness.DayOffset(-1)).GetId()
 	ts := addTasks(t, c, "A", "B", "C", "E")
 	a, b, cc, e := ts[0].GetId(), ts[1].GetId(), ts[2].GetId(), ts[3].GetId()
-	y := add(t, c, clientB, "Y", dayOffset(1)).GetId()
-	d := add(t, c, clientB, "D", nil).GetId()
-	remove(t, c, clientB, d)
+	y := harness.Add(t, c, clientB, "Y", harness.DayOffset(1)).GetId()
+	d := harness.Add(t, c, clientB, "D", nil).GetId()
+	harness.Remove(t, c, clientB, d)
 	unknown := uuid.NewString()
 
 	tests := []struct {
@@ -84,7 +84,7 @@ func TestAC10_MoveErrorsChangeNothing(t *testing.T) {
 		{"no neighbours on a day with other tasks", moveReq{client: clientA, id: cc}, connect.CodeFailedPrecondition},
 		{"neighbour on an earlier day", moveReq{client: clientA, id: cc, after: x, before: a}, connect.CodeFailedPrecondition},
 		{"neighbour on a later day", moveReq{client: clientA, id: cc, after: y}, connect.CodeFailedPrecondition},
-		{"neighbours not on the target day", moveReq{client: clientA, id: cc, day: dayOffset(1), after: a, before: b}, connect.CodeFailedPrecondition},
+		{"neighbours not on the target day", moveReq{client: clientA, id: cc, day: harness.DayOffset(1), after: a, before: b}, connect.CodeFailedPrecondition},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,7 +93,7 @@ func TestAC10_MoveErrorsChangeNothing(t *testing.T) {
 			if got := connect.CodeOf(err); err == nil || got != tt.want {
 				t.Errorf("code = %v (%v), want %v", got, err, tt.want)
 			}
-			if after := everything(t, c); !after.equal(before) {
+			if after := everything(t, c); !after.Equal(before) {
 				t.Errorf("the failed call changed the snapshot:\nbefore %v\nafter  %v", before, after)
 			}
 		})
@@ -101,8 +101,8 @@ func TestAC10_MoveErrorsChangeNothing(t *testing.T) {
 
 	t.Run("failed moves record no undo step", func(t *testing.T) {
 		before := everything(t, c)
-		if u := undo(t, c, clientA); u.GetRevision() != before.revision || len(u.GetUpserted()) != 0 {
-			t.Errorf("undo after failed moves = %v, want nothing undone at revision %d", u, before.revision)
+		if u := harness.Undo(t, c, clientA); u.GetRevision() != before.Revision || len(u.GetUpserted()) != 0 {
+			t.Errorf("undo after failed moves = %v, want nothing undone at revision %d", u, before.Revision)
 		}
 	})
 }
@@ -127,7 +127,7 @@ func TestAC10_StaleNeighboursFailPrecondition(t *testing.T) {
 		}},
 		{"a neighbour deleted", func(t *testing.T, c dayplanv1connect.PlannerServiceClient, _, b, _ string) {
 			t.Helper()
-			remove(t, c, clientB, b)
+			harness.Remove(t, c, clientB, b)
 		}},
 	}
 	for _, tt := range stale {
@@ -137,14 +137,14 @@ func TestAC10_StaleNeighboursFailPrecondition(t *testing.T) {
 			a, b, z := ts[0].GetId(), ts[1].GetId(), ts[3].GetId()
 			// clientA's view is A, B, C, Z; another client changes it before the move arrives.
 			tt.change(t, c, a, b, z)
-			before := today(t, c)
+			before := harness.TodayList(t, c)
 
 			_, err := moveReq{client: clientA, id: z, after: a, before: b}.call(c)
 
 			if got := connect.CodeOf(err); err == nil || got != connect.CodeFailedPrecondition {
 				t.Errorf("code = %v (%v), want %v", got, err, connect.CodeFailedPrecondition)
 			}
-			if after := today(t, c); !after.equal(before) {
+			if after := harness.TodayList(t, c); !after.Equal(before) {
 				t.Errorf("the failed call changed the snapshot:\nbefore %v\nafter  %v", before, after)
 			}
 		})

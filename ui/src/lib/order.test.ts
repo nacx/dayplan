@@ -17,6 +17,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
+import type { Date as PbDate } from "../gen/google/type/date_pb";
 import { addDays, dayKey, toPbDate } from "./day";
 import { keyboardDrop, planMove, type Drop } from "./order";
 import { rankBetween } from "./rank";
@@ -43,18 +44,23 @@ const sorted = (tasks: Task[]) =>
       (a.id < b.id ? -1 : 1),
   );
 
+/** DayTasks over `tasks`: each day's tasks, sorted. */
+const byDay = (tasks: readonly Task[]) => (day: PbDate) =>
+  sorted(tasks.filter((t) => dayKey(t.day) === dayKey(day)));
+
 /**
  * The order after moving `id` by `drop`, as `id` or `id@offset` for tasks not on the viewed day;
- * null when planMove finds nothing to do.
+ * null when planMove finds nothing to do. `order` is the view's order; `all` holds every task
+ * (defaults to `order`), the source of each day's full order.
  */
-function land(order: Task[], id: string, drop: Drop): string[] | null {
-  const target = planMove(order, id, drop, viewDay);
+function land(order: Task[], id: string, drop: Drop, all: Task[] = order): string[] | null {
+  const target = planMove(order, id, drop, viewDay, byDay(all));
   if (!target) return null;
   const { after, before, rank, day } = target;
   // The neighbours are adjacent in the target day and the rank sorts between them.
   if (after) expect(rank > after.rank).toBe(true);
   if (before) expect(rank < before.rank).toBe(true);
-  const moved = order.map((t) => (t.id === id ? { ...t, day, rank } : t));
+  const moved = all.map((t) => (t.id === id ? { ...t, day, rank } : t));
   const offset = (t: Task) =>
     Math.round((new Date(t.day!.year, t.day!.month - 1, t.day!.day).getTime() - +viewed) / 864e5);
   return sorted(moved).map((t) => (offset(t) === 0 ? t.id : `${t.id}@${offset(t)}`));
@@ -69,21 +75,25 @@ describe("planMove", () => {
     expect(land([a, b, c], "C", { below: "A" })).toEqual(["C", "A", "B"]);
     expect(land([a, b, c], "A", { above: "C" })).toEqual(["B", "C", "A"]);
     // The rank is the core's: domain.RankBetween("1", "2").
-    expect(planMove([a, b, c], "C", { above: "A", below: "B" }, viewDay)?.rank).toBe("1V");
+    expect(
+      planMove([a, b, c], "C", { above: "A", below: "B" }, viewDay, byDay([a, b, c]))?.rank,
+    ).toBe("1V");
   });
 
   it("returns null when the task stays where it is", () => {
     // AC-9
-    expect(planMove([a, b, c], "B", { above: "A", below: "C" }, viewDay)).toBeNull();
-    expect(planMove([a, b, c], "A", { below: "B" }, viewDay)).toBeNull();
-    expect(planMove([a, b, c], "C", { above: "B" }, viewDay)).toBeNull();
+    expect(
+      planMove([a, b, c], "B", { above: "A", below: "C" }, viewDay, byDay([a, b, c])),
+    ).toBeNull();
+    expect(planMove([a, b, c], "A", { below: "B" }, viewDay, byDay([a, b, c]))).toBeNull();
+    expect(planMove([a, b, c], "C", { above: "B" }, viewDay, byDay([a, b, c]))).toBeNull();
   });
 
   it("returns null for an unknown task or row, or no row around the drop", () => {
-    expect(planMove([a, b], "gone", { above: "A" }, viewDay)).toBeNull();
-    expect(planMove([a, b], "A", { above: "gone" }, viewDay)).toBeNull();
-    expect(planMove([a, b], "A", { above: "B", below: "gone" }, viewDay)).toBeNull();
-    expect(planMove([a, b], "A", {}, viewDay)).toBeNull();
+    expect(planMove([a, b], "gone", { above: "A" }, viewDay, byDay([a, b]))).toBeNull();
+    expect(planMove([a, b], "A", { above: "gone" }, viewDay, byDay([a, b]))).toBeNull();
+    expect(planMove([a, b], "A", { above: "B", below: "gone" }, viewDay, byDay([a, b]))).toBeNull();
+    expect(planMove([a, b], "A", {}, viewDay, byDay([a, b]))).toBeNull();
   });
 
   it("adopts the viewed day for a carried-over task dropped among its tasks", () => {
@@ -93,7 +103,7 @@ describe("planMove", () => {
     // A task of an earlier day completed on the viewed day follows the same rule.
     const done = task("Y", "5", -1, true);
     expect(land([done, a, b], "Y", { above: "B" })).toEqual(["A", "B", "Y"]);
-    const target = planMove([x, a, b], "X", { above: "A", below: "B" }, viewDay);
+    const target = planMove([x, a, b], "X", { above: "A", below: "B" }, viewDay, byDay([x, a, b]));
     expect(target?.day).toEqual(viewDay);
     expect([target?.after?.id, target?.before?.id]).toEqual(["A", "B"]);
   });
@@ -101,7 +111,13 @@ describe("planMove", () => {
   it("adopts the viewed day for a carried-over task dropped at the boundary, first", () => {
     const x1 = task("X1", "1", -1);
     const x2 = task("X2", "2", -1);
-    const target = planMove([x1, x2, a, b], "X1", { above: "X2", below: "A" }, viewDay);
+    const target = planMove(
+      [x1, x2, a, b],
+      "X1",
+      { above: "X2", below: "A" },
+      viewDay,
+      byDay([x1, x2, a, b]),
+    );
     expect(target?.day).toEqual(viewDay);
     expect(target?.after).toBeUndefined();
     expect(target?.before?.id).toBe("A");
@@ -128,7 +144,7 @@ describe("planMove", () => {
     const later = task("L", "0", 1, true);
     expect(land([a, b, later], "A", { above: "L" })).toEqual(["B", "A", "L@1"]);
     // Already first: nothing to do.
-    expect(planMove([x, a, b], "A", { below: "X" }, viewDay)).toBeNull();
+    expect(planMove([x, a, b], "A", { below: "X" }, viewDay, byDay([x, a, b]))).toBeNull();
   });
 
   it("keeps a foreign task's day when it moves within its day's group", () => {
@@ -136,7 +152,63 @@ describe("planMove", () => {
     const x1 = task("X1", "1", -1);
     const x2 = task("X2", "2", -1);
     expect(land([x1, x2, a], "X2", { below: "X1" })).toEqual(["X2@-1", "X1@-1", "A"]);
-    expect(planMove([x1, x2, a], "X2", { below: "X1" }, viewDay)?.day).toEqual(on(-1));
+    expect(planMove([x1, x2, a], "X2", { below: "X1" }, viewDay, byDay([x1, x2, a]))?.day).toEqual(
+      on(-1),
+    );
+  });
+
+  it("places a foreign task in its day's full order, past tasks the view doesn't hold", () => {
+    // AC-6: Y was completed on its own (earlier) day, so the view of today leaves it out, but
+    // the core checks the neighbours against the whole day: X1, X2, Y, X3.
+    const x1 = task("X1", "1", -1);
+    const x2 = task("X2", "2", -1);
+    const y = task("Y", "3", -1, true);
+    const x3 = task("X3", "4", -1);
+    const all = [x1, x2, y, x3, a];
+    const view = [x1, x2, x3, a];
+    const target = planMove(view, "X1", { above: "X2", below: "X3" }, viewDay, byDay(all));
+    expect(target?.day).toEqual(on(-1));
+    expect([target?.after?.id, target?.before?.id]).toEqual(["X2", "Y"]);
+    expect(land(view, "X1", { above: "X2", below: "X3" }, all)).toEqual([
+      "X2@-1",
+      "X1@-1",
+      "Y@-1",
+      "X3@-1",
+      "A",
+    ]);
+    // Alt+Up past X1 and Alt+Down past X3 step over Y too.
+    expect(land(view, "X3", { above: undefined, below: "X1" }, all)).toEqual([
+      "X3@-1",
+      "X1@-1",
+      "X2@-1",
+      "Y@-1",
+      "A",
+    ]);
+    expect(land(view, "X2", { above: "X3" }, all)).toEqual([
+      "X1@-1",
+      "Y@-1",
+      "X3@-1",
+      "X2@-1",
+      "A",
+    ]);
+    // First and last of the day are its true ends, and the no-op check sees Y.
+    const first = task("F", "05", -1, true);
+    const ends = [first, x1, x2, y, x3, a];
+    expect(land(view, "X2", { below: "X1" }, ends)).toEqual([
+      "F@-1",
+      "X2@-1",
+      "X1@-1",
+      "Y@-1",
+      "X3@-1",
+      "A",
+    ]);
+    expect(planMove(view, "X1", { below: "X2" }, viewDay, byDay(ends))).toBeNull();
+    expect(planMove(view, "X3", { above: "X2" }, viewDay, byDay(all))?.before?.id).toBe("Y");
+  });
+
+  it("returns null for a task with no day", () => {
+    const loose = create(TaskSchema, { id: "N", rank: "5", title: "N" });
+    expect(planMove([a, loose], "N", { below: "A" }, viewDay, byDay([a, loose]))).toBeNull();
   });
 
   it("puts a foreign task dropped among another day's tasks at the nearest end of its day", () => {
@@ -156,7 +228,7 @@ describe("planMove", () => {
     // Into the earlier group above its own: first of its day.
     expect(land(order, "Y2", { below: "X1" })).toEqual(["X1@-2", "X2@-2", "Y2@-1", "Y1@-1", "A"]);
     // Already at that end: nothing to do.
-    expect(planMove(order, "X2", { above: "Y1", below: "Y2" }, viewDay)).toBeNull();
+    expect(planMove(order, "X2", { above: "Y1", below: "Y2" }, viewDay, byDay(order))).toBeNull();
   });
 
   it("keeps hidden rows together, right after the visible row dropped below", () => {
@@ -180,7 +252,7 @@ describe("planMove", () => {
   it("returns the tied target, with no rank, when the neighbours' ranks tie", () => {
     const b1 = task("B", "1");
     const tied = [a, b1, c];
-    expect(planMove(tied, "C", { above: "A", below: "B" }, viewDay)).toEqual({
+    expect(planMove(tied, "C", { above: "A", below: "B" }, viewDay, byDay(tied))).toEqual({
       day: viewDay,
       after: a,
       before: b1,
@@ -197,7 +269,13 @@ describe("planMove", () => {
     const start = performance.now();
     for (let i = 0; i < runs; i++) {
       const at = (i * 37) % 999;
-      planMove(order, `t${(i * 53) % 1000}`, { above: `t${at}`, below: `t${at + 1}` }, viewDay);
+      planMove(
+        order,
+        `t${(i * 53) % 1000}`,
+        { above: `t${at}`, below: `t${at + 1}` },
+        viewDay,
+        byDay(order),
+      );
     }
     expect((performance.now() - start) / runs).toBeLessThan(2);
   });

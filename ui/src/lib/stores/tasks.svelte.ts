@@ -123,6 +123,8 @@ export class TaskStore {
   #loadedTo: Date | undefined;
   /** The first day of the loaded range, once started. */
   #loadedFrom: Date | undefined;
+  /** The days before the loaded range loaded for their carried-over tasks (#coverEarlierDays). */
+  #earlierDays = new Set<string>();
   /**
    * The snapshot loads, one after another: the pages after the first, range extensions and the
    * reloads after the change stream ends.
@@ -165,10 +167,20 @@ export class TaskStore {
     const carry = key === dayKey(toPbDate(today));
     return [...this.tasks.values()]
       .filter((t) => !t.parentId && inDay(t, key, carry))
-      .sort(
-        (a, b) =>
-          dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id),
-      );
+      .sort(compareTasks);
+  }
+
+  /**
+   * Every loaded top-level task planned for `day`, done or not, in order: the day's full order,
+   * as the core checks a move's neighbours (planMove's DayTasks). A view of another day holds only
+   * part of it (dayOrder). Tasks of a day before the loaded range that were completed before it
+   * are not loaded.
+   */
+  dayTasks(day: PbDate): Task[] {
+    const key = dayKey(day);
+    return [...this.tasks.values()]
+      .filter((t) => !t.parentId && dayKey(t.day) === key)
+      .sort(compareTasks);
   }
 
   /**
@@ -194,7 +206,7 @@ export class TaskStore {
     this.#loadedTo = addDays(today, RANGE_DAYS);
     this.#buffered = [];
     void this.#consume(it, this.#abort.signal);
-    this.#loading = this.#loadRest(range, first.nextPageToken);
+    this.#loading = this.#loadRest(range, first.nextPageToken).then(() => this.#coverEarlierDays());
   }
 
   /**
@@ -247,6 +259,23 @@ export class TaskStore {
       const buffered = this.#buffered ?? [];
       this.#buffered = null;
       for (const ev of buffered) this.#applyEvent(ev);
+    }
+  }
+
+  /**
+   * Loads, once each, the days before the loaded range that a loaded task belongs to (a task
+   * carried over from them): the range holds only their unfinished tasks, while a move within
+   * their block is checked against their full order (dayTasks). A one-day snapshot holds every
+   * task of the day.
+   */
+  #coverEarlierDays(): void {
+    if (!this.#loadedFrom || this.#abort.signal.aborted) return;
+    const from = dayKey(toPbDate(this.#loadedFrom));
+    for (const t of this.#base.values()) {
+      const key = dayKey(t.day);
+      if (!t.day || key >= from || this.#earlierDays.has(key)) continue;
+      this.#earlierDays.add(key);
+      this.#queueLoad({ from: t.day, to: t.day });
     }
   }
 
@@ -310,6 +339,9 @@ export class TaskStore {
         this.#buffered = null;
         for (const ev of buffered) this.#applyEvent(ev);
         this.#settle();
+        // The reload holds only the range: the earlier days load again.
+        this.#earlierDays.clear();
+        this.#coverEarlierDays();
         return;
       } catch (err) {
         this.#buffered = null;
@@ -837,6 +869,11 @@ function inDay(t: Task, key: string, carry = true): boolean {
   const day = dayKey(t.day);
   if (day > key) return false;
   return day === key || (carry && !isDone(t));
+}
+
+/** The core's task order (core.compareTasks): by day, rank, then ID. */
+function compareTasks(a: Task, b: Task): number {
+  return dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id);
 }
 
 function cmp(a: string, b: string): number {

@@ -39,7 +39,7 @@
   import { createFlip, reordered } from "../flip";
   import { isTextField } from "../keys";
   import { cssMs } from "../motion";
-  import { keyboardDrop, planMove, type Drop } from "../order";
+  import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
   import TaskRow from "./TaskRow.svelte";
@@ -246,6 +246,9 @@
 
   onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
 
+  /** A day's full order, for planMove: another day's block shows only part of it. */
+  const dayTasks: DayTasks = (d) => store.dayTasks(d);
+
   /**
    * Drops the dragged task on a row's edge: the drop point is between that row and the visible
    * row on the other side of the edge (the dragged task left out), and the landing rule places it
@@ -261,7 +264,7 @@
       target.edge === "top"
         ? { above: rows[i - 1]?.id, below: target.id }
         : { above: target.id, below: rows[i + 1]?.id };
-    const move = planMove(store.dayOrder(day, today), source.id, drop, toPbDate(day));
+    const move = planMove(store.dayOrder(day, today), source.id, drop, toPbDate(day), dayTasks);
     if (!move) return;
     landed = source.id;
     store.move(source.id, move);
@@ -276,7 +279,7 @@
     const id = tasks[selected]?.id;
     if (!id) return;
     const drop = keyboardDrop(tasks, id, dir, toPbDate(day));
-    const move = drop && planMove(store.dayOrder(day, today), id, drop, toPbDate(day));
+    const move = drop && planMove(store.dayOrder(day, today), id, drop, toPbDate(day), dayTasks);
     if (!move) return;
     if (run?.id !== id) run = { id, session: crypto.randomUUID() };
     store.move(id, move, run.session);

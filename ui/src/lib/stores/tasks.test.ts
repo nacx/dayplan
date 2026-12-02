@@ -165,6 +165,41 @@ describe("TaskStore.cover", () => {
   });
 });
 
+describe("TaskStore earlier days", () => {
+  it("loads each day before the range a carried-over task comes from, once, in full", async () => {
+    const old = toPbDate(addDays(new Date(), -50));
+    const at = (id: string, rank: string, done = false) =>
+      create(TaskSchema, {
+        id,
+        rank,
+        title: id,
+        day: old,
+        phase: done ? Phase.DONE : Phase.TODO,
+      });
+    const requests: GetSnapshotRequest[] = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(PlannerService, {
+        getSnapshot(req) {
+          requests.push(req);
+          // The range holds only the old day's unfinished tasks; the day itself, all of them.
+          if (dayKey(req.from) === dayKey(old))
+            return { tasks: [at("x1", "1"), at("y", "2", true), at("x2", "3")], revision: 1n };
+          return { tasks: [at("x1", "1"), at("x2", "3"), task("a", "1")], revision: 1n };
+        },
+        watchChanges: (_req, ctx) => eventQueue().stream(ctx.signal),
+      });
+    });
+    const store = new TaskStore(createClient(PlannerService, transport));
+    await store.start();
+
+    await vi.waitFor(() => expect(store.dayTasks(old).map((t) => t.id)).toEqual(["x1", "y", "x2"]));
+    expect(requests).toHaveLength(2);
+    expect([requests[1].from, requests[1].to]).toEqual([old, old]);
+    expect(store.forDay(new Date()).map((t) => t.id)).toEqual(["x1", "x2", "a"]);
+    store.stop();
+  });
+});
+
 describe("TaskStore after the change stream ends", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -784,7 +819,7 @@ describe("TaskStore.move", () => {
 
   /** Moves `id` by `drop` the way TaskList does: planMove over the full day order. */
   const moveBy = (store: TaskStore, id: string, drop: Drop, session?: string) => {
-    const target = planMove(store.dayOrder(new Date()), id, drop, today);
+    const target = planMove(store.dayOrder(new Date()), id, drop, today, (d) => store.dayTasks(d));
     if (target) store.move(id, target, session);
     return target;
   };
@@ -920,6 +955,49 @@ describe("TaskStore.move", () => {
     store.stop();
   });
 
+  it("moves within a carried-over block against the earlier day's full order", async () => {
+    // AC-6: X1, X2, Y (completed on its own day, not in today's view), X3, all yesterday.
+    const yesterday = toPbDate(addDays(new Date(), -1));
+    const old = (id: string, rank: string, title: string) => ({
+      ...task(id, rank, title),
+      day: yesterday,
+    });
+    const y = {
+      ...old(H, "3", "Y"),
+      phase: Phase.DONE,
+      completedAt: timestampFromDate(addDays(new Date(), -1)),
+    };
+    const { core, handlers } = fakeCore([
+      old(A, "1", "X1"),
+      old(B, "2", "X2"),
+      y,
+      old(C, "4", "X3"),
+    ]);
+    const sent: [string, string][] = [];
+    const { store } = await startedStore([...core.tasks.values()], {
+      ...handlers,
+      moveTask: (req, ctx) => {
+        sent.push([req.afterTaskId, req.beforeTaskId]);
+        return handlers.moveTask!(req, ctx);
+      },
+    });
+    expect(ids(store.dayOrder(new Date()))).toEqual(["X1", "X2", "X3"]);
+    expect(ids(store.dayTasks(yesterday))).toEqual(["X1", "X2", "Y", "X3"]);
+
+    step(store, A, "down");
+    expect(ids(store.dayTasks(yesterday))).toEqual(["X2", "X1", "Y", "X3"]);
+    step(store, A, "down");
+    expect(ids(store.dayTasks(yesterday))).toEqual(["X2", "Y", "X3", "X1"]);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent).toEqual([
+      [B, H],
+      [C, ""],
+    ]);
+    await vi.waitFor(() => expect(core.tasks.get(A)?.rank).toBe(store.tasks.get(A)?.rank));
+    expect(store.notice).toBeNull();
+    store.stop();
+  });
+
   it("sets the notice instead of moving between tied neighbours", async () => {
     const tied = [task(A, "1", "A"), task(B, "1", "B"), task(C, "3", "C")];
     const calls: string[] = [];
@@ -929,7 +1007,9 @@ describe("TaskStore.move", () => {
         return { revision: 2n };
       },
     });
-    const target = planMove(store.dayOrder(new Date()), C, { above: A, below: B }, today);
+    const target = planMove(store.dayOrder(new Date()), C, { above: A, below: B }, today, (d) =>
+      store.dayTasks(d),
+    );
     expect(target).not.toBeNull();
 
     store.move(C, target!);

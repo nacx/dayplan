@@ -14,7 +14,7 @@
   limitations under the License.
 -->
 
-# 16. Explicit-neighbour moves; the UI interprets drops
+# 17. Explicit-neighbour moves; the UI interprets drops
 
 **Status:** accepted (2026-12-02), builds on [0006](0006-fractional-ranking.md) and
 [0007](0007-pragmatic-dnd.md)
