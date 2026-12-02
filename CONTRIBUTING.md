@@ -13,7 +13,7 @@ All other tools (Wails, buf, golangci-lint, addlicense, protoc plugins) are pinn
 
 ```sh
 make dev        # run with hot reload
-make build      # build bin/dayplan.app
+make build      # build bin/Dayplan.app
 make install    # build and install into ~/Applications (INSTALL_DIR=/Applications for all users)
 make uninstall  # remove the installed app; your data stays
 make lint       # lint Go (incl. import boundaries), protos and UI
