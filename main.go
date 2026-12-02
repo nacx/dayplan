@@ -27,12 +27,16 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/dock"
 
 	"github.com/nacx/dayplan/internal/adapter/apphttp"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
+	"github.com/nacx/dayplan/internal/adapter/dockbadge"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/store/sqlite"
 )
@@ -83,6 +87,12 @@ func run() error {
 		return err
 	}
 
+	// The badge follows the pending count for as long as the app runs, window shown or not.
+	// quitting tells the close hook that the window is closing because the app quits.
+	badgeCtx, stopBadge := context.WithCancel(ctx)
+	defer stopBadge()
+	var quitting atomic.Bool
+
 	app := application.New(application.Options{
 		Name:        "dayplan",
 		Description: "A minimalist day planner",
@@ -95,7 +105,13 @@ func run() error {
 			})),
 		},
 		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
+			// Closing the window hides it; only Quit exits (ADR 0016).
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
+		},
+		// Runs before Wails closes the windows on quit.
+		OnShutdown: func() {
+			quitting.Store(true)
+			stopBadge()
 		},
 	})
 
@@ -115,12 +131,44 @@ func run() error {
 		},
 		URL: "/",
 	})
+	// Closing the window (red button, Cmd+W) hides it, keeping the UI state for the next Dock
+	// click; only on quit does it really close.
+	var closed atomic.Bool
+	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if quitting.Load() {
+			return
+		}
+		closed.Store(true)
+		window.Hide()
+		e.Cancel()
+	})
+	// Wails shows hidden windows on a Dock click; make the window the active one too.
+	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
+		window.Show()
+		window.Focus()
+	})
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		// Off the main thread: setting the badge dispatches to it synchronously.
+		go dockbadge.Run(badgeCtx, planner.WatchPendingCount(badgeCtx), wailsBadge{dock.New()}, logger)
+	})
 	// A backstop: if the UI never shows the window (it failed early), show it anyway, so the
-	// user sees the error panel instead of nothing. Showing a visible window does nothing.
-	time.AfterFunc(showFallback, func() { window.Show() })
+	// user sees the error panel instead of nothing. Showing a visible window does nothing, and a
+	// window the user already closed stays hidden.
+	time.AfterFunc(showFallback, func() {
+		if !closed.Load() {
+			window.Show()
+		}
+	})
 
 	return app.Run()
 }
+
+// wailsBadge is the Dock badge, through Wails' dock service. It is used from Go only, so the
+// service is not registered with the app and exposes no frontend bindings.
+type wailsBadge struct{ dock *dock.DockService }
+
+func (b wailsBadge) Set(label string) error { return b.dock.SetBadge(label) }
+func (b wailsBadge) Remove() error          { return b.dock.RemoveBadge() }
 
 // openLog returns a logger writing to the file at path and to stderr. If the file can't be
 // opened, it logs to stderr only.

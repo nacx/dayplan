@@ -21,6 +21,7 @@ package dockbadge
 import (
 	"context"
 	"log/slog"
+	"strconv"
 )
 
 // Badge is the app icon's badge, implemented by the shell.
@@ -32,13 +33,37 @@ type Badge interface {
 // Label returns the badge text for a pending count: "" (no badge) for 0 or less, else the
 // exact decimal number.
 func Label(n int) string {
-	_ = n
-	return ""
+	if n <= 0 {
+		return ""
+	}
+	return strconv.Itoa(n)
 }
 
 // Run keeps badge in sync with the pending counts read from counts (the channel returned by
 // core.Planner.WatchPendingCount) until counts is closed or ctx is done. A failing Set/Remove
 // is logged at Warn and retried on the next value.
 func Run(ctx context.Context, counts <-chan int, badge Badge, log *slog.Logger) {
-	_, _, _, _ = ctx, counts, badge, log
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case n, ok := <-counts:
+			if !ok {
+				return
+			}
+			if err := show(badge, n); err != nil {
+				log.Warn("update dock badge", "count", n, "error", err)
+			}
+		}
+	}
+}
+
+// show sets the badge for count n, removing it when there is nothing to show. Wails draws a dot
+// for an empty label, so 0 never goes through Set.
+func show(badge Badge, n int) error {
+	label := Label(n)
+	if label == "" {
+		return badge.Remove()
+	}
+	return badge.Set(label)
 }
