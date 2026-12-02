@@ -33,8 +33,9 @@ type ClientID string
 // Planner is the application API. Every consumer (through its adapter) uses only this.
 //
 // Every command validates its Client (1..64 characters) and returns an error wrapping ErrInvalid
-// for bad input, ErrNotFound for an unknown or deleted task, and ErrConflict for an ID that
-// was already used. A failed command changes nothing.
+// for bad input, ErrNotFound for an unknown or deleted task, ErrConflict for an ID that was
+// already used, and ErrPrecondition for a valid command that doesn't fit the current state. A
+// failed command changes nothing.
 type Planner interface {
 	// Snapshot returns one page of the tasks in [q.From, q.To] (see domain.Task.InRange), in
 	// (day, rank, id) order, and the revision it corresponds to.
@@ -60,6 +61,10 @@ type Planner interface {
 	// records no undo step and returns the current revision. Consecutive priority changes to the
 	// same task by the same client, with no other step, undo or redo in between, are one undo step.
 	SetPriority(ctx context.Context, cmd SetPriority) (Result, error)
+	// MoveTask places a top-level task between two adjacent tasks of Day (see MoveTask).
+	// Placing a task where it already is changes nothing: no undo step, and the revision stays
+	// the same.
+	MoveTask(ctx context.Context, cmd MoveTask) (Result, error)
 	// DeleteTask removes a task (a soft delete, so it can be undone). It returns the published
 	// event.
 	DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error)
@@ -194,6 +199,24 @@ type SetPriority struct {
 	Priority domain.Priority
 }
 
+// MoveTask is the command to place a top-level task at a position in a day's order.
+type MoveTask struct {
+	Client ClientID
+	ID     domain.ID
+	// Day is the target day; the zero Day means the task's current day.
+	Day domain.Day
+	// The moved task is placed right after After (empty: it becomes first) and right before
+	// Before (empty: it becomes last). Stateless checks are ErrInvalid: a non-canonical UUID, a
+	// neighbour equal to ID, or After == Before (both set). Checks against stored state are
+	// ErrPrecondition: a neighbour that is unknown, deleted, a subtask or not on Day, neighbours
+	// that are not adjacent in Day's order ignoring ID, or equal neighbour ranks.
+	After  domain.ID
+	Before domain.ID
+	// Session, when non-empty, coalesces consecutive moves of the same task by the same client
+	// with the same session into one undo step (a keyboard run). At most 64 characters.
+	Session string
+}
+
 // DeleteTask is the command to remove a task.
 type DeleteTask struct {
 	Client ClientID
@@ -246,4 +269,7 @@ var (
 	// ErrConflict is returned (wrapped) when a client-chosen task ID was already used, live or
 	// soft-deleted. Store.Apply returns it for a conflicting Mutation.Insert.
 	ErrConflict = errors.New("already exists")
+	// ErrPrecondition is returned (wrapped) when a command is valid but doesn't apply to the
+	// current state, such as neighbours that are no longer adjacent.
+	ErrPrecondition = errors.New("failed precondition")
 )

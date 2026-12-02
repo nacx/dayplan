@@ -163,6 +163,11 @@ func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1
 	return connect.NewResponse(&dayplanv1.SetPriorityResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
+// MoveTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) MoveTask(_ context.Context, _ *connect.Request[dayplanv1.MoveTaskRequest]) (*connect.Response[dayplanv1.MoveTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("MoveTask not implemented"))
+}
+
 // DeleteTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.DeleteTaskRequest]) (*connect.Response[dayplanv1.DeleteTaskResponse], error) {
 	ev, err := s.planner.DeleteTask(ctx, core.DeleteTask{
@@ -263,6 +268,8 @@ func toConnectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, core.ErrConflict):
 		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, core.ErrPrecondition):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	default:
 		return connect.NewError(connect.CodeInternal, err)
 	}

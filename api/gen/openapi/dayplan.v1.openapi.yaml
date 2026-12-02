@@ -367,6 +367,90 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.CompleteTaskResponse'
+  /v1/tasks/{taskId}:move:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: MoveTask
+      description: |-
+        MoveTask places a top-level task in a day's order: right after after_task_id (empty: it
+         becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
+         must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
+         when the day has no other top-level task. A day other than the task's own moves it to that
+         day, keeping its creation and completion times. Placing a task where it already is is a no-op:
+         no undo step, unchanged revision.
+         Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
+         task, equal neighbours); NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
+         the request no longer fits the stored order: a neighbour unknown, deleted, a subtask or on
+         another day, neighbours not adjacent, or equal neighbour ranks (a tie, which a refresh does
+         not fix until ranks are rebalanced). Otherwise a client seeing
+         FAILED_PRECONDITION should refresh its view and retry.
+      operationId: dayplan.v1.PlannerService.MoveTask
+      parameters:
+        - name: taskId
+          in: path
+          description: Task to move (UUID). A subtask is INVALID_ARGUMENT.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command; scopes its undo history.
+                day:
+                  title: day
+                  description: |
+                    Target day; unset means the task's current day. An impossible date is INVALID_ARGUMENT.
+                    move_task.day.valid // day must have year 1..9999, month 1..12 and day 1..31
+                  $ref: '#/components/schemas/google.type.Date'
+                afterTaskId:
+                  type: string
+                  title: after_task_id
+                  format: uuid
+                  description: Optional task (UUID) that will come right before the moved task; empty means first.
+                beforeTaskId:
+                  type: string
+                  title: before_task_id
+                  format: uuid
+                  description: Optional task (UUID) that will come right after the moved task; empty means last.
+                moveSession:
+                  type: string
+                  title: move_session
+                  maxLength: 64
+                  description: |-
+                    Optional move session: consecutive moves of the same task by the same client with the same
+                     session form one undo step (a keyboard run). Moves never merge with edits, even if the same
+                     string was used as an edit_session. At most 64 characters.
+              title: MoveTaskRequest
+              additionalProperties: false
+              description: |
+                MoveTaskRequest places a task in a day's order.
+                move_task.neighbour_not_self // after_task_id and before_task_id must differ from task_id
+                move_task.neighbours_distinct // after_task_id and before_task_id must differ
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.MoveTaskResponse'
   /v1/tasks/{taskId}:setPriority:
     post:
       tags:
@@ -755,6 +839,65 @@ components:
       title: GetSnapshotResponse
       additionalProperties: false
       description: GetSnapshotResponse is one page of a snapshot.
+    dayplan.v1.MoveTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command; scopes its undo history.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task to move (UUID). A subtask is INVALID_ARGUMENT.
+        day:
+          title: day
+          description: |
+            Target day; unset means the task's current day. An impossible date is INVALID_ARGUMENT.
+            move_task.day.valid // day must have year 1..9999, month 1..12 and day 1..31
+          $ref: '#/components/schemas/google.type.Date'
+        afterTaskId:
+          type: string
+          title: after_task_id
+          format: uuid
+          description: Optional task (UUID) that will come right before the moved task; empty means first.
+        beforeTaskId:
+          type: string
+          title: before_task_id
+          format: uuid
+          description: Optional task (UUID) that will come right after the moved task; empty means last.
+        moveSession:
+          type: string
+          title: move_session
+          maxLength: 64
+          description: |-
+            Optional move session: consecutive moves of the same task by the same client with the same
+             session form one undo step (a keyboard run). Moves never merge with edits, even if the same
+             string was used as an edit_session. At most 64 characters.
+      title: MoveTaskRequest
+      additionalProperties: false
+      description: |
+        MoveTaskRequest places a task in a day's order.
+        move_task.neighbour_not_self // after_task_id and before_task_id must differ from task_id
+        move_task.neighbours_distinct // after_task_id and before_task_id must differ
+    dayplan.v1.MoveTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the task was already there (no undo step).
+      title: MoveTaskResponse
+      additionalProperties: false
+      description: MoveTaskResponse is the outcome of MoveTask.
     dayplan.v1.Phase:
       type: string
       title: Phase

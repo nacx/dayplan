@@ -119,6 +119,25 @@ service PlannerService {
     };
   }
 
+  // MoveTask places a top-level task in a day's order: right after after_task_id (empty: it
+  // becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
+  // must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
+  // when the day has no other top-level task. A day other than the task's own moves it to that
+  // day, keeping its creation and completion times. Placing a task where it already is is a no-op:
+  // no undo step, unchanged revision.
+  // Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
+  // task, equal neighbours); NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
+  // the request no longer fits the stored order: a neighbour unknown, deleted, a subtask or on
+  // another day, neighbours not adjacent, or equal neighbour ranks (a tie, which a refresh does
+  // not fix until ranks are rebalanced). Otherwise a client seeing
+  // FAILED_PRECONDITION should refresh its view and retry.
+  rpc MoveTask(MoveTaskRequest) returns (MoveTaskResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:move"
+      body: "*"
+    };
+  }
+
   // DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
   rpc DeleteTask(DeleteTaskRequest) returns (DeleteTaskResponse) {
@@ -436,6 +455,55 @@ message SetPriorityResponse {
   // The task after the command.
   Task task = 1;
   // Revision after the command; unchanged when the task already had that priority (no undo step).
+  uint64 revision = 2;
+}
+
+// MoveTaskRequest places a task in a day's order.
+message MoveTaskRequest {
+  option (buf.validate.message).cel = {
+    id: "move_task.neighbour_not_self"
+    message: "after_task_id and before_task_id must differ from task_id"
+    expression: "this.after_task_id != this.task_id && this.before_task_id != this.task_id"
+  };
+  option (buf.validate.message).cel = {
+    id: "move_task.neighbours_distinct"
+    message: "after_task_id and before_task_id must differ"
+    expression: "this.after_task_id == '' || this.after_task_id != this.before_task_id"
+  };
+  // Client issuing the command; scopes its undo history.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task to move (UUID). A subtask is INVALID_ARGUMENT.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+  // Target day; unset means the task's current day. An impossible date is INVALID_ARGUMENT.
+  google.type.Date day = 3 [(buf.validate.field).cel = {
+    id: "move_task.day.valid"
+    message: "day must have year 1..9999, month 1..12 and day 1..31"
+    expression: "this.year >= 1 && this.year <= 9999 && this.month >= 1 && this.month <= 12 && this.day >= 1 && this.day <= 31"
+  }];
+  // Optional task (UUID) that will come right before the moved task; empty means first.
+  string after_task_id = 4 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // Optional task (UUID) that will come right after the moved task; empty means last.
+  string before_task_id = 5 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // Optional move session: consecutive moves of the same task by the same client with the same
+  // session form one undo step (a keyboard run). Moves never merge with edits, even if the same
+  // string was used as an edit_session. At most 64 characters.
+  string move_session = 6 [(buf.validate.field).string.max_len = 64];
+}
+
+// MoveTaskResponse is the outcome of MoveTask.
+message MoveTaskResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task was already there (no undo step).
   uint64 revision = 2;
 }
 

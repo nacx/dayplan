@@ -326,6 +326,11 @@ func (s *Service) setPhase(ctx context.Context, client ClientID, id domain.ID,
 	return Result{Task: t, Revision: ev.Revision}, nil
 }
 
+// MoveTask implements Planner.
+func (s *Service) MoveTask(_ context.Context, _ MoveTask) (Result, error) {
+	return Result{}, fmt.Errorf("%w: MoveTask not implemented", ErrPrecondition)
+}
+
 // DeleteTask implements Planner.
 func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error) {
 	if err := validClient(cmd.Client); err != nil {

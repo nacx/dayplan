@@ -39,6 +39,7 @@ import { clientId, type PlannerClient } from "../api/client";
 import { addDays, dayKey, toPbDate } from "../day";
 import { loadPref, savePref } from "../prefs";
 import { errors } from "../errors.svelte";
+import type { MoveTarget } from "../order";
 import { rankBetween } from "../rank";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
@@ -79,6 +80,15 @@ type Op =
   | { kind: "update"; id: string; title?: string; notes?: string; session?: string }
   | { kind: "complete" | "uncomplete" | "start" | "stop" | "delete"; id: string }
   | { kind: "setPriority"; id: string; priority: Priority }
+  | {
+      kind: "move";
+      id: string;
+      day: PbDate;
+      rank: string; // predicted, as order.ts planMove
+      after?: string;
+      before?: string;
+      session?: string;
+    }
   | { kind: "undo" | "redo"; changes: Task[]; removed: string[] }; // predicted from the mirror
 
 /**
@@ -154,6 +164,11 @@ export class TaskStore {
         (a, b) =>
           dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id),
       );
+  }
+
+  /** Top-level tasks of `day` in display order, completed ones included (forDay filters this). */
+  dayOrder(day: Date, today: Date = day): Task[] {
+    throw new Error("not implemented");
   }
 
   /**
@@ -353,6 +368,11 @@ export class TaskStore {
     this.#intent(id, { kind: "stop", id });
   }
 
+  /** Optimistically moves a task to `target` (from planMove). `session` groups a keyboard run. */
+  move(id: string, target: MoveTarget, session?: string): void {
+    throw new Error("not implemented");
+  }
+
   remove(id: string): void {
     this.#intent(id, { kind: "delete", id });
   }
@@ -475,6 +495,8 @@ export class TaskStore {
         return await this.#client.undo({ clientId }, opts);
       case "redo":
         return await this.#client.redo({ clientId }, opts);
+      case "move":
+        throw new Error("not implemented");
     }
   }
 
@@ -507,6 +529,8 @@ export class TaskStore {
       case "undo":
       case "redo":
         return this.#applyChange(view, op.changes, op.removed);
+      case "move":
+        throw new Error("not implemented");
     }
     const t = view.get(op.id);
     if (!t) return view;

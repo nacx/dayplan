@@ -129,3 +129,12 @@ func (t Task) WithPriority(p Priority, at time.Time) Task {
 	t.UpdatedAt = at
 	return t
 }
+
+// MoveTo returns t placed at rank on day, updated at now. Creation and completion times and the
+// phase never change (ADR 0015): a carried-over task adopted into a later day keeps its history.
+func (t Task) MoveTo(day Day, rank string, now time.Time) Task {
+	t.Day = day
+	t.Rank = rank
+	t.UpdatedAt = now
+	return t
+}
