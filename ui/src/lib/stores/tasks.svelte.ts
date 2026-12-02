@@ -440,6 +440,7 @@ export class TaskStore {
 
   /**
    * Optimistically moves a task to `target` (from planMove). `session` groups a keyboard run.
+   * A move to another day takes the task's subtasks with it, in the same undo step (ADR 0020).
    * Neighbours whose ranks tie can't have a task between them (until ranks are rebalanced, ADR
    * 0006): nothing moves and the quiet notice is set.
    */
@@ -450,7 +451,8 @@ export class TaskStore {
       return;
     }
     const op: Op = { kind: "move", id, day, rank, after: after?.id, before: before?.id, session };
-    this.#intent(id, op, session);
+    const carried = carriedBy(this.tasks, id, day).map((t) => t.id);
+    this.#intentMany([id, ...carried], op, session);
   }
 
   remove(id: string): void {
@@ -547,7 +549,7 @@ export class TaskStore {
    * Pushes the op of a user intent that changes several tasks (`ids`, the first one the step's
    * own) and records it as one step in the undo mirror.
    */
-  #intentMany(ids: string[], op: Op): void {
+  #intentMany(ids: string[], op: Op, session?: string): void {
     const before = ids.map((id) => this.tasks.get(id));
     const p = this.#push(op);
     const [first, ...also] = ids.map((id, i) => ({
@@ -555,7 +557,7 @@ export class TaskStore {
       before: before[i],
       after: this.tasks.get(id),
     }));
-    p.recorded = this.#mirror.record({ ...first, kind: op.kind, also });
+    p.recorded = this.#mirror.record({ ...first, kind: op.kind, also, session });
   }
 
   /** Applies the op to the view at once and queues it to be sent after the previous ones. */
@@ -680,13 +682,21 @@ export class TaskStore {
     this.#render();
   }
 
-  /** Recomputes the view: the base with every pending op applied, in order. */
+  /**
+   * Recomputes the view: the base with every pending op applied, in order. A confirmed move
+   * answers with the task alone, so the subtasks it carried to another day keep their predicted
+   * day until the change event brings them.
+   */
   #render(): void {
     let view = this.#base;
     for (const { op, confirmed } of this.#pending) {
-      view = confirmed
-        ? this.#applyChange(view, confirmed.upserted, confirmed.removedIds)
-        : this.#predict(view, op);
+      if (!confirmed) {
+        view = this.#predict(view, op);
+        continue;
+      }
+      const day = op.kind === "move" ? movedDay(view, confirmed, op.id) : undefined;
+      view = this.#applyChange(view, confirmed.upserted, confirmed.removedIds);
+      if (op.kind === "move" && day) view = this.#carry(view, op.id, day);
     }
     this.tasks = view;
   }
@@ -731,11 +741,22 @@ export class TaskStore {
         if (t.priority === op.priority) return view;
         next = { ...t, priority: op.priority };
         break;
-      case "move":
-        next = { ...t, day: op.day, rank: op.rank };
-        break;
+      case "move": {
+        const moved = this.#applyChange(view, [{ ...t, day: op.day, rank: op.rank }], []);
+        return dayKey(t.day) === dayKey(op.day) ? moved : this.#carry(moved, op.id, op.day);
+      }
     }
     return this.#applyChange(view, [next], []);
+  }
+
+  /** The view with every subtask under task `id` set on `day`, as a move to `day` carries them. */
+  #carry(view: Map<string, Task>, id: string, day: PbDate): Map<string, Task> {
+    const carried = descendants(view, id).filter((d) => dayKey(d.day) !== dayKey(day));
+    return this.#applyChange(
+      view,
+      carried.map((d) => ({ ...d, day })),
+      [],
+    );
   }
 
   /** Returns a copy of `base` with `upserted` set and `removed` deleted. */
@@ -784,6 +805,41 @@ export class TaskStore {
     this.#abort.abort();
     this.#search?.abort();
   }
+}
+
+/** The live tasks whose parent chain reaches task `id` in `view`, on any day (core descendants). */
+function descendants(view: Map<string, Task>, id: string): Task[] {
+  const out: Task[] = [];
+  const parents = new Set([id]);
+  for (let found = true; found;) {
+    found = false;
+    for (const t of view.values()) {
+      if (t.parentId && parents.has(t.parentId) && !parents.has(t.id)) {
+        out.push(t);
+        parents.add(t.id);
+        found = true;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The subtasks a move of task `id` to `day` takes with it: none when the task stays on its day,
+ * otherwise every one under it on another day (core MoveTask, ADR 0020).
+ */
+function carriedBy(view: Map<string, Task>, id: string, day: PbDate): Task[] {
+  const t = view.get(id);
+  if (!t || dayKey(t.day) === dayKey(day)) return [];
+  return descendants(view, id).filter((d) => dayKey(d.day) !== dayKey(day));
+}
+
+/** The day a confirmed change moves task `id` to, when it is another one than in `view`. */
+function movedDay(view: Map<string, Task>, c: ChangeEvent, id: string): PbDate | undefined {
+  const before = view.get(id);
+  const after = c.upserted.find((u) => u.id === id);
+  if (!before || !after?.day || dayKey(before.day) === dayKey(after.day)) return undefined;
+  return after.day;
 }
 
 /** A task's state before and after an intent. */
@@ -845,16 +901,33 @@ class UndoMirror {
       if (this.#version === version) this.#sealed = sealed;
     };
     if (top && merge) {
-      const prev = top.after;
-      top.after = s.after;
+      // The union of both steps' tasks (core history.push): a task already in top takes the
+      // newer after state, a new one joins with both of s's states.
+      const merged = changesOf(s).map((c) => {
+        const known = changesOf(top).find((t) => t.id === c.id);
+        if (known) {
+          const prev = known.after;
+          known.after = c.after;
+          return { into: known, prev, ours: c.after, added: false };
+        }
+        const into: TaskChange = { id: c.id, before: c.before, after: c.after };
+        top.also = [...(top.also ?? []), into];
+        return { into, prev: c.before, ours: c.after, added: true };
+      });
       // Only while no later step of the run has replaced the after state.
       const back = () => {
         unseal();
-        if (top.after === s.after) top.after = prev;
+        for (const { into, prev, ours, added } of merged) {
+          if (into.after !== ours) continue;
+          if (added) top.also = top.also?.filter((t) => t !== into);
+          else into.after = prev;
+        }
       };
       return {
         confirmed: (c) => {
-          if (top.after === s.after) top.after = stateIn(c, top.id, top.after);
+          for (const { into, ours } of merged) {
+            if (into.after === ours) into.after = stateIn(c, into.id, into.after);
+          }
         },
         unchanged: back,
         failed: back,
@@ -871,9 +944,13 @@ class UndoMirror {
       drop(this.#undo, s);
       drop(this.#redo, s);
     };
+    // The core's states replace the predicted ones a later step of the run hasn't merged over.
+    const ours = changesOf(s).map((t) => ({ into: t, after: t.after }));
     return {
       confirmed: (c) => {
-        for (const t of changesOf(s)) t.after = stateIn(c, t.id, t.after);
+        for (const { into, after } of ours) {
+          if (into.after === after) into.after = stateIn(c, into.id, into.after);
+        }
       },
       unchanged: back,
       failed: back,

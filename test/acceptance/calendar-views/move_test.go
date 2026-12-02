@@ -34,12 +34,6 @@ const (
 	clientB = "client-b"
 )
 
-// skip marks a test the calendar-views slice 1 un-skips (plan.md).
-func skip(t *testing.T) {
-	t.Helper()
-	t.Skip("calendar-views: slice 1")
-}
-
 // moveTo moves id onto day, right after `after` and right before `before` (empty: first / last
 // of the day), as clientA, the way a drop on another day's cell sends it.
 func moveTo(t *testing.T, c dayplanv1connect.PlannerServiceClient, id string, day *date.Date, after, before string) *dayplanv1.MoveTaskResponse {
@@ -86,7 +80,6 @@ func sameDay(a, b *date.Date) bool {
 // AC-18: a task moved to an empty day, with no neighbours, lands alone on that day and leaves its
 // old day; undo puts it back at its old place.
 func TestAC18_MoveToEmptyDay(t *testing.T) {
-	skip(t)
 	c := harness.NewClient(t)
 	mon, sat := harness.DayOffset(-1), harness.DayOffset(4)
 	harness.Add(t, c, clientB, "M1", mon)
@@ -119,7 +112,6 @@ func TestAC18_MoveToEmptyDay(t *testing.T) {
 // AC-18: a task moved after the last task of a non-empty day (after = that task, no before)
 // lands at the end of that day.
 func TestAC18_AppendAfterLastOfDay(t *testing.T) {
-	skip(t)
 	c := harness.NewClient(t)
 	mon, fri := harness.DayOffset(-1), harness.DayOffset(3)
 	x := harness.Add(t, c, clientB, "X", mon)
@@ -138,7 +130,6 @@ func TestAC18_AppendAfterLastOfDay(t *testing.T) {
 // AC-17: a task moved from Monday between Wednesday's A and B lands there: A, C, B on
 // Wednesday, and Monday no longer has it.
 func TestAC17_MoveBetweenRowsOfAnotherDay(t *testing.T) {
-	skip(t)
 	c := harness.NewClient(t)
 	mon, wed := harness.DayOffset(-1), harness.DayOffset(1)
 	cc := harness.Add(t, c, clientB, "C", mon)

@@ -529,7 +529,8 @@ paths:
          becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
          must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
          when the day has no other top-level task. A day other than the task's own moves it to that
-         day, keeping its creation and completion times. Placing a task where it already is is a no-op:
+         day, keeping its creation and completion times. A move to another day moves the task's
+         subtasks with it, in the same undo step. Placing a task where it already is is a no-op:
          no undo step, unchanged revision.
          Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
          task, equal neighbours) or when the task to move is a subtask; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
