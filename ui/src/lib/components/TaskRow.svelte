@@ -387,19 +387,23 @@
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
       </span>
     {/if}
-    <button
-      type="button"
-      class="glyph quiet disclosure"
-      aria-label="Notes"
-      aria-expanded={expanded}
-      tabindex="-1"
-      onclick={(e) => {
-        e.stopPropagation();
-        onexpand();
-      }}
-    >
-      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
-    </button>
+    <!-- A compact row hides its affordances until selected; the disclosure isn't even rendered,
+         so a month cell's one aria-expanded control is its "+N more". -->
+    {#if !compact || selected}
+      <button
+        type="button"
+        class="glyph quiet disclosure"
+        aria-label="Notes"
+        aria-expanded={expanded}
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onexpand();
+        }}
+      >
+        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
+      </button>
+    {/if}
     <button
       type="button"
       class="glyph quiet delete"

@@ -51,9 +51,13 @@ async function seedComplete(page: Page, id: string): Promise<void> {
   await rpc(page, "CompleteTask", { clientId: SEED, taskId: id });
 }
 
-/** Waits until no snapshot read is in flight (the initial load and any prefetch are done). */
+/**
+ * Waits until no snapshot read is in flight (the initial load and any prefetch are done). A
+ * prefetch started under setDelay keeps its delay after the delay is lifted, so the wait outlasts
+ * the longest delay the specs set (5 s).
+ */
 async function loaded(page: Page, snapshots: () => number): Promise<void> {
-  await expect.poll(snapshots).toBe(0);
+  await expect.poll(snapshots, { timeout: 10_000 }).toBe(0);
 }
 
 /** The days of the week containing NOW, Monday to Sunday. */
@@ -96,7 +100,7 @@ test("w shows this week and Shift+L the list of today", slice(4), async ({ page 
 
 // AC-1: w, m, Shift+L: the week, then the month containing today (weeks starting Monday, today
 // marked), then the list of today, with the same tasks for each day in every view.
-test.fixme("m shows this month with today marked", slice(5), async ({ page }) => {
+test("m shows this month with today marked", slice(5), async ({ page }) => {
   await seedTask(page, "Plan sprint", TUE);
   await seedTask(page, "Dentist", THU);
   await seedTask(page, "New year", "2027-01-01");
@@ -140,7 +144,7 @@ test("the Week and List tabs switch the view", slice(4), async ({ page }) => {
 });
 
 // AC-2: the Month tab switches to the month with one click and marks it.
-test.fixme("the Month tab switches to the month view", slice(5), async ({ page }) => {
+test("the Month tab switches to the month view", slice(5), async ({ page }) => {
   await seedTask(page, "Plan sprint", TUE);
   await open(page);
 
@@ -187,7 +191,7 @@ test("switching to the week keeps the focused day", slice(4), async ({ page }) =
 
 // AC-3: list on D → week → month → list: D's week, then D's month, each with D's cell
 // selected, then the list on D.
-test.fixme("switching through every view keeps the focused day", slice(5), async ({ page }) => {
+test("switching through every view keeps the focused day", slice(5), async ({ page }) => {
   await openOnD(page);
 
   await page.keyboard.press("w");
@@ -276,7 +280,7 @@ test("week cells show each day's tasks in order", slice(4), async ({ page }) => 
 });
 
 // AC-7: each month cell lists exactly its day's tasks, in the same order.
-test.fixme("month cells show each day's tasks in order", slice(5), async ({ page }) => {
+test("month cells show each day's tasks in order", slice(5), async ({ page }) => {
   await seedWeek(page);
   await open(page);
 
@@ -319,7 +323,7 @@ test("carried-over tasks show in their day and in today's cell", slice(4), async
 
 // AC-9: December 2026 starts on a Tuesday: the first row starts with Monday 30 November, quieter,
 // and its task is shown and usable.
-test.fixme("neighbouring-month days are shown quieter and usable", slice(5), async ({ page }) => {
+test("neighbouring-month days are shown quieter and usable", slice(5), async ({ page }) => {
   await seedTask(page, "November task", MON);
   await open(page);
 
@@ -344,7 +348,7 @@ test.fixme("neighbouring-month days are shown quieter and usable", slice(5), asy
 
 // AC-10: a day with more rows than a month cell shows ends with "+N more"; clicking it (or
 // Enter) shows all of that week's tasks in place, and clicking again (or Esc) collapses it.
-test.fixme("month overflow expands its week in place", slice(5), async ({ page }) => {
+test("month overflow expands its week in place", slice(5), async ({ page }) => {
   for (let i = 1; i <= 6; i++) await seedTask(page, `T${i}`, THU);
   for (let i = 1; i <= 5; i++) await seedTask(page, `F${i}`, FRI);
   await open(page);
@@ -416,7 +420,7 @@ test("arrows step weeks with their tasks shown at once", slice(4), async ({ page
 
 // AC-11: in month view, → → ← steps one month each with its tasks shown at once, and t returns
 // to the month containing today.
-test.fixme("arrows step months with their tasks shown at once", slice(5), async ({ page }) => {
+test("arrows step months with their tasks shown at once", slice(5), async ({ page }) => {
   const snapshots = inflight(page, "GetSnapshot");
   await seedTask(page, "January task", "2027-01-15");
   await seedTask(page, "February task", "2027-02-10");
@@ -444,7 +448,7 @@ test.fixme("arrows step months with their tasks shown at once", slice(5), async 
 
 // AC-12: tasks two months before and after today, outside the initial load, are already there
 // when the month view steps to them, even with the core slowed down at the step.
-test.fixme("neighbouring months are loaded ahead", slice(5), async ({ page }) => {
+test("neighbouring months are loaded ahead", slice(5), async ({ page }) => {
   const snapshots = inflight(page, "GetSnapshot");
   await seedTask(page, "October task", "2026-10-01");
   await seedTask(page, "February task", "2027-02-01");
@@ -477,7 +481,7 @@ test.fixme("neighbouring months are loaded ahead", slice(5), async ({ page }) =>
 });
 
 // AC-13: → in the month view focused on January 31 shows February with its last day selected.
-test.fixme("a month step clamps the day to the shorter month", slice(5), async ({ page }) => {
+test("a month step clamps the day to the shorter month", slice(5), async ({ page }) => {
   await setNow(page, "2027-01-31T09:00:00+01:00");
   await open(page);
   await page.keyboard.press("m");

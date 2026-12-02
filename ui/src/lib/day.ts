@@ -112,3 +112,18 @@ export function weekLabel(d: Date): string {
 export function monthLabel(d: Date): string {
   return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
 }
+
+/** `d`'s month label split into its parts ("December", " ", "2026"), so the header can set the
+ *  year apart; in the locale's order. */
+export function monthParts(d: Date): Intl.DateTimeFormatPart[] {
+  return new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).formatToParts(d);
+}
+
+/** The ISO 8601 week number of `d` (1–53): weeks start Monday, and week 1 holds the year's
+ *  first Thursday. */
+export function isoWeek(d: Date): number {
+  const thursday = addDays(startOfWeek(d), 3);
+  const day = Date.UTC(thursday.getFullYear(), thursday.getMonth(), thursday.getDate());
+  const jan1 = Date.UTC(thursday.getFullYear(), 0, 1);
+  return Math.floor(Math.round((day - jan1) / 86_400_000) / 7) + 1;
+}

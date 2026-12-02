@@ -26,10 +26,15 @@ const TUE = new Date(2026, 11, 1);
 const task = create(TaskSchema, { id: "a", title: "Carried", day: toPbDate(MON) });
 
 /** Renders the task's row in the cell of `day`, an echo or not. */
-function row(day: Date, slot: string, echo: boolean) {
+function row(
+  day: Date,
+  slot: string,
+  echo: boolean,
+  init: { compact?: boolean; selected?: boolean } = {},
+) {
   render(TaskRow, {
     task,
-    selected: false,
+    selected: init.selected ?? false,
     editing: false,
     expanded: false,
     leaving: false,
@@ -38,7 +43,7 @@ function row(day: Date, slot: string, echo: boolean) {
     links: [],
     resolve: () => undefined,
     day,
-    compact: true,
+    compact: init.compact ?? true,
     slot,
     echo,
     onselect: vi.fn(),
@@ -70,5 +75,22 @@ describe("TaskRow twin renderings", () => {
     expect(echo.dataset.echo).toBe("a");
     const ids = [...document.querySelectorAll("[id]")].map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("TaskRow compact", () => {
+  afterEach(cleanup);
+
+  it("renders the notes disclosure only once selected", () => {
+    row(MON, "2026-11-30", false);
+    expect(screen.queryByRole("button", { name: "Notes" })).toBeNull();
+    cleanup();
+    row(MON, "2026-11-30", false, { selected: true });
+    expect(screen.getByRole("button", { name: "Notes" }).getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+    cleanup();
+    row(MON, "2026-11-30", false, { compact: false });
+    expect(screen.getByRole("button", { name: "Notes" })).toBeDefined();
   });
 });

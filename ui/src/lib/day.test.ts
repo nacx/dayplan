@@ -19,10 +19,12 @@ import {
   addDays,
   addMonths,
   dayKey,
+  isoWeek,
   isSameDay,
   longDay,
   monthGrid,
   monthLabel,
+  monthParts,
   msUntilNextDay,
   otherDayLabel,
   shortDay,
@@ -149,5 +151,23 @@ describe("day helpers", () => {
     const y = weekLabel(new Date(2026, 11, 29));
     for (const part of ["Dec 28", "2026", "Jan 3", "2027"]) expect(y).toContain(part);
     expect(monthLabel(new Date(2026, 11, 31))).toBe("December 2026");
+  });
+
+  it("splits the month label so the year can be set apart", () => {
+    const parts = monthParts(new Date(2026, 11, 1));
+    expect(parts.map((p) => p.value).join("")).toBe("December 2026");
+    expect(parts.find((p) => p.type === "month")?.value).toBe("December");
+    expect(parts.find((p) => p.type === "year")?.value).toBe("2026");
+  });
+
+  it.each([
+    ["a mid-year Monday", new Date(2026, 10, 30), 49],
+    ["its Sunday", new Date(2026, 11, 6), 49],
+    ["a Friday 1 January in the last year's week 53", new Date(2027, 0, 1), 53],
+    ["the Monday of week 1", new Date(2027, 0, 4), 1],
+    ["a 29 December in next year's week 1", new Date(2025, 11, 29), 1],
+    ["a day after a change of daylight saving time", new Date(2026, 2, 30), 14],
+  ])("numbers ISO weeks: %s", (_, d, want) => {
+    expect(isoWeek(d)).toBe(want);
   });
 });

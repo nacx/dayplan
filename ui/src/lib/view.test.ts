@@ -15,12 +15,23 @@
  */
 
 import { create } from "@bufbuild/protobuf";
+import { createClient, createRouterTransport } from "@connectrpc/connect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TaskSchema } from "../gen/dayplan/v1/planner_pb";
+import { Phase, PlannerService, TaskSchema } from "../gen/dayplan/v1/planner_pb";
 import { dayKey, toPbDate } from "./day";
+import { Filter } from "./filter.svelte";
 import { loadPrefChoice } from "./prefs";
+import { TaskStore } from "./stores/tasks.svelte";
 import { Today } from "./today.svelte";
-import { dayName, echoes, periodLabel, VIEW_PREF, ViewState } from "./view.svelte";
+import {
+  capRows,
+  dayName,
+  echoes,
+  MONTH_CAP,
+  periodLabel,
+  VIEW_PREF,
+  ViewState,
+} from "./view.svelte";
 
 const key = (d: Date) => dayKey(toPbDate(d));
 
@@ -156,5 +167,69 @@ describe("echoes", () => {
     const earlier = task("e", new Date(2026, 10, 20));
     const wed = new Date(2026, 11, 2);
     expect([...echoes([cellOf(TUE, earlier), cellOf(wed, earlier)])]).toEqual([`${key(wed)}|e`]);
+  });
+});
+
+describe("capRows", () => {
+  const THU = new Date(2026, 11, 3);
+  /** Thursday's tasks a1..a6, with a2 and a4 done, in a store nothing is loaded into. */
+  function thursday(): TaskStore {
+    const store = new TaskStore(
+      createClient(
+        PlannerService,
+        createRouterTransport(() => {}),
+      ),
+    );
+    const tasks = [1, 2, 3, 4, 5, 6].map((i) =>
+      create(TaskSchema, {
+        id: `a${i}`,
+        rank: String(i),
+        title: i % 2 ? `odd ${i}` : `even ${i}`,
+        day: toPbDate(THU),
+        phase: i === 2 || i === 4 ? Phase.DONE : Phase.TODO,
+      }),
+    );
+    store.tasks = new Map(tasks.map((t) => [t.id, t]));
+    return store;
+  }
+  const ids = (rows: { id: string }[]) => rows.map((t) => t.id);
+
+  afterEach(() => localStorage.clear());
+
+  it("shows every row up to the cap, and none hidden without one", () => {
+    expect(capRows(["a", "b", "c", "d"], MONTH_CAP)).toEqual({
+      shown: ["a", "b", "c", "d"],
+      hidden: 0,
+    });
+    expect(capRows(["a", "b", "c", "d", "e", "f"], null)).toEqual({
+      shown: ["a", "b", "c", "d", "e", "f"],
+      hidden: 0,
+    });
+    expect(capRows([], MONTH_CAP)).toEqual({ shown: [], hidden: 0 });
+  });
+
+  it("counts the rows past the cap after show completed", () => {
+    const store = thursday();
+    store.showCompleted = true;
+    const all = capRows(store.forDay(THU), MONTH_CAP);
+    expect(all.shown).toHaveLength(MONTH_CAP);
+    expect(all.hidden).toBe(2);
+    store.showCompleted = false;
+    const open = capRows(store.forDay(THU), MONTH_CAP);
+    expect(ids(open.shown)).toEqual(["a1", "a3", "a5", "a6"]);
+    expect(open.hidden).toBe(0);
+  });
+
+  it("counts the rows past the cap after the filter", () => {
+    const store = thursday();
+    store.showCompleted = true;
+    const filter = new Filter();
+    filter.open();
+    filter.draft = "odd";
+    const odd = capRows(store.forDay(THU).filter(filter.matches), MONTH_CAP);
+    expect(ids(odd.shown)).toEqual(["a1", "a3", "a5"]);
+    expect(odd.hidden).toBe(0);
+    filter.clear();
+    expect(capRows(store.forDay(THU).filter(filter.matches), MONTH_CAP).hidden).toBe(2);
   });
 });

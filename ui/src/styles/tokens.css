@@ -33,6 +33,8 @@
   --radius-bar: 14px;
   --glyph: 14px;
   --glyph-stroke: 1.5px;
+  /* The gap between a month's day cards. */
+  --grid-gap: 6px;
 
   --motion-fast: 120ms;
   --motion: 160ms;
@@ -49,6 +51,10 @@
   --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
   /* Anchored popovers (one shared look): lifted like the bar, with a hairline edge. */
   --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+  /* A month's day cards: a hairline lift off the ground. */
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  /* Weekend day cards: quieter than weekdays. */
+  --surface-weekend: #fafafa;
   --surface-hover: rgb(0 0 0 / 3.5%);
   --surface-selected: rgb(242 84 27 / 9%);
   --text: #18181b;
@@ -81,6 +87,8 @@
     --surface: #202024;
     --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
     --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --surface-weekend: #1b1b1e;
     --surface-hover: rgb(255 255 255 / 4.5%);
     --surface-selected: rgb(255 122 69 / 13%);
     --text: #f4f4f5;

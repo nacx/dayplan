@@ -24,8 +24,9 @@
   import { untrack, type Snippet } from "svelte";
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
-  import { dayKey, toPbDate } from "../day";
-  import { dayName, echoes } from "../view.svelte";
+  import { dayKey, isoWeek, toPbDate } from "../day";
+  import { isTextField } from "../keys";
+  import { dayName, echoes, MONTH_CAP } from "../view.svelte";
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
   import type { Filter } from "../filter.svelte";
@@ -65,6 +66,41 @@
   const focusedKey = $derived(dayKey(toPbDate(view.focused)));
   /** The focused day's rows. */
   const focusedRows = $derived(cells.find((c) => c.day === focusedKey)?.rows ?? []);
+  /** The weeks of the grid, seven cells each, in order (one for the week view). */
+  const weeks = $derived(
+    Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7)),
+  );
+  /** The weekday names over the month's columns, Monday first. */
+  const weekdays = $derived(
+    cells.slice(0, 7).map((c) => c.date.toLocaleDateString(undefined, { weekday: "short" })),
+  );
+  /** The month shown (the focused day's): other days are a neighbouring month's. */
+  const month = $derived(view.focused.getMonth());
+  /** The month week whose cells show every row ("+N more" expanded), by its Monday; null if none. */
+  let expandedWeek = $state<string | null>(null);
+  // A step to another period (or a switch of view) collapses the expanded week.
+  let shownPeriod: string | undefined;
+  $effect.pre(() => {
+    const key = `${view.mode}|${dayKey(toPbDate(view.period.from))}`;
+    if (key === shownPeriod) return;
+    shownPeriod = key;
+    expandedWeek = null;
+  });
+
+  /** Expands the week starting `monday`, or collapses it if it is the expanded one. */
+  function toggleWeek(monday: string) {
+    expandedWeek = expandedWeek === monday ? null : monday;
+  }
+
+  // Esc collapses an expanded week, before anything else it would do (slice 6's key table).
+  function keydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
+    if (e.key === "Escape" && expandedWeek !== null) {
+      expandedWeek = null;
+      e.preventDefault();
+    }
+  }
+
   /** The task whose title is being edited, if any (always in the focused day's cell). */
   let editingId = $state<string | null>(null);
   /** The task whose notes are shown, if any (always in the focused day's cell). */
@@ -155,41 +191,65 @@
   onleave={() => {}}
 />
 
+<svelte:window onkeydown={keydown} />
+
 {@render header()}
 
-<div class="grid {view.mode}">
-  {#each cells as c (c.day)}
-    <DayCell
-      {store}
-      day={c.date}
-      {today}
-      rows={c.rows}
-      cap={null}
-      wide={view.mode === "week" && c.day === focusedKey}
-      focused={c.day === focusedKey}
-      dimmed={false}
-      echoes={echoed}
-      selectedId={view.selectedId}
-      {editingId}
-      {expandedId}
-      leaving={(id) => grace.leaving.has(id) && !store.showCompleted}
-      dropAt={null}
-      adding={false}
-      {actions}
-      query={filter.query}
-      onselectday={() => selectDay(c.date)}
-      onselect={(id) => select(c.date, id)}
-      onedit={(id) => edit(c.date, id)}
-      oncommit={commit}
-      oncancel={() => (editingId = null)}
-      onexpand={(id) => expand(c.date, id)}
-      ondelete={remove}
-      onexpandweek={() => {}}
-      onadd={() => {}}
-      onaddclose={() => {}}
-    />
-  {/each}
-</div>
+{#snippet dayCell(c: (typeof cells)[number], week: string)}
+  {@const isMonth = view.mode === "month"}
+  <DayCell
+    {store}
+    day={c.date}
+    {today}
+    rows={c.rows}
+    cap={isMonth ? MONTH_CAP : null}
+    month={isMonth}
+    expanded={isMonth && expandedWeek === week}
+    wide={!isMonth && c.day === focusedKey}
+    focused={c.day === focusedKey}
+    dimmed={isMonth && c.date.getMonth() !== month}
+    echoes={echoed}
+    selectedId={view.selectedId}
+    {editingId}
+    {expandedId}
+    leaving={(id) => grace.leaving.has(id) && !store.showCompleted}
+    dropAt={null}
+    adding={false}
+    {actions}
+    query={filter.query}
+    onselectday={() => selectDay(c.date)}
+    onselect={(id) => select(c.date, id)}
+    onedit={(id) => edit(c.date, id)}
+    oncommit={commit}
+    oncancel={() => (editingId = null)}
+    onexpand={(id) => expand(c.date, id)}
+    ondelete={remove}
+    onexpandweek={() => toggleWeek(week)}
+    onadd={() => {}}
+    onaddclose={() => {}}
+  />
+{/snippet}
+
+{#if view.mode === "month"}
+  <div class="grid month">
+    <span class="wk"></span>
+    {#each weekdays as name, i (i)}
+      <span class="weekday" aria-hidden="true">{name}</span>
+    {/each}
+    {#each weeks as week (week[0].day)}
+      <span class="wk" title="Week {isoWeek(week[0].date)}">W{isoWeek(week[0].date)}</span>
+      {#each week as c (c.day)}
+        {@render dayCell(c, week[0].day)}
+      {/each}
+    {/each}
+  </div>
+{:else}
+  <div class="grid week">
+    {#each cells as c (c.day)}
+      {@render dayCell(c, cells[0].day)}
+    {/each}
+  </div>
+{/if}
 
 <style>
   .grid {
@@ -213,10 +273,33 @@
   .grid.week > :global(.cell.wide) {
     flex-grow: 3.2;
   }
-  /* The month: a week per row (slice 5 styles the cards). */
+  /*
+    The month: a narrow column of ISO week numbers, then a week of day cards per row, the
+    weekend's narrower.
+  */
   .grid.month {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: var(--space-2);
+    grid-template-columns: 30px repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, 0.7fr));
+    grid-auto-rows: auto;
+    gap: var(--grid-gap);
+  }
+  .grid.month > :global(.cell) {
+    min-height: 92px;
+  }
+  .weekday,
+  .wk {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .weekday {
+    padding: 0 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .wk {
+    padding-top: 7px;
+    text-align: right;
   }
 </style>

@@ -18,7 +18,7 @@
   import { onMount, tick } from "svelte";
   import { Window } from "@wailsio/runtime";
   import { createPlannerClient } from "./lib/api/client";
-  import { addDays } from "./lib/day";
+  import { addDays, monthParts } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
   import { isTextField } from "./lib/keys";
@@ -148,7 +148,14 @@
       >
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.8 5.8 8l4.2 4.2" /></svg>
       </button>
-      {#if grid}
+      {#if view.mode === "month"}
+        <!-- The month's title: "December" large, its year muted. -->
+        <span class="period month" aria-live="polite">
+          {#each monthParts(view.focused) as part, i (i)}
+            {#if part.type === "year"}<span class="year">{part.value}</span>{:else}{part.value}{/if}
+          {/each}
+        </span>
+      {:else if grid}
         <span class="period" aria-live="polite">{view.period.label}</span>
       {:else}
         <h1 aria-live="polite">{heading}</h1>
@@ -227,6 +234,17 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     white-space: nowrap;
+  }
+  /* The month view's title: large, the year set apart in a quieter tone. */
+  .period.month {
+    padding: 0 4px;
+    font-size: var(--text-xl);
+    text-transform: none;
+    letter-spacing: -0.01em;
+  }
+  .year {
+    font-weight: 400;
+    color: var(--text-muted);
   }
   button {
     all: unset;

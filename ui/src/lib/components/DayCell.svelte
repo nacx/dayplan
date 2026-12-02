@@ -25,6 +25,7 @@
   import { dayKey, isSameDay, longDay, toPbDate } from "../day";
   import type { DropTarget } from "../dnd";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
+  import { capRows } from "../view.svelte";
   import TaskRow from "./TaskRow.svelte";
 
   let {
@@ -32,6 +33,9 @@
     day,
     today,
     rows,
+    cap,
+    month,
+    expanded,
     wide,
     focused,
     dimmed,
@@ -50,6 +54,7 @@
     oncancel,
     onexpand,
     ondelete,
+    onexpandweek,
   }: {
     /** The store, read for the rows' links. */
     store: TaskStore;
@@ -58,8 +63,12 @@
     today: Date;
     /** The day's rows: forDay, filtered. */
     rows: Task[];
-    /** The most rows shown before "+N more"; null for no cap (week, or an expanded week). */
+    /** The most rows shown before "+N more"; null for no cap (week). */
     cap: number | null;
+    /** A month card (the day number, "Today", the cap) rather than a week column. */
+    month: boolean;
+    /** The cell's week is expanded: the cap is lifted, and "+N more" collapses it. */
+    expanded: boolean;
     /** Full TaskRows (the week's focused column) rather than compact ones. */
     wide: boolean;
     /** The focused (selected) day: the cell its selection and edit show in. */
@@ -102,13 +111,20 @@
   /** The open tasks, shown in a narrow column's heading. */
   const open = $derived(rows.filter((t) => !isDone(t)).length);
   const weekday = $derived(day.toLocaleDateString(undefined, { weekday: "short" }));
+  const isToday = $derived(isSameDay(day, today));
+  /** The rows shown and the number past the cap ("+N more"), after show completed and the filter. */
+  const capped = $derived(capRows(rows, expanded ? null : cap));
+  /** Rows past the cap, expanded or not: the cell has a "+N more" toggle. */
+  const over = $derived(cap !== null && rows.length > cap);
 </script>
 
 <section
   class="cell"
   data-day={key}
   class:wide
-  class:today={isSameDay(day, today)}
+  class:month
+  class:weekend={day.getDay() % 6 === 0}
+  class:today={isToday}
   class:selected={focused}
   class:outside={dimmed}
 >
@@ -119,14 +135,24 @@
     title={open > 0 ? `${longDay(day)} · ${open} open` : longDay(day)}
     onclick={onselectday}
   >
-    <span class="weekday">{weekday}</span>
-    <span class="date">{day.getDate()}</span>
+    {#if month}
+      <!-- The 1st names its month, so a neighbouring month's days read as such. -->
+      <span class="date">
+        {day.getDate() === 1
+          ? day.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+          : day.getDate()}
+      </span>
+      {#if isToday}<span class="now">Today</span>{/if}
+    {:else}
+      <span class="weekday">{weekday}</span>
+      <span class="date">{day.getDate()}</span>
+    {/if}
     {#if !wide && open > 0}
       <span class="open">{open}</span>
     {/if}
   </button>
   <ul class="rows" role="listbox" aria-label={longDay(day)}>
-    {#each rows as task (task.id)}
+    {#each capped.shown as task (task.id)}
       <TaskRow
         {task}
         {query}
@@ -159,6 +185,11 @@
       />
     {/each}
   </ul>
+  {#if over}
+    <button type="button" class="more" aria-expanded={expanded} onclick={onexpandweek}>
+      {expanded ? "Show less" : `+${capped.hidden} more`}
+    </button>
+  {/if}
 </section>
 
 <style>
@@ -223,5 +254,70 @@
     margin: 0;
     padding: 0;
     min-width: 0;
+  }
+
+  /*
+    The month's soft cards: rounded days on the grey ground, a hairline lift, quieter weekends,
+    neighbouring-month days outlined with no fill, today outlined in the accent.
+  */
+  .cell.month {
+    padding: var(--space-1) 3px var(--space-2);
+    background: var(--surface);
+    box-shadow: var(--card-shadow);
+  }
+  .cell.month.weekend {
+    background: var(--surface-weekend);
+  }
+  .cell.month.outside {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--separator);
+  }
+  .cell.month.today {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+  .month .day {
+    gap: 6px;
+    margin-bottom: 2px;
+    padding: 2px 5px;
+  }
+  .month.selected .day {
+    background: var(--surface-selected);
+  }
+  .month .date {
+    font-size: var(--text-sm);
+  }
+  .month.outside .date {
+    color: var(--text-faint);
+  }
+  .month.today .date {
+    color: var(--accent);
+  }
+  .now {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+  }
+  .more {
+    all: unset;
+    align-self: flex-start;
+    margin: 2px 0 0 3px;
+    padding: 1px 6px;
+    border-radius: var(--radius);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    transition:
+      background var(--motion-fast) var(--ease),
+      color var(--motion-fast) var(--ease);
+  }
+  .more:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .more:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--focus);
   }
 </style>

@@ -94,6 +94,19 @@ export function echoes(cells: readonly CellRows[]): Set<string> {
   return out;
 }
 
+/** The most rows a month cell shows before "+N more" (week columns are never capped). */
+export const MONTH_CAP = 4;
+
+/**
+ * A cell's rows under a cap: the first `cap` rows shown and the number left for "+N more". The
+ * rows are the cell's as shown (after show completed and the filter), so N counts only rows the
+ * user would see. No cap (null) shows them all.
+ */
+export function capRows<T>(rows: readonly T[], cap: number | null): { shown: T[]; hidden: number } {
+  if (cap === null || rows.length <= cap) return { shown: [...rows], hidden: 0 };
+  return { shown: rows.slice(0, cap), hidden: rows.length - cap };
+}
+
 /** The whole days from `a` to `b` (calendar days, so a 23- or 25-hour day still counts one). */
 function daysFrom(a: Date, b: Date): number {
   const ua = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
