@@ -140,6 +140,22 @@ service PlannerService {
   // is newer than the snapshot's. A client that falls behind gets an ABORTED error and should
   // start over.
   rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
+
+  // GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
+  // done, planned for today or an earlier day (carried over), and not snoozed past today.
+  // "Today" is the local day of the machine running the core.
+  // Errors: none in normal operation.
+  rpc GetPendingCount(GetPendingCountRequest) returns (GetPendingCountResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {get: "/v1/pendingCount"};
+  }
+
+  // WatchPendingCount streams the pending count (see GetPendingCount): the current value first,
+  // then each new value whenever it changes, because of any client's change or because the
+  // local day rolled over. A rollover that doesn't change the count sends nothing. A slow
+  // reader gets the latest value: the stream is never aborted for falling behind, and ends only
+  // when the client cancels or the server shuts down.
+  rpc WatchPendingCount(WatchPendingCountRequest) returns (stream WatchPendingCountResponse);
 }
 
 // Priority of a task. Unspecified means no priority.
@@ -452,4 +468,22 @@ message WatchChangesResponse {
   repeated Task upserted = 3;
   // Tasks removed by the change.
   repeated string removed_ids = 4;
+}
+
+// GetPendingCountRequest asks for the current pending count. It has no fields.
+message GetPendingCountRequest {}
+
+// GetPendingCountResponse carries the pending count.
+message GetPendingCountResponse {
+  // Count is the number of pending tasks today; 0 when there are none, never negative.
+  int32 count = 1;
+}
+
+// WatchPendingCountRequest opens a pending-count stream. It has no fields.
+message WatchPendingCountRequest {}
+
+// WatchPendingCountResponse is one value of the pending count.
+message WatchPendingCountResponse {
+  // Count is the number of pending tasks today; 0 when there are none, never negative.
+  int32 count = 1;
 }

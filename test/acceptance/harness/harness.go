@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,6 +37,29 @@ type fixedClock time.Time
 
 func (c fixedClock) Now() time.Time { return time.Time(c) }
 
+// SettableClock is a core.Clock whose time a test can move, e.g. past midnight.
+type SettableClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+// NewSettableClock returns a SettableClock set to now.
+func NewSettableClock(now time.Time) *SettableClock { return &SettableClock{now: now} }
+
+// Now returns the current time of the clock.
+func (c *SettableClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+// Set moves the clock to now.
+func (c *SettableClock) Set(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = now
+}
+
 // Now is the fixed "current time" every acceptance test runs at.
 var Now = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
 
@@ -46,13 +70,20 @@ var Today = &date.Date{Year: 2026, Month: 12, Day: 1}
 // server, exactly as main does, and returns a generated client for it.
 func NewClient(t testing.TB) dayplanv1connect.PlannerServiceClient {
 	t.Helper()
+	return NewClientWith(t, fixedClock(Now))
+}
+
+// NewClientWith is NewClient with the given clock and core options, for tests that move time
+// (a SettableClock) or tune the core (core.WithDayCheck).
+func NewClientWith(t testing.TB, clock core.Clock, opts ...core.Option) dayplanv1connect.PlannerServiceClient {
+	t.Helper()
 	ctx := context.Background()
 	store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "dayplan.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	planner, err := core.New(ctx, store, fixedClock(Now))
+	planner, err := core.New(ctx, store, clock, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

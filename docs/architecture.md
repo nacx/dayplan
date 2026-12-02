@@ -29,6 +29,7 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 | `internal/core` | The application. Defines `Planner` (what consumers use) and the `Store` and `Clock` seams it needs | `domain` |
 | `internal/store/sqlite` | `core.Store` on SQLite; the only importer of the driver | `core`, `domain` |
 | `internal/adapter/connectapi` | `core.Planner` as the Connect API; the only importer of generated API code | `core`, `domain`, `api` |
+| `internal/adapter/dockbadge` | Keeps the app icon's badge in sync with the pending count; drives the `Badge` port that `main.go` implements over Wails ([ADR 0016](adr/0016-pending-count-and-background-lifetime.md)) | stdlib (it gets the count channel from `main.go`) |
 | `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails | everything |
 | `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts` | generated TS in `ui/src/gen` |
 
@@ -44,6 +45,8 @@ Each seam has one implementation today; the interface exists because a second is
 | Adapter → core | `core.Planner` | `core.Service` | — |
 | Core → persistence | `core.Store` | SQLite | sync-capable or remote store |
 | Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
+| Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |
+| App → OS icon badge | `dockbadge.Badge` | Wails' dock service, in `main.go` | a Linux implementation, fakes in tests |
 | Time | `core.Clock` | `core.SystemClock` | fakes in tests |
 | UI → transport | Connect `Transport` in `client.ts` | same-origin fetch to the asset server | HTTP to a remote server |
 

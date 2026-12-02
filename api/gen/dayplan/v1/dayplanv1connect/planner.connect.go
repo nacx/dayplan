@@ -76,6 +76,12 @@ const (
 	// PlannerServiceWatchChangesProcedure is the fully-qualified name of the PlannerService's
 	// WatchChanges RPC.
 	PlannerServiceWatchChangesProcedure = "/dayplan.v1.PlannerService/WatchChanges"
+	// PlannerServiceGetPendingCountProcedure is the fully-qualified name of the PlannerService's
+	// GetPendingCount RPC.
+	PlannerServiceGetPendingCountProcedure = "/dayplan.v1.PlannerService/GetPendingCount"
+	// PlannerServiceWatchPendingCountProcedure is the fully-qualified name of the PlannerService's
+	// WatchPendingCount RPC.
+	PlannerServiceWatchPendingCountProcedure = "/dayplan.v1.PlannerService/WatchPendingCount"
 )
 
 // PlannerServiceClient is a client for the dayplan.v1.PlannerService service.
@@ -132,6 +138,17 @@ type PlannerServiceClient interface {
 	// is newer than the snapshot's. A client that falls behind gets an ABORTED error and should
 	// start over.
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest]) (*connect.ServerStreamForClient[v1.WatchChangesResponse], error)
+	// GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
+	// done, planned for today or an earlier day (carried over), and not snoozed past today.
+	// "Today" is the local day of the machine running the core.
+	// Errors: none in normal operation.
+	GetPendingCount(context.Context, *connect.Request[v1.GetPendingCountRequest]) (*connect.Response[v1.GetPendingCountResponse], error)
+	// WatchPendingCount streams the pending count (see GetPendingCount): the current value first,
+	// then each new value whenever it changes, because of any client's change or because the
+	// local day rolled over. A rollover that doesn't change the count sends nothing. A slow
+	// reader gets the latest value: the stream is never aborted for falling behind, and ends only
+	// when the client cancels or the server shuts down.
+	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest]) (*connect.ServerStreamForClient[v1.WatchPendingCountResponse], error)
 }
 
 // NewPlannerServiceClient constructs a client for the dayplan.v1.PlannerService service. By
@@ -212,22 +229,37 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("WatchChanges")),
 			connect.WithClientOptions(opts...),
 		),
+		getPendingCount: connect.NewClient[v1.GetPendingCountRequest, v1.GetPendingCountResponse](
+			httpClient,
+			baseURL+PlannerServiceGetPendingCountProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("GetPendingCount")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		watchPendingCount: connect.NewClient[v1.WatchPendingCountRequest, v1.WatchPendingCountResponse](
+			httpClient,
+			baseURL+PlannerServiceWatchPendingCountProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("WatchPendingCount")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // plannerServiceClient implements PlannerServiceClient.
 type plannerServiceClient struct {
-	getSnapshot    *connect.Client[v1.GetSnapshotRequest, v1.GetSnapshotResponse]
-	addTask        *connect.Client[v1.AddTaskRequest, v1.AddTaskResponse]
-	updateTask     *connect.Client[v1.UpdateTaskRequest, v1.UpdateTaskResponse]
-	completeTask   *connect.Client[v1.CompleteTaskRequest, v1.CompleteTaskResponse]
-	uncompleteTask *connect.Client[v1.UncompleteTaskRequest, v1.UncompleteTaskResponse]
-	startTask      *connect.Client[v1.StartTaskRequest, v1.StartTaskResponse]
-	stopTask       *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
-	deleteTask     *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
-	undo           *connect.Client[v1.UndoRequest, v1.UndoResponse]
-	redo           *connect.Client[v1.RedoRequest, v1.RedoResponse]
-	watchChanges   *connect.Client[v1.WatchChangesRequest, v1.WatchChangesResponse]
+	getSnapshot       *connect.Client[v1.GetSnapshotRequest, v1.GetSnapshotResponse]
+	addTask           *connect.Client[v1.AddTaskRequest, v1.AddTaskResponse]
+	updateTask        *connect.Client[v1.UpdateTaskRequest, v1.UpdateTaskResponse]
+	completeTask      *connect.Client[v1.CompleteTaskRequest, v1.CompleteTaskResponse]
+	uncompleteTask    *connect.Client[v1.UncompleteTaskRequest, v1.UncompleteTaskResponse]
+	startTask         *connect.Client[v1.StartTaskRequest, v1.StartTaskResponse]
+	stopTask          *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
+	deleteTask        *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
+	undo              *connect.Client[v1.UndoRequest, v1.UndoResponse]
+	redo              *connect.Client[v1.RedoRequest, v1.RedoResponse]
+	watchChanges      *connect.Client[v1.WatchChangesRequest, v1.WatchChangesResponse]
+	getPendingCount   *connect.Client[v1.GetPendingCountRequest, v1.GetPendingCountResponse]
+	watchPendingCount *connect.Client[v1.WatchPendingCountRequest, v1.WatchPendingCountResponse]
 }
 
 // GetSnapshot calls dayplan.v1.PlannerService.GetSnapshot.
@@ -285,6 +317,16 @@ func (c *plannerServiceClient) WatchChanges(ctx context.Context, req *connect.Re
 	return c.watchChanges.CallServerStream(ctx, req)
 }
 
+// GetPendingCount calls dayplan.v1.PlannerService.GetPendingCount.
+func (c *plannerServiceClient) GetPendingCount(ctx context.Context, req *connect.Request[v1.GetPendingCountRequest]) (*connect.Response[v1.GetPendingCountResponse], error) {
+	return c.getPendingCount.CallUnary(ctx, req)
+}
+
+// WatchPendingCount calls dayplan.v1.PlannerService.WatchPendingCount.
+func (c *plannerServiceClient) WatchPendingCount(ctx context.Context, req *connect.Request[v1.WatchPendingCountRequest]) (*connect.ServerStreamForClient[v1.WatchPendingCountResponse], error) {
+	return c.watchPendingCount.CallServerStream(ctx, req)
+}
+
 // PlannerServiceHandler is an implementation of the dayplan.v1.PlannerService service.
 type PlannerServiceHandler interface {
 	// GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
@@ -339,6 +381,17 @@ type PlannerServiceHandler interface {
 	// is newer than the snapshot's. A client that falls behind gets an ABORTED error and should
 	// start over.
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest], *connect.ServerStream[v1.WatchChangesResponse]) error
+	// GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
+	// done, planned for today or an earlier day (carried over), and not snoozed past today.
+	// "Today" is the local day of the machine running the core.
+	// Errors: none in normal operation.
+	GetPendingCount(context.Context, *connect.Request[v1.GetPendingCountRequest]) (*connect.Response[v1.GetPendingCountResponse], error)
+	// WatchPendingCount streams the pending count (see GetPendingCount): the current value first,
+	// then each new value whenever it changes, because of any client's change or because the
+	// local day rolled over. A rollover that doesn't change the count sends nothing. A slow
+	// reader gets the latest value: the stream is never aborted for falling behind, and ends only
+	// when the client cancels or the server shuts down.
+	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest], *connect.ServerStream[v1.WatchPendingCountResponse]) error
 }
 
 // NewPlannerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -415,6 +468,19 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("WatchChanges")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceGetPendingCountHandler := connect.NewUnaryHandler(
+		PlannerServiceGetPendingCountProcedure,
+		svc.GetPendingCount,
+		connect.WithSchema(plannerServiceMethods.ByName("GetPendingCount")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceWatchPendingCountHandler := connect.NewServerStreamHandler(
+		PlannerServiceWatchPendingCountProcedure,
+		svc.WatchPendingCount,
+		connect.WithSchema(plannerServiceMethods.ByName("WatchPendingCount")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/dayplan.v1.PlannerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PlannerServiceGetSnapshotProcedure:
@@ -439,6 +505,10 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceRedoHandler.ServeHTTP(w, r)
 		case PlannerServiceWatchChangesProcedure:
 			plannerServiceWatchChangesHandler.ServeHTTP(w, r)
+		case PlannerServiceGetPendingCountProcedure:
+			plannerServiceGetPendingCountHandler.ServeHTTP(w, r)
+		case PlannerServiceWatchPendingCountProcedure:
+			plannerServiceWatchPendingCountHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -490,4 +560,12 @@ func (UnimplementedPlannerServiceHandler) Redo(context.Context, *connect.Request
 
 func (UnimplementedPlannerServiceHandler) WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest], *connect.ServerStream[v1.WatchChangesResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchChanges is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) GetPendingCount(context.Context, *connect.Request[v1.GetPendingCountRequest]) (*connect.Response[v1.GetPendingCountResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.GetPendingCount is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest], *connect.ServerStream[v1.WatchPendingCountResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchPendingCount is not implemented"))
 }
