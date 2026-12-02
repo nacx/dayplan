@@ -25,12 +25,16 @@ import {
 } from "@connectrpc/connect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  LinkKind,
+  LinkRole,
   Phase,
   PlannerService,
   Priority,
+  TaskLinkSchema,
   TaskSchema,
   WatchChangesResponseSchema,
   type GetSnapshotRequest,
+  type SearchLinkCandidatesRequest,
   type Task,
 } from "../../gen/dayplan/v1/planner_pb";
 import { addDays, dayKey, toPbDate } from "../day";
@@ -465,14 +469,28 @@ describe("TaskStore mutations", () => {
   });
 });
 
+/** A task's state before and after a step of the fake core. */
+type FakeChange = { id: string; before?: Task; after?: Task };
+
+/** A link of the fake core, as domain.Link: `prereq` blocks (or is depended on by) `dependent`. */
+type FakeLink = { prereq: string; dependent: string; kind: LinkKind };
+
 /**
  * The kind of a fake core step (internal/core stepKind): only "update", "priority" and "move"
  * merge.
  */
 type FakeKind = "other" | "update" | "priority" | "move";
 
-/** One step of the fake core's undo history. */
-type FakeStep = { id: string; kind: FakeKind; before?: Task; after?: Task; session?: string };
+/** One step of the fake core's undo history: the tasks and link pairs it changed. */
+type FakeStep = {
+  tasks: FakeChange[];
+  links: { pair: string; before?: FakeLink; after?: FakeLink }[];
+  kind: FakeKind;
+  session?: string;
+};
+
+/** The key of the unordered pair of tasks `a` and `b`: one link at most per pair. */
+const pairOf = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /**
  * A fake core with an undo history, following internal/core: each command is one step, a step
@@ -481,63 +499,156 @@ type FakeStep = { id: string; kind: FakeKind; before?: Task; after?: Task; sessi
  * redo and the seal, a successful undo or redo seals, and an empty undo or redo, completing a done
  * task, setting the priority a task has or a move to where the task is keeps the revision. Moves
  * place the task with domain.RankBetween of its neighbours. `failNext` fails the next undo, redo,
- * priority change or move.
+ * priority change or move. Links are kept by pair like the core's: a link is live while both its tasks
+ * are, tasks are read with their live links and blocked state, a BLOCKED_BY link that would close
+ * a cycle fails with FailedPrecondition, and a link step changes both its tasks and their linked
+ * neighbours.
  */
 function fakeCore(initial: Task[]) {
   const tasks = new Map(initial.map((t) => [t.id, t]));
+  const links = new Map<string, FakeLink>();
   const core = {
     tasks,
+    links,
     revision: 1n,
     failNext: false,
     sealed: false,
     undo: [] as FakeStep[],
     redo: [] as FakeStep[],
+    /** Adds a link outside any command (the starting state). */
+    link(dependent: string, prereq: string, kind: LinkKind) {
+      links.set(pairOf(dependent, prereq), { prereq, dependent, kind });
+    },
+    /** The live tasks as reads return them, with their links and blocked state. */
+    read: () => [...tasks.keys()].map((id) => read(id)!),
   };
   const fail = () => {
     if (!core.failNext) return;
     core.failNext = false;
     throw new ConnectError("disk full", Code.Internal);
   };
-  const set = (id: string, t?: Task) => (t ? tasks.set(id, t) : tasks.delete(id));
+  const read = (id: string): Task | undefined => {
+    const t = tasks.get(id);
+    if (!t) return undefined;
+    const own = [];
+    for (const l of links.values()) {
+      const other = l.dependent === id ? l.prereq : l.prereq === id ? l.dependent : undefined;
+      if (!other || !tasks.has(other)) continue;
+      const hard = l.kind === LinkKind.BLOCKED_BY;
+      const role =
+        l.dependent === id
+          ? hard
+            ? LinkRole.BLOCKED_BY
+            : LinkRole.DEPENDS_ON
+          : hard
+            ? LinkRole.BLOCKS
+            : LinkRole.NEEDED_BY;
+      own.push(create(TaskLinkSchema, { taskId: other, role }));
+    }
+    own.sort((a, b) => a.role - b.role || (a.taskId < b.taskId ? -1 : 1));
+    const blocked = own.some(
+      (l) => l.role === LinkRole.BLOCKED_BY && tasks.get(l.taskId)!.phase !== Phase.DONE,
+    );
+    return { ...t, links: own, blocked };
+  };
+  /** The live tasks among `ids` and their linked neighbours, as reads return them. */
+  const affected = (ids: string[]) => {
+    const out = new Set(ids);
+    for (const l of links.values()) {
+      if (ids.includes(l.prereq) || ids.includes(l.dependent)) {
+        out.add(l.prereq).add(l.dependent);
+      }
+    }
+    return [...out].flatMap((id) => read(id) ?? []);
+  };
+  /** Whether `to` is reachable from `from` over live BLOCKED_BY links, skipping pair `skip`. */
+  const reaches = (from: string, to: string, skip: string) => {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (id === to) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const [pair, l] of links) {
+        const live = tasks.has(l.prereq) && tasks.has(l.dependent);
+        if (pair !== skip && live && l.kind === LinkKind.BLOCKED_BY && l.prereq === id) {
+          stack.push(l.dependent);
+        }
+      }
+    }
+    return false;
+  };
+  const apply = (step: FakeStep, state: "before" | "after") => {
+    for (const t of step.tasks) {
+      const v = t[state];
+      if (v) tasks.set(t.id, v);
+      else tasks.delete(t.id);
+    }
+    for (const l of step.links) {
+      const v = l[state];
+      if (v) links.set(l.pair, v);
+      else links.delete(l.pair);
+    }
+  };
+  /** The task a step changes, for merging: its first task ("" for a link step). */
+  const taskOf = (s: FakeStep) => s.tasks[0]?.id ?? "";
   const merges = (top: FakeStep, s: FakeStep) => {
-    if (core.sealed || core.redo.length || top.kind !== s.kind || top.id !== s.id) return false;
+    if (core.sealed || core.redo.length || top.kind !== s.kind || taskOf(top) !== taskOf(s)) {
+      return false;
+    }
     if (s.kind === "update" || s.kind === "move") return !!s.session && top.session === s.session;
     return s.kind === "priority";
   };
-  const record = (id: string, after: Task | undefined, kind: FakeKind = "other", session = "") => {
-    const s = { id, kind, before: tasks.get(id), after, session };
-    set(id, after);
+  const record = (step: FakeStep) => {
+    apply(step, "after");
     core.revision++;
     const top = core.undo.at(-1);
-    const merge = !!top && merges(top, s);
+    const merge = !!top && merges(top, step);
     core.sealed = false;
     if (top && merge) {
-      top.after = after;
-    } else {
-      core.redo = [];
-      core.undo.push(s);
+      top.tasks[0].after = step.tasks[0].after;
+      return;
     }
-    return { task: after, revision: core.revision };
+    core.redo = [];
+    core.undo.push(step);
   };
-  const move = (from: FakeStep[], to: FakeStep[], state: (s: FakeStep) => Task | undefined) => {
+  const change = (id: string, after: Task | undefined, kind: FakeKind = "other", session = "") => {
+    record({ tasks: [{ id, before: tasks.get(id), after }], links: [], kind, session });
+    return { task: read(id), revision: core.revision };
+  };
+  const relink = (a: string, b: string, after?: FakeLink) => {
+    const pair = pairOf(a, b);
+    const before = links.get(pair);
+    if (!tasks.has(a) || !tasks.has(b)) throw new ConnectError("no task", Code.NotFound);
+    const same = before?.prereq === after?.prereq && before?.kind === after?.kind;
+    if (same) return { upserted: [], revision: core.revision };
+    if (after?.kind === LinkKind.BLOCKED_BY && reaches(after.dependent, after.prereq, pair)) {
+      throw new ConnectError("link would create a cycle", Code.FailedPrecondition);
+    }
+    record({ tasks: [], links: [{ pair, before, after }], kind: "other" });
+    return { upserted: affected([a, b]), revision: core.revision };
+  };
+  const move = (from: FakeStep[], to: FakeStep[], state: "before" | "after") => {
     fail();
     const s = from.pop();
     if (!s) return { revision: core.revision };
     to.push(s);
-    const t = state(s);
-    set(s.id, t);
+    apply(s, state);
     core.revision++;
     core.sealed = true;
-    return { upserted: t ? [t] : [], removedIds: t ? [] : [s.id], revision: core.revision };
+    const ids = [...s.tasks.map((t) => t.id), ...s.links.flatMap((l) => l.pair.split("|"))];
+    const removedIds = s.tasks.filter((t) => !t[state]).map((t) => t.id);
+    return { upserted: affected(ids), removedIds, revision: core.revision };
   };
   const handlers: Partial<ServiceImpl<typeof PlannerService>> = {
-    addTask: (req) => record(req.taskId, task(req.taskId, "9", req.title)),
+    addTask: (req) => change(req.taskId, task(req.taskId, "9", req.title)),
     updateTask: (req) => {
       const t = { ...tasks.get(req.task!.id)! };
       const paths = req.updateMask?.paths ?? [];
       if (paths.includes("title")) t.title = req.task!.title;
       if (paths.includes("notes")) t.notes = req.task!.notes;
-      return record(t.id, t, "update", req.editSession);
+      return change(t.id, t, "update", req.editSession);
     },
     moveTask: (req) => {
       if (core.failNext) {
@@ -553,24 +664,31 @@ function fakeCore(initial: Task[]) {
       const before = sibs.find((s) => s.id === req.beforeTaskId);
       const next = sibs.find((s) => s.rank > t.rank);
       if (dayKey(day) === dayKey(t.day) && before === next)
-        return { task: t, revision: core.revision };
+        return { task: read(t.id), revision: core.revision };
       const rank = rankBetween(after?.rank ?? "", before?.rank ?? "");
-      return record(t.id, { ...t, day, rank }, "move", req.moveSession);
+      return change(t.id, { ...t, day, rank }, "move", req.moveSession);
     },
     completeTask: (req) => {
       const t = tasks.get(req.taskId)!;
-      if (t.phase === Phase.DONE) return { task: t, revision: core.revision };
-      return record(t.id, { ...t, phase: Phase.DONE });
+      if (t.phase === Phase.DONE) return { task: read(t.id), revision: core.revision };
+      return change(t.id, { ...t, phase: Phase.DONE });
     },
     setPriority: (req) => {
       fail();
       const t = tasks.get(req.taskId)!;
-      if (t.priority === req.priority) return { task: t, revision: core.revision };
-      return record(t.id, { ...t, priority: req.priority! }, "priority");
+      if (t.priority === req.priority) return { task: read(t.id), revision: core.revision };
+      return change(t.id, { ...t, priority: req.priority! }, "priority");
     },
-    deleteTask: (req) => ({ revision: record(req.taskId, undefined).revision }),
-    undo: () => move(core.undo, core.redo, (s) => s.before),
-    redo: () => move(core.redo, core.undo, (s) => s.after),
+    deleteTask: (req) => ({ revision: change(req.taskId, undefined).revision }),
+    linkTasks: (req) =>
+      relink(req.taskId, req.prerequisiteTaskId, {
+        prereq: req.prerequisiteTaskId,
+        dependent: req.taskId,
+        kind: req.kind,
+      }),
+    unlinkTasks: (req) => relink(req.taskId, req.otherTaskId),
+    undo: () => move(core.undo, core.redo, "before"),
+    redo: () => move(core.redo, core.undo, "after"),
   };
   return { core, handlers };
 }
@@ -1018,6 +1136,221 @@ describe("TaskStore.move", () => {
     await new Promise((r) => setTimeout(r));
     expect(calls).toEqual([]); // nothing was sent
 
+    store.stop();
+  });
+});
+
+/**
+ * Each task's live links and blocked state, sorted by ID: `id blocked? role:other,…`. Links to
+ * tasks not in `tasks` are left out, as the core hides links of deleted tasks.
+ */
+function relations(tasks: Map<string, Task>, blocked: (id: string) => boolean) {
+  return [...tasks.values()]
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .map((t) => {
+      const links = t.links
+        .filter((l) => tasks.has(l.taskId))
+        .map((l) => `${LinkRole[l.role]}:${l.taskId}`);
+      return `${t.id}${blocked(t.id) ? " blocked" : ""} ${links.join(",")}`.trim();
+    });
+}
+
+describe("TaskStore links", () => {
+  /** A store over a fake core with tasks a, b and c and the given links (dependent, prereq). */
+  async function linkedStore(...initial: [string, string, LinkKind][]) {
+    const { core, handlers } = fakeCore([task("a", "1"), task("b", "2"), task("c", "3")]);
+    for (const [dependent, prereq, kind] of initial) core.link(dependent, prereq, kind);
+    const { store } = await startedStore(core.read(), handlers);
+    const coreRelations = () => {
+      const view = new Map(core.read().map((t) => [t.id, t]));
+      return relations(view, (id) => view.get(id)!.blocked);
+    };
+    const shown = () => relations(store.tasks, (id) => store.blocked(id));
+    const matchesCore = () => vi.waitFor(() => expect(shown()).toEqual(coreRelations()));
+    return { core, store, shown, matchesCore };
+  }
+
+  it("show a link at once and undo and redo it as one step of both tasks", async () => {
+    const { core, store, shown, matchesCore } = await linkedStore();
+
+    store.link("b", "a", LinkKind.BLOCKED_BY);
+    expect(shown()).toEqual(["a BLOCKS:b", "b blocked BLOCKED_BY:a", "c"]); // before any answer
+    await matchesCore();
+    expect(core.links.size).toBe(1);
+
+    store.undo();
+    expect(shown()).toEqual(["a", "b", "c"]);
+    await matchesCore();
+    expect(core.links.size).toBe(0);
+
+    store.redo();
+    expect(shown()).toEqual(["a BLOCKS:b", "b blocked BLOCKED_BY:a", "c"]);
+    await matchesCore();
+    expect(core.undo).toHaveLength(1);
+    expect(store.notice).toBeNull();
+    store.stop();
+  });
+
+  it("replace a link in one step, and undo restores the previous kind and direction", async () => {
+    const { core, store, shown, matchesCore } = await linkedStore(["b", "a", LinkKind.BLOCKED_BY]);
+    expect(shown()).toEqual(["a BLOCKS:b", "b blocked BLOCKED_BY:a", "c"]);
+
+    store.link("a", "b", LinkKind.DEPENDS_ON);
+    expect(shown()).toEqual(["a DEPENDS_ON:b", "b NEEDED_BY:a", "c"]);
+    await matchesCore();
+
+    store.undo();
+    expect(shown()).toEqual(["a BLOCKS:b", "b blocked BLOCKED_BY:a", "c"]);
+    await matchesCore();
+    expect(core.links.get("a|b")?.kind).toBe(LinkKind.BLOCKED_BY);
+    store.stop();
+  });
+
+  it("unlink in one step, and undo restores the link", async () => {
+    const { store, shown, matchesCore } = await linkedStore(["b", "a", LinkKind.BLOCKED_BY]);
+
+    store.unlink("a", "b");
+    expect(shown()).toEqual(["a", "b", "c"]);
+    await matchesCore();
+    store.undo();
+    expect(shown()).toEqual(["a BLOCKS:b", "b blocked BLOCKED_BY:a", "c"]);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("roll back a link the core rejects as a cycle, with the notice", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { core, store, shown } = await linkedStore(
+      ["b", "a", LinkKind.BLOCKED_BY],
+      ["c", "b", LinkKind.BLOCKED_BY],
+    );
+    const before = shown();
+
+    store.link("a", "c", LinkKind.BLOCKED_BY);
+    expect(store.blocked("a")).toBe(true);
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
+    expect(shown()).toEqual(before);
+    expect(core.undo).toHaveLength(0);
+
+    // The rejected link left no step: the next undo has nothing to revert.
+    const revision = core.revision;
+    store.undo();
+    expect(shown()).toEqual(before);
+    await vi.waitFor(() => expect(store.revision).toBe(revision));
+    vi.restoreAllMocks();
+    store.stop();
+  });
+
+  it("unblock dependents at once when a blocker is completed or deleted", async () => {
+    const { store, matchesCore } = await linkedStore(
+      ["b", "a", LinkKind.BLOCKED_BY],
+      ["c", "a", LinkKind.DEPENDS_ON],
+    );
+    expect(store.blocked("b")).toBe(true);
+
+    store.complete("a");
+    expect(store.blocked("b")).toBe(false);
+    await matchesCore();
+    store.undo();
+    expect(store.blocked("b")).toBe(true);
+    await matchesCore();
+
+    store.remove("a");
+    expect(store.blocked("b")).toBe(false);
+    await matchesCore();
+    store.undo(); // the link comes back with the task
+    expect(store.blocked("b")).toBe(true);
+    expect(store.linksOf("c").map((l) => l.taskId)).toEqual(["a"]);
+    await matchesCore();
+    store.stop();
+  });
+});
+
+describe("TaskStore related tasks", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the other ends of links outside the range, after a resync too", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const far = (id: string) => ({ ...task(id, "1"), day: toPbDate(addDays(new Date(), 60)) });
+    const linked = (id: string, other: string) => ({
+      ...task(id, "1"),
+      links: [create(TaskLinkSchema, { taskId: other, role: LinkRole.BLOCKED_BY })],
+    });
+    const drop = deferred();
+    let watches = 0;
+    const transport = createRouterTransport(({ service }) => {
+      service(PlannerService, {
+        // Page 1 is loaded fresh and page 2 merged in, at start and on every resync.
+        getSnapshot: (req) =>
+          req.pageToken === ""
+            ? { tasks: [linked("a", "x")], related: [far("x")], revision: 1n, nextPageToken: "p2" }
+            : { tasks: [linked("b", "y")], related: [far("y")], revision: 1n },
+        async *watchChanges(_req, ctx) {
+          watches++;
+          yield { revision: 0n };
+          if (watches === 1) {
+            await drop.promise;
+            throw new ConnectError("fell behind", Code.Aborted);
+          }
+          await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));
+        },
+      });
+    });
+    const store = new TaskStore(createClient(PlannerService, transport));
+    await store.start();
+    await vi.waitFor(() => expect(store.tasks.has("y")).toBe(true));
+    expect([...store.tasks.keys()].sort()).toEqual(["a", "b", "x", "y"]);
+    expect(store.blocked("a")).toBe(true);
+    expect(titles(store)).toEqual(["a", "b"]); // related tasks show on their own day only
+
+    drop.resolve();
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.waitFor(() => expect(watches).toBe(2));
+    await vi.waitFor(() => expect(store.tasks.has("y")).toBe(true));
+    expect([...store.tasks.keys()].sort()).toEqual(["a", "b", "x", "y"]);
+    expect(store.blocked("a")).toBe(true);
+    expect(store.blocked("b")).toBe(true);
+    store.stop();
+  });
+});
+
+describe("TaskStore.searchCandidates", () => {
+  it("asks the core and lets the latest search win", async () => {
+    const first = deferred();
+    const requests: SearchLinkCandidatesRequest[] = [];
+    const { store } = await startedStore([task("a", "1"), task("b", "2")], {
+      async searchLinkCandidates(req) {
+        requests.push(req);
+        if (req.query === "b") await first.promise;
+        return { candidates: [{ task: task("b", "2", `${req.query} match`) }] };
+      },
+    });
+
+    const stale = store.searchCandidates("a", "b", new Date());
+    const latest = await store.searchCandidates("a", "bu", new Date());
+    first.resolve();
+    expect(latest?.map((c) => c.task?.title)).toEqual(["bu match"]);
+    expect(await stale).toBeNull();
+    expect(requests.map((r) => [r.taskId, r.query, r.day])).toEqual([
+      ["a", "b", today],
+      ["a", "bu", today],
+    ]);
+    store.stop();
+  });
+
+  it("resolves to null when the search fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { store } = await startedStore([task("a", "1")], {
+      searchLinkCandidates: () => {
+        throw new ConnectError("disk full", Code.Internal);
+      },
+    });
+    expect(await store.searchCandidates("a", "x", new Date())).toBeNull();
+    vi.restoreAllMocks();
     store.stop();
   });
 });

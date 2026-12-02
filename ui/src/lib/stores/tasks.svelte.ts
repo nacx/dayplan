@@ -32,13 +32,17 @@ import {
   Phase,
   type Priority,
   TaskSchema,
+  type LinkCandidate,
+  type LinkKind,
   type Task,
+  type TaskLink,
   type WatchChangesResponse,
 } from "../../gen/dayplan/v1/planner_pb";
 import { clientId, type PlannerClient } from "../api/client";
 import { addDays, dayKey, toPbDate } from "../day";
 import { loadPref, savePref } from "../prefs";
 import { errors } from "../errors.svelte";
+import { isBlocked, predictLink, predictUnlink } from "../links";
 import type { MoveTarget } from "../order";
 import { rankBetween } from "../rank";
 
@@ -89,6 +93,8 @@ type Op =
       before?: string;
       session?: string;
     }
+  | { kind: "link"; dependent: string; prereq: string; linkKind: LinkKind }
+  | { kind: "unlink"; a: string; b: string }
   | { kind: "undo" | "redo"; changes: Task[]; removed: string[] }; // predicted from the mirror
 
 /**
@@ -134,6 +140,8 @@ export class TaskStore {
   #retries = 0;
   /** The ID of the last notice. */
   #noticeId = 0;
+  /** The candidate search in flight, aborted when a newer one starts. */
+  #search: AbortController | undefined;
 
   constructor(client: PlannerClient) {
     this.#client = client;
@@ -265,11 +273,12 @@ export class TaskStore {
   }
 
   /**
-   * Pages a range's snapshot into the confirmed base, from `token` (the first page when
-   * undefined) to the last page, or `limit` pages. Each page is merged in and rendered as it
-   * arrives, unless the load is `fresh`: then the pages build a new base that replaces the current
-   * one, at the first page's revision, once they are all in (the caller renders it). Returns the
-   * next page token: "" after the last page.
+   * Pages a range's snapshot into the confirmed base, from `token` (the first page when undefined)
+   * to the last page, or `limit` pages. Each page brings its tasks and their related tasks (the
+   * other ends of their links). Each page is merged in and rendered as it arrives, unless the load
+   * is `fresh`: then the pages build a new base that replaces the current one, at the first page's
+   * revision, once they are all in (the caller renders it). Returns the next page token: "" after
+   * the last page.
    */
   async #loadRange(
     range: { from: PbDate; to: PbDate },
@@ -283,10 +292,11 @@ export class TaskStore {
         { signal: this.#abort.signal },
       );
       revision ??= page.revision;
+      const tasks = [...page.tasks, ...page.related];
       if (base) {
-        for (const t of page.tasks) base.set(t.id, t);
+        for (const t of tasks) base.set(t.id, t);
       } else {
-        this.#base = this.#applyChange(this.#base, page.tasks, []);
+        this.#base = this.#applyChange(this.#base, tasks, []);
         this.#render();
       }
       token = page.nextPageToken;
@@ -447,16 +457,65 @@ export class TaskStore {
     this.#intent(id, { kind: "setPriority", id, priority });
   }
 
+  /**
+   * Links task `dependent` to `prereq` with `kind` (blocked by or depends on), replacing any link
+   * between the two. One undo step.
+   */
+  link(dependent: string, prereq: string, kind: LinkKind): void {
+    this.#intentMany([dependent, prereq], { kind: "link", dependent, prereq, linkKind: kind });
+  }
+
+  /** Removes the link between tasks `a` and `b`, whatever its kind or direction. One undo step. */
+  unlink(a: string, b: string): void {
+    this.#intentMany([a, b], { kind: "unlink", a, b });
+  }
+
+  /** Whether the task is blocked in the view: an unfinished task blocks it (links.ts). */
+  blocked(id: string): boolean {
+    const t = this.tasks.get(id);
+    return !!t && isBlocked(t, this.tasks);
+  }
+
+  /** The task's live links in the view, by role then the other task's ID. */
+  linksOf(id: string): TaskLink[] {
+    return this.tasks.get(id)?.links ?? [];
+  }
+
+  /**
+   * The tasks `forId` can be linked to whose title matches `query` (the tasks of `near` when
+   * empty), closest to `near` first. The latest search wins: a search superseded by a newer one,
+   * or one that fails, resolves to null, so the caller keeps showing what it has.
+   */
+  async searchCandidates(
+    forId: string,
+    query: string,
+    near: Date,
+  ): Promise<LinkCandidate[] | null> {
+    this.#search?.abort();
+    const search = new AbortController();
+    this.#search = search;
+    try {
+      const req = { taskId: forId, query, day: toPbDate(near) };
+      const res = await this.#client.searchLinkCandidates(req, { signal: search.signal });
+      return search.signal.aborted ? null : res.candidates;
+    } catch (err) {
+      if (!search.signal.aborted) errors.warn(err, "Couldn't search tasks to link");
+      return null;
+    } finally {
+      if (this.#search === search) this.#search = undefined;
+    }
+  }
+
   /** Reverts this client's most recent step. With nothing to undo nothing changes. */
   undo(): void {
     const r = this.#mirror.undo();
-    this.#push({ kind: "undo", ...restore(r?.step.id, r?.step.before) }, r?.recorded);
+    this.#push({ kind: "undo", ...restore(r?.step, "before") }, r?.recorded);
   }
 
   /** Re-applies this client's most recently undone step. With nothing to redo nothing changes. */
   redo(): void {
     const r = this.#mirror.redo();
-    this.#push({ kind: "redo", ...restore(r?.step.id, r?.step.after) }, r?.recorded);
+    this.#push({ kind: "redo", ...restore(r?.step, "after") }, r?.recorded);
   }
 
   /** Pushes the op of a user intent on task `id` and records it as a step in the undo mirror. */
@@ -470,6 +529,21 @@ export class TaskStore {
       after: this.tasks.get(id),
       session,
     });
+  }
+
+  /**
+   * Pushes the op of a user intent that changes several tasks (`ids`, the first one the step's
+   * own) and records it as one step in the undo mirror.
+   */
+  #intentMany(ids: string[], op: Op): void {
+    const before = ids.map((id) => this.tasks.get(id));
+    const p = this.#push(op);
+    const [first, ...also] = ids.map((id, i) => ({
+      id,
+      before: before[i],
+      after: this.tasks.get(id),
+    }));
+    p.recorded = this.#mirror.record({ ...first, kind: op.kind, also });
   }
 
   /** Applies the op to the view at once and queues it to be sent after the previous ones. */
@@ -553,6 +627,21 @@ export class TaskStore {
         const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
         return { revision: res.revision, upserted: [], removedIds: [op.id] };
       }
+      case "link": {
+        const req = {
+          clientId,
+          taskId: op.dependent,
+          prerequisiteTaskId: op.prereq,
+          kind: op.linkKind,
+        };
+        const res = await this.#client.linkTasks(req, opts);
+        return { revision: res.revision, upserted: res.upserted, removedIds: [] };
+      }
+      case "unlink": {
+        const req = { clientId, taskId: op.a, otherTaskId: op.b };
+        const res = await this.#client.unlinkTasks(req, opts);
+        return { revision: res.revision, upserted: res.upserted, removedIds: [] };
+      }
       case "undo":
         return await this.#client.undo({ clientId }, opts);
       case "redo":
@@ -600,6 +689,10 @@ export class TaskStore {
       case "undo":
       case "redo":
         return this.#applyChange(view, op.changes, op.removed);
+      case "link":
+        return predictLink(view, op.dependent, op.prereq, op.linkKind);
+      case "unlink":
+        return predictUnlink(view, op.a, op.b);
     }
     const t = view.get(op.id);
     if (!t) return view;
@@ -677,18 +770,28 @@ export class TaskStore {
 
   stop(): void {
     this.#abort.abort();
+    this.#search?.abort();
   }
 }
 
-/** One step of this client's undo history: a task's state before and after an intent. */
-type Step = {
+/** A task's state before and after an intent. */
+type TaskChange = {
   id: string;
-  /** The intent's op kind: only steps of the same kind may merge. */
-  kind: Op["kind"];
   /** The task before the intent; undefined when it was absent (an add). */
   before?: Task;
   /** The task after the intent; undefined when it is absent (a delete). */
   after?: Task;
+};
+
+/**
+ * One step of this client's undo history: the states of the task an intent changed and, for an
+ * intent on several tasks (a link), of the others (`also`).
+ */
+type Step = TaskChange & {
+  /** The intent's op kind: only steps of the same kind may merge. */
+  kind: Op["kind"];
+  /** The other tasks the intent changed. */
+  also?: TaskChange[];
   /** The edit session of an update or the move session of a keyboard run: one session is one step. */
   session?: string;
 };
@@ -758,7 +861,7 @@ class UndoMirror {
     };
     return {
       confirmed: (c) => {
-        s.after = stateIn(c, s.id, s.after);
+        for (const t of changesOf(s)) t.after = stateIn(c, t.id, t.after);
       },
       unchanged: back,
       failed: back,
@@ -794,7 +897,7 @@ class UndoMirror {
       step,
       recorded: {
         confirmed: (c) => {
-          step.before = stateIn(c, step.id, step.before);
+          for (const t of changesOf(step)) t.before = stateIn(c, t.id, t.before);
         },
         // The core had nothing to undo: the step was never in its history.
         unchanged: () => {
@@ -820,7 +923,7 @@ class UndoMirror {
       step,
       recorded: {
         confirmed: (c) => {
-          step.after = stateIn(c, step.id, step.after);
+          for (const t of changesOf(step)) t.after = stateIn(c, t.id, t.after);
         },
         unchanged: () => {
           drop(this.#undo, step);
@@ -834,10 +937,21 @@ class UndoMirror {
   }
 }
 
-/** The change that puts task `id` in `state` (undefined = absent); none without an ID. */
-function restore(id: string | undefined, state: Task | undefined) {
-  if (state) return { changes: [state], removed: [] };
-  return { changes: [], removed: id ? [id] : [] };
+/** The change that puts each task of `step` in its `state` (undefined = absent). */
+function restore(step: Step | undefined, state: "before" | "after") {
+  const changes: Task[] = [];
+  const removed: string[] = [];
+  for (const t of step ? changesOf(step) : []) {
+    const s = t[state];
+    if (s) changes.push(s);
+    else removed.push(t.id);
+  }
+  return { changes, removed };
+}
+
+/** Every task change of a step: its own and the others'. */
+function changesOf(step: Step): TaskChange[] {
+  return [step, ...(step.also ?? [])];
 }
 
 /** Task `id`'s state after a change: upserted, removed (undefined) or untouched (`fallback`). */
