@@ -18,8 +18,7 @@
 
 Every acceptance criterion of the dock-badge feature and where it is tested. AC-1..AC-4 are
 API-level tests in this folder (package `dockbadge_test`, one test per AC, each marked with a
-`// AC-n: ...` comment). AC-5 has no API path (no command can snooze a task yet), so it is a
-core unit test. AC-6..AC-9 are app-shell behaviour (Dock badge, window lifetime) that can't run
+`// AC-n: ...` comment). AC-5 is withdrawn. AC-6..AC-9 are app-shell behaviour (Dock badge, window lifetime) that can't run
 under `go test`: they are checked manually on the installed app, with the badge wiring of AC-6
 also unit-tested.
 
@@ -29,7 +28,7 @@ also unit-tested.
 | AC-2 | Count with nothing pending | Given no tasks, or only Done tasks, subtasks and future tasks, When a consumer reads the pending count, Then it is 0. | `test/acceptance/dock-badge/pending_test.go` (`TestAC2_CountWithNothingPending`) |
 | AC-3 | Notified on every change | Given a consumer watching the pending count, When a task is added, completed, uncompleted or deleted, and when such a change is undone and redone, Then the consumer receives the new count after each change, equal to a fresh read. | `test/acceptance/dock-badge/pending_test.go` (`TestAC3_NotifiedOnEveryChange`) |
 | AC-4 | Notified at midnight | Given a consumer watching the pending count and a task planned for tomorrow, When the local day rolls over to tomorrow with no command, Then the consumer receives the new count, which now includes that task. | `test/acceptance/dock-badge/pending_test.go` (`TestAC4_NotifiedAtMidnight`) |
-| AC-5 | Snoozed tasks are not counted | Given an unfinished top-level task for today whose `snoozed_until` is a later day, When the pending count is computed, Then it is not counted; and it is counted again once today reaches its `snoozed_until` day. | core unit: `internal/core/pending_test.go` (`PendingCount` over a `memStore` with a snoozed task) and `internal/domain/task_test.go` |
+| AC-5 | Withdrawn | Withdrawn: the product no longer has a way to postpone a task, so there is nothing to exclude. | none |
 | AC-6 | Dock badge shows the count | Given the app is running, When the pending count is N > 0, the Dock icon shows the badge "N" (exact number); when it is 0, no badge; And the badge follows every change, including at midnight. | unit: `internal/adapter/dockbadge/dockbadge_test.go` (`Label`, `Run`); manual, installed app (checklist below) |
 | AC-7 | Close hides the window and keeps the app running | Given the window is visible, When the user clicks the close button or presses Cmd+W, Then the window hides, the app keeps running, and the Dock badge keeps updating. | manual, installed app (checklist below) |
 | AC-8 | Dock click reopens the window as it was | Given the window was hidden by closing it, When the user clicks the Dock icon, Then the window shows and becomes active, on the same day, with the same selection, show-completed setting and undo history. | manual, installed app (checklist below) |
