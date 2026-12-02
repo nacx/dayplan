@@ -94,7 +94,7 @@ func run() error {
 	var quitting atomic.Bool
 
 	app := application.New(application.Options{
-		Name:        "dayplan",
+		Name:        "Dayplan",
 		Description: "A minimalist day planner",
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(ui),
@@ -116,7 +116,7 @@ func run() error {
 	})
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:     "dayplan",
+		Title:     "Dayplan",
 		Width:     780,
 		Height:    680,
 		MinWidth:  420,

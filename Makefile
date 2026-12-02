@@ -15,6 +15,8 @@
 # dayplan build. `make help` lists the targets. macOS only for now (see docs/adr/0001).
 
 APP      := dayplan
+# The macOS bundle and display name. The binary, module and data dir stay lowercase.
+APP_NAME := Dayplan
 BIN      := bin
 UI       := ui
 API      := api
@@ -59,29 +61,29 @@ dev: ui-deps ## Run the app with hot reload (Go rebuilds, Vite HMR for the UI)
 
 .PHONY: run
 run: build ## Build and run the production app
-	./$(BIN)/$(APP).app/Contents/MacOS/$(APP)
+	./$(BIN)/$(APP_NAME).app/Contents/MacOS/$(APP)
 
 ##@ Build
 
 .PHONY: build
 build: ui-build ## Build the production .app bundle into bin/
 	go build $(PROD_FLAGS) -o $(BIN)/$(APP) .
-	$(call bundle,$(APP).app,Info.plist)
+	$(call bundle,$(APP_NAME).app,Info.plist)
 
 .PHONY: install
-install: build ## Build and install dayplan.app into INSTALL_DIR (default ~/Applications)
+install: build ## Build and install Dayplan.app into INSTALL_DIR (default ~/Applications)
 	@$(call quit_app)
 	mkdir -p "$(INSTALL_DIR)"
-	rm -rf "$(INSTALL_DIR)/$(APP).app"
-	ditto "$(BIN)/$(APP).app" "$(INSTALL_DIR)/$(APP).app"
+	rm -rf "$(INSTALL_DIR)/$(APP_NAME).app"
+	ditto "$(BIN)/$(APP_NAME).app" "$(INSTALL_DIR)/$(APP_NAME).app"
 	@# Re-register so Finder and the Dock pick up a changed icon or Info.plist.
-	$(LSREGISTER) -f "$(INSTALL_DIR)/$(APP).app"
+	$(LSREGISTER) -f "$(INSTALL_DIR)/$(APP_NAME).app"
 
 .PHONY: uninstall
-uninstall: ## Remove dayplan.app from INSTALL_DIR (keeps your data)
+uninstall: ## Remove Dayplan.app from INSTALL_DIR (keeps your data)
 	@$(call quit_app)
-	-$(LSREGISTER) -u "$(INSTALL_DIR)/$(APP).app" 2>/dev/null
-	rm -rf "$(INSTALL_DIR)/$(APP).app"
+	-$(LSREGISTER) -u "$(INSTALL_DIR)/$(APP_NAME).app" 2>/dev/null
+	rm -rf "$(INSTALL_DIR)/$(APP_NAME).app"
 
 .PHONY: gen
 gen: ui-deps ## Regenerate API code (Go, TS, OpenAPI) from api/*.proto
@@ -202,13 +204,13 @@ build-dev:
 	go build $(DEV_FLAGS) -o $(BIN)/$(APP) .
 
 run-dev:
-	$(call bundle,$(APP).dev.app,Info.dev.plist)
-	./$(BIN)/$(APP).dev.app/Contents/MacOS/$(APP)
+	$(call bundle,$(APP_NAME).dev.app,Info.dev.plist)
+	./$(BIN)/$(APP_NAME).dev.app/Contents/MacOS/$(APP)
 
 # quit_app: ask a running installed dayplan to quit gracefully (it owns the SQLite db), then wait.
 define quit_app
 	osascript -e 'if application id "$(BUNDLE_ID)" is running then tell application id "$(BUNDLE_ID)" to quit' >/dev/null 2>&1 || true; \
-	for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -qf "$(INSTALL_DIR)/$(APP).app/" || break; sleep 0.5; done
+	for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -qif "$(INSTALL_DIR)/$(APP_NAME).app/" || break; sleep 0.5; done
 endef
 
 # bundle(<name>.app, <plist>): wrap bin/$(APP) in an ad-hoc signed macOS app bundle.
