@@ -189,24 +189,19 @@ export class TaskStore {
    * change events are buffered and then replayed if newer than the first page.
    */
   async start(): Promise<void> {
-    const stream = this.#client.watchChanges({}, { signal: this.#abort.signal });
-    const it = stream[Symbol.asyncIterator]();
-    await it.next(); // baseline: the subscription is live
+    const it = await this.#subscribe(this.#abort.signal);
     const today = new Date();
     const range = {
       from: toPbDate(addDays(today, -RANGE_DAYS)),
       to: toPbDate(addDays(today, RANGE_DAYS)),
     };
-    const first = await this.#client.getSnapshot(range, { signal: this.#abort.signal });
-    this.#base = new Map(first.tasks.map((t) => [t.id, t]));
-    this.revision = first.revision;
+    const next = await this.#loadRange(range, { fresh: true, limit: 1 });
     this.#render();
     this.ready = true;
     this.#loadedFrom = addDays(today, -RANGE_DAYS);
     this.#loadedTo = addDays(today, RANGE_DAYS);
-    this.#buffered = [];
-    void this.#consume(it, this.#abort.signal);
-    this.#loading = this.#loadRest(range, first.nextPageToken).then(() => this.#coverEarlierDays());
+    this.#buffer(it, this.#abort.signal);
+    this.#loading = this.#loadRest(range, next).then(() => this.#coverEarlierDays());
   }
 
   /**
@@ -244,21 +239,11 @@ export class TaskStore {
    */
   async #loadRest(range: { from: PbDate; to: PbDate }, token?: string): Promise<void> {
     try {
-      while (token !== "") {
-        const page = await this.#client.getSnapshot(
-          { ...range, pageToken: token },
-          { signal: this.#abort.signal },
-        );
-        this.#base = this.#applyChange(this.#base, page.tasks, []);
-        this.#render();
-        token = page.nextPageToken;
-      }
+      await this.#loadRange(range, { token });
     } catch (err) {
       if (!this.#abort.signal.aborted) errors.report(err, "Couldn't load all your tasks");
     } finally {
-      const buffered = this.#buffered ?? [];
-      this.#buffered = null;
-      for (const ev of buffered) this.#applyEvent(ev);
+      this.#replay();
     }
   }
 
@@ -277,6 +262,60 @@ export class TaskStore {
       this.#earlierDays.add(key);
       this.#queueLoad({ from: t.day, to: t.day });
     }
+  }
+
+  /**
+   * Pages a range's snapshot into the confirmed base, from `token` (the first page when
+   * undefined) to the last page, or `limit` pages. Each page is merged in and rendered as it
+   * arrives, unless the load is `fresh`: then the pages build a new base that replaces the current
+   * one, at the first page's revision, once they are all in (the caller renders it). Returns the
+   * next page token: "" after the last page.
+   */
+  async #loadRange(
+    range: { from: PbDate; to: PbDate },
+    { token, fresh = false, limit = Infinity }: { token?: string; fresh?: boolean; limit?: number },
+  ): Promise<string> {
+    const base = fresh ? new Map<string, Task>() : undefined;
+    let revision: bigint | undefined;
+    for (let n = 0; token !== "" && n < limit; n++) {
+      const page = await this.#client.getSnapshot(
+        { ...range, pageToken: token },
+        { signal: this.#abort.signal },
+      );
+      revision ??= page.revision;
+      if (base) {
+        for (const t of page.tasks) base.set(t.id, t);
+      } else {
+        this.#base = this.#applyChange(this.#base, page.tasks, []);
+        this.#render();
+      }
+      token = page.nextPageToken;
+    }
+    if (base) {
+      this.#base = base;
+      this.revision = revision ?? this.revision;
+    }
+    return token ?? "";
+  }
+
+  /** Watches the change stream; resolves once its baseline is in, so the subscription is live. */
+  async #subscribe(signal: AbortSignal): Promise<AsyncIterator<ChangeEvent>> {
+    const it = this.#client.watchChanges({}, { signal })[Symbol.asyncIterator]();
+    await it.next(); // baseline: the subscription is live
+    return it;
+  }
+
+  /** Consumes a subscribed stream, buffering its events until the loads in progress replay them. */
+  #buffer(it: AsyncIterator<ChangeEvent>, signal: AbortSignal): void {
+    this.#buffered = [];
+    void this.#consume(it, signal);
+  }
+
+  /** Applies the events buffered while the snapshot pages loaded, and stops buffering. */
+  #replay(): void {
+    const buffered = this.#buffered ?? [];
+    this.#buffered = null;
+    for (const ev of buffered) this.#applyEvent(ev);
   }
 
   /**
@@ -315,29 +354,10 @@ export class TaskStore {
       const stop = () => watch.abort();
       this.#abort.signal.addEventListener("abort", stop, { once: true });
       try {
-        const stream = this.#client.watchChanges({}, { signal: watch.signal });
-        const it = stream[Symbol.asyncIterator]();
-        await it.next(); // baseline: the subscription is live
-        this.#buffered = [];
-        void this.#consume(it, watch.signal);
-        const range = { from: toPbDate(from), to: toPbDate(to) };
-        const base = new Map<string, Task>();
-        let revision: bigint | undefined;
-        let token: string | undefined;
-        while (token !== "") {
-          const page = await this.#client.getSnapshot(
-            { ...range, pageToken: token },
-            { signal: this.#abort.signal },
-          );
-          revision ??= page.revision;
-          for (const t of page.tasks) base.set(t.id, t);
-          token = page.nextPageToken;
-        }
-        this.#base = base;
-        this.revision = revision ?? this.revision;
-        const buffered = this.#buffered;
-        this.#buffered = null;
-        for (const ev of buffered) this.#applyEvent(ev);
+        const it = await this.#subscribe(watch.signal);
+        this.#buffer(it, watch.signal);
+        await this.#loadRange({ from: toPbDate(from), to: toPbDate(to) }, { fresh: true });
+        this.#replay();
         this.#settle();
         // The reload holds only the range: the earlier days load again.
         this.#earlierDays.clear();
