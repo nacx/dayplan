@@ -64,6 +64,8 @@ Each seam has one implementation today; the interface exists because a second is
   each task it touched. Each client has its own undo and redo stacks in the core (100 steps,
   64 clients, in memory). Undo applies the "before" states and redo the "after" states through
   the same path as any command. Deletes are soft (`deleted_at`), so undoing one is an upsert.
+  Consecutive steps of one kind on one task coalesce (an edit session, a run of priority changes)
+  until another step, an undo or a redo ends the run.
 - **Reads** never touch disk. Views in the UI are projections of one store.
 
 ## Domain model

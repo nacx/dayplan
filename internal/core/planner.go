@@ -345,7 +345,7 @@ func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, 
 }
 
 // Undo implements Planner. It reverts the newest step of client's undo stack and moves it
-// onto the redo stack.
+// onto the redo stack, sealing the history so the next step never coalesces into an older one.
 func (s *Service) Undo(ctx context.Context, client ClientID) (ChangeEvent, error) {
 	if err := validClient(client); err != nil {
 		return ChangeEvent{}, err
@@ -363,11 +363,12 @@ func (s *Service) Undo(ctx context.Context, client ClientID) (ChangeEvent, error
 	}
 	h.undo = h.undo[:len(h.undo)-1]
 	h.redo = append(h.redo, st)
+	h.seal()
 	return ev, nil
 }
 
 // Redo implements Planner. It re-applies the newest step of client's redo stack and moves it
-// back onto the undo stack.
+// back onto the undo stack, sealing the history so the next step never coalesces into it.
 func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error) {
 	if err := validClient(client); err != nil {
 		return ChangeEvent{}, err
@@ -385,6 +386,7 @@ func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error
 	}
 	h.redo = h.redo[:len(h.redo)-1]
 	h.undo = append(h.undo, st)
+	h.seal()
 	return ev, nil
 }
 

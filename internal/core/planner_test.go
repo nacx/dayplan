@@ -796,6 +796,111 @@ func TestUndoNotesSessionIsOneStep(t *testing.T) {
 	}
 }
 
+func TestUndoPriorityRunIsOneStep(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(domain.Task{ID: "open", Day: today, Rank: "V", Title: "open"})
+	s := newService(t, store)
+	before := maps.Clone(store.tasks)
+	for _, p := range []domain.Priority{domain.PriorityLow, domain.PriorityMedium, domain.PriorityHigh} {
+		if _, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "open", Priority: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after := maps.Clone(store.tasks)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, before)
+	if ev, err := s.Undo(ctx, "c1"); err != nil || len(ev.Upserted)+len(ev.Removed) != 0 {
+		t.Errorf("second undo = %+v, %v, want nothing left to undo", ev, err)
+	}
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, after)
+}
+
+func TestUndoPriorityRunSplitByOtherTask(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(
+		domain.Task{ID: "t1", Day: today, Rank: "V", Title: "one"},
+		domain.Task{ID: "t2", Day: today, Rank: "W", Title: "two"},
+	)
+	s := newService(t, store)
+	set := func(id domain.ID, p domain.Priority) {
+		t.Helper()
+		if _, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: id, Priority: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("t1", domain.PriorityLow)
+	set("t2", domain.PriorityHigh)
+	afterT2 := maps.Clone(store.tasks)
+	set("t1", domain.PriorityMedium)
+
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, afterT2)
+}
+
+func TestRedoSealsRun(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(domain.Task{ID: "open", Day: today, Rank: "V", Title: "open"})
+	s := newService(t, store)
+	set := func(p domain.Priority) {
+		t.Helper()
+		if _, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "open", Priority: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(domain.PriorityLow)
+	low := maps.Clone(store.tasks)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	set(domain.PriorityMedium)
+
+	// The change after the redo is its own step: undo goes back to low, then to none.
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, low)
+	if h := s.history.get("c1"); len(h.undo) != 1 {
+		t.Errorf("undo has %d steps left, want 1", len(h.undo))
+	}
+}
+
+func TestNotesSessionSealedAfterRedo(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(domain.Task{ID: "open", Day: today, Rank: "V", Title: "open"})
+	s := newService(t, store)
+	edit := func(notes string) {
+		t.Helper()
+		if _, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: "open", Notes: &notes, Session: "s1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit("a")
+	edit("ab")
+	redone := maps.Clone(store.tasks)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	edit("abc") // same session, but the redo sealed the history
+
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, redone)
+}
+
 func TestUndoRedoEmptyHistory(t *testing.T) {
 	ctx := context.Background()
 	s := newService(t, newMemStore(domain.Task{ID: "open", Day: today, Rank: "V"}))

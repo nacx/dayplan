@@ -68,7 +68,7 @@ func TestHistoryPush(t *testing.T) {
 func TestHistoryPushCoalescesSessions(t *testing.T) {
 	edit := func(id domain.ID, from, to, session string) step {
 		st := change(id, titled(id, from), titled(id, to))
-		st.session = session
+		st.session, st.kind = session, stepUpdate
 		return st
 	}
 	var h history
@@ -97,6 +97,68 @@ func TestHistoryPushCoalescesSessions(t *testing.T) {
 	h.push(edit("a", "notes!", "notes!!", "s2"))
 	if len(h.undo) != 6 || h.redo != nil {
 		t.Errorf("got %d undo, %d redo steps, want 6 and 0", len(h.undo), len(h.redo))
+	}
+}
+
+func TestHistoryPushMerges(t *testing.T) {
+	// A step of the given kind on task id; update steps carry session.
+	type push struct {
+		kind    stepKind
+		id      domain.ID
+		session string
+	}
+	prio := func(id domain.ID) push { return push{kind: stepPriority, id: id} }
+	update := func(id domain.ID, session string) push { return push{kind: stepUpdate, id: id, session: session} }
+	other := func(id domain.ID) push { return push{kind: stepOther, id: id} }
+	seal := push{kind: -1} // not a step: seals the history
+
+	tests := []struct {
+		name   string
+		pushes []push
+		want   int // undo steps afterwards
+	}{
+		{"a priority run merges", []push{prio("a"), prio("a"), prio("a")}, 1},
+		{"a different task splits", []push{prio("a"), prio("b"), prio("a")}, 3},
+		{"another kind in between splits", []push{prio("a"), other("a"), prio("a")}, 3},
+		{"update then priority on one task", []push{update("a", "s1"), prio("a")}, 2},
+		{"priority then update on one task", []push{prio("a"), update("a", "s1"), update("a", "s1")}, 2},
+		{"other steps never merge", []push{other("a"), other("a")}, 2},
+		{"sealed does not merge", []push{prio("a"), seal, prio("a")}, 2},
+		{"push clears the seal", []push{prio("a"), seal, prio("a"), prio("a")}, 2},
+		{"an update session merges", []push{update("a", "s1"), update("a", "s1")}, 1},
+		{"an update session splits after a seal", []push{update("a", "s1"), seal, update("a", "s1"), update("a", "s1")}, 2},
+		{"updates without a session never merge", []push{update("a", ""), update("a", "")}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var h history
+			for i, p := range tt.pushes {
+				if p == seal {
+					h.seal()
+					continue
+				}
+				st := change(p.id, titled(p.id, fmt.Sprint(i)), titled(p.id, fmt.Sprint(i+1)))
+				st.kind, st.session = p.kind, p.session
+				h.push(st)
+			}
+			if len(h.undo) != tt.want {
+				t.Errorf("got %d steps, want %d", len(h.undo), tt.want)
+			}
+			if h.sealed {
+				t.Error("history still sealed after a push")
+			}
+		})
+	}
+
+	// A merged run goes from the first before to the last after.
+	var h history
+	for i := range 3 {
+		st := change("a", titled("a", fmt.Sprint(i)), titled("a", fmt.Sprint(i+1)))
+		st.kind = stepPriority
+		h.push(st)
+	}
+	if top := h.undo[0]; top.before["a"].Title != "0" || top.after["a"].Title != "3" {
+		t.Errorf("merged run goes %q -> %q, want \"0\" -> \"3\"", top.before["a"].Title, top.after["a"].Title)
 	}
 }
 
