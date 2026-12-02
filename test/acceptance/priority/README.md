@@ -19,7 +19,7 @@
 Every acceptance criterion of the priority feature and where it is tested. AC-1..AC-9 are
 API-level tests in this folder (package `priority_test`, one test per AC, each marked with a
 `// AC-n: ...` comment). AC-10..AC-13 and AC-15 drive the real UI against the real core and live
-in `test/e2e`. AC-14 is a UI unit test (vitest).
+in `test/e2e`. AC-14 is a UI unit test (vitest), with an extra e2e check.
 
 | AC | Name | Given / When / Then | Tested in |
 |----|------|---------------------|-----------|
@@ -36,5 +36,5 @@ in `test/e2e`. AC-14 is a UI unit test (vitest).
 | AC-11 | Click on the glyph cycles priority | Given a task with no priority, When the user hovers the row (or selects it), Then a faint empty ring is visible; When the ring is clicked, Then the dot shows low, and clicking again shows med. The title does not enter edit mode. A task with no priority that is neither hovered nor selected shows no glyph. | `test/e2e/priority.spec.ts` |
 | AC-12 | Glyph is accessible and distinct | Given tasks at low, med and high, Then the dots have the accessible names "Priority: low", "Priority: medium" and "Priority: high", and three different colors. | `test/e2e/priority.spec.ts` |
 | AC-13 | Undo from the UI | Given a selected task with no priority, When the user presses `p` three times and then Cmd+Z, Then no dot shows; When Cmd+Shift+Z is pressed, Then the high dot shows. | `test/e2e/priority.spec.ts`; undo mirror in `ui/src/lib/stores/tasks.test.ts` |
-| AC-14 | Optimistic with rollback | Given a SetPriority call that fails, When the user presses `p`, Then the dot changes at once, and reverts with the quiet rollback notice once the failure arrives. | unit (vitest): `ui/src/lib/stores/tasks.test.ts` |
+| AC-14 | Optimistic with rollback | Given a SetPriority call that fails, When the user presses `p`, Then the dot changes at once, and reverts with the quiet rollback notice once the failure arrives. | unit (vitest): `ui/src/lib/stores/tasks.test.ts`; also `test/e2e/priority.spec.ts` |
 | AC-15 | Footer hint | The key-hints footer lists `p` for priority. | `test/e2e/priority.spec.ts` |
