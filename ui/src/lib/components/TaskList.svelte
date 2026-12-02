@@ -21,7 +21,8 @@
   and k/j move, `n` goes to the bar and `/` starts a filter, Enter edits (Shift+Enter in an edit
   saves and opens the notes), Shift+Enter expands or collapses the notes, Space (like a click on
   the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
-  starts or stops, Esc collapses or leaves and Cmd+Backspace deletes. The day's own keys (←/→,
+  starts or stops, Esc steps back (closes the notes, then leaves the row for the bar, then clears
+  the bar) so a few presses always end at the empty bar, and Cmd+Backspace deletes. The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back.
 -->
@@ -268,10 +269,17 @@
 
   /**
    * Keys on the bar: ↓ goes to the first row (also while filtering), ↑ on an empty bar to the
-   * last one, and Esc clears the bar and leaves it.
+   * last one, and Esc clears the bar (text and filter) but keeps it focused: the bar, empty and
+   * ready to type, is where a run of Esc presses always ends.
    */
   function barKeydown(e: KeyboardEvent) {
     if (e.isComposing) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      draft = "";
+      filtering = false;
+      return;
+    }
     let to: number | null;
     if (e.key === "Backspace" && filtering && !draft) {
       e.preventDefault();
@@ -280,11 +288,7 @@
     }
     if (e.key === "ArrowDown" && (!draft || filtering)) to = 0;
     else if (e.key === "ArrowUp" && !draft) to = tasks.length - 1;
-    else if (e.key === "Escape") {
-      draft = "";
-      filtering = false;
-      to = null;
-    } else return;
+    else return;
     e.preventDefault();
     newInput.blur();
     if (to !== null && tasks.length > 0) select(to);
@@ -306,7 +310,7 @@
 
   /**
    * Keys on a new-task line opened below row `anchor` (the last row for the line at the end):
-   * ↑ goes back to that row, ↓ to the next one, and Esc leaves the line.
+   * ↑ and Esc go back to that row, ↓ to the next one.
    */
   function lineKeydown(e: KeyboardEvent, anchor: number) {
     if (e.isComposing) return;
@@ -314,7 +318,7 @@
     let to: number | null;
     if (e.key === "ArrowUp") to = anchor;
     else if (e.key === "ArrowDown" && !last) to = anchor + 1;
-    else if (e.key === "Escape") to = last ? null : anchor;
+    else if (e.key === "Escape") to = anchor;
     else return;
     e.preventDefault();
     // Leave the field first: a selected row only takes the focus from outside a text field.
@@ -373,14 +377,13 @@
           expandedId = null;
           break;
         }
+        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filter
+        // stays while a row is selected, so Esc from a match returns to the filter.
         if (selected < 0) {
-          if (!draft && !filtering) return;
-          draft = ""; // clears the filter
+          draft = "";
           filtering = false;
-          break;
         }
-        selectedId = null;
-        (document.activeElement as HTMLElement | null)?.blur();
+        focusNew();
         break;
       default:
         return;

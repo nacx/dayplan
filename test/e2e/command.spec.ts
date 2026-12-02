@@ -77,3 +77,39 @@ test("the row's delete button deletes the task", async ({ page }) => {
   await page.reload();
   await expect(rows).toHaveText(["Keep"]);
 });
+
+test("Esc steps back to the empty bar from anywhere", async ({ page }) => {
+  await page.goto("/");
+  await addTasks(page, "Buy milk", "Call mum");
+  const bar = page.getByRole("textbox", { name: "New task" });
+  const rows = page.getByRole("option");
+  const notes = page.getByRole("textbox", { name: "Notes" });
+
+  // Notes open on a filtered row: Esc closes the notes, then leaves the row for the filter,
+  // then clears the filter. The bar keeps the focus, empty.
+  await bar.fill("/call");
+  await bar.press("Enter");
+  await page.keyboard.press("Shift+Enter");
+  await expect(notes).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(notes).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeFocused();
+  await expect(bar).toHaveValue("call");
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeFocused();
+  await expect(bar).toHaveValue("");
+  await expect(rows).toHaveText(["Buy milk", "Call mum"]);
+
+  // From a title edit: Esc cancels it, then goes to the bar.
+  await rows.getByText("Buy milk").click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeFocused();
+  await expect(page.getByRole("option", { selected: true })).toHaveCount(0);
+
+  // With nothing focused at all, Esc goes to the bar too.
+  await bar.blur();
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeFocused();
+});

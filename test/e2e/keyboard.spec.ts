@@ -63,15 +63,18 @@ test("every action in the key table is reachable from the keyboard", async ({ pa
   await expect(input).toBeFocused();
   await input.blur();
 
-  // n starts a new task; Enter adds it; Esc leaves the line.
+  // n starts a new task; Enter adds it; Esc clears the bar but stays in it.
   await page.keyboard.press("n");
   await expect(input).toBeFocused();
   for (const title of ["One", "Two", "Three"]) {
     await page.keyboard.type(title);
     await page.keyboard.press("Enter");
   }
+  await page.keyboard.type("half typed");
   await page.keyboard.press("Escape");
-  await expect(input).not.toBeFocused();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await input.blur();
   await expect(rows).toHaveText(["One", "Two", "Three"]);
 
   // k from nowhere selects the last row; Enter edits it; Esc cancels.
