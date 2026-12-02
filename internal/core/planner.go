@@ -631,8 +631,8 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 // records st in client's undo history if record is set, and publishes the change on behalf of
 // client. The event upserts, sorted by ID and with their relations, the live tasks st touches
 // (the tasks it changes and both ends of the links it writes) and their live neighbours whose
-// relations change; see docs/adr/0018-task-links.md. If the check or the store fails nothing changes, nothing is recorded
-// and nothing is published. Must be called with mu held.
+// relations change; see docs/adr/0018-task-links.md. If the check or the store fails nothing
+// changes, nothing is recorded and nothing is published. Must be called with mu held.
 func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
 	if err := s.checkCycles(st); err != nil {
 		return ChangeEvent{}, err
