@@ -27,18 +27,18 @@ func TestAC1_CountOfPendingTasks(t *testing.T) {
 	c := harness.NewClient(t)
 
 	// Today: one Todo, one Doing (both count) and one Done (doesn't).
-	add(t, c, "Today todo", nil)
-	start(t, c, add(t, c, "Today doing", nil).GetId())
-	complete(t, c, add(t, c, "Today done", nil).GetId())
+	harness.Add(t, c, client, "Today todo", nil)
+	harness.Start(t, c, client, harness.Add(t, c, client, "Today doing", nil).GetId())
+	harness.Complete(t, c, client, harness.Add(t, c, client, "Today done", nil).GetId())
 
 	// Carried over from earlier days: Todo and Doing count; Done (completed today) doesn't.
-	add(t, c, "Earlier todo", dayOffset(-2))
-	start(t, c, add(t, c, "Earlier doing", dayOffset(-1)).GetId())
-	complete(t, c, add(t, c, "Earlier done", dayOffset(-3)).GetId())
+	harness.Add(t, c, client, "Earlier todo", harness.DayOffset(-2))
+	harness.Start(t, c, client, harness.Add(t, c, client, "Earlier doing", harness.DayOffset(-1)).GetId())
+	harness.Complete(t, c, client, harness.Add(t, c, client, "Earlier done", harness.DayOffset(-3)).GetId())
 
 	// Later days never count, whatever their phase.
-	add(t, c, "Tomorrow todo", dayOffset(1))
-	start(t, c, add(t, c, "Next week doing", dayOffset(7)).GetId())
+	harness.Add(t, c, client, "Tomorrow todo", harness.DayOffset(1))
+	harness.Start(t, c, client, harness.Add(t, c, client, "Next week doing", harness.DayOffset(7)).GetId())
 
 	// Subtasks can't be created through the API yet (no command sets parent_id); "subtasks never
 	// count" is covered by the domain unit test of Task.Pending.
@@ -56,10 +56,10 @@ func TestAC2_CountWithNothingPending(t *testing.T) {
 		t.Errorf("empty planner: pending count = %d, want 0", got)
 	}
 
-	complete(t, c, add(t, c, "Today done", nil).GetId())
-	complete(t, c, add(t, c, "Earlier done", dayOffset(-2)).GetId())
-	add(t, c, "Tomorrow todo", dayOffset(1))
-	start(t, c, add(t, c, "Next week doing", dayOffset(7)).GetId())
+	harness.Complete(t, c, client, harness.Add(t, c, client, "Today done", nil).GetId())
+	harness.Complete(t, c, client, harness.Add(t, c, client, "Earlier done", harness.DayOffset(-2)).GetId())
+	harness.Add(t, c, client, "Tomorrow todo", harness.DayOffset(1))
+	harness.Start(t, c, client, harness.Add(t, c, client, "Next week doing", harness.DayOffset(7)).GetId())
 
 	if got := pendingCount(t, c); got != 0 {
 		t.Errorf("only done and future tasks: pending count = %d, want 0", got)
@@ -69,8 +69,8 @@ func TestAC2_CountWithNothingPending(t *testing.T) {
 // AC-3: a watcher receives the new count after every add, complete, uncomplete, delete, undo and redo.
 func TestAC3_NotifiedOnEveryChange(t *testing.T) {
 	c := harness.NewClient(t)
-	add(t, c, "Carried over", dayOffset(-1))
-	add(t, c, "Future", dayOffset(1))
+	harness.Add(t, c, client, "Carried over", harness.DayOffset(-1))
+	harness.Add(t, c, client, "Future", harness.DayOffset(1))
 
 	w := watchCount(t, c)
 	if got, fresh := w.next(t, "on watch"), pendingCount(t, c); got != 1 || got != fresh {
@@ -83,20 +83,20 @@ func TestAC3_NotifiedOnEveryChange(t *testing.T) {
 		do   func()
 		want int32
 	}{
-		{"add", func() { task = add(t, c, "New", nil).GetId() }, 2},
-		{"complete", func() { complete(t, c, task) }, 1},
-		{"undo complete", func() { undo(t, c) }, 2},
-		{"redo complete", func() { redo(t, c) }, 1},
-		{"uncomplete", func() { uncomplete(t, c, task) }, 2},
-		{"undo uncomplete", func() { undo(t, c) }, 1},
-		{"redo uncomplete", func() { redo(t, c) }, 2},
-		{"delete", func() { remove(t, c, task) }, 1},
-		{"undo delete", func() { undo(t, c) }, 2},
-		{"redo delete", func() { redo(t, c) }, 1},
-		{"undo delete again", func() { undo(t, c) }, 2},
-		{"add carried over", func() { add(t, c, "Another carried over", dayOffset(-3)) }, 3},
-		{"undo add", func() { undo(t, c) }, 2},
-		{"redo add", func() { redo(t, c) }, 3},
+		{"add", func() { task = harness.Add(t, c, client, "New", nil).GetId() }, 2},
+		{"complete", func() { harness.Complete(t, c, client, task) }, 1},
+		{"undo complete", func() { harness.Undo(t, c, client) }, 2},
+		{"redo complete", func() { harness.Redo(t, c, client) }, 1},
+		{"uncomplete", func() { harness.Uncomplete(t, c, client, task) }, 2},
+		{"undo uncomplete", func() { harness.Undo(t, c, client) }, 1},
+		{"redo uncomplete", func() { harness.Redo(t, c, client) }, 2},
+		{"delete", func() { harness.Remove(t, c, client, task) }, 1},
+		{"undo delete", func() { harness.Undo(t, c, client) }, 2},
+		{"redo delete", func() { harness.Redo(t, c, client) }, 1},
+		{"undo delete again", func() { harness.Undo(t, c, client) }, 2},
+		{"add carried over", func() { harness.Add(t, c, client, "Another carried over", harness.DayOffset(-3)) }, 3},
+		{"undo add", func() { harness.Undo(t, c, client) }, 2},
+		{"redo add", func() { harness.Redo(t, c, client) }, 3},
 	}
 	for _, s := range steps {
 		s.do()
@@ -114,8 +114,8 @@ func TestAC3_NotifiedOnEveryChange(t *testing.T) {
 func TestAC4_NotifiedAtMidnight(t *testing.T) {
 	clock := harness.NewSettableClock(harness.Now)
 	c := harness.NewClientWith(t, clock, core.WithDayCheck(time.Millisecond))
-	add(t, c, "Today", nil)
-	add(t, c, "Tomorrow", dayOffset(1))
+	harness.Add(t, c, client, "Today", nil)
+	harness.Add(t, c, client, "Tomorrow", harness.DayOffset(1))
 
 	w := watchCount(t, c)
 	if got := w.next(t, "on watch"); got != 1 {

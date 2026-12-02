@@ -31,10 +31,10 @@ import (
 func TestAC11_ErrorsChangeNothing(t *testing.T) {
 	ctx := context.Background()
 	c := harness.NewClient(t)
-	live := add(t, c, clientA, "Live", nil)
-	setNotes(t, c, clientA, live.GetId(), "notes")
-	deleted := add(t, c, clientA, "Deleted", nil)
-	remove(t, c, clientA, deleted.GetId())
+	live := harness.Add(t, c, clientA, "Live", nil)
+	harness.SetNotes(t, c, clientA, live.GetId(), "notes")
+	deleted := harness.Add(t, c, clientA, "Deleted", nil)
+	harness.Remove(t, c, clientA, deleted.GetId())
 	unknown := uuid.NewString()
 	tooLong := strings.Repeat("a", 1001)
 	tooLongNotes := strings.Repeat("n", 100_001)
@@ -128,12 +128,12 @@ func TestAC11_ErrorsChangeNothing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			before := today(t, c)
+			before := harness.TodayList(t, c)
 			err := tt.call()
 			if got := connect.CodeOf(err); err == nil || got != tt.want {
 				t.Errorf("code = %v (%v), want %v", got, err, tt.want)
 			}
-			if after := today(t, c); !after.equal(before) {
+			if after := harness.TodayList(t, c); !after.Equal(before) {
 				t.Errorf("the failed call changed the snapshot:\nbefore %v\nafter  %v", before, after)
 			}
 		})
@@ -147,7 +147,7 @@ func TestAC11_LimitsCountCharacters(t *testing.T) {
 	c := harness.NewClient(t)
 	atLimit := strings.Repeat("日", 1000)
 
-	task := add(t, c, clientA, atLimit, nil)
+	task := harness.Add(t, c, clientA, atLimit, nil)
 	if task.GetTitle() != atLimit {
 		t.Errorf("added title has %d characters, want 1000", len([]rune(task.GetTitle())))
 	}
@@ -159,12 +159,12 @@ func TestAC11_LimitsCountCharacters(t *testing.T) {
 		t.Errorf("updated title has %d characters, want 1000", len([]rune(res.Msg.GetTask().GetTitle())))
 	}
 
-	before := today(t, c)
+	before := harness.TodayList(t, c)
 	_, err = c.AddTask(ctx, connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: clientA, Title: atLimit + "日"}))
 	if got := connect.CodeOf(err); err == nil || got != connect.CodeInvalidArgument {
 		t.Errorf("add 1001-character title: code = %v (%v), want %v", got, err, connect.CodeInvalidArgument)
 	}
-	if after := today(t, c); !after.equal(before) {
+	if after := harness.TodayList(t, c); !after.Equal(before) {
 		t.Errorf("the failed call changed the snapshot:\nbefore %v\nafter  %v", before, after)
 	}
 }

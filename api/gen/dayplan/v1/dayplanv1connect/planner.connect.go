@@ -66,6 +66,9 @@ const (
 	PlannerServiceStartTaskProcedure = "/dayplan.v1.PlannerService/StartTask"
 	// PlannerServiceStopTaskProcedure is the fully-qualified name of the PlannerService's StopTask RPC.
 	PlannerServiceStopTaskProcedure = "/dayplan.v1.PlannerService/StopTask"
+	// PlannerServiceSetPriorityProcedure is the fully-qualified name of the PlannerService's
+	// SetPriority RPC.
+	PlannerServiceSetPriorityProcedure = "/dayplan.v1.PlannerService/SetPriority"
 	// PlannerServiceDeleteTaskProcedure is the fully-qualified name of the PlannerService's DeleteTask
 	// RPC.
 	PlannerServiceDeleteTaskProcedure = "/dayplan.v1.PlannerService/DeleteTask"
@@ -119,6 +122,13 @@ type PlannerServiceClient interface {
 	// progress it is a no-op.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
+	// SetPriority sets the priority of a task; PRIORITY_UNSPECIFIED clears it (no priority).
+	// Setting the priority a task already has is a no-op: it records no undo step and returns the
+	// unchanged revision. Consecutive changes to the same task by the same client, with no other
+	// command, Undo or Redo by that client in between (changes by other clients and no-op calls
+	// don't break the run), are undone as one step.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
 	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
@@ -206,6 +216,12 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("StopTask")),
 			connect.WithClientOptions(opts...),
 		),
+		setPriority: connect.NewClient[v1.SetPriorityRequest, v1.SetPriorityResponse](
+			httpClient,
+			baseURL+PlannerServiceSetPriorityProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("SetPriority")),
+			connect.WithClientOptions(opts...),
+		),
 		deleteTask: connect.NewClient[v1.DeleteTaskRequest, v1.DeleteTaskResponse](
 			httpClient,
 			baseURL+PlannerServiceDeleteTaskProcedure,
@@ -255,6 +271,7 @@ type plannerServiceClient struct {
 	uncompleteTask    *connect.Client[v1.UncompleteTaskRequest, v1.UncompleteTaskResponse]
 	startTask         *connect.Client[v1.StartTaskRequest, v1.StartTaskResponse]
 	stopTask          *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
+	setPriority       *connect.Client[v1.SetPriorityRequest, v1.SetPriorityResponse]
 	deleteTask        *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
 	undo              *connect.Client[v1.UndoRequest, v1.UndoResponse]
 	redo              *connect.Client[v1.RedoRequest, v1.RedoResponse]
@@ -296,6 +313,11 @@ func (c *plannerServiceClient) StartTask(ctx context.Context, req *connect.Reque
 // StopTask calls dayplan.v1.PlannerService.StopTask.
 func (c *plannerServiceClient) StopTask(ctx context.Context, req *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error) {
 	return c.stopTask.CallUnary(ctx, req)
+}
+
+// SetPriority calls dayplan.v1.PlannerService.SetPriority.
+func (c *plannerServiceClient) SetPriority(ctx context.Context, req *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error) {
+	return c.setPriority.CallUnary(ctx, req)
 }
 
 // DeleteTask calls dayplan.v1.PlannerService.DeleteTask.
@@ -363,6 +385,13 @@ type PlannerServiceHandler interface {
 	// progress it is a no-op.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
+	// SetPriority sets the priority of a task; PRIORITY_UNSPECIFIED clears it (no priority).
+	// Setting the priority a task already has is a no-op: it records no undo step and returns the
+	// unchanged revision. Consecutive changes to the same task by the same client, with no other
+	// command, Undo or Redo by that client in between (changes by other clients and no-op calls
+	// don't break the run), are undone as one step.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
 	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
@@ -446,6 +475,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("StopTask")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceSetPriorityHandler := connect.NewUnaryHandler(
+		PlannerServiceSetPriorityProcedure,
+		svc.SetPriority,
+		connect.WithSchema(plannerServiceMethods.ByName("SetPriority")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceDeleteTaskHandler := connect.NewUnaryHandler(
 		PlannerServiceDeleteTaskProcedure,
 		svc.DeleteTask,
@@ -499,6 +534,8 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceStartTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceStopTaskProcedure:
 			plannerServiceStopTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceSetPriorityProcedure:
+			plannerServiceSetPriorityHandler.ServeHTTP(w, r)
 		case PlannerServiceDeleteTaskProcedure:
 			plannerServiceDeleteTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceUndoProcedure:
@@ -546,6 +583,10 @@ func (UnimplementedPlannerServiceHandler) StartTask(context.Context, *connect.Re
 
 func (UnimplementedPlannerServiceHandler) StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.StopTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetPriority is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error) {

@@ -21,6 +21,7 @@ package connectapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"connectrpc.com/connect"
@@ -138,6 +139,28 @@ func (s *Server) StopTask(ctx context.Context, req *connect.Request[dayplanv1.St
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&dayplanv1.StopTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
+// SetPriority implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1.SetPriorityRequest]) (*connect.Response[dayplanv1.SetPriorityResponse], error) {
+	// GetPriority reads an omitted priority as UNSPECIFIED, which would clear the task: reject it
+	// here too, not only in the validator.
+	if req.Msg.Priority == nil {
+		return nil, toConnectError(fmt.Errorf("%w: priority is required", core.ErrInvalid))
+	}
+	p, err := priorityFromProto(req.Msg.GetPriority())
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.SetPriority(ctx, core.SetPriority{
+		Client:   core.ClientID(req.Msg.GetClientId()),
+		ID:       domain.ID(req.Msg.GetTaskId()),
+		Priority: p,
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SetPriorityResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
 // DeleteTask implements dayplanv1connect.PlannerServiceHandler.

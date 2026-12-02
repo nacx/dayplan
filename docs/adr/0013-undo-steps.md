@@ -16,7 +16,8 @@
 
 # 13. Undo history as before/after steps
 
-**Status:** accepted (2026-12-01), refines [0005](0005-commands-and-undo.md)
+**Status:** accepted (2026-12-01), refines [0005](0005-commands-and-undo.md); amended
+(2026-12-02) for priority runs and sealing
 
 **Context.** ADR 0005 puts a bounded per-client undo/redo stack in the core, phrased as commands
 with `Do` and `Undo`. Every mutation built so far, and the planned move, nest and postpone, changes
@@ -32,8 +33,14 @@ many updates that the user thinks of as one change.
 - Each `ClientID` has its own undo and redo stacks, capped at **100** steps. At most **64** client
   histories are kept; beyond that the least recently used one is evicted. Memory stays bounded
   whatever client IDs are sent.
-- A new step clears the redo stack. Consecutive updates of the same task by the same client with
-  the same non-empty **edit session** coalesce into one step (a notes-editing session).
+- A new step clears the redo stack. Consecutive steps of one client **coalesce** into one step
+  only when they have the same kind and the same task, there is nothing to redo, and the history
+  is not sealed:
+  - updates also need the same non-empty **edit session** (a notes-editing session);
+  - priority changes need nothing more (pressing `p` three times is one change);
+  - any other kind never coalesces.
+- Undo and redo **seal** the history, so the next step never merges into an older one. Any other
+  step, an undo or a redo ends a run.
 - Undo or redo with an empty stack succeeds, changes nothing, publishes nothing and returns the
   current revision. If the store fails, the step stays where it was.
 - Commands that change nothing (completing a done task) record no step and keep the revision.

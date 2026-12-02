@@ -21,7 +21,8 @@
   and k/j move, `n` goes to the bar and `/` starts a filter, Enter edits (Shift+Enter in an edit
   saves and opens the notes), Shift+Enter expands or collapses the notes, Space (like a click on
   the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
-  starts or stops, Esc steps back (closes the notes, then leaves the row for the bar, then clears
+  starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
+  none and Shift+P backwards, Esc steps back (closes the notes, then leaves the row for the bar, then clears
   the bar) so a few presses always end at the empty bar, and Cmd+Backspace deletes. The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back.
@@ -31,6 +32,7 @@
   import type { Attachment } from "svelte/attachments";
   import { SvelteSet } from "svelte/reactivity";
   import { isTextField } from "../keys";
+  import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
   import TaskRow from "./TaskRow.svelte";
 
@@ -194,6 +196,12 @@
   function toggleDoing(id: string) {
     const task = store.tasks.get(id);
     if (task) setStatus(id, isDoing(task) ? "open" : "doing");
+  }
+
+  /** `p` and a click on the dot: the next priority (`dir` 1), or the previous one (Shift+P). */
+  function cyclePriority(id: string, dir: Direction) {
+    const task = store.tasks.get(id);
+    if (task) store.setPriority(id, nextPriority(task.priority, dir));
   }
 
   /** Ends a task's grace period; if it hides, the selection moves to the next row. */
@@ -368,6 +376,14 @@
         if (selected < 0) return;
         toggleDoing(tasks[selected].id);
         break;
+      case "p":
+        if (selected < 0) return;
+        cyclePriority(tasks[selected].id, 1);
+        break;
+      case "P":
+        if (selected < 0 || !e.shiftKey) return;
+        cyclePriority(tasks[selected].id, -1);
+        break;
       case " ":
         if (selected < 0) return;
         cycle(tasks[selected].id);
@@ -458,6 +474,7 @@
       onnotes={(notes, session) => saveNotes(task.id, notes, session)}
       onexpand={() => expand(task.id)}
       ondelete={() => remove(task.id)}
+      onpriority={() => cyclePriority(task.id, 1)}
     />
     {#if task.id === below}
       <li class="row new" role="option" aria-selected="true">
@@ -494,6 +511,7 @@
   <span><kbd>␣</kbd> status</span>
   <span><kbd>x</kbd> done</span>
   <span><kbd>s</kbd> start</span>
+  <span><kbd>p</kbd> priority</span>
   <span><kbd>⇧</kbd><kbd>↵</kbd> notes</span>
   <span><kbd>←</kbd><kbd>→</kbd> day</span>
   <span><kbd>/</kbd> filter</span>

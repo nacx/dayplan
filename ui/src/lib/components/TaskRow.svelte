@@ -15,7 +15,8 @@
 -->
 
 <!--
-  One task in a list: the check, the title (edited in place, matches of a filter marked), a
+  One task in a list: the check, the title (edited in place, matches of a filter marked), its
+  priority dot (a click cycles it; with no priority, a faint ring on the row the user is on), a
   notes glyph when it has notes, and, on the row the user is on, a disclosure that expands the
   notes field below the title and a delete button. It is an option of the
   parent listbox and takes focus while selected (roving focus), so keys reach the list and
@@ -25,7 +26,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
-  import type { Task } from "../../gen/dayplan/v1/planner_pb";
+  import { Priority, type Task } from "../../gen/dayplan/v1/planner_pb";
+  import { priorityLabel } from "../priority";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
 
   /** How long typing in the notes pauses before they are saved, in milliseconds. */
@@ -46,6 +48,7 @@
     onnotes,
     onexpand,
     ondelete,
+    onpriority,
   }: {
     task: Task;
     selected: boolean;
@@ -75,10 +78,13 @@
     onexpand: () => void;
     /** The delete button was clicked. */
     ondelete: () => void;
+    /** The priority dot was clicked: none → low → medium → high → none. */
+    onpriority: () => void;
   } = $props();
 
   const done = $derived(isDone(task));
   const doing = $derived(isDoing(task));
+  const priority = $derived(priorityLabel(task.priority));
   const checkTip = $derived(
     done
       ? "Done · click to reopen"
@@ -244,6 +250,23 @@
       <span bind:this={titleEl} id="title-{task.id}" class="title">
         {#if marked}{marked[0]}<mark>{marked[1]}</mark>{marked[2]}{:else}{task.title}{/if}
       </span>
+    {/if}
+    {#if !editing}
+      <button
+        type="button"
+        class="glyph priority"
+        class:quiet={task.priority === Priority.UNSPECIFIED}
+        aria-label="Priority: {priority}"
+        title="Priority: {priority}"
+        data-priority={priority}
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onpriority();
+        }}
+      >
+        <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4" /></svg>
+      </button>
     {/if}
     {#if doing && !editing}
       <span class="tag">In progress</span>
@@ -437,23 +460,53 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* The disclosure and delete are quiet: shown on the row the user is on, or while open. */
-  .quiet {
+  /*
+    The disclosure, delete and the empty priority ring are quiet: shown on the row the user is
+    on, or while open.
+  */
+  .quiet,
+  .priority {
     padding: 3px;
     margin: -3px;
     border-radius: var(--radius);
+  }
+  .quiet {
     color: var(--text-muted);
     opacity: 0;
     transition:
       opacity var(--motion-fast) var(--ease),
       transform var(--motion-fast) var(--ease);
   }
-  .quiet:hover {
+  .quiet:hover,
+  .priority:hover {
     background: var(--surface-hover);
+  }
+  .quiet:hover {
     color: var(--text);
   }
   .disclosure {
     margin-left: auto;
+  }
+  /* The priority dot: the same size at every level, so the title never shifts. */
+  .priority circle {
+    stroke: none;
+  }
+  .priority[data-priority="low"] circle {
+    fill: var(--priority-low);
+  }
+  .priority[data-priority="medium"] circle {
+    fill: var(--priority-med);
+  }
+  .priority[data-priority="high"] circle {
+    fill: var(--priority-high);
+  }
+  /* No priority: a faint empty ring, shown like the other quiet controls. */
+  .priority.quiet circle {
+    stroke: var(--text-faint);
+  }
+  /* A completed task's dot is dimmed like the rest of the row. */
+  .row.done .priority:not(.quiet) circle {
+    opacity: 0.5;
   }
   .delete:hover {
     color: var(--error);

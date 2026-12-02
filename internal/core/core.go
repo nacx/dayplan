@@ -56,6 +56,10 @@ type Planner interface {
 	// StopTask marks a task in progress as not started. On a task that isn't in progress it
 	// changes nothing and records no undo step.
 	StopTask(ctx context.Context, cmd StopTask) (Result, error)
+	// SetPriority sets a task's priority. Setting the priority it already has is a no-op: it
+	// records no undo step and returns the current revision. Consecutive priority changes to the
+	// same task by the same client, with no other step, undo or redo in between, are one undo step.
+	SetPriority(ctx context.Context, cmd SetPriority) (Result, error)
 	// DeleteTask removes a task (a soft delete, so it can be undone). It returns the published
 	// event.
 	DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error)
@@ -181,6 +185,13 @@ type StartTask struct {
 type StopTask struct {
 	Client ClientID
 	ID     domain.ID
+}
+
+// SetPriority is the command to set a task's priority.
+type SetPriority struct {
+	Client   ClientID
+	ID       domain.ID
+	Priority domain.Priority
 }
 
 // DeleteTask is the command to remove a task.

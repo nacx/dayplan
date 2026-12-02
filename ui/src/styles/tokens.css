@@ -63,6 +63,10 @@
   /* Errors: the one loud colour, used only when something failed. */
   --error: #c4322b;
   --error-bg: rgb(196 50 43 / 8%);
+  /* Priority dots: grey, amber (distinct from the accent) and red, apart from --error. */
+  --priority-low: #a1a1aa;
+  --priority-med: #d99a0b;
+  --priority-high: #d33a2c;
 
   color-scheme: light dark;
 }
@@ -85,6 +89,9 @@
     --notice: #8b8b94;
     --error: #ff6b61;
     --error-bg: rgb(255 107 97 / 12%);
+    --priority-low: #6b6b73;
+    --priority-med: #f2b33d;
+    --priority-high: #ff6b5e;
   }
 }
 

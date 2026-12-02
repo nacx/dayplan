@@ -27,6 +27,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Phase,
   PlannerService,
+  Priority,
   TaskSchema,
   WatchChangesResponseSchema,
   type GetSnapshotRequest,
@@ -427,13 +428,19 @@ describe("TaskStore mutations", () => {
   });
 });
 
+/** The kind of a fake core step (internal/core stepKind): only "update" and "priority" merge. */
+type FakeKind = "other" | "update" | "priority";
+
 /** One step of the fake core's undo history. */
-type FakeStep = { id: string; before?: Task; after?: Task; session?: string };
+type FakeStep = { id: string; kind: FakeKind; before?: Task; after?: Task; session?: string };
 
 /**
- * A fake core with an undo history, following internal/core: each command is one step, updates
- * in the same session (with nothing to redo) are merged, a new step clears redo, and an empty
- * undo or redo, or completing a done task, keeps the revision.
+ * A fake core with an undo history, following internal/core: each command is one step, a step
+ * merges into the newest one as history.merges says (same kind and task, nothing to redo, not
+ * sealed; updates in the same session, any run of priority changes), a new step clears redo and
+ * the seal, a successful undo or redo seals, and an empty undo or redo, completing a done task or
+ * setting the priority a task has keeps the revision. `failNext` fails the next undo, redo or
+ * priority change.
  */
 function fakeCore(initial: Task[]) {
   const tasks = new Map(initial.map((t) => [t.id, t]));
@@ -441,34 +448,45 @@ function fakeCore(initial: Task[]) {
     tasks,
     revision: 1n,
     failNext: false,
+    sealed: false,
     undo: [] as FakeStep[],
     redo: [] as FakeStep[],
   };
+  const fail = () => {
+    if (!core.failNext) return;
+    core.failNext = false;
+    throw new ConnectError("disk full", Code.Internal);
+  };
   const set = (id: string, t?: Task) => (t ? tasks.set(id, t) : tasks.delete(id));
-  const record = (id: string, after: Task | undefined, session?: string) => {
-    const before = tasks.get(id);
+  const merges = (top: FakeStep, s: FakeStep) => {
+    if (core.sealed || core.redo.length || top.kind !== s.kind || top.id !== s.id) return false;
+    if (s.kind === "update") return !!s.session && top.session === s.session;
+    return s.kind === "priority";
+  };
+  const record = (id: string, after: Task | undefined, kind: FakeKind = "other", session = "") => {
+    const s = { id, kind, before: tasks.get(id), after, session };
     set(id, after);
     core.revision++;
     const top = core.undo.at(-1);
-    if (top && !core.redo.length && session && top.session === session && top.id === id) {
+    const merge = !!top && merges(top, s);
+    core.sealed = false;
+    if (top && merge) {
       top.after = after;
     } else {
       core.redo = [];
-      core.undo.push({ id, before, after, session });
+      core.undo.push(s);
     }
     return { task: after, revision: core.revision };
   };
   const move = (from: FakeStep[], to: FakeStep[], state: (s: FakeStep) => Task | undefined) => {
-    if (core.failNext) {
-      core.failNext = false;
-      throw new ConnectError("disk full", Code.Internal);
-    }
+    fail();
     const s = from.pop();
     if (!s) return { revision: core.revision };
     to.push(s);
     const t = state(s);
     set(s.id, t);
     core.revision++;
+    core.sealed = true;
     return { upserted: t ? [t] : [], removedIds: t ? [] : [s.id], revision: core.revision };
   };
   const handlers: Partial<ServiceImpl<typeof PlannerService>> = {
@@ -478,12 +496,18 @@ function fakeCore(initial: Task[]) {
       const paths = req.updateMask?.paths ?? [];
       if (paths.includes("title")) t.title = req.task!.title;
       if (paths.includes("notes")) t.notes = req.task!.notes;
-      return record(t.id, t, req.editSession);
+      return record(t.id, t, "update", req.editSession);
     },
     completeTask: (req) => {
       const t = tasks.get(req.taskId)!;
       if (t.phase === Phase.DONE) return { task: t, revision: core.revision };
       return record(t.id, { ...t, phase: Phase.DONE });
+    },
+    setPriority: (req) => {
+      fail();
+      const t = tasks.get(req.taskId)!;
+      if (t.priority === req.priority) return { task: t, revision: core.revision };
+      return record(t.id, { ...t, priority: req.priority! }, "priority");
     },
     deleteTask: (req) => ({ revision: record(req.taskId, undefined).revision }),
     undo: () => move(core.undo, core.redo, (s) => s.before),
@@ -492,11 +516,17 @@ function fakeCore(initial: Task[]) {
   return { core, handlers };
 }
 
-/** The tasks as `title/phase/notes`, sorted by ID: what the user sees, without ranks or times. */
+/**
+ * The tasks as `title/phase/notes/priority`, sorted by ID: what the user sees, without ranks or
+ * times.
+ */
 const summary = (tasks: Map<string, Task>) =>
   [...tasks.values()]
     .sort((a, b) => (a.id < b.id ? -1 : 1))
-    .map((t) => `${t.title}/${t.phase === Phase.DONE ? "done" : "todo"}/${t.notes}`);
+    .map(
+      (t) =>
+        `${t.title}/${t.phase === Phase.DONE ? "done" : "todo"}/${t.notes}/${Priority[t.priority]}`,
+    );
 
 describe("TaskStore undo and redo", () => {
   it("predict each step the core reverts and re-applies, newest first", async () => {
@@ -587,6 +617,84 @@ describe("TaskStore undo and redo", () => {
     store.stop();
   });
 
+  it("make one step of consecutive priority changes to a task", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    store.setPriority("a", Priority.LOW);
+    store.setPriority("a", Priority.MEDIUM);
+    store.setPriority("a", Priority.HIGH);
+    store.undo();
+    expect(store.tasks.get("a")?.priority).toBe(Priority.UNSPECIFIED);
+    await vi.waitFor(() => expect(core.revision).toBe(5n)); // 3 sets, undo
+    expect(core.undo).toHaveLength(0);
+    expect(core.redo).toHaveLength(1);
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    store.stop();
+  });
+
+  it("split a priority run when another task's priority changes in between", async () => {
+    const { core, handlers } = fakeCore([task("a", "1"), task("b", "2")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    store.setPriority("a", Priority.LOW);
+    store.setPriority("b", Priority.LOW);
+    store.setPriority("a", Priority.HIGH);
+    store.undo();
+    expect(store.tasks.get("a")?.priority).toBe(Priority.LOW);
+    expect(store.tasks.get("b")?.priority).toBe(Priority.LOW);
+    await vi.waitFor(() => expect(core.redo).toHaveLength(1));
+    expect(core.undo).toHaveLength(2);
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    store.stop();
+  });
+
+  it("start a new step after a redo", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    store.setPriority("a", Priority.LOW);
+    store.undo();
+    store.redo();
+    store.setPriority("a", Priority.MEDIUM);
+    await vi.waitFor(() => expect(core.revision).toBe(5n)); // set, undo, redo, set
+    expect(core.undo).toHaveLength(2);
+
+    store.undo();
+    expect(store.tasks.get("a")?.priority).toBe(Priority.LOW);
+    store.undo();
+    expect(store.tasks.get("a")?.priority).toBe(Priority.UNSPECIFIED);
+    await vi.waitFor(() => expect(core.redo).toHaveLength(2));
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    store.stop();
+  });
+
+  it("stay sealed after a set the core doesn't record", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    store.setPriority("a", Priority.LOW);
+    store.undo();
+    store.redo();
+    await vi.waitFor(() => expect(core.revision).toBe(4n)); // set, undo, redo
+
+    // A no-op: the core keeps its revision and records nothing, so it stays sealed.
+    const before = store.tasks.get("a");
+    store.setPriority("a", Priority.LOW);
+    await vi.waitFor(() => expect(store.tasks.get("a")).not.toBe(before)); // answered
+    // A failure: the core records nothing either.
+    core.failNext = true;
+    store.setPriority("a", Priority.HIGH);
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
+    expect(core.revision).toBe(4n);
+
+    store.setPriority("a", Priority.MEDIUM); // a new step, not merged into the redone one
+    store.undo();
+    expect(store.tasks.get("a")?.priority).toBe(Priority.LOW);
+    await vi.waitFor(() => expect(core.revision).toBe(6n));
+    expect(core.undo).toHaveLength(1);
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    vi.restoreAllMocks();
+    store.stop();
+  });
+
   it("keep the step of a failed undo, so undo retries it", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { core, handlers } = fakeCore([task("a", "1")]);
@@ -603,6 +711,41 @@ describe("TaskStore undo and redo", () => {
     await vi.waitFor(() => expect(core.tasks.has(id)).toBe(false));
     expect(summary(store.tasks)).toEqual(summary(core.tasks));
     vi.restoreAllMocks();
+    store.stop();
+  });
+});
+
+describe("TaskStore.setPriority", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows at once and rolls back with a notice when the core fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const answer = deferred();
+    const { store } = await startedStore([task("a", "1")], {
+      async setPriority() {
+        await answer.promise;
+        throw new ConnectError("disk full", Code.Internal);
+      },
+    });
+
+    store.setPriority("a", Priority.HIGH);
+    expect(store.tasks.get("a")?.priority).toBe(Priority.HIGH); // before any answer
+
+    answer.resolve();
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
+    expect(store.tasks.get("a")?.priority).toBe(Priority.UNSPECIFIED);
+    store.stop();
+  });
+
+  it("predicts no change when the task already has that priority", async () => {
+    const answer = deferred<{ task: Task; revision: bigint }>();
+    const a = { ...task("a", "1"), priority: Priority.LOW };
+    const { store } = await startedStore([a], { setPriority: () => answer.promise });
+
+    const before = store.tasks.get("a");
+    store.setPriority("a", Priority.LOW);
+    expect(store.tasks.get("a")).toBe(before);
+    answer.resolve({ task: a, revision: 1n });
     store.stop();
   });
 });

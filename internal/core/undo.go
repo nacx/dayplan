@@ -28,12 +28,22 @@ const (
 	clientLimit  = 64  // client histories kept; the least recently used is evicted beyond it
 )
 
+// stepKind is the intent a step records, as far as coalescing needs to tell them apart.
+type stepKind int
+
+const (
+	stepOther    stepKind = iota // any intent that never coalesces on its own
+	stepUpdate                   // UpdateTask: coalesces by edit session
+	stepPriority                 // SetPriority: consecutive changes to one task coalesce
+)
+
 // step is one undoable intent: the state of every touched task before and after it.
 // A nil *Task means the task is absent in that state (not yet created, or deleted).
 type step struct {
 	before, after map[domain.ID]*domain.Task
 	session       string    // edit session of an update; "" for every other intent
-	taskID        domain.ID // the task the session edits, for coalescing
+	kind          stepKind  // the intent, for coalescing
+	taskID        domain.ID // the task the step changes, for coalescing
 }
 
 // change returns the step of one task going from before to after (nil = absent).
@@ -47,7 +57,7 @@ func change(id domain.ID, before, after *domain.Task) step {
 
 // inverse returns the step that reverts s.
 func (s step) inverse() step {
-	return step{before: s.after, after: s.before, session: s.session, taskID: s.taskID}
+	return step{before: s.after, after: s.before, session: s.session, kind: s.kind, taskID: s.taskID}
 }
 
 // mutation returns the Mutation that takes the store from s.before to s.after: present tasks
@@ -67,19 +77,21 @@ func (s step) mutation() Mutation {
 // history is the undo and redo stacks of one client, newest last.
 type history struct {
 	undo, redo []step
+	sealed     bool   // set by Undo/Redo: the next push never merges
 	used       uint64 // histories.clock when last used, for LRU eviction
 }
 
-// push records a new step: it clears redo and keeps at most historyLimit steps, dropping the
-// oldest. A step with the same non-empty session and task as the newest one is coalesced
-// into it (the merged step goes from the older before to the newer after).
+// push records a new step. When merges(top, s) holds, s is coalesced into the newest step (the
+// merged step goes from the older before to the newer after); otherwise it is appended, clearing
+// redo and keeping at most historyLimit steps, dropping the oldest. It always clears sealed.
+// See docs/adr/0013-undo-steps.md.
 func (h *history) push(s step) {
-	if n := len(h.undo); n > 0 && len(h.redo) == 0 && s.session != "" {
-		top := &h.undo[n-1]
-		if top.session == s.session && top.taskID == s.taskID {
-			top.after = s.after
-			return
-		}
+	n := len(h.undo)
+	merge := n > 0 && h.merges(h.undo[n-1], s)
+	h.sealed = false
+	if merge {
+		h.undo[n-1].after = s.after
+		return
 	}
 	h.redo = nil
 	h.undo = append(h.undo, s)
@@ -87,6 +99,27 @@ func (h *history) push(s step) {
 		h.undo = slices.Delete(h.undo, 0, n-historyLimit)
 	}
 }
+
+// merges reports whether s coalesces into top: both have the same kind and task, there is
+// nothing to redo and the history is not sealed. Updates also need the same non-empty edit
+// session; a run of priority changes needs nothing more. Any other kind never coalesces.
+func (h *history) merges(top, s step) bool {
+	if h.sealed || len(h.redo) > 0 || top.kind != s.kind || top.taskID != s.taskID {
+		return false
+	}
+	switch s.kind {
+	case stepUpdate:
+		return s.session != "" && top.session == s.session
+	case stepPriority:
+		return true
+	default:
+		return false
+	}
+}
+
+// seal makes the next push start a new step. Undo and Redo call it, so a run never continues
+// across them.
+func (h *history) seal() { h.sealed = true }
 
 // histories maps each client to its history, keeping at most clientLimit of them: the least
 // recently used one is evicted when a new client needs room.
