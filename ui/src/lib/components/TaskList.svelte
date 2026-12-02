@@ -32,6 +32,7 @@
   import type { Attachment } from "svelte/attachments";
   import { SvelteSet } from "svelte/reactivity";
   import { isTextField } from "../keys";
+  import { cssMs } from "../motion";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
   import TaskRow from "./TaskRow.svelte";
@@ -177,7 +178,7 @@
     leaving.add(id);
     graceTimers.set(
       id,
-      setTimeout(() => hide(id), graceMs()),
+      setTimeout(() => hide(id), cssMs("--grace", GRACE_FALLBACK_MS)),
     );
   }
 
@@ -213,14 +214,6 @@
     }
     graceTimers.delete(id);
     leaving.delete(id);
-  }
-
-  /** The `--grace` token in milliseconds (the CSS build may write it in seconds). */
-  function graceMs(): number {
-    const v = getComputedStyle(document.documentElement).getPropertyValue("--grace").trim();
-    const n = parseFloat(v);
-    if (!Number.isFinite(n)) return GRACE_FALLBACK_MS;
-    return v.endsWith("ms") ? n : n * 1000;
   }
 
   onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
