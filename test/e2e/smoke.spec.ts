@@ -19,8 +19,8 @@ import { expect, setNow, test } from "./fixtures";
 
 test("the list loads at the fixed time and starts empty", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Tuesday, December 1" })).toBeVisible();
-  await expect(page.getByRole("option")).toHaveCount(1); // only the "Add a task" row
+  await expect(page.getByRole("heading", { name: "Tue, Dec 1" })).toBeVisible();
+  await expect(page.getByRole("option")).toHaveCount(0); // the add bar is above the list, not a row
 });
 
 test("a new task is added and kept by the core", async ({ page }) => {
@@ -43,7 +43,7 @@ test("each test starts from a fresh database", async ({ page }) => {
 test("setNow moves the browser and the core clocks together", async ({ page }) => {
   await setNow(page, "2026-12-02T10:00:00+01:00");
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Wednesday, December 2" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Wed, Dec 2" })).toBeVisible();
   const input = page.getByRole("textbox", { name: "New task" });
   await input.fill("Tomorrow's task");
   await input.press("Enter");

@@ -16,9 +16,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -28,6 +30,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/nacx/dayplan/internal/adapter/apphttp"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/store/sqlite"
@@ -49,6 +52,25 @@ type server struct {
 	faults  atomic.Pointer[faultStore]
 	api     atomic.Pointer[http.Handler]
 	apiPath string
+
+	reportsMu sync.Mutex
+	reports   []apphttp.Report // the UI's reports since the last reset
+}
+
+// record keeps a UI report for /__e2e/reports.
+func (s *server) record(r apphttp.Report) {
+	s.reportsMu.Lock()
+	defer s.reportsMu.Unlock()
+	s.reports = append(s.reports, r)
+}
+
+// handleReports returns the UI's reports since the last reset, as JSON.
+func (s *server) handleReports(w http.ResponseWriter, _ *http.Request) {
+	s.reportsMu.Lock()
+	reports := append([]apphttp.Report{}, s.reports...)
+	s.reportsMu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(reports)
 }
 
 func newServer(dataDir string, ui fs.FS) *server {
@@ -63,8 +85,16 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /__e2e/clock", s.handleClock)
 	mux.HandleFunc("POST /__e2e/delay", s.handleDelay)
 	mux.HandleFunc("POST /__e2e/fail", s.handleFail)
-	mux.Handle(s.apiPath, http.HandlerFunc(s.serveAPI))
-	mux.Handle("/", http.FileServerFS(s.ui))
+	mux.HandleFunc("GET /__e2e/reports", s.handleReports)
+	// The app's own routing (apphttp.Route), inside the Wails asset server's response
+	// semantics (a response without a status is a 501), so the browser sees what the app's
+	// webview sees.
+	route := apphttp.Route(s.apiPath, http.HandlerFunc(s.serveAPI), apphttp.Options{
+		Logger:   slog.Default(),
+		LogPath:  "e2e",
+		OnReport: s.record,
+	})
+	mux.Handle("/", apphttp.WebviewSemantics(route(http.FileServerFS(s.ui))))
 	return mux
 }
 
@@ -94,6 +124,9 @@ func (s *server) reset(ctx context.Context, now time.Time) error {
 	s.apiPath = path
 	s.delay.Store(0)
 	s.faults.Store(faults)
+	s.reportsMu.Lock()
+	s.reports = nil
+	s.reportsMu.Unlock()
 	s.api.Store(&api)
 
 	old := s.store

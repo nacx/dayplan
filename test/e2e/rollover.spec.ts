@@ -25,7 +25,7 @@ test("the list rolls over to the new day at midnight and keeps an edit", async (
   const rows = page.getByRole("option");
 
   await setNow(page, "2026-12-01T23:59:30+01:00");
-  await expect(heading).toHaveText("Tuesday, December 1");
+  await expect(heading).toHaveText("Tue, Dec 1");
   await rows.filter({ hasText: "Plan sprint" }).getByText("Plan sprint").click();
   const title = page.getByRole("textbox", { name: "Title" });
   await title.fill("Plan sprint and retro");
@@ -33,8 +33,8 @@ test("the list rolls over to the new day at midnight and keeps an edit", async (
   // A minute passes, midnight included, with the timers running as they would.
   await page.clock.runFor(60_000);
   await setNow(page, "2026-12-02T00:00:30+01:00");
-  await expect(heading).toHaveText("Wednesday, December 2");
-  await expect(rows).toHaveCount(3);
+  await expect(heading).toHaveText("Wed, Dec 2");
+  await expect(rows).toHaveCount(2);
   await expect(rows.first()).toHaveText("Write report");
   await expect(title).toBeFocused();
   await expect(title).toHaveValue("Plan sprint and retro");
@@ -42,12 +42,12 @@ test("the list rolls over to the new day at midnight and keeps an edit", async (
   const update = page.waitForResponse((r) => r.url().endsWith("/UpdateTask") && r.ok());
   await title.press("Enter");
   await update;
-  await expect(rows).toHaveText(["Write report", "Plan sprint and retro", ""]);
+  await expect(rows).toHaveText(["Write report", "Plan sprint and retro"]);
 
   // A task added now is the new day's, after the carried-over ones, also after a restart.
   await addTasks(page, "Review PRs");
-  await expect(rows).toHaveText(["Write report", "Plan sprint and retro", "Review PRs", ""]);
+  await expect(rows).toHaveText(["Write report", "Plan sprint and retro", "Review PRs"]);
   await page.reload();
-  await expect(heading).toHaveText("Wednesday, December 2");
-  await expect(rows).toHaveText(["Write report", "Plan sprint and retro", "Review PRs", ""]);
+  await expect(heading).toHaveText("Wed, Dec 2");
+  await expect(rows).toHaveText(["Write report", "Plan sprint and retro", "Review PRs"]);
 });

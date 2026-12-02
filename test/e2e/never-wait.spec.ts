@@ -46,14 +46,14 @@ test("adding shows the task at once while the core is slow", async ({ page }) =>
   await input.fill("Third");
   await input.press("Enter");
   const rows = page.getByRole("option");
-  await expect(rows).toHaveText(["Slow core", "Second", "Third", ""], AT_ONCE);
+  await expect(rows).toHaveText(["Slow core", "Second", "Third"], AT_ONCE);
   await expectNoLoadingState(page);
 
   // Once the core has answered every add, it has the same list.
   await expect.poll(() => added, { timeout: 10_000 }).toBe(3);
   await setDelay(page, 0);
   await page.reload();
-  await expect(rows).toHaveText(["Slow core", "Second", "Third", ""]);
+  await expect(rows).toHaveText(["Slow core", "Second", "Third"]);
 });
 
 // AC-22: with every core call delayed by 1 s, an edited title and a deleted task show at once, with no loading state.
@@ -77,14 +77,14 @@ test("editing and deleting show at once while the core is slow", async ({ page }
   await page.keyboard.press("j");
   await expect(page.getByRole("option", { selected: true })).toHaveText("Delete me", AT_ONCE);
   await page.keyboard.press("Meta+Backspace");
-  await expect(rows).toHaveText(["Edited", "Keep me", ""], AT_ONCE);
+  await expect(rows).toHaveText(["Edited", "Keep me"], AT_ONCE);
   await expectNoLoadingState(page);
 
   // Once the core has answered both, it has the same list.
   await expect.poll(() => answered, { timeout: 10_000 }).toBe(2);
   await setDelay(page, 0);
   await page.reload();
-  await expect(rows).toHaveText(["Edited", "Keep me", ""]);
+  await expect(rows).toHaveText(["Edited", "Keep me"]);
 });
 
 // AC-22: with every core call delayed by 1 s, a task completed with `x` or the check glyph shows done at once, with no loading state.
@@ -104,17 +104,18 @@ test("completing shows at once while the core is slow", async ({ page }) => {
   await page.keyboard.press("j");
   await page.keyboard.press("x");
   await expect(check("Press x")).toBeChecked(AT_ONCE);
-  await check("Click me").click();
+  await check("Click me").click(); // in progress
+  await check("Click me").click(); // done
   await expect(check("Click me")).toBeChecked(AT_ONCE);
   await expectNoLoadingState(page);
 
   // Both hide after the grace period, before the core has answered the second one.
-  await expect(rows).toHaveText(["Keep me", ""], { timeout: 1500 });
+  await expect(rows).toHaveText(["Keep me"], { timeout: 1500 });
   await expectNoLoadingState(page);
 
   // Once the core has answered both, it has the same list.
   await expect.poll(() => completed, { timeout: 10_000 }).toBe(2);
   await setDelay(page, 0);
   await page.reload();
-  await expect(rows).toHaveText(["Keep me", ""]);
+  await expect(rows).toHaveText(["Keep me"]);
 });

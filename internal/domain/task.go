@@ -96,6 +96,15 @@ func (t Task) Complete(at time.Time) Task {
 	return t
 }
 
+// Start returns t marked in progress (PhaseDoing), updated at the given instant. A done task
+// is reopened first (no CompletedAt). Its Day and CreatedAt never change.
+func (t Task) Start(at time.Time) Task {
+	t.Phase = PhaseDoing
+	t.CompletedAt = time.Time{}
+	t.UpdatedAt = at
+	return t
+}
+
 // Reopen returns t marked not done (PhaseTodo, no CompletedAt), updated at the given instant.
 // Its Day and CreatedAt never change.
 func (t Task) Reopen(at time.Time) Task {

@@ -15,31 +15,71 @@
 -->
 
 <!--
-  One day's tasks as a listbox, ending with the new-task line. Selection and editing are kept by
-  task ID, so they survive changes to the list. Keys (spec "Selection and keys"): ↑/↓ and k/j
-  move, ↓ past the last row and `n` go to the new-task line, Enter edits, `x` completes or
-  uncompletes, Space expands or collapses the notes, Esc collapses or leaves and Cmd+Backspace
-  deletes. A task completed while completed tasks are hidden stays, dimmed, for a grace period
+  One day's tasks: the command bar on top (type to add, start with `/` to filter the list in
+  place), the day's header (passed in), then the tasks as a listbox. Selection and editing are
+  kept by task ID, so they survive changes to the list. Keys (spec "Selection and keys"): ↑/↓
+  and k/j move, `n` goes to the bar and `/` starts a filter, Enter edits (Shift+Enter in an edit
+  saves and opens the notes), Shift+Enter expands or collapses the notes, Space (like a click on
+  the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
+  starts or stops, Esc collapses or leaves and Cmd+Backspace deletes. The day's own keys (←/→,
+  `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back.
 -->
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount, type Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { SvelteSet } from "svelte/reactivity";
   import { isTextField } from "../keys";
-  import { isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
+  import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
   import TaskRow from "./TaskRow.svelte";
 
   /** The grace period if the `--grace` token can't be read (it is the token's value). */
   const GRACE_FALLBACK_MS = 600;
 
-  let { store, day }: { store: TaskStore; day: Date } = $props();
+  let {
+    store,
+    day,
+    today,
+    offset,
+    dayName,
+    header,
+  }: {
+    store: TaskStore;
+    /** The day shown. */
+    day: Date;
+    /** The current day: only its view carries over unfinished tasks from earlier days. */
+    today: Date;
+    /** The day shown, in days from today; changes when the user moves to another day. */
+    offset: number;
+    /** How the day reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
+    dayName: string;
+    /** The day's header, shown below the bar; given the counts of open and in-progress tasks. */
+    header: Snippet<[{ open: number; doing: number }]>;
+  } = $props();
 
   /** Tasks completed in their grace period, still shown while completed tasks are hidden. */
   const leaving = new SvelteSet<string>();
   /** The timers that end each grace period. */
   const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const tasks = $derived(store.forDay(day, leaving));
+  /** The bar's text: a new task, or the filter while filtering. */
+  let draft = $state("");
+  /**
+   * Whether the bar filters the list. `/` turns it on as a command: the bar's icon changes and
+   * the `/` itself is not kept in the text. Backspace on an empty filter or Esc turns it off.
+   */
+  let filtering = $state(false);
+  /** The filter, lower-cased; empty when not filtering. */
+  const query = $derived(filtering ? draft.trim().toLowerCase() : "");
+  const all = $derived(store.forDay(day, leaving, today));
+  const doing = $derived(all.filter(isDoing).length);
+  const open = $derived(all.filter((t) => !isDone(t)).length - doing);
+  const tasks = $derived(
+    query
+      ? all.filter(
+          (t) => t.title.toLowerCase().includes(query) || t.notes.toLowerCase().includes(query),
+        )
+      : all,
+  );
   /** The selected task, if any. */
   let selectedId = $state<string | null>(null);
   /** The task whose title is being edited, if any. */
@@ -48,10 +88,7 @@
   let expandedId = $state<string | null>(null);
   /** The task a new-task line was opened below (Enter on an edit), if any. */
   let openAfter = $state<string | null>(null);
-  let draft = $state("");
   let belowDraft = $state("");
-  /** Whether the new-task line at the end has the focus (it is then the selected option). */
-  let atNew = $state(false);
   let newInput: HTMLInputElement;
 
   const selected = $derived(tasks.findIndex((t) => t.id === selectedId));
@@ -60,13 +97,10 @@
     openAfter && tasks.findIndex((t) => t.id === openAfter) < tasks.length - 1 ? openAfter : null,
   );
 
+  /** Selects row `i`, kept within the list. */
   function select(i: number) {
-    if (i >= tasks.length) {
-      focusNew();
-      return;
-    }
     closeBelow();
-    selectedId = tasks[Math.max(i, 0)]?.id ?? null;
+    selectedId = tasks[Math.min(Math.max(i, 0), tasks.length - 1)]?.id ?? null;
   }
 
   function focusNew() {
@@ -81,7 +115,7 @@
     editingId = id;
   }
 
-  function commit(id: string, title: string, next: boolean) {
+  function commit(id: string, title: string, then: "none" | "next" | "notes") {
     editingId = null;
     const task = store.tasks.get(id);
     if (!task) return;
@@ -91,7 +125,12 @@
       return;
     }
     if (trimmed !== task.title) store.update(id, { title: trimmed });
-    if (!next) return;
+    if (then === "notes") {
+      selectedId = id;
+      expandedId = id;
+      return;
+    }
+    if (then !== "next") return;
     selectedId = null;
     if (tasks.at(-1)?.id === id) newInput.focus();
     else openAfter = id;
@@ -109,27 +148,51 @@
     store.remove(id);
   }
 
+  type Status = "open" | "doing" | "done";
+  const statusOf = (t: { phase: number }): Status =>
+    isDone(t as never) ? "done" : isDoing(t as never) ? "doing" : "open";
+  /** A click on the check and Space: open → in progress → done → open. */
+  const NEXT: Record<Status, Status> = { open: "doing", doing: "done", done: "open" };
+
   /**
-   * Completes or uncompletes the task. With completed tasks hidden, a completed one stays for
-   * the grace period, then hides; uncompleting it meanwhile keeps it.
+   * Moves the task to `to`. With completed tasks hidden, a task that reaches done stays for the
+   * grace period, then hides; changing it again meanwhile keeps it.
    */
-  function toggle(id: string) {
+  function setStatus(id: string, to: Status) {
     const task = store.tasks.get(id);
     if (!task) return;
+    const from = statusOf(task);
+    if (from === to) return;
     clearTimeout(graceTimers.get(id));
     graceTimers.delete(id);
     leaving.delete(id);
-    if (isDone(task)) {
-      store.uncomplete(id);
-      return;
-    }
-    store.complete(id);
-    if (store.showCompleted) return;
+    if (to === "done") store.complete(id);
+    else if (to === "doing") store.startTask(id);
+    else if (from === "done") store.uncomplete(id);
+    else store.stopTask(id);
+    if (to !== "done" || store.showCompleted) return;
     leaving.add(id);
     graceTimers.set(
       id,
       setTimeout(() => hide(id), graceMs()),
     );
+  }
+
+  function cycle(id: string) {
+    const task = store.tasks.get(id);
+    if (task) setStatus(id, NEXT[statusOf(task)]);
+  }
+
+  /** `x`: complete, or reopen a completed task. */
+  function toggleDone(id: string) {
+    const task = store.tasks.get(id);
+    if (task) setStatus(id, isDone(task) ? "open" : "done");
+  }
+
+  /** `s`: start, or stop a task in progress. */
+  function toggleDoing(id: string) {
+    const task = store.tasks.get(id);
+    if (task) setStatus(id, isDoing(task) ? "open" : "doing");
   }
 
   /** Ends a task's grace period; if it hides, the selection moves to the next row. */
@@ -153,6 +216,25 @@
 
   onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
 
+  // Going to another day starts it fresh: no selection, edit or open notes carried along. A
+  // rollover at midnight keeps them: the offset from today stays the same.
+  let shownOffset: number | undefined;
+  $effect.pre(() => {
+    const prev = shownOffset;
+    if (offset === prev) return;
+    shownOffset = offset;
+    if (prev === undefined) return;
+    selectedId = null;
+    editingId = null;
+    expandedId = null;
+    closeBelow();
+  });
+
+  // An empty day opens ready to type: the caret on the new-task line is the invitation.
+  onMount(() => {
+    if (tasks.length === 0) newInput.focus();
+  });
+
   /** Expands or collapses the task's notes; the task becomes the selected one. */
   function expand(id: string) {
     closeBelow();
@@ -170,11 +252,42 @@
     if (trimmed) return store.add(trimmed, day, after);
   }
 
-  // Optimistic: the task shows at once and the line stays focused for the next one.
+  // Optimistic: the task shows at once and the bar stays focused for the next one. With a
+  // filter, Enter goes to the first match instead.
   function submit(e: SubmitEvent) {
     e.preventDefault();
+    if (filtering) {
+      if (tasks.length === 0) return;
+      newInput.blur();
+      select(0);
+      return;
+    }
     add(draft);
     draft = "";
+  }
+
+  /**
+   * Keys on the bar: ↓ goes to the first row (also while filtering), ↑ on an empty bar to the
+   * last one, and Esc clears the bar and leaves it.
+   */
+  function barKeydown(e: KeyboardEvent) {
+    if (e.isComposing) return;
+    let to: number | null;
+    if (e.key === "Backspace" && filtering && !draft) {
+      e.preventDefault();
+      filtering = false;
+      return;
+    }
+    if (e.key === "ArrowDown" && (!draft || filtering)) to = 0;
+    else if (e.key === "ArrowUp" && !draft) to = tasks.length - 1;
+    else if (e.key === "Escape") {
+      draft = "";
+      filtering = false;
+      to = null;
+    } else return;
+    e.preventDefault();
+    newInput.blur();
+    if (to !== null && tasks.length > 0) select(to);
   }
 
   // The task goes right below the row the line was opened after, and the line moves below it
@@ -233,24 +346,39 @@
       case "n":
         focusNew();
         break;
+      case "/":
+        draft = "";
+        filtering = true;
+        focusNew();
+        break;
       case "Enter":
         if (selected < 0) return;
-        edit(tasks[selected].id);
+        if (e.shiftKey) expand(tasks[selected].id);
+        else edit(tasks[selected].id);
         break;
       case "x":
         if (selected < 0) return;
-        toggle(tasks[selected].id);
+        toggleDone(tasks[selected].id);
+        break;
+      case "s":
+        if (selected < 0) return;
+        toggleDoing(tasks[selected].id);
         break;
       case " ":
         if (selected < 0) return;
-        expand(tasks[selected].id);
+        cycle(tasks[selected].id);
         break;
       case "Escape":
         if (expandedId && expandedId === selectedId) {
           expandedId = null;
           break;
         }
-        if (selected < 0) return;
+        if (selected < 0) {
+          if (!draft && !filtering) return;
+          draft = ""; // clears the filter
+          filtering = false;
+          break;
+        }
         selectedId = null;
         (document.activeElement as HTMLElement | null)?.blur();
         break;
@@ -263,25 +391,77 @@
 
 <svelte:window onkeydown={keydown} />
 
+<div class="cmd">
+  <form class="bar" onsubmit={submit}>
+    <span class="icon" aria-hidden="true">
+      {#if filtering}
+        <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2l3 3" /></svg>
+      {:else}
+        <svg viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6" /></svg>
+      {/if}
+    </span>
+    <input
+      bind:this={newInput}
+      bind:value={draft}
+      maxlength={MAX_TITLE_LEN}
+      placeholder={filtering ? "Filter tasks" : "Add a task, or / to filter"}
+      oninput={() => {
+        // A leading `/` is the filter command, not text.
+        if (!filtering && draft.startsWith("/")) {
+          filtering = true;
+          draft = draft.slice(1);
+        }
+      }}
+      aria-label="New task"
+      onfocus={() => {
+        selectedId = null;
+        closeBelow();
+      }}
+      onkeydown={barKeydown}
+    />
+    <kbd aria-hidden="true">↵</kbd>
+  </form>
+  {#if filtering}
+    <p class="preview">
+      <span>
+        {query ? `${tasks.length} matching “${query}”` : "Filter: type to narrow the list"}
+      </span>
+      <span class="hint"><kbd>Esc</kbd> clear</span>
+    </p>
+  {:else if draft.trim()}
+    <p class="preview add">
+      <span>Add <b>{draft.trim()}</b> to {dayName}</span>
+      <span class="hint"><kbd>↵</kbd></span>
+    </p>
+  {/if}
+</div>
+
+{@render header({ open, doing })}
+
 <ul class="list" role="listbox" aria-label="Tasks">
   {#each tasks as task, i (task.id)}
     <TaskRow
       {task}
+      {query}
       selected={task.id === selectedId}
       editing={task.id === editingId}
       expanded={task.id === expandedId}
       leaving={leaving.has(task.id) && !store.showCompleted}
       onselect={() => select(i)}
       onedit={() => edit(task.id)}
-      oncommit={(title, next) => commit(task.id, title, next)}
+      oncommit={(title, then) => commit(task.id, title, then)}
       oncancel={cancel}
-      ontoggle={() => toggle(task.id)}
+      ontoggle={() => cycle(task.id)}
       onnotes={(notes, session) => saveNotes(task.id, notes, session)}
       onexpand={() => expand(task.id)}
+      ondelete={() => remove(task.id)}
     />
     {#if task.id === below}
       <li class="row new" role="option" aria-selected="true">
         <form onsubmit={submitBelow}>
+          <span class="plus" aria-hidden="true">
+            <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" /></svg>
+          </span>
           <input
             bind:value={belowDraft}
             maxlength={MAX_TITLE_LEN}
@@ -297,49 +477,151 @@
       </li>
     {/if}
   {/each}
-  <li class="row new" role="option" aria-selected={atNew}>
-    <form onsubmit={submit}>
-      <input
-        bind:this={newInput}
-        bind:value={draft}
-        maxlength={MAX_TITLE_LEN}
-        placeholder="Add a task"
-        aria-label="New task"
-        onfocus={() => {
-          atNew = true;
-          selectedId = null;
-          closeBelow();
-        }}
-        onblur={() => (atNew = false)}
-        onkeydown={(e) => lineKeydown(e, tasks.length - 1)}
-      />
-    </form>
-  </li>
 </ul>
+{#if tasks.length === 0}
+  <p class="empty">
+    {#if filtering}No matches.{:else if dayName === "today"}Nothing here yet. Type above to add your
+      first task.{:else}Nothing planned for {dayName}.{/if}
+  </p>
+{/if}
+
+<footer class="hints" aria-hidden="true">
+  <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
+  <span><kbd>↵</kbd> edit</span>
+  <span><kbd>␣</kbd> status</span>
+  <span><kbd>x</kbd> done</span>
+  <span><kbd>s</kbd> start</span>
+  <span><kbd>⇧</kbd><kbd>↵</kbd> notes</span>
+  <span><kbd>←</kbd><kbd>→</kbd> day</span>
+  <span><kbd>/</kbd> filter</span>
+</footer>
 
 <style>
+  /* The bar stays in reach while the list scrolls. */
+  .cmd {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-top: var(--space-2);
+    margin-bottom: 22px;
+  }
+  /* No focus ring: the caret is the cue. */
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px var(--space-4);
+    border-radius: var(--radius-bar);
+    background: var(--surface);
+    box-shadow: var(--bar-shadow);
+    font-size: var(--text-lg);
+  }
+  .bar input {
+    all: unset;
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+  }
+  .bar input::placeholder {
+    color: var(--text-faint);
+  }
+  .icon {
+    display: flex;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--accent);
+  }
+  svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  kbd {
+    display: inline-block;
+    min-width: 18px;
+    padding: 2px 5px;
+    margin: 0 1px;
+    border: 1px solid var(--separator);
+    border-radius: 4px;
+    font:
+      500 11px/1.2 ui-monospace,
+      "SF Mono",
+      Menlo,
+      monospace;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .preview {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-2) var(--space-2) 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .preview b {
+    color: var(--text);
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+  .hint {
+    margin-left: auto;
+    flex: none;
+  }
   .list {
     list-style: none;
     margin: 0;
     padding: 0;
   }
   .row {
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius);
+    padding: 8px var(--space-3);
+    border-radius: var(--radius-row);
     line-height: var(--line);
   }
   .new {
-    padding-left: calc(var(--space-3) + var(--glyph) + var(--space-3));
+    background: var(--surface-selected);
   }
-  .new:hover {
-    background: var(--surface-hover);
+  .new form {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .plus {
+    display: flex;
+    flex: none;
+    width: 17px;
+    height: var(--glyph);
+    color: var(--accent);
   }
   .new input {
     all: unset;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     color: var(--text);
   }
   .new input::placeholder {
-    color: var(--text-faint);
+    color: var(--text-muted);
+  }
+  .empty {
+    margin: var(--space-4) 0;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .hints {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-1) 12px;
+    margin-top: 20px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .hints span {
+    white-space: nowrap;
   }
 </style>

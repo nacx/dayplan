@@ -18,14 +18,9 @@
 import type { Locator, Page } from "@playwright/test";
 import { addTasks, expect, test } from "./fixtures";
 
-/** The opacity the element is shown with, including its ancestors'. */
-function shownOpacity(el: Locator): Promise<number> {
-  return el.evaluate((e) => {
-    let o = 1;
-    for (let n: Element | null = e; n; n = n.parentElement)
-      o *= Number(getComputedStyle(n).opacity);
-    return o;
-  });
+/** Whether the element's text is greyed out (drawn in another colour than body text). */
+function greyed(el: Locator): Promise<boolean> {
+  return el.evaluate((e) => getComputedStyle(e).color !== getComputedStyle(document.body).color);
 }
 
 /** Counts the core's successful answers to `rpc` (e.g. "CompleteTask"). */
@@ -37,7 +32,7 @@ function answers(page: Page, rpc: string): () => number {
   return () => n;
 }
 
-// AC-17: x completes the selected task: dimmed at once, hidden after about 600 ms, and saved.
+// AC-17: x completes the selected task: greyed at once, hidden after about 600 ms, and saved.
 test("x completes a task, which dims and then hides", async ({ page }) => {
   const completed = answers(page, "CompleteTask");
   await page.goto("/");
@@ -52,15 +47,16 @@ test("x completes a task, which dims and then hides", async ({ page }) => {
   const start = Date.now();
   await page.keyboard.press("x");
   await expect(two.getByRole("checkbox", { name: "Done" })).toBeChecked();
-  await expect.poll(() => shownOpacity(two.getByText("Two"))).toBeLessThan(1);
+  // Completed titles turn grey (still readable), rather than fading.
+  await expect.poll(() => greyed(two.getByText("Two"))).toBe(true);
 
-  await expect(rows).toHaveText(["One", "Three", ""]);
+  await expect(rows).toHaveText(["One", "Three"]);
   expect(Date.now() - start).toBeGreaterThanOrEqual(500);
   await expect(page.getByRole("option", { selected: true })).toHaveText("Three");
 
   await expect.poll(completed).toBe(1);
   await page.reload();
-  await expect(rows).toHaveText(["One", "Three", ""]);
+  await expect(rows).toHaveText(["One", "Three"]);
 });
 
 // AC-17: x again within the grace period keeps the task visible and unfinished.
@@ -80,17 +76,19 @@ test("x again before the task hides keeps it", async ({ page }) => {
   await page.keyboard.press("x");
   await expect(check).not.toBeChecked();
   await page.waitForTimeout(1000); // well past the grace period
-  await expect(rows).toHaveText(["One", "Two", ""]);
-  await expect.poll(() => shownOpacity(one.getByText("One"))).toBe(1);
+  await expect(rows).toHaveText(["One", "Two"]);
+  await expect.poll(() => greyed(one.getByText("One"))).toBe(false);
 
   await expect.poll(() => completed() + reopened()).toBe(2);
   await page.reload();
-  await expect(rows).toHaveText(["One", "Two", ""]);
+  await expect(rows).toHaveText(["One", "Two"]);
   await expect(check).not.toBeChecked();
 });
 
 // AC-17: clicking the check glyph completes the task the same way, and a second click keeps it.
-test("clicking the check glyph completes a task", async ({ page }) => {
+test("clicking the check twice completes a task: first in progress, then done", async ({
+  page,
+}) => {
   const completed = answers(page, "CompleteTask");
   await page.goto("/");
   await addTasks(page, "One", "Two");
@@ -98,18 +96,21 @@ test("clicking the check glyph completes a task", async ({ page }) => {
   const check = (title: string) =>
     rows.filter({ hasText: title }).getByRole("checkbox", { name: "Done" });
 
-  await check("Two").click();
-  await check("Two").click(); // a mis-click, taken back within the grace period
+  await check("Two").click(); // in progress
+  await check("Two").click(); // done
+  await check("Two").click(); // a mis-click, taken back within the grace period: open again
   await page.waitForTimeout(1000);
-  await expect(rows).toHaveText(["One", "Two", ""]);
-  await expect(check("Two")).not.toBeChecked();
+  await expect(rows).toHaveText(["One", "Two"]);
+  await expect(check("Two")).toHaveAttribute("aria-checked", "false");
 
   await check("One").click();
+  await expect(check("One")).toHaveAttribute("aria-checked", "mixed");
+  await check("One").click();
   await expect(check("One")).toBeChecked();
-  await expect.poll(() => shownOpacity(rows.getByText("One"))).toBeLessThan(1);
-  await expect(rows).toHaveText(["Two", ""]);
+  await expect.poll(() => greyed(rows.getByText("One"))).toBe(true);
+  await expect(rows).toHaveText(["Two"]);
 
   await expect.poll(completed).toBe(2);
   await page.reload();
-  await expect(rows).toHaveText(["Two", ""]);
+  await expect(rows).toHaveText(["Two"]);
 });

@@ -61,6 +61,11 @@ const (
 	// PlannerServiceUncompleteTaskProcedure is the fully-qualified name of the PlannerService's
 	// UncompleteTask RPC.
 	PlannerServiceUncompleteTaskProcedure = "/dayplan.v1.PlannerService/UncompleteTask"
+	// PlannerServiceStartTaskProcedure is the fully-qualified name of the PlannerService's StartTask
+	// RPC.
+	PlannerServiceStartTaskProcedure = "/dayplan.v1.PlannerService/StartTask"
+	// PlannerServiceStopTaskProcedure is the fully-qualified name of the PlannerService's StopTask RPC.
+	PlannerServiceStopTaskProcedure = "/dayplan.v1.PlannerService/StopTask"
 	// PlannerServiceDeleteTaskProcedure is the fully-qualified name of the PlannerService's DeleteTask
 	// RPC.
 	PlannerServiceDeleteTaskProcedure = "/dayplan.v1.PlannerService/DeleteTask"
@@ -99,6 +104,15 @@ type PlannerServiceClient interface {
 	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
+	// StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
+	// cleared. Starting a task in progress is a no-op: it records no undo step and returns the
+	// unchanged revision.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error)
+	// StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
+	// progress it is a no-op.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
 	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
@@ -162,6 +176,18 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("UncompleteTask")),
 			connect.WithClientOptions(opts...),
 		),
+		startTask: connect.NewClient[v1.StartTaskRequest, v1.StartTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceStartTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("StartTask")),
+			connect.WithClientOptions(opts...),
+		),
+		stopTask: connect.NewClient[v1.StopTaskRequest, v1.StopTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceStopTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("StopTask")),
+			connect.WithClientOptions(opts...),
+		),
 		deleteTask: connect.NewClient[v1.DeleteTaskRequest, v1.DeleteTaskResponse](
 			httpClient,
 			baseURL+PlannerServiceDeleteTaskProcedure,
@@ -196,6 +222,8 @@ type plannerServiceClient struct {
 	updateTask     *connect.Client[v1.UpdateTaskRequest, v1.UpdateTaskResponse]
 	completeTask   *connect.Client[v1.CompleteTaskRequest, v1.CompleteTaskResponse]
 	uncompleteTask *connect.Client[v1.UncompleteTaskRequest, v1.UncompleteTaskResponse]
+	startTask      *connect.Client[v1.StartTaskRequest, v1.StartTaskResponse]
+	stopTask       *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
 	deleteTask     *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
 	undo           *connect.Client[v1.UndoRequest, v1.UndoResponse]
 	redo           *connect.Client[v1.RedoRequest, v1.RedoResponse]
@@ -225,6 +253,16 @@ func (c *plannerServiceClient) CompleteTask(ctx context.Context, req *connect.Re
 // UncompleteTask calls dayplan.v1.PlannerService.UncompleteTask.
 func (c *plannerServiceClient) UncompleteTask(ctx context.Context, req *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error) {
 	return c.uncompleteTask.CallUnary(ctx, req)
+}
+
+// StartTask calls dayplan.v1.PlannerService.StartTask.
+func (c *plannerServiceClient) StartTask(ctx context.Context, req *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error) {
+	return c.startTask.CallUnary(ctx, req)
+}
+
+// StopTask calls dayplan.v1.PlannerService.StopTask.
+func (c *plannerServiceClient) StopTask(ctx context.Context, req *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error) {
+	return c.stopTask.CallUnary(ctx, req)
 }
 
 // DeleteTask calls dayplan.v1.PlannerService.DeleteTask.
@@ -273,6 +311,15 @@ type PlannerServiceHandler interface {
 	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
+	// StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
+	// cleared. Starting a task in progress is a no-op: it records no undo step and returns the
+	// unchanged revision.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error)
+	// StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
+	// progress it is a no-op.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
 	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
@@ -332,6 +379,18 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("UncompleteTask")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceStartTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceStartTaskProcedure,
+		svc.StartTask,
+		connect.WithSchema(plannerServiceMethods.ByName("StartTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceStopTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceStopTaskProcedure,
+		svc.StopTask,
+		connect.WithSchema(plannerServiceMethods.ByName("StopTask")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceDeleteTaskHandler := connect.NewUnaryHandler(
 		PlannerServiceDeleteTaskProcedure,
 		svc.DeleteTask,
@@ -368,6 +427,10 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceCompleteTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceUncompleteTaskProcedure:
 			plannerServiceUncompleteTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceStartTaskProcedure:
+			plannerServiceStartTaskHandler.ServeHTTP(w, r)
+		case PlannerServiceStopTaskProcedure:
+			plannerServiceStopTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceDeleteTaskProcedure:
 			plannerServiceDeleteTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceUndoProcedure:
@@ -403,6 +466,14 @@ func (UnimplementedPlannerServiceHandler) CompleteTask(context.Context, *connect
 
 func (UnimplementedPlannerServiceHandler) UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.UncompleteTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.StartTask is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.StopTask is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error) {

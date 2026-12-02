@@ -37,6 +37,7 @@ import {
 import { clientId, type PlannerClient } from "../api/client";
 import { addDays, dayKey, toPbDate } from "../day";
 import { loadPref, savePref } from "../prefs";
+import { errors } from "../errors.svelte";
 import { rankBetween } from "../rank";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
@@ -75,7 +76,7 @@ type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removed
 type Op =
   | { kind: "add"; task: Task; after?: string } // client-chosen id: crypto.randomUUID()
   | { kind: "update"; id: string; title?: string; notes?: string; session?: string }
-  | { kind: "complete" | "uncomplete" | "delete"; id: string }
+  | { kind: "complete" | "uncomplete" | "start" | "stop" | "delete"; id: string }
   | { kind: "undo" | "redo"; changes: Task[]; removed: string[] }; // predicted from the mirror
 
 /**
@@ -139,12 +140,14 @@ export class TaskStore {
    * unfinished ones carried over from earlier days and ones completed that day. Completed tasks
    * are left out unless `showCompleted` is set or their ID is in `keep` (e.g. ones in their
    * grace period).
+   * Unfinished tasks are carried over into `today` only (it defaults to `day`).
    */
-  forDay(day: Date, keep?: ReadonlySet<string>): Task[] {
+  forDay(day: Date, keep?: ReadonlySet<string>, today: Date = day): Task[] {
     const key = dayKey(toPbDate(day));
+    const carry = key === dayKey(toPbDate(today));
     const shown = (t: Task) => this.showCompleted || !isDone(t) || !!keep?.has(t.id);
     return [...this.tasks.values()]
-      .filter((t) => !t.parentId && inDay(t, key) && shown(t))
+      .filter((t) => !t.parentId && inDay(t, key, carry) && shown(t))
       .sort(
         (a, b) =>
           dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id),
@@ -182,11 +185,24 @@ export class TaskStore {
    * the days not loaded yet in the background. Earlier days stay loaded.
    */
   cover(day: Date): void {
-    const loaded = this.#loadedTo;
+    const loadedTo = this.#loadedTo;
+    const loadedFrom = this.#loadedFrom;
+    if (!loadedTo || !loadedFrom) return;
     const to = addDays(day, RANGE_DAYS);
-    if (!loaded || dayKey(toPbDate(to)) <= dayKey(toPbDate(loaded))) return;
-    this.#loadedTo = to;
-    const range = { from: toPbDate(addDays(loaded, 1)), to: toPbDate(to) };
+    if (dayKey(toPbDate(to)) > dayKey(toPbDate(loadedTo))) {
+      this.#loadedTo = to;
+      this.#queueLoad({ from: toPbDate(addDays(loadedTo, 1)), to: toPbDate(to) });
+    }
+    // Days before the range (the user went back in time) load the same way.
+    const from = addDays(day, -RANGE_DAYS);
+    if (dayKey(toPbDate(from)) < dayKey(toPbDate(loadedFrom))) {
+      this.#loadedFrom = from;
+      this.#queueLoad({ from: toPbDate(from), to: toPbDate(addDays(loadedFrom, -1)) });
+    }
+  }
+
+  /** Loads a range in the background, after the loads already queued. */
+  #queueLoad(range: { from: PbDate; to: PbDate }): void {
     this.#loading = this.#loading.then(() => {
       this.#buffered = [];
       return this.#loadRest(range);
@@ -209,7 +225,7 @@ export class TaskStore {
         token = page.nextPageToken;
       }
     } catch (err) {
-      if (!this.#abort.signal.aborted) console.error("dayplan: failed to load", err);
+      if (!this.#abort.signal.aborted) errors.report(err, "Couldn't load all your tasks");
     } finally {
       const buffered = this.#buffered ?? [];
       this.#buffered = null;
@@ -229,7 +245,7 @@ export class TaskStore {
         else this.#applyEvent(r.value);
       }
     } catch (err) {
-      if (!signal.aborted) console.error("dayplan: change stream failed", err);
+      if (!signal.aborted) errors.warn(err, "Change stream ended; reconnecting");
     }
     if (signal.aborted) return;
     this.#loading = this.#loading.then(() => this.#resync());
@@ -282,7 +298,7 @@ export class TaskStore {
         this.#buffered = null;
         watch.abort();
         this.#abort.signal.removeEventListener("abort", stop);
-        if (!this.#abort.signal.aborted) console.error("dayplan: failed to resubscribe", err);
+        if (!this.#abort.signal.aborted) errors.warn(err, "Couldn't reconnect; retrying");
       }
     }
   }
@@ -323,6 +339,16 @@ export class TaskStore {
 
   uncomplete(id: string): void {
     this.#intent(id, { kind: "uncomplete", id });
+  }
+
+  /** Marks a task in progress (a done one is reopened). */
+  startTask(id: string): void {
+    this.#intent(id, { kind: "start", id });
+  }
+
+  /** Marks a task in progress as not started. */
+  stopTask(id: string): void {
+    this.#intent(id, { kind: "stop", id });
   }
 
   remove(id: string): void {
@@ -370,7 +396,7 @@ export class TaskStore {
       else p.recorded?.unchanged();
     } catch (err) {
       if (this.#abort.signal.aborted) return;
-      console.error("dayplan: change failed", err);
+      errors.warn(err, "A change couldn't be saved and was reverted");
       this.#pending = this.#pending.filter((q) => q !== p);
       p.recorded?.failed();
       this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
@@ -417,6 +443,10 @@ export class TaskStore {
         return changed(await this.#client.completeTask({ clientId, taskId: op.id }, opts));
       case "uncomplete":
         return changed(await this.#client.uncompleteTask({ clientId, taskId: op.id }, opts));
+      case "start":
+        return changed(await this.#client.startTask({ clientId, taskId: op.id }, opts));
+      case "stop":
+        return changed(await this.#client.stopTask({ clientId, taskId: op.id }, opts));
       case "delete": {
         const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
         return { revision: res.revision, upserted: [], removedIds: [op.id] };
@@ -469,7 +499,15 @@ export class TaskStore {
         next = { ...t, phase: Phase.DONE, completedAt: timestampNow() };
         break;
       case "uncomplete":
+        if (!isDone(t)) return view;
         next = { ...t, phase: Phase.TODO, completedAt: undefined };
+        break;
+      case "start":
+        next = { ...t, phase: Phase.DOING, completedAt: undefined };
+        break;
+      case "stop":
+        if (!isDoing(t)) return view;
+        next = { ...t, phase: Phase.TODO };
         break;
     }
     return this.#applyChange(view, [next], []);
@@ -670,19 +708,28 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Whether the task is in progress. */
+export function isDoing(t: Task): boolean {
+  return t.phase === Phase.DOING;
+}
+
 /** Whether the task is completed. */
 export function isDone(t: Task): boolean {
   return t.phase === Phase.DONE;
 }
 
-/** domain.Task.InRange for the one-day range [key, key]. */
-function inDay(t: Task, key: string): boolean {
+/**
+ * domain.Task.InRange for the one-day range [key, key]. With `carry` off (a day other than
+ * today), unfinished tasks from earlier days are not carried in: they show on their own day and
+ * on today only.
+ */
+function inDay(t: Task, key: string, carry = true): boolean {
   if (isDone(t) && t.completedAt && dayKey(toPbDate(timestampDate(t.completedAt))) === key) {
     return true;
   }
   const day = dayKey(t.day);
   if (day > key) return false;
-  return day === key || !isDone(t);
+  return day === key || (carry && !isDone(t));
 }
 
 function cmp(a: string, b: string): number {

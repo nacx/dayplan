@@ -343,6 +343,103 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.CompleteTaskResponse'
+  /v1/tasks/{taskId}:start:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: StartTask
+      description: |-
+        StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
+         cleared. Starting a task in progress is a no-op: it records no undo step and returns the
+         unchanged revision.
+         Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+      operationId: dayplan.v1.PlannerService.StartTask
+      parameters:
+        - name: taskId
+          in: path
+          description: Task to start.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command.
+              title: StartTaskRequest
+              additionalProperties: false
+              description: StartTaskRequest marks a task in progress.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.StartTaskResponse'
+  /v1/tasks/{taskId}:stop:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: StopTask
+      description: |-
+        StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
+         progress it is a no-op.
+         Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+      operationId: dayplan.v1.PlannerService.StopTask
+      parameters:
+        - name: taskId
+          in: path
+          description: Task to stop.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command.
+              title: StopTaskRequest
+              additionalProperties: false
+              description: StopTaskRequest marks a task in progress as not started.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.StopTaskResponse'
   /v1/tasks/{taskId}:uncomplete:
     post:
       tags:
@@ -610,6 +707,70 @@ components:
       title: RedoResponse
       additionalProperties: false
       description: RedoResponse is the change applied by Redo.
+    dayplan.v1.StartTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task to start.
+      title: StartTaskRequest
+      additionalProperties: false
+      description: StartTaskRequest marks a task in progress.
+    dayplan.v1.StartTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the task was already in progress (no undo step).
+      title: StartTaskResponse
+      additionalProperties: false
+      description: StartTaskResponse is the outcome of StartTask.
+    dayplan.v1.StopTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task to stop.
+      title: StopTaskRequest
+      additionalProperties: false
+      description: StopTaskRequest marks a task in progress as not started.
+    dayplan.v1.StopTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the task wasn't in progress (no undo step).
+      title: StopTaskResponse
+      additionalProperties: false
+      description: StopTaskResponse is the outcome of StopTask.
     dayplan.v1.Task:
       type: object
       properties:

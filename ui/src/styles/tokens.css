@@ -19,6 +19,7 @@
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --text-sm: 13px;
   --text-md: 14px;
+  --text-lg: 18px;
   --text-xl: 22px;
   --line: 1.45;
 
@@ -28,6 +29,8 @@
   --space-4: 16px;
   --space-6: 32px;
   --radius: 6px;
+  --radius-row: 8px;
+  --radius-bar: 14px;
   --glyph: 14px;
   --glyph-stroke: 1.5px;
 
@@ -36,31 +39,52 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   /* How long a task completed with show completed off stays visible before it hides. */
   --grace: 600ms;
-  /* Opacity of completed tasks: dimmed, not struck through. */
-  --dim: 0.45;
 
-  --bg: #fbfbfa;
-  --surface-hover: rgb(0 0 0 / 4%);
-  --surface-selected: rgb(58 111 247 / 10%);
-  --text: #1d1d1f;
-  --text-faint: #a1a1a6;
-  --accent: #3a6ff7;
-  --focus: rgb(58 111 247 / 45%);
-  --notice: #86868b;
+  /* Graphite neutrals and one orange accent (the "Command" direction, docs/design.md). */
+  --bg: #f4f4f5;
+  /* The command bar: the brightest surface. */
+  --surface: #ffffff;
+  --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  --surface-hover: rgb(0 0 0 / 3.5%);
+  --surface-selected: rgb(242 84 27 / 9%);
+  --text: #18181b;
+  /* Placeholders, completed titles and quiet controls: readable, but below titles. */
+  --text-muted: #71717a;
+  --text-faint: #a1a1aa;
+  /* Hairlines. */
+  --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b;
+  /* A completed task's check: the accent toned toward grey, quieter than an open one's hover. */
+  --done-check: #c55e3c;
+  /* Filter matches in titles. */
+  --mark: rgb(242 84 27 / 18%);
+  --focus: rgb(242 84 27 / 45%);
+  --notice: #71717a;
+  /* Errors: the one loud colour, used only when something failed. */
+  --error: #c4322b;
+  --error-bg: rgb(196 50 43 / 8%);
 
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1c1c1e;
-    --surface-hover: rgb(255 255 255 / 6%);
-    --surface-selected: rgb(110 155 255 / 16%);
-    --text: #f2f2f4;
-    --text-faint: #6e6e73;
-    --accent: #6e9bff;
-    --focus: rgb(110 155 255 / 50%);
-    --notice: #98989d;
+    --bg: #141416;
+    --surface: #202024;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --surface-hover: rgb(255 255 255 / 4.5%);
+    --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5;
+    --text-muted: #8b8b94;
+    --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45;
+    --done-check: #d68061;
+    --mark: rgb(255 122 69 / 28%);
+    --focus: rgb(255 122 69 / 50%);
+    --notice: #8b8b94;
+    --error: #ff6b61;
+    --error-bg: rgb(255 107 97 / 12%);
   }
 }
 

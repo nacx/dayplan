@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -235,6 +236,43 @@ func (s *Service) UncompleteTask(ctx context.Context, cmd UncompleteTask) (Resul
 	}
 	t := old.Reopen(s.clock.Now())
 	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
+}
+
+// StartTask implements Planner.
+func (s *Service) StartTask(ctx context.Context, cmd StartTask) (Result, error) {
+	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase != domain.PhaseDoing },
+		domain.Task.Start)
+}
+
+// StopTask implements Planner.
+func (s *Service) StopTask(ctx context.Context, cmd StopTask) (Result, error) {
+	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase == domain.PhaseDoing },
+		domain.Task.Reopen)
+}
+
+// setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise
+// it changes nothing and returns the current revision.
+func (s *Service) setPhase(ctx context.Context, client ClientID, id domain.ID,
+	applies func(domain.Task) bool, to func(domain.Task, time.Time) domain.Task,
+) (Result, error) {
+	if err := validClient(client); err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(id)
+	if err != nil {
+		return Result{}, err
+	}
+	if !applies(old) {
+		return Result{Task: old, Revision: s.revision}, nil
+	}
+	t := to(old, s.clock.Now())
+	ev, err := s.apply(ctx, client, change(t.ID, &old, &t), true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}

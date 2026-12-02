@@ -49,5 +49,5 @@ test("a failed add is rolled back with a quiet notice", async ({ page }) => {
   await expect(notice).toHaveText("");
 
   await page.reload();
-  await expect(page.getByRole("option")).toHaveText(["Kept", ""]);
+  await expect(page.getByRole("option")).toHaveText(["Kept"]);
 });

@@ -37,13 +37,13 @@ test("a title edited with a click is saved and a new-task line opens below", asy
   await title.fill("Buy oat milk");
   await title.press("Enter");
 
-  await expect(rows).toHaveText(["Buy oat milk", "", "Call mum", ""]);
-  const below = page.getByRole("textbox", { name: "New task" }).first();
+  await expect(rows).toHaveText(["Buy oat milk", "", "Call mum"]);
+  const below = page.getByRole("textbox", { name: "New task" }).last();
   await expect(below).toBeFocused();
   await update;
 
   await page.reload();
-  await expect(rows).toHaveText(["Buy oat milk", "Call mum", ""]);
+  await expect(rows).toHaveText(["Buy oat milk", "Call mum"]);
 });
 
 // AC-14: selecting a task and pressing Enter edits it; Enter on the last row commits and focuses the new-task line.
@@ -64,11 +64,11 @@ test("a title edited from the keyboard is saved", async ({ page }) => {
   await page.keyboard.type(" tonight");
   await page.keyboard.press("Enter");
 
-  await expect(rows).toHaveText(["Buy milk", "Call mum tonight", ""]);
+  await expect(rows).toHaveText(["Buy milk", "Call mum tonight"]);
   await expect(page.getByRole("textbox", { name: "New task" })).toBeFocused();
   await update;
   await page.reload();
-  await expect(rows).toHaveText(["Buy milk", "Call mum tonight", ""]);
+  await expect(rows).toHaveText(["Buy milk", "Call mum tonight"]);
 });
 
 // AC-14: tasks typed on the line opened below an edit go right below the edited row, in the
@@ -83,22 +83,22 @@ test("the line opened below an edit adds tasks right below the edited row", asyn
   const rows = page.getByRole("option");
   await rows.getByText("Buy milk").click();
   await page.keyboard.press("Enter");
-  const below = page.getByRole("textbox", { name: "New task" }).first();
+  const below = page.getByRole("textbox", { name: "New task" }).last();
   await expect(below).toBeFocused();
 
   await page.keyboard.type("Water plants");
   await page.keyboard.press("Enter");
-  await expect(rows).toHaveText(["Buy milk", "Water plants", "", "Call mum", ""]);
+  await expect(rows).toHaveText(["Buy milk", "Water plants", "", "Call mum"]);
   await expect(below).toBeFocused();
   await expect(below).toHaveValue("");
   await page.keyboard.type("Feed the cat");
   await page.keyboard.press("Enter");
-  await expect(rows).toHaveText(["Buy milk", "Water plants", "Feed the cat", "", "Call mum", ""]);
+  await expect(rows).toHaveText(["Buy milk", "Water plants", "Feed the cat", "", "Call mum"]);
   await expect(below).toBeFocused();
 
   await expect.poll(() => added).toBe(4);
   await page.reload();
-  await expect(rows).toHaveText(["Buy milk", "Water plants", "Feed the cat", "Call mum", ""]);
+  await expect(rows).toHaveText(["Buy milk", "Water plants", "Feed the cat", "Call mum"]);
 });
 
 // AC-14: clicking elsewhere commits the edit.
@@ -111,10 +111,10 @@ test("clicking elsewhere commits a title edit", async ({ page }) => {
   await page.getByRole("textbox", { name: "Title" }).fill("Buy bread");
   await page.getByRole("heading").click();
 
-  await expect(rows).toHaveText(["Buy bread", ""]);
+  await expect(rows).toHaveText(["Buy bread"]);
   await update;
   await page.reload();
-  await expect(rows).toHaveText(["Buy bread", ""]);
+  await expect(rows).toHaveText(["Buy bread"]);
 });
 
 // AC-14: Esc while editing restores the old title and saves nothing.
@@ -131,10 +131,10 @@ test("Esc cancels a title edit", async ({ page }) => {
   await page.keyboard.press("Escape");
 
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
-  await expect(rows).toHaveText(["Buy milk", ""]);
+  await expect(rows).toHaveText(["Buy milk"]);
   await expect(rows.first()).toHaveAttribute("aria-selected", "true");
   await page.reload();
-  await expect(rows).toHaveText(["Buy milk", ""]);
+  await expect(rows).toHaveText(["Buy milk"]);
   expect(updates).toBe(0);
 });
 
@@ -148,10 +148,10 @@ test("an empty title deletes the task", async ({ page }) => {
   await page.getByRole("textbox", { name: "Title" }).fill("   ");
   await page.keyboard.press("Enter");
 
-  await expect(rows).toHaveText(["Call mum", ""]);
+  await expect(rows).toHaveText(["Call mum"]);
   await del;
   await page.reload();
-  await expect(rows).toHaveText(["Call mum", ""]);
+  await expect(rows).toHaveText(["Call mum"]);
 });
 
 // AC-15: Cmd+Z brings back a task deleted by an empty title.
@@ -162,8 +162,8 @@ test("Cmd+Z restores a task deleted by an empty title", async ({ page }) => {
   await rows.getByText("Buy milk").click();
   await page.getByRole("textbox", { name: "Title" }).fill("");
   await page.keyboard.press("Enter");
-  await expect(rows).toHaveText(["Call mum", ""]);
+  await expect(rows).toHaveText(["Call mum"]);
 
   await page.keyboard.press("Meta+z");
-  await expect(rows).toHaveText(["Buy milk", "Call mum", ""]);
+  await expect(rows).toHaveText(["Buy milk", "Call mum"]);
 });

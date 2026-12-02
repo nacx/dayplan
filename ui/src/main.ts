@@ -17,5 +17,9 @@
 import { mount } from "svelte";
 import "./styles/tokens.css";
 import App from "./App.svelte";
+import { catchUncaught } from "./lib/errors.svelte";
+
+// Before anything else runs, so no failure goes unseen.
+catchUncaught();
 
 mount(App, { target: document.getElementById("app")! });

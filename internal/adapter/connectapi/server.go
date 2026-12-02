@@ -116,6 +116,30 @@ func (s *Server) UncompleteTask(ctx context.Context, req *connect.Request[daypla
 	return connect.NewResponse(&dayplanv1.UncompleteTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
+// StartTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) StartTask(ctx context.Context, req *connect.Request[dayplanv1.StartTaskRequest]) (*connect.Response[dayplanv1.StartTaskResponse], error) {
+	res, err := s.planner.StartTask(ctx, core.StartTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.StartTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
+// StopTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) StopTask(ctx context.Context, req *connect.Request[dayplanv1.StopTaskRequest]) (*connect.Response[dayplanv1.StopTaskResponse], error) {
+	res, err := s.planner.StopTask(ctx, core.StopTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.StopTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
 // DeleteTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.DeleteTaskRequest]) (*connect.Response[dayplanv1.DeleteTaskResponse], error) {
 	ev, err := s.planner.DeleteTask(ctx, core.DeleteTask{

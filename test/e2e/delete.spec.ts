@@ -33,18 +33,18 @@ test("Cmd+Backspace deletes the selected task at once", async ({ page }) => {
   const deleted = page.waitForResponse((r) => r.url().endsWith("/DeleteTask") && r.ok());
   await page.keyboard.press("Meta+Backspace");
 
-  await expect(rows).toHaveText(["Buy milk", "Water plants", ""], { timeout: 250 });
+  await expect(rows).toHaveText(["Buy milk", "Water plants"], { timeout: 250 });
   await expect(rows.filter({ hasText: "Water plants" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
   // The selection moved on, so the key deletes the next one too.
   await page.keyboard.press("Meta+Backspace");
-  await expect(rows).toHaveText(["Buy milk", ""]);
+  await expect(rows).toHaveText(["Buy milk"]);
 
   await deleted;
   await page.reload();
-  await expect(rows).toHaveText(["Buy milk", ""]);
+  await expect(rows).toHaveText(["Buy milk"]);
 });
 
 // AC-19: Cmd+Backspace while editing a title edits the text and deletes no task.
@@ -54,6 +54,6 @@ test("Cmd+Backspace inside a title edits the text", async ({ page }) => {
   const rows = page.getByRole("option");
   await rows.getByText("Buy milk").click();
   await page.keyboard.press("Meta+Backspace");
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(1);
   await expect(page.getByRole("textbox", { name: "Title" })).toBeFocused();
 });

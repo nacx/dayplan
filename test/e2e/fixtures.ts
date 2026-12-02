@@ -54,11 +54,11 @@ export async function failNextWrites(page: Page, n: number): Promise<void> {
 }
 
 /**
- * Adds tasks to today through the new-task line at the end of the list, as a user would, and
+ * Adds tasks to today through the command bar at the top, as a user would, and
  * waits until the core has saved each one.
  */
 export async function addTasks(page: Page, ...titles: string[]): Promise<void> {
-  const input = page.getByRole("textbox", { name: "New task" }).last();
+  const input = page.getByRole("textbox", { name: "New task" }).first();
   for (const title of titles) {
     const saved = page.waitForResponse((r) => r.url().endsWith("/AddTask") && r.ok());
     await input.fill(title);
@@ -67,7 +67,22 @@ export async function addTasks(page: Page, ...titles: string[]): Promise<void> {
   }
 }
 
-export const test = base.extend<{ fresh: void }>({
+/** A report the UI sent to the core's log (apphttp.Report). */
+export type Report = {
+  kind: "error" | "warn" | "ready";
+  message?: string;
+  stack?: string;
+  detail?: string;
+};
+
+/** The UI's reports since the last reset, oldest first. */
+export async function reports(page: Page): Promise<Report[]> {
+  const res = await page.request.get("/__e2e/reports");
+  if (!res.ok()) throw new Error(`/__e2e/reports: ${res.status()}`);
+  return ((await res.json()) as Report[] | null) ?? [];
+}
+
+export const test = base.extend<{ fresh: void; noErrors: void }>({
   fresh: [
     async ({ page }, use) => {
       await reset(page, NOW);
@@ -75,6 +90,19 @@ export const test = base.extend<{ fresh: void }>({
       // It starts at NOW and keeps flowing; setNow jumps it.
       await page.clock.install({ time: new Date(NOW) });
       await use();
+    },
+    { auto: true },
+  ],
+  // Every test fails if the UI hit an error it showed the user or threw one nobody caught,
+  // even when the test's own assertions passed: a blank screen must never pass the suite.
+  noErrors: [
+    async ({ page }, use) => {
+      const thrown: string[] = [];
+      page.on("pageerror", (err) => thrown.push(err.stack ?? err.message));
+      await use();
+      expect(thrown, "uncaught errors in the page").toEqual([]);
+      const errs = (await reports(page)).filter((r) => r.kind === "error");
+      expect(errs, "errors the UI reported").toEqual([]);
     },
     { auto: true },
   ],

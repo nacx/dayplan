@@ -40,8 +40,15 @@
 </p>
 
 <style>
+  /* Floats at the bottom, so it never moves the list. */
   .notice {
-    margin: var(--space-1) 0 0;
+    position: fixed;
+    left: 50%;
+    bottom: var(--space-4);
+    transform: translateX(-50%);
+    z-index: 5;
+    margin: 0;
+    pointer-events: none;
     min-height: calc(var(--text-sm) * var(--line));
     font-size: var(--text-sm);
     line-height: var(--line);

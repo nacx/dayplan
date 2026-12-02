@@ -31,8 +31,10 @@ function notesSaved(page: Page): () => Promise<void> {
   return () => expect.poll(() => sent > 0 && answered === sent).toBe(true);
 }
 
-// AC-16: Space expands the notes, typing saves them, Esc collapses; they persist with the glyph.
-test("notes typed after Space are saved and the row shows the notes glyph", async ({ page }) => {
+// AC-16: Shift+Enter expands the notes, typing saves them, Esc collapses; they persist with the glyph.
+test("notes typed after Shift+Enter are saved and the row shows the notes glyph", async ({
+  page,
+}) => {
   const saved = notesSaved(page);
   await page.goto("/");
   await addTasks(page, "Buy milk", "Call mum");
@@ -43,17 +45,17 @@ test("notes typed after Space are saved and the row shows the notes glyph", asyn
   await expect(glyph).toHaveCount(0);
 
   await page.keyboard.press("j");
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Shift+Enter");
   await expect(notes).toBeFocused();
   await page.keyboard.type("Oat, not soy\nTwo litres");
-  await expect(rows).toHaveText(["Buy milk", "Call mum", ""]);
+  await expect(rows).toHaveText(["Buy milk", "Call mum"]);
   await expect(rows.filter({ hasText: "Call mum" })).toBeVisible();
 
   await page.keyboard.press("Escape");
   await expect(notes).toHaveCount(0);
   await expect(rows.first()).toBeFocused();
   await expect(glyph).toBeVisible();
-  await expect(rows).toHaveText(["Buy milk", "Call mum", ""]);
+  await expect(rows).toHaveText(["Buy milk", "Call mum"]);
   await saved();
 
   await page.reload();
@@ -88,5 +90,5 @@ test("notes typed after clicking the disclosure are saved", async ({ page }) => 
   await expect(row.getByRole("img", { name: "Has notes" })).toBeVisible();
   await disclosure.click();
   await expect(notes).toHaveValue("Ask about Sunday");
-  await expect(rows).toHaveText(["Buy milk", "Call mum", ""]);
+  await expect(rows).toHaveText(["Buy milk", "Call mum"]);
 });

@@ -20,6 +20,7 @@
 //	POST /__e2e/clock?now=<RFC3339>  move the core's clock
 //	POST /__e2e/delay?ms=<n>         delay every API call by n ms
 //	POST /__e2e/fail?n=<k>           make the next k store writes fail
+//	GET  /__e2e/reports              the UI's error and ready reports since the last reset
 //
 // See test/e2e/README.md.
 package main

@@ -17,7 +17,7 @@
 // AC-21: moving through the list and acting on tasks without the mouse.
 import { addTasks, expect, test } from "./fixtures";
 
-// AC-21: ↓/↑ and j/k move the selection row by row, and ↓ past the last row focuses the new-task line.
+// AC-21: ↓/↑ and j/k move the selection row by row, staying within the list; n and ↑ move between the add bar and the rows.
 test("arrows and j/k move the selection row by row", async ({ page }) => {
   await page.goto("/");
   await addTasks(page, "One", "Two", "Three");
@@ -42,11 +42,13 @@ test("arrows and j/k move the selection row by row", async ({ page }) => {
 
   await page.keyboard.press("j");
   await page.keyboard.press("j");
-  await page.keyboard.press("j"); // past the last row
-  await expect(input).toBeFocused();
-  await expect(rows.filter({ hasText: "Three" })).toHaveAttribute("aria-selected", "false");
+  await page.keyboard.press("j"); // stays on the last row
+  await expect(selected).toHaveText("Three");
+  await expect(rows.nth(2)).toBeFocused();
 
-  // ↑ from the new-task line goes back to the last row.
+  // n goes to the add bar; ↑ on the empty bar goes back to the last row.
+  await page.keyboard.press("n");
+  await expect(input).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(selected).toHaveText("Three");
   await expect(rows.nth(2)).toBeFocused();
@@ -57,7 +59,9 @@ test("every action in the key table is reachable from the keyboard", async ({ pa
   await page.goto("/");
   const rows = page.getByRole("option");
   const input = page.getByRole("textbox", { name: "New task" });
-  await expect(input).toBeVisible(); // the list is in
+  // An empty day opens with the new-task line focused; leave it so keys reach the app.
+  await expect(input).toBeFocused();
+  await input.blur();
 
   // n starts a new task; Enter adds it; Esc leaves the line.
   await page.keyboard.press("n");
@@ -68,7 +72,7 @@ test("every action in the key table is reachable from the keyboard", async ({ pa
   }
   await page.keyboard.press("Escape");
   await expect(input).not.toBeFocused();
-  await expect(rows).toHaveText(["One", "Two", "Three", ""]);
+  await expect(rows).toHaveText(["One", "Two", "Three"]);
 
   // k from nowhere selects the last row; Enter edits it; Esc cancels.
   await page.keyboard.press("k");
@@ -77,7 +81,7 @@ test("every action in the key table is reachable from the keyboard", async ({ pa
   await expect(title).toBeFocused();
   await page.keyboard.type(" changed");
   await page.keyboard.press("Escape");
-  await expect(rows).toHaveText(["One", "Two", "Three", ""]);
+  await expect(rows).toHaveText(["One", "Two", "Three"]);
 
   // Enter edits again; Enter commits and opens a line below the row; ↑ goes back to it.
   await page.keyboard.press("k");
@@ -85,20 +89,20 @@ test("every action in the key table is reachable from the keyboard", async ({ pa
   await page.keyboard.press("End");
   await page.keyboard.type("!");
   await page.keyboard.press("Enter");
-  await expect(rows).toHaveText(["One", "Two!", "", "Three", ""]);
-  await expect(input.first()).toBeFocused();
+  await expect(rows).toHaveText(["One", "Two!", "", "Three"]);
+  await expect(input.last()).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(page.getByRole("option", { selected: true })).toHaveText("Two!");
-  await expect(rows).toHaveText(["One", "Two!", "Three", ""]);
+  await expect(rows).toHaveText(["One", "Two!", "Three"]);
 
   // Cmd+Backspace deletes the selected row.
   await page.keyboard.press("Meta+Backspace");
-  await expect(rows).toHaveText(["One", "Three", ""]);
+  await expect(rows).toHaveText(["One", "Three"]);
   await expect(page.getByRole("option", { selected: true })).toHaveText("Three");
 
-  // Space expands the notes of the selected row; Esc saves them and collapses.
+  // Shift+Enter expands the notes of the selected row; Esc saves them and collapses.
   const three = rows.filter({ hasText: "Three" });
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Shift+Enter");
   const notes = page.getByRole("textbox", { name: "Notes" });
   await expect(notes).toBeFocused();
   await page.keyboard.type("A note");
@@ -108,17 +112,17 @@ test("every action in the key table is reachable from the keyboard", async ({ pa
 
   // x completes the selected row, which hides; h shows completed tasks and hides them again.
   await page.keyboard.press("x");
-  await expect(rows).toHaveText(["One", ""]);
+  await expect(rows).toHaveText(["One"]);
   await page.keyboard.press("h");
-  await expect(rows).toHaveText(["One", "Three", ""]);
+  await expect(rows).toHaveText(["One", "Three"]);
   await expect(three.getByRole("checkbox", { name: "Done" })).toBeChecked();
   await page.keyboard.press("h");
-  await expect(rows).toHaveText(["One", ""]);
+  await expect(rows).toHaveText(["One"]);
 
   // Cmd+Z undoes the complete; Cmd+Shift+Z redoes it.
   await page.keyboard.press("Meta+z");
-  await expect(rows).toHaveText(["One", "Three", ""]);
+  await expect(rows).toHaveText(["One", "Three"]);
   await expect(three.getByRole("checkbox", { name: "Done" })).not.toBeChecked();
   await page.keyboard.press("Meta+Shift+z");
-  await expect(rows).toHaveText(["One", ""]);
+  await expect(rows).toHaveText(["One"]);
 });

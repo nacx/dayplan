@@ -21,17 +21,17 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/nacx/dayplan/internal/adapter/apphttp"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/store/sqlite"
@@ -39,6 +39,9 @@ import (
 
 //go:embed all:ui/dist
 var assets embed.FS
+
+// showFallback is how long the window may stay hidden waiting for the UI's first view.
+const showFallback = 1500 * time.Millisecond
 
 func main() {
 	if err := run(); err != nil {
@@ -53,8 +56,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// The log sits next to the database; the UI shows its path when something goes wrong, so
+	// the user can attach it to a report. DAYPLAN_LOG overrides it.
+	logPath := os.Getenv("DAYPLAN_LOG")
+	if logPath == "" {
+		logPath = filepath.Join(filepath.Dir(dbPath), "dayplan.log")
+	}
+	logger, closeLog := openLog(logPath)
+	defer closeLog()
+	slog.SetDefault(logger)
 	store, err := sqlite.Open(ctx, dbPath)
 	if err != nil {
+		logger.Error("open database", "path", dbPath, "error", err)
 		return err
 	}
 	defer func() { _ = store.Close() }()
@@ -74,17 +87,21 @@ func run() error {
 		Name:        "dayplan",
 		Description: "A minimalist day planner",
 		Assets: application.AssetOptions{
-			Handler:    application.AssetFileServerFS(ui),
-			Middleware: routeAPI(apiPath, apiHandler),
+			Handler: application.AssetFileServerFS(ui),
+			Middleware: application.Middleware(apphttp.Route(apiPath, apiHandler, apphttp.Options{
+				Logger:  logger,
+				Debug:   os.Getenv("DAYPLAN_DEBUG") == "1",
+				LogPath: logPath,
+			})),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "dayplan",
-		Width:     1000,
+		Width:     780,
 		Height:    680,
 		MinWidth:  420,
 		MinHeight: 320,
@@ -98,30 +115,23 @@ func run() error {
 		},
 		URL: "/",
 	})
+	// A backstop: if the UI never shows the window (it failed early), show it anyway, so the
+	// user sees the error panel instead of nothing. Showing a visible window does nothing.
+	time.AfterFunc(showFallback, func() { window.Show() })
 
 	return app.Run()
 }
 
-// routeAPI sends API requests to the Connect handler and everything else to the UI assets.
-// With DAYPLAN_DEBUG=1 it logs each API call and its duration.
-func routeAPI(prefix string, api http.Handler) application.Middleware {
-	debug := os.Getenv("DAYPLAN_DEBUG") == "1"
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasPrefix(r.URL.Path, prefix) {
-				start := time.Now()
-				if debug {
-					slog.Info("api start", "path", r.URL.Path)
-				}
-				api.ServeHTTP(w, r)
-				if debug {
-					slog.Info("api done", "path", r.URL.Path, "took", time.Since(start))
-				}
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
+// openLog returns a logger writing to the file at path and to stderr. If the file can't be
+// opened, it logs to stderr only.
+func openLog(path string) (*slog.Logger, func()) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // path is ours
+	if err != nil {
+		l := slog.New(slog.NewTextHandler(os.Stderr, nil))
+		l.Error("open log", "path", path, "error", err)
+		return l, func() {}
 	}
+	return slog.New(slog.NewTextHandler(io.MultiWriter(f, os.Stderr), nil)), func() { _ = f.Close() }
 }
 
 // databasePath returns where the task database lives, creating its directory if needed.

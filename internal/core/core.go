@@ -50,6 +50,12 @@ type Planner interface {
 	// UncompleteTask marks a done task as not done. On a task that isn't done it changes
 	// nothing.
 	UncompleteTask(ctx context.Context, cmd UncompleteTask) (Result, error)
+	// StartTask marks a task in progress, reopening it if it was done. Starting a task in
+	// progress changes nothing and records no undo step.
+	StartTask(ctx context.Context, cmd StartTask) (Result, error)
+	// StopTask marks a task in progress as not started. On a task that isn't in progress it
+	// changes nothing and records no undo step.
+	StopTask(ctx context.Context, cmd StopTask) (Result, error)
 	// DeleteTask removes a task (a soft delete, so it can be undone). It returns the published
 	// event.
 	DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error)
@@ -137,6 +143,18 @@ type CompleteTask struct {
 
 // UncompleteTask is the command to mark a done task as not done.
 type UncompleteTask struct {
+	Client ClientID
+	ID     domain.ID
+}
+
+// StartTask is the command to mark a task in progress.
+type StartTask struct {
+	Client ClientID
+	ID     domain.ID
+}
+
+// StopTask is the command to mark a task in progress as not started.
+type StopTask struct {
 	Client ClientID
 	ID     domain.ID
 }
