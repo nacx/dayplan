@@ -155,20 +155,20 @@ export class TaskStore {
    * Unfinished tasks are carried over into `today` only (it defaults to `day`).
    */
   forDay(day: Date, keep?: ReadonlySet<string>, today: Date = day): Task[] {
-    const key = dayKey(toPbDate(day));
-    const carry = key === dayKey(toPbDate(today));
     const shown = (t: Task) => this.showCompleted || !isDone(t) || !!keep?.has(t.id);
-    return [...this.tasks.values()]
-      .filter((t) => !t.parentId && inDay(t, key, carry) && shown(t))
-      .sort(
-        (a, b) =>
-          dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id),
-      );
+    return this.dayOrder(day, today).filter(shown);
   }
 
   /** Top-level tasks of `day` in display order, completed ones included (forDay filters this). */
   dayOrder(day: Date, today: Date = day): Task[] {
-    throw new Error("not implemented");
+    const key = dayKey(toPbDate(day));
+    const carry = key === dayKey(toPbDate(today));
+    return [...this.tasks.values()]
+      .filter((t) => !t.parentId && inDay(t, key, carry))
+      .sort(
+        (a, b) =>
+          dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id),
+      );
   }
 
   /**
@@ -368,9 +368,19 @@ export class TaskStore {
     this.#intent(id, { kind: "stop", id });
   }
 
-  /** Optimistically moves a task to `target` (from planMove). `session` groups a keyboard run. */
+  /**
+   * Optimistically moves a task to `target` (from planMove). `session` groups a keyboard run.
+   * Neighbours whose ranks tie can't have a task between them (until ranks are rebalanced, ADR
+   * 0006): nothing moves and the quiet notice is set.
+   */
   move(id: string, target: MoveTarget, session?: string): void {
-    throw new Error("not implemented");
+    const { day, after, before, rank } = target;
+    if (after && before && after.rank >= before.rank) {
+      this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
+      return;
+    }
+    const op: Op = { kind: "move", id, day, rank, after: after?.id, before: before?.id, session };
+    this.#intent(id, op, session);
   }
 
   remove(id: string): void {
@@ -495,8 +505,17 @@ export class TaskStore {
         return await this.#client.undo({ clientId }, opts);
       case "redo":
         return await this.#client.redo({ clientId }, opts);
-      case "move":
-        throw new Error("not implemented");
+      case "move": {
+        const req = {
+          clientId,
+          taskId: op.id,
+          day: op.day,
+          afterTaskId: op.after,
+          beforeTaskId: op.before,
+          moveSession: op.session,
+        };
+        return changed(await this.#client.moveTask(req, opts));
+      }
     }
   }
 
@@ -529,8 +548,6 @@ export class TaskStore {
       case "undo":
       case "redo":
         return this.#applyChange(view, op.changes, op.removed);
-      case "move":
-        throw new Error("not implemented");
     }
     const t = view.get(op.id);
     if (!t) return view;
@@ -556,6 +573,9 @@ export class TaskStore {
       case "setPriority":
         if (t.priority === op.priority) return view;
         next = { ...t, priority: op.priority };
+        break;
+      case "move":
+        next = { ...t, day: op.day, rank: op.rank };
         break;
     }
     return this.#applyChange(view, [next], []);
@@ -617,7 +637,7 @@ type Step = {
   before?: Task;
   /** The task after the intent; undefined when it is absent (a delete). */
   after?: Task;
-  /** The edit session of an update: one notes session is one step. */
+  /** The edit session of an update or the move session of a keyboard run: one session is one step. */
   session?: string;
 };
 
@@ -695,13 +715,14 @@ class UndoMirror {
 
   /**
    * The TS twin of the core's history.merges: s merges into top when both have the same kind and
-   * task, there is nothing to redo and the history is not sealed. Updates also need the same
-   * non-empty session; a run of priority changes needs nothing more; other kinds never merge.
+   * task, there is nothing to redo and the history is not sealed. Updates and moves also need the
+   * same non-empty session; a run of priority changes needs nothing more; other kinds never merge.
    */
   #merges(top: Step, s: Step): boolean {
     if (this.#sealed || this.#redo.length || top.kind !== s.kind || top.id !== s.id) return false;
     switch (s.kind) {
       case "update":
+      case "move":
         return !!s.session && top.session === s.session;
       case "setPriority":
         return true;
