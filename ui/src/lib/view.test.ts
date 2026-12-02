@@ -14,11 +14,13 @@
  * limitations under the License.
  */
 
+import { create } from "@bufbuild/protobuf";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TaskSchema } from "../gen/dayplan/v1/planner_pb";
 import { dayKey, toPbDate } from "./day";
 import { loadPrefChoice } from "./prefs";
 import { Today } from "./today.svelte";
-import { dayName, periodLabel, VIEW_PREF, ViewState } from "./view.svelte";
+import { dayName, echoes, periodLabel, VIEW_PREF, ViewState } from "./view.svelte";
 
 const key = (d: Date) => dayKey(toPbDate(d));
 
@@ -124,5 +126,35 @@ describe("ViewState", () => {
     expect(dayName(d, 1)).toBe("tomorrow");
     expect(dayName(d, -1)).toBe("yesterday");
     expect(dayName(d, 3)).toBe("Tue, Dec 1");
+  });
+});
+
+describe("echoes", () => {
+  const MON = new Date(2026, 10, 30);
+  const TUE = new Date(2026, 11, 1);
+  const task = (id: string, day: Date) => create(TaskSchema, { id, title: id, day: toPbDate(day) });
+  const cellOf = (day: Date, ...rows: ReturnType<typeof task>[]) => ({ day: key(day), rows });
+
+  it("leaves tasks shown once alone", () => {
+    expect(echoes([cellOf(MON, task("a", MON)), cellOf(TUE, task("b", TUE))]).size).toBe(0);
+  });
+
+  it("makes today's rendering of a carried task the echo", () => {
+    const carried = task("c", MON);
+    expect([...echoes([cellOf(MON, carried), cellOf(TUE, carried, task("t", TUE))])]).toEqual([
+      `${key(TUE)}|c`,
+    ]);
+  });
+
+  it("makes the completion day's rendering of a task completed elsewhere the echo", () => {
+    // Completed on Tuesday, its own day Monday: its own cell is canonical, wherever it sorts.
+    const done = task("d", MON);
+    expect([...echoes([cellOf(TUE, done), cellOf(MON, done)])]).toEqual([`${key(TUE)}|d`]);
+  });
+
+  it("makes the first rendering canonical when the own day's cell isn't shown", () => {
+    const earlier = task("e", new Date(2026, 10, 20));
+    const wed = new Date(2026, 11, 2);
+    expect([...echoes([cellOf(TUE, earlier), cellOf(wed, earlier)])]).toEqual([`${key(wed)}|e`]);
   });
 });

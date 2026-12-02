@@ -133,6 +133,8 @@
   const done = $derived(isDone(task));
   /** The day of the cell (or list) the row shows in, as a dayKey. */
   const cell = $derived(slot ?? dayKey(toPbDate(day)));
+  /** The DOM ID suffix: an echo's IDs carry its cell's day, so they stay unique. */
+  const suffix = $derived(echo ? `-${cell}` : "");
   const doing = $derived(isDoing(task));
   const priority = $derived(priorityLabel(task.priority));
   const checkTip = $derived(
@@ -274,9 +276,11 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <li
   bind:this={row}
-  id="task-{task.id}"
-  data-id={task.id}
+  id="task-{task.id}{suffix}"
+  data-id={echo ? undefined : task.id}
+  data-echo={echo ? task.id : undefined}
   class="row"
+  class:compact
   class:selected
   class:editing
   class:done
@@ -284,7 +288,7 @@
   class:leaving
   role="option"
   aria-selected={selected}
-  aria-labelledby="title-{task.id}"
+  aria-labelledby="title-{task.id}{suffix}"
   class:dragging
   class:drop-top={drop === "top"}
   class:drop-bottom={drop === "bottom"}
@@ -324,7 +328,7 @@
       <input
         bind:this={input}
         bind:value={draft}
-        id="title-{task.id}"
+        id="title-{task.id}{suffix}"
         class="title"
         maxlength={MAX_TITLE_LEN}
         aria-label="Title"
@@ -332,7 +336,7 @@
         onblur={() => end("none")}
       />
     {:else}
-      <span bind:this={titleEl} id="title-{task.id}" class="title">
+      <span bind:this={titleEl} id="title-{task.id}{suffix}" class="title">
         {#if marked}{marked[0]}<mark>{marked[1]}</mark>{marked[2]}{:else}{task.title}{/if}
       </span>
     {/if}
@@ -446,6 +450,28 @@
   }
   .row:hover {
     background: var(--surface-hover);
+  }
+  /* A calendar cell's row: one smaller line. */
+  .row.compact {
+    padding: 4px 6px;
+    font-size: var(--text-sm);
+  }
+  .row.compact.selected::before {
+    top: 6px;
+    bottom: 6px;
+  }
+  .compact .line {
+    gap: 6px;
+  }
+  .compact .title {
+    flex: 1 1 auto;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* Only the check, the title and a set priority dot, until the row is selected. */
+  .row.compact:not(.selected) :is(.quiet, .tag, [role="img"]) {
+    display: none;
   }
   /* The row the user is on: a tint and a short accent bar, never an outline. */
   .row.selected {

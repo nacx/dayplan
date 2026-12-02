@@ -19,7 +19,8 @@
 // list's), the task selected in every view, and the period shown around the focused day.
 // App owns one ViewState and mounts exactly one view over it.
 
-import { addDays, addMonths, monthGrid, monthLabel, weekDays, weekLabel } from "./day";
+import type { Task } from "../gen/dayplan/v1/planner_pb";
+import { addDays, addMonths, dayKey, monthGrid, monthLabel, weekDays, weekLabel } from "./day";
 import { loadPrefChoice, savePrefChoice } from "./prefs";
 import type { Today } from "./today.svelte";
 
@@ -60,6 +61,37 @@ export function dayName(d: Date, offset: number): string {
   if (offset === -1) return "yesterday";
   if (offset === 1) return "tomorrow";
   return periodLabel("list", d);
+}
+
+/** One cell of a grid: its day (a dayKey) and the rows it shows. */
+export interface CellRows {
+  day: string;
+  rows: readonly Task[];
+}
+
+/**
+ * The renderings of a grid that are echoes, as "<dayKey>|<id>" (ADR 0020, twin renderings). A task
+ * shows in two cells when it is carried over (its own day and today) or completed on a later day
+ * than its own (its own day and the completion day). The canonical rendering is the one in the
+ * cell of the task's own day or, when that cell doesn't show it, the first in grid order; every
+ * other rendering is an echo.
+ */
+export function echoes(cells: readonly CellRows[]): Set<string> {
+  const seen = new Map<string, { own: string; at: string[] }>();
+  for (const c of cells) {
+    for (const t of c.rows) {
+      const s = seen.get(t.id);
+      if (s) s.at.push(c.day);
+      else seen.set(t.id, { own: dayKey(t.day), at: [c.day] });
+    }
+  }
+  const out = new Set<string>();
+  for (const [id, { own, at }] of seen) {
+    if (at.length < 2) continue;
+    const canonical = at.includes(own) ? own : at[0];
+    for (const day of at) if (day !== canonical) out.add(`${day}|${id}`);
+  }
+  return out;
 }
 
 /** The whole days from `a` to `b` (calendar days, so a 23- or 25-hour day still counts one). */

@@ -31,6 +31,11 @@
   drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
   Whenever the order changes, the rows slide to their new places (flip.ts).
 -->
+<script lang="ts" module>
+  /** The list has shown once: a later mount is a switch back from another view. */
+  let shown = false;
+</script>
+
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
@@ -279,9 +284,11 @@
     if (anchor) linking = { id, anchor };
   }
 
-  // An empty day opens ready to type: the caret on the new-task line is the invitation.
+  // An empty day opens ready to type: the caret on the new-task line is the invitation. A switch
+  // back from another view leaves the focus alone, so the app's keys (←/→, t) keep working.
   onMount(() => {
-    if (tasks.length === 0) bar.focus();
+    if (!shown && tasks.length === 0) bar.focus();
+    shown = true;
   });
 
   /** Expands or collapses the task's notes; the task becomes the selected one. */

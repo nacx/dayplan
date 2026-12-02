@@ -22,9 +22,37 @@
 <script lang="ts">
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import type { RowActions } from "../actions";
+  import { dayKey, isSameDay, longDay, toPbDate } from "../day";
   import type { DropTarget } from "../dnd";
+  import { isDone, type TaskStore } from "../stores/tasks.svelte";
+  import TaskRow from "./TaskRow.svelte";
 
-  let props: {
+  let {
+    store,
+    day,
+    today,
+    rows,
+    wide,
+    focused,
+    dimmed,
+    echoes,
+    selectedId,
+    editingId,
+    expandedId,
+    leaving,
+    dropAt,
+    actions,
+    query,
+    onselectday,
+    onselect,
+    onedit,
+    oncommit,
+    oncancel,
+    onexpand,
+    ondelete,
+  }: {
+    /** The store, read for the rows' links. */
+    store: TaskStore;
     day: Date;
     /** The current day: its cell holds the carried-over tasks. */
     today: Date;
@@ -34,11 +62,17 @@
     cap: number | null;
     /** Full TaskRows (the week's focused column) rather than compact ones. */
     wide: boolean;
+    /** The focused (selected) day: the cell its selection and edit show in. */
+    focused: boolean;
     /** Outside the month shown: quieter. */
     dimmed: boolean;
+    /** The grid's echo renderings, as "<dayKey>|<id>" (view.svelte.ts echoes). */
+    echoes: ReadonlySet<string>;
     selectedId: string | null;
     editingId: string | null;
     expandedId: string | null;
+    /** The tasks in their grace period while completed ones are hidden. */
+    leaving: (id: string) => boolean;
     /** Where a dragged task would land, if over this grid. */
     dropAt: DropTarget | null;
     /** The cell's new-task line is open. */
@@ -50,11 +84,144 @@
     onselectday: () => void;
     onselect: (id: string) => void;
     onedit: (id: string) => void;
+    /** The edit of task `t` ended with `title`. */
+    oncommit: (t: Task, title: string, then: "none" | "next" | "notes") => void;
+    oncancel: () => void;
     onexpand: (id: string) => void;
+    /** The row's delete button was clicked. */
+    ondelete: (t: Task) => void;
     /** "+N more" was clicked: expand or collapse the cell's week. */
     onexpandweek: () => void;
     /** The new-task line submitted `title`. */
     onadd: (title: string) => void;
     onaddclose: () => void;
   } = $props();
+
+  /** The cell's day, as a key: rows from an earlier day are carried over. */
+  const key = $derived(dayKey(toPbDate(day)));
+  /** The open tasks, shown in a narrow column's heading. */
+  const open = $derived(rows.filter((t) => !isDone(t)).length);
+  const weekday = $derived(day.toLocaleDateString(undefined, { weekday: "short" }));
 </script>
+
+<section
+  class="cell"
+  data-day={key}
+  class:wide
+  class:today={isSameDay(day, today)}
+  class:selected={focused}
+  class:outside={dimmed}
+>
+  <button
+    type="button"
+    class="day"
+    aria-label={longDay(day)}
+    title={open > 0 ? `${longDay(day)} · ${open} open` : longDay(day)}
+    onclick={onselectday}
+  >
+    <span class="weekday">{weekday}</span>
+    <span class="date">{day.getDate()}</span>
+    {#if !wide && open > 0}
+      <span class="open">{open}</span>
+    {/if}
+  </button>
+  <ul class="rows" role="listbox" aria-label={longDay(day)}>
+    {#each rows as task (task.id)}
+      <TaskRow
+        {task}
+        {query}
+        compact={!wide}
+        slot={key}
+        echo={echoes.has(`${key}|${task.id}`)}
+        carried={!isDone(task) && dayKey(task.day) < key}
+        drop={dropAt?.type === "row" && dropAt.id === task.id && dropAt.day === key
+          ? dropAt.edge
+          : null}
+        selected={focused && task.id === selectedId}
+        editing={focused && task.id === editingId}
+        expanded={focused && task.id === expandedId}
+        leaving={leaving(task.id)}
+        blocked={store.blocked(task.id)}
+        linked={store.linksOf(task.id).length > 0}
+        links={store.linksOf(task.id)}
+        resolve={(id) => store.tasks.get(id)}
+        {day}
+        onselect={() => onselect(task.id)}
+        onedit={() => onedit(task.id)}
+        oncommit={(title, then) => oncommit(task, title, then)}
+        {oncancel}
+        ontoggle={() => actions.cycle(task)}
+        onnotes={(notes, session) => actions.saveNotes(task, notes, session)}
+        onexpand={() => onexpand(task.id)}
+        ondelete={() => ondelete(task)}
+        onunlink={(other) => store.unlink(task.id, other)}
+        onpriority={() => actions.cyclePriority(task, 1)}
+      />
+    {/each}
+  </ul>
+</section>
+
+<style>
+  .cell {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: var(--space-2) 6px;
+    border-radius: var(--radius-row);
+  }
+  /* The week's focused column: a raised card that renders full rows. */
+  .cell.wide {
+    padding: var(--space-2) var(--space-1);
+    background: var(--surface);
+    box-shadow: var(--bar-shadow);
+  }
+  .day {
+    all: unset;
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    padding: 2px 6px;
+    margin-bottom: var(--space-1);
+    border-radius: var(--radius);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    white-space: nowrap;
+    transition: background var(--motion-fast) var(--ease);
+  }
+  .day:hover {
+    background: var(--surface-hover);
+  }
+  .day:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--focus);
+  }
+  .weekday {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .date {
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .today .weekday,
+  .today .date {
+    color: var(--accent);
+  }
+  .open {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .outside .date {
+    color: var(--text-muted);
+  }
+  .rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+</style>

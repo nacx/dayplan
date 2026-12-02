@@ -63,7 +63,7 @@ const DECEMBER = daysBetween(MON, "2027-01-03");
 
 // AC-1: w shows the week containing today (seven columns, Monday first), Shift+L the list of
 // today, with the same tasks for each day.
-test.fixme("w shows this week and Shift+L the list of today", slice(4), async ({ page }) => {
+test("w shows this week and Shift+L the list of today", slice(4), async ({ page }) => {
   await seedTask(page, "Plan sprint", TUE);
   await seedTask(page, "Review PR", TUE);
   await seedTask(page, "Dentist", THU);
@@ -121,7 +121,7 @@ test.fixme("m shows this month with today marked", slice(5), async ({ page }) =>
 });
 
 // AC-2: the Week and List tabs switch the view with one click and mark the current one.
-test.fixme("the Week and List tabs switch the view", slice(4), async ({ page }) => {
+test("the Week and List tabs switch the view", slice(4), async ({ page }) => {
   await seedTask(page, "Plan sprint", TUE);
   await open(page);
 
@@ -170,7 +170,7 @@ async function openOnD(page: Page): Promise<void> {
 
 // AC-3: from the list on D, the week shows D's week with D's cell selected, and the list comes
 // back on D.
-test.fixme("switching to the week keeps the focused day", slice(4), async ({ page }) => {
+test("switching to the week keeps the focused day", slice(4), async ({ page }) => {
   await openOnD(page);
 
   await page.keyboard.press("w");
@@ -257,7 +257,7 @@ async function seedWeek(page: Page): Promise<void> {
 }
 
 // AC-7: each week cell lists exactly its day's tasks, in the list's order for that day.
-test.fixme("week cells show each day's tasks in order", slice(4), async ({ page }) => {
+test("week cells show each day's tasks in order", slice(4), async ({ page }) => {
   await seedWeek(page);
   await open(page);
 
@@ -289,37 +289,33 @@ test.fixme("month cells show each day's tasks in order", slice(5), async ({ page
 
 // AC-8: an unfinished task from Monday shows in Monday's cell and, with the carried glyph, in
 // today's; a task completed today shows in today's cell.
-test.fixme(
-  "carried-over tasks show in their day and in today's cell",
-  slice(4),
-  async ({ page }) => {
-    await seedTask(page, "Carried", MON);
-    const done = await seedTask(page, "Finished", MON);
-    await seedComplete(page, done); // completed on C = today
-    await seedTask(page, "Today's", TUE);
-    await open(page);
+test("carried-over tasks show in their day and in today's cell", slice(4), async ({ page }) => {
+  await seedTask(page, "Carried", MON);
+  const done = await seedTask(page, "Finished", MON);
+  await seedComplete(page, done); // completed on C = today
+  await seedTask(page, "Today's", TUE);
+  await open(page);
 
-    await page.keyboard.press("w");
-    await page.keyboard.press("h"); // completed tasks only show with show completed on
-    await expect(cellRow(page, MON, "Carried")).toHaveCount(1);
-    await expect(
-      cellRow(page, MON, "Carried").getByRole("img", { name: "Carried over" }),
-    ).toHaveCount(0);
-    await expect(cellRow(page, TUE, "Carried")).toHaveCount(1);
-    await expect(
-      cellRow(page, TUE, "Carried").getByRole("img", { name: "Carried over" }),
-    ).toBeVisible();
-    await expect(cellRow(page, TUE, "Finished")).toHaveCount(1);
-    await expect(
-      cellRow(page, TUE, "Finished").getByRole("checkbox", { name: "Done" }),
-    ).toBeChecked();
-    await expect(cellRow(page, TUE, "Today's")).toHaveCount(1);
-    // As in the list of today.
-    await page.keyboard.press("Shift+L");
-    await expect(listRows(page).filter({ hasText: "Carried" })).toHaveCount(1);
-    await expect(listRows(page).filter({ hasText: "Finished" })).toHaveCount(1);
-  },
-);
+  await page.keyboard.press("w");
+  await page.keyboard.press("h"); // completed tasks only show with show completed on
+  await expect(cellRow(page, MON, "Carried")).toHaveCount(1);
+  await expect(
+    cellRow(page, MON, "Carried").getByRole("img", { name: "Carried over" }),
+  ).toHaveCount(0);
+  await expect(cellRow(page, TUE, "Carried")).toHaveCount(1);
+  await expect(
+    cellRow(page, TUE, "Carried").getByRole("img", { name: "Carried over" }),
+  ).toBeVisible();
+  await expect(cellRow(page, TUE, "Finished")).toHaveCount(1);
+  await expect(
+    cellRow(page, TUE, "Finished").getByRole("checkbox", { name: "Done" }),
+  ).toBeChecked();
+  await expect(cellRow(page, TUE, "Today's")).toHaveCount(1);
+  // As in the list of today.
+  await page.keyboard.press("Shift+L");
+  await expect(listRows(page).filter({ hasText: "Carried" })).toHaveCount(1);
+  await expect(listRows(page).filter({ hasText: "Finished" })).toHaveCount(1);
+});
 
 // AC-9: December 2026 starts on a Tuesday: the first row starts with Monday 30 November, quieter,
 // and its task is shown and usable.
@@ -383,7 +379,7 @@ test.fixme("month overflow expands its week in place", slice(5), async ({ page }
 
 // AC-11: in week view, → → ← shows the next week with its tasks at once, even while the core is
 // slow, and t returns to the week containing today.
-test.fixme("arrows step weeks with their tasks shown at once", slice(4), async ({ page }) => {
+test("arrows step weeks with their tasks shown at once", slice(4), async ({ page }) => {
   const snapshots = inflight(page, "GetSnapshot");
   await seedTask(page, "Next Tuesday", "2026-12-08");
   await seedTask(page, "Following Tuesday", "2026-12-15");
@@ -745,7 +741,7 @@ test.fixme("the filter applies to every view", slice(6), async ({ page }) => {
 });
 
 // AC-11: an empty week shows seven empty cells, with no empty-state message in any cell.
-test.fixme("an empty week shows empty cells without messages", slice(4), async ({ page }) => {
+test("an empty week shows empty cells without messages", slice(4), async ({ page }) => {
   await open(page);
   await page.keyboard.press("w");
   await expect.poll(() => cellDays(page)).toEqual(WEEK);
@@ -755,7 +751,7 @@ test.fixme("an empty week shows empty cells without messages", slice(4), async (
 
 // AC-4: switching the view while a title is being edited saves the edit, as a blur would, then
 // switches (the switch is the header tab: keys typed in the field go into the text).
-test.fixme("a view switch during an edit saves the edit", slice(4), async ({ page }) => {
+test("a view switch during an edit saves the edit", slice(4), async ({ page }) => {
   await seedTask(page, "Buy milk", TUE);
   await open(page);
   await listRows(page).getByText("Buy milk").click();
@@ -772,7 +768,7 @@ test.fixme("a view switch during an edit saves the edit", slice(4), async ({ pag
 });
 
 // AC-21: a move made by another client shows at once in the week and the month views.
-test.fixme("another client's move shows in every view", slice(4), async ({ page }) => {
+test("another client's move shows in every view", slice(4), async ({ page }) => {
   const id = await seedTask(page, "Remote", MON);
   await open(page);
   await page.keyboard.press("w");
