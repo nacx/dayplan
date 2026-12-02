@@ -149,3 +149,32 @@ export function keyboardDrop(
 function groupOf(t: Task | undefined): string {
   return dayKey(t?.day);
 }
+
+/**
+ * The landing rule for a row drop in a grid cell (ADR 0017 and 0020). `cellOrder` is the cell's
+ * dayOrder (hidden rows included). When the source's own day is the cell's day, it is exactly
+ * planMove(cellOrder, id, drop, cellDay, dayTasks). Otherwise the task always lands on `cellDay`:
+ * between the two rows around the drop point when they are in the cell day's own section; at the
+ * nearest end of that section when the point is in another group of the cell (today's carried
+ * block, a past cell's block of tasks completed on it): first when the group sorts before it,
+ * last when after. An empty own section gives no neighbours. Neighbours and rank come from
+ * dayTasks(cellDay). Returns null only when the result is the task's current place.
+ */
+export function planCellDrop(
+  _: Task,
+  __: Drop,
+  ___: PbDate,
+  ____: readonly Task[],
+  _____: DayTasks,
+): MoveTarget | null {
+  throw new Error("not implemented");
+}
+
+/**
+ * The end-of-day landing for a drop on a cell's empty area, its "+N more", or below a capped
+ * cell's last shown row: after the last task of dayTasks(day), task `id` left out. Returns null
+ * when the task is already last on that day (a no-op); an empty day gives no neighbours.
+ */
+export function planAppend(_: string, __: PbDate, ___: DayTasks): MoveTarget | null {
+  throw new Error("not implemented");
+}

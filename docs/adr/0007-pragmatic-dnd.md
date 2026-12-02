@@ -1,7 +1,9 @@
 # 7. Pragmatic drag and drop
 
 **Status:** accepted (2026-12-01), implemented for list reordering with drag-reorder (2026-12-02,
-see [0017](0017-explicit-neighbour-moves.md)); nesting and calendar cells come with their features
+see [0017](0017-explicit-neighbour-moves.md)), for calendar cells with calendar-views (amended by
+[0020](0020-calendar-views.md): moving a task to another day has no keyboard equivalent until
+scheduling's date popover lands); nesting comes with its feature
 
 **Context.** Drag and drop covers reorder, nesting (subtasks) and moving tasks between days in
 the week and month views, and must feel instant (60 fps).

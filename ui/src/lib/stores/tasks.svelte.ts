@@ -233,6 +233,14 @@ export class TaskStore {
     }
   }
 
+  /**
+   * Extends the loaded range to cover `from`..`to` (a calendar view's period and its
+   * neighbours), loading only the days not loaded yet, in the background.
+   */
+  coverRange(_: Date, __: Date): void {
+    throw new Error("not implemented");
+  }
+
   /** Loads a range in the background, after the loads already queued. */
   #queueLoad(range: { from: PbDate; to: PbDate }): void {
     this.#loading = this.#loading.then(() => {

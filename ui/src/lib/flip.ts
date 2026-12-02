@@ -106,3 +106,11 @@ export function reordered(prev: readonly string[], next: readonly string[]): boo
   const now = next.filter((id) => old.has(id));
   return was.some((id, i) => id !== now[i]);
 }
+
+/**
+ * Whether a row kept from `prev` to `next` moved: `prev` and `next` are "<dayKey>|<id>" in grid
+ * order. True when a kept ID changed day, or the kept IDs changed order.
+ */
+export function relocated(_: readonly string[], __: readonly string[]): boolean {
+  throw new Error("not implemented");
+}

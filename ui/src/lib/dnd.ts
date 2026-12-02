@@ -15,8 +15,8 @@
  */
 
 // The one drag mechanism (ADR 0007): @atlaskit/pragmatic-drag-and-drop wrapped as Svelte 5
-// attachments plus a monitor, with typed source and target data. Later features extend the data
-// types: #8 a make-child edge, #11 day-cell targets.
+// attachments plus a monitor, with typed source and target data: rows, and day cells for the
+// calendar views (ADR 0020). #8 extends the data types with a make-child edge.
 
 import {
   draggable,
@@ -27,14 +27,24 @@ import { attachClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/clos
 import { extractClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/extract-closest-edge";
 import type { Attachment } from "svelte/attachments";
 
-/** What is being dragged. */
-export type DragData = { type: "task"; id: string };
+/**
+ * What is being dragged: task `id`, its own `day` (dayKey), the day of the cell (or list) the
+ * drag started in (`from`), and whether it is done.
+ */
+export type DragData = { type: "task"; id: string; day: string; from: string; done: boolean };
 
-/** The data a drop target registers. #8 adds a make-child edge, #11 { type: "day"; day }. */
-export type DropData = { type: "row"; id: string };
+/**
+ * The data a drop target registers: a row, with the day of the cell (or list) it shows in, or a
+ * day cell's empty area. #8 adds a make-child edge.
+ */
+export type DropData = { type: "row"; id: string; day: string } | { type: "day"; day: string };
 
-/** Resolved drop target passed to the monitor; #8 adds edge "child", #11 adds { type: "day"; day }. */
-export type DropTarget = { type: "row"; id: string; edge: "top" | "bottom" };
+/**
+ * Resolved drop target passed to the monitor: a gap above or below a row (in the cell of `day`),
+ * or a day cell's empty area; #8 adds edge "child".
+ */
+export type DropTarget =
+  { type: "row"; id: string; day: string; edge: "top" | "bottom" } | { type: "day"; day: string };
 
 const isDrag = (d: Record<string | symbol, unknown>): d is DragData =>
   d.type === "task" && typeof d.id === "string";
@@ -45,6 +55,11 @@ const isDrag = (d: Record<string | symbol, unknown>): d is DragData =>
  */
 export function draggableTask(o: {
   id: string;
+  /** The task's own day (dayKey). */
+  day: () => string;
+  /** The day of the cell (or list) the row shows in (dayKey). */
+  from: () => string;
+  done: () => boolean;
   canDrag: () => boolean;
   ondrag?: (dragging: boolean) => void;
 }): Attachment<HTMLElement> {
@@ -52,21 +67,30 @@ export function draggableTask(o: {
     draggable({
       element,
       canDrag: () => o.canDrag(),
-      getInitialData: (): DragData => ({ type: "task", id: o.id }),
+      getInitialData: (): DragData => ({
+        type: "task",
+        id: o.id,
+        day: o.day(),
+        from: o.from(),
+        done: o.done(),
+      }),
       onDragStart: () => o.ondrag?.(true),
       onDrop: () => o.ondrag?.(false),
     });
 }
 
-/** Makes the element a drop target for task `id`, resolving the closest edge: top or bottom. */
-export function taskDropTarget(o: { id: string }): Attachment<HTMLElement> {
+/**
+ * Makes the element a drop target for task `id`, shown in the cell (or list) of `day`, resolving
+ * the closest edge: top or bottom.
+ */
+export function taskDropTarget(o: { id: string; day: () => string }): Attachment<HTMLElement> {
   return (element) =>
     dropTargetForElements({
       element,
       // A task is not a target for itself: dropping it there changes nothing.
       canDrop: ({ source }) => isDrag(source.data) && source.data.id !== o.id,
       getData: ({ input }) =>
-        attachClosestEdge({ type: "row", id: o.id } satisfies DropData, {
+        attachClosestEdge({ type: "row", id: o.id, day: o.day() } satisfies DropData, {
           element,
           input,
           allowedEdges: ["top", "bottom"],
@@ -74,15 +98,31 @@ export function taskDropTarget(o: { id: string }): Attachment<HTMLElement> {
     });
 }
 
+/**
+ * Makes the element (a day cell's empty area) a drop target for day `day` (dayKey): a drop there
+ * appends the task to the day.
+ */
+export function dayDropTarget(_: { day: () => string }): Attachment<HTMLElement> {
+  throw new Error("not implemented");
+}
+
 /** The target under the pointer: the innermost drop target, read with its closest edge. */
 function resolve(
   targets: readonly { data: Record<string | symbol, unknown> }[],
 ): DropTarget | null {
   const data = targets[0]?.data;
-  if (data?.type !== "row" || typeof data.id !== "string") return null;
+  if (data?.type !== "row" || typeof data.id !== "string" || typeof data.day !== "string") {
+    return null;
+  }
   const edge = extractClosestEdge(data);
   if (edge !== "top" && edge !== "bottom") return null;
-  return { type: "row", id: data.id, edge };
+  return { type: "row", id: data.id, day: data.day, edge };
+}
+
+/** A target's identity for the hover dedupe: type, ID, day and edge. */
+function key(t: DropTarget | null): string {
+  if (!t) return "";
+  return t.type === "row" ? `row|${t.id}|${t.day}|${t.edge}` : `day|${t.day}`;
 }
 
 /**
@@ -96,7 +136,7 @@ export function monitorTasks(o: {
 }): () => void {
   let last: DropTarget | null = null;
   const hover = (target: DropTarget | null) => {
-    if (target?.id === last?.id && target?.edge === last?.edge) return;
+    if (key(target) === key(last)) return;
     last = target;
     o.onHover(target);
   };

@@ -264,7 +264,7 @@
    */
   function dropTask(source: DragData, target: DropTarget | null) {
     run = null;
-    if (!target) return;
+    if (target?.type !== "row") return;
     const rows = tasks.filter((t) => t.id !== source.id);
     const i = rows.findIndex((t) => t.id === target.id);
     if (i < 0) return;
@@ -585,7 +585,7 @@
       {task}
       {query}
       carried={dayKey(task.day) < dayShown}
-      drop={dropAt?.id === task.id ? dropAt.edge : null}
+      drop={dropAt?.type === "row" && dropAt.id === task.id ? dropAt.edge : null}
       selected={task.id === selectedId}
       editing={task.id === editingId}
       expanded={task.id === expandedId}

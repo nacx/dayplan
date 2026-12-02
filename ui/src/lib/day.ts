@@ -62,3 +62,39 @@ export function msUntilNextDay(now: Date): number {
   const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   return next.getTime() - now.getTime();
 }
+
+/** The Monday on or before `d`: weeks start on Monday. */
+export function startOfWeek(_: Date): Date {
+  throw new Error("not implemented");
+}
+
+/** `d` moved `n` months, on the same day of the month, clamped to the month's last day. */
+export function addMonths(_: Date, __: number): Date {
+  throw new Error("not implemented");
+}
+
+/** The seven days, Monday to Sunday, of `d`'s week. */
+export function weekDays(_: Date): Date[] {
+  throw new Error("not implemented");
+}
+
+/** The month grid of `d`'s month: the Monday on or before the 1st to the Sunday on or after the
+ *  last day, 28–42 days. */
+export function monthGrid(_: Date): Date[] {
+  throw new Error("not implemented");
+}
+
+/** The day as "Tuesday, December 1", in the user's locale (a cell's listbox label). */
+export function longDay(_: Date): string {
+  throw new Error("not implemented");
+}
+
+/** `d`'s week as "Nov 30 – Dec 6, 2026", in the user's locale. */
+export function weekLabel(_: Date): string {
+  throw new Error("not implemented");
+}
+
+/** `d`'s month as "December 2026", in the user's locale. */
+export function monthLabel(_: Date): string {
+  throw new Error("not implemented");
+}

@@ -30,6 +30,7 @@
   import { untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { LinkRole, Priority, type Task, type TaskLink } from "../../gen/dayplan/v1/planner_pb";
+  import { dayKey, toPbDate } from "../day";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
   import { priorityLabel } from "../priority";
@@ -53,6 +54,9 @@
     query = "",
     carried = false,
     drop = null,
+    compact = false,
+    slot,
+    echo = false,
     onselect,
     onedit,
     oncommit,
@@ -87,6 +91,18 @@
     carried?: boolean;
     /** A dragged task would land on this side of the row (the drop indicator), if any. */
     drop?: "top" | "bottom" | null;
+    /**
+     * The calendar cell layout: a single-line title with an ellipsis, affordances hidden while
+     * not selected.
+     */
+    compact?: boolean;
+    /** The day of the cell (or list) the row shows in, as a dayKey; defaults to `day`'s. */
+    slot?: string;
+    /**
+     * A second rendering of a task shown in two cells (carried over, or completed on a later
+     * day): its DOM IDs are suffixed with `slot` and it carries `data-echo` instead of `data-id`.
+     */
+    echo?: boolean;
     /** The row was clicked outside its title and controls. */
     onselect: () => void;
     /** The title was clicked. */
@@ -115,6 +131,8 @@
   /** The task's ID: the drag attachments are set up again only when it changes. */
   const id = $derived(task.id);
   const done = $derived(isDone(task));
+  /** The day of the cell (or list) the row shows in, as a dayKey. */
+  const cell = $derived(slot ?? dayKey(toPbDate(day)));
   const doing = $derived(isDoing(task));
   const priority = $derived(priorityLabel(task.priority));
   const checkTip = $derived(
@@ -275,13 +293,16 @@
   onpointerdown={() => (dragged = false)}
   {@attach draggableTask({
     id,
+    day: () => dayKey(task.day),
+    from: () => cell,
+    done: () => done,
     canDrag: () => !editing && !isTextField(document.activeElement),
     ondrag: (on) => {
       dragging = on;
       dragged = true;
     },
   })}
-  {@attach taskDropTarget({ id })}
+  {@attach taskDropTarget({ id, day: () => cell })}
 >
   <div class="line">
     <button

@@ -36,3 +36,16 @@ export function savePref(key: string, value: boolean): void {
     // Not persisted: the preference still holds for this session.
   }
 }
+
+/**
+ * The stored preference `key` when it is one of `allowed`, or `fallback` when unset, unknown or
+ * unreadable.
+ */
+export function loadPrefChoice<T extends string>(_: string, __: T, ___: readonly T[]): T {
+  throw new Error("not implemented");
+}
+
+/** Stores the string preference `key`; does nothing if storage is unavailable. */
+export function savePrefChoice(_: string, __: string): void {
+  throw new Error("not implemented");
+}

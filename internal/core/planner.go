@@ -781,6 +781,14 @@ func (s *Service) siblings(day domain.Day, parent, except domain.ID) []domain.Ta
 	return sib
 }
 
+// descendants returns the live tasks whose ParentID chain reaches id, on any day: the tasks a
+// move to another day carries with id (ADR 0020). Must be called with mu held.
+//
+//nolint:unused // contract stub: MoveTask uses it once moves carry subtasks
+func (s *Service) descendants(_ domain.ID) []domain.Task {
+	return nil
+}
+
 // sortTasks orders tasks by day, then rank, then ID for a deterministic result.
 func sortTasks(ts []domain.Task) {
 	slices.SortFunc(ts, compareTasks)
