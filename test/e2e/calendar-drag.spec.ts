@@ -299,3 +299,21 @@ test.fixme("a rejected drop is rolled back with a quiet notice", slice(7), async
   await expect(cellRows(page, WED)).toHaveText(["A", "B"]);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test.describe("with reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  // AC-17: with reduced motion a drop to another day lands without a slide.
+  test.fixme("a drop to another day lands without a slide", slice(7), async ({ page }) => {
+    await seedTask(page, "A", WED);
+    await seedTask(page, "C", MON);
+    await openWeek(page);
+
+    await drag(page, cellRow(page, MON, "C"), { row: cellRow(page, WED, "A"), edge: "bottom" });
+    await expect(cellRows(page, WED)).toHaveText(["A", "C"]);
+    const running = await page.evaluate(
+      () => document.getAnimations().filter((a) => a.playState === "running").length,
+    );
+    expect(running).toBe(0);
+  });
+});

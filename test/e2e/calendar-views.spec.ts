@@ -44,7 +44,7 @@ import {
   TUE,
   WED,
 } from "./calendar";
-import { expect, rpc, SEED, seedTask, setDelay, setNow, test } from "./fixtures";
+import { expect, pbDate, rpc, SEED, seedTask, setDelay, setNow, test } from "./fixtures";
 
 /** Completes a task through the API, at the core's current time. */
 async function seedComplete(page: Page, id: string): Promise<void> {
@@ -742,4 +742,47 @@ test.fixme("the filter applies to every view", slice(6), async ({ page }) => {
   await page.keyboard.press("w");
   await expect(cellRows(page, wed)).toHaveText(["write report"]);
   await expect(cellRows(page, thu)).toHaveCount(7);
+});
+
+// AC-11: an empty week shows seven empty cells, with no empty-state message in any cell.
+test.fixme("an empty week shows empty cells without messages", slice(4), async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("w");
+  await expect.poll(() => cellDays(page)).toEqual(WEEK);
+  for (const day of WEEK) await expect(cellRows(page, day)).toHaveCount(0);
+  await expect(page.getByText(/Nothing planned/)).toHaveCount(0);
+});
+
+// AC-4: switching the view while a title is being edited saves the edit, as a blur would, then
+// switches (the switch is the header tab: keys typed in the field go into the text).
+test.fixme("a view switch during an edit saves the edit", slice(4), async ({ page }) => {
+  await seedTask(page, "Buy milk", TUE);
+  await open(page);
+  await listRows(page).getByText("Buy milk").click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await title.fill("Buy oat milk");
+  const saved = page.waitForResponse((r) => r.url().endsWith("/UpdateTask") && r.ok());
+
+  await tab(page, "Week view").click();
+  await saved;
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  await expect(cellRows(page, TUE)).toHaveText(["Buy oat milk"]);
+  await page.reload();
+  await expect(cellRows(page, TUE)).toHaveText(["Buy oat milk"]);
+});
+
+// AC-21: a move made by another client shows at once in the week and the month views.
+test.fixme("another client's move shows in every view", slice(4), async ({ page }) => {
+  const id = await seedTask(page, "Remote", MON);
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(cellRows(page, MON)).toHaveText(["Remote"]);
+
+  await rpc(page, "MoveTask", { clientId: SEED, taskId: id, day: pbDate(FRI) });
+  await expect(cellRows(page, FRI)).toHaveText(["Remote"]);
+  await expect(cellRows(page, MON)).toHaveCount(0);
+  await expect(cellRow(page, TUE, "Remote")).toHaveCount(0);
+  await page.keyboard.press("m");
+  await expect(cellRows(page, FRI)).toHaveText(["Remote"]);
+  await expect(cellRows(page, MON)).toHaveCount(0);
 });
