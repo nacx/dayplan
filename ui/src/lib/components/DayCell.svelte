@@ -29,6 +29,7 @@
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import { capRows } from "../view.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
+  import ScrollRegion from "./ScrollRegion.svelte";
   import TaskRow from "./TaskRow.svelte";
 
   let {
@@ -163,32 +164,43 @@
   class:outside={dimmed}
   class:drop={dropAt?.type === "day" && dropAt.day === key}
 >
-  <!-- The heading: a week column's stays on top while the rows scroll under it (AC-29). -->
-  <div class="head">
-    <button
-      type="button"
-      class="day"
-      aria-label={longDay(day)}
-      title={open > 0 ? `${longDay(day)} · ${open} open` : longDay(day)}
-      onclick={onselectday}
-    >
-      {#if month}
-        <!-- The 1st names its month, so a neighbouring month's days read as such. -->
-        <span class="date">
-          {day.getDate() === 1
-            ? day.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-            : day.getDate()}
-        </span>
-        {#if isToday}<span class="now">Today</span>{/if}
-      {:else}
-        <span class="weekday">{weekday}</span>
-        <span class="date">{day.getDate()}</span>
-      {/if}
-      {#if !wide && open > 0}
-        <span class="open">{open}</span>
-      {/if}
-    </button>
-  </div>
+  <button
+    type="button"
+    class="day"
+    aria-label={longDay(day)}
+    title={open > 0 ? `${longDay(day)} · ${open} open` : longDay(day)}
+    onclick={onselectday}
+  >
+    {#if month}
+      <!-- The 1st names its month, so a neighbouring month's days read as such. -->
+      <span class="date">
+        {day.getDate() === 1
+          ? day.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+          : day.getDate()}
+      </span>
+      {#if isToday}<span class="now">Today</span>{/if}
+    {:else}
+      <span class="weekday">{weekday}</span>
+      <span class="date">{day.getDate()}</span>
+    {/if}
+    {#if !wide && open > 0}
+      <span class="open">{open}</span>
+    {/if}
+  </button>
+  <!--
+    A week column scrolls on its own under its heading (AC-29); a month card is part of the
+    month's one region.
+  -->
+  {#if month}
+    {@render content()}
+  {:else}
+    <ScrollRegion fill>
+      {@render content()}
+    </ScrollRegion>
+  {/if}
+</section>
+
+{#snippet content()}
   <ul class="rows" role="listbox" aria-label={longDay(day)}>
     {#each reveal.rows(capped.shown) as task (task.id)}
       <TaskRow
@@ -248,7 +260,7 @@
   -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="space" onclick={onaddopen} {@attach dayDropTarget({ day: () => key })}></div>
-</section>
+{/snippet}
 
 {#snippet line()}
   <NewTaskLine onsubmit={onadd} onkeydown={onaddkeydown} onclose={onaddclose} />
@@ -267,29 +279,6 @@
     padding: var(--space-2) var(--space-1);
     background: var(--surface);
     box-shadow: var(--bar-shadow);
-  }
-  /* A flex box, so the heading's bottom margin stays inside it. */
-  .head {
-    display: flex;
-    flex-direction: column;
-  }
-  /*
-    A week column's heading sticks to the top of the region, on the column's own ground. It
-    holds the column's top padding, so it starts at the region's top and never moves (AC-29).
-  */
-  .cell:not(.month) {
-    padding-top: 0;
-  }
-  .cell:not(.month) .head {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding-top: var(--space-2);
-    border-radius: var(--radius-row) var(--radius-row) 0 0;
-    background: var(--bg);
-  }
-  .cell.wide .head {
-    background: var(--surface);
   }
   .day {
     all: unset;
@@ -430,8 +419,7 @@
   }
   /* A dragged task would land at the end of this day: the hover tint over the cell's ground. */
   .cell.drop,
-  .cell.month.drop,
-  .cell.drop:not(.month) .head {
+  .cell.month.drop {
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
   }
 </style>

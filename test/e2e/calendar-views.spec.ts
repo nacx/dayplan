@@ -26,6 +26,7 @@ import {
   cellDays,
   cellRow,
   cellRows,
+  columnRegion,
   daysBetween,
   FRI,
   greyed,
@@ -39,6 +40,7 @@ import {
   plusDays,
   region,
   SAT,
+  scrollTops,
   selectedRow,
   SUN,
   tab,
@@ -154,7 +156,7 @@ test("a switch of view shows the header, not the last view's scroll", async ({ p
   await page.keyboard.press("w");
   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
   await expect(header(page)).toBeInViewport();
-  await expect.poll(() => scrollTop(page)).toBe(0);
+  await expect.poll(() => scrollTops(page)).toEqual([0, 0, 0, 0, 0, 0, 0]);
 });
 
 /** How far the shown view's content region is scrolled down. */
@@ -174,12 +176,12 @@ function tops(...els: Locator[]): Promise<number[]> {
   return Promise.all(els.map(async (el) => (await el.boundingBox())!.y));
 }
 
-/** Scrolls the content region down with the mouse wheel, until it has moved. */
-async function wheelDown(page: Page, dy: number): Promise<void> {
-  const box = (await region(page).boundingBox())!;
+/** Scrolls `scroller` (default: the content region) down with the mouse wheel, until it moved. */
+async function wheelDown(page: Page, dy: number, scroller = region(page)): Promise<void> {
+  const box = (await scroller.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, dy);
-  await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 }
 
 /** The key hints are on screen in full, at the bottom of the window. */
@@ -231,9 +233,10 @@ test("a short list has its key hints right below the last row", async ({ page })
   expect(await documentScrolls(page)).toBe(false);
 });
 
-// AC-29: in the week, the seven columns scroll together under the bar, the header and the day
-// headings; the key hints stay at the bottom.
-test("only the week's columns scroll, all together", async ({ page }) => {
+// AC-29: in the week, each column scrolls on its own under its heading: scrolling the busy focus
+// column leaves the other days' rows where they are, and the bar, the header, the headings and
+// the key hints stay put. A keyboard selection below the fold scrolls its own column.
+test("each week column scrolls on its own", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   for (let i = 1; i <= 30; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
   for (let i = 1; i <= 20; i++) await seedTask(page, `Thu ${String(i).padStart(2, "0")}`, THU);
@@ -246,20 +249,25 @@ test("only the week's columns scroll, all together", async ({ page }) => {
   const rows = await tops(cellRow(page, TUE, "Task 10"), cellRow(page, THU, "Thu 10"));
   await hintsAtBottom(page);
 
-  await wheelDown(page, 200);
-  const moved = await scrollTop(page);
+  await wheelDown(page, 200, columnRegion(page, TUE));
+  const moved = await columnRegion(page, TUE).evaluate((el) => el.scrollTop);
   expect(await tops(...fixed)).toEqual(before);
-  expect(await tops(cellRow(page, TUE, "Task 10"), cellRow(page, THU, "Thu 10"))).toEqual(
-    rows.map((y) => y - moved),
-  );
+  expect(await tops(cellRow(page, TUE, "Task 10"), cellRow(page, THU, "Thu 10"))).toEqual([
+    rows[0] - moved,
+    rows[1],
+  ]);
+  expect(await columnRegion(page, THU).evaluate((el) => el.scrollTop)).toBe(0);
   await hintsAtBottom(page);
   expect(await documentScrolls(page)).toBe(false);
 
-  // A keyboard selection below the fold scrolls the columns to it.
-  await region(page).evaluate((el) => el.scrollTo(0, 0));
+  // A keyboard selection below the fold scrolls its own column, not the others.
+  await columnRegion(page, TUE).evaluate((el) => el.scrollTo(0, 0));
   for (let i = 0; i < 29; i++) await page.keyboard.press("j");
   await expect(selectedRow(page)).toHaveText("Task 30");
   await expect(selectedRow(page)).toBeInViewport({ ratio: 1 });
+  expect(await columnRegion(page, TUE).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect(await columnRegion(page, THU).evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(cellRow(page, THU, "Thu 01")).toBeInViewport();
   expect(await tops(...fixed)).toEqual(before);
 });
 

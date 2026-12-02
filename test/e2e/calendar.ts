@@ -31,9 +31,9 @@
 //   `h1` heading ("Tue, Dec 1") and its listbox "Tasks";
 // - rows keep the list's names: checkbox "Done", textbox "Title", button "Priority: …", image
 //   "Carried over", and the new-task line is the textbox "New task";
-// - each view's content (the list's rows, the week's columns, the month's weeks) is in one
-//   element carrying `data-region`, the only part of the window that scrolls; the key hints are
-//   the one `footer`, and the month's weekday names carry the class `weekday`.
+// - the parts of the window that scroll carry `data-region`: the list's rows and the month's
+//   weeks are each in one, and each week column's rows are in their own inside the cell; the key
+//   hints are the one `footer`, and the month's weekday names carry the class `weekday`.
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "./fixtures";
 
@@ -106,9 +106,19 @@ export function listRows(page: Page): Locator {
   return page.getByRole("listbox", { name: "Tasks" }).getByRole("option");
 }
 
-/** The shown view's content region: the one part of the window that scrolls. */
+/** The list's or the month's content region: the one part of the window that scrolls. */
 export function region(page: Page): Locator {
   return page.locator("[data-region]");
+}
+
+/** The scroll region of `day`'s week column. */
+export function columnRegion(page: Page, day: string): Locator {
+  return cell(page, day).locator("[data-region]");
+}
+
+/** How far each scroll region on screen is scrolled down, in page order. */
+export function scrollTops(page: Page): Promise<number[]> {
+  return page.locator("[data-region]").evaluateAll((els) => els.map((e) => e.scrollTop));
 }
 
 /** The key hints below the view. */

@@ -15,7 +15,7 @@
  */
 
 // Drag and drop between days in the week and month views (calendar-views AC-17..AC-23, AC-25),
-// and a drag near the content region's edge scrolling it (AC-29, list and month).
+// and a drag near a scroll region's edge scrolling it (AC-29: list, week column and month).
 // Rows are dragged with Playwright's mouse (down, move in steps, up), which WebKit turns into
 // native drag events, as in reorder.spec.ts. The UI contract is listed in calendar.ts.
 import type { Locator, Page } from "@playwright/test";
@@ -23,6 +23,7 @@ import {
   cell,
   cellRow,
   cellRows,
+  columnRegion,
   FRI,
   listRows,
   MON,
@@ -316,13 +317,13 @@ test("a drag after a cancelled one still lands in a cell", async ({ page }) => {
 });
 
 /**
- * Presses on `row` and holds it near the bottom edge of the content region (AC-29) until the
- * region has scrolled to its end, without dropping.
+ * Presses on `row` and holds it near the bottom edge of `scroller` (default: the content region,
+ * AC-29) until it has scrolled to its end, without dropping.
  */
-async function holdAtBottom(page: Page, row: Locator) {
+async function holdAtBottom(page: Page, row: Locator, scroller = region(page)) {
   await settled(page);
   const from = (await row.boundingBox())!;
-  const box = (await region(page).boundingBox())!;
+  const box = (await scroller.boundingBox())!;
   const x = from.x + Math.min(40, from.width / 2);
   const y = box.y + box.height - 10;
   await page.mouse.move(x, from.y + from.height / 2);
@@ -331,7 +332,7 @@ async function holdAtBottom(page: Page, row: Locator) {
   await page.mouse.move(x, y, { steps: 12 });
   await page.mouse.move(x, y + 1);
   await expect
-    .poll(() => region(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), {
+    .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), {
       timeout: 10_000,
     })
     .toBeLessThanOrEqual(1);
@@ -366,6 +367,25 @@ test("a drag near the list's bottom edge scrolls to an off-screen row", async ({
   await expect(last).toBeInViewport();
   await dropAt(page, { row: last, edge: "bottom" });
   await expect(listRows(page).last()).toHaveText("Task 01");
+});
+
+// AC-29: in the week, a row dragged to the bottom edge of its column scrolls that column only,
+// so it reaches a row that was off screen, and drops there.
+test("a drag near a week column's bottom edge scrolls that column", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  for (let i = 1; i <= 30; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
+  await seedTask(page, "Other", WED);
+  await openWeek(page);
+  await expect(cellRows(page, TUE)).toHaveCount(30);
+  const last = cellRow(page, TUE, "Task 30");
+  await expect(last).not.toBeInViewport();
+
+  await holdAtBottom(page, cellRow(page, TUE, "Task 01"), columnRegion(page, TUE));
+  await expect(last).toBeInViewport();
+  expect(await columnRegion(page, WED).evaluate((el) => el.scrollTop)).toBe(0);
+  await dropAt(page, { row: last, edge: "bottom" });
+  await expect(cellRows(page, TUE).last()).toHaveText("Task 01");
+  await expect(cellRows(page, WED)).toHaveText(["Other"]);
 });
 
 // AC-29: a row dragged to the bottom edge of the month scrolls its weeks, so it reaches a day

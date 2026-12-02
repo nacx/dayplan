@@ -18,11 +18,12 @@
   A view's content region (calendar-views AC-29): the one part of the window that scrolls. The
   bar and the header above it and the key hints below it stay put: the app's layout is a
   window-high column, and the region takes what is left, no more than its content needs, so a
-  short list has its hints right below its last row. A task dragged near its top or bottom edge
-  scrolls it (dnd.ts scrollOnDrag).
+  short list has its hints right below its last row. A week column is a region of its own
+  (`fill`), so the busy focus column scrolls without moving the other days. A task dragged near
+  a region's top or bottom edge scrolls it (dnd.ts scrollOnDrag).
 -->
 <script lang="ts" module>
-  /** Finds the shown view's region, to scroll it (App's reset on a switch of view). */
+  /** Finds the shown view's regions (one, or a week's seven), to scroll them (App's reset). */
   export const REGION = "[data-region]";
 </script>
 
@@ -30,10 +31,17 @@
   import type { Snippet } from "svelte";
   import { scrollOnDrag } from "../dnd";
 
-  let { children }: { children: Snippet } = $props();
+  let {
+    fill = false,
+    children,
+  }: {
+    /** Fills its column's height, its content a column too (a week day: its empty area grows). */
+    fill?: boolean;
+    children: Snippet;
+  } = $props();
 </script>
 
-<div class="region" data-region {@attach scrollOnDrag}>
+<div class="region" class:fill data-region {@attach scrollOnDrag}>
   {@render children()}
 </div>
 
@@ -51,5 +59,12 @@
     padding: 0 var(--space-1) var(--space-2);
     margin: 0 calc(-1 * var(--space-1));
     overscroll-behavior: contain;
+  }
+  /* A week day's: the cell's padding is its edge, so its empty area reaches the bottom. */
+  .region.fill {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
   }
 </style>

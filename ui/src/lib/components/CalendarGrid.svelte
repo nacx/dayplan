@@ -570,9 +570,13 @@
   />
 {/snippet}
 
-<!-- Only the cells scroll: the month's weekday row and the week's day headings stay on top. -->
-<ScrollRegion>
-  {#if view.mode === "month"}
+<!--
+  Only the cells scroll (AC-29): the month's weeks in one region under the fixed weekday row, and
+  each week column on its own under its heading (DayCell), the columns as tall as the window
+  allows.
+-->
+{#if view.mode === "month"}
+  <ScrollRegion>
     <div class="grid month" bind:this={grid}>
       <span class="wk corner"></span>
       {#each weekdays as name, i (i)}
@@ -585,14 +589,14 @@
         {/each}
       {/each}
     </div>
-  {:else}
-    <div class="grid week" bind:this={grid}>
-      {#each cells as c (c.day)}
-        {@render dayCell(c, cells[0].day)}
-      {/each}
-    </div>
-  {/if}
-</ScrollRegion>
+  </ScrollRegion>
+{:else}
+  <div class="grid week" bind:this={grid}>
+    {#each cells as c (c.day)}
+      {@render dayCell(c, cells[0].day)}
+    {/each}
+  </div>
+{/if}
 
 <Hints items={hints} />
 
@@ -600,13 +604,15 @@
   /*
     The week: seven columns, the focused one wide. Its width follows the focus with a flex-grow
     transition: a layout change the user triggers, the one exception to transform/opacity-only
-    motion (design.md); --motion is 0 under reduced motion, so it snaps.
+    motion (design.md); --motion is 0 under reduced motion, so it snaps. The columns fill the
+    window's height left over, each scrolling on its own (AC-29).
   */
   .grid.week {
+    flex: 1 1 auto;
+    min-height: 0;
     display: flex;
     align-items: stretch;
     gap: var(--space-1);
-    min-height: 320px;
   }
   .grid.week > :global(.cell) {
     flex: 1 1 0;
