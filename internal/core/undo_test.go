@@ -98,10 +98,20 @@ func TestHistoryPushCoalescesSessions(t *testing.T) {
 	if len(h.undo) != 6 || h.redo != nil {
 		t.Errorf("got %d undo, %d redo steps, want 6 and 0", len(h.undo), len(h.redo))
 	}
+
+	// The same session and task in a step of another kind (a move after an edit) is a new step,
+	// and further moves of that session coalesce into it.
+	move := edit("a", "notes!!", "notes!!", "s2")
+	move.kind = stepMove
+	h.push(move)
+	h.push(move)
+	if len(h.undo) != 7 || h.undo[6].kind != stepMove {
+		t.Errorf("got %d steps, newest of kind %d, want 7 ending in a move", len(h.undo), h.undo[len(h.undo)-1].kind)
+	}
 }
 
 func TestHistoryPushMerges(t *testing.T) {
-	// A step of the given kind on task id; update steps carry session.
+	// A step of the given kind on task id; update and move steps carry session.
 	type push struct {
 		kind    stepKind
 		id      domain.ID
@@ -109,6 +119,7 @@ func TestHistoryPushMerges(t *testing.T) {
 	}
 	prio := func(id domain.ID) push { return push{kind: stepPriority, id: id} }
 	update := func(id domain.ID, session string) push { return push{kind: stepUpdate, id: id, session: session} }
+	move := func(id domain.ID, session string) push { return push{kind: stepMove, id: id, session: session} }
 	other := func(id domain.ID) push { return push{kind: stepOther, id: id} }
 	seal := push{kind: -1} // not a step: seals the history
 
@@ -128,6 +139,11 @@ func TestHistoryPushMerges(t *testing.T) {
 		{"an update session merges", []push{update("a", "s1"), update("a", "s1")}, 1},
 		{"an update session splits after a seal", []push{update("a", "s1"), seal, update("a", "s1"), update("a", "s1")}, 2},
 		{"updates without a session never merge", []push{update("a", ""), update("a", "")}, 2},
+		{"a move session merges", []push{move("a", "r"), move("a", "r"), move("a", "r")}, 1},
+		{"a move session splits after a seal", []push{move("a", "r"), seal, move("a", "r")}, 2},
+		{"a move session splits on another task", []push{move("a", "r"), move("b", "r")}, 2},
+		{"moves without a session never merge", []push{move("a", ""), move("a", "")}, 2},
+		{"an update and a move with one session split", []push{update("a", "s1"), move("a", "s1")}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

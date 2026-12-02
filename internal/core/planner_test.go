@@ -926,6 +926,10 @@ func TestUndoRedoEachIntent(t *testing.T) {
 			_, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: "open", Priority: domain.PriorityHigh})
 			return err
 		}},
+		{"move", func(s *Service) error {
+			_, err := s.MoveTask(ctx, MoveTask{Client: "c1", ID: "open", Day: today.AddDays(1), Session: "s1"})
+			return err
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1092,6 +1096,50 @@ func TestNotesSessionSealedAfterRedo(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertTasks(t, s, store, redone)
+}
+
+func TestUndoMoveSessionIsOneStep(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(moveSeed()...)
+	s := newService(t, store)
+	before := maps.Clone(store.tasks)
+	// A keyboard run: C up twice (A, B, C, D → A, C, B, D → C, A, B, D), then down once.
+	for _, cmd := range []MoveTask{{After: mvA, Before: mvB}, {Before: mvA}, {After: mvA, Before: mvB}} {
+		cmd.Client, cmd.ID, cmd.Session = "c1", mvC, "run"
+		if _, err := s.MoveTask(ctx, cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, before)
+	if ev, err := s.Undo(ctx, "c1"); err != nil || len(ev.Upserted)+len(ev.Removed) != 0 {
+		t.Errorf("second undo = %+v, %v, want nothing left to undo", ev, err)
+	}
+}
+
+func TestUndoEditAndMoveSameSessionAreTwoSteps(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(moveSeed()...)
+	s := newService(t, store)
+	before := maps.Clone(store.tasks)
+	notes := "notes"
+	if _, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: mvC, Notes: &notes, Session: "s1"}); err != nil {
+		t.Fatal(err)
+	}
+	edited := maps.Clone(store.tasks)
+	if _, err := s.MoveTask(ctx, MoveTask{Client: "c1", ID: mvC, Before: mvA, Session: "s1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, edited)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, before)
 }
 
 func TestUndoRedoEmptyHistory(t *testing.T) {

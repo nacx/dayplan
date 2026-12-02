@@ -35,7 +35,7 @@ const subscriberBuffer = 256
 // maxClientLen is the maximum length of a ClientID, in characters.
 const maxClientLen = 64
 
-// maxSessionLen is the maximum length of an UpdateTask.Session, in characters.
+// maxSessionLen is the maximum length of an UpdateTask.Session or MoveTask.Session, in characters.
 const maxSessionLen = 64
 
 // Service is the Planner implementation: an in-memory task graph, written through to a Store
@@ -403,7 +403,9 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 		return Result{}, fmt.Errorf("%w: rank between %q and %q: %w", ErrPrecondition, lo, hi, err)
 	}
 	t := old.MoveTo(day, rank, s.clock.Now())
-	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	st := change(t.ID, &old, &t)
+	st.session, st.kind = cmd.Session, stepMove
+	ev, err := s.apply(ctx, cmd.Client, st, true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
