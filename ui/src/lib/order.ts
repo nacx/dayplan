@@ -41,8 +41,9 @@ export interface MoveTarget {
 /**
  * Applies the landing rule (spec "Where the task lands") over `order`, the full top-level order of
  * the viewed day including hidden rows (TaskStore.dayOrder). Returns null for a no-op, and for a
- * drop it can't place: an unknown task or row, no row around it, or neighbours whose ranks tie
- * (nothing sorts between them until ranks are rebalanced, ADR 0006 and 0016).
+ * drop it can't place: an unknown task or row, or no row around it. Neighbours whose ranks tie
+ * (nothing sorts between them until ranks are rebalanced, ADR 0006 and 0016) still give the
+ * target, with an empty rank: TaskStore.move answers it with the quiet notice.
  */
 export function planMove(
   order: readonly Task[],
@@ -97,12 +98,12 @@ export function planMove(
     const sameDay = (t?: Task) => (t && groupOf(t) === home ? t : undefined);
     if (sameDay(order[i - 1]) === after && sameDay(order[i + 1]) === before) return null;
   }
-  if (after && before && after.rank >= before.rank) return null;
+  const tied = after !== undefined && before !== undefined && after.rank >= before.rank;
   return {
     day: day === own ? viewDay : task.day!,
     after,
     before,
-    rank: rankBetween(after?.rank ?? "", before?.rank ?? ""),
+    rank: tied ? "" : rankBetween(after?.rank ?? "", before?.rank ?? ""),
   };
 }
 

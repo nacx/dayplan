@@ -22,11 +22,15 @@
   parent listbox and takes focus while selected (roving focus), so keys reach the list and
   screen readers follow the selection. The parent owns selection, edit and expanded state, by
   task ID. Notes save as the user types; each focus of the notes field is one editing session.
+  The row can be dragged to another place in the list (dnd.ts), except while it is edited or a
+  text field has the focus, so text selection keeps working; the parent shows where it would land.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { Priority, type Task } from "../../gen/dayplan/v1/planner_pb";
+  import { draggableTask, taskDropTarget } from "../dnd";
+  import { isTextField } from "../keys";
   import { priorityLabel } from "../priority";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
 
@@ -40,6 +44,7 @@
     expanded,
     leaving,
     query = "",
+    drop = null,
     onselect,
     onedit,
     oncommit,
@@ -59,6 +64,8 @@
     leaving: boolean;
     /** The list filter, lower-cased; its first match in the title is marked. */
     query?: string;
+    /** A dragged task would land on this side of the row (the drop indicator), if any. */
+    drop?: "top" | "bottom" | null;
     /** The row was clicked outside its title and controls. */
     onselect: () => void;
     /** The title was clicked. */
@@ -82,6 +89,8 @@
     onpriority: () => void;
   } = $props();
 
+  /** The task's ID: the drag attachments are set up again only when it changes. */
+  const id = $derived(task.id);
   const done = $derived(isDone(task));
   const doing = $derived(isDoing(task));
   const priority = $derived(priorityLabel(task.priority));
@@ -112,6 +121,13 @@
   /** The notes editing session, from focusing the field to leaving it; null when not editing. */
   let session: string | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The row is being dragged. */
+  let dragging = $state(false);
+  /**
+   * The row was dragged since the last press, so a click that ends the drag is not an edit or a
+   * selection.
+   */
+  let dragged = false;
 
   // Roving focus: the selected row holds the focus while it is not being edited, unless the
   // user has just moved into a text field elsewhere (e.g. clicked the new-task line).
@@ -172,7 +188,7 @@
   };
 
   function click(e: MouseEvent) {
-    if (editing) return;
+    if (editing || dragged) return;
     if (titleEl?.contains(e.target as Node)) onedit();
     else onselect();
   }
@@ -216,8 +232,21 @@
   role="option"
   aria-selected={selected}
   aria-labelledby="title-{task.id}"
+  class:dragging
+  class:drop-top={drop === "top"}
+  class:drop-bottom={drop === "bottom"}
   tabindex={selected ? 0 : -1}
   onclick={click}
+  onpointerdown={() => (dragged = false)}
+  {@attach draggableTask({
+    id,
+    canDrag: () => !editing && !isTextField(document.activeElement),
+    ondrag: (on) => {
+      dragging = on;
+      dragged = true;
+    },
+  })}
+  {@attach taskDropTarget({ id })}
 >
   <div class="line">
     <button
@@ -352,6 +381,28 @@
     width: 2px;
     border-radius: 2px;
     background: var(--accent);
+  }
+  /* The row being dragged stays in place, faded, while its preview follows the pointer. */
+  .row.dragging {
+    opacity: 0.4;
+  }
+  /* Where a dragged task would land: an accent line on that edge of the row. */
+  .row.drop-top::after,
+  .row.drop-bottom::after {
+    content: "";
+    position: absolute;
+    left: var(--space-3);
+    right: var(--space-3);
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .row.drop-top::after {
+    top: -1px;
+  }
+  .row.drop-bottom::after {
+    bottom: -1px;
   }
   /* Completed tasks: a quieter check and a grey title that stays readable. */
   .row.done .title {

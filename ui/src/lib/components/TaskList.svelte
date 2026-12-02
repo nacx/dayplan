@@ -25,14 +25,18 @@
   none and Shift+P backwards, Esc steps back (closes the notes, then leaves the row for the bar, then clears
   the bar) so a few presses always end at the empty bar, and Cmd+Backspace deletes. The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
-  (`--grace`), so a mis-click is easy to take back.
+  (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
+  drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
 -->
 <script lang="ts">
   import { onDestroy, onMount, type Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { SvelteSet } from "svelte/reactivity";
+  import { toPbDate } from "../day";
+  import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { isTextField } from "../keys";
   import { cssMs } from "../motion";
+  import { planMove, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
   import TaskRow from "./TaskRow.svelte";
@@ -94,6 +98,8 @@
   let openAfter = $state<string | null>(null);
   let belowDraft = $state("");
   let newInput: HTMLInputElement;
+  /** Where a dragged task would land, shown as the drop indicator; null when not over a row. */
+  let dropAt = $state<DropTarget | null>(null);
 
   const selected = $derived(tasks.findIndex((t) => t.id === selectedId));
   // A line opened below the last row is the new-task line at the end.
@@ -217,6 +223,31 @@
   }
 
   onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
+
+  /**
+   * Drops the dragged task on a row's edge: the drop point is between that row and the visible
+   * row on the other side of the edge (the dragged task left out), and the landing rule places it
+   * in the day's full order. A drop outside the rows (`target` null) is cancelled.
+   */
+  function dropTask(source: DragData, target: DropTarget | null) {
+    if (!target) return;
+    const rows = tasks.filter((t) => t.id !== source.id);
+    const i = rows.findIndex((t) => t.id === target.id);
+    if (i < 0) return;
+    const drop: Drop =
+      target.edge === "top"
+        ? { above: rows[i - 1]?.id, below: target.id }
+        : { above: target.id, below: rows[i + 1]?.id };
+    const move = planMove(store.dayOrder(day, today), source.id, drop, toPbDate(day));
+    if (move) store.move(source.id, move);
+  }
+
+  onMount(() =>
+    monitorTasks({
+      onHover: (target) => (dropAt = target),
+      onDrop: dropTask,
+    }),
+  );
 
   // Going to another day starts it fresh: no selection, edit or open notes carried along. A
   // rollover at midnight keeps them: the offset from today stays the same.
@@ -455,6 +486,7 @@
     <TaskRow
       {task}
       {query}
+      drop={dropAt?.id === task.id ? dropAt.edge : null}
       selected={task.id === selectedId}
       editing={task.id === editingId}
       expanded={task.id === expandedId}

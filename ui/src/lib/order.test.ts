@@ -177,9 +177,15 @@ describe("planMove", () => {
     expect(land(after, "A", { above: "B", below: "D" })).toEqual(["B", "A", "D"]);
   });
 
-  it("returns null when the neighbours' ranks tie", () => {
-    const tied = [a, task("B", "1"), c];
-    expect(planMove(tied, "C", { above: "A", below: "B" }, viewDay)).toBeNull();
+  it("returns the tied target, with no rank, when the neighbours' ranks tie", () => {
+    const b1 = task("B", "1");
+    const tied = [a, b1, c];
+    expect(planMove(tied, "C", { above: "A", below: "B" }, viewDay)).toEqual({
+      day: viewDay,
+      after: a,
+      before: b1,
+      rank: "",
+    });
   });
 
   it("plans a move over 1000 rows well within a frame", () => {

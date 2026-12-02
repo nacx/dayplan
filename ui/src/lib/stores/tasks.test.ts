@@ -929,10 +929,10 @@ describe("TaskStore.move", () => {
         return { revision: 2n };
       },
     });
-    const day = store.dayOrder(new Date());
-    expect(planMove(day, C, { above: A, below: B }, today)).toBeNull();
+    const target = planMove(store.dayOrder(new Date()), C, { above: A, below: B }, today);
+    expect(target).not.toBeNull();
 
-    store.move(C, { day: today, after: day[0], before: day[1], rank: "1" });
+    store.move(C, target!);
     expect(store.notice?.text).toBe(ROLLBACK_NOTICE);
     expect(order(store)).toEqual(["A", "B", "C"]);
     await new Promise((r) => setTimeout(r));
