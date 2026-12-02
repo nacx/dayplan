@@ -200,8 +200,14 @@ func (s *Server) WatchChanges(ctx context.Context, _ *connect.Request[dayplanv1.
 }
 
 // GetPendingCount implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) GetPendingCount(context.Context, *connect.Request[dayplanv1.GetPendingCountRequest]) (*connect.Response[dayplanv1.GetPendingCountResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("GetPendingCount is not implemented"))
+func (s *Server) GetPendingCount(ctx context.Context, _ *connect.Request[dayplanv1.GetPendingCountRequest]) (*connect.Response[dayplanv1.GetPendingCountResponse], error) {
+	n, err := s.planner.PendingCount(ctx)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.GetPendingCountResponse{
+		Count: int32(n), //nolint:gosec // a day's pending tasks fit in int32
+	}), nil
 }
 
 // WatchPendingCount implements dayplanv1connect.PlannerServiceHandler.

@@ -47,6 +47,40 @@ func TestTaskInRange(t *testing.T) {
 	}
 }
 
+func TestTaskPending(t *testing.T) {
+	today := NewDay(2026, 12, 2)
+	at := func(d Day) time.Time { return time.Date(d.Year, d.Month, d.Day, 15, 0, 0, 0, time.UTC) }
+	tests := []struct {
+		name string
+		task Task
+		want bool
+	}{
+		{"todo today", Task{Day: today}, true},
+		{"doing today", Task{Day: today, Phase: PhaseDoing}, true},
+		{"done today", Task{Day: today, Phase: PhaseDone, CompletedAt: at(today)}, false},
+		{"todo carried over from a past day", Task{Day: today.AddDays(-3)}, true},
+		{"doing carried over from a past day", Task{Day: today.AddDays(-3), Phase: PhaseDoing}, true},
+		{"done on a past day", Task{Day: today.AddDays(-3), Phase: PhaseDone, CompletedAt: at(today.AddDays(-3))}, false},
+		{"planned on an earlier day, completed today", Task{Day: today.AddDays(-1), Phase: PhaseDone, CompletedAt: at(today)}, false},
+		{"todo on a future day", Task{Day: today.AddDays(1)}, false},
+		{"doing on a future day", Task{Day: today.AddDays(1), Phase: PhaseDoing}, false},
+		{"snoozed until tomorrow", Task{Day: today, SnoozedUntil: today.AddDays(1)}, false},
+		{"snoozed until today", Task{Day: today, SnoozedUntil: today}, true},
+		{"snoozed until yesterday", Task{Day: today.AddDays(-1), SnoozedUntil: today.AddDays(-1)}, true},
+		{"not snoozed (zero)", Task{Day: today, SnoozedUntil: Day{}}, true},
+		{"subtask todo today", Task{ParentID: "p", Day: today}, false},
+		{"subtask doing carried over", Task{ParentID: "p", Day: today.AddDays(-1), Phase: PhaseDoing}, false},
+		{"subtask done today", Task{ParentID: "p", Day: today, Phase: PhaseDone, CompletedAt: at(today)}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.task.Pending(today); got != tt.want {
+				t.Errorf("Pending = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestTaskCompleteAndReopen(t *testing.T) {
 	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
 	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
