@@ -43,7 +43,7 @@ type step struct {
 	before, after map[domain.ID]*domain.Task
 	session       string    // edit session of an update; "" for every other intent
 	kind          stepKind  // the intent, for coalescing
-	taskID        domain.ID // the task the session edits, for coalescing
+	taskID        domain.ID // the task the step changes, for coalescing
 }
 
 // change returns the step of one task going from before to after (nil = absent).

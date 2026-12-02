@@ -44,15 +44,15 @@ func TestAC1_AddGoesToToday(t *testing.T) {
 	if milk.GetCompletedAt() != nil || milk.GetPhase() == dayplanv1.Phase_PHASE_DONE {
 		t.Errorf("new task is done (phase %v, completed_at %v)", milk.GetPhase(), milk.GetCompletedAt())
 	}
-	snap := today(t, c)
-	if len(snap.tasks) != 1 || !proto.Equal(snap.tasks[0], milk) {
-		t.Fatalf("today = %v, want exactly the added task %v", snap.tasks, milk)
+	snap := harness.TodayList(t, c)
+	if len(snap.Tasks) != 1 || !proto.Equal(snap.Tasks[0], milk) {
+		t.Fatalf("today = %v, want exactly the added task %v", snap.Tasks, milk)
 	}
 
 	// A further add without a day goes to the end of today's order.
 	bread := harness.Add(t, c, clientA, "Buy bread", nil)
-	snap = today(t, c)
-	if got, want := snap.ids(), []string{milk.GetId(), bread.GetId()}; !slices.Equal(got, want) {
+	snap = harness.TodayList(t, c)
+	if got, want := snap.IDs(), []string{milk.GetId(), bread.GetId()}; !slices.Equal(got, want) {
 		t.Errorf("today's order = %v, want %v (the newest add last)", got, want)
 	}
 	if !proto.Equal(bread.GetDay(), harness.Today) || bread.GetRank() <= milk.GetRank() {
@@ -64,7 +64,7 @@ func TestAC1_AddGoesToToday(t *testing.T) {
 func TestAC2_UpdateTitle(t *testing.T) {
 	c := harness.NewClient(t)
 	task := harness.Add(t, c, clientA, "Buy milk", nil)
-	setNotes(t, c, clientA, task.GetId(), "2 litres")
+	harness.SetNotes(t, c, clientA, task.GetId(), "2 litres")
 	w := harness.Watch(t, c)
 
 	// Fields outside the mask are ignored, so the notes sent here must not be applied.
@@ -76,7 +76,7 @@ func TestAC2_UpdateTitle(t *testing.T) {
 		t.Errorf("response task = %v, want title %q and notes %q", got, "Buy oat milk", "2 litres")
 	}
 
-	got := today(t, c).find(task.GetId())
+	got := harness.TodayList(t, c).Find(task.GetId())
 	if got.GetTitle() != "Buy oat milk" || got.GetNotes() != "2 litres" {
 		t.Errorf("snapshot task = %v, want title %q and notes %q", got, "Buy oat milk", "2 litres")
 	}
@@ -96,12 +96,12 @@ func TestAC2_UpdateTitle(t *testing.T) {
 	if _, err := c.UpdateTask(context.Background(), updateReq(clientA, task.GetId(), "Milk", "1 litre", "title", "notes")); err != nil {
 		t.Fatalf("UpdateTask(title, notes): %v", err)
 	}
-	if got := today(t, c).find(task.GetId()); got.GetTitle() != "Milk" || got.GetNotes() != "1 litre" {
+	if got := harness.TodayList(t, c).Find(task.GetId()); got.GetTitle() != "Milk" || got.GetNotes() != "1 litre" {
 		t.Errorf("after mask [title notes]: task = %v, want title %q and notes %q", got, "Milk", "1 litre")
 	}
 
 	// An empty mask or an unknown path is rejected and changes nothing.
-	before := today(t, c)
+	before := harness.TodayList(t, c)
 	for name, paths := range map[string][]string{
 		"empty mask":    nil,
 		"unknown path":  {"phase"},
@@ -113,7 +113,7 @@ func TestAC2_UpdateTitle(t *testing.T) {
 			t.Errorf("%s: code = %v (%v), want invalid_argument", name, connect.CodeOf(err), err)
 		}
 	}
-	if after := today(t, c); !after.equal(before) {
+	if after := harness.TodayList(t, c); !after.Equal(before) {
 		t.Errorf("rejected updates changed the snapshot:\nbefore %v\nafter  %v", before, after)
 	}
 }
@@ -132,7 +132,7 @@ func TestAC3_UpdateNotes(t *testing.T) {
 	if got := res.Msg.GetTask(); got.GetNotes() != "2 litres\nsemi-skimmed" || got.GetTitle() != "Buy milk" {
 		t.Errorf("response task = %v, want notes changed and title %q", got, "Buy milk")
 	}
-	got := today(t, c).find(task.GetId())
+	got := harness.TodayList(t, c).Find(task.GetId())
 	if got.GetNotes() != "2 litres\nsemi-skimmed" || got.GetTitle() != "Buy milk" {
 		t.Errorf("snapshot task = %v, want notes changed and title %q", got, "Buy milk")
 	}
@@ -141,8 +141,8 @@ func TestAC3_UpdateNotes(t *testing.T) {
 	}
 
 	// Notes can be cleared.
-	setNotes(t, c, clientA, task.GetId(), "")
-	if got := today(t, c).find(task.GetId()); got.GetNotes() != "" || got.GetTitle() != "Buy milk" {
+	harness.SetNotes(t, c, clientA, task.GetId(), "")
+	if got := harness.TodayList(t, c).Find(task.GetId()); got.GetNotes() != "" || got.GetTitle() != "Buy milk" {
 		t.Errorf("after clearing notes: task = %v, want empty notes and title %q", got, "Buy milk")
 	}
 }
@@ -152,8 +152,8 @@ func TestAC4_CompleteKeepsDayAndCreation(t *testing.T) {
 	c := harness.NewClient(t)
 	twoDaysAgo := harness.DayOffset(-2)
 	task := harness.Add(t, c, clientA, "File taxes", twoDaysAgo)
-	if got := today(t, c).find(task.GetId()); got == nil {
-		t.Fatalf("unfinished task from two days ago is not carried over into today: %v", today(t, c).tasks)
+	if got := harness.TodayList(t, c).Find(task.GetId()); got == nil {
+		t.Fatalf("unfinished task from two days ago is not carried over into today: %v", harness.TodayList(t, c).Tasks)
 	}
 
 	res := harness.Complete(t, c, clientA, task.GetId())
@@ -172,7 +172,7 @@ func TestAC4_CompleteKeepsDayAndCreation(t *testing.T) {
 	}
 
 	// Today's snapshot still holds it (completed today), in the same state.
-	if got := today(t, c).find(task.GetId()); !proto.Equal(got, done) {
+	if got := harness.TodayList(t, c).Find(task.GetId()); !proto.Equal(got, done) {
 		t.Errorf("today's snapshot task = %v, want the completed task %v", got, done)
 	}
 }
@@ -186,7 +186,7 @@ func TestAC5_Uncomplete(t *testing.T) {
 	res := harness.Uncomplete(t, c, clientA, task.GetId())
 	for name, got := range map[string]*dayplanv1.Task{
 		"response": res.GetTask(),
-		"snapshot": today(t, c).find(task.GetId()),
+		"snapshot": harness.TodayList(t, c).Find(task.GetId()),
 	} {
 		if got == nil {
 			t.Errorf("%s: task missing", name)
@@ -210,12 +210,12 @@ func TestAC6_Delete(t *testing.T) {
 
 	res := harness.Remove(t, c, clientA, gone.GetId())
 
-	snap := today(t, c)
-	if snap.find(gone.GetId()) != nil {
-		t.Errorf("deleted task still in the snapshot: %v", snap.tasks)
+	snap := harness.TodayList(t, c)
+	if snap.Find(gone.GetId()) != nil {
+		t.Errorf("deleted task still in the snapshot: %v", snap.Tasks)
 	}
-	if !proto.Equal(snap.find(keep.GetId()), keep) {
-		t.Errorf("other task changed: %v, want %v", snap.find(keep.GetId()), keep)
+	if !proto.Equal(snap.Find(keep.GetId()), keep) {
+		t.Errorf("other task changed: %v, want %v", snap.Find(keep.GetId()), keep)
 	}
 	ev := w.At(t, res.GetRevision())
 	if !slices.Contains(ev.GetRemovedIds(), gone.GetId()) || ev.GetOriginClientId() != clientA {
@@ -246,7 +246,7 @@ func TestAC25_AddAfterTask(t *testing.T) {
 	if !proto.Equal(n.GetDay(), harness.Today) {
 		t.Errorf("N day = %v, want today %v", n.GetDay(), harness.Today)
 	}
-	if got, want := today(t, c).ids(), []string{a.GetId(), n.GetId(), b.GetId(), cc.GetId()}; !slices.Equal(got, want) {
+	if got, want := harness.TodayList(t, c).IDs(), []string{a.GetId(), n.GetId(), b.GetId(), cc.GetId()}; !slices.Equal(got, want) {
 		t.Errorf("today's order = %v, want A, N, B, C %v", got, want)
 	}
 
@@ -262,16 +262,16 @@ func TestAC25_AddAfterTask(t *testing.T) {
 		t.Errorf("M day = %v, want today %v", m.GetDay(), harness.Today)
 	}
 	want := []string{x.GetId(), y.GetId(), m.GetId(), a.GetId(), n.GetId(), b.GetId(), cc.GetId()}
-	if got := today(t, c).ids(); !slices.Equal(got, want) {
+	if got := harness.TodayList(t, c).IDs(); !slices.Equal(got, want) {
 		t.Errorf("today's order = %v, want X, Y (carried over), M, A, N, B, C %v", got, want)
 	}
 
 	// When the anchor task doesn't exist, Then the call is not-found and nothing changes.
-	before := today(t, c)
+	before := harness.TodayList(t, c)
 	if _, err := addAfter("Z", uuid.NewString()); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("AddTask after unknown id: code %v (err %v), want %v", connect.CodeOf(err), err, connect.CodeNotFound)
 	}
-	if after := today(t, c); !after.equal(before) {
+	if after := harness.TodayList(t, c); !after.Equal(before) {
 		t.Errorf("snapshot changed after failed add:\n got %v\nwant %v", after, before)
 	}
 }

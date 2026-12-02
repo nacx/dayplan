@@ -43,7 +43,7 @@ func TestInProgressCycle(t *testing.T) {
 	if res.GetTask().GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Fatalf("phase after start = %v, want doing", res.GetTask().GetPhase())
 	}
-	if got := today(t, c).find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
+	if got := harness.TodayList(t, c).Find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Fatalf("snapshot phase = %v, want doing", got.GetPhase())
 	}
 	// Starting again changes nothing.
@@ -88,15 +88,15 @@ func TestUndoStartAndStop(t *testing.T) {
 	stop(t, c, clientA, task.GetId())
 
 	harness.Undo(t, c, clientA)
-	if got := today(t, c).find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
+	if got := harness.TodayList(t, c).Find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Fatalf("after undoing the stop: phase = %v, want doing", got.GetPhase())
 	}
 	harness.Undo(t, c, clientA)
-	if got := today(t, c).find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_TODO {
+	if got := harness.TodayList(t, c).Find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_TODO {
 		t.Fatalf("after undoing the start: phase = %v, want todo", got.GetPhase())
 	}
 	harness.Redo(t, c, clientA)
-	if got := today(t, c).find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
+	if got := harness.TodayList(t, c).Find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Fatalf("after redo: phase = %v, want doing", got.GetPhase())
 	}
 }
@@ -106,7 +106,7 @@ func TestInProgressCarriesOver(t *testing.T) {
 	c := harness.NewClient(t)
 	task := harness.Add(t, c, clientA, "Long refactor", harness.DayOffset(-1))
 	harness.Start(t, c, clientA, task.GetId())
-	if got := today(t, c).find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
+	if got := harness.TodayList(t, c).Find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Fatalf("carried-over task = %v, want it in today's view in progress", got)
 	}
 }

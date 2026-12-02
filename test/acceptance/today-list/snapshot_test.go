@@ -51,8 +51,8 @@ func testPagingEveryTaskOnce(t *testing.T) {
 	gone := harness.Add(t, c, clientA, "deleted", nil)
 	harness.Remove(t, c, clientA, gone.GetId())
 
-	single := today(t, c)
-	if got := sortedCopy(single.ids()); !slices.Equal(got, sortedCopy(want)) {
+	single := harness.TodayList(t, c)
+	if got := sortedCopy(single.IDs()); !slices.Equal(got, sortedCopy(want)) {
 		t.Fatalf("today (one page) = %v, want exactly %v", got, sortedCopy(want))
 	}
 
@@ -81,8 +81,8 @@ func testPagingEveryTaskOnce(t *testing.T) {
 			}
 		}
 		// Every task exactly once, in the same order as the single page.
-		if !slices.Equal(got, single.ids()) {
-			t.Errorf("page size %d: paged ids = %v, want %v", size, got, single.ids())
+		if !slices.Equal(got, single.IDs()) {
+			t.Errorf("page size %d: paged ids = %v, want %v", size, got, single.IDs())
 		}
 	}
 

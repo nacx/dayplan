@@ -21,6 +21,7 @@ package connectapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"connectrpc.com/connect"
@@ -142,6 +143,11 @@ func (s *Server) StopTask(ctx context.Context, req *connect.Request[dayplanv1.St
 
 // SetPriority implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1.SetPriorityRequest]) (*connect.Response[dayplanv1.SetPriorityResponse], error) {
+	// GetPriority reads an omitted priority as UNSPECIFIED, which would clear the task: reject it
+	// here too, not only in the validator.
+	if req.Msg.Priority == nil {
+		return nil, toConnectError(fmt.Errorf("%w: priority is required", core.ErrInvalid))
+	}
 	p, err := priorityFromProto(req.Msg.GetPriority())
 	if err != nil {
 		return nil, toConnectError(err)

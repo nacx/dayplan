@@ -464,29 +464,30 @@
     The disclosure, delete and the empty priority ring are quiet: shown on the row the user is
     on, or while open.
   */
-  .quiet {
+  .quiet,
+  .priority {
     padding: 3px;
     margin: -3px;
     border-radius: var(--radius);
+  }
+  .quiet {
     color: var(--text-muted);
     opacity: 0;
     transition:
       opacity var(--motion-fast) var(--ease),
       transform var(--motion-fast) var(--ease);
   }
-  .quiet:hover {
+  .quiet:hover,
+  .priority:hover {
     background: var(--surface-hover);
+  }
+  .quiet:hover {
     color: var(--text);
   }
   .disclosure {
     margin-left: auto;
   }
   /* The priority dot: the same size at every level, so the title never shifts. */
-  .priority {
-    padding: 3px;
-    margin: -3px;
-    border-radius: var(--radius);
-  }
   .priority circle {
     stroke: none;
   }
@@ -502,6 +503,10 @@
   /* No priority: a faint empty ring, shown like the other quiet controls. */
   .priority.quiet circle {
     stroke: var(--text-faint);
+  }
+  /* A completed task's dot is dimmed like the rest of the row. */
+  .row.done .priority:not(.quiet) circle {
+    opacity: 0.5;
   }
   .delete:hover {
     color: var(--error);

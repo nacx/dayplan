@@ -38,7 +38,7 @@ func newFixture(t *testing.T, c dayplanv1connect.PlannerServiceClient) fixture {
 		target: harness.Add(t, c, clientB, "Target", nil),
 		last:   harness.Add(t, c, clientB, "Last", nil),
 	}
-	f.target = setNotes(t, c, clientB, f.target.GetId(), "old notes").GetTask()
+	f.target = harness.SetNotes(t, c, clientB, f.target.GetId(), "old notes").GetTask()
 	return f
 }
 
@@ -61,7 +61,7 @@ var intents = []intent{
 		name: "add",
 		do: func(t *testing.T, c dayplanv1connect.PlannerServiceClient, _ fixture) (string, uint64) {
 			task := harness.Add(t, c, clientA, "New", nil)
-			return task.GetId(), today(t, c).revision
+			return task.GetId(), harness.TodayList(t, c).Revision
 		},
 		adds: true,
 	},
@@ -74,7 +74,7 @@ var intents = []intent{
 	{
 		name: "notes update",
 		do: func(t *testing.T, c dayplanv1connect.PlannerServiceClient, f fixture) (string, uint64) {
-			return f.target.GetId(), setNotes(t, c, clientA, f.target.GetId(), "new notes").GetRevision()
+			return f.target.GetId(), harness.SetNotes(t, c, clientA, f.target.GetId(), "new notes").GetRevision()
 		},
 	},
 	{
@@ -109,18 +109,18 @@ func TestAC7_UndoEachIntent(t *testing.T) {
 			if in.setup != nil {
 				in.setup(t, c, f)
 			}
-			before := today(t, c)
+			before := harness.TodayList(t, c)
 			id, rev := in.do(t, c, f)
-			if after := today(t, c); after.sameTasks(before) {
-				t.Fatalf("the intent changed nothing: %v", after.tasks)
+			if after := harness.TodayList(t, c); after.SameTasks(before) {
+				t.Fatalf("the intent changed nothing: %v", after.Tasks)
 			}
 			w := harness.Watch(t, c)
 
 			res := harness.Undo(t, c, clientA)
 
-			restored := today(t, c)
-			if !restored.sameTasks(before) {
-				t.Errorf("after undo the list is not its prior state:\nwant %v\ngot  %v", before.tasks, restored.tasks)
+			restored := harness.TodayList(t, c)
+			if !restored.SameTasks(before) {
+				t.Errorf("after undo the list is not its prior state:\nwant %v\ngot  %v", before.Tasks, restored.Tasks)
 			}
 			if res.GetRevision() <= rev {
 				t.Errorf("undo revision = %d, want after the intent's %d", res.GetRevision(), rev)
@@ -130,7 +130,7 @@ func TestAC7_UndoEachIntent(t *testing.T) {
 				t.Errorf("event origin = %q, want %q", ev.GetOriginClientId(), clientA)
 			}
 			if in.adds {
-				if restored.find(id) != nil {
+				if restored.Find(id) != nil {
 					t.Errorf("undone add: task %s still present", id)
 				}
 				if !slices.Contains(ev.GetRemovedIds(), id) || !slices.Contains(res.GetRemovedIds(), id) {
@@ -138,7 +138,7 @@ func TestAC7_UndoEachIntent(t *testing.T) {
 				}
 				return
 			}
-			want := before.find(id)
+			want := before.Find(id)
 			if got := harness.Upserted(ev, id); !proto.Equal(got, want) {
 				t.Errorf("event task = %v, want the prior state %v", got, want)
 			}
@@ -159,14 +159,14 @@ func TestAC8_Redo(t *testing.T) {
 				in.setup(t, c, f)
 			}
 			_, _ = in.do(t, c, f)
-			applied := today(t, c)
+			applied := harness.TodayList(t, c)
 			undone := harness.Undo(t, c, clientA)
 			w := harness.Watch(t, c)
 
 			res := harness.Redo(t, c, clientA)
 
-			if got := today(t, c); !got.sameTasks(applied) {
-				t.Errorf("after redo the list is not the re-applied state:\nwant %v\ngot  %v", applied.tasks, got.tasks)
+			if got := harness.TodayList(t, c); !got.SameTasks(applied) {
+				t.Errorf("after redo the list is not the re-applied state:\nwant %v\ngot  %v", applied.Tasks, got.Tasks)
 			}
 			if res.GetRevision() <= undone.GetRevision() {
 				t.Errorf("redo revision = %d, want after the undo's %d", res.GetRevision(), undone.GetRevision())
@@ -183,17 +183,17 @@ func TestAC8_Redo(t *testing.T) {
 		setTitle(t, c, clientA, f.target.GetId(), "Renamed")
 		harness.Undo(t, c, clientA)
 		harness.Complete(t, c, clientA, f.first.GetId())
-		before := today(t, c)
+		before := harness.TodayList(t, c)
 
 		res := harness.Redo(t, c, clientA)
 
-		if res.GetRevision() != before.revision || len(res.GetUpserted()) != 0 || len(res.GetRemovedIds()) != 0 {
-			t.Errorf("redo after a new intent = %v, want nothing redone at revision %d", res, before.revision)
+		if res.GetRevision() != before.Revision || len(res.GetUpserted()) != 0 || len(res.GetRemovedIds()) != 0 {
+			t.Errorf("redo after a new intent = %v, want nothing redone at revision %d", res, before.Revision)
 		}
-		if after := today(t, c); !after.equal(before) {
+		if after := harness.TodayList(t, c); !after.Equal(before) {
 			t.Errorf("redo after a new intent changed the list:\nbefore %v\nafter  %v", before, after)
 		}
-		if got := today(t, c).find(f.target.GetId()).GetTitle(); got != "Target" {
+		if got := harness.TodayList(t, c).Find(f.target.GetId()).GetTitle(); got != "Target" {
 			t.Errorf("title = %q, want the undone title %q to stay", got, "Target")
 		}
 	})
@@ -205,15 +205,15 @@ func TestAC9_UndoPerClientOrdered(t *testing.T) {
 	a1 := harness.Add(t, c, clientA, "A1", nil)
 	setTitle(t, c, clientA, a1.GetId(), "A1 edited")
 	b1 := harness.Add(t, c, clientB, "B1", nil)
-	b1Before := today(t, c).find(b1.GetId())
+	b1Before := harness.TodayList(t, c).Find(b1.GetId())
 
 	// First undo by A: its newest change (the title edit) only.
 	res := harness.Undo(t, c, clientA)
-	snap := today(t, c)
-	if got := snap.find(a1.GetId()); !proto.Equal(got, a1) {
+	snap := harness.TodayList(t, c)
+	if got := snap.Find(a1.GetId()); !proto.Equal(got, a1) {
 		t.Errorf("after A's first undo: A1 = %v, want %v", got, a1)
 	}
-	if got := snap.find(b1.GetId()); !proto.Equal(got, b1Before) {
+	if got := snap.Find(b1.GetId()); !proto.Equal(got, b1Before) {
 		t.Errorf("after A's first undo: B's task = %v, want untouched %v", got, b1Before)
 	}
 	if harness.Upserted(res, b1.GetId()) != nil || slices.Contains(res.GetRemovedIds(), b1.GetId()) {
@@ -222,11 +222,11 @@ func TestAC9_UndoPerClientOrdered(t *testing.T) {
 
 	// Second undo by A: the add.
 	harness.Undo(t, c, clientA)
-	snap = today(t, c)
-	if snap.find(a1.GetId()) != nil {
+	snap = harness.TodayList(t, c)
+	if snap.Find(a1.GetId()) != nil {
 		t.Errorf("after A's second undo: A1 still present")
 	}
-	if got := snap.find(b1.GetId()); !proto.Equal(got, b1Before) {
+	if got := snap.Find(b1.GetId()); !proto.Equal(got, b1Before) {
 		t.Errorf("after A's second undo: B's task = %v, want untouched %v", got, b1Before)
 	}
 
@@ -237,8 +237,8 @@ func TestAC9_UndoPerClientOrdered(t *testing.T) {
 	if res := harness.Undo(t, c, clientB); !slices.Contains(res.GetRemovedIds(), b1.GetId()) {
 		t.Errorf("B's undo = %v, want B1 removed", res)
 	}
-	if snap := today(t, c); len(snap.tasks) != 0 {
-		t.Errorf("after all undos the list = %v, want empty", snap.tasks)
+	if snap := harness.TodayList(t, c); len(snap.Tasks) != 0 {
+		t.Errorf("after all undos the list = %v, want empty", snap.Tasks)
 	}
 }
 
@@ -246,18 +246,18 @@ func TestAC9_UndoPerClientOrdered(t *testing.T) {
 func TestAC10_EmptyHistory(t *testing.T) {
 	c := harness.NewClient(t)
 	f := newFixture(t, c) // history for clientB only
-	before := today(t, c)
+	before := harness.TodayList(t, c)
 	w := harness.Watch(t, c)
 
 	u := harness.Undo(t, c, clientA)
-	if u.GetRevision() != before.revision || len(u.GetUpserted()) != 0 || len(u.GetRemovedIds()) != 0 {
-		t.Errorf("undo = %v, want nothing undone at revision %d", u, before.revision)
+	if u.GetRevision() != before.Revision || len(u.GetUpserted()) != 0 || len(u.GetRemovedIds()) != 0 {
+		t.Errorf("undo = %v, want nothing undone at revision %d", u, before.Revision)
 	}
 	r := harness.Redo(t, c, clientA)
-	if r.GetRevision() != before.revision || len(r.GetUpserted()) != 0 || len(r.GetRemovedIds()) != 0 {
-		t.Errorf("redo = %v, want nothing redone at revision %d", r, before.revision)
+	if r.GetRevision() != before.Revision || len(r.GetUpserted()) != 0 || len(r.GetRemovedIds()) != 0 {
+		t.Errorf("redo = %v, want nothing redone at revision %d", r, before.Revision)
 	}
-	if after := today(t, c); !after.equal(before) {
+	if after := harness.TodayList(t, c); !after.Equal(before) {
 		t.Errorf("empty undo/redo changed the list:\nbefore %v\nafter  %v", before, after)
 	}
 

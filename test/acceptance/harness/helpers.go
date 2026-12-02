@@ -24,6 +24,8 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/genproto/googleapis/type/date"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
@@ -103,6 +105,109 @@ func Redo(t testing.TB, c dayplanv1connect.PlannerServiceClient, client string) 
 		t.Fatalf("Redo(%s): %v", client, err)
 	}
 	return res.Msg
+}
+
+// SetNotes updates the notes of a task (mask = notes).
+func SetNotes(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id, notes string) *dayplanv1.UpdateTaskResponse {
+	t.Helper()
+	res, err := c.UpdateTask(context.Background(), connect.NewRequest(&dayplanv1.UpdateTaskRequest{
+		ClientId:   client,
+		Task:       &dayplanv1.Task{Id: id, Notes: notes},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"notes"}},
+	}))
+	if err != nil {
+		t.Fatalf("UpdateTask(notes %q): %v", notes, err)
+	}
+	return res.Msg
+}
+
+// Snapshot is the whole content of a range: every page concatenated, plus the revision of the
+// first page. Tasks come in the snapshot order (day, rank, id), which is the list order.
+type Snapshot struct {
+	Tasks    []*dayplanv1.Task
+	Revision uint64
+}
+
+// Equal reports whether two snapshots hold the same tasks, in the same order, at the same
+// revision.
+func (s Snapshot) Equal(o Snapshot) bool {
+	if s.Revision != o.Revision || len(s.Tasks) != len(o.Tasks) {
+		return false
+	}
+	for i := range s.Tasks {
+		if !proto.Equal(s.Tasks[i], o.Tasks[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// SameTasks reports whether two snapshots hold the same tasks in the same order, whatever
+// their revisions.
+func (s Snapshot) SameTasks(o Snapshot) bool {
+	return Snapshot{Tasks: s.Tasks}.Equal(Snapshot{Tasks: o.Tasks})
+}
+
+// Find returns the task with the given id, or nil.
+func (s Snapshot) Find(id string) *dayplanv1.Task {
+	for _, task := range s.Tasks {
+		if task.GetId() == id {
+			return task
+		}
+	}
+	return nil
+}
+
+// IDs returns the task ids in snapshot order.
+func (s Snapshot) IDs() []string {
+	out := make([]string, 0, len(s.Tasks))
+	for _, task := range s.Tasks {
+		out = append(out, task.GetId())
+	}
+	return out
+}
+
+// Titles returns the task titles in snapshot order.
+func (s Snapshot) Titles() []string {
+	out := make([]string, 0, len(s.Tasks))
+	for _, task := range s.Tasks {
+		out = append(out, task.GetTitle())
+	}
+	return out
+}
+
+// TodayList reads today's list (range [Today, Today], so carried-over and completed-today
+// tasks are included), paging to the end.
+func TodayList(t testing.TB, c dayplanv1connect.PlannerServiceClient) Snapshot {
+	t.Helper()
+	return SnapshotRange(t, c, Today, Today, 0)
+}
+
+// SnapshotRange reads [from, to] with the given page size (0: the server's default), paging
+// to the end.
+func SnapshotRange(t testing.TB, c dayplanv1connect.PlannerServiceClient, from, to *date.Date, pageSize int32) Snapshot {
+	t.Helper()
+	var out Snapshot
+	token := ""
+	for page := 0; ; page++ {
+		if page > 10_000 {
+			t.Fatal("GetSnapshot: paging does not terminate")
+		}
+		res, err := c.GetSnapshot(context.Background(), connect.NewRequest(&dayplanv1.GetSnapshotRequest{
+			From: from, To: to, PageSize: pageSize, PageToken: token,
+		}))
+		if err != nil {
+			t.Fatalf("GetSnapshot: %v", err)
+		}
+		if page == 0 {
+			out.Revision = res.Msg.GetRevision()
+		}
+		out.Tasks = append(out.Tasks, res.Msg.GetTasks()...)
+		token = res.Msg.GetNextPageToken()
+		if token == "" {
+			return out
+		}
+	}
 }
 
 // Watcher is an open WatchChanges stream whose baseline message has been consumed.

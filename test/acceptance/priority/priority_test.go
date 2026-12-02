@@ -38,10 +38,10 @@ func TestAC1_SetPriorityViaAPI(t *testing.T) {
 	harness.Add(t, c, clientB, "First", nil)
 	target := harness.Add(t, c, clientB, "Target", nil)
 	harness.Add(t, c, clientB, "Last", nil)
-	setNotes(t, c, clientB, target.GetId(), "some notes")
+	harness.SetNotes(t, c, clientB, target.GetId(), "some notes")
 	harness.Start(t, c, clientB, target.GetId()) // a non-default phase, so a phase reset would show
-	before := today(t, c)
-	old := before.find(target.GetId())
+	before := harness.TodayList(t, c)
+	old := before.Find(target.GetId())
 	if old.GetPriority() != none {
 		t.Fatalf("a new task has priority %v, want %v", old.GetPriority(), none)
 	}
@@ -53,21 +53,21 @@ func TestAC1_SetPriorityViaAPI(t *testing.T) {
 	if got := res.GetTask(); !proto.Equal(withoutUpdatedAt(got), want) {
 		t.Errorf("response task = %v, want %v", got, want)
 	}
-	if res.GetRevision() <= before.revision {
-		t.Errorf("response revision = %d, want after %d", res.GetRevision(), before.revision)
+	if res.GetRevision() <= before.Revision {
+		t.Errorf("response revision = %d, want after %d", res.GetRevision(), before.Revision)
 	}
-	after := today(t, c)
-	if got := after.find(target.GetId()); !proto.Equal(withoutUpdatedAt(got), want) {
+	after := harness.TodayList(t, c)
+	if got := after.Find(target.GetId()); !proto.Equal(withoutUpdatedAt(got), want) {
 		t.Errorf("snapshot task = %v, want %v", got, want)
 	}
-	if !slices.Equal(after.ids(), before.ids()) {
-		t.Errorf("order = %v, want unchanged %v", after.ids(), before.ids())
+	if !slices.Equal(after.IDs(), before.IDs()) {
+		t.Errorf("order = %v, want unchanged %v", after.IDs(), before.IDs())
 	}
-	for _, id := range before.ids() {
+	for _, id := range before.IDs() {
 		if id == target.GetId() {
 			continue
 		}
-		if got, want := after.find(id), before.find(id); !proto.Equal(got, want) {
+		if got, want := after.Find(id), before.Find(id); !proto.Equal(got, want) {
 			t.Errorf("other task %s = %v, want untouched %v", id, got, want)
 		}
 	}

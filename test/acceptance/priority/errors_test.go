@@ -58,12 +58,12 @@ func TestAC7_InvalidRequestsAreRejected(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			before := today(t, c)
+			before := harness.TodayList(t, c)
 			err := tt.call()
 			if got := connect.CodeOf(err); err == nil || got != tt.want {
 				t.Errorf("code = %v (%v), want %v", got, err, tt.want)
 			}
-			if after := today(t, c); !after.equal(before) {
+			if after := harness.TodayList(t, c); !after.Equal(before) {
 				t.Errorf("the failed call changed the snapshot:\nbefore %v\nafter  %v", before, after)
 			}
 		})
