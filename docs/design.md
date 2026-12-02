@@ -15,7 +15,8 @@ components use tokens, never raw values.
   accent bar. No focus rings on the bar, rows, title edits or notes: the caret is the cue.
   Completed tasks get a toned-down orange check and a grey (still readable) title.
 - **Glyphs.** Priority, phase, blocked, carried-over and links are small, quiet glyphs beside the
-  title, never badges with text.
+  title, never badges with text. The row's actions are glyphs too: a chevron for the notes
+  disclosure and a trash can for delete.
 - **Motion.** 120 ms for feedback, 160 ms for layout changes, `cubic-bezier(0.2, 0, 0, 1)`.
   Reorders and moves use FLIP; only `transform` and `opacity` animate. Motion turns off under
   `prefers-reduced-motion`.

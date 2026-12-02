@@ -277,7 +277,9 @@
         ondelete();
       }}
     >
-      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 4l6 6M10 4l-6 6" /></svg>
+      <svg viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5" />
+      </svg>
     </button>
   </div>
   {#if expanded}
