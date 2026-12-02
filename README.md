@@ -14,11 +14,9 @@
   <img src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white" alt="macOS 13+">
 </p>
 
-dayplan keeps your day in a single list. Click a task to edit it right there, check it off and it
-gets out of the way, and undo anything with Cmd+Z. There are no dialogs, no confirmations and
-nothing to wait for: the app opens instantly and every change is saved right away.
-
-Everything stays on your Mac, in `~/Library/Application Support/dayplan/`.
+dayplan is a personal productivity app for macOS for planning your day and keeping track of what
+needs to get done. It is designed to stay out of your way, so you can spend your time on the work
+rather than on the tool. Everything is stored locally on your Mac.
 
 ## Prerequisites
 
