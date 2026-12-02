@@ -30,6 +30,9 @@ const (
 	PriorityHigh
 )
 
+// Valid reports whether p is one of the defined priorities.
+func (p Priority) Valid() bool { return p >= PriorityNone && p <= PriorityHigh }
+
 // Phase is the progress state of a task. The zero value is PhaseTodo.
 type Phase int8
 
@@ -116,6 +119,13 @@ func (t Task) Start(at time.Time) Task {
 func (t Task) Reopen(at time.Time) Task {
 	t.Phase = PhaseTodo
 	t.CompletedAt = time.Time{}
+	t.UpdatedAt = at
+	return t
+}
+
+// WithPriority returns t with priority p, updated at the given instant. Nothing else changes.
+func (t Task) WithPriority(p Priority, at time.Time) Task {
+	t.Priority = p
 	t.UpdatedAt = at
 	return t
 }

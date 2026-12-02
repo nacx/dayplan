@@ -253,7 +253,7 @@ paths:
           in: query
           description: |-
             Optional editing session: consecutive updates of the same task by the same client with the
-             same session form one undo step.
+             same session form one undo step; an Undo or Redo by that client ends the session's step.
           schema:
             type: string
             title: edit_session
@@ -367,6 +367,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.CompleteTaskResponse'
+  /v1/tasks/{taskId}:setPriority:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: SetPriority
+      description: |-
+        SetPriority sets the priority of a task; PRIORITY_UNSPECIFIED clears it (no priority).
+         Setting the priority a task already has is a no-op: it records no undo step and returns the
+         unchanged revision. Consecutive changes to the same task by the same client, with no other
+         command, Undo or Redo by that client in between (changes by other clients and no-op calls
+         don't break the run), are undone as one step.
+         Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+      operationId: dayplan.v1.PlannerService.SetPriority
+      parameters:
+        - name: taskId
+          in: path
+          description: Task whose priority changes.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command.
+                priority:
+                  oneOf:
+                    - $ref: '#/components/schemas/dayplan.v1.Priority'
+                    - type: "null"
+                  title: priority
+                  description: |-
+                    New priority, required; PRIORITY_UNSPECIFIED clears it (no priority). Omitting the field is
+                     INVALID_ARGUMENT.
+              title: SetPriorityRequest
+              required:
+                - priority
+              additionalProperties: false
+              description: SetPriorityRequest sets or clears the priority of a task.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.SetPriorityResponse'
   /v1/tasks/{taskId}:start:
     post:
       tags:
@@ -747,6 +808,48 @@ components:
       title: RedoResponse
       additionalProperties: false
       description: RedoResponse is the change applied by Redo.
+    dayplan.v1.SetPriorityRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task whose priority changes.
+        priority:
+          oneOf:
+            - $ref: '#/components/schemas/dayplan.v1.Priority'
+            - type: "null"
+          title: priority
+          description: |-
+            New priority, required; PRIORITY_UNSPECIFIED clears it (no priority). Omitting the field is
+             INVALID_ARGUMENT.
+      title: SetPriorityRequest
+      required:
+        - priority
+      additionalProperties: false
+      description: SetPriorityRequest sets or clears the priority of a task.
+    dayplan.v1.SetPriorityResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the task already had that priority (no undo step).
+      title: SetPriorityResponse
+      additionalProperties: false
+      description: SetPriorityResponse is the outcome of SetPriority.
     dayplan.v1.StartTaskRequest:
       type: object
       properties:
@@ -965,7 +1068,7 @@ components:
           maxLength: 64
           description: |-
             Optional editing session: consecutive updates of the same task by the same client with the
-             same session form one undo step.
+             same session form one undo step; an Undo or Redo by that client ends the session's step.
       title: UpdateTaskRequest
       required:
         - task

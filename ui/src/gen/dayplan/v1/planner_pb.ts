@@ -30,7 +30,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dayplan/v1/planner.proto.
  */
 export const file_dayplan_v1_planner: GenFile = /*@__PURE__*/
-  fileDesc("ChhkYXlwbGFuL3YxL3BsYW5uZXIucHJvdG8SCmRheXBsYW4udjEijwMKBFRhc2sSCgoCaWQYASABKAkSEQoJcGFyZW50X2lkGAIgASgJEh4KA2RheRgDIAEoCzIRLmdvb2dsZS50eXBlLkRhdGUSDAoEcmFuaxgEIAEoCRINCgV0aXRsZRgFIAEoCRINCgVub3RlcxgGIAEoCRImCghwcmlvcml0eRgHIAEoDjIULmRheXBsYW4udjEuUHJpb3JpdHkSIAoFcGhhc2UYCCABKA4yES5kYXlwbGFuLnYxLlBoYXNlEigKDXNub296ZWRfdW50aWwYCSABKAsyES5nb29nbGUudHlwZS5EYXRlEhYKDnBvc3Rwb25lX2NvdW50GAogASgFEi4KCmNyZWF0ZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbXBsZXRlZF9hdBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAingEKEkdldFNuYXBzaG90UmVxdWVzdBInCgRmcm9tGAEgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZUIGukgDyAEBEiUKAnRvGAIgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZUIGukgDyAEBEhoKCXBhZ2Vfc2l6ZRgDIAEoBUIHukgEGgIoABIcCgpwYWdlX3Rva2VuGAQgASgJQgi6SAVyAxiAECJhChNHZXRTbmFwc2hvdFJlc3BvbnNlEh8KBXRhc2tzGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCSKrAQoOQWRkVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoFdGl0bGUYAiABKAlCCrpIB3IFEAEY6AcSHgoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZRIcCgd0YXNrX2lkGAQgASgJQgu6SAjYAQFyA7ABARIiCg1hZnRlcl90YXNrX2lkGAUgASgJQgu6SAjYAQFyA7ABASJDCg9BZGRUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCK1BQoRVXBkYXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASJgoEdGFzaxgCIAEoCzIQLmRheXBsYW4udjEuVGFza0IGukgDyAEBEpcBCgt1cGRhdGVfbWFzaxgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE1hc2tCZrpIY7oBTAoVdXBkYXRlX21hc2subm9uX2VtcHR5Eh11cGRhdGVfbWFzayBtdXN0IG5vdCBiZSBlbXB0eRoUc2l6ZSh0aGlzLnBhdGhzKSA+IDDIAQHiAQ4SBXRpdGxlEgVub3RlcxIdCgxlZGl0X3Nlc3Npb24YBCABKAlCB7pIBHICGEA6oAO6SJwDGqgBChF1cGRhdGVfdGFzay50aXRsZRIsdGl0bGUgbXVzdCBiZSAxLi4xMDAwIGNoYXJhY3RlcnMgd2hlbiBtYXNrZWQaZSEoJ3RpdGxlJyBpbiB0aGlzLnVwZGF0ZV9tYXNrLnBhdGhzKSB8fCAoc2l6ZSh0aGlzLnRhc2sudGl0bGUpID49IDEgJiYgc2l6ZSh0aGlzLnRhc2sudGl0bGUpIDw9IDEwMDApGl0KEXVwZGF0ZV90YXNrLm5vdGVzEidub3RlcyBtdXN0IGJlIGF0IG1vc3QgMTAwMDAwIGNoYXJhY3RlcnMaH3NpemUodGhpcy50YXNrLm5vdGVzKSA8PSAxMDAwMDAajwEKDnVwZGF0ZV90YXNrLmlkEhZ0YXNrLmlkIG11c3QgYmUgYSBVVUlEGmV0aGlzLnRhc2suaWQubWF0Y2hlcygnXlswLTlhLWZBLUZdezh9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezEyfSQnKSJGChJVcGRhdGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJOChNDb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkgKFENvbXBsZXRlVGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiUAoVVW5jb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkoKFlVuY29tcGxldGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJLChBTdGFydFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkUKEVN0YXJ0VGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiSgoPU3RvcFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkQKEFN0b3BUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJMChFEZWxldGVUYXNrUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgd0YXNrX2lkGAIgASgJQgi6SAVyA7ABASImChJEZWxldGVUYXNrUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAQiKwoLVW5kb1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEAiWQoMVW5kb1Jlc3BvbnNlEiIKCHVwc2VydGVkGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhMKC3JlbW92ZWRfaWRzGAIgAygJEhAKCHJldmlzaW9uGAMgASgEIisKC1JlZG9SZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAIlkKDFJlZG9SZXNwb25zZRIiCgh1cHNlcnRlZBgBIAMoCzIQLmRheXBsYW4udjEuVGFzaxITCgtyZW1vdmVkX2lkcxgCIAMoCRIQCghyZXZpc2lvbhgDIAEoBCIVChNXYXRjaENoYW5nZXNSZXF1ZXN0InsKFFdhdGNoQ2hhbmdlc1Jlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgEEhgKEG9yaWdpbl9jbGllbnRfaWQYAiABKAkSIgoIdXBzZXJ0ZWQYAyADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEwoLcmVtb3ZlZF9pZHMYBCADKAkiGAoWR2V0UGVuZGluZ0NvdW50UmVxdWVzdCIoChdHZXRQZW5kaW5nQ291bnRSZXNwb25zZRINCgVjb3VudBgBIAEoBSIaChhXYXRjaFBlbmRpbmdDb3VudFJlcXVlc3QiKgoZV2F0Y2hQZW5kaW5nQ291bnRSZXNwb25zZRINCgVjb3VudBgBIAEoBSpeCghQcmlvcml0eRIYChRQUklPUklUWV9VTlNQRUNJRklFRBAAEhAKDFBSSU9SSVRZX0xPVxABEhMKD1BSSU9SSVRZX01FRElVTRACEhEKDVBSSU9SSVRZX0hJR0gQAypPCgVQaGFzZRIVChFQSEFTRV9VTlNQRUNJRklFRBAAEg4KClBIQVNFX1RPRE8QARIPCgtQSEFTRV9ET0lORxACEg4KClBIQVNFX0RPTkUQAzLsCgoOUGxhbm5lclNlcnZpY2USZwoLR2V0U25hcHNob3QSHi5kYXlwbGFuLnYxLkdldFNuYXBzaG90UmVxdWVzdBofLmRheXBsYW4udjEuR2V0U25hcHNob3RSZXNwb25zZSIXkAIBgtPkkwIOEgwvdjEvc25hcHNob3QSWAoHQWRkVGFzaxIaLmRheXBsYW4udjEuQWRkVGFza1JlcXVlc3QaGy5kYXlwbGFuLnYxLkFkZFRhc2tSZXNwb25zZSIUgtPkkwIOOgEqIgkvdjEvdGFza3MSbgoKVXBkYXRlVGFzaxIdLmRheXBsYW4udjEuVXBkYXRlVGFza1JlcXVlc3QaHi5kYXlwbGFuLnYxLlVwZGF0ZVRhc2tSZXNwb25zZSIhgtPkkwIbOgR0YXNrMhMvdjEvdGFza3Mve3Rhc2suaWR9EnoKDENvbXBsZXRlVGFzaxIfLmRheXBsYW4udjEuQ29tcGxldGVUYXNrUmVxdWVzdBogLmRheXBsYW4udjEuQ29tcGxldGVUYXNrUmVzcG9uc2UiJ4LT5JMCIToBKiIcL3YxL3Rhc2tzL3t0YXNrX2lkfTpjb21wbGV0ZRKCAQoOVW5jb21wbGV0ZVRhc2sSIS5kYXlwbGFuLnYxLlVuY29tcGxldGVUYXNrUmVxdWVzdBoiLmRheXBsYW4udjEuVW5jb21wbGV0ZVRhc2tSZXNwb25zZSIpgtPkkwIjOgEqIh4vdjEvdGFza3Mve3Rhc2tfaWR9OnVuY29tcGxldGUSbgoJU3RhcnRUYXNrEhwuZGF5cGxhbi52MS5TdGFydFRhc2tSZXF1ZXN0Gh0uZGF5cGxhbi52MS5TdGFydFRhc2tSZXNwb25zZSIkgtPkkwIeOgEqIhkvdjEvdGFza3Mve3Rhc2tfaWR9OnN0YXJ0EmoKCFN0b3BUYXNrEhsuZGF5cGxhbi52MS5TdG9wVGFza1JlcXVlc3QaHC5kYXlwbGFuLnYxLlN0b3BUYXNrUmVzcG9uc2UiI4LT5JMCHToBKiIYL3YxL3Rhc2tzL3t0YXNrX2lkfTpzdG9wEmgKCkRlbGV0ZVRhc2sSHS5kYXlwbGFuLnYxLkRlbGV0ZVRhc2tSZXF1ZXN0Gh4uZGF5cGxhbi52MS5EZWxldGVUYXNrUmVzcG9uc2UiG4LT5JMCFSoTL3YxL3Rhc2tzL3t0YXNrX2lkfRJWCgRVbmRvEhcuZGF5cGxhbi52MS5VbmRvUmVxdWVzdBoYLmRheXBsYW4udjEuVW5kb1Jlc3BvbnNlIhuC0+STAhU6ASoiEC92MS9oaXN0b3J5OnVuZG8SVgoEUmVkbxIXLmRheXBsYW4udjEuUmVkb1JlcXVlc3QaGC5kYXlwbGFuLnYxLlJlZG9SZXNwb25zZSIbgtPkkwIVOgEqIhAvdjEvaGlzdG9yeTpyZWRvElMKDFdhdGNoQ2hhbmdlcxIfLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVxdWVzdBogLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVzcG9uc2UwARJ3Cg9HZXRQZW5kaW5nQ291bnQSIi5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlcXVlc3QaIy5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlc3BvbnNlIhuQAgGC0+STAhISEC92MS9wZW5kaW5nQ291bnQSYgoRV2F0Y2hQZW5kaW5nQ291bnQSJC5kYXlwbGFuLnYxLldhdGNoUGVuZGluZ0NvdW50UmVxdWVzdBolLmRheXBsYW4udjEuV2F0Y2hQZW5kaW5nQ291bnRSZXNwb25zZTABQp0BCg5jb20uZGF5cGxhbi52MUIMUGxhbm5lclByb3RvUAFaNGdpdGh1Yi5jb20vbmFjeC9kYXlwbGFuL2FwaS9nZW4vZGF5cGxhbi92MTtkYXlwbGFudjGiAgNEWFiqAgpEYXlwbGFuLlYxygIKRGF5cGxhblxWMeICFkRheXBsYW5cVjFcR1BCTWV0YWRhdGHqAgtEYXlwbGFuOjpWMWIGcHJvdG8z", [file_buf_validate_validate, file_google_api_annotations, file_google_protobuf_field_mask, file_google_protobuf_timestamp, file_google_type_date]);
+  fileDesc("ChhkYXlwbGFuL3YxL3BsYW5uZXIucHJvdG8SCmRheXBsYW4udjEijwMKBFRhc2sSCgoCaWQYASABKAkSEQoJcGFyZW50X2lkGAIgASgJEh4KA2RheRgDIAEoCzIRLmdvb2dsZS50eXBlLkRhdGUSDAoEcmFuaxgEIAEoCRINCgV0aXRsZRgFIAEoCRINCgVub3RlcxgGIAEoCRImCghwcmlvcml0eRgHIAEoDjIULmRheXBsYW4udjEuUHJpb3JpdHkSIAoFcGhhc2UYCCABKA4yES5kYXlwbGFuLnYxLlBoYXNlEigKDXNub296ZWRfdW50aWwYCSABKAsyES5nb29nbGUudHlwZS5EYXRlEhYKDnBvc3Rwb25lX2NvdW50GAogASgFEi4KCmNyZWF0ZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbXBsZXRlZF9hdBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAingEKEkdldFNuYXBzaG90UmVxdWVzdBInCgRmcm9tGAEgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZUIGukgDyAEBEiUKAnRvGAIgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZUIGukgDyAEBEhoKCXBhZ2Vfc2l6ZRgDIAEoBUIHukgEGgIoABIcCgpwYWdlX3Rva2VuGAQgASgJQgi6SAVyAxiAECJhChNHZXRTbmFwc2hvdFJlc3BvbnNlEh8KBXRhc2tzGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCSKrAQoOQWRkVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoFdGl0bGUYAiABKAlCCrpIB3IFEAEY6AcSHgoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZRIcCgd0YXNrX2lkGAQgASgJQgu6SAjYAQFyA7ABARIiCg1hZnRlcl90YXNrX2lkGAUgASgJQgu6SAjYAQFyA7ABASJDCg9BZGRUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCK1BQoRVXBkYXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASJgoEdGFzaxgCIAEoCzIQLmRheXBsYW4udjEuVGFza0IGukgDyAEBEpcBCgt1cGRhdGVfbWFzaxgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE1hc2tCZrpIY7oBTAoVdXBkYXRlX21hc2subm9uX2VtcHR5Eh11cGRhdGVfbWFzayBtdXN0IG5vdCBiZSBlbXB0eRoUc2l6ZSh0aGlzLnBhdGhzKSA+IDDIAQHiAQ4SBXRpdGxlEgVub3RlcxIdCgxlZGl0X3Nlc3Npb24YBCABKAlCB7pIBHICGEA6oAO6SJwDGqgBChF1cGRhdGVfdGFzay50aXRsZRIsdGl0bGUgbXVzdCBiZSAxLi4xMDAwIGNoYXJhY3RlcnMgd2hlbiBtYXNrZWQaZSEoJ3RpdGxlJyBpbiB0aGlzLnVwZGF0ZV9tYXNrLnBhdGhzKSB8fCAoc2l6ZSh0aGlzLnRhc2sudGl0bGUpID49IDEgJiYgc2l6ZSh0aGlzLnRhc2sudGl0bGUpIDw9IDEwMDApGl0KEXVwZGF0ZV90YXNrLm5vdGVzEidub3RlcyBtdXN0IGJlIGF0IG1vc3QgMTAwMDAwIGNoYXJhY3RlcnMaH3NpemUodGhpcy50YXNrLm5vdGVzKSA8PSAxMDAwMDAajwEKDnVwZGF0ZV90YXNrLmlkEhZ0YXNrLmlkIG11c3QgYmUgYSBVVUlEGmV0aGlzLnRhc2suaWQubWF0Y2hlcygnXlswLTlhLWZBLUZdezh9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezEyfSQnKSJGChJVcGRhdGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJOChNDb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkgKFENvbXBsZXRlVGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiUAoVVW5jb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkoKFlVuY29tcGxldGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJLChBTdGFydFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkUKEVN0YXJ0VGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiSgoPU3RvcFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIkQKEFN0b3BUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCKUAQoSU2V0UHJpb3JpdHlSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBEjgKCHByaW9yaXR5GAMgASgOMhQuZGF5cGxhbi52MS5Qcmlvcml0eUILukgIyAEBggECEAFIAIgBAUILCglfcHJpb3JpdHkiRwoTU2V0UHJpb3JpdHlSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIkwKEURlbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIiYKEkRlbGV0ZVRhc2tSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoBCIrCgtVbmRvUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQCJZCgxVbmRvUmVzcG9uc2USIgoIdXBzZXJ0ZWQYASADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEwoLcmVtb3ZlZF9pZHMYAiADKAkSEAoIcmV2aXNpb24YAyABKAQiKwoLUmVkb1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEAiWQoMUmVkb1Jlc3BvbnNlEiIKCHVwc2VydGVkGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhMKC3JlbW92ZWRfaWRzGAIgAygJEhAKCHJldmlzaW9uGAMgASgEIhUKE1dhdGNoQ2hhbmdlc1JlcXVlc3QiewoUV2F0Y2hDaGFuZ2VzUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAQSGAoQb3JpZ2luX2NsaWVudF9pZBgCIAEoCRIiCgh1cHNlcnRlZBgDIAMoCzIQLmRheXBsYW4udjEuVGFzaxITCgtyZW1vdmVkX2lkcxgEIAMoCSIYChZHZXRQZW5kaW5nQ291bnRSZXF1ZXN0IigKF0dldFBlbmRpbmdDb3VudFJlc3BvbnNlEg0KBWNvdW50GAEgASgFIhoKGFdhdGNoUGVuZGluZ0NvdW50UmVxdWVzdCIqChlXYXRjaFBlbmRpbmdDb3VudFJlc3BvbnNlEg0KBWNvdW50GAEgASgFKl4KCFByaW9yaXR5EhgKFFBSSU9SSVRZX1VOU1BFQ0lGSUVEEAASEAoMUFJJT1JJVFlfTE9XEAESEwoPUFJJT1JJVFlfTUVESVVNEAISEQoNUFJJT1JJVFlfSElHSBADKk8KBVBoYXNlEhUKEVBIQVNFX1VOU1BFQ0lGSUVEEAASDgoKUEhBU0VfVE9ETxABEg8KC1BIQVNFX0RPSU5HEAISDgoKUEhBU0VfRE9ORRADMugLCg5QbGFubmVyU2VydmljZRJnCgtHZXRTbmFwc2hvdBIeLmRheXBsYW4udjEuR2V0U25hcHNob3RSZXF1ZXN0Gh8uZGF5cGxhbi52MS5HZXRTbmFwc2hvdFJlc3BvbnNlIheQAgGC0+STAg4SDC92MS9zbmFwc2hvdBJYCgdBZGRUYXNrEhouZGF5cGxhbi52MS5BZGRUYXNrUmVxdWVzdBobLmRheXBsYW4udjEuQWRkVGFza1Jlc3BvbnNlIhSC0+STAg46ASoiCS92MS90YXNrcxJuCgpVcGRhdGVUYXNrEh0uZGF5cGxhbi52MS5VcGRhdGVUYXNrUmVxdWVzdBoeLmRheXBsYW4udjEuVXBkYXRlVGFza1Jlc3BvbnNlIiGC0+STAhs6BHRhc2syEy92MS90YXNrcy97dGFzay5pZH0SegoMQ29tcGxldGVUYXNrEh8uZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXF1ZXN0GiAuZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXNwb25zZSIngtPkkwIhOgEqIhwvdjEvdGFza3Mve3Rhc2tfaWR9OmNvbXBsZXRlEoIBCg5VbmNvbXBsZXRlVGFzaxIhLmRheXBsYW4udjEuVW5jb21wbGV0ZVRhc2tSZXF1ZXN0GiIuZGF5cGxhbi52MS5VbmNvbXBsZXRlVGFza1Jlc3BvbnNlIimC0+STAiM6ASoiHi92MS90YXNrcy97dGFza19pZH06dW5jb21wbGV0ZRJuCglTdGFydFRhc2sSHC5kYXlwbGFuLnYxLlN0YXJ0VGFza1JlcXVlc3QaHS5kYXlwbGFuLnYxLlN0YXJ0VGFza1Jlc3BvbnNlIiSC0+STAh46ASoiGS92MS90YXNrcy97dGFza19pZH06c3RhcnQSagoIU3RvcFRhc2sSGy5kYXlwbGFuLnYxLlN0b3BUYXNrUmVxdWVzdBocLmRheXBsYW4udjEuU3RvcFRhc2tSZXNwb25zZSIjgtPkkwIdOgEqIhgvdjEvdGFza3Mve3Rhc2tfaWR9OnN0b3ASegoLU2V0UHJpb3JpdHkSHi5kYXlwbGFuLnYxLlNldFByaW9yaXR5UmVxdWVzdBofLmRheXBsYW4udjEuU2V0UHJpb3JpdHlSZXNwb25zZSIqgtPkkwIkOgEqIh8vdjEvdGFza3Mve3Rhc2tfaWR9OnNldFByaW9yaXR5EmgKCkRlbGV0ZVRhc2sSHS5kYXlwbGFuLnYxLkRlbGV0ZVRhc2tSZXF1ZXN0Gh4uZGF5cGxhbi52MS5EZWxldGVUYXNrUmVzcG9uc2UiG4LT5JMCFSoTL3YxL3Rhc2tzL3t0YXNrX2lkfRJWCgRVbmRvEhcuZGF5cGxhbi52MS5VbmRvUmVxdWVzdBoYLmRheXBsYW4udjEuVW5kb1Jlc3BvbnNlIhuC0+STAhU6ASoiEC92MS9oaXN0b3J5OnVuZG8SVgoEUmVkbxIXLmRheXBsYW4udjEuUmVkb1JlcXVlc3QaGC5kYXlwbGFuLnYxLlJlZG9SZXNwb25zZSIbgtPkkwIVOgEqIhAvdjEvaGlzdG9yeTpyZWRvElMKDFdhdGNoQ2hhbmdlcxIfLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVxdWVzdBogLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVzcG9uc2UwARJ3Cg9HZXRQZW5kaW5nQ291bnQSIi5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlcXVlc3QaIy5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlc3BvbnNlIhuQAgGC0+STAhISEC92MS9wZW5kaW5nQ291bnQSYgoRV2F0Y2hQZW5kaW5nQ291bnQSJC5kYXlwbGFuLnYxLldhdGNoUGVuZGluZ0NvdW50UmVxdWVzdBolLmRheXBsYW4udjEuV2F0Y2hQZW5kaW5nQ291bnRSZXNwb25zZTABQp0BCg5jb20uZGF5cGxhbi52MUIMUGxhbm5lclByb3RvUAFaNGdpdGh1Yi5jb20vbmFjeC9kYXlwbGFuL2FwaS9nZW4vZGF5cGxhbi92MTtkYXlwbGFudjGiAgNEWFiqAgpEYXlwbGFuLlYxygIKRGF5cGxhblxWMeICFkRheXBsYW5cVjFcR1BCTWV0YWRhdGHqAgtEYXlwbGFuOjpWMWIGcHJvdG8z", [file_buf_validate_validate, file_google_api_annotations, file_google_protobuf_field_mask, file_google_protobuf_timestamp, file_google_type_date]);
 
 /**
  * Task is a unit of work planned for a day.
@@ -327,7 +327,7 @@ export type UpdateTaskRequest = Message<"dayplan.v1.UpdateTaskRequest"> & {
 
   /**
    * Optional editing session: consecutive updates of the same task by the same client with the
-   * same session form one undo step.
+   * same session form one undo step; an Undo or Redo by that client ends the session's step.
    *
    * @generated from field: string edit_session = 4;
    */
@@ -594,6 +594,70 @@ export const StopTaskResponseSchema: GenMessage<StopTaskResponse> = /*@__PURE__*
   messageDesc(file_dayplan_v1_planner, 14);
 
 /**
+ * SetPriorityRequest sets or clears the priority of a task.
+ *
+ * @generated from message dayplan.v1.SetPriorityRequest
+ */
+export type SetPriorityRequest = Message<"dayplan.v1.SetPriorityRequest"> & {
+  /**
+   * Client issuing the command.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Task whose priority changes.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * New priority, required; PRIORITY_UNSPECIFIED clears it (no priority). Omitting the field is
+   * INVALID_ARGUMENT.
+   *
+   * @generated from field: optional dayplan.v1.Priority priority = 3;
+   */
+  priority?: Priority | undefined;
+};
+
+/**
+ * Describes the message dayplan.v1.SetPriorityRequest.
+ * Use `create(SetPriorityRequestSchema)` to create a new message.
+ */
+export const SetPriorityRequestSchema: GenMessage<SetPriorityRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 15);
+
+/**
+ * SetPriorityResponse is the outcome of SetPriority.
+ *
+ * @generated from message dayplan.v1.SetPriorityResponse
+ */
+export type SetPriorityResponse = Message<"dayplan.v1.SetPriorityResponse"> & {
+  /**
+   * The task after the command.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Revision after the command; unchanged when the task already had that priority (no undo step).
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.SetPriorityResponse.
+ * Use `create(SetPriorityResponseSchema)` to create a new message.
+ */
+export const SetPriorityResponseSchema: GenMessage<SetPriorityResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 16);
+
+/**
  * DeleteTaskRequest removes a task.
  *
  * @generated from message dayplan.v1.DeleteTaskRequest
@@ -619,7 +683,7 @@ export type DeleteTaskRequest = Message<"dayplan.v1.DeleteTaskRequest"> & {
  * Use `create(DeleteTaskRequestSchema)` to create a new message.
  */
 export const DeleteTaskRequestSchema: GenMessage<DeleteTaskRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 15);
+  messageDesc(file_dayplan_v1_planner, 17);
 
 /**
  * DeleteTaskResponse is the outcome of DeleteTask.
@@ -640,7 +704,7 @@ export type DeleteTaskResponse = Message<"dayplan.v1.DeleteTaskResponse"> & {
  * Use `create(DeleteTaskResponseSchema)` to create a new message.
  */
 export const DeleteTaskResponseSchema: GenMessage<DeleteTaskResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 16);
+  messageDesc(file_dayplan_v1_planner, 18);
 
 /**
  * UndoRequest reverts the most recent undoable command of a client.
@@ -661,7 +725,7 @@ export type UndoRequest = Message<"dayplan.v1.UndoRequest"> & {
  * Use `create(UndoRequestSchema)` to create a new message.
  */
 export const UndoRequestSchema: GenMessage<UndoRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 17);
+  messageDesc(file_dayplan_v1_planner, 19);
 
 /**
  * UndoResponse is the change applied by Undo.
@@ -696,7 +760,7 @@ export type UndoResponse = Message<"dayplan.v1.UndoResponse"> & {
  * Use `create(UndoResponseSchema)` to create a new message.
  */
 export const UndoResponseSchema: GenMessage<UndoResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 18);
+  messageDesc(file_dayplan_v1_planner, 20);
 
 /**
  * RedoRequest re-applies the most recently undone command of a client.
@@ -717,7 +781,7 @@ export type RedoRequest = Message<"dayplan.v1.RedoRequest"> & {
  * Use `create(RedoRequestSchema)` to create a new message.
  */
 export const RedoRequestSchema: GenMessage<RedoRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 19);
+  messageDesc(file_dayplan_v1_planner, 21);
 
 /**
  * RedoResponse is the change applied by Redo.
@@ -752,7 +816,7 @@ export type RedoResponse = Message<"dayplan.v1.RedoResponse"> & {
  * Use `create(RedoResponseSchema)` to create a new message.
  */
 export const RedoResponseSchema: GenMessage<RedoResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 20);
+  messageDesc(file_dayplan_v1_planner, 22);
 
 /**
  * WatchChangesRequest subscribes to the change stream. It has no parameters.
@@ -767,7 +831,7 @@ export type WatchChangesRequest = Message<"dayplan.v1.WatchChangesRequest"> & {
  * Use `create(WatchChangesRequestSchema)` to create a new message.
  */
 export const WatchChangesRequestSchema: GenMessage<WatchChangesRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 21);
+  messageDesc(file_dayplan_v1_planner, 23);
 
 /**
  * WatchChangesResponse is one change, or the baseline message that opens the stream.
@@ -809,7 +873,7 @@ export type WatchChangesResponse = Message<"dayplan.v1.WatchChangesResponse"> & 
  * Use `create(WatchChangesResponseSchema)` to create a new message.
  */
 export const WatchChangesResponseSchema: GenMessage<WatchChangesResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 22);
+  messageDesc(file_dayplan_v1_planner, 24);
 
 /**
  * GetPendingCountRequest asks for the current pending count. It has no fields.
@@ -824,7 +888,7 @@ export type GetPendingCountRequest = Message<"dayplan.v1.GetPendingCountRequest"
  * Use `create(GetPendingCountRequestSchema)` to create a new message.
  */
 export const GetPendingCountRequestSchema: GenMessage<GetPendingCountRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 23);
+  messageDesc(file_dayplan_v1_planner, 25);
 
 /**
  * GetPendingCountResponse carries the pending count.
@@ -845,7 +909,7 @@ export type GetPendingCountResponse = Message<"dayplan.v1.GetPendingCountRespons
  * Use `create(GetPendingCountResponseSchema)` to create a new message.
  */
 export const GetPendingCountResponseSchema: GenMessage<GetPendingCountResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 24);
+  messageDesc(file_dayplan_v1_planner, 26);
 
 /**
  * WatchPendingCountRequest opens a pending-count stream. It has no fields.
@@ -860,7 +924,7 @@ export type WatchPendingCountRequest = Message<"dayplan.v1.WatchPendingCountRequ
  * Use `create(WatchPendingCountRequestSchema)` to create a new message.
  */
 export const WatchPendingCountRequestSchema: GenMessage<WatchPendingCountRequest> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 25);
+  messageDesc(file_dayplan_v1_planner, 27);
 
 /**
  * WatchPendingCountResponse is one value of the pending count.
@@ -881,7 +945,7 @@ export type WatchPendingCountResponse = Message<"dayplan.v1.WatchPendingCountRes
  * Use `create(WatchPendingCountResponseSchema)` to create a new message.
  */
 export const WatchPendingCountResponseSchema: GenMessage<WatchPendingCountResponse> = /*@__PURE__*/
-  messageDesc(file_dayplan_v1_planner, 26);
+  messageDesc(file_dayplan_v1_planner, 28);
 
 /**
  * Priority of a task. Unspecified means no priority.
@@ -1068,6 +1132,21 @@ export const PlannerService: GenService<{
     methodKind: "unary";
     input: typeof StopTaskRequestSchema;
     output: typeof StopTaskResponseSchema;
+  },
+  /**
+   * SetPriority sets the priority of a task; PRIORITY_UNSPECIFIED clears it (no priority).
+   * Setting the priority a task already has is a no-op: it records no undo step and returns the
+   * unchanged revision. Consecutive changes to the same task by the same client, with no other
+   * command, Undo or Redo by that client in between (changes by other clients and no-op calls
+   * don't break the run), are undone as one step.
+   * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.SetPriority
+   */
+  setPriority: {
+    methodKind: "unary";
+    input: typeof SetPriorityRequestSchema;
+    output: typeof SetPriorityResponseSchema;
   },
   /**
    * DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.

@@ -115,3 +115,43 @@ func TestTaskCompleteAndReopen(t *testing.T) {
 		t.Errorf("Complete changed the receiver: %+v", task)
 	}
 }
+
+func TestPriorityValid(t *testing.T) {
+	tests := []struct {
+		p    Priority
+		want bool
+	}{
+		{-1, false},
+		{PriorityNone, true},
+		{PriorityLow, true},
+		{PriorityMedium, true},
+		{PriorityHigh, true},
+		{4, false},
+	}
+	for _, tt := range tests {
+		if got := tt.p.Valid(); got != tt.want {
+			t.Errorf("Priority(%d).Valid() = %v, want %v", tt.p, got, tt.want)
+		}
+	}
+}
+
+func TestTaskWithPriority(t *testing.T) {
+	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	task := Task{
+		ID: "t1", Day: DayOf(created), Rank: "V", Title: "file taxes", Notes: "receipts",
+		Phase: PhaseDoing, PostponeCount: 2, CreatedAt: created, UpdatedAt: created,
+	}
+
+	got := task.WithPriority(PriorityHigh, at)
+
+	want := task
+	want.Priority = PriorityHigh
+	want.UpdatedAt = at
+	if got != want {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	if task.Priority != PriorityNone || !task.UpdatedAt.Equal(created) {
+		t.Errorf("WithPriority changed the receiver: %+v", task)
+	}
+}

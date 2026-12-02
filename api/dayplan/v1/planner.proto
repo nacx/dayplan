@@ -106,6 +106,19 @@ service PlannerService {
     };
   }
 
+  // SetPriority sets the priority of a task; PRIORITY_UNSPECIFIED clears it (no priority).
+  // Setting the priority a task already has is a no-op: it records no undo step and returns the
+  // unchanged revision. Consecutive changes to the same task by the same client, with no other
+  // command, Undo or Redo by that client in between (changes by other clients and no-op calls
+  // don't break the run), are undone as one step.
+  // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+  rpc SetPriority(SetPriorityRequest) returns (SetPriorityResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:setPriority"
+      body: "*"
+    };
+  }
+
   // DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
   rpc DeleteTask(DeleteTaskRequest) returns (DeleteTaskResponse) {
@@ -313,7 +326,7 @@ message UpdateTaskRequest {
     }
   ];
   // Optional editing session: consecutive updates of the same task by the same client with the
-  // same session form one undo step.
+  // same session form one undo step; an Undo or Redo by that client ends the session's step.
   string edit_session = 4 [(buf.validate.field).string.max_len = 64];
 }
 
@@ -398,6 +411,31 @@ message StopTaskResponse {
   // The task after the command.
   Task task = 1;
   // Revision after the command; unchanged when the task wasn't in progress (no undo step).
+  uint64 revision = 2;
+}
+
+// SetPriorityRequest sets or clears the priority of a task.
+message SetPriorityRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task whose priority changes.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+  // New priority, required; PRIORITY_UNSPECIFIED clears it (no priority). Omitting the field is
+  // INVALID_ARGUMENT.
+  optional Priority priority = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
+}
+
+// SetPriorityResponse is the outcome of SetPriority.
+message SetPriorityResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task already had that priority (no undo step).
   uint64 revision = 2;
 }
 

@@ -54,6 +54,17 @@ var priorityToProto = map[domain.Priority]dayplanv1.Priority{
 	domain.PriorityHigh:   dayplanv1.Priority_PRIORITY_HIGH,
 }
 
+// priorityFromProto is the inverse of priorityToProto. An unmapped value is core.ErrInvalid (the
+// core never trusts the validator alone).
+func priorityFromProto(p dayplanv1.Priority) (domain.Priority, error) {
+	for d, v := range priorityToProto {
+		if v == p {
+			return d, nil
+		}
+	}
+	return domain.PriorityNone, fmt.Errorf("%w: unknown priority %d", core.ErrInvalid, p)
+}
+
 var phaseToProto = map[domain.Phase]dayplanv1.Phase{
 	domain.PhaseTodo:  dayplanv1.Phase_PHASE_TODO,
 	domain.PhaseDoing: dayplanv1.Phase_PHASE_DOING,

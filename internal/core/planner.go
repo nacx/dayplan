@@ -17,6 +17,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -271,6 +272,11 @@ func (s *Service) StartTask(ctx context.Context, cmd StartTask) (Result, error) 
 func (s *Service) StopTask(ctx context.Context, cmd StopTask) (Result, error) {
 	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase == domain.PhaseDoing },
 		domain.Task.Reopen)
+}
+
+// SetPriority implements Planner.
+func (s *Service) SetPriority(_ context.Context, _ SetPriority) (Result, error) {
+	return Result{}, errors.New("SetPriority: not implemented")
 }
 
 // setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise

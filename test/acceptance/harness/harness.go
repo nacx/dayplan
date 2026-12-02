@@ -77,8 +77,25 @@ func NewClient(t testing.TB) dayplanv1connect.PlannerServiceClient {
 // (a SettableClock) or tune the core (core.WithDayCheck).
 func NewClientWith(t testing.TB, clock core.Clock, opts ...core.Option) dayplanv1connect.PlannerServiceClient {
 	t.Helper()
+	return NewStack(t, clock, opts...).Client()
+}
+
+// Stack is the real stack on one SQLite file. Restart closes the store and core and reopens
+// them on the same file, as a relaunch of the app would.
+type Stack struct {
+	path   string
+	clock  core.Clock
+	opts   []core.Option
+	client dayplanv1connect.PlannerServiceClient
+}
+
+// NewStack wires the real stack (sqlite store, core, Connect handler) on a new SQLite file
+// behind an HTTP test server, exactly as main does, with the given clock and core options.
+func NewStack(t testing.TB, clock core.Clock, opts ...core.Option) *Stack {
+	t.Helper()
 	ctx := context.Background()
-	store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "dayplan.db"))
+	path := filepath.Join(t.TempDir(), "dayplan.db")
+	store, err := sqlite.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,5 +110,22 @@ func NewClientWith(t testing.TB, clock core.Clock, opts ...core.Option) dayplanv
 	srv.EnableHTTP2 = true
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	return dayplanv1connect.NewPlannerServiceClient(srv.Client(), srv.URL)
+	return &Stack{
+		path:   path,
+		clock:  clock,
+		opts:   opts,
+		client: dayplanv1connect.NewPlannerServiceClient(srv.Client(), srv.URL),
+	}
+}
+
+// Client returns a generated client for the stack's current server.
+func (s *Stack) Client() dayplanv1connect.PlannerServiceClient { return s.client }
+
+// Restart closes the server, store and core, reopens them on the same SQLite file with the same
+// clock and options, and returns a client for the new server (also returned by Client from then
+// on).
+func (s *Stack) Restart(t testing.TB) dayplanv1connect.PlannerServiceClient {
+	t.Helper()
+	t.Fatal("not implemented")
+	return nil
 }

@@ -140,6 +140,11 @@ func (s *Server) StopTask(ctx context.Context, req *connect.Request[dayplanv1.St
 	return connect.NewResponse(&dayplanv1.StopTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
+// SetPriority implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SetPriority(_ context.Context, _ *connect.Request[dayplanv1.SetPriorityRequest]) (*connect.Response[dayplanv1.SetPriorityResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SetPriority: not implemented"))
+}
+
 // DeleteTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.DeleteTaskRequest]) (*connect.Response[dayplanv1.DeleteTaskResponse], error) {
 	ev, err := s.planner.DeleteTask(ctx, core.DeleteTask{
