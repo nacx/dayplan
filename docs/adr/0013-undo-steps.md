@@ -17,7 +17,7 @@
 # 13. Undo history as before/after steps
 
 **Status:** accepted (2026-12-01), refines [0005](0005-commands-and-undo.md); amended
-(2026-12-02) for priority runs and sealing
+(2026-12-02) for priority runs, move runs and sealing
 
 **Context.** ADR 0005 puts a bounded per-client undo/redo stack in the core, phrased as commands
 with `Do` and `Undo`. Every mutation built so far, and the planned move, nest and postpone, changes
@@ -37,6 +37,8 @@ many updates that the user thinks of as one change.
   only when they have the same kind and the same task, there is nothing to redo, and the history
   is not sealed:
   - updates also need the same non-empty **edit session** (a notes-editing session);
+  - moves also need the same non-empty **move session** (a keyboard run of moves), so a move and
+    an edit never merge, even with the same session string;
   - priority changes need nothing more (pressing `p` three times is one change);
   - any other kind never coalesces.
 - Undo and redo **seal** the history, so the next step never merges into an older one. Any other

@@ -33,7 +33,9 @@ import {
   type GetSnapshotRequest,
   type Task,
 } from "../../gen/dayplan/v1/planner_pb";
-import { addDays, toPbDate } from "../day";
+import { addDays, dayKey, toPbDate } from "../day";
+import { keyboardDrop, planMove, type Drop } from "../order";
+import { rankBetween } from "../rank";
 import { ROLLBACK_NOTICE, TaskStore } from "./tasks.svelte";
 
 const today = toPbDate(new Date());
@@ -159,6 +161,41 @@ describe("TaskStore.cover", () => {
     expect([...store.tasks.keys()].sort()).toEqual(["a", "x"]);
     expect(store.tasks.get("a")?.title).toBe("a renamed");
     expect(requests).toHaveLength(2);
+    store.stop();
+  });
+});
+
+describe("TaskStore earlier days", () => {
+  it("loads each day before the range a carried-over task comes from, once, in full", async () => {
+    const old = toPbDate(addDays(new Date(), -50));
+    const at = (id: string, rank: string, done = false) =>
+      create(TaskSchema, {
+        id,
+        rank,
+        title: id,
+        day: old,
+        phase: done ? Phase.DONE : Phase.TODO,
+      });
+    const requests: GetSnapshotRequest[] = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(PlannerService, {
+        getSnapshot(req) {
+          requests.push(req);
+          // The range holds only the old day's unfinished tasks; the day itself, all of them.
+          if (dayKey(req.from) === dayKey(old))
+            return { tasks: [at("x1", "1"), at("y", "2", true), at("x2", "3")], revision: 1n };
+          return { tasks: [at("x1", "1"), at("x2", "3"), task("a", "1")], revision: 1n };
+        },
+        watchChanges: (_req, ctx) => eventQueue().stream(ctx.signal),
+      });
+    });
+    const store = new TaskStore(createClient(PlannerService, transport));
+    await store.start();
+
+    await vi.waitFor(() => expect(store.dayTasks(old).map((t) => t.id)).toEqual(["x1", "y", "x2"]));
+    expect(requests).toHaveLength(2);
+    expect([requests[1].from, requests[1].to]).toEqual([old, old]);
+    expect(store.forDay(new Date()).map((t) => t.id)).toEqual(["x1", "x2", "a"]);
     store.stop();
   });
 });
@@ -428,8 +465,11 @@ describe("TaskStore mutations", () => {
   });
 });
 
-/** The kind of a fake core step (internal/core stepKind): only "update" and "priority" merge. */
-type FakeKind = "other" | "update" | "priority";
+/**
+ * The kind of a fake core step (internal/core stepKind): only "update", "priority" and "move"
+ * merge.
+ */
+type FakeKind = "other" | "update" | "priority" | "move";
 
 /** One step of the fake core's undo history. */
 type FakeStep = { id: string; kind: FakeKind; before?: Task; after?: Task; session?: string };
@@ -437,10 +477,11 @@ type FakeStep = { id: string; kind: FakeKind; before?: Task; after?: Task; sessi
 /**
  * A fake core with an undo history, following internal/core: each command is one step, a step
  * merges into the newest one as history.merges says (same kind and task, nothing to redo, not
- * sealed; updates in the same session, any run of priority changes), a new step clears redo and
- * the seal, a successful undo or redo seals, and an empty undo or redo, completing a done task or
- * setting the priority a task has keeps the revision. `failNext` fails the next undo, redo or
- * priority change.
+ * sealed; updates or moves in the same session, any run of priority changes), a new step clears
+ * redo and the seal, a successful undo or redo seals, and an empty undo or redo, completing a done
+ * task, setting the priority a task has or a move to where the task is keeps the revision. Moves
+ * place the task with domain.RankBetween of its neighbours. `failNext` fails the next undo, redo,
+ * priority change or move.
  */
 function fakeCore(initial: Task[]) {
   const tasks = new Map(initial.map((t) => [t.id, t]));
@@ -460,7 +501,7 @@ function fakeCore(initial: Task[]) {
   const set = (id: string, t?: Task) => (t ? tasks.set(id, t) : tasks.delete(id));
   const merges = (top: FakeStep, s: FakeStep) => {
     if (core.sealed || core.redo.length || top.kind !== s.kind || top.id !== s.id) return false;
-    if (s.kind === "update") return !!s.session && top.session === s.session;
+    if (s.kind === "update" || s.kind === "move") return !!s.session && top.session === s.session;
     return s.kind === "priority";
   };
   const record = (id: string, after: Task | undefined, kind: FakeKind = "other", session = "") => {
@@ -497,6 +538,24 @@ function fakeCore(initial: Task[]) {
       if (paths.includes("title")) t.title = req.task!.title;
       if (paths.includes("notes")) t.notes = req.task!.notes;
       return record(t.id, t, "update", req.editSession);
+    },
+    moveTask: (req) => {
+      if (core.failNext) {
+        core.failNext = false;
+        throw new ConnectError("stale neighbour", Code.FailedPrecondition);
+      }
+      const t = tasks.get(req.taskId)!;
+      const day = req.day ?? t.day;
+      const sibs = [...tasks.values()]
+        .filter((s) => s.id !== t.id && dayKey(s.day) === dayKey(day))
+        .sort((p, q) => (p.rank < q.rank ? -1 : 1));
+      const after = sibs.find((s) => s.id === req.afterTaskId);
+      const before = sibs.find((s) => s.id === req.beforeTaskId);
+      const next = sibs.find((s) => s.rank > t.rank);
+      if (dayKey(day) === dayKey(t.day) && before === next)
+        return { task: t, revision: core.revision };
+      const rank = rankBetween(after?.rank ?? "", before?.rank ?? "");
+      return record(t.id, { ...t, day, rank }, "move", req.moveSession);
     },
     completeTask: (req) => {
       const t = tasks.get(req.taskId)!;
@@ -746,6 +805,219 @@ describe("TaskStore.setPriority", () => {
     store.setPriority("a", Priority.LOW);
     expect(store.tasks.get("a")).toBe(before);
     answer.resolve({ task: a, revision: 1n });
+    store.stop();
+  });
+});
+
+describe("TaskStore.move", () => {
+  // UUIDs, as the core requires of neighbours.
+  const [A, B, C, D, H, X] = ["a", "b", "c", "d", "e", "f"].map(
+    (c) => c.repeat(8) + "-0000-4000-8000-000000000000",
+  );
+  const ids = (tasks: Task[]) => tasks.map((t) => t.title);
+  const order = (store: TaskStore) => ids(store.dayOrder(new Date()));
+
+  /** Moves `id` by `drop` the way TaskList does: planMove over the full day order. */
+  const moveBy = (store: TaskStore, id: string, drop: Drop, session?: string) => {
+    const target = planMove(store.dayOrder(new Date()), id, drop, today, (d) => store.dayTasks(d));
+    if (target) store.move(id, target, session);
+    return target;
+  };
+  /** One Alt+Arrow step over the visible rows. */
+  const step = (store: TaskStore, id: string, dir: "up" | "down", session?: string) => {
+    const drop = keyboardDrop(store.forDay(new Date()), id, dir, today);
+    return drop && moveBy(store, id, drop, session);
+  };
+  const abcd = () => [task(A, "1", "A"), task(B, "2", "B"), task(C, "3", "C"), task(D, "4", "D")];
+
+  it("shows the move at once with the rank the core computes, then the core's result", async () => {
+    // AC-17
+    const { core, handlers } = fakeCore(abcd());
+    const answer = deferred();
+    const { store } = await startedStore([...core.tasks.values()], {
+      ...handlers,
+      async moveTask(req, ctx) {
+        await answer.promise;
+        return handlers.moveTask!(req, ctx);
+      },
+    });
+
+    moveBy(store, C, { above: A, below: B });
+    expect(order(store)).toEqual(["A", "C", "B", "D"]); // synchronously, before any answer
+    const predicted = store.tasks.get(C)!.rank;
+
+    answer.resolve();
+    await vi.waitFor(() => expect(core.tasks.get(C)?.rank).toBe(predicted));
+    await vi.waitFor(() => expect(core.revision).toBe(2n));
+    expect(order(store)).toEqual(["A", "C", "B", "D"]);
+    expect(store.notice).toBeNull();
+    store.stop();
+  });
+
+  it("predicts a carried-over task adopting the viewed day", async () => {
+    const carried = { ...task(X, "9", "X"), day: toPbDate(addDays(new Date(), -1)) };
+    const { core, handlers } = fakeCore([...abcd(), carried]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+
+    expect(order(store)).toEqual(["X", "A", "B", "C", "D"]);
+    moveBy(store, X, { above: A, below: B });
+    expect(order(store)).toEqual(["A", "X", "B", "C", "D"]);
+    expect(store.tasks.get(X)?.day).toEqual(today);
+    await vi.waitFor(() => expect(core.tasks.get(X)?.day).toEqual(today));
+    expect(core.tasks.get(X)?.rank).toBe(store.tasks.get(X)?.rank);
+    store.stop();
+  });
+
+  it("rolls back a rejected move and sets the notice", async () => {
+    // AC-17
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { core, handlers } = fakeCore(abcd());
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    core.failNext = true;
+
+    moveBy(store, D, { below: A });
+    expect(order(store)).toEqual(["D", "A", "B", "C"]);
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
+    expect(order(store)).toEqual(["A", "B", "C", "D"]);
+    store.undo(); // the failed move left no step
+    expect(order(store)).toEqual(["A", "B", "C", "D"]);
+    vi.restoreAllMocks();
+    store.stop();
+  });
+
+  it("places a move between the visible rows, keeping hidden rows together", async () => {
+    // AC-18: the filter shows only A and D; Alt+Up on D.
+    const { core, handlers } = fakeCore(abcd());
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    const visible = store.forDay(new Date()).filter((t) => t.id === A || t.id === D);
+    const drop = keyboardDrop(visible, D, "up", today)!;
+    moveBy(store, D, drop);
+    expect(order(store)).toEqual(["D", "A", "B", "C"]);
+    await vi.waitFor(() => expect(core.revision).toBe(2n));
+    expect(order(store)).toEqual(["D", "A", "B", "C"]);
+
+    // AC-18: hidden completed H between A and B; Alt+Up on B.
+    const done = {
+      ...task(H, "15", "H"),
+      phase: Phase.DONE,
+      completedAt: timestampFromDate(new Date()),
+    };
+    const other = fakeCore([task(A, "1", "A"), done, task(B, "2", "B")]);
+    const second = await startedStore([...other.core.tasks.values()], other.handlers);
+    expect(ids(second.store.forDay(new Date()))).toEqual(["A", "B"]);
+    step(second.store, B, "up");
+    expect(ids(second.store.forDay(new Date()))).toEqual(["B", "A"]);
+    second.store.showCompleted = true;
+    expect(ids(second.store.forDay(new Date()))).toEqual(["B", "A", "H"]);
+    await vi.waitFor(() =>
+      expect(other.core.tasks.get(B)?.rank).toBe(second.store.tasks.get(B)?.rank),
+    );
+    localStorage.clear();
+    store.stop();
+    second.store.stop();
+  });
+
+  it("makes one undo step of a keyboard run, and a separate one of a drag", async () => {
+    // AC-16
+    const { core, handlers } = fakeCore(abcd());
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    step(store, A, "down", "run");
+    step(store, A, "down", "run");
+    step(store, A, "down", "run");
+    expect(order(store)).toEqual(["B", "C", "D", "A"]);
+    store.undo();
+    expect(order(store)).toEqual(["A", "B", "C", "D"]);
+    await vi.waitFor(() => expect(core.revision).toBe(5n)); // 3 moves, undo
+    expect(core.undo).toHaveLength(0);
+    await vi.waitFor(() => expect(order(store)).toEqual(["A", "B", "C", "D"]));
+
+    // A drag (no session), then a keyboard move: undo reverts the keyboard move only.
+    moveBy(store, C, { below: A });
+    step(store, B, "up", "run2");
+    expect(order(store)).toEqual(["C", "B", "A", "D"]);
+    store.undo();
+    expect(order(store)).toEqual(["C", "A", "B", "D"]);
+    await vi.waitFor(() => expect(core.undo).toHaveLength(1));
+    await vi.waitFor(() => expect(core.tasks.get(B)?.rank).toBe(store.tasks.get(B)?.rank));
+    store.stop();
+  });
+
+  it("keeps an edit and a move with the same session two steps", async () => {
+    const { core, handlers } = fakeCore(abcd());
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    store.update(A, { notes: "n" }, "s");
+    step(store, A, "down", "s");
+    store.undo();
+    expect(order(store)).toEqual(["A", "B", "C", "D"]);
+    expect(store.tasks.get(A)?.notes).toBe("n");
+    await vi.waitFor(() => expect(core.undo).toHaveLength(1));
+    expect(core.tasks.get(A)?.notes).toBe("n");
+    store.stop();
+  });
+
+  it("moves within a carried-over block against the earlier day's full order", async () => {
+    // AC-6: X1, X2, Y (completed on its own day, not in today's view), X3, all yesterday.
+    const yesterday = toPbDate(addDays(new Date(), -1));
+    const old = (id: string, rank: string, title: string) => ({
+      ...task(id, rank, title),
+      day: yesterday,
+    });
+    const y = {
+      ...old(H, "3", "Y"),
+      phase: Phase.DONE,
+      completedAt: timestampFromDate(addDays(new Date(), -1)),
+    };
+    const { core, handlers } = fakeCore([
+      old(A, "1", "X1"),
+      old(B, "2", "X2"),
+      y,
+      old(C, "4", "X3"),
+    ]);
+    const sent: [string, string][] = [];
+    const { store } = await startedStore([...core.tasks.values()], {
+      ...handlers,
+      moveTask: (req, ctx) => {
+        sent.push([req.afterTaskId, req.beforeTaskId]);
+        return handlers.moveTask!(req, ctx);
+      },
+    });
+    expect(ids(store.dayOrder(new Date()))).toEqual(["X1", "X2", "X3"]);
+    expect(ids(store.dayTasks(yesterday))).toEqual(["X1", "X2", "Y", "X3"]);
+
+    step(store, A, "down");
+    expect(ids(store.dayTasks(yesterday))).toEqual(["X2", "X1", "Y", "X3"]);
+    step(store, A, "down");
+    expect(ids(store.dayTasks(yesterday))).toEqual(["X2", "Y", "X3", "X1"]);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent).toEqual([
+      [B, H],
+      [C, ""],
+    ]);
+    await vi.waitFor(() => expect(core.tasks.get(A)?.rank).toBe(store.tasks.get(A)?.rank));
+    expect(store.notice).toBeNull();
+    store.stop();
+  });
+
+  it("sets the notice instead of moving between tied neighbours", async () => {
+    const tied = [task(A, "1", "A"), task(B, "1", "B"), task(C, "3", "C")];
+    const calls: string[] = [];
+    const { store } = await startedStore(tied, {
+      moveTask: (req) => {
+        calls.push(req.taskId);
+        return { revision: 2n };
+      },
+    });
+    const target = planMove(store.dayOrder(new Date()), C, { above: A, below: B }, today, (d) =>
+      store.dayTasks(d),
+    );
+    expect(target).not.toBeNull();
+
+    store.move(C, target!);
+    expect(store.notice?.text).toBe(ROLLBACK_NOTICE);
+    expect(order(store)).toEqual(["A", "B", "C"]);
+    await new Promise((r) => setTimeout(r));
+    expect(calls).toEqual([]); // nothing was sent
+
     store.stop();
   });
 });

@@ -160,3 +160,24 @@ func BenchmarkUndoRPC(b *testing.B) {
 		undone = !undone
 	}
 }
+
+// BenchmarkMoveTaskRPC: one move round trip on a crowded day (alternating a task between two
+// positions, so every call validates the neighbours, re-ranks, records an undo step and
+// publishes).
+func BenchmarkMoveTaskRPC(b *testing.B) {
+	prefix, h := benchHandler(b, 10_000)
+	// Tasks 0, 365, 730, 1095, ... share a day, in that order (benchHandler): move task 0
+	// between 730 and 1095, then back to the start.
+	id := string(benchID(0))
+	down := marshal(b, &dayplanv1.MoveTaskRequest{ClientId: "c", TaskId: id, AfterTaskId: string(benchID(730)), BeforeTaskId: string(benchID(1095))})
+	up := marshal(b, &dayplanv1.MoveTaskRequest{ClientId: "c", TaskId: id, BeforeTaskId: string(benchID(365))})
+	moved := false
+	for b.Loop() {
+		if moved {
+			call(b, h, prefix+"MoveTask", up)
+		} else {
+			call(b, h, prefix+"MoveTask", down)
+		}
+		moved = !moved
+	}
+}

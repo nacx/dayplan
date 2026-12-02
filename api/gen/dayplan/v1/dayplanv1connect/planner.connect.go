@@ -69,6 +69,8 @@ const (
 	// PlannerServiceSetPriorityProcedure is the fully-qualified name of the PlannerService's
 	// SetPriority RPC.
 	PlannerServiceSetPriorityProcedure = "/dayplan.v1.PlannerService/SetPriority"
+	// PlannerServiceMoveTaskProcedure is the fully-qualified name of the PlannerService's MoveTask RPC.
+	PlannerServiceMoveTaskProcedure = "/dayplan.v1.PlannerService/MoveTask"
 	// PlannerServiceDeleteTaskProcedure is the fully-qualified name of the PlannerService's DeleteTask
 	// RPC.
 	PlannerServiceDeleteTaskProcedure = "/dayplan.v1.PlannerService/DeleteTask"
@@ -129,6 +131,19 @@ type PlannerServiceClient interface {
 	// don't break the run), are undone as one step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
+	// MoveTask places a top-level task in a day's order: right after after_task_id (empty: it
+	// becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
+	// must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
+	// when the day has no other top-level task. A day other than the task's own moves it to that
+	// day, keeping its creation and completion times. Placing a task where it already is is a no-op:
+	// no undo step, unchanged revision.
+	// Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
+	// task, equal neighbours) or when the task to move is a subtask; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
+	// the request no longer fits the stored order: a neighbour unknown, deleted, a subtask or on
+	// another day, neighbours not adjacent, or equal neighbour ranks (a tie, which a refresh does
+	// not fix until ranks are rebalanced). Otherwise a client seeing
+	// FAILED_PRECONDITION should refresh its view and retry.
+	MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error)
 	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
@@ -222,6 +237,12 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("SetPriority")),
 			connect.WithClientOptions(opts...),
 		),
+		moveTask: connect.NewClient[v1.MoveTaskRequest, v1.MoveTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceMoveTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("MoveTask")),
+			connect.WithClientOptions(opts...),
+		),
 		deleteTask: connect.NewClient[v1.DeleteTaskRequest, v1.DeleteTaskResponse](
 			httpClient,
 			baseURL+PlannerServiceDeleteTaskProcedure,
@@ -272,6 +293,7 @@ type plannerServiceClient struct {
 	startTask         *connect.Client[v1.StartTaskRequest, v1.StartTaskResponse]
 	stopTask          *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
 	setPriority       *connect.Client[v1.SetPriorityRequest, v1.SetPriorityResponse]
+	moveTask          *connect.Client[v1.MoveTaskRequest, v1.MoveTaskResponse]
 	deleteTask        *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
 	undo              *connect.Client[v1.UndoRequest, v1.UndoResponse]
 	redo              *connect.Client[v1.RedoRequest, v1.RedoResponse]
@@ -318,6 +340,11 @@ func (c *plannerServiceClient) StopTask(ctx context.Context, req *connect.Reques
 // SetPriority calls dayplan.v1.PlannerService.SetPriority.
 func (c *plannerServiceClient) SetPriority(ctx context.Context, req *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error) {
 	return c.setPriority.CallUnary(ctx, req)
+}
+
+// MoveTask calls dayplan.v1.PlannerService.MoveTask.
+func (c *plannerServiceClient) MoveTask(ctx context.Context, req *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error) {
+	return c.moveTask.CallUnary(ctx, req)
 }
 
 // DeleteTask calls dayplan.v1.PlannerService.DeleteTask.
@@ -392,6 +419,19 @@ type PlannerServiceHandler interface {
 	// don't break the run), are undone as one step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
+	// MoveTask places a top-level task in a day's order: right after after_task_id (empty: it
+	// becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
+	// must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
+	// when the day has no other top-level task. A day other than the task's own moves it to that
+	// day, keeping its creation and completion times. Placing a task where it already is is a no-op:
+	// no undo step, unchanged revision.
+	// Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
+	// task, equal neighbours) or when the task to move is a subtask; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
+	// the request no longer fits the stored order: a neighbour unknown, deleted, a subtask or on
+	// another day, neighbours not adjacent, or equal neighbour ranks (a tie, which a refresh does
+	// not fix until ranks are rebalanced). Otherwise a client seeing
+	// FAILED_PRECONDITION should refresh its view and retry.
+	MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error)
 	// DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
@@ -481,6 +521,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("SetPriority")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceMoveTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceMoveTaskProcedure,
+		svc.MoveTask,
+		connect.WithSchema(plannerServiceMethods.ByName("MoveTask")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceDeleteTaskHandler := connect.NewUnaryHandler(
 		PlannerServiceDeleteTaskProcedure,
 		svc.DeleteTask,
@@ -536,6 +582,8 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceStopTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceSetPriorityProcedure:
 			plannerServiceSetPriorityHandler.ServeHTTP(w, r)
+		case PlannerServiceMoveTaskProcedure:
+			plannerServiceMoveTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceDeleteTaskProcedure:
 			plannerServiceDeleteTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceUndoProcedure:
@@ -587,6 +635,10 @@ func (UnimplementedPlannerServiceHandler) StopTask(context.Context, *connect.Req
 
 func (UnimplementedPlannerServiceHandler) SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetPriority is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.MoveTask is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error) {

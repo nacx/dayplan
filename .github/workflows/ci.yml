@@ -58,7 +58,9 @@ jobs:
       - uses: ./.github/actions/setup
       # WebKit needs system libraries on Linux; make test-e2e installs the browser itself.
       - run: cd test/e2e && npm ci && npx playwright install-deps webkit
-      - run: make test-e2e
+      # Frame-budget specs (@perf) time the machine; shared Linux runners have no GPU and miss
+      # frames for reasons unrelated to the app, so they run locally only (test/e2e/README.md).
+      - run: make test-e2e E2E_ARGS='--grep-invert @perf'
 
   check:
     name: generated code, license headers and formatting are committed

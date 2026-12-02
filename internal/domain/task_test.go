@@ -155,3 +155,28 @@ func TestTaskWithPriority(t *testing.T) {
 		t.Errorf("WithPriority changed the receiver: %+v", task)
 	}
 }
+
+func TestMoveTo(t *testing.T) {
+	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	today := DayOf(at)
+	tests := []struct {
+		name string
+		task Task
+	}{
+		{"open task", Task{ID: "t1", Day: DayOf(created), Rank: "V", Title: "x", CreatedAt: created, UpdatedAt: created}},
+		{"in progress", Task{ID: "t1", Day: DayOf(created), Rank: "V", Phase: PhaseDoing, CreatedAt: created}},
+		{"done", Task{ID: "t1", Day: DayOf(created), Rank: "V", CreatedAt: created}.Complete(at.Add(-time.Hour))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Only the day, rank and update time change: the history (creation, completion,
+			// phase) is kept, so a carried-over task adopted today is still the same task.
+			want := tt.task
+			want.Day, want.Rank, want.UpdatedAt = today, "l", at
+			if got := tt.task.MoveTo(today, "l", at); got != want {
+				t.Errorf("got  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}

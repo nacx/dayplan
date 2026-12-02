@@ -67,6 +67,23 @@ export async function addTasks(page: Page, ...titles: string[]): Promise<void> {
   }
 }
 
+/** Counts the core's successful answers to `rpc` (e.g. "MoveTask"). */
+export function answers(page: Page, rpc: string): () => number {
+  let n = 0;
+  page.on("response", (r) => {
+    if (r.url().endsWith(`/${rpc}`) && r.ok()) n++;
+  });
+  return () => n;
+}
+
+/**
+ * Waits until the rows' slides (and any other animation) have finished, so they sit in their
+ * places: measure rows with this before pointing at them after a reorder.
+ */
+export async function settled(page: Page): Promise<void> {
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+}
+
 /** A report the UI sent to the core's log (apphttp.Report). */
 export type Report = {
   kind: "error" | "warn" | "ready";
@@ -82,13 +99,17 @@ export async function reports(page: Page): Promise<Report[]> {
   return ((await res.json()) as Report[] | null) ?? [];
 }
 
-export const test = base.extend<{ fresh: void; noErrors: void }>({
+export const test = base.extend<{ fakeClock: boolean; fresh: void; noErrors: void }>({
+  // Off with `test.use({ fakeClock: false })` for specs that time real frames: the fake clock
+  // drives requestAnimationFrame and performance.now from its own timers. Without it, the
+  // browser runs on the wall clock, so such specs reset the core to the real time too.
+  fakeClock: [true, { option: true }],
   fresh: [
-    async ({ page }, use) => {
+    async ({ page, fakeClock }, use) => {
       await reset(page, NOW);
       // Installed before the first navigation, so the page only ever sees the fake clock.
       // It starts at NOW and keeps flowing; setNow jumps it.
-      await page.clock.install({ time: new Date(NOW) });
+      if (fakeClock) await page.clock.install({ time: new Date(NOW) });
       await use();
     },
     { auto: true },

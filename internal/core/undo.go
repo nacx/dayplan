@@ -35,13 +35,14 @@ const (
 	stepOther    stepKind = iota // any intent that never coalesces on its own
 	stepUpdate                   // UpdateTask: coalesces by edit session
 	stepPriority                 // SetPriority: consecutive changes to one task coalesce
+	stepMove                     // MoveTask: coalesces by move session (a keyboard run)
 )
 
 // step is one undoable intent: the state of every touched task before and after it.
 // A nil *Task means the task is absent in that state (not yet created, or deleted).
 type step struct {
 	before, after map[domain.ID]*domain.Task
-	session       string    // edit session of an update; "" for every other intent
+	session       string    // edit or move session of an update or move; "" for every other intent
 	kind          stepKind  // the intent, for coalescing
 	taskID        domain.ID // the task the step changes, for coalescing
 }
@@ -102,13 +103,14 @@ func (h *history) push(s step) {
 
 // merges reports whether s coalesces into top: both have the same kind and task, there is
 // nothing to redo and the history is not sealed. Updates also need the same non-empty edit
-// session; a run of priority changes needs nothing more. Any other kind never coalesces.
+// session and moves the same non-empty move session; a run of priority changes needs nothing
+// more. Any other kind never coalesces.
 func (h *history) merges(top, s step) bool {
 	if h.sealed || len(h.redo) > 0 || top.kind != s.kind || top.taskID != s.taskID {
 		return false
 	}
 	switch s.kind {
-	case stepUpdate:
+	case stepUpdate, stepMove:
 		return s.session != "" && top.session == s.session
 	case stepPriority:
 		return true

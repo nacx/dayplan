@@ -163,6 +163,26 @@ func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1
 	return connect.NewResponse(&dayplanv1.SetPriorityResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
+// MoveTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) MoveTask(ctx context.Context, req *connect.Request[dayplanv1.MoveTaskRequest]) (*connect.Response[dayplanv1.MoveTaskResponse], error) {
+	day, err := dayFromProtoStrict(req.Msg.GetDay())
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.MoveTask(ctx, core.MoveTask{
+		Client:  core.ClientID(req.Msg.GetClientId()),
+		ID:      domain.ID(req.Msg.GetTaskId()),
+		Day:     day,
+		After:   domain.ID(req.Msg.GetAfterTaskId()),
+		Before:  domain.ID(req.Msg.GetBeforeTaskId()),
+		Session: req.Msg.GetMoveSession(),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.MoveTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
+}
+
 // DeleteTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.DeleteTaskRequest]) (*connect.Response[dayplanv1.DeleteTaskResponse], error) {
 	ev, err := s.planner.DeleteTask(ctx, core.DeleteTask{
@@ -263,6 +283,8 @@ func toConnectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, core.ErrConflict):
 		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, core.ErrPrecondition):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	default:
 		return connect.NewError(connect.CodeInternal, err)
 	}

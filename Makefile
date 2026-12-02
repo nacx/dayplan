@@ -21,6 +21,8 @@ BIN      := bin
 UI       := ui
 API      := api
 E2E      := test/e2e
+# Extra Playwright arguments for test-e2e, e.g. E2E_ARGS='--grep-invert @perf' (CI).
+E2E_ARGS ?=
 BUNDLE_ID   := dev.nacx.dayplan
 INSTALL_DIR ?= $(HOME)/Applications
 LSREGISTER  := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -122,7 +124,7 @@ test-acceptance: ## Run acceptance tests (real stack through the API, test/accep
 test-e2e: ui-build e2e-deps ## Run end-to-end tests (real UI and core in WebKit, test/e2e)
 	go test -race ./$(E2E)/...
 	cd $(E2E) && npx playwright install webkit
-	cd $(E2E) && npx playwright test
+	cd $(E2E) && npx playwright test $(E2E_ARGS)
 
 .PHONY: bench
 bench: ## Run Go benchmarks (performance budgets, see docs/tenets.md)

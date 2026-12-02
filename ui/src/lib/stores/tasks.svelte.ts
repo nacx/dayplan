@@ -39,6 +39,7 @@ import { clientId, type PlannerClient } from "../api/client";
 import { addDays, dayKey, toPbDate } from "../day";
 import { loadPref, savePref } from "../prefs";
 import { errors } from "../errors.svelte";
+import type { MoveTarget } from "../order";
 import { rankBetween } from "../rank";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
@@ -79,6 +80,15 @@ type Op =
   | { kind: "update"; id: string; title?: string; notes?: string; session?: string }
   | { kind: "complete" | "uncomplete" | "start" | "stop" | "delete"; id: string }
   | { kind: "setPriority"; id: string; priority: Priority }
+  | {
+      kind: "move";
+      id: string;
+      day: PbDate;
+      rank: string; // predicted, as order.ts planMove
+      after?: string;
+      before?: string;
+      session?: string;
+    }
   | { kind: "undo" | "redo"; changes: Task[]; removed: string[] }; // predicted from the mirror
 
 /**
@@ -113,6 +123,8 @@ export class TaskStore {
   #loadedTo: Date | undefined;
   /** The first day of the loaded range, once started. */
   #loadedFrom: Date | undefined;
+  /** The days before the loaded range loaded for their carried-over tasks (#coverEarlierDays). */
+  #earlierDays = new Set<string>();
   /**
    * The snapshot loads, one after another: the pages after the first, range extensions and the
    * reloads after the change stream ends.
@@ -145,15 +157,30 @@ export class TaskStore {
    * Unfinished tasks are carried over into `today` only (it defaults to `day`).
    */
   forDay(day: Date, keep?: ReadonlySet<string>, today: Date = day): Task[] {
+    const shown = (t: Task) => this.showCompleted || !isDone(t) || !!keep?.has(t.id);
+    return this.dayOrder(day, today).filter(shown);
+  }
+
+  /** Top-level tasks of `day` in display order, completed ones included (forDay filters this). */
+  dayOrder(day: Date, today: Date = day): Task[] {
     const key = dayKey(toPbDate(day));
     const carry = key === dayKey(toPbDate(today));
-    const shown = (t: Task) => this.showCompleted || !isDone(t) || !!keep?.has(t.id);
     return [...this.tasks.values()]
-      .filter((t) => !t.parentId && inDay(t, key, carry) && shown(t))
-      .sort(
-        (a, b) =>
-          dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id),
-      );
+      .filter((t) => !t.parentId && inDay(t, key, carry))
+      .sort(compareTasks);
+  }
+
+  /**
+   * Every loaded top-level task planned for `day`, done or not, in order: the day's full order,
+   * as the core checks a move's neighbours (planMove's DayTasks). A view of another day holds only
+   * part of it (dayOrder). Tasks of a day before the loaded range that were completed before it
+   * are not loaded.
+   */
+  dayTasks(day: PbDate): Task[] {
+    const key = dayKey(day);
+    return [...this.tasks.values()]
+      .filter((t) => !t.parentId && dayKey(t.day) === key)
+      .sort(compareTasks);
   }
 
   /**
@@ -179,7 +206,7 @@ export class TaskStore {
     this.#loadedTo = addDays(today, RANGE_DAYS);
     this.#buffered = [];
     void this.#consume(it, this.#abort.signal);
-    this.#loading = this.#loadRest(range, first.nextPageToken);
+    this.#loading = this.#loadRest(range, first.nextPageToken).then(() => this.#coverEarlierDays());
   }
 
   /**
@@ -232,6 +259,23 @@ export class TaskStore {
       const buffered = this.#buffered ?? [];
       this.#buffered = null;
       for (const ev of buffered) this.#applyEvent(ev);
+    }
+  }
+
+  /**
+   * Loads, once each, the days before the loaded range that a loaded task belongs to (a task
+   * carried over from them): the range holds only their unfinished tasks, while a move within
+   * their block is checked against their full order (dayTasks). A one-day snapshot holds every
+   * task of the day.
+   */
+  #coverEarlierDays(): void {
+    if (!this.#loadedFrom || this.#abort.signal.aborted) return;
+    const from = dayKey(toPbDate(this.#loadedFrom));
+    for (const t of this.#base.values()) {
+      const key = dayKey(t.day);
+      if (!t.day || key >= from || this.#earlierDays.has(key)) continue;
+      this.#earlierDays.add(key);
+      this.#queueLoad({ from: t.day, to: t.day });
     }
   }
 
@@ -295,6 +339,9 @@ export class TaskStore {
         this.#buffered = null;
         for (const ev of buffered) this.#applyEvent(ev);
         this.#settle();
+        // The reload holds only the range: the earlier days load again.
+        this.#earlierDays.clear();
+        this.#coverEarlierDays();
         return;
       } catch (err) {
         this.#buffered = null;
@@ -351,6 +398,21 @@ export class TaskStore {
   /** Marks a task in progress as not started. */
   stopTask(id: string): void {
     this.#intent(id, { kind: "stop", id });
+  }
+
+  /**
+   * Optimistically moves a task to `target` (from planMove). `session` groups a keyboard run.
+   * Neighbours whose ranks tie can't have a task between them (until ranks are rebalanced, ADR
+   * 0006): nothing moves and the quiet notice is set.
+   */
+  move(id: string, target: MoveTarget, session?: string): void {
+    const { day, after, before, rank } = target;
+    if (after && before && after.rank >= before.rank) {
+      this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
+      return;
+    }
+    const op: Op = { kind: "move", id, day, rank, after: after?.id, before: before?.id, session };
+    this.#intent(id, op, session);
   }
 
   remove(id: string): void {
@@ -475,6 +537,17 @@ export class TaskStore {
         return await this.#client.undo({ clientId }, opts);
       case "redo":
         return await this.#client.redo({ clientId }, opts);
+      case "move": {
+        const req = {
+          clientId,
+          taskId: op.id,
+          day: op.day,
+          afterTaskId: op.after,
+          beforeTaskId: op.before,
+          moveSession: op.session,
+        };
+        return changed(await this.#client.moveTask(req, opts));
+      }
     }
   }
 
@@ -532,6 +605,9 @@ export class TaskStore {
       case "setPriority":
         if (t.priority === op.priority) return view;
         next = { ...t, priority: op.priority };
+        break;
+      case "move":
+        next = { ...t, day: op.day, rank: op.rank };
         break;
     }
     return this.#applyChange(view, [next], []);
@@ -593,7 +669,7 @@ type Step = {
   before?: Task;
   /** The task after the intent; undefined when it is absent (a delete). */
   after?: Task;
-  /** The edit session of an update: one notes session is one step. */
+  /** The edit session of an update or the move session of a keyboard run: one session is one step. */
   session?: string;
 };
 
@@ -671,13 +747,14 @@ class UndoMirror {
 
   /**
    * The TS twin of the core's history.merges: s merges into top when both have the same kind and
-   * task, there is nothing to redo and the history is not sealed. Updates also need the same
-   * non-empty session; a run of priority changes needs nothing more; other kinds never merge.
+   * task, there is nothing to redo and the history is not sealed. Updates and moves also need the
+   * same non-empty session; a run of priority changes needs nothing more; other kinds never merge.
    */
   #merges(top: Step, s: Step): boolean {
     if (this.#sealed || this.#redo.length || top.kind !== s.kind || top.id !== s.id) return false;
     switch (s.kind) {
       case "update":
+      case "move":
         return !!s.session && top.session === s.session;
       case "setPriority":
         return true;
@@ -792,6 +869,11 @@ function inDay(t: Task, key: string, carry = true): boolean {
   const day = dayKey(t.day);
   if (day > key) return false;
   return day === key || (carry && !isDone(t));
+}
+
+/** The core's task order (core.compareTasks): by day, rank, then ID. */
+function compareTasks(a: Task, b: Task): number {
+  return dayKey(a.day).localeCompare(dayKey(b.day)) || cmp(a.rank, b.rank) || cmp(a.id, b.id);
 }
 
 function cmp(a: string, b: string): number {

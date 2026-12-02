@@ -23,15 +23,23 @@
   the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
   starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
   none and Shift+P backwards, Esc steps back (closes the notes, then leaves the row for the bar, then clears
-  the bar) so a few presses always end at the empty bar, and Cmd+Backspace deletes. The day's own keys (←/→,
+  the bar) so a few presses always end at the empty bar, Cmd+Backspace deletes, and Alt+↑/↓
+  move the selected task up or down past the next visible row (presses in a row are one undo step). The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
-  (`--grace`), so a mis-click is easy to take back.
+  (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
+  drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
+  Whenever the order changes, the rows slide to their new places (flip.ts).
 -->
 <script lang="ts">
-  import { onDestroy, onMount, type Snippet } from "svelte";
+  import { onDestroy, onMount, tick, type Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { SvelteSet } from "svelte/reactivity";
+  import { dayKey, toPbDate } from "../day";
+  import { monitorTasks, type DragData, type DropTarget } from "../dnd";
+  import { createFlip, reordered } from "../flip";
   import { isTextField } from "../keys";
+  import { cssMs } from "../motion";
+  import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
   import TaskRow from "./TaskRow.svelte";
@@ -74,6 +82,8 @@
   /** The filter, lower-cased; empty when not filtering. */
   const query = $derived(filtering ? draft.trim().toLowerCase() : "");
   const all = $derived(store.forDay(day, leaving, today));
+  /** The day shown, as a key: rows from an earlier day are carried over. */
+  const dayShown = $derived(dayKey(toPbDate(day)));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
   const tasks = $derived(
@@ -93,6 +103,25 @@
   let openAfter = $state<string | null>(null);
   let belowDraft = $state("");
   let newInput: HTMLInputElement;
+  /** Where a dragged task would land, shown as the drop indicator; null when not over a row. */
+  let dropAt = $state<DropTarget | null>(null);
+  /**
+   * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
+   * Any other key, a pointer press or a change of selection ends the run.
+   */
+  let run: { id: string; session: string } | null = null;
+  let list: HTMLUListElement;
+  /**
+   * Rows slide to their new places when the order changes, whatever changed it: a drop, a
+   * keyboard move, undo or redo, or another client.
+   */
+  const flip = createFlip(() => list);
+  /** The rows' order, by ID, as last shown. */
+  let shownIds: string[] = [];
+  /** Whether the order changed and the rows' old places are recorded, to slide from. */
+  let sliding = false;
+  /** The task just dropped: it lands where its drag preview was let go, without a slide. */
+  let landed: string | null = null;
 
   const selected = $derived(tasks.findIndex((t) => t.id === selectedId));
   // A line opened below the last row is the new-task line at the end.
@@ -177,7 +206,7 @@
     leaving.add(id);
     graceTimers.set(
       id,
-      setTimeout(() => hide(id), graceMs()),
+      setTimeout(() => hide(id), cssMs("--grace", GRACE_FALLBACK_MS)),
     );
   }
 
@@ -215,15 +244,74 @@
     leaving.delete(id);
   }
 
-  /** The `--grace` token in milliseconds (the CSS build may write it in seconds). */
-  function graceMs(): number {
-    const v = getComputedStyle(document.documentElement).getPropertyValue("--grace").trim();
-    const n = parseFloat(v);
-    if (!Number.isFinite(n)) return GRACE_FALLBACK_MS;
-    return v.endsWith("ms") ? n : n * 1000;
+  onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
+
+  /** A day's full order, for planMove: another day's block shows only part of it. */
+  const dayTasks: DayTasks = (d) => store.dayTasks(d);
+
+  /**
+   * Drops the dragged task on a row's edge: the drop point is between that row and the visible
+   * row on the other side of the edge (the dragged task left out), and the landing rule places it
+   * in the day's full order. A drop outside the rows (`target` null) is cancelled.
+   */
+  function dropTask(source: DragData, target: DropTarget | null) {
+    run = null;
+    if (!target) return;
+    const rows = tasks.filter((t) => t.id !== source.id);
+    const i = rows.findIndex((t) => t.id === target.id);
+    if (i < 0) return;
+    const drop: Drop =
+      target.edge === "top"
+        ? { above: rows[i - 1]?.id, below: target.id }
+        : { above: target.id, below: rows[i + 1]?.id };
+    const move = planMove(store.dayOrder(day, today), source.id, drop, toPbDate(day), dayTasks);
+    if (!move) return;
+    landed = source.id;
+    store.move(source.id, move);
+    void tick().then(() => (landed = null));
   }
 
-  onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
+  /**
+   * Alt+↑/↓: moves the selected task past the visible row above or below it, by the landing rule;
+   * at an end of the list, or where it would not change the order, it does nothing.
+   */
+  function moveSelected(dir: "up" | "down") {
+    const id = tasks[selected]?.id;
+    if (!id) return;
+    const drop = keyboardDrop(tasks, id, dir, toPbDate(day));
+    const move = drop && planMove(store.dayOrder(day, today), id, drop, toPbDate(day), dayTasks);
+    if (!move) return;
+    if (run?.id !== id) run = { id, session: crypto.randomUUID() };
+    store.move(id, move, run.session);
+  }
+
+  // Before the rows change order, record where they are; once they show the new order, slide them.
+  $effect.pre(() => {
+    const ids = tasks.map((t) => t.id);
+    if (reordered(shownIds, ids)) {
+      flip.before();
+      sliding = true;
+    }
+    shownIds = ids;
+  });
+  $effect(() => {
+    void tasks;
+    if (!sliding) return;
+    sliding = false;
+    flip.play(landed);
+  });
+
+  // A change of selection ends a keyboard run.
+  $effect(() => {
+    if (run && run.id !== selectedId) run = null;
+  });
+
+  onMount(() =>
+    monitorTasks({
+      onHover: (target) => (dropAt = target),
+      onDrop: dropTask,
+    }),
+  );
 
   // Going to another day starts it fresh: no selection, edit or open notes carried along. A
   // rollover at midnight keeps them: the offset from today stays the same.
@@ -336,13 +424,23 @@
 
   const focusOnMount: Attachment<HTMLInputElement> = (el) => el.focus();
 
+  /** Keys that only modify others (e.g. Alt pressed again between moves) don't end a run. */
+  const MODIFIERS = new Set(["Alt", "Shift", "Meta", "Control"]);
+
   function keydown(e: KeyboardEvent) {
+    const moveKey = e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown");
+    if (!moveKey && !MODIFIERS.has(e.key)) run = null;
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
     if (e.metaKey && e.key === "Backspace") {
       if (selectedId && selected >= 0) {
         e.preventDefault();
         remove(selectedId);
       }
+      return;
+    }
+    if (moveKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      moveSelected(e.key === "ArrowUp" ? "up" : "down");
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -408,7 +506,7 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydown={keydown} onpointerdown={() => (run = null)} />
 
 <div class="cmd">
   <form class="bar" onsubmit={submit}>
@@ -457,11 +555,13 @@
 
 {@render header({ open, doing })}
 
-<ul class="list" role="listbox" aria-label="Tasks">
+<ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
   {#each tasks as task, i (task.id)}
     <TaskRow
       {task}
       {query}
+      carried={dayKey(task.day) < dayShown}
+      drop={dropAt?.id === task.id ? dropAt.edge : null}
       selected={task.id === selectedId}
       editing={task.id === editingId}
       expanded={task.id === expandedId}
@@ -513,6 +613,7 @@
   <span><kbd>s</kbd> start</span>
   <span><kbd>p</kbd> priority</span>
   <span><kbd>⇧</kbd><kbd>↵</kbd> notes</span>
+  <span><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> move</span>
   <span><kbd>←</kbd><kbd>→</kbd> day</span>
   <span><kbd>/</kbd> filter</span>
 </footer>
