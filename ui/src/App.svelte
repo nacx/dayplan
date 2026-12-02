@@ -19,6 +19,8 @@
   import { Window } from "@wailsio/runtime";
   import { createPlannerClient } from "./lib/api/client";
   import { addDays } from "./lib/day";
+  import { Filter } from "./lib/filter.svelte";
+  import { Grace } from "./lib/grace.svelte";
   import { isTextField } from "./lib/keys";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { Today } from "./lib/today.svelte";
@@ -31,6 +33,10 @@
   // The list follows the day: past midnight the heading and the list move to the new today,
   // while selection and editing, kept by task ID, stay as they were.
   const today = new Today();
+  // The grace periods and the `/` filter belong to the app, not to a view, so they survive a
+  // switch of view.
+  const grace = new Grace();
+  const filter = new Filter();
   // The day shown, in days from today (← and → move it). Kept as an offset, so the view of
   // today follows a rollover at midnight.
   let offset = $state(0);
@@ -92,6 +98,7 @@
     return () => {
       today.stop();
       store.stop();
+      grace.dispose();
     };
   });
 </script>
@@ -103,7 +110,7 @@
   <Notice notice={store.notice} ondismiss={() => (store.notice = null)} />
   <ErrorPanel />
   {#if store.ready}
-    <TaskList {store} {day} today={today.date} {offset} {dayName}>
+    <TaskList {store} {day} today={today.date} {offset} {dayName} {grace} {filter}>
       {#snippet header({ open, doing }: { open: number; doing: number })}
         <header class="head">
           <nav class="days" aria-label="Days">

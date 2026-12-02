@@ -28,23 +28,31 @@ export class Filter {
    */
   filtering = $state(false);
 
+  readonly #query = $derived(this.filtering ? this.draft.trim().toLowerCase() : "");
+
   /** The filter, trimmed and lower-cased; empty when not filtering. */
   get query(): string {
-    throw new Error("not implemented");
+    return this.#query;
   }
 
-  /** Whether task `t`'s title or notes contain the query; true when there is none. */
-  matches(_: Task): boolean {
-    throw new Error("not implemented");
-  }
+  /**
+   * Whether task `t`'s title or notes contain the query; true when there is none. An arrow, so it
+   * can be passed as is (`rows.filter(filter.matches)`).
+   */
+  matches = (t: Task): boolean => {
+    const q = this.#query;
+    return !q || t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q);
+  };
 
-  /** Starts filtering (`/`). */
+  /** Starts filtering (`/`), with an empty filter. */
   open(): void {
-    throw new Error("not implemented");
+    this.draft = "";
+    this.filtering = true;
   }
 
   /** Stops filtering and clears the text. */
   clear(): void {
-    throw new Error("not implemented");
+    this.draft = "";
+    this.filtering = false;
   }
 }

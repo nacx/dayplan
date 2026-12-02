@@ -19,27 +19,51 @@
 // so a grace period survives a view switch; its `leaving` set is forDay's `keep`.
 
 import { SvelteSet } from "svelte/reactivity";
+import { cssMs } from "./motion";
+
+/** The grace period if the `--grace` token can't be read (it is the token's value). */
+const GRACE_FALLBACK_MS = 600;
 
 export class Grace {
   readonly #leaving = new SvelteSet<string>();
+  /** The timers that end each grace period. */
+  readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   /** Tasks completed in their grace period, still shown while completed tasks are hidden. */
   get leaving(): ReadonlySet<string> {
     return this.#leaving;
   }
 
-  /** Starts task `id`'s grace period; `onhide` runs when it ends and the task hides. */
-  start(_: string, __?: (id: string) => void): void {
-    throw new Error("not implemented");
+  /**
+   * Starts task `id`'s grace period (again, if it is in one); `onhide` runs when it ends, while
+   * the task is still in `leaving`, so the view can move its selection off the task.
+   */
+  start(id: string, onhide?: (id: string) => void): void {
+    this.cancel(id);
+    this.#leaving.add(id);
+    this.#timers.set(
+      id,
+      setTimeout(
+        () => {
+          onhide?.(id);
+          this.#timers.delete(id);
+          this.#leaving.delete(id);
+        },
+        cssMs("--grace", GRACE_FALLBACK_MS),
+      ),
+    );
   }
 
   /** Ends task `id`'s grace period early (it was reopened): it doesn't hide. */
-  cancel(_: string): void {
-    throw new Error("not implemented");
+  cancel(id: string): void {
+    clearTimeout(this.#timers.get(id));
+    this.#timers.delete(id);
+    this.#leaving.delete(id);
   }
 
   /** Clears every timer. */
   dispose(): void {
-    throw new Error("not implemented");
+    this.#timers.forEach((timer) => clearTimeout(timer));
+    this.#timers.clear();
   }
 }

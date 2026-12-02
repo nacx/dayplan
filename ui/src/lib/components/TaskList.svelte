@@ -32,22 +32,20 @@
   Whenever the order changes, the rows slide to their new places (flip.ts).
 -->
 <script lang="ts">
-  import { onDestroy, onMount, tick, type Snippet } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
-  import { SvelteSet } from "svelte/reactivity";
   import { dayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { createFlip, reordered } from "../flip";
   import { isTextField } from "../keys";
-  import { cssMs } from "../motion";
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
+  import type { Filter } from "../filter.svelte";
+  import type { Grace } from "../grace.svelte";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
+  import CommandBar from "./CommandBar.svelte";
   import LinkPopover from "./LinkPopover.svelte";
   import TaskRow from "./TaskRow.svelte";
-
-  /** The grace period if the `--grace` token can't be read (it is the token's value). */
-  const GRACE_FALLBACK_MS = 600;
 
   let {
     store,
@@ -55,6 +53,8 @@
     today,
     offset,
     dayName,
+    grace,
+    filter,
     header,
   }: {
     store: TaskStore;
@@ -66,35 +66,20 @@
     offset: number;
     /** How the day reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
     dayName: string;
+    /** The grace periods of completions, shared by every view. */
+    grace: Grace;
+    /** The bar's `/` filter, shared by every view. */
+    filter: Filter;
     /** The day's header, shown below the bar; given the counts of open and in-progress tasks. */
     header: Snippet<[{ open: number; doing: number }]>;
   } = $props();
 
-  /** Tasks completed in their grace period, still shown while completed tasks are hidden. */
-  const leaving = new SvelteSet<string>();
-  /** The timers that end each grace period. */
-  const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** The bar's text: a new task, or the filter while filtering. */
-  let draft = $state("");
-  /**
-   * Whether the bar filters the list. `/` turns it on as a command: the bar's icon changes and
-   * the `/` itself is not kept in the text. Backspace on an empty filter or Esc turns it off.
-   */
-  let filtering = $state(false);
-  /** The filter, lower-cased; empty when not filtering. */
-  const query = $derived(filtering ? draft.trim().toLowerCase() : "");
-  const all = $derived(store.forDay(day, leaving, today));
+  const all = $derived(store.forDay(day, grace.leaving, today));
   /** The day shown, as a key: rows from an earlier day are carried over. */
   const dayShown = $derived(dayKey(toPbDate(day)));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
-  const tasks = $derived(
-    query
-      ? all.filter(
-          (t) => t.title.toLowerCase().includes(query) || t.notes.toLowerCase().includes(query),
-        )
-      : all,
-  );
+  const tasks = $derived(filter.query ? all.filter(filter.matches) : all);
   /** The selected task, if any. */
   let selectedId = $state<string | null>(null);
   /** The task whose title is being edited, if any. */
@@ -106,7 +91,7 @@
   /** The task the link popover is open on, if any, and its row. */
   let linking = $state<{ id: string; anchor: HTMLElement } | null>(null);
   let belowDraft = $state("");
-  let newInput: HTMLInputElement;
+  let bar: CommandBar;
   /** Where a dragged task would land, shown as the drop indicator; null when not over a row. */
   let dropAt = $state<DropTarget | null>(null);
   /**
@@ -146,7 +131,7 @@
   function focusNew() {
     selectedId = null;
     closeBelow();
-    newInput.focus();
+    bar.focus();
   }
 
   function edit(id: string) {
@@ -172,7 +157,7 @@
     }
     if (then !== "next") return;
     selectedId = null;
-    if (tasks.at(-1)?.id === id) newInput.focus();
+    if (tasks.at(-1)?.id === id) bar.focus();
     else openAfter = id;
   }
 
@@ -203,19 +188,13 @@
     if (!task) return;
     const from = statusOf(task);
     if (from === to) return;
-    clearTimeout(graceTimers.get(id));
-    graceTimers.delete(id);
-    leaving.delete(id);
+    grace.cancel(id);
     if (to === "done") store.complete(id);
     else if (to === "doing") store.startTask(id);
     else if (from === "done") store.uncomplete(id);
     else store.stopTask(id);
     if (to !== "done" || store.showCompleted) return;
-    leaving.add(id);
-    graceTimers.set(
-      id,
-      setTimeout(() => hide(id), cssMs("--grace", GRACE_FALLBACK_MS)),
-    );
+    grace.start(id, hide);
   }
 
   function cycle(id: string) {
@@ -241,18 +220,14 @@
     if (task) store.setPriority(id, nextPriority(task.priority, dir));
   }
 
-  /** Ends a task's grace period; if it hides, the selection moves to the next row. */
+  /** A task's grace period ends; if it hides, the selection moves to the next row. */
   function hide(id: string) {
     const i = tasks.findIndex((t) => t.id === id);
     const task = tasks[i];
     if (selectedId === id && task && isDone(task) && !store.showCompleted) {
       selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
     }
-    graceTimers.delete(id);
-    leaving.delete(id);
   }
-
-  onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
 
   /** A day's full order, for planMove: another day's block shows only part of it. */
   const dayTasks: DayTasks = (d) => store.dayTasks(d);
@@ -349,7 +324,7 @@
 
   // An empty day opens ready to type: the caret on the new-task line is the invitation.
   onMount(() => {
-    if (tasks.length === 0) newInput.focus();
+    if (tasks.length === 0) bar.focus();
   });
 
   /** Expands or collapses the task's notes; the task becomes the selected one. */
@@ -367,47 +342,6 @@
   function add(title: string, after?: string): string | undefined {
     const trimmed = title.trim();
     if (trimmed) return store.add(trimmed, day, after);
-  }
-
-  // Optimistic: the task shows at once and the bar stays focused for the next one. With a
-  // filter, Enter goes to the first match instead.
-  function submit(e: SubmitEvent) {
-    e.preventDefault();
-    if (filtering) {
-      if (tasks.length === 0) return;
-      newInput.blur();
-      select(0);
-      return;
-    }
-    add(draft);
-    draft = "";
-  }
-
-  /**
-   * Keys on the bar: ↓ goes to the first row (also while filtering), ↑ on an empty bar to the
-   * last one, and Esc clears the bar (text and filter) but keeps it focused: the bar, empty and
-   * ready to type, is where a run of Esc presses always ends.
-   */
-  function barKeydown(e: KeyboardEvent) {
-    if (e.isComposing) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      draft = "";
-      filtering = false;
-      return;
-    }
-    let to: number | null;
-    if (e.key === "Backspace" && filtering && !draft) {
-      e.preventDefault();
-      filtering = false;
-      return;
-    }
-    if (e.key === "ArrowDown" && (!draft || filtering)) to = 0;
-    else if (e.key === "ArrowUp" && !draft) to = tasks.length - 1;
-    else return;
-    e.preventDefault();
-    newInput.blur();
-    if (to !== null && tasks.length > 0) select(to);
   }
 
   // The task goes right below the row the line was opened after, and the line moves below it
@@ -477,8 +411,7 @@
         focusNew();
         break;
       case "/":
-        draft = "";
-        filtering = true;
+        filter.open();
         focusNew();
         break;
       case "Enter":
@@ -517,10 +450,7 @@
         }
         // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filter
         // stays while a row is selected, so Esc from a match returns to the filter.
-        if (selected < 0) {
-          draft = "";
-          filtering = false;
-        }
+        if (selected < 0) filter.clear();
         focusNew();
         break;
       default:
@@ -532,50 +462,18 @@
 
 <svelte:window onkeydown={keydown} onpointerdown={() => (run = null)} />
 
-<div class="cmd">
-  <form class="bar" onsubmit={submit}>
-    <span class="icon" aria-hidden="true">
-      {#if filtering}
-        <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2l3 3" /></svg>
-      {:else}
-        <svg viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6" /></svg>
-      {/if}
-    </span>
-    <input
-      bind:this={newInput}
-      bind:value={draft}
-      maxlength={MAX_TITLE_LEN}
-      placeholder={filtering ? "Filter tasks" : "Add a task, or / to filter"}
-      oninput={() => {
-        // A leading `/` is the filter command, not text.
-        if (!filtering && draft.startsWith("/")) {
-          filtering = true;
-          draft = draft.slice(1);
-        }
-      }}
-      aria-label="New task"
-      onfocus={() => {
-        selectedId = null;
-        closeBelow();
-      }}
-      onkeydown={barKeydown}
-    />
-    <kbd aria-hidden="true">↵</kbd>
-  </form>
-  {#if filtering}
-    <p class="preview">
-      <span>
-        {query ? `${tasks.length} matching “${query}”` : "Filter: type to narrow the list"}
-      </span>
-      <span class="hint"><kbd>Esc</kbd> clear</span>
-    </p>
-  {:else if draft.trim()}
-    <p class="preview add">
-      <span>Add <b>{draft.trim()}</b> to {dayName}</span>
-      <span class="hint"><kbd>↵</kbd></span>
-    </p>
-  {/if}
-</div>
+<CommandBar
+  bind:this={bar}
+  {filter}
+  {dayName}
+  matches={tasks.length}
+  onsubmit={(title) => add(title)}
+  onfocus={() => {
+    selectedId = null;
+    closeBelow();
+  }}
+  onleave={(to) => select(to === "first" ? 0 : tasks.length - 1)}
+/>
 
 {@render header({ open, doing })}
 
@@ -583,13 +481,13 @@
   {#each tasks as task, i (task.id)}
     <TaskRow
       {task}
-      {query}
+      query={filter.query}
       carried={dayKey(task.day) < dayShown}
       drop={dropAt?.type === "row" && dropAt.id === task.id ? dropAt.edge : null}
       selected={task.id === selectedId}
       editing={task.id === editingId}
       expanded={task.id === expandedId}
-      leaving={leaving.has(task.id) && !store.showCompleted}
+      leaving={grace.leaving.has(task.id) && !store.showCompleted}
       blocked={store.blocked(task.id)}
       linked={store.linksOf(task.id).length > 0}
       links={store.linksOf(task.id)}
@@ -639,8 +537,8 @@
 {/if}
 {#if tasks.length === 0}
   <p class="empty">
-    {#if filtering}No matches.{:else if dayName === "today"}Nothing here yet. Type above to add your
-      first task.{:else}Nothing planned for {dayName}.{/if}
+    {#if filter.filtering}No matches.{:else if dayName === "today"}Nothing here yet. Type above to
+      add your first task.{:else}Nothing planned for {dayName}.{/if}
   </p>
 {/if}
 
@@ -659,41 +557,6 @@
 </footer>
 
 <style>
-  /* The bar stays in reach while the list scrolls. */
-  .cmd {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    padding-top: var(--space-2);
-    margin-bottom: 22px;
-  }
-  /* No focus ring: the caret is the cue. */
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px var(--space-4);
-    border-radius: var(--radius-bar);
-    background: var(--surface);
-    box-shadow: var(--bar-shadow);
-    font-size: var(--text-lg);
-  }
-  .bar input {
-    all: unset;
-    flex: 1;
-    min-width: 0;
-    color: var(--text);
-  }
-  .bar input::placeholder {
-    color: var(--text-faint);
-  }
-  .icon {
-    display: flex;
-    flex: none;
-    width: 20px;
-    height: 20px;
-    color: var(--accent);
-  }
   svg {
     width: 100%;
     height: 100%;
@@ -717,23 +580,6 @@
       monospace;
     text-align: center;
     color: var(--text-muted);
-  }
-  .preview {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin: var(--space-2) var(--space-2) 0;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-  }
-  .preview b {
-    color: var(--text);
-    font-weight: 550;
-    overflow-wrap: anywhere;
-  }
-  .hint {
-    margin-left: auto;
-    flex: none;
   }
   .list {
     list-style: none;
