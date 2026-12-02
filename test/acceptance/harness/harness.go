@@ -87,35 +87,18 @@ type Stack struct {
 	clock  core.Clock
 	opts   []core.Option
 	client dayplanv1connect.PlannerServiceClient
+	store  *sqlite.Store
+	srv    *httptest.Server
 }
 
 // NewStack wires the real stack (sqlite store, core, Connect handler) on a new SQLite file
 // behind an HTTP test server, exactly as main does, with the given clock and core options.
 func NewStack(t testing.TB, clock core.Clock, opts ...core.Option) *Stack {
 	t.Helper()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "dayplan.db")
-	store, err := sqlite.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	planner, err := core.New(ctx, store, clock, opts...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	mux.Handle(connectapi.NewHandler(planner))
-	srv := httptest.NewUnstartedServer(mux)
-	srv.EnableHTTP2 = true
-	srv.StartTLS()
-	t.Cleanup(srv.Close)
-	return &Stack{
-		path:   path,
-		clock:  clock,
-		opts:   opts,
-		client: dayplanv1connect.NewPlannerServiceClient(srv.Client(), srv.URL),
-	}
+	s := &Stack{path: filepath.Join(t.TempDir(), "dayplan.db"), clock: clock, opts: opts}
+	t.Cleanup(s.close)
+	s.open(t)
+	return s
 }
 
 // Client returns a generated client for the stack's current server.
@@ -126,6 +109,42 @@ func (s *Stack) Client() dayplanv1connect.PlannerServiceClient { return s.client
 // on).
 func (s *Stack) Restart(t testing.TB) dayplanv1connect.PlannerServiceClient {
 	t.Helper()
-	t.Fatal("not implemented")
-	return nil
+	s.close()
+	s.open(t)
+	return s.client
+}
+
+// open opens the store on s.path, loads the core from it and serves it on a new HTTP test server.
+func (s *Stack) open(t testing.TB) {
+	t.Helper()
+	ctx := context.Background()
+	store, err := sqlite.Open(ctx, s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.store = store
+	planner, err := core.New(ctx, store, s.clock, s.opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle(connectapi.NewHandler(planner))
+	s.srv = httptest.NewUnstartedServer(mux)
+	s.srv.EnableHTTP2 = true
+	s.srv.StartTLS()
+	s.client = dayplanv1connect.NewPlannerServiceClient(s.srv.Client(), s.srv.URL)
+}
+
+// close stops the server and closes the store. Dropping the client connections first cancels the
+// open Watch streams, so the core's subscriptions end and Close doesn't wait on them.
+func (s *Stack) close() {
+	if s.srv != nil {
+		s.srv.CloseClientConnections()
+		s.srv.Close()
+		s.srv = nil
+	}
+	if s.store != nil {
+		_ = s.store.Close()
+		s.store = nil
+	}
 }
