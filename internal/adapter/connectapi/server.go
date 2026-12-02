@@ -199,6 +199,16 @@ func (s *Server) WatchChanges(ctx context.Context, _ *connect.Request[dayplanv1.
 	}
 }
 
+// GetPendingCount implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) GetPendingCount(context.Context, *connect.Request[dayplanv1.GetPendingCountRequest]) (*connect.Response[dayplanv1.GetPendingCountResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("GetPendingCount is not implemented"))
+}
+
+// WatchPendingCount implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) WatchPendingCount(context.Context, *connect.Request[dayplanv1.WatchPendingCountRequest], *connect.ServerStream[dayplanv1.WatchPendingCountResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchPendingCount is not implemented"))
+}
+
 // toConnectError maps core errors to Connect codes; unknown errors are internal.
 func toConnectError(err error) error {
 	switch {

@@ -64,6 +64,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.UndoResponse'
+  /v1/pendingCount:
+    get:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: GetPendingCount
+      description: |-
+        GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
+         done, planned for today or an earlier day (carried over), and not snoozed past today.
+         "Today" is the local day of the machine running the core.
+         Errors: none in normal operation.
+      operationId: dayplan.v1.PlannerService.GetPendingCount
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.GetPendingCountResponse'
   /v1/snapshot:
     get:
       tags:
@@ -603,6 +627,22 @@ components:
       title: DeleteTaskResponse
       additionalProperties: false
       description: DeleteTaskResponse is the outcome of DeleteTask.
+    dayplan.v1.GetPendingCountRequest:
+      type: object
+      title: GetPendingCountRequest
+      additionalProperties: false
+      description: GetPendingCountRequest asks for the current pending count. It has no fields.
+    dayplan.v1.GetPendingCountResponse:
+      type: object
+      properties:
+        count:
+          type: integer
+          title: count
+          format: int32
+          description: Count is the number of pending tasks today; 0 when there are none, never negative.
+      title: GetPendingCountResponse
+      additionalProperties: false
+      description: GetPendingCountResponse carries the pending count.
     dayplan.v1.GetSnapshotRequest:
       type: object
       properties:
@@ -983,6 +1023,22 @@ components:
       title: WatchChangesResponse
       additionalProperties: false
       description: WatchChangesResponse is one change, or the baseline message that opens the stream.
+    dayplan.v1.WatchPendingCountRequest:
+      type: object
+      title: WatchPendingCountRequest
+      additionalProperties: false
+      description: WatchPendingCountRequest opens a pending-count stream. It has no fields.
+    dayplan.v1.WatchPendingCountResponse:
+      type: object
+      properties:
+        count:
+          type: integer
+          title: count
+          format: int32
+          description: Count is the number of pending tasks today; 0 when there are none, never negative.
+      title: WatchPendingCountResponse
+      additionalProperties: false
+      description: WatchPendingCountResponse is one value of the pending count.
     google.protobuf.Any:
       type: object
       properties:

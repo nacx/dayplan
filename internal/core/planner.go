@@ -50,12 +50,15 @@ type Service struct {
 	revision uint64
 	subs     map[chan ChangeEvent]struct{}
 	history  histories
+
+	// dayCheck caps the wait between day checks while the pending count is watched.
+	dayCheck time.Duration
 }
 
 var _ Planner = (*Service)(nil)
 
-// New loads every task from the store and returns a ready Service.
-func New(ctx context.Context, store Store, clock Clock) (*Service, error) {
+// New loads every task from the store and returns a ready Service, configured by opts.
+func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Service, error) {
 	loaded, err := store.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load tasks: %w", err)
@@ -66,6 +69,11 @@ func New(ctx context.Context, store Store, clock Clock) (*Service, error) {
 		newID: func() domain.ID { return domain.ID(uuid.Must(uuid.NewV7()).String()) },
 		tasks: make(map[domain.ID]domain.Task, len(loaded)),
 		subs:  make(map[chan ChangeEvent]struct{}),
+
+		dayCheck: DefaultDayCheck,
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	for _, t := range loaded {
 		s.tasks[t.ID] = t

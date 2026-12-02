@@ -71,6 +71,25 @@ type Planner interface {
 	// The channel is closed when ctx is done, or when the subscriber falls behind; it should
 	// then reload with Snapshot.
 	Subscribe(ctx context.Context) <-chan ChangeEvent
+	// PendingCount returns the number of pending tasks on the clock's current day
+	// (see domain.Task.Pending).
+	PendingCount(ctx context.Context) (int, error)
+	// WatchPendingCount streams the pending count: the current value first, then each new value
+	// whenever it changes, after a change is applied or when the local day rolls over. A slow
+	// reader is never dropped: it gets the latest value. The channel is closed when ctx is done.
+	WatchPendingCount(ctx context.Context) <-chan int
+}
+
+// Option configures a Service.
+type Option func(*Service)
+
+// DefaultDayCheck is how often the day is re-checked while the pending count is watched, on
+// top of the timer to the next local midnight (catches sleep/wake and wall-clock changes).
+const DefaultDayCheck = 30 * time.Second
+
+// WithDayCheck sets the day-check interval (d > 0).
+func WithDayCheck(d time.Duration) Option {
+	return func(s *Service) { s.dayCheck = d }
 }
 
 // Snapshot page sizes.

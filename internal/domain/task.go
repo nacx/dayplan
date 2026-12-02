@@ -71,6 +71,13 @@ type Task struct {
 // Done reports whether the task is completed.
 func (t Task) Done() bool { return t.Phase == PhaseDone }
 
+// Pending reports whether t counts as pending work on today: a top-level task that isn't done,
+// planned for today or an earlier day (carried over), and not snoozed past today.
+func (t Task) Pending(today Day) bool {
+	_ = today // stub: the rule lands with the pending count
+	return false
+}
+
 // InRange reports whether the task belongs in a view of the days [from, to]: either it is
 // planned within the range, or it is unfinished work from before the range, which carries
 // over until it is completed, or it was completed within the range (so a carried-over task
