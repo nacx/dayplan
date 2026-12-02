@@ -49,5 +49,9 @@ Run `make install`, launch the installed app, and check:
 - [ ] AC-8: a Dock click shows and activates the window on the same day, with the same
       selection, show-completed setting and undo history; on today's list, a midnight passed
       while hidden moves it to the new today.
+- [ ] AC-7/AC-8: close the window while it is full screen, then click the Dock icon: the
+      window shows again, as it was.
+- [ ] AC-7/AC-8: minimize the window, then click the Dock icon: the window shows again, as it
+      was.
 - [ ] AC-9: Cmd+Q and app menu → Quit, with the window shown and hidden, leave no process and
       no Dock icon; the next launch shows the right badge.

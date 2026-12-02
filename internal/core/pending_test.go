@@ -311,6 +311,45 @@ func TestWatchPendingCountDayRollover(t *testing.T) {
 	}
 }
 
+func TestWatchPendingCountNewWatchUpdatesExistingWatchers(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(
+		domain.Task{ID: "today", Day: today, Rank: "a"},
+		domain.Task{ID: "tomorrow", Day: today.AddDays(1), Rank: "a"},
+	)
+	clock := &settableClock{now: now}
+	// The day watcher never fires during the test: only the new registration can see the
+	// rollover.
+	s, err := New(ctx, store, clock, WithDayCheck(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := watch(t, s)
+	if n := nextCount(t, a, "A on watch"); n != 1 {
+		t.Fatalf("A on watch: count = %d, want 1", n)
+	}
+
+	// A same-count registration sends nothing extra to A.
+	b := watch(t, s)
+	if n := nextCount(t, b, "B on watch"); n != 1 {
+		t.Fatalf("B on watch: count = %d, want 1", n)
+	}
+	assertNoCount(t, a, "A after a same-count watch")
+
+	// Midnight passes and C registers before any day check: A and B get the new count too.
+	clock.set(now.AddDate(0, 0, 1))
+	c := watch(t, s)
+	if n := nextCount(t, c, "C on watch"); n != 2 {
+		t.Fatalf("C on watch: count = %d, want 2", n)
+	}
+	assertNoCount(t, c, "C after its primed value")
+	for name, ch := range map[string]<-chan int{"A": a, "B": b} {
+		if n := nextCount(t, ch, name+" after midnight"); n != 2 {
+			t.Errorf("%s after midnight: count = %d, want 2", name, n)
+		}
+	}
+}
+
 // waitPendingDay waits until the day watcher has checked day.
 func waitPendingDay(t *testing.T, s *Service, day domain.Day) {
 	t.Helper()
@@ -392,5 +431,17 @@ func TestUntilNextLocalMidnight(t *testing.T) {
 				t.Errorf("untilNextLocalMidnight(%s) = %s, want %s", tt.now, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestWithDayCheckIgnoresNonPositive(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Second} {
+		s, err := New(context.Background(), newMemStore(), fixedClock(now), WithDayCheck(d))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.dayCheck != DefaultDayCheck {
+			t.Errorf("WithDayCheck(%v): dayCheck = %v, want %v", d, s.dayCheck, DefaultDayCheck)
+		}
 	}
 }

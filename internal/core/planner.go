@@ -61,6 +61,7 @@ type Service struct {
 	// stopDay stops the day watcher and dayDone is closed when it has returned; both are nil
 	// while nobody watches.
 	stopDay context.CancelFunc
+	// dayDone exists so tests can see that the day watcher has stopped.
 	dayDone chan struct{}
 }
 
