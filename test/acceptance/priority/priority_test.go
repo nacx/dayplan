@@ -1,0 +1,148 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package priority_test
+
+import (
+	"slices"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
+	"github.com/nacx/dayplan/test/acceptance/harness"
+)
+
+// withoutUpdatedAt returns a copy of task with updated_at cleared, so two states of a task can
+// be compared on everything a priority change must not touch.
+func withoutUpdatedAt(task *dayplanv1.Task) *dayplanv1.Task {
+	out, _ := proto.Clone(task).(*dayplanv1.Task)
+	out.UpdatedAt = nil
+	return out
+}
+
+// AC-1: SetPriority HIGH on a task with no priority shows HIGH in the response and the snapshot, and leaves its phase, day, order, title, notes and completion unchanged.
+func TestAC1_SetPriorityViaAPI(t *testing.T) {
+	c := harness.NewClient(t)
+	add(t, c, clientB, "First")
+	target := add(t, c, clientB, "Target")
+	add(t, c, clientB, "Last")
+	setNotes(t, c, clientB, target.GetId(), "some notes")
+	start(t, c, clientB, target.GetId()) // a non-default phase, so a phase reset would show
+	before := today(t, c)
+	old := before.find(target.GetId())
+	if old.GetPriority() != none {
+		t.Fatalf("a new task has priority %v, want %v", old.GetPriority(), none)
+	}
+
+	res := setPriority(t, c, clientA, target.GetId(), high)
+
+	want := withoutUpdatedAt(old)
+	want.Priority = high
+	if got := res.GetTask(); !proto.Equal(withoutUpdatedAt(got), want) {
+		t.Errorf("response task = %v, want %v", got, want)
+	}
+	if res.GetRevision() <= before.revision {
+		t.Errorf("response revision = %d, want after %d", res.GetRevision(), before.revision)
+	}
+	after := today(t, c)
+	if got := after.find(target.GetId()); !proto.Equal(withoutUpdatedAt(got), want) {
+		t.Errorf("snapshot task = %v, want %v", got, want)
+	}
+	if !slices.Equal(after.ids(), before.ids()) {
+		t.Errorf("order = %v, want unchanged %v", after.ids(), before.ids())
+	}
+	for _, id := range before.ids() {
+		if id == target.GetId() {
+			continue
+		}
+		if got, want := after.find(id), before.find(id); !proto.Equal(got, want) {
+			t.Errorf("other task %s = %v, want untouched %v", id, got, want)
+		}
+	}
+}
+
+// AC-2: SetPriority accepts LOW, MEDIUM, HIGH and UNSPECIFIED (none) in turn, and after each call the task has the requested level.
+func TestAC2_EveryLevelIsSettable(t *testing.T) {
+	c := harness.NewClient(t)
+	task := add(t, c, clientA, "Task")
+
+	for _, p := range []dayplanv1.Priority{low, medium, high, none} {
+		res := setPriority(t, c, clientA, task.GetId(), p)
+		if got := res.GetTask().GetPriority(); got != p {
+			t.Errorf("SetPriority(%v): response priority = %v", p, got)
+		}
+		if got := priorityOf(t, c, task.GetId()); got != p {
+			t.Errorf("SetPriority(%v): snapshot priority = %v", p, got)
+		}
+	}
+}
+
+// AC-3: a task set to MEDIUM still has priority MEDIUM after the core restarts on the same database.
+func TestAC3_PrioritySurvivesRestart(t *testing.T) {
+	stack := harness.NewStack(t, harness.NewSettableClock(harness.Now))
+	c := stack.Client()
+	task := add(t, c, clientA, "Task")
+	setPriority(t, c, clientA, task.GetId(), medium)
+
+	c = stack.Restart(t)
+
+	if got := priorityOf(t, c, task.GetId()); got != medium {
+		t.Errorf("priority after restart = %v, want %v", got, medium)
+	}
+}
+
+// AC-8: a client watching changes receives the task with its new priority when another client sets it.
+func TestAC8_OtherClientsSeeTheChange(t *testing.T) {
+	c := harness.NewClient(t)
+	task := add(t, c, clientA, "Task")
+	w := watch(t, c) // client B's stream
+
+	res := setPriority(t, c, clientA, task.GetId(), high)
+
+	ev := w.at(t, res.GetRevision())
+	if ev.GetOriginClientId() != clientA {
+		t.Errorf("event origin = %q, want %q", ev.GetOriginClientId(), clientA)
+	}
+	got := upserted(ev, task.GetId())
+	if got.GetPriority() != high {
+		t.Errorf("event task = %v, want priority %v", got, high)
+	}
+	if !proto.Equal(got, res.GetTask()) {
+		t.Errorf("event task = %v, want the response task %v", got, res.GetTask())
+	}
+}
+
+// AC-9: a task at HIGH keeps priority HIGH when it is completed and then reopened.
+func TestAC9_CompletedTasksKeepPriority(t *testing.T) {
+	c := harness.NewClient(t)
+	task := add(t, c, clientA, "Task")
+	setPriority(t, c, clientA, task.GetId(), high)
+
+	done := complete(t, c, clientA, task.GetId())
+	if got := done.GetTask(); got.GetPhase() != dayplanv1.Phase_PHASE_DONE || got.GetPriority() != high {
+		t.Errorf("completed task = %v, want done with priority %v", got, high)
+	}
+	if got := priorityOf(t, c, task.GetId()); got != high {
+		t.Errorf("completed task in snapshot: priority = %v, want %v", got, high)
+	}
+
+	reopened := uncomplete(t, c, clientA, task.GetId())
+	if got := reopened.GetTask(); got.GetPhase() == dayplanv1.Phase_PHASE_DONE || got.GetPriority() != high {
+		t.Errorf("reopened task = %v, want not done with priority %v", got, high)
+	}
+	if got := priorityOf(t, c, task.GetId()); got != high {
+		t.Errorf("reopened task in snapshot: priority = %v, want %v", got, high)
+	}
+}
