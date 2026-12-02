@@ -33,9 +33,27 @@ every test and install the browser clock at `NOW` (Tuesday 1 December 2026, 09:0
 | `failNextWrites(page, n)`   | Makes the next `n` database writes fail (e.g. to check rollback)              |
 | `reset(page, now?)`         | Starts over with an empty database (the fixture already does this)            |
 | `addTasks(page, ...titles)` | Adds tasks from the new-task line and waits until the core has saved them     |
+| `answers(page, rpc)`        | Counts the core's successful answers to `rpc` (e.g. `"MoveTask"`)             |
+| `settled(page)`             | Waits until the rows' slides have finished, before measuring rows             |
 
 Delays and failures last until the next reset, so they never leak into another test. Tests run
 one at a time, since they share one server.
+
+A spec that times real frames opts out of the fake clock with `test.use({ fakeClock: false })`
+(the fake clock drives `requestAnimationFrame` and `performance.now` from its own timers) and
+resets the core to the wall clock, `reset(page, new Date().toISOString())`, so both agree on
+today.
+
+## Performance budgets
+
+WebKit has no tracing protocol, so frame budgets are measured in the page: the spec records the
+time of every `requestAnimationFrame` while it drives the UI and checks the gaps between frames.
+[`reorder-perf.spec.ts`](reorder-perf.spec.ts) drags a row over 200 tasks, one pointer move a
+frame, and allows at most one dropped frame (a gap under 32 ms); the drop must be on screen in
+the next frame. These specs are tagged `@perf` and run with the rest, locally and on CI
+(`make test-e2e`). They time a shared machine, so if one turns noisy on CI, run CI with
+`npx playwright test --grep-invert @perf` and keep them in the local `make test-e2e`; run them
+alone with `npx playwright test --grep @perf`.
 
 ## Control endpoints
 

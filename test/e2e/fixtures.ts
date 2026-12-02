@@ -99,13 +99,17 @@ export async function reports(page: Page): Promise<Report[]> {
   return ((await res.json()) as Report[] | null) ?? [];
 }
 
-export const test = base.extend<{ fresh: void; noErrors: void }>({
+export const test = base.extend<{ fakeClock: boolean; fresh: void; noErrors: void }>({
+  // Off with `test.use({ fakeClock: false })` for specs that time real frames: the fake clock
+  // drives requestAnimationFrame and performance.now from its own timers. Without it, the
+  // browser runs on the wall clock, so such specs reset the core to the real time too.
+  fakeClock: [true, { option: true }],
   fresh: [
-    async ({ page }, use) => {
+    async ({ page, fakeClock }, use) => {
       await reset(page, NOW);
       // Installed before the first navigation, so the page only ever sees the fake clock.
       // It starts at NOW and keeps flowing; setNow jumps it.
-      await page.clock.install({ time: new Date(NOW) });
+      if (fakeClock) await page.clock.install({ time: new Date(NOW) });
       await use();
     },
     { auto: true },

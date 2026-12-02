@@ -80,6 +80,7 @@ async function slid(read: () => Promise<Slide[][]>): Promise<string[]> {
   return (changes.at(-1) ?? []).map((s) => s.title).sort();
 }
 
+// AC-19: a keyboard move and its undo slide the rows that change place, 160 ms, transform only.
 test("rows slide to their new places on a keyboard move and on undo", async ({ page }) => {
   await open(page, "A", "B", "C");
   const rows = page.getByRole("option");
@@ -106,6 +107,7 @@ test("rows slide to their new places on a keyboard move and on undo", async ({ p
   expect(await slid(read)).toEqual(["A", "B"]);
 });
 
+// AC-19: a move from another client slides the rows that change place.
 test("rows slide when another client moves a task", async ({ page }) => {
   await open(page, "A", "B", "C");
   const rows = page.getByRole("option");
@@ -121,6 +123,7 @@ test("rows slide when another client moves a task", async ({ page }) => {
   expect(await slid(read)).toEqual(["A", "B", "C"]);
 });
 
+// AC-19: on a drop the other rows slide out of the way; the dropped row lands where it was released.
 test("a dropped row lands without a slide while the others make way", async ({ page }) => {
   await open(page, "A", "B", "C");
   const rows = page.getByRole("option");
@@ -140,6 +143,7 @@ test("a dropped row lands without a slide while the others make way", async ({ p
 test.describe("with reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
+  // AC-19: with reduced motion the rows jump to their places without a slide.
   test("rows jump without a slide", async ({ page }) => {
     await open(page, "A", "B", "C");
     const rows = page.getByRole("option");
