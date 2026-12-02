@@ -18,7 +18,9 @@
   A view's content region (calendar-views AC-29): the one part of the window that scrolls. The
   bar and the header above it and the key hints below it stay put: the app's layout is a
   window-high column, and the region takes what is left, no more than its content needs, so a
-  short list has its hints right below its last row. A week column is a region of its own
+  short list has its hints right below its last row. A region with a sticky header inside it
+  is given the header's height as `--sticky-top` (`<ScrollRegion --sticky-top="17px">`), so a row
+  focused or scrolled into view stops below the header, not under it. A week column is a region of its own
   (`fill`), so the busy focus column scrolls without moving the other days. A task dragged near
   a region's top or bottom edge scrolls it (dnd.ts scrollOnDrag).
 -->
@@ -59,6 +61,7 @@
     padding: 0 var(--space-1) var(--space-2);
     margin: 0 calc(-1 * var(--space-1));
     overscroll-behavior: contain;
+    scroll-padding-top: var(--sticky-top, 0px);
   }
   /* A week day's: the cell's padding is its edge, so its empty area reaches the bottom. */
   .region.fill {

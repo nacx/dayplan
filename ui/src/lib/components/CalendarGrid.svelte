@@ -576,7 +576,8 @@
   allows.
 -->
 {#if view.mode === "month"}
-  <ScrollRegion>
+  <!-- The weekday row's height: it sizes the row and keeps scrolled-to rows below it. -->
+  <ScrollRegion --sticky-top="17px">
     <div class="grid month" bind:this={grid}>
       <span class="wk corner"></span>
       {#each weekdays as name, i (i)}
@@ -646,12 +647,17 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
   }
-  /* The weekday row stays on top of the region while the weeks scroll under it (AC-29). */
+  /*
+    The weekday row stays on top of the region while the weeks scroll under it (AC-29), as tall
+    as the region's --sticky-top, its scroll padding.
+  */
   .weekday,
   .corner {
     position: sticky;
     top: 0;
     z-index: 1;
+    box-sizing: border-box;
+    height: var(--sticky-top);
     padding-bottom: var(--space-1);
     background: var(--bg);
   }

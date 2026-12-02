@@ -48,28 +48,47 @@ import {
 /** Where a drag ends over its target: the top or bottom edge of a row, or a cell's empty area. */
 type Spot = { row: Locator; edge: "top" | "bottom" } | { empty: Locator };
 
-/** Presses on `row` and moves the pointer, in steps, to `to`, without dropping. */
-async function dragTo(page: Page, row: Locator, to: Spot) {
-  await settled(page); // rows still sliding after the last move aren't where they'll be
-  const from = (await row.boundingBox())!;
-  let x: number;
-  let y: number;
+/** A point in the viewport. */
+type Point = { x: number; y: number };
+
+/** Where a drag aims for `to`: just inside a row's edge, or low in a cell's empty area. */
+async function pointOf(to: Spot): Promise<Point> {
   if ("row" in to) {
     const box = (await to.row.boundingBox())!;
-    x = box.x + Math.min(44, box.width / 2);
-    y = to.edge === "top" ? box.y + 4 : box.y + box.height - 4;
-  } else {
-    const box = (await to.empty.boundingBox())!;
-    x = box.x + box.width / 2;
-    y = box.y + box.height - 12; // below the cell's rows
+    return {
+      x: box.x + Math.min(44, box.width / 2),
+      y: to.edge === "top" ? box.y + 4 : box.y + box.height - 4,
+    };
   }
-  const fx = from.x + Math.min(40, from.width / 2);
-  await page.mouse.move(fx, from.y + from.height / 2);
+  const box = (await to.empty.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height - 12 }; // below the cell's rows
+}
+
+/**
+ * Presses on `row` and nudges the pointer, which starts WebKit's native drag of it. Returns the
+ * point pressed.
+ */
+async function press(page: Page, row: Locator): Promise<Point> {
+  await settled(page); // rows still sliding after the last move aren't where they'll be
+  const from = (await row.boundingBox())!;
+  const at = { x: from.x + Math.min(40, from.width / 2), y: from.y + from.height / 2 };
+  await page.mouse.move(at.x, at.y);
   await page.mouse.down();
-  await page.mouse.move(fx + 4, from.y + from.height / 2 - 6, { steps: 4 });
-  await page.mouse.move(x, y, { steps: 12 });
+  await page.mouse.move(at.x + 4, at.y - 6, { steps: 4 });
+  return at;
+}
+
+/** Moves a held drag, in steps, to `to`. */
+async function moveTo(page: Page, to: Point) {
+  await page.mouse.move(to.x, to.y, { steps: 12 });
   // WebKit applies a drag's pointer moves one move late: one more lands the last one.
-  await page.mouse.move(x, y + 1);
+  await page.mouse.move(to.x, to.y + 1);
+}
+
+/** Presses on `row` and moves the pointer, in steps, to `to`, without dropping. */
+async function dragTo(page: Page, row: Locator, to: Spot) {
+  await press(page, row);
+  await moveTo(page, await pointOf(to));
 }
 
 /** Drags `row` and drops it at `to`. */
@@ -321,16 +340,9 @@ test("a drag after a cancelled one still lands in a cell", async ({ page }) => {
  * AC-29) until it has scrolled to its end, without dropping.
  */
 async function holdAtBottom(page: Page, row: Locator, scroller = region(page)) {
-  await settled(page);
-  const from = (await row.boundingBox())!;
+  const at = await press(page, row);
   const box = (await scroller.boundingBox())!;
-  const x = from.x + Math.min(40, from.width / 2);
-  const y = box.y + box.height - 10;
-  await page.mouse.move(x, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(x + 4, from.y + from.height / 2 - 6, { steps: 4 });
-  await page.mouse.move(x, y, { steps: 12 });
-  await page.mouse.move(x, y + 1);
+  await moveTo(page, { x: at.x, y: box.y + box.height - 10 });
   await expect
     .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), {
       timeout: 10_000,
@@ -338,18 +350,9 @@ async function holdAtBottom(page: Page, row: Locator, scroller = region(page)) {
     .toBeLessThanOrEqual(1);
 }
 
-/** Moves a held drag to `to` (as dragTo's end) and drops it there. */
+/** Moves a held drag to `to` and drops it there. */
 async function dropAt(page: Page, to: Spot) {
-  const box = (await ("row" in to ? to.row : to.empty).boundingBox())!;
-  const x = box.x + Math.min(44, box.width / 2);
-  const y =
-    "row" in to
-      ? to.edge === "top"
-        ? box.y + 4
-        : box.y + box.height - 4
-      : box.y + box.height - 12;
-  await page.mouse.move(x, y, { steps: 8 });
-  await page.mouse.move(x, y + 1);
+  await moveTo(page, await pointOf(to));
   await page.mouse.up();
 }
 

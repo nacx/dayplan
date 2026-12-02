@@ -312,6 +312,48 @@ test("only the month's weeks scroll", async ({ page }) => {
   expect(await tops(...fixed)).toEqual(before);
 });
 
+// AC-29: in a scrolled month, a row the keyboard selects while moving up (⇧↑ to an earlier
+// week, then k within the day) comes into view fully below the sticky weekday row.
+test("a row selected upward in a scrolled month clears the weekday row", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  const weds = [WED, plusDays(WED, 7), plusDays(WED, 14), plusDays(WED, 21), plusDays(WED, 28)];
+  for (const day of weds) for (let i = 1; i <= 4; i++) await seedTask(page, `${day} ${i}`, day);
+  await open(page);
+  await page.keyboard.press("m");
+  await expect(cellRows(page, WED)).toHaveCount(4);
+  await region(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await cell(page, weds[4])
+    .getByRole("button", { name: longDay(weds[4]) })
+    .click();
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await expect(selectedRow(page)).toHaveText(`${weds[4]} 4`);
+  const weekday = page.locator(".weekday").first();
+
+  /** The selected row's top is at or below the weekday row's bottom. */
+  async function clear() {
+    const row = (await selectedRow(page).boundingBox())!;
+    const names = (await weekday.boundingBox())!;
+    expect(row.y).toBeGreaterThanOrEqual(names.y + names.height);
+  }
+  let scrolled = false;
+  for (let week = 3; week >= 0; week--) {
+    const from = await scrollTop(page);
+    await page.keyboard.press("Shift+ArrowUp");
+    await expect(cell(page, weds[week])).toHaveClass(/\bselected\b/);
+    await expect(selectedRow(page)).toBeInViewport();
+    await clear();
+    if ((await scrollTop(page)) < from) scrolled = true;
+    // Down to the day's last row and back up with k.
+    for (let i = 0; i < 3; i++) await page.keyboard.press("j");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("k");
+    await expect(selectedRow(page)).toHaveText(`${weds[week]} 1`);
+    await clear();
+  }
+  expect(scrolled).toBe(true);
+});
+
 // AC-2: the Week and List tabs switch the view with one click and mark the current one.
 test("the Week and List tabs switch the view", async ({ page }) => {
   await seedTask(page, "Plan sprint", TUE);
