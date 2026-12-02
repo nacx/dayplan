@@ -87,9 +87,14 @@ type Option func(*Service)
 // top of the timer to the next local midnight (catches sleep/wake and wall-clock changes).
 const DefaultDayCheck = 30 * time.Second
 
-// WithDayCheck sets the day-check interval (d > 0).
+// WithDayCheck sets the day-check interval. A non-positive d is ignored and keeps
+// DefaultDayCheck.
 func WithDayCheck(d time.Duration) Option {
-	return func(s *Service) { s.dayCheck = d }
+	return func(s *Service) {
+		if d > 0 {
+			s.dayCheck = d
+		}
+	}
 }
 
 // Snapshot page sizes.

@@ -63,6 +63,13 @@ linters:
               desc: "only main imports Wails"
             - pkg: modernc.org/sqlite
               desc: "only internal/store/sqlite imports the driver"
+        dockbadge:
+          files: ["**/internal/adapter/dockbadge/**", "!$test"]
+          deny:
+            - pkg: github.com/nacx/dayplan
+              desc: "dockbadge imports only the stdlib"
+            - pkg: github.com/wailsapp/wails
+              desc: "dockbadge imports only the stdlib; main adapts Wails to Badge"
   exclusions:
     presets:
       - std-error-handling

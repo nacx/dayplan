@@ -1124,7 +1124,7 @@ export const PlannerService: GenService<{
    * GetPendingCount returns the number of pending tasks today: top-level tasks that aren't
    * done, planned for today or an earlier day (carried over).
    * "Today" is the local day of the machine running the core.
-   * Errors: none in normal operation.
+   * Errors: INTERNAL on an unexpected core failure.
    *
    * @generated from rpc dayplan.v1.PlannerService.GetPendingCount
    */
@@ -1138,7 +1138,8 @@ export const PlannerService: GenService<{
    * then each new value whenever it changes, because of any client's change or because the
    * local day rolled over. A rollover that doesn't change the count sends nothing. A slow
    * reader gets the latest value: the stream is never aborted for falling behind, and ends only
-   * when the client cancels or the server shuts down.
+   * when the client cancels, or with OK when the server shuts down; a client that still wants
+   * updates then resubscribes.
    *
    * @generated from rpc dayplan.v1.PlannerService.WatchPendingCount
    */

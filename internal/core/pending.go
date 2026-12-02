@@ -43,14 +43,20 @@ func (s *Service) countPending(today domain.Day) int {
 	return n
 }
 
-// WatchPendingCount implements Planner. Every registration recounts, because pending goes stale
-// while nobody watches. The first watcher starts the day watcher and the last one stops it.
+// WatchPendingCount implements Planner. Every registration recounts: the first one because
+// pending goes stale while nobody watches, a later one through notifyPending, so a count that
+// changed (e.g. a midnight the day watcher hasn't seen yet) also reaches the existing watchers.
+// The first watcher starts the day watcher and the last one stops it.
 func (s *Service) WatchPendingCount(ctx context.Context) <-chan int {
 	ch := make(chan int, 1)
 	today := domain.DayOf(s.clock.Now())
 	s.mu.Lock()
-	s.pending = s.countPending(today)
-	s.pendingDay = today
+	if len(s.pendingSubs) == 0 {
+		s.pending = s.countPending(today)
+		s.pendingDay = today
+	} else {
+		s.notifyPending()
+	}
 	s.pendingSubs[ch] = struct{}{}
 	ch <- s.pending // primed: the watch is live from here
 	if s.stopDay == nil {

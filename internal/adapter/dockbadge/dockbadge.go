@@ -41,7 +41,7 @@ func Label(n int) string {
 
 // Run keeps badge in sync with the pending counts read from counts (the channel returned by
 // core.Planner.WatchPendingCount) until counts is closed or ctx is done. A failing Set/Remove
-// is logged at Warn and retried on the next value.
+// is logged at Warn and not retried: the badge is reapplied when the count next changes.
 func Run(ctx context.Context, counts <-chan int, badge Badge, log *slog.Logger) {
 	for {
 		select {
