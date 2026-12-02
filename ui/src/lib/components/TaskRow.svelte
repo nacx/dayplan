@@ -17,9 +17,9 @@
 <!--
   One task in a list: the check, the title (edited in place, matches of a filter marked), its
   priority dot (a click cycles it; with no priority, a faint ring on the row the user is on), a
-  carried-over glyph when it is from an earlier day, a notes glyph when it has notes, and, on the
-  row the user is on, a disclosure that expands the
-  notes field below the title and a delete button. It is an option of the
+  carried-over glyph when it is from an earlier day, a blocked or link glyph when it is linked, a
+  notes glyph when it has notes, and, on the row the user is on, a disclosure that expands the
+  notes field (and the task's links) below the title and a delete button. It is an option of the
   parent listbox and takes focus while selected (roving focus), so keys reach the list and
   screen readers follow the selection. The parent owns selection, edit and expanded state, by
   task ID. Notes save as the user types; each focus of the notes field is one editing session.
@@ -29,11 +29,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
-  import { Priority, type Task } from "../../gen/dayplan/v1/planner_pb";
+  import { LinkRole, Priority, type Task, type TaskLink } from "../../gen/dayplan/v1/planner_pb";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
   import { priorityLabel } from "../priority";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
+  import TaskLinks from "./TaskLinks.svelte";
 
   /** How long typing in the notes pauses before they are saved, in milliseconds. */
   const NOTES_SAVE_MS = 300;
@@ -44,6 +45,11 @@
     editing,
     expanded,
     leaving,
+    blocked,
+    linked,
+    links,
+    resolve,
+    day,
     query = "",
     carried = false,
     drop = null,
@@ -55,6 +61,7 @@
     onnotes,
     onexpand,
     ondelete,
+    onunlink,
     onpriority,
   }: {
     task: Task;
@@ -64,6 +71,16 @@
     expanded: boolean;
     /** Completed in its grace period: about to hide. */
     leaving: boolean;
+    /** An unfinished task blocks it: shows the blocked glyph. */
+    blocked: boolean;
+    /** Not blocked but has a live link: shows the link glyph. */
+    linked: boolean;
+    /** The task's live links, listed below the notes when expanded. */
+    links: TaskLink[];
+    /** The task at the other end of a link. */
+    resolve: (id: string) => Task | undefined;
+    /** The day shown. */
+    day: Date;
     /** The list filter, lower-cased; its first match in the title is marked. */
     query?: string;
     /** The task is from an earlier day than the one shown (carried over). */
@@ -89,6 +106,8 @@
     onexpand: () => void;
     /** The delete button was clicked. */
     ondelete: () => void;
+    /** The unlink glyph of the link to task `otherId` was clicked. */
+    onunlink: (otherId: string) => void;
     /** The priority dot was clicked: none → low → medium → high → none. */
     onpriority: () => void;
   } = $props();
@@ -105,6 +124,14 @@
         ? "In progress · click to complete"
         : "Click to start · click again to complete",
   );
+  /** The blocked glyph's tooltip: how many unfinished tasks block this one. */
+  const blockedTip = $derived.by(() => {
+    const n = links.filter((l) => {
+      const other = l.role === LinkRole.BLOCKED_BY ? resolve(l.taskId) : undefined;
+      return !!other && !isDone(other);
+    }).length;
+    return n === 1 ? "Blocked by 1 task" : `Blocked by ${n} tasks`;
+  });
   /** The title split around the filter's first match, or null when there is none. */
   const marked = $derived.by(() => {
     if (!query) return null;
@@ -315,6 +342,21 @@
         </svg>
       </span>
     {/if}
+    {#if blocked}
+      <span class="glyph blocked" role="img" aria-label="Blocked" title={blockedTip}>
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
+        </svg>
+      </span>
+    {:else if linked}
+      <span class="glyph" role="img" aria-label="Linked" title="Linked">
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path
+            d="M6 8a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.6.6M8 6a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.6-.6"
+          />
+        </svg>
+      </span>
+    {/if}
     {#if task.notes}
       <span class="glyph" role="img" aria-label="Has notes">
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
@@ -369,6 +411,7 @@
       }}
       onkeydown={notesKeydown}
       {@attach notesField}></textarea>
+    <TaskLinks {links} {resolve} {day} {onunlink} />
   {/if}
 </li>
 
@@ -516,6 +559,9 @@
     width: var(--glyph);
     height: var(--glyph);
     color: var(--text-faint);
+  }
+  .glyph.blocked {
+    color: var(--text-muted);
   }
   .glyph svg {
     width: 100%;

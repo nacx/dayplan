@@ -566,6 +566,11 @@
       editing={task.id === editingId}
       expanded={task.id === expandedId}
       leaving={leaving.has(task.id) && !store.showCompleted}
+      blocked={store.blocked(task.id)}
+      linked={store.linksOf(task.id).length > 0}
+      links={store.linksOf(task.id)}
+      resolve={(id) => store.tasks.get(id)}
+      {day}
       onselect={() => select(i)}
       onedit={() => edit(task.id)}
       oncommit={(title, then) => commit(task.id, title, then)}
@@ -574,6 +579,7 @@
       onnotes={(notes, session) => saveNotes(task.id, notes, session)}
       onexpand={() => expand(task.id)}
       ondelete={() => remove(task.id)}
+      onunlink={(other) => store.unlink(task.id, other)}
       onpriority={() => cyclePriority(task.id, 1)}
     />
     {#if task.id === below}

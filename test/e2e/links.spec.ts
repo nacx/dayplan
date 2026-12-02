@@ -15,7 +15,7 @@
  */
 
 // AC-16..AC-23 of dependencies: linking tasks from the keyboard, the row glyphs, the links in the
-// expanded row and undo. Marked fixme until the link popover and glyphs exist (plan slices 6-7).
+// expanded row and undo. The popover's specs are marked fixme until it exists (plan slice 7).
 //
 // Accessible names these specs rely on (the UI slices implement them):
 // - the task list is the listbox "Tasks"; its rows are options named by title;
@@ -254,7 +254,7 @@ test.fixme("candidates that would create a cycle are disabled", async ({ page })
 
 // AC-20: the expanded row groups its links (with the other task's day when it isn't today), and
 // the unlink glyph removes one.
-test.fixme("the expanded row lists links and unlinks in place", async ({ page }) => {
+test("the expanded row lists links and unlinks in place", async ({ page }) => {
   const a = await seedTask(page, "Collect the parcel", "2026-12-03");
   const b = await seedTask(page, "Assemble the shelf");
   const c = await seedTask(page, "Fill the shelf");
@@ -308,7 +308,7 @@ test.fixme("Cmd+Z undoes a link and Cmd+Shift+Z redoes it", async ({ page }) => 
 });
 
 // AC-22: completing the blocker turns the dependent's blocked glyph into the link glyph, live.
-test.fixme("completing the blocker updates the dependent's glyph", async ({ page }) => {
+test("completing the blocker updates the dependent's glyph", async ({ page }) => {
   const a = await seedTask(page, "Receive invoice");
   const b = await seedTask(page, "Pay invoice");
   await seedLink(page, b, a, "LINK_KIND_BLOCKED_BY");
