@@ -938,3 +938,34 @@ func BenchmarkSnapshot(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkPublishWithPendingWatcher measures a complete plus an uncomplete, each changing the
+// pending count, over a 10k-task graph while the count is watched (budget: well under 16ms).
+func BenchmarkPublishWithPendingWatcher(b *testing.B) {
+	ctx := context.Background()
+	ts := []domain.Task{{ID: "target", Day: today, Rank: "a"}}
+	for i := range 10_000 {
+		ts = append(ts, domain.Task{
+			ID:    domain.ID(fmt.Sprintf("t%05d", i)),
+			Day:   today.AddDays(i%365 - 180),
+			Rank:  fmt.Sprintf("V%04dV", i),
+			Phase: domain.Phase(i % 3),
+		})
+	}
+	s, err := New(ctx, newMemStore(ts...), fixedClock(now))
+	if err != nil {
+		b.Fatal(err)
+	}
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.WatchPendingCount(wctx) // never read: latest-value sends must not block
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "target"}); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: "target"}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
