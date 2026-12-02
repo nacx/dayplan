@@ -26,8 +26,8 @@ import (
 // Redo replays them, with the blocked state following.
 func TestAC9_UndoAndRedoLinkChanges(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Order parts", nil)
-	b := add(t, c, "Assemble", nil)
+	a := harness.Add(t, c, clientA, "Order parts", nil)
+	b := harness.Add(t, c, clientA, "Assemble", nil)
 
 	// The link state of B (and its mirror on A) after each step.
 	type state struct {
@@ -58,10 +58,10 @@ func TestAC9_UndoAndRedoLinkChanges(t *testing.T) {
 	check("unlink", none, unlink(t, c, clientA, b.GetId(), a.GetId()))
 
 	for i, want := range []state{soft, hard, none} {
-		check(fmt.Sprintf("undo %d", i+1), want, undo(t, c, clientA))
+		check(fmt.Sprintf("undo %d", i+1), want, harness.Undo(t, c, clientA))
 	}
 	for i, want := range []state{hard, soft, none} {
-		check(fmt.Sprintf("redo %d", i+1), want, redo(t, c, clientA))
+		check(fmt.Sprintf("redo %d", i+1), want, harness.Redo(t, c, clientA))
 	}
 }
 
@@ -69,13 +69,13 @@ func TestAC9_UndoAndRedoLinkChanges(t *testing.T) {
 // brings them back with the blocked state.
 func TestAC10_DeletedTaskLinksHiddenRestoredByUndo(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Get approval", nil)
-	b := add(t, c, "Spend budget", nil)
+	a := harness.Add(t, c, clientA, "Get approval", nil)
+	b := harness.Add(t, c, clientA, "Spend budget", nil)
 	link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 
-	remove(t, c, clientA, a.GetId())
+	harness.Remove(t, c, clientA, a.GetId())
 	s := all(t, c)
-	if _, ok := s.tasks[a.GetId()]; ok {
+	if s.Find(a.GetId()) != nil {
 		t.Fatal("deleted task A still read")
 	}
 	wantLinks(t, "after deleting A", s.task(t, b.GetId()), noLinks)
@@ -84,7 +84,7 @@ func TestAC10_DeletedTaskLinksHiddenRestoredByUndo(t *testing.T) {
 		t.Error("after deleting A: A is still among the related tasks")
 	}
 
-	undo(t, c, clientA)
+	harness.Undo(t, c, clientA)
 	s = all(t, c)
 	wantLinks(t, "after undoing the delete", s.task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
 	wantBlocked(t, "after undoing the delete", s.task(t, b.GetId()), true)

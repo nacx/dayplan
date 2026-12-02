@@ -18,17 +18,18 @@ import (
 	"context"
 	"sort"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/genproto/googleapis/type/date"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 	"github.com/nacx/dayplan/test/acceptance/harness"
 )
+
+// Feature-specific helpers; the shared ones (Add, Complete, Undo, SnapshotRange, Watch, …) are in
+// the harness.
 
 // Client IDs used by the tests.
 const (
@@ -49,22 +50,6 @@ const (
 
 // noLinks is the expected link set of a task without live links.
 var noLinks = map[string]dayplanv1.LinkRole{}
-
-// dayOffset returns the calendar day n days from harness.Today (negative is in the past).
-func dayOffset(n int) *date.Date {
-	d := harness.Now.AddDate(0, 0, n)
-	return &date.Date{Year: int32(d.Year()), Month: int32(d.Month()), Day: int32(d.Day())} //nolint:gosec // calendar values fit in int32
-}
-
-// add adds a task for clientA on day (nil = no day, i.e. today) and returns it.
-func add(t *testing.T, c dayplanv1connect.PlannerServiceClient, title string, day *date.Date) *dayplanv1.Task {
-	t.Helper()
-	res, err := c.AddTask(context.Background(), connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: clientA, Title: title, Day: day}))
-	if err != nil {
-		t.Fatalf("AddTask(%q): %v", title, err)
-	}
-	return res.Msg.GetTask()
-}
 
 // linkErr links dependent to prereq with kind for client and returns the call's outcome.
 func linkErr(c dayplanv1connect.PlannerServiceClient, client, dependent, prereq string, kind dayplanv1.LinkKind) (*dayplanv1.LinkTasksResponse, error) {
@@ -111,16 +96,6 @@ func search(t *testing.T, c dayplanv1connect.PlannerServiceClient, id, query str
 	return res.Msg.GetCandidates()
 }
 
-// start marks a task in progress for client.
-func start(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.StartTaskResponse {
-	t.Helper()
-	res, err := c.StartTask(context.Background(), connect.NewRequest(&dayplanv1.StartTaskRequest{ClientId: client, TaskId: id}))
-	if err != nil {
-		t.Fatalf("StartTask: %v", err)
-	}
-	return res.Msg
-}
-
 // setTitle updates the title of a task for client (mask = title).
 func setTitle(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id, title string) *dayplanv1.UpdateTaskResponse {
 	t.Helper()
@@ -135,56 +110,6 @@ func setTitle(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id,
 	return res.Msg
 }
 
-// complete marks a task done for client.
-func complete(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.CompleteTaskResponse {
-	t.Helper()
-	res, err := c.CompleteTask(context.Background(), connect.NewRequest(&dayplanv1.CompleteTaskRequest{ClientId: client, TaskId: id}))
-	if err != nil {
-		t.Fatalf("CompleteTask: %v", err)
-	}
-	return res.Msg
-}
-
-// uncomplete marks a task not done for client.
-func uncomplete(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.UncompleteTaskResponse {
-	t.Helper()
-	res, err := c.UncompleteTask(context.Background(), connect.NewRequest(&dayplanv1.UncompleteTaskRequest{ClientId: client, TaskId: id}))
-	if err != nil {
-		t.Fatalf("UncompleteTask: %v", err)
-	}
-	return res.Msg
-}
-
-// remove deletes a task for client.
-func remove(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.DeleteTaskResponse {
-	t.Helper()
-	res, err := c.DeleteTask(context.Background(), connect.NewRequest(&dayplanv1.DeleteTaskRequest{ClientId: client, TaskId: id}))
-	if err != nil {
-		t.Fatalf("DeleteTask: %v", err)
-	}
-	return res.Msg
-}
-
-// undo calls Undo for client.
-func undo(t *testing.T, c dayplanv1connect.PlannerServiceClient, client string) *dayplanv1.UndoResponse {
-	t.Helper()
-	res, err := c.Undo(context.Background(), connect.NewRequest(&dayplanv1.UndoRequest{ClientId: client}))
-	if err != nil {
-		t.Fatalf("Undo(%s): %v", client, err)
-	}
-	return res.Msg
-}
-
-// redo calls Redo for client.
-func redo(t *testing.T, c dayplanv1connect.PlannerServiceClient, client string) *dayplanv1.RedoResponse {
-	t.Helper()
-	res, err := c.Redo(context.Background(), connect.NewRequest(&dayplanv1.RedoRequest{ClientId: client}))
-	if err != nil {
-		t.Fatalf("Redo(%s): %v", client, err)
-	}
-	return res.Msg
-}
-
 // pendingCount reads the current pending count.
 func pendingCount(t *testing.T, c dayplanv1connect.PlannerServiceClient) int32 {
 	t.Helper()
@@ -195,45 +120,22 @@ func pendingCount(t *testing.T, c dayplanv1connect.PlannerServiceClient) int32 {
 	return res.Msg.GetCount()
 }
 
-// snapshot is the whole content of a range: the tasks of every page, the related tasks of
-// every page (deduplicated, minus tasks in the range), and the revision of the first page.
+// snapshot is the whole content of a range (harness.Snapshot) plus its related tasks
+// deduplicated across pages, minus tasks in the range.
 type snapshot struct {
-	tasks    map[string]*dayplanv1.Task
-	related  map[string]*dayplanv1.Task
-	revision uint64
+	harness.Snapshot
+	related map[string]*dayplanv1.Task
 }
 
-// read reads [from, to], paging to the end.
+// read reads [from, to], paging to the end, and collects the related tasks.
 func read(t *testing.T, c dayplanv1connect.PlannerServiceClient, from, to *date.Date) snapshot {
 	t.Helper()
-	out := snapshot{tasks: map[string]*dayplanv1.Task{}, related: map[string]*dayplanv1.Task{}}
-	token := ""
-	for page := 0; ; page++ {
-		if page > 10_000 {
-			t.Fatal("GetSnapshot: paging does not terminate")
-		}
-		res, err := c.GetSnapshot(context.Background(), connect.NewRequest(&dayplanv1.GetSnapshotRequest{
-			From: from, To: to, PageToken: token,
-		}))
-		if err != nil {
-			t.Fatalf("GetSnapshot: %v", err)
-		}
-		if page == 0 {
-			out.revision = res.Msg.GetRevision()
-		}
-		for _, task := range res.Msg.GetTasks() {
-			out.tasks[task.GetId()] = task
-		}
-		for _, task := range res.Msg.GetRelated() {
-			out.related[task.GetId()] = task
-		}
-		token = res.Msg.GetNextPageToken()
-		if token == "" {
-			break
-		}
+	out := snapshot{Snapshot: harness.SnapshotRange(t, c, from, to, 0), related: map[string]*dayplanv1.Task{}}
+	for _, task := range out.Related {
+		out.related[task.GetId()] = task
 	}
-	for id := range out.tasks {
-		delete(out.related, id)
+	for _, task := range out.Tasks {
+		delete(out.related, task.GetId())
 	}
 	return out
 }
@@ -241,31 +143,17 @@ func read(t *testing.T, c dayplanv1connect.PlannerServiceClient, from, to *date.
 // all reads every task the tests create: a wide range around today.
 func all(t *testing.T, c dayplanv1connect.PlannerServiceClient) snapshot {
 	t.Helper()
-	return read(t, c, dayOffset(-30), dayOffset(30))
+	return read(t, c, harness.DayOffset(-30), harness.DayOffset(30))
 }
 
 // task returns the task with the given id in the snapshot's range, failing if it isn't there.
 func (s snapshot) task(t *testing.T, id string) *dayplanv1.Task {
 	t.Helper()
-	task, ok := s.tasks[id]
-	if !ok {
+	task := s.Find(id)
+	if task == nil {
 		t.Fatalf("task %s not in the snapshot", id)
 	}
 	return task
-}
-
-// equal reports whether two snapshots hold the same tasks, in the same state, at the same
-// revision.
-func (s snapshot) equal(o snapshot) bool {
-	if s.revision != o.revision || len(s.tasks) != len(o.tasks) {
-		return false
-	}
-	for id, task := range s.tasks {
-		if !proto.Equal(task, o.tasks[id]) {
-			return false
-		}
-	}
-	return true
 }
 
 // linksOf returns the links of task as a map from the other task's ID to the role, failing if
@@ -316,21 +204,10 @@ func describe(links map[string]dayplanv1.LinkRole) []string {
 	return out
 }
 
-// upserted returns the task with the given id among the response's or event's upserted tasks,
-// or nil.
-func upserted(ev interface{ GetUpserted() []*dayplanv1.Task }, id string) *dayplanv1.Task {
-	for _, task := range ev.GetUpserted() {
-		if task.GetId() == id {
-			return task
-		}
-	}
-	return nil
-}
-
-// mustUpserted is upserted that fails the test when the task is missing.
+// mustUpserted is harness.Upserted that fails the test when the task is missing.
 func mustUpserted(t *testing.T, what string, ev interface{ GetUpserted() []*dayplanv1.Task }, id string) *dayplanv1.Task {
 	t.Helper()
-	task := upserted(ev, id)
+	task := harness.Upserted(ev, id)
 	if task == nil {
 		t.Fatalf("%s: task %s not among the upserted tasks", what, id)
 	}
@@ -346,44 +223,5 @@ func wantCode(t *testing.T, what string, err error, want connect.Code) {
 	}
 	if got := connect.CodeOf(err); got != want {
 		t.Errorf("%s: code %s (%v), want %s", what, got, err, want)
-	}
-}
-
-// watcher is an open WatchChanges stream whose baseline message has been consumed.
-type watcher struct {
-	stream *connect.ServerStreamForClient[dayplanv1.WatchChangesResponse]
-}
-
-// watch subscribes to WatchChanges and consumes the baseline message. The stream is bounded by
-// a timeout, so an event that never arrives fails the test instead of hanging it.
-func watch(t *testing.T, c dayplanv1connect.PlannerServiceClient) *watcher {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	t.Cleanup(cancel)
-	stream, err := c.WatchChanges(ctx, connect.NewRequest(&dayplanv1.WatchChangesRequest{}))
-	if err != nil {
-		t.Fatalf("WatchChanges: %v", err)
-	}
-	t.Cleanup(func() { _ = stream.Close() })
-	if !stream.Receive() {
-		t.Fatalf("WatchChanges: no baseline message: %v", stream.Err())
-	}
-	return &watcher{stream: stream}
-}
-
-// at skips events older than revision and returns the event published at revision.
-func (w *watcher) at(t *testing.T, revision uint64) *dayplanv1.WatchChangesResponse {
-	t.Helper()
-	for {
-		if !w.stream.Receive() {
-			t.Fatalf("WatchChanges: no event at revision %d: %v", revision, w.stream.Err())
-		}
-		ev := w.stream.Msg()
-		switch {
-		case ev.GetRevision() == revision:
-			return ev
-		case ev.GetRevision() > revision:
-			t.Fatalf("WatchChanges: no event at revision %d (got %d: %v)", revision, ev.GetRevision(), ev)
-		}
 	}
 }

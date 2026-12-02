@@ -27,8 +27,8 @@ import (
 // AC-1: linking B as blocked by A blocks B, and the link shows on both tasks.
 func TestAC1_HardLinkBlocks(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Buy paint", nil)
-	b := add(t, c, "Paint the wall", nil)
+	a := harness.Add(t, c, clientA, "Buy paint", nil)
+	b := harness.Add(t, c, clientA, "Paint the wall", nil)
 
 	res := link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 
@@ -40,8 +40,8 @@ func TestAC1_HardLinkBlocks(t *testing.T) {
 
 	// And so does a read.
 	s := all(t, c)
-	if s.revision != res.GetRevision() {
-		t.Errorf("snapshot revision = %d, want the link's %d", s.revision, res.GetRevision())
+	if s.Revision != res.GetRevision() {
+		t.Errorf("snapshot revision = %d, want the link's %d", s.Revision, res.GetRevision())
 	}
 	wantLinks(t, "read", s.task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks})
 	wantBlocked(t, "read", s.task(t, a.GetId()), false)
@@ -52,8 +52,8 @@ func TestAC1_HardLinkBlocks(t *testing.T) {
 // AC-3: linking B as depends on A shows the link on both tasks and doesn't block B.
 func TestAC3_SoftLinkIsInformational(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Draft the plan", nil)
-	b := add(t, c, "Review the plan", nil)
+	a := harness.Add(t, c, clientA, "Draft the plan", nil)
+	b := harness.Add(t, c, clientA, "Review the plan", nil)
 
 	res := link(t, c, clientA, b.GetId(), a.GetId(), dependsOn)
 
@@ -71,8 +71,8 @@ func TestAC3_SoftLinkIsInformational(t *testing.T) {
 // AC-4: linking a task to itself fails with InvalidArgument and no link exists.
 func TestAC4_SelfLinkRejected(t *testing.T) {
 	c := harness.NewClient(t)
-	x := add(t, c, "Write tests", nil)
-	y := add(t, c, "Ship it", nil)
+	x := harness.Add(t, c, clientA, "Write tests", nil)
+	y := harness.Add(t, c, clientA, "Ship it", nil)
 	before := all(t, c)
 
 	for _, kind := range []dayplanv1.LinkKind{blockedBy, dependsOn} {
@@ -84,8 +84,8 @@ func TestAC4_SelfLinkRejected(t *testing.T) {
 	wantCode(t, "unspecified kind", err, connect.CodeInvalidArgument)
 
 	after := all(t, c)
-	if !after.equal(before) {
-		t.Errorf("rejected links changed the planner: revision %d → %d", before.revision, after.revision)
+	if !after.Equal(before.Snapshot) {
+		t.Errorf("rejected links changed the planner: revision %d → %d", before.Revision, after.Revision)
 	}
 	wantLinks(t, "after", after.task(t, x.GetId()), noLinks)
 	wantLinks(t, "after", after.task(t, y.GetId()), noLinks)
@@ -95,17 +95,17 @@ func TestAC4_SelfLinkRejected(t *testing.T) {
 // the same pair as a soft link succeeds.
 func TestAC5_CycleRejected(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Design", nil)
-	b := add(t, c, "Build", nil)
-	cc := add(t, c, "Release", nil)
+	a := harness.Add(t, c, clientA, "Design", nil)
+	b := harness.Add(t, c, clientA, "Build", nil)
+	cc := harness.Add(t, c, clientA, "Release", nil)
 	link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)  // A blocks B
 	link(t, c, clientA, cc.GetId(), b.GetId(), blockedBy) // B blocks C
 	before := all(t, c)
 
 	_, err := linkErr(c, clientA, a.GetId(), cc.GetId(), blockedBy) // C blocks A: A → B → C → A
 	wantCode(t, "A blocked by C", err, connect.CodeFailedPrecondition)
-	if after := all(t, c); !after.equal(before) {
-		t.Errorf("a rejected cycle changed the planner: revision %d → %d", before.revision, after.revision)
+	if after := all(t, c); !after.Equal(before.Snapshot) {
+		t.Errorf("a rejected cycle changed the planner: revision %d → %d", before.Revision, after.Revision)
 	}
 
 	link(t, c, clientA, a.GetId(), cc.GetId(), dependsOn)
@@ -120,8 +120,8 @@ func TestAC5_CycleRejected(t *testing.T) {
 // replaces the link.
 func TestAC6_OneLinkPerPairReplace(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Book flights", nil)
-	b := add(t, c, "Book hotel", nil)
+	a := harness.Add(t, c, clientA, "Book flights", nil)
+	b := harness.Add(t, c, clientA, "Book hotel", nil)
 	link(t, c, clientA, b.GetId(), a.GetId(), dependsOn) // B depends on A
 
 	// Another kind: B blocked by A replaces it.
@@ -146,9 +146,9 @@ func TestAC6_OneLinkPerPairReplace(t *testing.T) {
 // changes nothing, and records no undo step.
 func TestAC7_IdempotentLinkAndUnlink(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Get keys", nil)
-	b := add(t, c, "Open office", nil)
-	other := add(t, c, "Water plants", nil)
+	a := harness.Add(t, c, clientA, "Get keys", nil)
+	b := harness.Add(t, c, clientA, "Open office", nil)
+	other := harness.Add(t, c, clientA, "Water plants", nil)
 	first := link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 	before := all(t, c)
 
@@ -159,8 +159,8 @@ func TestAC7_IdempotentLinkAndUnlink(t *testing.T) {
 	if n := len(again.GetUpserted()); n != 0 {
 		t.Errorf("same link again: %d upserted tasks, want none", n)
 	}
-	if after := all(t, c); !after.equal(before) {
-		t.Errorf("same link again changed the planner: revision %d → %d", before.revision, after.revision)
+	if after := all(t, c); !after.Equal(before.Snapshot) {
+		t.Errorf("same link again changed the planner: revision %d → %d", before.Revision, after.Revision)
 	}
 
 	for _, pair := range [][2]string{{a.GetId(), other.GetId()}, {other.GetId(), b.GetId()}} {
@@ -172,12 +172,12 @@ func TestAC7_IdempotentLinkAndUnlink(t *testing.T) {
 			t.Errorf("unlink of a missing link: %d upserted tasks, want none", n)
 		}
 	}
-	if after := all(t, c); !after.equal(before) {
-		t.Errorf("unlink of a missing link changed the planner: revision %d → %d", before.revision, after.revision)
+	if after := all(t, c); !after.Equal(before.Snapshot) {
+		t.Errorf("unlink of a missing link changed the planner: revision %d → %d", before.Revision, after.Revision)
 	}
 
 	// No step was recorded by the no-ops: one Undo reverts the original link.
-	undo(t, c, clientA)
+	harness.Undo(t, c, clientA)
 	s := all(t, c)
 	wantLinks(t, "after one undo", s.task(t, b.GetId()), noLinks)
 	wantBlocked(t, "after one undo", s.task(t, b.GetId()), false)
@@ -187,8 +187,8 @@ func TestAC7_IdempotentLinkAndUnlink(t *testing.T) {
 // AC-8: removing a link removes it from both tasks and unblocks the dependent.
 func TestAC8_Unlink(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Sign contract", nil)
-	b := add(t, c, "Start project", nil)
+	a := harness.Add(t, c, clientA, "Sign contract", nil)
+	b := harness.Add(t, c, clientA, "Start project", nil)
 	linked := link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 
 	// Either end can name the pair.
@@ -209,9 +209,9 @@ func TestAC8_Unlink(t *testing.T) {
 // AC-11: a link naming an unknown or deleted task fails with NotFound and no link exists.
 func TestAC11_UnknownOrDeletedTaskRejected(t *testing.T) {
 	c := harness.NewClient(t)
-	live := add(t, c, "Live task", nil)
-	deleted := add(t, c, "Deleted task", nil)
-	remove(t, c, clientA, deleted.GetId())
+	live := harness.Add(t, c, clientA, "Live task", nil)
+	deleted := harness.Add(t, c, clientA, "Deleted task", nil)
+	harness.Remove(t, c, clientA, deleted.GetId())
 	unknown := uuid.NewString()
 	before := all(t, c)
 
@@ -232,13 +232,13 @@ func TestAC11_UnknownOrDeletedTaskRejected(t *testing.T) {
 	}
 
 	after := all(t, c)
-	if !after.equal(before) {
-		t.Errorf("rejected links changed the planner: revision %d → %d", before.revision, after.revision)
+	if !after.Equal(before.Snapshot) {
+		t.Errorf("rejected links changed the planner: revision %d → %d", before.Revision, after.Revision)
 	}
 	wantLinks(t, "after", after.task(t, live.GetId()), noLinks)
 
 	// No link to the deleted task was stored either: bringing it back shows none.
-	undo(t, c, clientA)
+	harness.Undo(t, c, clientA)
 	s := all(t, c)
 	wantLinks(t, "after undoing the delete", s.task(t, deleted.GetId()), noLinks)
 	wantLinks(t, "after undoing the delete", s.task(t, live.GetId()), noLinks)

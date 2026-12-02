@@ -27,9 +27,9 @@ import (
 // it and uncompleting a blocker blocks it again.
 func TestAC2_CompletingTheBlockerUnblocks(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Get quote A", nil)
-	cc := add(t, c, "Get quote C", dayOffset(-2)) // carried over from an earlier day
-	b := add(t, c, "Choose supplier", nil)
+	a := harness.Add(t, c, clientA, "Get quote A", nil)
+	cc := harness.Add(t, c, clientA, "Get quote C", harness.DayOffset(-2)) // carried over from an earlier day
+	b := harness.Add(t, c, clientA, "Choose supplier", nil)
 	link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 	link(t, c, clientA, b.GetId(), cc.GetId(), blockedBy)
 	wantBlocked(t, "blocked by A and C", all(t, c).task(t, b.GetId()), true)
@@ -39,11 +39,11 @@ func TestAC2_CompletingTheBlockerUnblocks(t *testing.T) {
 		do      func()
 		blocked bool
 	}{
-		{"A completed", func() { complete(t, c, clientA, a.GetId()) }, true},
-		{"C completed too", func() { complete(t, c, clientA, cc.GetId()) }, false},
-		{"C uncompleted", func() { uncomplete(t, c, clientA, cc.GetId()) }, true},
-		{"C's uncomplete undone", func() { undo(t, c, clientA) }, false},
-		{"C's uncomplete redone", func() { redo(t, c, clientA) }, true},
+		{"A completed", func() { harness.Complete(t, c, clientA, a.GetId()) }, true},
+		{"C completed too", func() { harness.Complete(t, c, clientA, cc.GetId()) }, false},
+		{"C uncompleted", func() { harness.Uncomplete(t, c, clientA, cc.GetId()) }, true},
+		{"C's uncomplete undone", func() { harness.Undo(t, c, clientA) }, false},
+		{"C's uncomplete redone", func() { harness.Redo(t, c, clientA) }, true},
 	}
 	for _, step := range steps {
 		step.do()
@@ -58,13 +58,13 @@ func TestAC2_CompletingTheBlockerUnblocks(t *testing.T) {
 // other task's title and day.
 func TestAC12_CrossDayLinks(t *testing.T) {
 	c := harness.NewClient(t)
-	later := dayOffset(5)
-	a := add(t, c, "Collect the parcel", later)
-	b := add(t, c, "Assemble the shelf", nil)
+	later := harness.DayOffset(5)
+	a := harness.Add(t, c, clientA, "Collect the parcel", later)
+	b := harness.Add(t, c, clientA, "Assemble the shelf", nil)
 	link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 
 	s := read(t, c, harness.Today, harness.Today)
-	if _, ok := s.tasks[a.GetId()]; ok {
+	if s.Find(a.GetId()) != nil {
 		t.Fatal("today's read lists A, which is planned in 5 days")
 	}
 	got := s.task(t, b.GetId())
@@ -88,9 +88,9 @@ func TestAC12_CrossDayLinks(t *testing.T) {
 // completed or uncompleted blocker, with their links and blocked state.
 func TestAC13_ChangesAreStreamed(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Fix the bug", nil)
-	b := add(t, c, "Release the fix", nil)
-	w := watch(t, c)
+	a := harness.Add(t, c, clientA, "Fix the bug", nil)
+	b := harness.Add(t, c, clientA, "Release the fix", nil)
+	w := harness.Watch(t, c)
 
 	hardB := map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy}
 	hardA := map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks}
@@ -104,13 +104,13 @@ func TestAC13_ChangesAreStreamed(t *testing.T) {
 		blocked bool
 	}{
 		{"link", func() uint64 { return link(t, c, clientB, b.GetId(), a.GetId(), blockedBy).GetRevision() }, hardB, hardA, true},
-		{"complete the blocker", func() uint64 { return complete(t, c, clientB, a.GetId()).GetRevision() }, hardB, nil, false},
-		{"uncomplete the blocker", func() uint64 { return uncomplete(t, c, clientB, a.GetId()).GetRevision() }, hardB, nil, true},
+		{"complete the blocker", func() uint64 { return harness.Complete(t, c, clientB, a.GetId()).GetRevision() }, hardB, nil, false},
+		{"uncomplete the blocker", func() uint64 { return harness.Uncomplete(t, c, clientB, a.GetId()).GetRevision() }, hardB, nil, true},
 		{"replace", func() uint64 { return link(t, c, clientB, b.GetId(), a.GetId(), dependsOn).GetRevision() }, softB, softA, false},
 		{"unlink", func() uint64 { return unlink(t, c, clientB, a.GetId(), b.GetId()).GetRevision() }, noLinks, noLinks, false},
 	}
 	for _, step := range steps {
-		ev := w.at(t, step.do())
+		ev := w.At(t, step.do())
 		if ev.GetOriginClientId() != clientB {
 			t.Errorf("%s: origin %q, want %q", step.name, ev.GetOriginClientId(), clientB)
 		}
@@ -126,8 +126,8 @@ func TestAC13_ChangesAreStreamed(t *testing.T) {
 // AC-15: a blocked task still counts as pending and can be started, edited and completed.
 func TestAC15_BlockedTasksStillPendingAndActionable(t *testing.T) {
 	c := harness.NewClient(t)
-	a := add(t, c, "Receive invoice", nil)
-	b := add(t, c, "Pay invoice", nil)
+	a := harness.Add(t, c, clientA, "Receive invoice", nil)
+	b := harness.Add(t, c, clientA, "Pay invoice", nil)
 	link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 	wantBlocked(t, "linked", all(t, c).task(t, b.GetId()), true)
 
@@ -135,7 +135,7 @@ func TestAC15_BlockedTasksStillPendingAndActionable(t *testing.T) {
 		t.Errorf("pending count = %d, want %d (A and the blocked B)", got, want)
 	}
 
-	started := start(t, c, clientA, b.GetId()).GetTask()
+	started := harness.Start(t, c, clientA, b.GetId()).GetTask()
 	if started.GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Errorf("start blocked B: phase %s, want %s", started.GetPhase(), dayplanv1.Phase_PHASE_DOING)
 	}
@@ -147,7 +147,7 @@ func TestAC15_BlockedTasksStillPendingAndActionable(t *testing.T) {
 	wantBlocked(t, "started and edited", got, true) // A is still unfinished
 	wantLinks(t, "started and edited", got, map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
 
-	done := complete(t, c, clientA, b.GetId()).GetTask()
+	done := harness.Complete(t, c, clientA, b.GetId()).GetTask()
 	if done.GetPhase() != dayplanv1.Phase_PHASE_DONE {
 		t.Errorf("complete blocked B: phase %s, want %s", done.GetPhase(), dayplanv1.Phase_PHASE_DONE)
 	}

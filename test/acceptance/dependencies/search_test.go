@@ -50,12 +50,12 @@ func distance(cand *dayplanv1.LinkCandidate) int {
 // closest first, never the task itself, and at most 20.
 func TestAC14_CandidateSearch(t *testing.T) {
 	c := harness.NewClient(t)
-	self := add(t, c, "Report review", nil) // matches the query, but is the task linking
-	add(t, c, "Write report", nil)
-	add(t, c, "Report taxes", dayOffset(5))
-	complete(t, c, clientA, add(t, c, "Report old", nil).GetId())
-	remove(t, c, clientA, add(t, c, "Report gone", nil).GetId())
-	add(t, c, "Unrelated", nil)
+	self := harness.Add(t, c, clientA, "Report review", nil) // matches the query, but is the task linking
+	harness.Add(t, c, clientA, "Write report", nil)
+	harness.Add(t, c, clientA, "Report taxes", harness.DayOffset(5))
+	harness.Complete(t, c, clientA, harness.Add(t, c, clientA, "Report old", nil).GetId())
+	harness.Remove(t, c, clientA, harness.Add(t, c, clientA, "Report gone", nil).GetId())
+	harness.Add(t, c, clientA, "Unrelated", nil)
 
 	for _, query := range []string{"report", "REPORT"} {
 		got := search(t, c, self.GetId(), query, harness.Today, 0)
@@ -77,7 +77,7 @@ func TestAC14_CandidateSearch(t *testing.T) {
 
 	// At most 20, the closest first, whatever page size is asked for.
 	for i := range 30 {
-		add(t, c, fmt.Sprintf("Report %02d", i), dayOffset(i%15-7))
+		harness.Add(t, c, clientA, fmt.Sprintf("Report %02d", i), harness.DayOffset(i%15-7))
 	}
 	for _, pageSize := range []int32{0, 20, 21, 1000} {
 		got := search(t, c, self.GetId(), "report", harness.Today, pageSize)

@@ -25,6 +25,8 @@ import (
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 )
 
+// Feature-specific helpers; the shared ones (Add, Complete, Undo, …) are in the harness.
+
 // client is the client ID used by the tests.
 const client = "client-a"
 
