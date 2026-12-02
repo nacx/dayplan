@@ -35,11 +35,11 @@ func withoutUpdatedAt(task *dayplanv1.Task) *dayplanv1.Task {
 // AC-1: SetPriority HIGH on a task with no priority shows HIGH in the response and the snapshot, and leaves its phase, day, order, title, notes and completion unchanged.
 func TestAC1_SetPriorityViaAPI(t *testing.T) {
 	c := harness.NewClient(t)
-	add(t, c, clientB, "First")
-	target := add(t, c, clientB, "Target")
-	add(t, c, clientB, "Last")
+	harness.Add(t, c, clientB, "First", nil)
+	target := harness.Add(t, c, clientB, "Target", nil)
+	harness.Add(t, c, clientB, "Last", nil)
 	setNotes(t, c, clientB, target.GetId(), "some notes")
-	start(t, c, clientB, target.GetId()) // a non-default phase, so a phase reset would show
+	harness.Start(t, c, clientB, target.GetId()) // a non-default phase, so a phase reset would show
 	before := today(t, c)
 	old := before.find(target.GetId())
 	if old.GetPriority() != none {
@@ -76,7 +76,7 @@ func TestAC1_SetPriorityViaAPI(t *testing.T) {
 // AC-2: SetPriority accepts LOW, MEDIUM, HIGH and UNSPECIFIED (none) in turn, and after each call the task has the requested level.
 func TestAC2_EveryLevelIsSettable(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Task")
+	task := harness.Add(t, c, clientA, "Task", nil)
 
 	for _, p := range []dayplanv1.Priority{low, medium, high, none} {
 		res := setPriority(t, c, clientA, task.GetId(), p)
@@ -93,7 +93,7 @@ func TestAC2_EveryLevelIsSettable(t *testing.T) {
 func TestAC3_PrioritySurvivesRestart(t *testing.T) {
 	stack := harness.NewStack(t, harness.NewSettableClock(harness.Now))
 	c := stack.Client()
-	task := add(t, c, clientA, "Task")
+	task := harness.Add(t, c, clientA, "Task", nil)
 	setPriority(t, c, clientA, task.GetId(), medium)
 
 	c = stack.Restart(t)
@@ -106,16 +106,16 @@ func TestAC3_PrioritySurvivesRestart(t *testing.T) {
 // AC-8: a client watching changes receives the task with its new priority when another client sets it.
 func TestAC8_OtherClientsSeeTheChange(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Task")
-	w := watch(t, c) // client B's stream
+	task := harness.Add(t, c, clientA, "Task", nil)
+	w := harness.Watch(t, c) // client B's stream
 
 	res := setPriority(t, c, clientA, task.GetId(), high)
 
-	ev := w.at(t, res.GetRevision())
+	ev := w.At(t, res.GetRevision())
 	if ev.GetOriginClientId() != clientA {
 		t.Errorf("event origin = %q, want %q", ev.GetOriginClientId(), clientA)
 	}
-	got := upserted(ev, task.GetId())
+	got := harness.Upserted(ev, task.GetId())
 	if got.GetPriority() != high {
 		t.Errorf("event task = %v, want priority %v", got, high)
 	}
@@ -127,10 +127,10 @@ func TestAC8_OtherClientsSeeTheChange(t *testing.T) {
 // AC-9: a task at HIGH keeps priority HIGH when it is completed and then reopened.
 func TestAC9_CompletedTasksKeepPriority(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Task")
+	task := harness.Add(t, c, clientA, "Task", nil)
 	setPriority(t, c, clientA, task.GetId(), high)
 
-	done := complete(t, c, clientA, task.GetId())
+	done := harness.Complete(t, c, clientA, task.GetId())
 	if got := done.GetTask(); got.GetPhase() != dayplanv1.Phase_PHASE_DONE || got.GetPriority() != high {
 		t.Errorf("completed task = %v, want done with priority %v", got, high)
 	}
@@ -138,7 +138,7 @@ func TestAC9_CompletedTasksKeepPriority(t *testing.T) {
 		t.Errorf("completed task in snapshot: priority = %v, want %v", got, high)
 	}
 
-	reopened := uncomplete(t, c, clientA, task.GetId())
+	reopened := harness.Uncomplete(t, c, clientA, task.GetId())
 	if got := reopened.GetTask(); got.GetPhase() == dayplanv1.Phase_PHASE_DONE || got.GetPriority() != high {
 		t.Errorf("reopened task = %v, want not done with priority %v", got, high)
 	}

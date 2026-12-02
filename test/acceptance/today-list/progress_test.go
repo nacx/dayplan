@@ -25,15 +25,6 @@ import (
 	"github.com/nacx/dayplan/test/acceptance/harness"
 )
 
-func start(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.StartTaskResponse {
-	t.Helper()
-	res, err := c.StartTask(context.Background(), connect.NewRequest(&dayplanv1.StartTaskRequest{ClientId: client, TaskId: id}))
-	if err != nil {
-		t.Fatalf("StartTask: %v", err)
-	}
-	return res.Msg
-}
-
 func stop(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.StopTaskResponse {
 	t.Helper()
 	res, err := c.StopTask(context.Background(), connect.NewRequest(&dayplanv1.StopTaskRequest{ClientId: client, TaskId: id}))
@@ -46,9 +37,9 @@ func stop(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id stri
 // In progress: a task goes todo → doing → done → todo, each step saved and undoable.
 func TestInProgressCycle(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Write report", nil)
+	task := harness.Add(t, c, clientA, "Write report", nil)
 
-	res := start(t, c, clientA, task.GetId())
+	res := harness.Start(t, c, clientA, task.GetId())
 	if res.GetTask().GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Fatalf("phase after start = %v, want doing", res.GetTask().GetPhase())
 	}
@@ -56,15 +47,15 @@ func TestInProgressCycle(t *testing.T) {
 		t.Fatalf("snapshot phase = %v, want doing", got.GetPhase())
 	}
 	// Starting again changes nothing.
-	if again := start(t, c, clientA, task.GetId()); again.GetRevision() != res.GetRevision() {
+	if again := harness.Start(t, c, clientA, task.GetId()); again.GetRevision() != res.GetRevision() {
 		t.Errorf("revision after a second start = %d, want unchanged %d", again.GetRevision(), res.GetRevision())
 	}
 
-	done := complete(t, c, clientA, task.GetId()).GetTask()
+	done := harness.Complete(t, c, clientA, task.GetId()).GetTask()
 	if done.GetPhase() != dayplanv1.Phase_PHASE_DONE || done.GetCompletedAt() == nil {
 		t.Fatalf("complete from doing = %v / %v, want done with completed_at", done.GetPhase(), done.GetCompletedAt())
 	}
-	if got := uncomplete(t, c, clientA, task.GetId()).GetTask(); got.GetPhase() != dayplanv1.Phase_PHASE_TODO {
+	if got := harness.Uncomplete(t, c, clientA, task.GetId()).GetTask(); got.GetPhase() != dayplanv1.Phase_PHASE_TODO {
 		t.Fatalf("phase after uncomplete = %v, want todo", got.GetPhase())
 	}
 }
@@ -72,10 +63,10 @@ func TestInProgressCycle(t *testing.T) {
 // Starting a done task reopens it in progress; stopping returns it to todo.
 func TestStartDoneAndStop(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Call mum", nil)
-	complete(t, c, clientA, task.GetId())
+	task := harness.Add(t, c, clientA, "Call mum", nil)
+	harness.Complete(t, c, clientA, task.GetId())
 
-	started := start(t, c, clientA, task.GetId()).GetTask()
+	started := harness.Start(t, c, clientA, task.GetId()).GetTask()
 	if started.GetPhase() != dayplanv1.Phase_PHASE_DOING || started.GetCompletedAt() != nil {
 		t.Fatalf("start of a done task = %v / %v, want doing with no completed_at", started.GetPhase(), started.GetCompletedAt())
 	}
@@ -92,19 +83,19 @@ func TestStartDoneAndStop(t *testing.T) {
 // Undo reverts a start and a stop like any other step; redo re-applies it.
 func TestUndoStartAndStop(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Plan sprint", nil)
-	start(t, c, clientA, task.GetId())
+	task := harness.Add(t, c, clientA, "Plan sprint", nil)
+	harness.Start(t, c, clientA, task.GetId())
 	stop(t, c, clientA, task.GetId())
 
-	undo(t, c, clientA)
+	harness.Undo(t, c, clientA)
 	if got := today(t, c).find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Fatalf("after undoing the stop: phase = %v, want doing", got.GetPhase())
 	}
-	undo(t, c, clientA)
+	harness.Undo(t, c, clientA)
 	if got := today(t, c).find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_TODO {
 		t.Fatalf("after undoing the start: phase = %v, want todo", got.GetPhase())
 	}
-	redo(t, c, clientA)
+	harness.Redo(t, c, clientA)
 	if got := today(t, c).find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Fatalf("after redo: phase = %v, want doing", got.GetPhase())
 	}
@@ -113,8 +104,8 @@ func TestUndoStartAndStop(t *testing.T) {
 // A task in progress from an earlier day is carried over into today, like any unfinished one.
 func TestInProgressCarriesOver(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Long refactor", dayOffset(-1))
-	start(t, c, clientA, task.GetId())
+	task := harness.Add(t, c, clientA, "Long refactor", harness.DayOffset(-1))
+	harness.Start(t, c, clientA, task.GetId())
 	if got := today(t, c).find(task.GetId()); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Fatalf("carried-over task = %v, want it in today's view in progress", got)
 	}

@@ -28,27 +28,27 @@ import (
 // AC-4: a task at LOW set to HIGH by client A is LOW after A's Undo and HIGH again after A's Redo.
 func TestAC4_UndoAndRedoPriorityChange(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientB, "Task")
+	task := harness.Add(t, c, clientB, "Task", nil)
 	setPriority(t, c, clientB, task.GetId(), low)
 	set := setPriority(t, c, clientA, task.GetId(), high)
-	w := watch(t, c)
+	w := harness.Watch(t, c)
 
-	u := undo(t, c, clientA)
+	u := harness.Undo(t, c, clientA)
 	if got := priorityOf(t, c, task.GetId()); got != low {
 		t.Errorf("after undo: priority = %v, want %v", got, low)
 	}
 	if u.GetRevision() <= set.GetRevision() {
 		t.Errorf("undo revision = %d, want after %d", u.GetRevision(), set.GetRevision())
 	}
-	if got := upserted(w.at(t, u.GetRevision()), task.GetId()); got.GetPriority() != low {
+	if got := harness.Upserted(w.At(t, u.GetRevision()), task.GetId()); got.GetPriority() != low {
 		t.Errorf("undo event task = %v, want priority %v", got, low)
 	}
 
-	r := redo(t, c, clientA)
+	r := harness.Redo(t, c, clientA)
 	if got := priorityOf(t, c, task.GetId()); got != high {
 		t.Errorf("after redo: priority = %v, want %v", got, high)
 	}
-	if got := upserted(w.at(t, r.GetRevision()), task.GetId()); got.GetPriority() != high {
+	if got := harness.Upserted(w.At(t, r.GetRevision()), task.GetId()); got.GetPriority() != high {
 		t.Errorf("redo event task = %v, want priority %v", got, high)
 	}
 }
@@ -57,20 +57,20 @@ func TestAC4_UndoAndRedoPriorityChange(t *testing.T) {
 func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 	t.Run("a run on one task is one step", func(t *testing.T) {
 		c := harness.NewClient(t)
-		task := add(t, c, clientB, "Task")
+		task := harness.Add(t, c, clientB, "Task", nil)
 
 		setPriority(t, c, clientA, task.GetId(), low)
 		setPriority(t, c, clientA, task.GetId(), medium)
 		setPriority(t, c, clientA, task.GetId(), high)
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 
 		if got := priorityOf(t, c, task.GetId()); got != none {
 			t.Errorf("after one undo: priority = %v, want %v (before the run)", got, none)
 		}
-		if res := undo(t, c, clientA); len(res.GetUpserted()) != 0 || len(res.GetRemovedIds()) != 0 {
+		if res := harness.Undo(t, c, clientA); len(res.GetUpserted()) != 0 || len(res.GetRemovedIds()) != 0 {
 			t.Errorf("second undo = %v, want nothing left to undo", res)
 		}
-		redo(t, c, clientA) // the first undo's step, after the empty second undo
+		harness.Redo(t, c, clientA) // the first undo's step, after the empty second undo
 		if got := priorityOf(t, c, task.GetId()); got != high {
 			t.Errorf("after redo: priority = %v, want %v (the end of the run)", got, high)
 		}
@@ -78,13 +78,13 @@ func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 
 	t.Run("a change to another task splits the run", func(t *testing.T) {
 		c := harness.NewClient(t)
-		t1 := add(t, c, clientB, "T1")
-		t2 := add(t, c, clientB, "T2")
+		t1 := harness.Add(t, c, clientB, "T1", nil)
+		t2 := harness.Add(t, c, clientB, "T2", nil)
 
 		setPriority(t, c, clientA, t1.GetId(), low)
 		setPriority(t, c, clientA, t2.GetId(), low)
 		setPriority(t, c, clientA, t1.GetId(), medium)
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 
 		if got := priorityOf(t, c, t1.GetId()); got != low {
 			t.Errorf("T1 after one undo = %v, want %v (only the last T1 change undone)", got, low)
@@ -96,13 +96,13 @@ func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 
 	t.Run("another action splits the run", func(t *testing.T) {
 		c := harness.NewClient(t)
-		task := add(t, c, clientB, "Task")
-		other := add(t, c, clientB, "Other")
+		task := harness.Add(t, c, clientB, "Task", nil)
+		other := harness.Add(t, c, clientB, "Other", nil)
 
 		setPriority(t, c, clientA, task.GetId(), low)
-		complete(t, c, clientA, other.GetId())
+		harness.Complete(t, c, clientA, other.GetId())
 		setPriority(t, c, clientA, task.GetId(), medium)
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 
 		if got := priorityOf(t, c, task.GetId()); got != low {
 			t.Errorf("after one undo: priority = %v, want %v (only the change after the other action)", got, low)
@@ -114,14 +114,14 @@ func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 
 	t.Run("undo and redo end the run", func(t *testing.T) {
 		c := harness.NewClient(t)
-		task := add(t, c, clientB, "Task")
+		task := harness.Add(t, c, clientB, "Task", nil)
 
 		setPriority(t, c, clientA, task.GetId(), low)
 		setPriority(t, c, clientA, task.GetId(), medium)
-		undo(t, c, clientA)
-		redo(t, c, clientA)
+		harness.Undo(t, c, clientA)
+		harness.Redo(t, c, clientA)
 		setPriority(t, c, clientA, task.GetId(), high)
-		undo(t, c, clientA)
+		harness.Undo(t, c, clientA)
 
 		if got := priorityOf(t, c, task.GetId()); got != medium {
 			t.Errorf("after one undo: priority = %v, want %v (the change after the redo is its own step)", got, medium)
@@ -132,12 +132,12 @@ func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 // AC-6: SetPriority with the priority a task already has changes nothing, publishes no change event and records no undo step.
 func TestAC6_SamePriorityIsNoOp(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientB, "Task")
-	other := add(t, c, clientB, "Other")
+	task := harness.Add(t, c, clientB, "Task", nil)
+	other := harness.Add(t, c, clientB, "Other", nil)
 	setPriority(t, c, clientA, task.GetId(), medium)
-	complete(t, c, clientA, other.GetId()) // the previous action of A
+	harness.Complete(t, c, clientA, other.GetId()) // the previous action of A
 	before := today(t, c)
-	w := watch(t, c)
+	w := harness.Watch(t, c)
 
 	res := setPriority(t, c, clientA, task.GetId(), medium)
 
@@ -153,12 +153,12 @@ func TestAC6_SamePriorityIsNoOp(t *testing.T) {
 
 	// The next event on the stream is a later real change, not the no-op.
 	marker := setNotes(t, c, clientB, other.GetId(), "marker")
-	if ev := w.next(t); ev.GetOriginClientId() != clientB || upserted(ev, other.GetId()) == nil {
+	if ev := w.Next(t); ev.GetOriginClientId() != clientB || harness.Upserted(ev, other.GetId()) == nil {
 		t.Errorf("first event after the no-op = %v, want clientB's marker change %v", ev, marker)
 	}
 
 	// A's Undo undoes the previous action (the complete), not the no-op.
-	undo(t, c, clientA)
+	harness.Undo(t, c, clientA)
 	snap := today(t, c)
 	if got := snap.find(other.GetId()); got.GetCompletedAt() != nil {
 		t.Errorf("after undo: other task = %v, want the complete undone", got)

@@ -35,26 +35,10 @@ const (
 	clientB = "client-b"
 )
 
-// dayOffset returns the calendar day n days from harness.Today (negative is in the past).
-func dayOffset(n int) *date.Date {
-	d := harness.Now.AddDate(0, 0, n)
-	return &date.Date{Year: int32(d.Year()), Month: int32(d.Month()), Day: int32(d.Day())} //nolint:gosec // calendar values fit in int32
-}
-
 // isToday reports whether ts falls on harness.Today in local time.
 func isToday(ts interface{ AsTime() time.Time }) bool {
 	y, m, d := ts.AsTime().In(time.Local).Date()
 	return y == harness.Now.Year() && m == harness.Now.Month() && d == harness.Now.Day()
-}
-
-// add adds a task for client on day (nil = no day, i.e. today) and returns it.
-func add(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, title string, day *date.Date) *dayplanv1.Task {
-	t.Helper()
-	res, err := c.AddTask(context.Background(), connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: client, Title: title, Day: day}))
-	if err != nil {
-		t.Fatalf("AddTask(%q): %v", title, err)
-	}
-	return res.Msg.GetTask()
 }
 
 // updateReq builds an UpdateTask request for the task id with the given fields and mask paths.
@@ -82,56 +66,6 @@ func setNotes(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id,
 	res, err := c.UpdateTask(context.Background(), updateReq(client, id, "", notes, "notes"))
 	if err != nil {
 		t.Fatalf("UpdateTask(notes %q): %v", notes, err)
-	}
-	return res.Msg
-}
-
-// complete marks a task done.
-func complete(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.CompleteTaskResponse {
-	t.Helper()
-	res, err := c.CompleteTask(context.Background(), connect.NewRequest(&dayplanv1.CompleteTaskRequest{ClientId: client, TaskId: id}))
-	if err != nil {
-		t.Fatalf("CompleteTask: %v", err)
-	}
-	return res.Msg
-}
-
-// uncomplete marks a task not done.
-func uncomplete(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.UncompleteTaskResponse {
-	t.Helper()
-	res, err := c.UncompleteTask(context.Background(), connect.NewRequest(&dayplanv1.UncompleteTaskRequest{ClientId: client, TaskId: id}))
-	if err != nil {
-		t.Fatalf("UncompleteTask: %v", err)
-	}
-	return res.Msg
-}
-
-// remove deletes a task.
-func remove(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.DeleteTaskResponse {
-	t.Helper()
-	res, err := c.DeleteTask(context.Background(), connect.NewRequest(&dayplanv1.DeleteTaskRequest{ClientId: client, TaskId: id}))
-	if err != nil {
-		t.Fatalf("DeleteTask: %v", err)
-	}
-	return res.Msg
-}
-
-// undo calls Undo for client.
-func undo(t *testing.T, c dayplanv1connect.PlannerServiceClient, client string) *dayplanv1.UndoResponse {
-	t.Helper()
-	res, err := c.Undo(context.Background(), connect.NewRequest(&dayplanv1.UndoRequest{ClientId: client}))
-	if err != nil {
-		t.Fatalf("Undo(%s): %v", client, err)
-	}
-	return res.Msg
-}
-
-// redo calls Redo for client.
-func redo(t *testing.T, c dayplanv1connect.PlannerServiceClient, client string) *dayplanv1.RedoResponse {
-	t.Helper()
-	res, err := c.Redo(context.Background(), connect.NewRequest(&dayplanv1.RedoRequest{ClientId: client}))
-	if err != nil {
-		t.Fatalf("Redo(%s): %v", client, err)
 	}
 	return res.Msg
 }
@@ -213,58 +147,4 @@ func snapshotRange(t *testing.T, c dayplanv1connect.PlannerServiceClient, from, 
 			return out
 		}
 	}
-}
-
-// watcher is an open WatchChanges stream whose baseline message has been consumed.
-type watcher struct {
-	stream *connect.ServerStreamForClient[dayplanv1.WatchChangesResponse]
-}
-
-// watch subscribes to WatchChanges and consumes the baseline message.
-func watch(t *testing.T, c dayplanv1connect.PlannerServiceClient) *watcher {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	t.Cleanup(cancel)
-	stream, err := c.WatchChanges(ctx, connect.NewRequest(&dayplanv1.WatchChangesRequest{}))
-	if err != nil {
-		t.Fatalf("WatchChanges: %v", err)
-	}
-	t.Cleanup(func() { _ = stream.Close() })
-	if !stream.Receive() {
-		t.Fatalf("WatchChanges: no baseline message: %v", stream.Err())
-	}
-	return &watcher{stream: stream}
-}
-
-// next returns the next change event.
-func (w *watcher) next(t *testing.T) *dayplanv1.WatchChangesResponse {
-	t.Helper()
-	if !w.stream.Receive() {
-		t.Fatalf("WatchChanges: no change event: %v", w.stream.Err())
-	}
-	return w.stream.Msg()
-}
-
-// at skips events older than revision and returns the event published at revision.
-func (w *watcher) at(t *testing.T, revision uint64) *dayplanv1.WatchChangesResponse {
-	t.Helper()
-	for {
-		ev := w.next(t)
-		switch {
-		case ev.GetRevision() == revision:
-			return ev
-		case ev.GetRevision() > revision:
-			t.Fatalf("WatchChanges: no event at revision %d (got %d: %v)", revision, ev.GetRevision(), ev)
-		}
-	}
-}
-
-// upserted returns the task with the given id among the event's upserted tasks, or nil.
-func upserted(ev interface{ GetUpserted() []*dayplanv1.Task }, id string) *dayplanv1.Task {
-	for _, task := range ev.GetUpserted() {
-		if task.GetId() == id {
-			return task
-		}
-	}
-	return nil
 }

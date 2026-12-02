@@ -34,9 +34,9 @@ type fixture struct {
 func newFixture(t *testing.T, c dayplanv1connect.PlannerServiceClient) fixture {
 	t.Helper()
 	f := fixture{
-		first:  add(t, c, clientB, "First", nil),
-		target: add(t, c, clientB, "Target", nil),
-		last:   add(t, c, clientB, "Last", nil),
+		first:  harness.Add(t, c, clientB, "First", nil),
+		target: harness.Add(t, c, clientB, "Target", nil),
+		last:   harness.Add(t, c, clientB, "Last", nil),
 	}
 	f.target = setNotes(t, c, clientB, f.target.GetId(), "old notes").GetTask()
 	return f
@@ -60,7 +60,7 @@ var intents = []intent{
 	{
 		name: "add",
 		do: func(t *testing.T, c dayplanv1connect.PlannerServiceClient, _ fixture) (string, uint64) {
-			task := add(t, c, clientA, "New", nil)
+			task := harness.Add(t, c, clientA, "New", nil)
 			return task.GetId(), today(t, c).revision
 		},
 		adds: true,
@@ -80,22 +80,22 @@ var intents = []intent{
 	{
 		name: "complete",
 		do: func(t *testing.T, c dayplanv1connect.PlannerServiceClient, f fixture) (string, uint64) {
-			return f.target.GetId(), complete(t, c, clientA, f.target.GetId()).GetRevision()
+			return f.target.GetId(), harness.Complete(t, c, clientA, f.target.GetId()).GetRevision()
 		},
 	},
 	{
 		name: "uncomplete",
 		setup: func(t *testing.T, c dayplanv1connect.PlannerServiceClient, f fixture) {
-			complete(t, c, clientB, f.target.GetId())
+			harness.Complete(t, c, clientB, f.target.GetId())
 		},
 		do: func(t *testing.T, c dayplanv1connect.PlannerServiceClient, f fixture) (string, uint64) {
-			return f.target.GetId(), uncomplete(t, c, clientA, f.target.GetId()).GetRevision()
+			return f.target.GetId(), harness.Uncomplete(t, c, clientA, f.target.GetId()).GetRevision()
 		},
 	},
 	{
 		name: "delete",
 		do: func(t *testing.T, c dayplanv1connect.PlannerServiceClient, f fixture) (string, uint64) {
-			return f.target.GetId(), remove(t, c, clientA, f.target.GetId()).GetRevision()
+			return f.target.GetId(), harness.Remove(t, c, clientA, f.target.GetId()).GetRevision()
 		},
 	},
 }
@@ -114,9 +114,9 @@ func TestAC7_UndoEachIntent(t *testing.T) {
 			if after := today(t, c); after.sameTasks(before) {
 				t.Fatalf("the intent changed nothing: %v", after.tasks)
 			}
-			w := watch(t, c)
+			w := harness.Watch(t, c)
 
-			res := undo(t, c, clientA)
+			res := harness.Undo(t, c, clientA)
 
 			restored := today(t, c)
 			if !restored.sameTasks(before) {
@@ -125,7 +125,7 @@ func TestAC7_UndoEachIntent(t *testing.T) {
 			if res.GetRevision() <= rev {
 				t.Errorf("undo revision = %d, want after the intent's %d", res.GetRevision(), rev)
 			}
-			ev := w.at(t, res.GetRevision())
+			ev := w.At(t, res.GetRevision())
 			if ev.GetOriginClientId() != clientA {
 				t.Errorf("event origin = %q, want %q", ev.GetOriginClientId(), clientA)
 			}
@@ -139,10 +139,10 @@ func TestAC7_UndoEachIntent(t *testing.T) {
 				return
 			}
 			want := before.find(id)
-			if got := upserted(ev, id); !proto.Equal(got, want) {
+			if got := harness.Upserted(ev, id); !proto.Equal(got, want) {
 				t.Errorf("event task = %v, want the prior state %v", got, want)
 			}
-			if got := upserted(res, id); !proto.Equal(got, want) {
+			if got := harness.Upserted(res, id); !proto.Equal(got, want) {
 				t.Errorf("undo response task = %v, want the prior state %v", got, want)
 			}
 		})
@@ -160,10 +160,10 @@ func TestAC8_Redo(t *testing.T) {
 			}
 			_, _ = in.do(t, c, f)
 			applied := today(t, c)
-			undone := undo(t, c, clientA)
-			w := watch(t, c)
+			undone := harness.Undo(t, c, clientA)
+			w := harness.Watch(t, c)
 
-			res := redo(t, c, clientA)
+			res := harness.Redo(t, c, clientA)
 
 			if got := today(t, c); !got.sameTasks(applied) {
 				t.Errorf("after redo the list is not the re-applied state:\nwant %v\ngot  %v", applied.tasks, got.tasks)
@@ -171,7 +171,7 @@ func TestAC8_Redo(t *testing.T) {
 			if res.GetRevision() <= undone.GetRevision() {
 				t.Errorf("redo revision = %d, want after the undo's %d", res.GetRevision(), undone.GetRevision())
 			}
-			if ev := w.at(t, res.GetRevision()); ev.GetOriginClientId() != clientA {
+			if ev := w.At(t, res.GetRevision()); ev.GetOriginClientId() != clientA {
 				t.Errorf("event origin = %q, want %q", ev.GetOriginClientId(), clientA)
 			}
 		})
@@ -181,11 +181,11 @@ func TestAC8_Redo(t *testing.T) {
 		c := harness.NewClient(t)
 		f := newFixture(t, c)
 		setTitle(t, c, clientA, f.target.GetId(), "Renamed")
-		undo(t, c, clientA)
-		complete(t, c, clientA, f.first.GetId())
+		harness.Undo(t, c, clientA)
+		harness.Complete(t, c, clientA, f.first.GetId())
 		before := today(t, c)
 
-		res := redo(t, c, clientA)
+		res := harness.Redo(t, c, clientA)
 
 		if res.GetRevision() != before.revision || len(res.GetUpserted()) != 0 || len(res.GetRemovedIds()) != 0 {
 			t.Errorf("redo after a new intent = %v, want nothing redone at revision %d", res, before.revision)
@@ -202,13 +202,13 @@ func TestAC8_Redo(t *testing.T) {
 // AC-9: undo reverts only the calling client's changes, newest first.
 func TestAC9_UndoPerClientOrdered(t *testing.T) {
 	c := harness.NewClient(t)
-	a1 := add(t, c, clientA, "A1", nil)
+	a1 := harness.Add(t, c, clientA, "A1", nil)
 	setTitle(t, c, clientA, a1.GetId(), "A1 edited")
-	b1 := add(t, c, clientB, "B1", nil)
+	b1 := harness.Add(t, c, clientB, "B1", nil)
 	b1Before := today(t, c).find(b1.GetId())
 
 	// First undo by A: its newest change (the title edit) only.
-	res := undo(t, c, clientA)
+	res := harness.Undo(t, c, clientA)
 	snap := today(t, c)
 	if got := snap.find(a1.GetId()); !proto.Equal(got, a1) {
 		t.Errorf("after A's first undo: A1 = %v, want %v", got, a1)
@@ -216,12 +216,12 @@ func TestAC9_UndoPerClientOrdered(t *testing.T) {
 	if got := snap.find(b1.GetId()); !proto.Equal(got, b1Before) {
 		t.Errorf("after A's first undo: B's task = %v, want untouched %v", got, b1Before)
 	}
-	if upserted(res, b1.GetId()) != nil || slices.Contains(res.GetRemovedIds(), b1.GetId()) {
+	if harness.Upserted(res, b1.GetId()) != nil || slices.Contains(res.GetRemovedIds(), b1.GetId()) {
 		t.Errorf("A's undo touched B's task: %v", res)
 	}
 
 	// Second undo by A: the add.
-	undo(t, c, clientA)
+	harness.Undo(t, c, clientA)
 	snap = today(t, c)
 	if snap.find(a1.GetId()) != nil {
 		t.Errorf("after A's second undo: A1 still present")
@@ -231,10 +231,10 @@ func TestAC9_UndoPerClientOrdered(t *testing.T) {
 	}
 
 	// A has nothing left; B's own history is intact.
-	if res := undo(t, c, clientA); len(res.GetUpserted()) != 0 || len(res.GetRemovedIds()) != 0 {
+	if res := harness.Undo(t, c, clientA); len(res.GetUpserted()) != 0 || len(res.GetRemovedIds()) != 0 {
 		t.Errorf("A's third undo = %v, want nothing undone", res)
 	}
-	if res := undo(t, c, clientB); !slices.Contains(res.GetRemovedIds(), b1.GetId()) {
+	if res := harness.Undo(t, c, clientB); !slices.Contains(res.GetRemovedIds(), b1.GetId()) {
 		t.Errorf("B's undo = %v, want B1 removed", res)
 	}
 	if snap := today(t, c); len(snap.tasks) != 0 {
@@ -247,13 +247,13 @@ func TestAC10_EmptyHistory(t *testing.T) {
 	c := harness.NewClient(t)
 	f := newFixture(t, c) // history for clientB only
 	before := today(t, c)
-	w := watch(t, c)
+	w := harness.Watch(t, c)
 
-	u := undo(t, c, clientA)
+	u := harness.Undo(t, c, clientA)
 	if u.GetRevision() != before.revision || len(u.GetUpserted()) != 0 || len(u.GetRemovedIds()) != 0 {
 		t.Errorf("undo = %v, want nothing undone at revision %d", u, before.revision)
 	}
-	r := redo(t, c, clientA)
+	r := harness.Redo(t, c, clientA)
 	if r.GetRevision() != before.revision || len(r.GetUpserted()) != 0 || len(r.GetRemovedIds()) != 0 {
 		t.Errorf("redo = %v, want nothing redone at revision %d", r, before.revision)
 	}
@@ -262,8 +262,8 @@ func TestAC10_EmptyHistory(t *testing.T) {
 	}
 
 	// The next event on the stream is a later real change, not the empty undo/redo.
-	marker := complete(t, c, clientB, f.first.GetId())
-	if ev := w.next(t); ev.GetRevision() != marker.GetRevision() || ev.GetOriginClientId() != clientB {
+	marker := harness.Complete(t, c, clientB, f.first.GetId())
+	if ev := w.Next(t); ev.GetRevision() != marker.GetRevision() || ev.GetOriginClientId() != clientB {
 		t.Errorf("first event after the empty undo/redo = %v, want the complete at revision %d", ev, marker.GetRevision())
 	}
 }

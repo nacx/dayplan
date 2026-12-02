@@ -31,10 +31,10 @@ import (
 func TestAC11_ErrorsChangeNothing(t *testing.T) {
 	ctx := context.Background()
 	c := harness.NewClient(t)
-	live := add(t, c, clientA, "Live", nil)
+	live := harness.Add(t, c, clientA, "Live", nil)
 	setNotes(t, c, clientA, live.GetId(), "notes")
-	deleted := add(t, c, clientA, "Deleted", nil)
-	remove(t, c, clientA, deleted.GetId())
+	deleted := harness.Add(t, c, clientA, "Deleted", nil)
+	harness.Remove(t, c, clientA, deleted.GetId())
 	unknown := uuid.NewString()
 	tooLong := strings.Repeat("a", 1001)
 	tooLongNotes := strings.Repeat("n", 100_001)
@@ -147,7 +147,7 @@ func TestAC11_LimitsCountCharacters(t *testing.T) {
 	c := harness.NewClient(t)
 	atLimit := strings.Repeat("日", 1000)
 
-	task := add(t, c, clientA, atLimit, nil)
+	task := harness.Add(t, c, clientA, atLimit, nil)
 	if task.GetTitle() != atLimit {
 		t.Errorf("added title has %d characters, want 1000", len([]rune(task.GetTitle())))
 	}

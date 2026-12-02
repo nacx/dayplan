@@ -30,9 +30,9 @@ import (
 func TestAC7_InvalidRequestsAreRejected(t *testing.T) {
 	ctx := context.Background()
 	c := harness.NewClient(t)
-	live := add(t, c, clientA, "Live")
-	deleted := add(t, c, clientA, "Deleted")
-	remove(t, c, clientA, deleted.GetId())
+	live := harness.Add(t, c, clientA, "Live", nil)
+	deleted := harness.Add(t, c, clientA, "Deleted", nil)
+	harness.Remove(t, c, clientA, deleted.GetId())
 
 	call := func(req *dayplanv1.SetPriorityRequest) func() error {
 		return func() error {

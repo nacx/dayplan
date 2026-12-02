@@ -31,7 +31,7 @@ import (
 func TestAC1_AddGoesToToday(t *testing.T) {
 	c := harness.NewClient(t)
 
-	milk := add(t, c, clientA, "Buy milk", nil)
+	milk := harness.Add(t, c, clientA, "Buy milk", nil)
 	if milk.GetId() == "" || milk.GetTitle() != "Buy milk" {
 		t.Errorf("added task = %v, want an id and title %q", milk, "Buy milk")
 	}
@@ -50,7 +50,7 @@ func TestAC1_AddGoesToToday(t *testing.T) {
 	}
 
 	// A further add without a day goes to the end of today's order.
-	bread := add(t, c, clientA, "Buy bread", nil)
+	bread := harness.Add(t, c, clientA, "Buy bread", nil)
 	snap = today(t, c)
 	if got, want := snap.ids(), []string{milk.GetId(), bread.GetId()}; !slices.Equal(got, want) {
 		t.Errorf("today's order = %v, want %v (the newest add last)", got, want)
@@ -63,9 +63,9 @@ func TestAC1_AddGoesToToday(t *testing.T) {
 // AC-2: updating the title (mask = title) shows in the snapshot and a change event; notes are unchanged.
 func TestAC2_UpdateTitle(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Buy milk", nil)
+	task := harness.Add(t, c, clientA, "Buy milk", nil)
 	setNotes(t, c, clientA, task.GetId(), "2 litres")
-	w := watch(t, c)
+	w := harness.Watch(t, c)
 
 	// Fields outside the mask are ignored, so the notes sent here must not be applied.
 	res, err := c.UpdateTask(context.Background(), updateReq(clientA, task.GetId(), "Buy oat milk", "ignored", "title"))
@@ -84,11 +84,11 @@ func TestAC2_UpdateTitle(t *testing.T) {
 		t.Errorf("snapshot task = %v, want id, day and rank unchanged from %v", got, task)
 	}
 
-	ev := w.at(t, res.Msg.GetRevision())
+	ev := w.At(t, res.Msg.GetRevision())
 	if ev.GetOriginClientId() != clientA {
 		t.Errorf("event origin = %q, want %q", ev.GetOriginClientId(), clientA)
 	}
-	if e := upserted(ev, task.GetId()); e.GetTitle() != "Buy oat milk" || e.GetNotes() != "2 litres" {
+	if e := harness.Upserted(ev, task.GetId()); e.GetTitle() != "Buy oat milk" || e.GetNotes() != "2 litres" {
 		t.Errorf("event task = %v, want title %q and notes %q", e, "Buy oat milk", "2 litres")
 	}
 
@@ -121,8 +121,8 @@ func TestAC2_UpdateTitle(t *testing.T) {
 // AC-3: updating the notes (mask = notes) changes them and leaves the title unchanged.
 func TestAC3_UpdateNotes(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Buy milk", nil)
-	w := watch(t, c)
+	task := harness.Add(t, c, clientA, "Buy milk", nil)
+	w := harness.Watch(t, c)
 
 	// Fields outside the mask are ignored, so the title sent here must not be applied.
 	res, err := c.UpdateTask(context.Background(), updateReq(clientA, task.GetId(), "ignored", "2 litres\nsemi-skimmed", "notes"))
@@ -136,7 +136,7 @@ func TestAC3_UpdateNotes(t *testing.T) {
 	if got.GetNotes() != "2 litres\nsemi-skimmed" || got.GetTitle() != "Buy milk" {
 		t.Errorf("snapshot task = %v, want notes changed and title %q", got, "Buy milk")
 	}
-	if e := upserted(w.at(t, res.Msg.GetRevision()), task.GetId()); e.GetNotes() != "2 litres\nsemi-skimmed" || e.GetTitle() != "Buy milk" {
+	if e := harness.Upserted(w.At(t, res.Msg.GetRevision()), task.GetId()); e.GetNotes() != "2 litres\nsemi-skimmed" || e.GetTitle() != "Buy milk" {
 		t.Errorf("event task = %v, want notes changed and title %q", e, "Buy milk")
 	}
 
@@ -150,13 +150,13 @@ func TestAC3_UpdateNotes(t *testing.T) {
 // AC-4: completing a carried-over task keeps its day and creation time and records today's completion.
 func TestAC4_CompleteKeepsDayAndCreation(t *testing.T) {
 	c := harness.NewClient(t)
-	twoDaysAgo := dayOffset(-2)
-	task := add(t, c, clientA, "File taxes", twoDaysAgo)
+	twoDaysAgo := harness.DayOffset(-2)
+	task := harness.Add(t, c, clientA, "File taxes", twoDaysAgo)
 	if got := today(t, c).find(task.GetId()); got == nil {
 		t.Fatalf("unfinished task from two days ago is not carried over into today: %v", today(t, c).tasks)
 	}
 
-	res := complete(t, c, clientA, task.GetId())
+	res := harness.Complete(t, c, clientA, task.GetId())
 	done := res.GetTask()
 	if done.GetPhase() != dayplanv1.Phase_PHASE_DONE {
 		t.Errorf("phase = %v, want done", done.GetPhase())
@@ -180,10 +180,10 @@ func TestAC4_CompleteKeepsDayAndCreation(t *testing.T) {
 // AC-5: uncompleting a completed task makes it not done with no completion time.
 func TestAC5_Uncomplete(t *testing.T) {
 	c := harness.NewClient(t)
-	task := add(t, c, clientA, "Buy milk", nil)
-	complete(t, c, clientA, task.GetId())
+	task := harness.Add(t, c, clientA, "Buy milk", nil)
+	harness.Complete(t, c, clientA, task.GetId())
 
-	res := uncomplete(t, c, clientA, task.GetId())
+	res := harness.Uncomplete(t, c, clientA, task.GetId())
 	for name, got := range map[string]*dayplanv1.Task{
 		"response": res.GetTask(),
 		"snapshot": today(t, c).find(task.GetId()),
@@ -204,11 +204,11 @@ func TestAC5_Uncomplete(t *testing.T) {
 // AC-6: a deleted task is absent from the snapshot and a change event reports it removed.
 func TestAC6_Delete(t *testing.T) {
 	c := harness.NewClient(t)
-	keep := add(t, c, clientA, "Keep", nil)
-	gone := add(t, c, clientA, "Delete me", nil)
-	w := watch(t, c)
+	keep := harness.Add(t, c, clientA, "Keep", nil)
+	gone := harness.Add(t, c, clientA, "Delete me", nil)
+	w := harness.Watch(t, c)
 
-	res := remove(t, c, clientA, gone.GetId())
+	res := harness.Remove(t, c, clientA, gone.GetId())
 
 	snap := today(t, c)
 	if snap.find(gone.GetId()) != nil {
@@ -217,7 +217,7 @@ func TestAC6_Delete(t *testing.T) {
 	if !proto.Equal(snap.find(keep.GetId()), keep) {
 		t.Errorf("other task changed: %v, want %v", snap.find(keep.GetId()), keep)
 	}
-	ev := w.at(t, res.GetRevision())
+	ev := w.At(t, res.GetRevision())
 	if !slices.Contains(ev.GetRemovedIds(), gone.GetId()) || ev.GetOriginClientId() != clientA {
 		t.Errorf("event = %v, want %s removed by %s", ev, gone.GetId(), clientA)
 	}
@@ -236,9 +236,9 @@ func TestAC25_AddAfterTask(t *testing.T) {
 	}
 
 	// Given today's tasks A, B, C, When N is added after A, Then the order is A, N, B, C.
-	a := add(t, c, clientA, "A", nil)
-	b := add(t, c, clientA, "B", nil)
-	cc := add(t, c, clientA, "C", nil)
+	a := harness.Add(t, c, clientA, "A", nil)
+	b := harness.Add(t, c, clientA, "B", nil)
+	cc := harness.Add(t, c, clientA, "C", nil)
 	n, err := addAfter("N", a.GetId())
 	if err != nil {
 		t.Fatalf("AddTask(N after A): %v", err)
@@ -252,8 +252,8 @@ func TestAC25_AddAfterTask(t *testing.T) {
 
 	// Given tasks X and Y carried over from earlier days, When M is added after X, Then M is
 	// today's first own task, after every carried-over row.
-	x := add(t, c, clientA, "X", dayOffset(-2))
-	y := add(t, c, clientA, "Y", dayOffset(-1))
+	x := harness.Add(t, c, clientA, "X", harness.DayOffset(-2))
+	y := harness.Add(t, c, clientA, "Y", harness.DayOffset(-1))
 	m, err := addAfter("M", x.GetId())
 	if err != nil {
 		t.Fatalf("AddTask(M after carried-over X): %v", err)

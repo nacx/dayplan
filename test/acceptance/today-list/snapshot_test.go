@@ -42,14 +42,14 @@ func testPagingEveryTaskOnce(t *testing.T) {
 	// one from an earlier day completed today. Out of range: tomorrow's task and a deleted one.
 	var want []string
 	for i, day := range []int{0, 0, -1, 0, -3, 0, -1, 0} {
-		want = append(want, add(t, c, clientA, "task "+string(rune('a'+i)), dayOffset(day)).GetId())
+		want = append(want, harness.Add(t, c, clientA, "task "+string(rune('a'+i)), harness.DayOffset(day)).GetId())
 	}
-	doneEarlier := add(t, c, clientA, "done today", dayOffset(-2))
-	complete(t, c, clientA, doneEarlier.GetId())
+	doneEarlier := harness.Add(t, c, clientA, "done today", harness.DayOffset(-2))
+	harness.Complete(t, c, clientA, doneEarlier.GetId())
 	want = append(want, doneEarlier.GetId())
-	add(t, c, clientA, "tomorrow", dayOffset(1))
-	gone := add(t, c, clientA, "deleted", nil)
-	remove(t, c, clientA, gone.GetId())
+	harness.Add(t, c, clientA, "tomorrow", harness.DayOffset(1))
+	gone := harness.Add(t, c, clientA, "deleted", nil)
+	harness.Remove(t, c, clientA, gone.GetId())
 
 	single := today(t, c)
 	if got := sortedCopy(single.ids()); !slices.Equal(got, sortedCopy(want)) {
@@ -103,7 +103,7 @@ func testPageSizeClamped(t *testing.T) {
 	ctx := context.Background()
 	c := harness.NewClient(t)
 	for i := range maxPageSize + 1 {
-		if _, err := c.AddTask(ctx, connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: clientA, Title: "task", Day: dayOffset(-(i % 3))})); err != nil {
+		if _, err := c.AddTask(ctx, connect.NewRequest(&dayplanv1.AddTaskRequest{ClientId: clientA, Title: "task", Day: harness.DayOffset(-(i % 3))})); err != nil {
 			t.Fatalf("AddTask %d: %v", i, err)
 		}
 	}
