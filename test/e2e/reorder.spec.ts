@@ -14,10 +14,22 @@
  * limitations under the License.
  */
 
-// Drag and drop reordering in the day list (AC-7, AC-12, AC-13, AC-17, AC-18). Rows are dragged
+// Drag and drop reordering in the day list (AC-7, AC-12, AC-13, AC-17, AC-18), and the
+// calendar-views rule that a completed task never changes day. Rows are dragged
 // with Playwright's mouse (down, move in steps, up), which WebKit turns into native drag events.
 import type { Locator, Page } from "@playwright/test";
-import { addTasks, answers, expect, failNextWrites, setDelay, settled, test } from "./fixtures";
+import {
+  addTasks,
+  answers,
+  expect,
+  failNextWrites,
+  rpc,
+  SEED,
+  seedTask,
+  setDelay,
+  settled,
+  test,
+} from "./fixtures";
 
 /** Presses on `row` and moves the pointer, in steps, to the `edge` of `over`, without dropping. */
 async function dragTo(page: Page, row: Locator, over: Locator, edge: "top" | "bottom") {
@@ -99,6 +111,25 @@ test("a drag released outside the list changes nothing", async ({ page }) => {
   expect(moved()).toBe(0);
 });
 
+// AC-13: after a drag released outside the list, the next drag still lands. WebKit sends the
+// cancelled drag's last "dragleave" at the start of the next one (guarded in lib/dragfix.ts).
+test("a drag after a cancelled one still lands", async ({ page }) => {
+  await open(page, "A", "B", "C");
+  const rows = page.getByRole("option");
+
+  await dragTo(page, rows.nth(2), rows.nth(0), "bottom");
+  await page.mouse.move(10, 10, { steps: 10 }); // out of the list
+  await page.mouse.up();
+  await expect(rows).toHaveText(["A", "B", "C"]);
+
+  await dragTo(page, rows.nth(2), rows.nth(0), "top");
+  await expect(rows.nth(0)).toHaveClass(/drop-top/);
+  await page.mouse.up();
+  await expect(rows).toHaveText(["C", "A", "B"]);
+  await drag(page, rows.nth(0), rows.nth(2), "bottom");
+  await expect(rows).toHaveText(["A", "B", "C"]);
+});
+
 // AC-13: Esc during a drag cancels it.
 test("Esc during a drag cancels it", async ({ page }) => {
   const moved = answers(page, "MoveTask");
@@ -160,6 +191,31 @@ test("completed tasks are dragged and are neighbours", async ({ page }) => {
   await page.reload();
   await expect(rows).toHaveText(["B", "A", "D"]);
   await expect(rows.nth(2).getByRole("checkbox")).toBeChecked();
+});
+
+// A completed task never changes day by drag (calendar-views ADR 0020): a task of yesterday
+// completed today shows in today's list but can't be dropped among today's tasks.
+test("a completed task of another day can't be dragged into today", async ({ page }) => {
+  const moved = answers(page, "MoveTask");
+  const y = await seedTask(page, "Y", "2026-11-30");
+  await rpc(page, "CompleteTask", { clientId: SEED, taskId: y });
+  await open(page, "A", "B");
+  const rows = page.getByRole("option");
+  await page.getByRole("button", { name: "Show completed" }).click();
+  await expect(rows).toHaveText(["Y", "A", "B"]);
+
+  await dragTo(page, rows.nth(0), rows.nth(1), "bottom");
+  await expect(page.locator(".drop-top, .drop-bottom")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(rows).toHaveText(["Y", "A", "B"]);
+  expect(moved()).toBe(0);
+
+  // Today's tasks still drag after the refused drop.
+  await drag(page, rows.nth(2), rows.nth(1), "top");
+  await expect(rows).toHaveText(["Y", "B", "A"]);
+  await page.reload();
+  await expect(rows).toHaveText(["Y", "B", "A"]);
+  await expect(rows.nth(0).getByRole("checkbox", { name: "Done" })).toBeChecked();
 });
 
 // AC-18: dragged while the filter shows only A and D, D lands right before A among all tasks.

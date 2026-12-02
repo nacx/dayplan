@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// First: the WebKit drag guard must listen before pragmatic-drag-and-drop loads (lib/dragfix.ts).
+import "./lib/dragfix";
 import { mount } from "svelte";
 import "./styles/tokens.css";
 import App from "./App.svelte";

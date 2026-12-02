@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createFlip, reordered } from "./flip";
+import { createFlip, relocated, reordered } from "./flip";
 
 /** A list of rows whose rects follow their DOM order (each row 30px high), with `animate` stubbed. */
 function setup(...ids: string[]) {
@@ -127,5 +127,20 @@ describe("reordered", () => {
     [[], ["a", "b"], false],
   ])("%j → %j: %s", (prev, next, want) => {
     expect(reordered(prev, next)).toBe(want);
+  });
+});
+
+describe("relocated", () => {
+  it.each([
+    [["d1|a", "d1|b", "d2|c"], ["d1|a", "d1|b", "d2|c"], false],
+    [["d1|a", "d1|b", "d2|c"], ["d1|a", "d2|b", "d2|c"], true],
+    [["d1|a", "d1|b", "d2|c"], ["d1|a", "d2|c", "d2|b"], true],
+    [["d1|a", "d1|b"], ["d1|b", "d1|a"], true],
+    [["d1|a", "d1|b"], ["d1|a", "d1|x", "d1|b"], false],
+    [["d1|a", "d1|b"], ["d1|a"], false],
+    [["d1|a"], ["d9|z"], false],
+    [[], ["d1|a"], false],
+  ])("%j → %j: %s", (prev, next, want) => {
+    expect(relocated(prev, next)).toBe(want);
   });
 });

@@ -74,7 +74,7 @@ func TestAC8_UndoAndRedoAMove(t *testing.T) {
 		harness.Redo(t, c, clientA)
 
 		s := wantOrder(t, c, "A", "X", "B")
-		if got := s.Find(x.GetId()).GetDay(); !sameDay(got, harness.Today) {
+		if got := s.Find(x.GetId()).GetDay(); !harness.SameDay(got, harness.Today) {
 			t.Errorf("after redo X day = %v, want today %v", got, harness.Today)
 		}
 	})

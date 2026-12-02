@@ -30,6 +30,7 @@
   import { untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { LinkRole, Priority, type Task, type TaskLink } from "../../gen/dayplan/v1/planner_pb";
+  import { dayKey, toPbDate } from "../day";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
   import { priorityLabel } from "../priority";
@@ -53,6 +54,9 @@
     query = "",
     carried = false,
     drop = null,
+    compact = false,
+    slot,
+    echo = false,
     onselect,
     onedit,
     oncommit,
@@ -87,6 +91,18 @@
     carried?: boolean;
     /** A dragged task would land on this side of the row (the drop indicator), if any. */
     drop?: "top" | "bottom" | null;
+    /**
+     * The calendar cell layout: a single-line title with an ellipsis, affordances hidden while
+     * not selected.
+     */
+    compact?: boolean;
+    /** The day of the cell (or list) the row shows in, as a dayKey; defaults to `day`'s. */
+    slot?: string;
+    /**
+     * A second rendering of a task shown in two cells (carried over, or completed on a later
+     * day): its DOM IDs are suffixed with `slot` and it carries `data-echo` instead of `data-id`.
+     */
+    echo?: boolean;
     /** The row was clicked outside its title and controls. */
     onselect: () => void;
     /** The title was clicked. */
@@ -115,7 +131,16 @@
   /** The task's ID: the drag attachments are set up again only when it changes. */
   const id = $derived(task.id);
   const done = $derived(isDone(task));
+  /** The day of the cell (or list) the row shows in, as a dayKey. */
+  const cell = $derived(slot ?? dayKey(toPbDate(day)));
+  /** The DOM ID suffix: an echo's IDs carry its cell's day, so they stay unique. */
+  const suffix = $derived(echo ? `-${cell}` : "");
   const doing = $derived(isDoing(task));
+  /**
+   * The row shows its affordances: always in a list, only while selected in a calendar cell. A
+   * compact row doesn't render the ones it hides, so a month of cells stays light (AC-6).
+   */
+  const full = $derived(!compact || selected);
   const priority = $derived(priorityLabel(task.priority));
   const checkTip = $derived(
     done
@@ -256,9 +281,11 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <li
   bind:this={row}
-  id="task-{task.id}"
-  data-id={task.id}
+  id="task-{task.id}{suffix}"
+  data-id={echo ? undefined : task.id}
+  data-echo={echo ? task.id : undefined}
   class="row"
+  class:compact
   class:selected
   class:editing
   class:done
@@ -266,7 +293,7 @@
   class:leaving
   role="option"
   aria-selected={selected}
-  aria-labelledby="title-{task.id}"
+  aria-labelledby="title-{task.id}{suffix}"
   class:dragging
   class:drop-top={drop === "top"}
   class:drop-bottom={drop === "bottom"}
@@ -275,13 +302,16 @@
   onpointerdown={() => (dragged = false)}
   {@attach draggableTask({
     id,
+    day: () => dayKey(task.day),
+    from: () => cell,
+    done: () => done,
     canDrag: () => !editing && !isTextField(document.activeElement),
     ondrag: (on) => {
       dragging = on;
       dragged = true;
     },
   })}
-  {@attach taskDropTarget({ id })}
+  {@attach taskDropTarget({ id, day: () => cell })}
 >
   <div class="line">
     <button
@@ -303,7 +333,7 @@
       <input
         bind:this={input}
         bind:value={draft}
-        id="title-{task.id}"
+        id="title-{task.id}{suffix}"
         class="title"
         maxlength={MAX_TITLE_LEN}
         aria-label="Title"
@@ -311,11 +341,11 @@
         onblur={() => end("none")}
       />
     {:else}
-      <span bind:this={titleEl} id="title-{task.id}" class="title">
+      <span bind:this={titleEl} id="title-{task.id}{suffix}" class="title">
         {#if marked}{marked[0]}<mark>{marked[1]}</mark>{marked[2]}{:else}{task.title}{/if}
       </span>
     {/if}
-    {#if !editing}
+    {#if !editing && (full || task.priority !== Priority.UNSPECIFIED)}
       <button
         type="button"
         class="glyph priority"
@@ -332,17 +362,19 @@
         <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4" /></svg>
       </button>
     {/if}
-    {#if doing && !editing}
+    {#if doing && !editing && full}
       <span class="tag">In progress</span>
     {/if}
-    {#if carried}
+    {#if carried && full}
       <span class="glyph" role="img" aria-label="Carried over">
         <svg viewBox="0 0 14 14" aria-hidden="true">
           <path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5" />
         </svg>
       </span>
     {/if}
-    {#if blocked}
+    {#if !full}
+      <!-- The other glyphs and the quiet controls show once a compact row is selected. -->
+    {:else if blocked}
       <span class="glyph blocked" role="img" aria-label="Blocked" title={blockedTip}>
         <svg viewBox="0 0 14 14" aria-hidden="true">
           <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
@@ -357,39 +389,43 @@
         </svg>
       </span>
     {/if}
-    {#if task.notes}
+    {#if task.notes && full}
       <span class="glyph" role="img" aria-label="Has notes">
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
       </span>
     {/if}
-    <button
-      type="button"
-      class="glyph quiet disclosure"
-      aria-label="Notes"
-      aria-expanded={expanded}
-      tabindex="-1"
-      onclick={(e) => {
-        e.stopPropagation();
-        onexpand();
-      }}
-    >
-      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
-    </button>
-    <button
-      type="button"
-      class="glyph quiet delete"
-      aria-label="Delete"
-      title="Delete (⌘⌫)"
-      tabindex="-1"
-      onclick={(e) => {
-        e.stopPropagation();
-        ondelete();
-      }}
-    >
-      <svg viewBox="0 0 14 14" aria-hidden="true">
-        <path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5" />
-      </svg>
-    </button>
+    <!-- The disclosure and delete aren't rendered on an unselected compact row either, so a month
+         cell's one aria-expanded control is its "+N more". -->
+    {#if full}
+      <button
+        type="button"
+        class="glyph quiet disclosure"
+        aria-label="Notes"
+        aria-expanded={expanded}
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onexpand();
+        }}
+      >
+        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
+      </button>
+      <button
+        type="button"
+        class="glyph quiet delete"
+        aria-label="Delete"
+        title="Delete (⌘⌫)"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          ondelete();
+        }}
+      >
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5" />
+        </svg>
+      </button>
+    {/if}
   </div>
   {#if expanded}
     <textarea
@@ -425,6 +461,24 @@
   }
   .row:hover {
     background: var(--surface-hover);
+  }
+  /* A calendar cell's row: one smaller line. */
+  .row.compact {
+    padding: 4px 6px;
+    font-size: var(--text-sm);
+  }
+  .row.compact.selected::before {
+    top: 6px;
+    bottom: 6px;
+  }
+  .compact .line {
+    gap: 6px;
+  }
+  .compact .title {
+    flex: 1 1 auto;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   /* The row the user is on: a tint and a short accent bar, never an outline. */
   .row.selected {

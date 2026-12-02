@@ -84,6 +84,33 @@ export async function settled(page: Page): Promise<void> {
   await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
 }
 
+/** The Connect procedure prefix of the planner service. */
+export const API = "/dayplan.v1.PlannerService";
+
+/** The client ID used to seed data through the API, so the UI's own undo history stays empty. */
+export const SEED = "e2e-seed";
+
+/** Calls a planner RPC with the Connect JSON protocol and returns the decoded response. */
+export async function rpc<T>(page: Page, method: string, body: object): Promise<T> {
+  const res = await page.request.post(`${API}/${method}`, { data: body });
+  if (!res.ok()) throw new Error(`${method}: ${res.status()} ${await res.text()}`);
+  return (await res.json()) as T;
+}
+
+/** A day ("YYYY-MM-DD") as the API's google.type.Date JSON. */
+export function pbDate(day: string): { year: number; month: number; day: number } {
+  const [year, month, d] = day.split("-").map(Number);
+  return { year, month, day: d };
+}
+
+/** Adds a task through the API (on `day`, "YYYY-MM-DD", or today) and returns its ID. */
+export async function seedTask(page: Page, title: string, day?: string): Promise<string> {
+  const body: Record<string, unknown> = { clientId: SEED, title };
+  if (day) body.day = pbDate(day);
+  const res = await rpc<{ task: { id: string } }>(page, "AddTask", body);
+  return res.task.id;
+}
+
 /** A report the UI sent to the core's log (apphttp.Report). */
 export type Report = {
   kind: "error" | "warn" | "ready";

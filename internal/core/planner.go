@@ -427,9 +427,19 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: rank between %q and %q: %w", ErrPrecondition, lo, hi, err)
 	}
-	t := old.MoveTo(day, rank, s.clock.Now())
+	at := s.clock.Now()
+	t := old.MoveTo(day, rank, at)
 	st := change(t.ID, &old, &t)
 	st.session, st.kind = cmd.Session, stepMove
+	if day != old.Day {
+		// The subtasks go with it, each keeping its rank (ADR 0020).
+		for _, d := range s.descendants(old.ID) {
+			if d.Day != day {
+				moved := d.MoveTo(day, d.Rank, at)
+				st.before[d.ID], st.after[d.ID] = &d, &moved
+			}
+		}
+	}
 	ev, err := s.apply(ctx, cmd.Client, st, true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
@@ -779,6 +789,24 @@ func (s *Service) siblings(day domain.Day, parent, except domain.ID) []domain.Ta
 	}
 	sortTasks(sib)
 	return sib
+}
+
+// descendants returns the live tasks whose ParentID chain reaches id, on any day: the tasks a
+// move to another day carries with id (ADR 0020), in order. Must be called with mu held.
+func (s *Service) descendants(id domain.ID) []domain.Task {
+	var out []domain.Task
+	parents := map[domain.ID]bool{id: true}
+	for found := true; found; {
+		found = false
+		for _, t := range s.tasks {
+			if parents[t.ParentID] && !parents[t.ID] {
+				out = append(out, t)
+				parents[t.ID], found = true, true
+			}
+		}
+	}
+	sortTasks(out)
+	return out
 }
 
 // sortTasks orders tasks by day, then rank, then ID for a deterministic result.

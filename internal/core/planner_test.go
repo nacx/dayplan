@@ -788,6 +788,84 @@ func TestMoveTaskFails(t *testing.T) {
 	}
 }
 
+// Subtask chain seeded for the cascade tests: P (today) has S1, which has S2 (yesterday, done);
+// B is P's sibling today and Q the only task of the target day.
+const (
+	csP  domain.ID = "0193a5b0-0000-7000-8000-000000000051"
+	csS1 domain.ID = "0193a5b0-0000-7000-8000-000000000052"
+	csS2 domain.ID = "0193a5b0-0000-7000-8000-000000000053"
+	csB  domain.ID = "0193a5b0-0000-7000-8000-000000000054"
+	csQ  domain.ID = "0193a5b0-0000-7000-8000-000000000055"
+)
+
+var cascadeDay = today.AddDays(3)
+
+func cascadeSeed() []domain.Task {
+	created := now.AddDate(0, 0, -3)
+	task := func(id domain.ID, day domain.Day, rank string, parent domain.ID) domain.Task {
+		return domain.Task{ID: id, Day: day, Rank: rank, ParentID: parent, Title: string(id), CreatedAt: created, UpdatedAt: created}
+	}
+	return []domain.Task{
+		task(csP, today, "V", ""), task(csB, today, "l", ""),
+		task(csS1, today, "V", csP), task(csS2, today.AddDays(-1), "x", csS1).Complete(created),
+		task(csQ, cascadeDay, "V", ""),
+	}
+}
+
+func TestMoveTaskCarriesSubtasks(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(cascadeSeed()...)
+	s := newService(t, store)
+	before := maps.Clone(store.tasks)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.MoveTask(ctx, MoveTask{Client: "c1", ID: csP, Day: cascadeDay, After: csQ})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := maps.Clone(before)
+	moved[csP] = before[csP].MoveTo(cascadeDay, res.Task.Rank, now)
+	for _, id := range []domain.ID{csS1, csS2} {
+		moved[id] = before[id].MoveTo(cascadeDay, before[id].Rank, now)
+	}
+	if res.Task != moved[csP] {
+		t.Errorf("result = %+v, want %+v", res.Task, moved[csP])
+	}
+	assertTasks(t, s, store, moved)
+	want := []domain.Task{moved[csP], moved[csS1], moved[csS2]} // sorted by ID
+	if ev := <-events; ev.Revision != 1 || !slices.Equal(ev.Upserted, want) || len(ev.Removed) != 0 {
+		t.Errorf("event = %+v, want the task and its subtasks at revision 1", ev)
+	}
+	if h := s.history.get("c1"); h == nil || len(h.undo) != 1 {
+		t.Errorf("undo history = %+v, want one step", h)
+	}
+
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, before)
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, moved)
+}
+
+func TestMoveTaskSameDayKeepsSubtasks(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(cascadeSeed()...)
+	s := newService(t, store)
+	before := maps.Clone(store.tasks)
+	if _, err := s.MoveTask(ctx, MoveTask{Client: "c1", ID: csP, After: csB}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []domain.ID{csS1, csS2} {
+		if store.tasks[id] != before[id] {
+			t.Errorf("subtask %s = %+v, want unchanged %+v", id, store.tasks[id], before[id])
+		}
+	}
+}
+
 func TestTaskCommandsInvalid(t *testing.T) {
 	ctx := context.Background()
 	done := domain.Task{ID: "done", Day: today, Rank: "V"}.Complete(now)
@@ -1127,6 +1205,49 @@ func TestUndoMoveSessionIsOneStep(t *testing.T) {
 	assertTasks(t, s, store, before)
 	if ev, err := s.Undo(ctx, "c1"); err != nil || len(ev.Upserted)+len(ev.Removed) != 0 {
 		t.Errorf("second undo = %+v, %v, want nothing left to undo", ev, err)
+	}
+}
+
+func TestUndoMoveSessionCascadeMerge(t *testing.T) {
+	// A move session with one step to another day (carrying the subtasks) and one within a day
+	// is one step either way round: undo restores every subtask, redo moves them all again.
+	ctx := context.Background()
+	tests := []struct {
+		name string
+		cmds []MoveTask
+	}{
+		{"crossing then same day", []MoveTask{{Day: cascadeDay, After: csQ}, {Before: csQ}}},
+		{"same day then crossing", []MoveTask{{After: csB}, {Day: cascadeDay, After: csQ}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMemStore(cascadeSeed()...)
+			s := newService(t, store)
+			before := maps.Clone(store.tasks)
+			for _, cmd := range tt.cmds {
+				cmd.Client, cmd.ID, cmd.Session = "c1", csP, "run"
+				if _, err := s.MoveTask(ctx, cmd); err != nil {
+					t.Fatal(err)
+				}
+			}
+			moved := maps.Clone(store.tasks)
+			for _, id := range []domain.ID{csP, csS1, csS2} {
+				if moved[id].Day != cascadeDay {
+					t.Errorf("%s on %s, want %s", id, moved[id].Day, cascadeDay)
+				}
+			}
+			if h := s.history.get("c1"); h == nil || len(h.undo) != 1 {
+				t.Fatalf("undo history = %+v, want one step", h)
+			}
+			if _, err := s.Undo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			assertTasks(t, s, store, before)
+			if _, err := s.Redo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			assertTasks(t, s, store, moved)
+		})
 	}
 }
 

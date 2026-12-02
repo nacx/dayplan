@@ -86,7 +86,8 @@ Rules (in `domain` and `core`, unit-tested):
 - **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished. Cycles
   are rejected. `depends_on` is informational. A link is live while both its tasks are live, so
   a deleted task's links are hidden and come back when the delete is undone (ADR 0018).
-- **Order** within `(day, parent)` uses fractional ranks: a move rewrites only the moved task.
+- **Order** within `(day, parent)` uses fractional ranks: a move rewrites only the moved task, and
+  a move to another day also rewrites its descendants' day, keeping their ranks (ADR 0020).
 
 ## Performance
 

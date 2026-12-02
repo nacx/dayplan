@@ -105,16 +105,20 @@ type history struct {
 	used       uint64 // histories.clock when last used, for LRU eviction
 }
 
-// push records a new step. When merges(top, s) holds, s is coalesced into the newest step (the
-// merged step goes from the older before to the newer after); otherwise it is appended, clearing
-// redo and keeping at most historyLimit steps, dropping the oldest. It always clears sealed.
-// See docs/adr/0013-undo-steps.md.
+// push records a new step. When merges(top, s) holds, s is coalesced into the newest step: the
+// merged step holds every task and link either touches, going from the older before to the
+// newer after (a union of the maps, so a run that moved subtasks with their parent in one step
+// keeps them); otherwise it is appended, clearing redo and keeping at most historyLimit steps,
+// dropping the oldest. It always clears sealed. See docs/adr/0013-undo-steps.md and
+// docs/adr/0020-calendar-views.md.
 func (h *history) push(s step) {
 	n := len(h.undo)
 	merge := n > 0 && h.merges(h.undo[n-1], s)
 	h.sealed = false
 	if merge {
-		h.undo[n-1].after = s.after
+		top := &h.undo[n-1]
+		top.before, top.after = overlay(s.before, top.before), overlay(top.after, s.after)
+		top.linksBefore, top.linksAfter = overlay(s.linksBefore, top.linksBefore), overlay(top.linksAfter, s.linksAfter)
 		return
 	}
 	h.redo = nil
@@ -140,6 +144,15 @@ func (h *history) merges(top, s step) bool {
 	default:
 		return false
 	}
+}
+
+// overlay returns a new map with the entries of base, replaced by those of top where both
+// have a key.
+func overlay[M ~map[K]V, K comparable, V any](base, top M) M {
+	m := make(M, len(base)+len(top))
+	maps.Copy(m, base)
+	maps.Copy(m, top)
+	return m
 }
 
 // seal makes the next push start a new step. Undo and Redo call it, so a run never continues

@@ -281,18 +281,10 @@
     color: var(--text);
     box-shadow: 0 0 0 1px var(--separator);
   }
+  /* The key cap (global style), pushed right, slimmer and fainter. */
   kbd {
-    margin-left: auto;
-    min-width: 18px;
+    margin: 0 0 0 auto;
     padding: 1px 5px;
-    border: 1px solid var(--separator);
-    border-radius: 4px;
-    font:
-      500 11px/1.2 ui-monospace,
-      "SF Mono",
-      Menlo,
-      monospace;
-    text-align: center;
     color: var(--text-faint);
   }
   /* No focus ring: the caret is the cue, as in the command bar. */

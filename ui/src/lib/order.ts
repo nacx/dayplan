@@ -19,7 +19,7 @@
 // target, the task's adjacent neighbours in the full order of the target day, which the core
 // checks and places with the same rank the UI predicts. Pure, no Svelte.
 
-import type { Task } from "../gen/dayplan/v1/planner_pb";
+import { Phase, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Date as PbDate } from "../gen/google/type/date_pb";
 import { dayKey } from "./day";
 import { rankBetween } from "./rank";
@@ -47,9 +47,10 @@ export type DayTasks = (day: PbDate) => readonly Task[];
  * only part of an earlier day (its unfinished tasks and those completed on the viewed day), so the
  * neighbours, the no-op check and the rank come from the target day's full order, `dayTasks`, as
  * the core checks them. Returns null for a no-op, and for a drop it can't place: an unknown task,
- * one with no day, an unknown row, or no row around it. Neighbours whose ranks tie (nothing sorts
- * between them until ranks are rebalanced, ADR 0006 and 0017) still give the target, with an empty
- * rank: TaskStore.move answers it with the quiet notice.
+ * one with no day, an unknown row, or no row around it. A completed task of another day never
+ * adopts the viewed day (ADR 0020): it only moves within its own day's group. Neighbours whose
+ * ranks tie (nothing sorts between them until ranks are rebalanced, ADR 0006 and 0017) still give
+ * the target, with an empty rank: TaskStore.move answers it with the quiet notice.
  */
 export function planMove(
   order: readonly Task[],
@@ -71,8 +72,10 @@ export function planMove(
   const home = groupOf(task);
   // The target day, and where in it: right after a row (`between`) or at one end.
   let day: string;
-  let at: "between" | "first" | "last";
-  if (groupOf(above) === own || groupOf(below) === own) {
+  let at: At;
+  // A completed task never changes day by a move (ADR 0020): it only reorders within its own.
+  const adopts = home === own || !isDone(task);
+  if (adopts && (groupOf(above) === own || groupOf(below) === own)) {
     // In the day's own section or at its boundary: a task of another day adopts the viewed day.
     day = own;
     at = "between";
@@ -89,13 +92,29 @@ export function planMove(
     day = home;
     at = groupOf(point) < home ? "first" : "last";
   }
-  const target = day === own ? viewDay : task.day;
+  return land(task, day === own ? viewDay : task.day, at, above, below, dayTasks);
+}
 
-  // Neighbours in the target day's full order, so hidden rows (filtered out, completed, or not
-  // part of this view) stay together and the task sits right after the visible row it was
-  // dropped below.
+/** Where in its target day a task lands: right after a row of that day, or at one end. */
+type At = "between" | "first" | "last";
+
+/**
+ * The target for `task` landing on `target` at `at`, between the rows `above` and `below` of the
+ * view. The neighbours come from the target day's full order, so hidden rows (filtered out,
+ * completed, or not part of this view) stay together and the task sits right after the visible
+ * row it was dropped below. Null when the task is already there.
+ */
+function land(
+  task: Task,
+  target: PbDate,
+  at: At,
+  above: Task | undefined,
+  below: Task | undefined,
+  dayTasks: DayTasks,
+): MoveTarget | null {
+  const day = dayKey(target);
   const full = dayTasks(target);
-  const group = full.filter((t) => t.id !== id);
+  const group = full.filter((t) => t.id !== task.id);
   const index = (t: Task) => group.findIndex((g) => g.id === t.id);
   let after: Task | undefined;
   if (at === "last") after = group.at(-1);
@@ -103,9 +122,9 @@ export function planMove(
   else if (at === "between" && below) after = group[index(below) - 1];
   const before = after ? group[index(after) + 1] : group[0];
 
-  if (day === home) {
+  if (day === groupOf(task)) {
     // Already there: its neighbours in its day's full order are the same.
-    const i = full.findIndex((t) => t.id === id);
+    const i = full.findIndex((t) => t.id === task.id);
     if (i >= 0 && full[i - 1]?.id === after?.id && full[i + 1]?.id === before?.id) return null;
   }
   const tied = after !== undefined && before !== undefined && after.rank >= before.rank;
@@ -145,7 +164,59 @@ export function keyboardDrop(
   return { above: visible[i - 2]?.id, below: prev.id };
 }
 
+/** Whether the task is completed (TaskStore's isDone; order.ts stays free of the store). */
+function isDone(t: Task): boolean {
+  return t.phase === Phase.DONE;
+}
+
 /** The group a row belongs to: its own day (carried-over and completed rows group by day). */
 function groupOf(t: Task | undefined): string {
   return dayKey(t?.day);
+}
+
+/**
+ * The landing rule for a row drop in a grid cell (ADR 0017 and 0020). `cellOrder` is the cell's
+ * dayOrder (hidden rows included). When the source's own day is the cell's day, it is exactly
+ * planMove(cellOrder, id, drop, cellDay, dayTasks). Otherwise an open task always lands on `cellDay`:
+ * between the two rows around the drop point when they are in the cell day's own section; at the
+ * nearest end of that section when the point is in another group of the cell (today's carried
+ * block, a past cell's block of tasks completed on it): first when the group sorts before it,
+ * last when after. An empty own section gives no neighbours. Neighbours and rank come from
+ * dayTasks(cellDay). Returns null when the result is the task's current place, and for a completed
+ * task of another day: it never changes day.
+ */
+export function planCellDrop(
+  source: Task,
+  drop: Drop,
+  cellDay: PbDate,
+  cellOrder: readonly Task[],
+  dayTasks: DayTasks,
+): MoveTarget | null {
+  if (!source.day) return null;
+  const own = dayKey(cellDay);
+  if (groupOf(source) === own) return planMove(cellOrder, source.id, drop, cellDay, dayTasks);
+  if (isDone(source)) return null; // a completed task never changes day
+  const rest = cellOrder.filter((t) => t.id !== source.id);
+  const above = rest.find((t) => t.id === drop.above);
+  const below = rest.find((t) => t.id === drop.below);
+  if ((drop.above !== undefined && !above) || (drop.below !== undefined && !below)) return null;
+  const point = above ?? below;
+  if (!point) return null;
+  let at: At = "between";
+  if (groupOf(above) !== own && groupOf(below) !== own) {
+    at = groupOf(point) < own ? "first" : "last";
+  }
+  return land(source, cellDay, at, above, below, dayTasks);
+}
+
+/**
+ * The end-of-day landing for a drop on a cell's empty area, its "+N more", or below a capped
+ * cell's last shown row: after the last task of dayTasks(day), task `id` left out. Returns null
+ * when the task is already last on that day (a no-op); an empty day gives no neighbours.
+ */
+export function planAppend(id: string, day: PbDate, dayTasks: DayTasks): MoveTarget | null {
+  const full = dayTasks(day);
+  if (full.at(-1)?.id === id) return null;
+  const after = full.filter((t) => t.id !== id).at(-1);
+  return { day, after, rank: rankBetween(after?.rank ?? "", "") };
 }
