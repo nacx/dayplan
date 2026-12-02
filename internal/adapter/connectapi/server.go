@@ -211,8 +211,24 @@ func (s *Server) GetPendingCount(ctx context.Context, _ *connect.Request[dayplan
 }
 
 // WatchPendingCount implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) WatchPendingCount(context.Context, *connect.Request[dayplanv1.WatchPendingCountRequest], *connect.ServerStream[dayplanv1.WatchPendingCountResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchPendingCount is not implemented"))
+// It forwards each count until the client cancels or the planner closes the channel.
+func (s *Server) WatchPendingCount(ctx context.Context, _ *connect.Request[dayplanv1.WatchPendingCountRequest], stream *connect.ServerStream[dayplanv1.WatchPendingCountResponse]) error {
+	counts := s.planner.WatchPendingCount(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case n, ok := <-counts:
+			if !ok {
+				return nil
+			}
+			if err := stream.Send(&dayplanv1.WatchPendingCountResponse{
+				Count: int32(n), //nolint:gosec // a day's pending tasks fit in int32
+			}); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // toConnectError maps core errors to Connect codes; unknown errors are internal.

@@ -51,8 +51,17 @@ type Service struct {
 	subs     map[chan ChangeEvent]struct{}
 	history  histories
 
+	// Pending count watchers (see pending.go). pending and pendingDay are the last count sent
+	// and the day it was counted for; they are only kept up to date while someone watches.
+	pendingSubs map[chan int]struct{}
+	pending     int
+	pendingDay  domain.Day
 	// dayCheck caps the wait between day checks while the pending count is watched.
 	dayCheck time.Duration
+	// stopDay stops the day watcher and dayDone is closed when it has returned; both are nil
+	// while nobody watches.
+	stopDay context.CancelFunc
+	dayDone chan struct{}
 }
 
 var _ Planner = (*Service)(nil)
@@ -70,7 +79,8 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		tasks: make(map[domain.ID]domain.Task, len(loaded)),
 		subs:  make(map[chan ChangeEvent]struct{}),
 
-		dayCheck: DefaultDayCheck,
+		pendingSubs: make(map[chan int]struct{}),
+		dayCheck:    DefaultDayCheck,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -403,8 +413,9 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	return ev, nil
 }
 
-// publish bumps the revision and fans the event out. Must be called with mu held. A
-// subscriber whose buffer is full is dropped rather than blocking the writer.
+// publish bumps the revision, fans the event out and updates the pending count watchers. Must
+// be called with mu held. A subscriber whose buffer is full is dropped rather than blocking the
+// writer.
 func (s *Service) publish(ev ChangeEvent) {
 	s.revision++
 	ev.Revision = s.revision
@@ -415,6 +426,7 @@ func (s *Service) publish(ev ChangeEvent) {
 			s.drop(ch)
 		}
 	}
+	s.notifyPending()
 }
 
 // drop closes and forgets a subscriber. Must be called with mu held; safe to call twice.

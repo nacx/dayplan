@@ -16,9 +16,13 @@ package core
 
 import (
 	"context"
+	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
 )
+
+// minDayWait is the shortest wait between two day checks.
+const minDayWait = time.Millisecond
 
 // PendingCount implements Planner.
 func (s *Service) PendingCount(context.Context) (int, error) {
@@ -39,12 +43,87 @@ func (s *Service) countPending(today domain.Day) int {
 	return n
 }
 
-// WatchPendingCount implements Planner.
+// WatchPendingCount implements Planner. Every registration recounts, because pending goes stale
+// while nobody watches. The first watcher starts the day watcher and the last one stops it.
 func (s *Service) WatchPendingCount(ctx context.Context) <-chan int {
 	ch := make(chan int, 1)
+	today := domain.DayOf(s.clock.Now())
+	s.mu.Lock()
+	s.pending = s.countPending(today)
+	s.pendingDay = today
+	s.pendingSubs[ch] = struct{}{}
+	ch <- s.pending // primed: the watch is live from here
+	if s.stopDay == nil {
+		dayCtx, stop := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		s.stopDay, s.dayDone = stop, done
+		go func() {
+			defer close(done)
+			s.watchDay(dayCtx)
+		}()
+	}
+	s.mu.Unlock()
 	go func() {
 		<-ctx.Done()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.pendingSubs, ch)
 		close(ch)
+		if len(s.pendingSubs) == 0 {
+			s.stopDay()
+			s.stopDay, s.dayDone = nil, nil
+		}
 	}()
 	return ch
+}
+
+// notifyPending recounts the pending tasks for the clock's current day and, if the count
+// changed, sends it to every watcher with latest-value semantics: a full channel is drained
+// first, so a slow watcher is never blocked on nor dropped. It returns at once when nobody
+// watches. Must be called with mu held.
+func (s *Service) notifyPending() {
+	if len(s.pendingSubs) == 0 {
+		return
+	}
+	today := domain.DayOf(s.clock.Now())
+	n := s.countPending(today)
+	s.pendingDay = today // always, so a same-count rollover doesn't re-trigger the day check
+	if n == s.pending {
+		return
+	}
+	s.pending = n
+	for ch := range s.pendingSubs {
+		select {
+		case <-ch:
+		default:
+		}
+		ch <- n // can't block: every send happens under mu and the buffer was just emptied
+	}
+}
+
+// watchDay re-checks the day at the next local midnight, and at least every dayCheck, until
+// ctx is done. When the day has changed it notifies the pending watchers.
+func (s *Service) watchDay(ctx context.Context) {
+	for {
+		wait := max(min(untilNextLocalMidnight(s.clock.Now()), s.dayCheck), minDayWait)
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		s.mu.Lock()
+		if ctx.Err() == nil && domain.DayOf(s.clock.Now()) != s.pendingDay {
+			s.notifyPending()
+		}
+		s.mu.Unlock()
+	}
+}
+
+// untilNextLocalMidnight returns the time from now to the start of the next day in now's
+// location. time.Date normalises the day, so days of 23 or 25 hours (DST) are handled.
+func untilNextLocalMidnight(now time.Time) time.Duration {
+	y, m, d := now.Date()
+	return time.Date(y, m, d+1, 0, 0, 0, 0, now.Location()).Sub(now)
 }
