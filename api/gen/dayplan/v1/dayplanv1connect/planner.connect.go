@@ -146,9 +146,9 @@ type PlannerServiceClient interface {
 	// WatchPendingCount streams the pending count (see GetPendingCount): the current value first,
 	// then each new value whenever it changes, because of any client's change or because the
 	// local day rolled over. A rollover that doesn't change the count sends nothing. A slow
-	// reader gets the latest value: the stream is never aborted for falling behind, and ends only
-	// when the client cancels, or with OK when the server shuts down; a client that still wants
-	// updates then resubscribes.
+	// reader gets the latest value: the stream is never aborted for falling behind. It ends when
+	// the client cancels or the connection closes (e.g. on server shutdown); a client that still
+	// wants updates resubscribes.
 	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest]) (*connect.ServerStreamForClient[v1.WatchPendingCountResponse], error)
 }
 
@@ -390,9 +390,9 @@ type PlannerServiceHandler interface {
 	// WatchPendingCount streams the pending count (see GetPendingCount): the current value first,
 	// then each new value whenever it changes, because of any client's change or because the
 	// local day rolled over. A rollover that doesn't change the count sends nothing. A slow
-	// reader gets the latest value: the stream is never aborted for falling behind, and ends only
-	// when the client cancels, or with OK when the server shuts down; a client that still wants
-	// updates then resubscribes.
+	// reader gets the latest value: the stream is never aborted for falling behind. It ends when
+	// the client cancels or the connection closes (e.g. on server shutdown); a client that still
+	// wants updates resubscribes.
 	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest], *connect.ServerStream[v1.WatchPendingCountResponse]) error
 }
 
