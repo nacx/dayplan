@@ -18,19 +18,7 @@
 // Rows are dragged with Playwright's mouse (down, move in steps, up), which WebKit turns into
 // native drag events, as in reorder.spec.ts. The UI contract is listed in calendar.ts.
 import type { Locator, Page } from "@playwright/test";
-import {
-  cell,
-  cellRow,
-  cellRows,
-  FRI,
-  listRows,
-  MON,
-  open,
-  SAT,
-  slice,
-  TUE,
-  WED,
-} from "./calendar";
+import { cell, cellRow, cellRows, FRI, listRows, MON, open, SAT, TUE, WED } from "./calendar";
 import {
   answers,
   expect,
@@ -90,7 +78,7 @@ async function openWeek(page: Page) {
 
 // AC-17: C dragged from Monday between Wednesday's A and B: Wednesday reads A, C, B at once,
 // before the core answers, Monday no longer shows C, and the core keeps it.
-test("a task dragged between two rows of another day lands there", slice(7), async ({ page }) => {
+test("a task dragged between two rows of another day lands there", async ({ page }) => {
   const moved = answers(page, "MoveTask");
   await seedTask(page, "A", WED);
   await seedTask(page, "B", WED);
@@ -115,7 +103,7 @@ test("a task dragged between two rows of another day lands there", slice(7), asy
 
 // AC-18: dropped on Friday's empty area, a task lands after B; dropped on empty Saturday, it is
 // alone there.
-test("a drop on a cell's empty area appends to that day", slice(7), async ({ page }) => {
+test("a drop on a cell's empty area appends to that day", async ({ page }) => {
   await seedTask(page, "A", FRI);
   await seedTask(page, "B", FRI);
   await seedTask(page, "X", MON);
@@ -137,7 +125,7 @@ test("a drop on a cell's empty area appends to that day", slice(7), async ({ pag
 
 // AC-19: C dragged above A in its own cell reorders the day to C, A, B, as in the list. Dropping
 // a task back on its own place changes nothing and sends no move.
-test("a drag inside a cell reorders the day", slice(7), async ({ page }) => {
+test("a drag inside a cell reorders the day", async ({ page }) => {
   const moved = answers(page, "MoveTask");
   for (const t of ["A", "B", "C"]) await seedTask(page, t, WED);
   await openWeek(page);
@@ -158,7 +146,7 @@ test("a drag inside a cell reorders the day", slice(7), async ({ page }) => {
 
 // AC-20: in month view, a task dragged to a day in another week row lands on that day at the drop
 // position.
-test("a month view drag lands on a day of another week", slice(7), async ({ page }) => {
+test("a month view drag lands on a day of another week", async ({ page }) => {
   const [later1, later2] = ["2026-12-16", "2026-12-17"];
   await seedTask(page, "P", later1);
   await seedTask(page, "Q", later1);
@@ -185,7 +173,7 @@ test("a month view drag lands on a day of another week", slice(7), async ({ page
 // AC-21: a drop from Monday onto Wednesday is one undo step: Cmd+Z puts it back on Monday at its
 // old place, Cmd+Shift+Z on Wednesday again, also after switching views between the drop and
 // the undo. No reload between the steps (undo history is per page load).
-test("a drop is undone and redone in every view", slice(7), async ({ page }) => {
+test("a drop is undone and redone in every view", async ({ page }) => {
   for (const t of ["M1", "Mover", "M3"]) await seedTask(page, t, MON);
   await seedTask(page, "A", WED);
   await seedTask(page, "B", WED);
@@ -218,7 +206,7 @@ test("a drop is undone and redone in every view", slice(7), async ({ page }) => 
 
 // AC-22: with show completed on, a completed task dragged to another day's cell shows no drop
 // indicator and stays on its day; dragged within its own cell, it reorders.
-test("a completed task stays on its day", slice(7), async ({ page }) => {
+test("a completed task stays on its day", async ({ page }) => {
   const moved = answers(page, "MoveTask");
   const [mon, wed] = ["2026-12-07", "2026-12-09"]; // next week: no completion-day twins
   const done = await seedTask(page, "Done", mon);
@@ -249,37 +237,33 @@ test("a completed task stays on its day", slice(7), async ({ page }) => {
 
 // AC-23: a task carried over from Monday, dragged from today's cell onto Friday, shows only on
 // Friday (no longer in today's cell or Monday's); the same from its own past cell.
-test(
-  "a carried-over task dragged from today's cell moves to that day",
-  slice(7),
-  async ({ page }) => {
-    await seedTask(page, "Carried", MON);
-    await seedTask(page, "Old", MON);
-    await seedTask(page, "F1", FRI);
-    await openWeek(page);
-    await expect(cellRow(page, TUE, "Carried")).toHaveCount(1);
-    await expect(cellRow(page, MON, "Carried")).toHaveCount(1);
+test("a carried-over task dragged from today's cell moves to that day", async ({ page }) => {
+  await seedTask(page, "Carried", MON);
+  await seedTask(page, "Old", MON);
+  await seedTask(page, "F1", FRI);
+  await openWeek(page);
+  await expect(cellRow(page, TUE, "Carried")).toHaveCount(1);
+  await expect(cellRow(page, MON, "Carried")).toHaveCount(1);
 
-    await drag(page, cellRow(page, TUE, "Carried"), { empty: cell(page, FRI) });
-    await expect(cellRows(page, FRI)).toHaveText(["F1", "Carried"]);
-    await expect(cellRow(page, TUE, "Carried")).toHaveCount(0);
-    await expect(cellRow(page, MON, "Carried")).toHaveCount(0);
+  await drag(page, cellRow(page, TUE, "Carried"), { empty: cell(page, FRI) });
+  await expect(cellRows(page, FRI)).toHaveText(["F1", "Carried"]);
+  await expect(cellRow(page, TUE, "Carried")).toHaveCount(0);
+  await expect(cellRow(page, MON, "Carried")).toHaveCount(0);
 
-    // From its own past cell, onto a row of a later day.
-    await drag(page, cellRow(page, MON, "Old"), { row: cellRow(page, FRI, "F1"), edge: "top" });
-    await expect(cellRows(page, FRI)).toHaveText(["Old", "F1", "Carried"]);
-    await expect(cellRows(page, MON)).toHaveCount(0);
-    await expect(cellRows(page, TUE)).toHaveCount(0);
+  // From its own past cell, onto a row of a later day.
+  await drag(page, cellRow(page, MON, "Old"), { row: cellRow(page, FRI, "F1"), edge: "top" });
+  await expect(cellRows(page, FRI)).toHaveText(["Old", "F1", "Carried"]);
+  await expect(cellRows(page, MON)).toHaveCount(0);
+  await expect(cellRows(page, TUE)).toHaveCount(0);
 
-    await page.reload();
-    await expect(cellRows(page, FRI)).toHaveText(["Old", "F1", "Carried"]);
-    await expect(cellRows(page, TUE)).toHaveCount(0);
-  },
-);
+  await page.reload();
+  await expect(cellRows(page, FRI)).toHaveText(["Old", "F1", "Carried"]);
+  await expect(cellRows(page, TUE)).toHaveCount(0);
+});
 
 // AC-25: a drop the core rejects shows at once, then returns the task to its day and place with
 // the quiet inline notice.
-test("a rejected drop is rolled back with a quiet notice", slice(7), async ({ page }) => {
+test("a rejected drop is rolled back with a quiet notice", async ({ page }) => {
   for (const t of ["M1", "Mover", "M3"]) await seedTask(page, t, MON);
   await seedTask(page, "A", WED);
   await seedTask(page, "B", WED);
@@ -297,7 +281,7 @@ test("a rejected drop is rolled back with a quiet notice", slice(7), async ({ pa
 
 // AC-17: after a drag released outside the grid, the next drag still lands. WebKit sends the
 // cancelled drag's last "dragleave" at the start of the next one (guarded in lib/dragfix.ts).
-test("a drag after a cancelled one still lands in a cell", slice(7), async ({ page }) => {
+test("a drag after a cancelled one still lands in a cell", async ({ page }) => {
   await seedTask(page, "A", WED);
   await seedTask(page, "C", MON);
   await openWeek(page);
@@ -319,7 +303,7 @@ test.describe("with reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
   // AC-17: with reduced motion a drop to another day lands without a slide.
-  test("a drop to another day lands without a slide", slice(7), async ({ page }) => {
+  test("a drop to another day lands without a slide", async ({ page }) => {
     await seedTask(page, "A", WED);
     await seedTask(page, "C", MON);
     await openWeek(page);

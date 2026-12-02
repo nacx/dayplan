@@ -32,8 +32,26 @@
   Whenever the order changes, the rows slide to their new places (flip.ts).
 -->
 <script lang="ts" module>
+  import type { Hint } from "./Hints.svelte";
+
   /** The list has shown once: a later mount is a switch back from another view. */
   let shown = false;
+
+  /** The key hints below the list. */
+  const HINTS: Hint[] = [
+    { keys: ["↑", "↓"], label: "select" },
+    { keys: ["↵"], label: "edit" },
+    { keys: ["␣"], label: "status" },
+    { keys: ["x"], label: "done" },
+    { keys: ["s"], label: "start" },
+    { keys: ["p"], label: "priority" },
+    { keys: ["⇧", "↵"], label: "notes" },
+    { keys: ["⌥", "↑", "↓"], label: "move" },
+    { keys: ["l"], label: "link" },
+    { keys: ["←", "→"], label: "day" },
+    { keys: ["L", "w", "m"], label: "view" },
+    { keys: ["/"], label: "filter" },
+  ];
 </script>
 
 <script lang="ts">
@@ -51,6 +69,7 @@
   import type { ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
   import CommandBar from "./CommandBar.svelte";
+  import Hints from "./Hints.svelte";
   import LinkPopover from "./LinkPopover.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
   import TaskRow from "./TaskRow.svelte";
@@ -488,36 +507,9 @@
   </p>
 {/if}
 
-<footer class="hints" aria-hidden="true">
-  <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
-  <span><kbd>↵</kbd> edit</span>
-  <span><kbd>␣</kbd> status</span>
-  <span><kbd>x</kbd> done</span>
-  <span><kbd>s</kbd> start</span>
-  <span><kbd>p</kbd> priority</span>
-  <span><kbd>⇧</kbd><kbd>↵</kbd> notes</span>
-  <span><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> move</span>
-  <span><kbd>l</kbd> link</span>
-  <span><kbd>←</kbd><kbd>→</kbd> day</span>
-  <span><kbd>/</kbd> filter</span>
-</footer>
+<Hints items={HINTS} />
 
 <style>
-  kbd {
-    display: inline-block;
-    min-width: 18px;
-    padding: 2px 5px;
-    margin: 0 1px;
-    border: 1px solid var(--separator);
-    border-radius: 4px;
-    font:
-      500 11px/1.2 ui-monospace,
-      "SF Mono",
-      Menlo,
-      monospace;
-    text-align: center;
-    color: var(--text-muted);
-  }
   .list {
     list-style: none;
     margin: 0;
@@ -527,17 +519,5 @@
     margin: var(--space-4) 0;
     text-align: center;
     color: var(--text-muted);
-  }
-  .hints {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--space-1) 12px;
-    margin-top: 20px;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-  .hints span {
-    white-space: nowrap;
   }
 </style>

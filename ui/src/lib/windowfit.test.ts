@@ -53,6 +53,7 @@ function fakeWindow(frame: Rect, area: Rect = screen, fullscreen = false) {
 
 describe("fittedSize", () => {
   it("gives each view its size", () => {
+    // AC-28: each view has its fitted size.
     expect(fittedSize("list", 1, screen)).toEqual(LIST_SIZE);
     expect(fittedSize("week", 1, screen)).toEqual(WEEK_SIZE);
     expect(fittedSize("month", 5, screen)).toEqual({
@@ -62,6 +63,7 @@ describe("fittedSize", () => {
   });
 
   it("makes a six-week month taller than a five-week one, as wide", () => {
+    // AC-28: the month is tall enough for every week of its grid.
     const five = fittedSize("month", 5, screen);
     const six = fittedSize("month", 6, screen);
     expect(six.height - five.height).toBe(MONTH_WEEK);
@@ -69,6 +71,7 @@ describe("fittedSize", () => {
   });
 
   it("is capped to a small work area", () => {
+    // AC-28: the size is capped to the screen's visible area.
     const small: Rect = { X: 0, Y: 25, Width: 1000, Height: 700 };
     expect(fittedSize("week", 1, small)).toEqual({ width: 1000, height: 700 });
     expect(fittedSize("list", 1, small)).toEqual({ width: LIST_SIZE.width, height: 700 });
@@ -77,6 +80,7 @@ describe("fittedSize", () => {
 
 describe("placed", () => {
   it("keeps the window's centre", () => {
+    // AC-28: the resize keeps the window's centre.
     const frame: Rect = { X: 400, Y: 200, Width: 800, Height: 600 };
     expect(placed(frame, { width: 1000, height: 700 }, screen)).toEqual({
       X: 300,
@@ -87,6 +91,7 @@ describe("placed", () => {
   });
 
   it("moves the window back inside the work area", () => {
+    // AC-28: it stays inside the visible area, never under the menu bar or Dock.
     // Near the bottom-right corner: growing around the centre would cross both edges.
     const corner: Rect = { X: 2100, Y: 1250, Width: 400, Height: 170 };
     expect(placed(corner, { width: 1000, height: 800 }, screen)).toEqual({
@@ -101,6 +106,7 @@ describe("placed", () => {
   });
 
   it("works on a screen away from the origin", () => {
+    // AC-28: the visible area of any screen, not only the primary one.
     // A second screen to the left of and above the primary one.
     const left: Rect = { X: -1920, Y: -200, Width: 1920, Height: 1050 };
     const frame: Rect = { X: -1900, Y: -190, Width: 600, Height: 400 };
@@ -115,6 +121,7 @@ describe("placed", () => {
 
 describe("WindowFit", () => {
   it("resizes around the centre, size first", async () => {
+    // AC-28: a switch resizes the window to the view's size, around its centre.
     const w = fakeWindow({ X: 500, Y: 200, Width: 780, Height: 680 });
     await new WindowFit(w.win).fit("week", 1);
     const x = Math.round(500 + (780 - WEEK_SIZE.width) / 2);
@@ -123,6 +130,7 @@ describe("WindowFit", () => {
   });
 
   it("doesn't refit the view already fitted, even after a manual resize", async () => {
+    // AC-28: the view already shown isn't refitted; a manual resize lasts until the next switch.
     const w = fakeWindow({ X: 500, Y: 200, Width: 780, Height: 680 });
     const fit = new WindowFit(w.win);
     await fit.fit("list", 1);
@@ -143,6 +151,7 @@ describe("WindowFit", () => {
   });
 
   it("leaves a window that already fits alone", async () => {
+    // AC-28: a window already at the fitted size isn't touched.
     const w = fakeWindow({
       X: 100,
       Y: 100,
@@ -153,12 +162,14 @@ describe("WindowFit", () => {
   });
 
   it("leaves a full-screen window alone", async () => {
+    // AC-28: a full-screen window keeps its size.
     const w = fakeWindow({ X: 0, Y: 0, Width: 2560, Height: 1440 }, screen, true);
     await new WindowFit(w.win).fit("week", 1);
     expect(w.calls).toEqual([]);
   });
 
   it("does nothing without a work area", async () => {
+    // AC-28: no visible area known: no resize.
     const w = fakeWindow(
       { X: 0, Y: 0, Width: 780, Height: 680 },
       { X: 0, Y: 0, Width: 0, Height: 0 },
@@ -168,6 +179,7 @@ describe("WindowFit", () => {
   });
 
   it("never fails without a runtime", async () => {
+    // AC-28: outside the app (no Wails runtime), resizing is a quiet no-op.
     const fail = () => Promise.reject(new Error("no runtime"));
     const win: FitWindow = {
       GetScreen: fail,

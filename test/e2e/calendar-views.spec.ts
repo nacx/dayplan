@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-// Week and month views (calendar-views AC-1..AC-5, AC-7..AC-16, AC-26, AC-27): switching, what
-// the cells show, stepping through periods, the grid keys, adding in a cell, show completed and
-// the filter. Drag and drop is calendar-drag.spec.ts, the switch budget calendar-perf.spec.ts.
-// The UI contract these specs rely on is listed in calendar.ts. Tests are `test.fixme` until the
-// slice named in their annotation builds them; that slice turns them into `test`.
+// Week and month views (calendar-views AC-1..AC-5, AC-7..AC-16, AC-26..AC-28): switching, what
+// the cells show, stepping through periods, the grid keys, adding in a cell, show completed, the
+// filter and the scroll on a switch (the window resize itself has no runtime here: windowfit.ts's
+// unit tests). Drag and drop is calendar-drag.spec.ts, the switch budget calendar-perf.spec.ts.
+// The UI contract these specs rely on is listed in calendar.ts.
 import type { Page } from "@playwright/test";
 import {
   bar,
@@ -38,7 +38,6 @@ import {
   plusDays,
   SAT,
   selectedRow,
-  slice,
   SUN,
   tab,
   THU,
@@ -68,7 +67,7 @@ const DECEMBER = daysBetween(MON, "2027-01-03");
 
 // AC-1: w shows the week containing today (seven columns, Monday first), Shift+L the list of
 // today, with the same tasks for each day.
-test("w shows this week and Shift+L the list of today", slice(4), async ({ page }) => {
+test("w shows this week and Shift+L the list of today", async ({ page }) => {
   await seedTask(page, "Plan sprint", TUE);
   await seedTask(page, "Review PR", TUE);
   await seedTask(page, "Dentist", THU);
@@ -101,7 +100,7 @@ test("w shows this week and Shift+L the list of today", slice(4), async ({ page 
 
 // AC-1: w, m, Shift+L: the week, then the month containing today (weeks starting Monday, today
 // marked), then the list of today, with the same tasks for each day in every view.
-test("m shows this month with today marked", slice(5), async ({ page }) => {
+test("m shows this month with today marked", async ({ page }) => {
   await seedTask(page, "Plan sprint", TUE);
   await seedTask(page, "Dentist", THU);
   await seedTask(page, "New year", "2027-01-01");
@@ -156,7 +155,7 @@ test("a switch of view shows the header, not the last view's scroll", async ({ p
 });
 
 // AC-2: the Week and List tabs switch the view with one click and mark the current one.
-test("the Week and List tabs switch the view", slice(4), async ({ page }) => {
+test("the Week and List tabs switch the view", async ({ page }) => {
   await seedTask(page, "Plan sprint", TUE);
   await open(page);
 
@@ -175,7 +174,7 @@ test("the Week and List tabs switch the view", slice(4), async ({ page }) => {
 });
 
 // AC-2: the Month tab switches to the month with one click and marks it.
-test("the Month tab switches to the month view", slice(5), async ({ page }) => {
+test("the Month tab switches to the month view", async ({ page }) => {
   await seedTask(page, "Plan sprint", TUE);
   await open(page);
 
@@ -205,7 +204,7 @@ async function openOnD(page: Page): Promise<void> {
 
 // AC-3: from the list on D, the week shows D's week with D's cell selected, and the list comes
 // back on D.
-test("switching to the week keeps the focused day", slice(4), async ({ page }) => {
+test("switching to the week keeps the focused day", async ({ page }) => {
   await openOnD(page);
 
   await page.keyboard.press("w");
@@ -222,7 +221,7 @@ test("switching to the week keeps the focused day", slice(4), async ({ page }) =
 
 // AC-3: list on D → week → month → list: D's week, then D's month, each with D's cell
 // selected, then the list on D.
-test("switching through every view keeps the focused day", slice(5), async ({ page }) => {
+test("switching through every view keeps the focused day", async ({ page }) => {
   await openOnD(page);
 
   await page.keyboard.press("w");
@@ -241,7 +240,7 @@ test("switching through every view keeps the focused day", slice(5), async ({ pa
 });
 
 // AC-4: L, w and m typed in a title edit or in the filter go into the text; the view stays.
-test("view keys are typed into text fields", slice(3), async ({ page }) => {
+test("view keys are typed into text fields", async ({ page }) => {
   await seedTask(page, "Buy milk", TUE);
   await open(page);
 
@@ -267,7 +266,7 @@ test("view keys are typed into text fields", slice(3), async ({ page }) => {
 
 // AC-5: the last view is remembered: after a restart the app opens in month view, on today's
 // month, even if another month was shown.
-test("the last view is remembered across launches", slice(3), async ({ page }) => {
+test("the last view is remembered across launches", async ({ page }) => {
   await open(page);
   await page.keyboard.press("m");
   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
@@ -292,7 +291,7 @@ async function seedWeek(page: Page): Promise<void> {
 }
 
 // AC-7: each week cell lists exactly its day's tasks, in the list's order for that day.
-test("week cells show each day's tasks in order", slice(4), async ({ page }) => {
+test("week cells show each day's tasks in order", async ({ page }) => {
   await seedWeek(page);
   await open(page);
 
@@ -311,7 +310,7 @@ test("week cells show each day's tasks in order", slice(4), async ({ page }) => 
 });
 
 // AC-7: each month cell lists exactly its day's tasks, in the same order.
-test("month cells show each day's tasks in order", slice(5), async ({ page }) => {
+test("month cells show each day's tasks in order", async ({ page }) => {
   await seedWeek(page);
   await open(page);
 
@@ -324,7 +323,7 @@ test("month cells show each day's tasks in order", slice(5), async ({ page }) =>
 
 // AC-8: an unfinished task from Monday shows in Monday's cell and, with the carried glyph, in
 // today's; a task completed today shows in today's cell.
-test("carried-over tasks show in their day and in today's cell", slice(4), async ({ page }) => {
+test("carried-over tasks show in their day and in today's cell", async ({ page }) => {
   await seedTask(page, "Carried", MON);
   const done = await seedTask(page, "Finished", MON);
   await seedComplete(page, done); // completed on C = today
@@ -354,7 +353,7 @@ test("carried-over tasks show in their day and in today's cell", slice(4), async
 
 // AC-9: December 2026 starts on a Tuesday: the first row starts with Monday 30 November, quieter,
 // and its task is shown and usable.
-test("neighbouring-month days are shown quieter and usable", slice(5), async ({ page }) => {
+test("neighbouring-month days are shown quieter and usable", async ({ page }) => {
   await seedTask(page, "November task", MON);
   await open(page);
 
@@ -379,7 +378,7 @@ test("neighbouring-month days are shown quieter and usable", slice(5), async ({ 
 
 // AC-10: a day with more rows than a month cell shows ends with "+N more"; clicking it (or
 // Enter) shows all of that week's tasks in place, and clicking again (or Esc) collapses it.
-test("month overflow expands its week in place", slice(5), async ({ page }) => {
+test("month overflow expands its week in place", async ({ page }) => {
   for (let i = 1; i <= 6; i++) await seedTask(page, `T${i}`, THU);
   for (let i = 1; i <= 5; i++) await seedTask(page, `F${i}`, FRI);
   await open(page);
@@ -414,7 +413,7 @@ test("month overflow expands its week in place", slice(5), async ({ page }) => {
 
 // AC-11: in week view, → → ← shows the next week with its tasks at once, even while the core is
 // slow, and t returns to the week containing today.
-test("arrows step weeks with their tasks shown at once", slice(4), async ({ page }) => {
+test("arrows step weeks with their tasks shown at once", async ({ page }) => {
   const snapshots = inflight(page, "GetSnapshot");
   await seedTask(page, "Next Tuesday", "2026-12-08");
   await seedTask(page, "Following Tuesday", "2026-12-15");
@@ -451,7 +450,7 @@ test("arrows step weeks with their tasks shown at once", slice(4), async ({ page
 
 // AC-11: in month view, → → ← steps one month each with its tasks shown at once, and t returns
 // to the month containing today.
-test("arrows step months with their tasks shown at once", slice(5), async ({ page }) => {
+test("arrows step months with their tasks shown at once", async ({ page }) => {
   const snapshots = inflight(page, "GetSnapshot");
   await seedTask(page, "January task", "2027-01-15");
   await seedTask(page, "February task", "2027-02-10");
@@ -479,7 +478,7 @@ test("arrows step months with their tasks shown at once", slice(5), async ({ pag
 
 // AC-12: tasks two months before and after today, outside the initial load, are already there
 // when the month view steps to them, even with the core slowed down at the step.
-test("neighbouring months are loaded ahead", slice(5), async ({ page }) => {
+test("neighbouring months are loaded ahead", async ({ page }) => {
   const snapshots = inflight(page, "GetSnapshot");
   await seedTask(page, "October task", "2026-10-01");
   await seedTask(page, "February task", "2027-02-01");
@@ -512,7 +511,7 @@ test("neighbouring months are loaded ahead", slice(5), async ({ page }) => {
 });
 
 // AC-13: → in the month view focused on January 31 shows February with its last day selected.
-test("a month step clamps the day to the shorter month", slice(5), async ({ page }) => {
+test("a month step clamps the day to the shorter month", async ({ page }) => {
   await setNow(page, "2027-01-31T09:00:00+01:00");
   await open(page);
   await page.keyboard.press("m");
@@ -528,7 +527,7 @@ test("a month step clamps the day to the shorter month", slice(5), async ({ page
 // AC-14: j/k move through Monday's rows and stop at the ends, Shift+→ selects Tuesday's first
 // row, Shift+↓ does nothing in week view and selects the day a week later in month view, and
 // Shift+→ past Sunday moves one week.
-test("grid keys move the selection through rows and days", slice(6), async ({ page }) => {
+test("grid keys move the selection through rows and days", async ({ page }) => {
   const [mon, tue] = ["2026-12-07", "2026-12-08"]; // next week: nothing carried over
   for (const t of ["M1", "M2", "M3"]) await seedTask(page, t, mon);
   for (const t of ["T1", "T2"]) await seedTask(page, t, tue);
@@ -586,7 +585,7 @@ test("grid keys move the selection through rows and days", slice(6), async ({ pa
 
 // AC-15: on a task selected in a week cell, p, an Enter edit and x each show in the cell at once
 // and in the list for that day.
-test("row actions work in a week cell", slice(6), async ({ page }) => {
+test("row actions work in a week cell", async ({ page }) => {
   await seedTask(page, "Write report", TUE);
   await seedTask(page, "Call mum", TUE);
   await open(page);
@@ -627,7 +626,7 @@ test("row actions work in a week cell", slice(6), async ({ page }) => {
 
 // AC-16: a click on Thursday's empty area opens a line at its end; Enter adds the task at the end
 // of Thursday and opens another line below; n on a selected day does the same.
-test("tasks are added in a cell", slice(6), async ({ page }) => {
+test("tasks are added in a cell", async ({ page }) => {
   const adding = inflight(page, "AddTask");
   await seedTask(page, "Existing", THU);
   await open(page);
@@ -675,7 +674,7 @@ test("tasks are added in a cell", slice(6), async ({ page }) => {
 // AC-26: h in week view shows completed tasks dimmed in place, in week, month and list alike,
 // and hiding them hides them in each; a task completed in a cell with the setting off stays for
 // the grace period, then hides.
-test("show completed applies to every view", slice(6), async ({ page }) => {
+test("show completed applies to every view", async ({ page }) => {
   const done = await seedTask(page, "Done task", TUE);
   await seedTask(page, "Open task", TUE);
   await seedTask(page, "Wednesday task", WED);
@@ -721,7 +720,7 @@ test("show completed applies to every view", slice(6), async ({ page }) => {
 
 // AC-27: /milk in week view shows only "buy milk" in week, month and list (on Monday), with
 // Wednesday's cell empty; "+N more" counts only matches; clearing the filter brings all back.
-test("the filter applies to every view", slice(6), async ({ page }) => {
+test("the filter applies to every view", async ({ page }) => {
   const [mon, wed, thu] = ["2026-12-07", "2026-12-09", "2026-12-10"]; // nothing carried over
   await seedTask(page, "buy milk", mon);
   await seedTask(page, "write report", wed);
@@ -775,8 +774,47 @@ test("the filter applies to every view", slice(6), async ({ page }) => {
   await expect(cellRows(page, thu)).toHaveCount(7);
 });
 
+// AC-27: in week and month the filter's count is the period's matching tasks, each once: a
+// carried-over task shown twice counts once, rows under a month cell's cap count, and the count
+// holds on a day with no match, where Enter has no row to go to.
+test("the filter count covers the whole period", async ({ page }) => {
+  const [wed, thu] = ["2026-12-09", "2026-12-10"];
+  await seedTask(page, "old milk", MON); // carried over: in Monday's cell and in today's
+  for (let i = 1; i <= 6; i++) await seedTask(page, `oat milk ${i}`, thu);
+  await seedTask(page, "bread", wed);
+  await open(page);
+  await page.keyboard.press("m");
+
+  await page.keyboard.press("/");
+  await page.keyboard.type("milk");
+  await expect(page.getByText("7 matching “milk”")).toBeVisible();
+  await bar(page).blur();
+
+  // Thursday 10 has more matches than its cap: the count is still the month's.
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(cellRows(page, thu)).toHaveCount(4);
+  await expect(cell(page, thu).getByRole("button", { name: "+2 more" })).toBeVisible();
+  await expect(page.getByText("7 matching “milk”")).toBeVisible();
+
+  // Wednesday 9 has no match, other days do.
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect(cell(page, wed)).toHaveClass(/selected/);
+  await expect(page.getByText("7 matching “milk”")).toBeVisible();
+  await bar(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(bar(page)).toBeFocused();
+  await expect(selectedRow(page)).toHaveCount(0);
+  await bar(page).blur();
+
+  // The week of 7 December: Thursday's six, nothing carried over into it.
+  await page.keyboard.press("w");
+  await expect(page.getByText("6 matching “milk”")).toBeVisible();
+});
+
 // AC-11: an empty week shows seven empty cells, with no empty-state message in any cell.
-test("an empty week shows empty cells without messages", slice(4), async ({ page }) => {
+test("an empty week shows empty cells without messages", async ({ page }) => {
   await open(page);
   await page.keyboard.press("w");
   await expect.poll(() => cellDays(page)).toEqual(WEEK);
@@ -786,7 +824,7 @@ test("an empty week shows empty cells without messages", slice(4), async ({ page
 
 // AC-4: switching the view while a title is being edited saves the edit, as a blur would, then
 // switches (the switch is the header tab: keys typed in the field go into the text).
-test("a view switch during an edit saves the edit", slice(4), async ({ page }) => {
+test("a view switch during an edit saves the edit", async ({ page }) => {
   await seedTask(page, "Buy milk", TUE);
   await open(page);
   await listRows(page).getByText("Buy milk").click();
@@ -803,7 +841,7 @@ test("a view switch during an edit saves the edit", slice(4), async ({ page }) =
 });
 
 // AC-21: a move made by another client shows at once in the week and the month views.
-test("another client's move shows in every view", slice(4), async ({ page }) => {
+test("another client's move shows in every view", async ({ page }) => {
   const id = await seedTask(page, "Remote", MON);
   await open(page);
   await page.keyboard.press("w");

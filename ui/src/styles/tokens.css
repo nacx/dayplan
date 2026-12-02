@@ -124,3 +124,20 @@ body {
   font-size: var(--text-md);
   -webkit-font-smoothing: antialiased;
 }
+
+/* A key cap: the key hints, the command bar and the link popover. */
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 2px 5px;
+  margin: 0 1px;
+  border: 1px solid var(--separator);
+  border-radius: 4px;
+  font:
+    500 11px/1.2 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  text-align: center;
+  color: var(--text-muted);
+}

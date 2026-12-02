@@ -20,7 +20,7 @@
 // the new view. It needs real frames, so it runs without the fake clock and with the core on the
 // wall clock. Tagged @perf: see README.md (Performance budgets).
 import type { Page } from "@playwright/test";
-import { open, slice, tab } from "./calendar";
+import { open, tab } from "./calendar";
 import { expect, reset, SEED, test } from "./fixtures";
 
 test.use({ fakeClock: false });
@@ -99,7 +99,7 @@ async function timeSwitch(page: Page, key: string, target: Target): Promise<numb
 }
 
 // AC-6: with 1,000 tasks over the loaded range, list → week → month → list each render within 50 ms.
-test("view switches render within 50 ms", { tag: "@perf", ...slice(8) }, async ({ page }) => {
+test("view switches render within 50 ms", { tag: "@perf" }, async ({ page }) => {
   const now = new Date();
   await reset(page, now.toISOString());
   await seed(page, now);

@@ -26,6 +26,7 @@
     filter,
     dayName,
     matches,
+    reachable = matches,
     onsubmit,
     onfocus,
     onleave,
@@ -33,8 +34,10 @@
     filter: Filter;
     /** How the day reads in a sentence: "today", "Fri, Dec 4". */
     dayName: string;
-    /** How many rows match the filter. */
+    /** How many tasks match the filter (the preview's count). */
     matches: number;
+    /** How many rows ↓/Enter can reach (default `matches`; a grid's are the focused day's). */
+    reachable?: number;
     /** Enter with `title` (not filtering). */
     onsubmit: (title: string) => void;
     /** The bar took the focus. */
@@ -55,7 +58,7 @@
   function submit(e: SubmitEvent) {
     e.preventDefault();
     if (filter.filtering) {
-      if (matches === 0) return;
+      if (reachable === 0) return;
       input.blur();
       onleave("first");
       return;
@@ -87,7 +90,7 @@
     else return;
     e.preventDefault();
     input.blur();
-    if (matches > 0) onleave(to);
+    if (reachable > 0) onleave(to);
   }
 </script>
 
@@ -177,21 +180,6 @@
     stroke-width: 1.6px;
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-  kbd {
-    display: inline-block;
-    min-width: 18px;
-    padding: 2px 5px;
-    margin: 0 1px;
-    border: 1px solid var(--separator);
-    border-radius: 4px;
-    font:
-      500 11px/1.2 ui-monospace,
-      "SF Mono",
-      Menlo,
-      monospace;
-    text-align: center;
-    color: var(--text-muted);
   }
   .preview {
     display: flex;

@@ -15,15 +15,12 @@
 package calendarviews_test
 
 import (
-	"context"
 	"slices"
 	"testing"
 
-	"connectrpc.com/connect"
 	"google.golang.org/genproto/googleapis/type/date"
 	"google.golang.org/protobuf/proto"
 
-	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 	"github.com/nacx/dayplan/test/acceptance/harness"
 )
@@ -34,30 +31,13 @@ const (
 	clientB = "client-b"
 )
 
-// moveTo moves id onto day, right after `after` and right before `before` (empty: first / last
-// of the day), as clientA, the way a drop on another day's cell sends it.
-func moveTo(t *testing.T, c dayplanv1connect.PlannerServiceClient, id string, day *date.Date, after, before string) *dayplanv1.MoveTaskResponse {
-	t.Helper()
-	res, err := c.MoveTask(context.Background(), connect.NewRequest(&dayplanv1.MoveTaskRequest{
-		ClientId:     clientA,
-		TaskId:       id,
-		Day:          day,
-		AfterTaskId:  after,
-		BeforeTaskId: before,
-	}))
-	if err != nil {
-		t.Fatalf("MoveTask(%s to %v after %q before %q): %v", id, day, after, before, err)
-	}
-	return res.Msg
-}
-
 // dayTitles returns the titles of the tasks whose own day is day, in the day's order, read from
 // a snapshot of that single day (which also holds carried-over or completed tasks of other days).
 func dayTitles(t *testing.T, c dayplanv1connect.PlannerServiceClient, day *date.Date) []string {
 	t.Helper()
 	var out []string
 	for _, task := range harness.SnapshotRange(t, c, day, day, 0).Tasks {
-		if sameDay(task.GetDay(), day) {
+		if harness.SameDay(task.GetDay(), day) {
 			out = append(out, task.GetTitle())
 		}
 	}
@@ -72,11 +52,6 @@ func wantDay(t *testing.T, c dayplanv1connect.PlannerServiceClient, day *date.Da
 	}
 }
 
-// sameDay reports whether two dates are the same calendar day.
-func sameDay(a, b *date.Date) bool {
-	return a.GetYear() == b.GetYear() && a.GetMonth() == b.GetMonth() && a.GetDay() == b.GetDay()
-}
-
 // AC-18: a task moved to an empty day, with no neighbours, lands alone on that day and leaves its
 // old day; undo puts it back at its old place.
 func TestAC18_MoveToEmptyDay(t *testing.T) {
@@ -86,9 +61,9 @@ func TestAC18_MoveToEmptyDay(t *testing.T) {
 	y := harness.Add(t, c, clientB, "Y", mon)
 	harness.Add(t, c, clientB, "M3", mon)
 
-	res := moveTo(t, c, y.GetId(), sat, "", "")
+	res := harness.Move(t, c, clientA, y.GetId(), sat, "", "")
 
-	if !sameDay(res.GetTask().GetDay(), sat) {
+	if !harness.SameDay(res.GetTask().GetDay(), sat) {
 		t.Errorf("moved task day = %v, want %v", res.GetTask().GetDay(), sat)
 	}
 	wantDay(t, c, sat, "Y")
@@ -118,9 +93,9 @@ func TestAC18_AppendAfterLastOfDay(t *testing.T) {
 	harness.Add(t, c, clientB, "A", fri)
 	b := harness.Add(t, c, clientB, "B", fri)
 
-	res := moveTo(t, c, x.GetId(), fri, b.GetId(), "")
+	res := harness.Move(t, c, clientA, x.GetId(), fri, b.GetId(), "")
 
-	if !sameDay(res.GetTask().GetDay(), fri) {
+	if !harness.SameDay(res.GetTask().GetDay(), fri) {
 		t.Errorf("moved task day = %v, want %v", res.GetTask().GetDay(), fri)
 	}
 	wantDay(t, c, fri, "A", "B", "X")
@@ -136,9 +111,9 @@ func TestAC17_MoveBetweenRowsOfAnotherDay(t *testing.T) {
 	a := harness.Add(t, c, clientB, "A", wed)
 	b := harness.Add(t, c, clientB, "B", wed)
 
-	res := moveTo(t, c, cc.GetId(), wed, a.GetId(), b.GetId())
+	res := harness.Move(t, c, clientA, cc.GetId(), wed, a.GetId(), b.GetId())
 
-	if !sameDay(res.GetTask().GetDay(), wed) {
+	if !harness.SameDay(res.GetTask().GetDay(), wed) {
 		t.Errorf("moved task day = %v, want %v", res.GetTask().GetDay(), wed)
 	}
 	wantDay(t, c, wed, "A", "C", "B")

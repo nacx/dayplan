@@ -23,7 +23,8 @@ content, periods, keys, adding, show completed, the filter), `calendar-drag.spec
 drop) and `calendar-perf.spec.ts` (`@perf`, the switch budget). The API side of AC-17 and AC-18
 (a move to another day, onto an empty day and after a day's last task) is an API-level test in
 this folder (package `calendarviews_test`). AC-24 is a core unit test, since the API can't create
-subtasks yet. Each test carries a `// AC-n:` comment.
+subtasks yet. AC-28 (the window fits the view) is a UI unit test plus a manual check in the real
+app, since the e2e browser has no window to resize. Each test carries a `// AC-n:` comment.
 
 | AC | Name | Given / When / Then | Tested in |
 |----|------|---------------------|-----------|
@@ -54,3 +55,4 @@ subtasks yet. Each test carries a `// AC-n:` comment.
 | AC-25 | Failed move rolls back | Given a drop that the server rejects, Then the task returns to its original day and position and the quiet inline notice shows. | e2e (`failNextWrites`): `test/e2e/calendar-drag.spec.ts` |
 | AC-26 | Show completed in every view | Given completed and unfinished tasks in the current week, When the user toggles `h` in week view, then switches to month and list, Then completed tasks show dimmed in place in each view, and hiding them hides them in each view. A task completed in a cell with the setting off stays visible for the grace period, then hides. | e2e: `test/e2e/calendar-views.spec.ts`; unit: `ui/src/lib/grace.test.ts` |
 | AC-27 | Filter in every view | Given tasks "buy milk" on Monday and "write report" on Wednesday, When the user types `/milk` in week view and then switches to month and list (on Monday), Then only "buy milk" shows in each view, Wednesday's cell is empty, and clearing the filter brings every task back. "+N more" counts only matching tasks. | e2e: `test/e2e/calendar-views.spec.ts`; unit: `ui/src/lib/filter.test.ts` |
+| AC-28 | The window fits the view | Given the window at any size, When the user switches to the list, week or month view (by key or tab), or the app launches in one, Then the window resizes to that view's fitted size: the list about as wide as its 720 px column plus gutters, the week wide enough for readable compact rows, the month wide and tall enough for every week of its grid (5 or 6) with its capped rows. The resize keeps the window's centre, stays inside the screen's visible area and is capped to it. A manual resize lasts only until the next switch, and the resize never delays the switch. | unit (sizing, placement, no refit of the view already fitted, no-op without the runtime): `ui/src/lib/windowfit.test.ts`; e2e (a switch starts at the top, not at the last view's scroll): `test/e2e/calendar-views.spec.ts`. The e2e browser has no Wails runtime, so App's wiring (the fit on launch before `Window.Show`, on a change of view and on a change in the month's week count) is verified by hand in the real app. |

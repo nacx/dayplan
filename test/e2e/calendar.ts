@@ -16,7 +16,7 @@
 
 // Shared helpers of the calendar-views specs (calendar-views, calendar-drag, calendar-perf).
 //
-// What these specs rely on in the UI (the calendar-views slices implement it):
+// What these specs rely on in the UI:
 // - the header's view selector is the tablist "View" with the tabs "List view", "Week view" and
 //   "Month view"; the current one is aria-selected;
 // - in week and month views, each day is a cell element carrying `data-day="YYYY-MM-DD"`, in
@@ -148,9 +148,4 @@ export function inflight(page: Page, rpc: string): () => number {
   page.on("requestfinished", done);
   page.on("requestfailed", done);
   return () => n;
-}
-
-/** The annotation naming the calendar-views slice that turns a fixme test green. */
-export function slice(n: number | string): { annotation: { type: string; description: string } } {
-  return { annotation: { type: "calendar-views", description: `built in slice ${n}` } };
 }

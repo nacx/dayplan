@@ -49,6 +49,7 @@
   import { capRows, dayName, dayStep, echoes, MONTH_CAP, rowStep } from "../view.svelte";
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
+  import Hints, { type Hint } from "./Hints.svelte";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
@@ -117,6 +118,24 @@
     capRows(rows, view.mode === "month" && expandedWeek !== weekOf(day) ? MONTH_CAP : null).shown;
   /** The focused day's rows on screen. */
   const shownRows = $derived(onScreen(focusedRows, view.focused));
+  /** The tasks shown in the period's cells, each once (an echo or a row under the cap counts). */
+  const periodTasks = $derived(new Set(cells.flatMap((c) => c.rows.map((t) => t.id))).size);
+  /** The key hints below the grid. */
+  const hints = $derived<Hint[]>([
+    { keys: ["↑", "↓"], label: "select" },
+    { keys: ["⇧", "←", "→"], label: "day" },
+    ...(view.mode === "month" ? [{ keys: ["⇧", "↑", "↓"], label: "week" }] : []),
+    { keys: ["↵"], label: "edit" },
+    { keys: ["␣"], label: "status" },
+    { keys: ["x"], label: "done" },
+    { keys: ["p"], label: "priority" },
+    { keys: ["n"], label: "new" },
+    { keys: ["⌥", "↑", "↓"], label: "move" },
+    { keys: ["←", "→"], label: view.mode },
+    { keys: ["t"], label: "today" },
+    { keys: ["L", "w", "m"], label: "view" },
+    { keys: ["/"], label: "filter" },
+  ]);
 
   /** Expands the week starting `monday`, or collapses it if it is the expanded one. */
   function toggleWeek(monday: string) {
@@ -496,7 +515,8 @@
   bind:this={bar}
   {filter}
   dayName={dayName(view.focused, view.offset)}
-  matches={shownRows.length}
+  matches={periodTasks}
+  reachable={shownRows.length}
   onsubmit={add}
   onfocus={() => {
     view.selectedId = null;
@@ -570,48 +590,9 @@
   </div>
 {/if}
 
-<footer class="hints" aria-hidden="true">
-  <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
-  <span><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd> day</span>
-  {#if view.mode === "month"}<span><kbd>⇧</kbd><kbd>↑</kbd><kbd>↓</kbd> week</span>{/if}
-  <span><kbd>↵</kbd> edit</span>
-  <span><kbd>␣</kbd> status</span>
-  <span><kbd>x</kbd> done</span>
-  <span><kbd>p</kbd> priority</span>
-  <span><kbd>n</kbd> new</span>
-  <span><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> move</span>
-  <span><kbd>←</kbd><kbd>→</kbd> {view.mode}</span>
-  <span><kbd>/</kbd> filter</span>
-</footer>
+<Hints items={hints} />
 
 <style>
-  kbd {
-    display: inline-block;
-    min-width: 18px;
-    padding: 2px 5px;
-    margin: 0 1px;
-    border: 1px solid var(--separator);
-    border-radius: 4px;
-    font:
-      500 11px/1.2 ui-monospace,
-      "SF Mono",
-      Menlo,
-      monospace;
-    text-align: center;
-    color: var(--text-muted);
-  }
-  .hints {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--space-1) 12px;
-    margin-top: 20px;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-  .hints span {
-    white-space: nowrap;
-  }
   .grid {
     margin-top: var(--space-2);
   }
