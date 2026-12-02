@@ -24,7 +24,7 @@ import {
   TaskSchema,
   type Task,
 } from "../gen/dayplan/v1/planner_pb";
-import { isBlocked, predictLink, predictUnlink } from "./links";
+import { isBlocked, predictLink, predictUnlink, roleLabel } from "./links";
 
 const link = (taskId: string, role: LinkRole) => create(TaskLinkSchema, { taskId, role });
 const task = (id: string, links: ReturnType<typeof link>[] = [], phase = Phase.TODO) =>
@@ -139,5 +139,15 @@ describe("predictUnlink", () => {
     const view = viewOf(task("a"), task("b", [link("gone", LinkRole.BLOCKED_BY)]));
     expect(predictUnlink(view, "a", "b")).toBe(view);
     expect(linksOf(predictUnlink(view, "b", "gone"), "b")).toEqual([]);
+  });
+});
+
+describe("roleLabel", () => {
+  it("reads each role from the task", () => {
+    expect(roleLabel(LinkRole.BLOCKED_BY)).toBe("Blocked by");
+    expect(roleLabel(LinkRole.BLOCKS)).toBe("Blocks");
+    expect(roleLabel(LinkRole.DEPENDS_ON)).toBe("Depends on");
+    expect(roleLabel(LinkRole.NEEDED_BY)).toBe("Needed by");
+    expect(roleLabel(LinkRole.UNSPECIFIED)).toBe("");
   });
 });

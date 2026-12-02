@@ -21,7 +21,6 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/genproto/googleapis/type/date"
-	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
@@ -94,30 +93,6 @@ func search(t *testing.T, c dayplanv1connect.PlannerServiceClient, id, query str
 		t.Fatalf("SearchLinkCandidates(%q): %v", query, err)
 	}
 	return res.Msg.GetCandidates()
-}
-
-// setTitle updates the title of a task for client (mask = title).
-func setTitle(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id, title string) *dayplanv1.UpdateTaskResponse {
-	t.Helper()
-	res, err := c.UpdateTask(context.Background(), connect.NewRequest(&dayplanv1.UpdateTaskRequest{
-		ClientId:   client,
-		Task:       &dayplanv1.Task{Id: id, Title: title},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-	}))
-	if err != nil {
-		t.Fatalf("UpdateTask(title %q): %v", title, err)
-	}
-	return res.Msg
-}
-
-// pendingCount reads the current pending count.
-func pendingCount(t *testing.T, c dayplanv1connect.PlannerServiceClient) int32 {
-	t.Helper()
-	res, err := c.GetPendingCount(context.Background(), connect.NewRequest(&dayplanv1.GetPendingCountRequest{}))
-	if err != nil {
-		t.Fatalf("GetPendingCount: %v", err)
-	}
-	return res.Msg.GetCount()
 }
 
 // snapshot is the whole content of a range (harness.Snapshot) plus its related tasks

@@ -31,6 +31,10 @@ import (
 // ReportPath is where the UI posts its reports.
 const ReportPath = "/__dayplan/report"
 
+// statusClientClosed is the status Connect answers a call the client cancelled with
+// (CodeCanceled), e.g. a type-ahead search superseded by the next keystroke.
+const statusClientClosed = 499
+
 // maxReportBytes bounds a report body.
 const maxReportBytes = 64 << 10
 
@@ -62,6 +66,9 @@ type Options struct {
 // An API response that never sets a status gets 200, as net/http does. The Wails asset server
 // finishes such a response with 501 instead, which broke every call answering with an empty
 // message (e.g. the first snapshot of an empty database).
+//
+// Failed API calls are logged as errors, except calls the client cancelled: those are part of
+// normal use (a newer search replaces the previous one) and are only logged at debug level.
 func Route(apiPrefix string, api http.Handler, opts Options) func(http.Handler) http.Handler {
 	logger := opts.Logger
 	if logger == nil {
@@ -81,6 +88,8 @@ func Route(apiPrefix string, api http.Handler, opts Options) func(http.Handler) 
 				}
 				took := time.Since(start)
 				switch {
+				case sw.status == statusClientClosed || r.Context().Err() != nil:
+					logger.Debug("api call cancelled", "path", r.URL.Path, "status", sw.status, "took", took)
 				case sw.status >= http.StatusBadRequest:
 					logger.Error("api call failed", "path", r.URL.Path, "status", sw.status, "took", took)
 				case opts.Debug:

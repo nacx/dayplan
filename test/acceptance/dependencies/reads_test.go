@@ -131,7 +131,7 @@ func TestAC15_BlockedTasksStillPendingAndActionable(t *testing.T) {
 	link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 	wantBlocked(t, "linked", all(t, c).task(t, b.GetId()), true)
 
-	if got, want := pendingCount(t, c), int32(2); got != want {
+	if got, want := harness.PendingCount(t, c), int32(2); got != want {
 		t.Errorf("pending count = %d, want %d (A and the blocked B)", got, want)
 	}
 
@@ -139,7 +139,7 @@ func TestAC15_BlockedTasksStillPendingAndActionable(t *testing.T) {
 	if started.GetPhase() != dayplanv1.Phase_PHASE_DOING {
 		t.Errorf("start blocked B: phase %s, want %s", started.GetPhase(), dayplanv1.Phase_PHASE_DOING)
 	}
-	edited := setTitle(t, c, clientA, b.GetId(), "Pay the invoice").GetTask()
+	edited := harness.SetTitle(t, c, clientA, b.GetId(), "Pay the invoice").GetTask()
 	if edited.GetTitle() != "Pay the invoice" {
 		t.Errorf("edit blocked B: title %q, want %q", edited.GetTitle(), "Pay the invoice")
 	}
@@ -151,7 +151,7 @@ func TestAC15_BlockedTasksStillPendingAndActionable(t *testing.T) {
 	if done.GetPhase() != dayplanv1.Phase_PHASE_DONE {
 		t.Errorf("complete blocked B: phase %s, want %s", done.GetPhase(), dayplanv1.Phase_PHASE_DONE)
 	}
-	if got, want := pendingCount(t, c), int32(1); got != want {
+	if got, want := harness.PendingCount(t, c), int32(1); got != want {
 		t.Errorf("after completing B: pending count = %d, want %d (A)", got, want)
 	}
 }

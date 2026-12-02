@@ -645,6 +645,9 @@ func TestSearchLinkCandidatesInvalid(t *testing.T) {
 		q    CandidateQuery
 		want error
 	}{
+		{"no task", CandidateQuery{Near: today}, ErrInvalid},
+		{"not a uuid", CandidateQuery{For: "t001", Near: today}, ErrInvalid},
+		{"upper case uuid", CandidateQuery{For: "00000000-0000-7000-8000-00000000000A", Near: today}, ErrInvalid},
 		{"negative limit", CandidateQuery{For: uid(1), Near: today, Limit: -1}, ErrInvalid},
 		{"no day", CandidateQuery{For: uid(1)}, ErrInvalid},
 		{"query too long", CandidateQuery{For: uid(1), Near: today, Query: strings.Repeat("é", maxQueryLen+1)}, ErrInvalid},

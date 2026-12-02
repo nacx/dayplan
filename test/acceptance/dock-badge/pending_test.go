@@ -43,7 +43,7 @@ func TestAC1_CountOfPendingTasks(t *testing.T) {
 	// Subtasks can't be created through the API yet (no command sets parent_id); "subtasks never
 	// count" is covered by the domain unit test of Task.Pending.
 
-	if got, want := pendingCount(t, c), int32(4); got != want {
+	if got, want := harness.PendingCount(t, c), int32(4); got != want {
 		t.Errorf("pending count = %d, want %d (today todo + doing, earlier todo + doing)", got, want)
 	}
 }
@@ -52,7 +52,7 @@ func TestAC1_CountOfPendingTasks(t *testing.T) {
 func TestAC2_CountWithNothingPending(t *testing.T) {
 	c := harness.NewClient(t)
 
-	if got := pendingCount(t, c); got != 0 {
+	if got := harness.PendingCount(t, c); got != 0 {
 		t.Errorf("empty planner: pending count = %d, want 0", got)
 	}
 
@@ -61,7 +61,7 @@ func TestAC2_CountWithNothingPending(t *testing.T) {
 	harness.Add(t, c, client, "Tomorrow todo", harness.DayOffset(1))
 	harness.Start(t, c, client, harness.Add(t, c, client, "Next week doing", harness.DayOffset(7)).GetId())
 
-	if got := pendingCount(t, c); got != 0 {
+	if got := harness.PendingCount(t, c); got != 0 {
 		t.Errorf("only done and future tasks: pending count = %d, want 0", got)
 	}
 }
@@ -73,7 +73,7 @@ func TestAC3_NotifiedOnEveryChange(t *testing.T) {
 	harness.Add(t, c, client, "Future", harness.DayOffset(1))
 
 	w := watchCount(t, c)
-	if got, fresh := w.next(t, "on watch"), pendingCount(t, c); got != 1 || got != fresh {
+	if got, fresh := w.next(t, "on watch"), harness.PendingCount(t, c); got != 1 || got != fresh {
 		t.Fatalf("first value = %d, want 1 (and equal to a fresh read, %d)", got, fresh)
 	}
 
@@ -104,7 +104,7 @@ func TestAC3_NotifiedOnEveryChange(t *testing.T) {
 		if got != s.want {
 			t.Errorf("after %s: watched count = %d, want %d", s.name, got, s.want)
 		}
-		if fresh := pendingCount(t, c); got != fresh {
+		if fresh := harness.PendingCount(t, c); got != fresh {
 			t.Errorf("after %s: watched count = %d, but a fresh read is %d", s.name, got, fresh)
 		}
 	}
@@ -130,7 +130,7 @@ func TestAC4_NotifiedAtMidnight(t *testing.T) {
 	if got != 2 {
 		t.Errorf("count after midnight = %d, want 2 (today's task carried over plus the new today's task)", got)
 	}
-	if fresh := pendingCount(t, c); got != fresh {
+	if fresh := harness.PendingCount(t, c); got != fresh {
 		t.Errorf("count after midnight = %d, but a fresh read is %d", got, fresh)
 	}
 }

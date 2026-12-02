@@ -1342,6 +1342,27 @@ describe("TaskStore.searchCandidates", () => {
     store.stop();
   });
 
+  it("aborts the request and resolves to null when the caller's signal aborts", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const { store } = await startedStore([task("a", "1")], {
+      searchLinkCandidates: (_req, ctx) => {
+        requestSignal = ctx.signal;
+        return new Promise((_resolve, reject) =>
+          ctx.signal.addEventListener("abort", () =>
+            reject(new ConnectError("canceled", Code.Canceled)),
+          ),
+        );
+      },
+    });
+    const caller = new AbortController();
+    const search = store.searchCandidates("a", "x", new Date(), caller.signal);
+    await vi.waitFor(() => expect(requestSignal).toBeDefined());
+    caller.abort();
+    expect(requestSignal?.aborted).toBe(true);
+    expect(await search).toBeNull();
+    store.stop();
+  });
+
   it("resolves to null when the search fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { store } = await startedStore([task("a", "1")], {

@@ -554,6 +554,9 @@ func (s *Service) UnlinkTasks(ctx context.Context, cmd UnlinkTasks) (ChangeEvent
 // SearchLinkCandidates implements Planner. It is a linear scan, like lastRank; relations and
 // cycles are only worked out for the returned candidates.
 func (s *Service) SearchLinkCandidates(_ context.Context, q CandidateQuery) ([]Candidate, error) {
+	if !canonicalUUID(q.For) {
+		return nil, fmt.Errorf("%w: task id %q is not a UUID", ErrInvalid, q.For)
+	}
 	limit, err := candidateLimit(q.Limit)
 	if err != nil {
 		return nil, err
@@ -628,7 +631,7 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 // records st in client's undo history if record is set, and publishes the change on behalf of
 // client. The event upserts, sorted by ID and with their relations, the live tasks st touches
 // (the tasks it changes and both ends of the links it writes) and their live neighbours whose
-// relations change; see docs/adr/0017-task-links.md. If the check or the store fails nothing changes, nothing is recorded
+// relations change; see docs/adr/0018-task-links.md. If the check or the store fails nothing changes, nothing is recorded
 // and nothing is published. Must be called with mu held.
 func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
 	if err := s.checkCycles(st); err != nil {

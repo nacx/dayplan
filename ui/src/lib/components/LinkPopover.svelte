@@ -32,10 +32,10 @@
     type LinkCandidate,
     type Task,
   } from "../../gen/dayplan/v1/planner_pb";
-  import { dayKey, shortDay, toPbDate } from "../day";
+  import { otherDayLabel } from "../day";
+  import { roleLabel } from "../links";
   import type { TaskStore } from "../stores/tasks.svelte";
   import Popover from "./Popover.svelte";
-  import { LINK_GROUPS } from "./TaskLinks.svelte";
 
   /** The kinds of the switch, in order, with the role the link takes on the task. */
   const KINDS = [
@@ -71,7 +71,11 @@
   /** The highlighted candidate's task ID; the first candidate when null or gone. */
   let activeId = $state<string | null>(null);
 
-  const viewed = $derived(dayKey(toPbDate(day)));
+  // The search keys on the task's content, not on the object: predicted task objects are
+  // rebuilt on every render, and a derived value only changes when its value does.
+  const taskId = $derived(task.id);
+  const dayTime = $derived(day.getTime());
+  const linksKey = $derived(task.links.map((l) => `${l.role}:${l.taskId}`).join(","));
   const active = $derived(
     Math.max(
       0,
@@ -83,17 +87,19 @@
 
   // Search as the user types, and again when the task's links change (a link made here changes
   // which candidates would close a cycle). The latest search wins; a superseded or failed one
-  // (null) keeps the list shown.
+  // (null) keeps the list shown. Closing the popover aborts the search in flight.
   $effect(() => {
-    const id = task.id;
+    const id = taskId;
     const q = query.trim();
-    const near = day;
-    void task.links;
-    untrack(() => store.searchCandidates(id, q, near)).then((found) => {
+    const near = new Date(dayTime);
+    void linksKey;
+    const search = new AbortController();
+    untrack(() => store.searchCandidates(id, q, near, search.signal)).then((found) => {
       if (!found) return;
       candidates = found;
       answered = true;
     });
+    return () => search.abort();
   });
 
   // Keep the highlighted candidate in sight.
@@ -155,12 +161,6 @@
     e.stopPropagation();
   }
 
-  /** The candidate's day as "Thu, Dec 3", or "" when it is the viewed day. */
-  function dayOf(t: Task): string {
-    return !t.day || dayKey(t.day) === viewed ? "" : shortDay(t.day);
-  }
-
-  const labelOf = (role: LinkRole) => LINK_GROUPS.find((g) => g.role === role)?.label ?? "";
   const focusOnMount: Attachment<HTMLInputElement> = (el) => el.focus();
   /** Pressing a control keeps the focus in the filter. */
   const keepFocus = (e: MouseEvent) => e.preventDefault();
@@ -209,6 +209,7 @@
           {@const t = c.task}
           {@const role = roleOf(t.id)}
           {@const off = disabled(c)}
+          {@const other = otherDayLabel(t.day, day)}
           <!-- The keyboard equivalents (↑/↓, Enter) are the filter's keys. -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
@@ -224,13 +225,13 @@
             onclick={() => choose(c)}
           >
             <span class="title">{t.title}</span>
-            {#if dayOf(t)}
-              <span class="day">{dayOf(t)}</span>
+            {#if other}
+              <span class="day">{other}</span>
             {/if}
             {#if off}
               <span class="note">would create a cycle</span>
             {:else if role !== undefined}
-              <span class="note linked">{labelOf(role)}</span>
+              <span class="note linked">{roleLabel(role)}</span>
             {/if}
           </li>
         {/if}

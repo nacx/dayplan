@@ -47,8 +47,9 @@ function fakeStore(
   links: TaskLink[] = [],
 ) {
   return {
-    searchCandidates: vi.fn(async (_id: string, query: string) =>
-      typeof results === "function" ? results(query) : results,
+    searchCandidates: vi.fn(
+      async (_id: string, query: string, _near?: Date, _signal?: AbortSignal) =>
+        typeof results === "function" ? results(query) : results,
     ),
     linksOf: vi.fn(() => links),
     link: vi.fn(),
@@ -61,12 +62,12 @@ async function show(store: ReturnType<typeof fakeStore>, self: Task = task("self
   anchor.tabIndex = -1;
   document.body.append(anchor);
   const onclose = vi.fn();
-  render(LinkPopover, {
+  const view = render(LinkPopover, {
     props: { store: store as unknown as TaskStore, task: self, anchor, day: DAY, onclose },
   });
   const input = screen.getByRole("combobox");
   await vi.waitFor(() => expect(store.searchCandidates).toHaveBeenCalled());
-  return { input, onclose };
+  return { input, onclose, view };
 }
 
 const options = () => screen.getAllByRole("option");
@@ -83,7 +84,7 @@ describe("LinkPopover", () => {
     const { input } = await show(store);
     expect(document.activeElement).toBe(input);
     expect(radio("Blocked by").getAttribute("aria-checked")).toBe("true");
-    expect(store.searchCandidates).toHaveBeenCalledWith("self", "", DAY);
+    expect(store.searchCandidates).toHaveBeenCalledWith("self", "", DAY, expect.any(AbortSignal));
     await vi.waitFor(() => expect(options()).toHaveLength(2));
     expect(options()[0].textContent).not.toMatch(/Dec/);
     expect(options()[1].textContent).toContain("Dec 3");
@@ -95,7 +96,12 @@ describe("LinkPopover", () => {
     const { input } = await show(store);
     await fireEvent.input(input, { target: { value: "b" } });
     await vi.waitFor(() => expect(options()).toHaveLength(1));
-    expect(store.searchCandidates).toHaveBeenLastCalledWith("self", "b", DAY);
+    expect(store.searchCandidates).toHaveBeenLastCalledWith(
+      "self",
+      "b",
+      DAY,
+      expect.any(AbortSignal),
+    );
   });
 
   it("links the highlighted task with Enter, then clears the filter", async () => {
@@ -168,6 +174,29 @@ describe("LinkPopover", () => {
     await fireEvent.input(input, { target: { value: "x" } });
     await vi.waitFor(() => expect(store.searchCandidates).toHaveBeenCalledTimes(2));
     expect(options()).toHaveLength(1);
+  });
+
+  it("searches again only when the task's links change, not on a new task object", async () => {
+    const store = fakeStore([candidate(task("a"))]);
+    const self = task("self");
+    const { view } = await show(store, self);
+    await vi.waitFor(() => expect(options()).toHaveLength(1));
+    await view.rerender({ task: task("self") });
+    await view.rerender({ task: task("self") });
+    expect(store.searchCandidates).toHaveBeenCalledOnce();
+    const linked = [create(TaskLinkSchema, { taskId: "a", role: LinkRole.BLOCKED_BY })];
+    await view.rerender({ task: task("self", DAY, linked) });
+    await view.rerender({ task: task("self", DAY, linked) });
+    expect(store.searchCandidates).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts its search when it closes", async () => {
+    const store = fakeStore([]);
+    const { view } = await show(store);
+    const signal = store.searchCandidates.mock.calls[0][3]!;
+    expect(signal.aborted).toBe(false);
+    view.unmount();
+    expect(signal.aborted).toBe(true);
   });
 
   it("says when nothing matches", async () => {

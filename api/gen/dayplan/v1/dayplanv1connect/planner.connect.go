@@ -204,8 +204,8 @@ type PlannerServiceClient interface {
 	UnlinkTasks(context.Context, *connect.Request[v1.UnlinkTasksRequest]) (*connect.Response[v1.UnlinkTasksResponse], error)
 	// SearchLinkCandidates returns the tasks a task can be linked to: unfinished, top-level tasks
 	// from any day, other than the task itself, whose title contains the query (case-insensitive),
-	// closest to the given day first. An empty query returns the given day's tasks, carried-over
-	// ones included, in list order. Returns at most 20 tasks; it is a bounded type-ahead, not a list.
+	// closest to the given day first. Leading and trailing spaces in the query are ignored; a blank
+	// query returns the given day's tasks, carried-over ones included, in list order. Returns at most 20 tasks; it is a bounded type-ahead, not a list.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
 }
@@ -553,8 +553,8 @@ type PlannerServiceHandler interface {
 	UnlinkTasks(context.Context, *connect.Request[v1.UnlinkTasksRequest]) (*connect.Response[v1.UnlinkTasksResponse], error)
 	// SearchLinkCandidates returns the tasks a task can be linked to: unfinished, top-level tasks
 	// from any day, other than the task itself, whose title contains the query (case-insensitive),
-	// closest to the given day first. An empty query returns the given day's tasks, carried-over
-	// ones included, in list order. Returns at most 20 tasks; it is a bounded type-ahead, not a list.
+	// closest to the given day first. Leading and trailing spaces in the query are ignored; a blank
+	// query returns the given day's tasks, carried-over ones included, in list order. Returns at most 20 tasks; it is a bounded type-ahead, not a list.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
 }

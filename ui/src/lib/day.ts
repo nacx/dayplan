@@ -37,6 +37,11 @@ export function shortDay(d: PbDate): string {
   });
 }
 
+/** Day `d` as "Thu, Dec 3", or "" when it is the `viewed` day (or there is no day). */
+export function otherDayLabel(d: PbDate | undefined, viewed: Date): string {
+  return !d || dayKey(d) === dayKey(toPbDate(viewed)) ? "" : shortDay(d);
+}
+
 export function addDays(d: Date, n: number): Date {
   const out = new Date(d);
   out.setDate(out.getDate() + n);

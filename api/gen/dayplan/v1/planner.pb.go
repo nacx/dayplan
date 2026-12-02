@@ -2482,7 +2482,8 @@ type SearchLinkCandidatesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// ID of the task to link from.
 	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	// Title fragment to match (at most 1000 characters); empty lists the tasks of day.
+	// Title fragment to match (at most 1000 characters). Leading and trailing spaces are ignored;
+	// a blank query lists the tasks of day.
 	Query string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
 	// Day the user is viewing: an empty query lists it, and matches sort by distance to it.
 	Day *date.Date `protobuf:"bytes,3,opt,name=day,proto3" json:"day,omitempty"`

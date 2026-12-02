@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Prediction-only mirror of the link rules in internal/domain/link.go (ADR 0017): how a task is
+// Prediction-only mirror of the link rules in internal/domain/link.go (ADR 0018): how a task is
 // blocked (domain.Blocked) and how a link reads from each of its tasks (domain.Link.Role). The
 // core is the authority: these only predict what it will answer, so the view changes at once.
 import { create } from "@bufbuild/protobuf";
@@ -26,6 +26,19 @@ import {
   type Task,
   type TaskLink,
 } from "../gen/dayplan/v1/planner_pb";
+
+/** How each link role reads from the task, in the order the link groups are shown. */
+export const LINK_GROUPS = [
+  { role: LinkRole.BLOCKED_BY, label: "Blocked by" },
+  { role: LinkRole.BLOCKS, label: "Blocks" },
+  { role: LinkRole.DEPENDS_ON, label: "Depends on" },
+  { role: LinkRole.NEEDED_BY, label: "Needed by" },
+] as const;
+
+/** The label of a link role ("Blocked by", …), or "" when unspecified. */
+export function roleLabel(role: LinkRole): string {
+  return LINK_GROUPS.find((g) => g.role === role)?.label ?? "";
+}
 
 /**
  * Whether task `t` is blocked in `view`: domain.Blocked over its live links. A BLOCKED_BY link

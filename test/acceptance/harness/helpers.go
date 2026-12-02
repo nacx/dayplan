@@ -278,3 +278,27 @@ func Upserted(ev interface{ GetUpserted() []*dayplanv1.Task }, id string) *daypl
 	}
 	return nil
 }
+
+// SetTitle updates the title of a task for client (mask = title).
+func SetTitle(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id, title string) *dayplanv1.UpdateTaskResponse {
+	t.Helper()
+	res, err := c.UpdateTask(context.Background(), connect.NewRequest(&dayplanv1.UpdateTaskRequest{
+		ClientId:   client,
+		Task:       &dayplanv1.Task{Id: id, Title: title},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+	}))
+	if err != nil {
+		t.Fatalf("UpdateTask(title %q): %v", title, err)
+	}
+	return res.Msg
+}
+
+// PendingCount reads the current pending count with GetPendingCount.
+func PendingCount(t testing.TB, c dayplanv1connect.PlannerServiceClient) int32 {
+	t.Helper()
+	res, err := c.GetPendingCount(context.Background(), connect.NewRequest(&dayplanv1.GetPendingCountRequest{}))
+	if err != nil {
+		t.Fatalf("GetPendingCount: %v", err)
+	}
+	return res.Msg.GetCount()
+}

@@ -484,16 +484,20 @@ export class TaskStore {
   /**
    * The tasks `forId` can be linked to whose title matches `query` (the tasks of `near` when
    * empty), closest to `near` first. The latest search wins: a search superseded by a newer one,
-   * or one that fails, resolves to null, so the caller keeps showing what it has.
+   * or one that fails, resolves to null, so the caller keeps showing what it has. Aborting
+   * `signal` (the caller went away) cancels the request and resolves to null too.
    */
   async searchCandidates(
     forId: string,
     query: string,
     near: Date,
+    signal?: AbortSignal,
   ): Promise<LinkCandidate[] | null> {
     this.#search?.abort();
     const search = new AbortController();
     this.#search = search;
+    if (signal?.aborted) search.abort();
+    signal?.addEventListener("abort", () => search.abort(), { once: true, signal: search.signal });
     try {
       const req = { taskId: forId, query, day: toPbDate(near) };
       const res = await this.#client.searchLinkCandidates(req, { signal: search.signal });

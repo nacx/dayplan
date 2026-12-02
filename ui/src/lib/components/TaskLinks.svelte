@@ -20,21 +20,10 @@
   when it isn't the viewed day, and its state: an unfinished blocker is emphasised, as what keeps
   the task blocked, and completed tasks are dimmed. A quiet glyph unlinks it.
 -->
-<script lang="ts" module>
-  import { LinkRole } from "../../gen/dayplan/v1/planner_pb";
-
-  /** How each link role reads from the task, in the order the groups are shown. */
-  export const LINK_GROUPS = [
-    { role: LinkRole.BLOCKED_BY, label: "Blocked by" },
-    { role: LinkRole.BLOCKS, label: "Blocks" },
-    { role: LinkRole.DEPENDS_ON, label: "Depends on" },
-    { role: LinkRole.NEEDED_BY, label: "Needed by" },
-  ] as const;
-</script>
-
 <script lang="ts">
-  import type { Task, TaskLink } from "../../gen/dayplan/v1/planner_pb";
-  import { dayKey, shortDay, toPbDate } from "../day";
+  import { LinkRole, type Task, type TaskLink } from "../../gen/dayplan/v1/planner_pb";
+  import { otherDayLabel } from "../day";
+  import { LINK_GROUPS } from "../links";
   import { isDone } from "../stores/tasks.svelte";
 
   let {
@@ -53,7 +42,6 @@
     onunlink: (otherId: string) => void;
   } = $props();
 
-  const viewed = $derived(dayKey(toPbDate(day)));
   const groups = $derived(
     LINK_GROUPS.map((g) => ({
       ...g,
@@ -63,12 +51,6 @@
         .filter((t): t is Task => !!t),
     })).filter((g) => g.tasks.length > 0),
   );
-
-  /** The task's day as "Thu, Dec 3", or "" when it is the viewed day. */
-  function dayOf(t: Task): string {
-    if (!t.day || dayKey(t.day) === viewed) return "";
-    return shortDay(t.day);
-  }
 </script>
 
 {#if groups.length > 0}
@@ -79,10 +61,11 @@
         <ul>
           {#each g.tasks as t (t.id)}
             {@const done = isDone(t)}
+            {@const other = otherDayLabel(t.day, day)}
             <li class:done class:blocker={g.role === LinkRole.BLOCKED_BY && !done}>
               <span class="title">{t.title}</span>
-              {#if dayOf(t)}
-                <span class="day">{dayOf(t)}</span>
+              {#if other}
+                <span class="day">{other}</span>
               {/if}
               <button
                 type="button"
