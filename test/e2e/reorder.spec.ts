@@ -17,16 +17,7 @@
 // Drag and drop reordering in the day list (AC-7, AC-12, AC-13, AC-17, AC-18). Rows are dragged
 // with Playwright's mouse (down, move in steps, up), which WebKit turns into native drag events.
 import type { Locator, Page } from "@playwright/test";
-import { addTasks, expect, failNextWrites, setDelay, test } from "./fixtures";
-
-/** Counts the core's successful answers to `rpc` (e.g. "MoveTask"). */
-function answers(page: Page, rpc: string): () => number {
-  let n = 0;
-  page.on("response", (r) => {
-    if (r.url().endsWith(`/${rpc}`) && r.ok()) n++;
-  });
-  return () => n;
-}
+import { addTasks, answers, expect, failNextWrites, setDelay, test } from "./fixtures";
 
 /** Presses on `row` and moves the pointer, in steps, to the `edge` of `over`, without dropping. */
 async function dragTo(page: Page, row: Locator, over: Locator, edge: "top" | "bottom") {

@@ -67,6 +67,15 @@ export async function addTasks(page: Page, ...titles: string[]): Promise<void> {
   }
 }
 
+/** Counts the core's successful answers to `rpc` (e.g. "MoveTask"). */
+export function answers(page: Page, rpc: string): () => number {
+  let n = 0;
+  page.on("response", (r) => {
+    if (r.url().endsWith(`/${rpc}`) && r.ok()) n++;
+  });
+  return () => n;
+}
+
 /** A report the UI sent to the core's log (apphttp.Report). */
 export type Report = {
   kind: "error" | "warn" | "ready";

@@ -17,7 +17,8 @@
 <!--
   One task in a list: the check, the title (edited in place, matches of a filter marked), its
   priority dot (a click cycles it; with no priority, a faint ring on the row the user is on), a
-  notes glyph when it has notes, and, on the row the user is on, a disclosure that expands the
+  carried-over glyph when it is from an earlier day, a notes glyph when it has notes, and, on the
+  row the user is on, a disclosure that expands the
   notes field below the title and a delete button. It is an option of the
   parent listbox and takes focus while selected (roving focus), so keys reach the list and
   screen readers follow the selection. The parent owns selection, edit and expanded state, by
@@ -44,6 +45,7 @@
     expanded,
     leaving,
     query = "",
+    carried = false,
     drop = null,
     onselect,
     onedit,
@@ -64,6 +66,8 @@
     leaving: boolean;
     /** The list filter, lower-cased; its first match in the title is marked. */
     query?: string;
+    /** The task is from an earlier day than the one shown (carried over). */
+    carried?: boolean;
     /** A dragged task would land on this side of the row (the drop indicator), if any. */
     drop?: "top" | "bottom" | null;
     /** The row was clicked outside its title and controls. */
@@ -130,8 +134,11 @@
   let dragged = false;
 
   // Roving focus: the selected row holds the focus while it is not being edited, unless the
-  // user has just moved into a text field elsewhere (e.g. clicked the new-task line).
+  // user has just moved into a text field elsewhere (e.g. clicked the new-task line). A row
+  // moved to another place in the list loses the focus, so a new day or rank takes it back.
   $effect(() => {
+    void task.day;
+    void task.rank;
     if (!selected || editing) return;
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
@@ -299,6 +306,13 @@
     {/if}
     {#if doing && !editing}
       <span class="tag">In progress</span>
+    {/if}
+    {#if carried}
+      <span class="glyph" role="img" aria-label="Carried over">
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5" />
+        </svg>
+      </span>
     {/if}
     {#if task.notes}
       <span class="glyph" role="img" aria-label="Has notes">

@@ -23,7 +23,8 @@
   the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
   starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
   none and Shift+P backwards, Esc steps back (closes the notes, then leaves the row for the bar, then clears
-  the bar) so a few presses always end at the empty bar, and Cmd+Backspace deletes. The day's own keys (←/→,
+  the bar) so a few presses always end at the empty bar, Cmd+Backspace deletes, and Alt+↑/↓
+  move the selected task up or down past the next visible row (presses in a row are one undo step). The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
   drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
@@ -32,11 +33,11 @@
   import { onDestroy, onMount, type Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { SvelteSet } from "svelte/reactivity";
-  import { toPbDate } from "../day";
+  import { dayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { isTextField } from "../keys";
   import { cssMs } from "../motion";
-  import { planMove, type Drop } from "../order";
+  import { keyboardDrop, planMove, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
   import TaskRow from "./TaskRow.svelte";
@@ -79,6 +80,8 @@
   /** The filter, lower-cased; empty when not filtering. */
   const query = $derived(filtering ? draft.trim().toLowerCase() : "");
   const all = $derived(store.forDay(day, leaving, today));
+  /** The day shown, as a key: rows from an earlier day are carried over. */
+  const dayShown = $derived(dayKey(toPbDate(day)));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
   const tasks = $derived(
@@ -100,6 +103,11 @@
   let newInput: HTMLInputElement;
   /** Where a dragged task would land, shown as the drop indicator; null when not over a row. */
   let dropAt = $state<DropTarget | null>(null);
+  /**
+   * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
+   * Any other key, a pointer press or a change of selection ends the run.
+   */
+  let run: { id: string; session: string } | null = null;
 
   const selected = $derived(tasks.findIndex((t) => t.id === selectedId));
   // A line opened below the last row is the new-task line at the end.
@@ -230,6 +238,7 @@
    * in the day's full order. A drop outside the rows (`target` null) is cancelled.
    */
   function dropTask(source: DragData, target: DropTarget | null) {
+    run = null;
     if (!target) return;
     const rows = tasks.filter((t) => t.id !== source.id);
     const i = rows.findIndex((t) => t.id === target.id);
@@ -241,6 +250,25 @@
     const move = planMove(store.dayOrder(day, today), source.id, drop, toPbDate(day));
     if (move) store.move(source.id, move);
   }
+
+  /**
+   * Alt+↑/↓: moves the selected task past the visible row above or below it, by the landing rule;
+   * at an end of the list, or where it would not change the order, it does nothing.
+   */
+  function moveSelected(dir: "up" | "down") {
+    const id = tasks[selected]?.id;
+    if (!id) return;
+    const drop = keyboardDrop(tasks, id, dir, toPbDate(day));
+    const move = drop && planMove(store.dayOrder(day, today), id, drop, toPbDate(day));
+    if (!move) return;
+    if (run?.id !== id) run = { id, session: crypto.randomUUID() };
+    store.move(id, move, run.session);
+  }
+
+  // A change of selection ends a keyboard run.
+  $effect(() => {
+    if (run && run.id !== selectedId) run = null;
+  });
 
   onMount(() =>
     monitorTasks({
@@ -360,13 +388,23 @@
 
   const focusOnMount: Attachment<HTMLInputElement> = (el) => el.focus();
 
+  /** Keys that only modify others (e.g. Alt pressed again between moves) don't end a run. */
+  const MODIFIERS = new Set(["Alt", "Shift", "Meta", "Control"]);
+
   function keydown(e: KeyboardEvent) {
+    const moveKey = e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown");
+    if (!moveKey && !MODIFIERS.has(e.key)) run = null;
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
     if (e.metaKey && e.key === "Backspace") {
       if (selectedId && selected >= 0) {
         e.preventDefault();
         remove(selectedId);
       }
+      return;
+    }
+    if (moveKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      moveSelected(e.key === "ArrowUp" ? "up" : "down");
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -432,7 +470,7 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydown={keydown} onpointerdown={() => (run = null)} />
 
 <div class="cmd">
   <form class="bar" onsubmit={submit}>
@@ -486,6 +524,7 @@
     <TaskRow
       {task}
       {query}
+      carried={dayKey(task.day) < dayShown}
       drop={dropAt?.id === task.id ? dropAt.edge : null}
       selected={task.id === selectedId}
       editing={task.id === editingId}
@@ -538,6 +577,7 @@
   <span><kbd>s</kbd> start</span>
   <span><kbd>p</kbd> priority</span>
   <span><kbd>⇧</kbd><kbd>↵</kbd> notes</span>
+  <span><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> move</span>
   <span><kbd>←</kbd><kbd>→</kbd> day</span>
   <span><kbd>/</kbd> filter</span>
 </footer>
