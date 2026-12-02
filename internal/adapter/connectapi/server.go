@@ -164,8 +164,23 @@ func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1
 }
 
 // MoveTask implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) MoveTask(_ context.Context, _ *connect.Request[dayplanv1.MoveTaskRequest]) (*connect.Response[dayplanv1.MoveTaskResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("MoveTask not implemented"))
+func (s *Server) MoveTask(ctx context.Context, req *connect.Request[dayplanv1.MoveTaskRequest]) (*connect.Response[dayplanv1.MoveTaskResponse], error) {
+	day, err := dayFromProtoStrict(req.Msg.GetDay())
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.MoveTask(ctx, core.MoveTask{
+		Client:  core.ClientID(req.Msg.GetClientId()),
+		ID:      domain.ID(req.Msg.GetTaskId()),
+		Day:     day,
+		After:   domain.ID(req.Msg.GetAfterTaskId()),
+		Before:  domain.ID(req.Msg.GetBeforeTaskId()),
+		Session: req.Msg.GetMoveSession(),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.MoveTaskResponse{Task: taskToProto(res.Task), Revision: res.Revision}), nil
 }
 
 // DeleteTask implements dayplanv1connect.PlannerServiceHandler.

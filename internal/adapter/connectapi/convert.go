@@ -33,6 +33,20 @@ func dayFromProto(d *date.Date) domain.Day {
 	return domain.NewDay(int(d.GetYear()), time.Month(d.GetMonth()), int(d.GetDay()))
 }
 
+// dayFromProtoStrict is dayFromProto for a date input that must exist: an unset date is the
+// zero Day, and an impossible one (2026-02-30), which time.Date would silently normalise, is
+// ErrInvalid.
+func dayFromProtoStrict(d *date.Date) (domain.Day, error) {
+	if d == nil {
+		return domain.Day{}, nil
+	}
+	day := domain.NewDay(int(d.GetYear()), time.Month(d.GetMonth()), int(d.GetDay()))
+	if day.Year != int(d.GetYear()) || int(day.Month) != int(d.GetMonth()) || day.Day != int(d.GetDay()) {
+		return domain.Day{}, fmt.Errorf("%w: day %04d-%02d-%02d does not exist", core.ErrInvalid, d.GetYear(), d.GetMonth(), d.GetDay())
+	}
+	return day, nil
+}
+
 func dayToProto(d domain.Day) *date.Date {
 	if d.IsZero() {
 		return nil

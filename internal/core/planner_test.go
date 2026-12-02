@@ -584,6 +584,199 @@ func TestDeleteTask(t *testing.T) {
 	}
 }
 
+// Task IDs for move tests: MoveTask neighbours are client-sent, so they must be canonical UUIDs.
+const (
+	mvA   domain.ID = "0193a5b0-0000-7000-8000-00000000000a"
+	mvB   domain.ID = "0193a5b0-0000-7000-8000-00000000000b"
+	mvC   domain.ID = "0193a5b0-0000-7000-8000-00000000000c"
+	mvD   domain.ID = "0193a5b0-0000-7000-8000-00000000000d"
+	mvX   domain.ID = "0193a5b0-0000-7000-8000-000000000011"
+	mvX1  domain.ID = "0193a5b0-0000-7000-8000-000000000021"
+	mvX2  domain.ID = "0193a5b0-0000-7000-8000-000000000022"
+	mvSub domain.ID = "0193a5b0-0000-7000-8000-000000000031"
+	mvT1  domain.ID = "0193a5b0-0000-7000-8000-000000000041"
+	mvT2  domain.ID = "0193a5b0-0000-7000-8000-000000000042"
+	mvM   domain.ID = "0193a5b0-0000-7000-8000-000000000043"
+)
+
+// moveSeed is today's A, B, C and done D; X carried over from two days ago; X1, X2 from
+// yesterday; a subtask of A; and on a later day M, then T1 and T2 tied on the same rank.
+func moveSeed() []domain.Task {
+	created := now.AddDate(0, 0, -3)
+	task := func(id domain.ID, day domain.Day, rank string) domain.Task {
+		return domain.Task{ID: id, Day: day, Rank: rank, Title: string(id), CreatedAt: created, UpdatedAt: created}
+	}
+	sub := task(mvSub, today, "W")
+	sub.ParentID = mvA
+	return []domain.Task{
+		task(mvA, today, "V"), task(mvB, today, "l"), task(mvC, today, "s"), task(mvD, today, "u").Complete(created),
+		task(mvX, today.AddDays(-2), "x"),
+		task(mvX1, today.AddDays(-1), "V"), task(mvX2, today.AddDays(-1), "l"),
+		sub,
+		task(mvM, today.AddDays(7), "V"), task(mvT1, today.AddDays(7), "x"), task(mvT2, today.AddDays(7), "x"),
+	}
+}
+
+func TestMoveTask(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name string
+		cmd  MoveTask
+		day  domain.Day  // the day whose order is checked, and the moved task's day after the move
+		want []domain.ID // day's top-level order after the move
+	}{
+		{"between", MoveTask{ID: mvC, After: mvA, Before: mvB}, today, []domain.ID{mvA, mvC, mvB, mvD}},
+		{"first", MoveTask{ID: mvC, Before: mvA}, today, []domain.ID{mvC, mvA, mvB, mvD}},
+		{"last", MoveTask{ID: mvA, After: mvD}, today, []domain.ID{mvB, mvC, mvD, mvA}},
+		{"done task", MoveTask{ID: mvD, After: mvA, Before: mvB}, today, []domain.ID{mvA, mvD, mvB, mvC}},
+		{"carried over adopts the day", MoveTask{ID: mvX, Day: today, After: mvA, Before: mvB}, today, []domain.ID{mvA, mvX, mvB, mvC, mvD}},
+		{"carried over reorders on its own day", MoveTask{ID: mvX2, Before: mvX1}, today.AddDays(-1), []domain.ID{mvX2, mvX1}},
+		{"own day given explicitly", MoveTask{ID: mvC, Day: today, Before: mvA}, today, []domain.ID{mvC, mvA, mvB, mvD}},
+		{"to an empty day", MoveTask{ID: mvB, Day: today.AddDays(3)}, today.AddDays(3), []domain.ID{mvB}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMemStore(moveSeed()...)
+			s := newService(t, store)
+			old := s.tasks[tt.cmd.ID]
+			events := s.Subscribe(ctx)
+			<-events // baseline
+
+			tt.cmd.Client = "c1"
+			res, err := s.MoveTask(ctx, tt.cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := topLevelOrder(s, tt.day); !slices.Equal(got, tt.want) {
+				t.Errorf("order = %v, want %v", got, tt.want)
+			}
+			want := old.MoveTo(tt.day, res.Task.Rank, now)
+			if res.Task != want || res.Revision != 1 {
+				t.Errorf("result = %+v at revision %d, want %+v at revision 1", res.Task, res.Revision, want)
+			}
+			if store.tasks[want.ID] != want {
+				t.Errorf("stored = %+v, want %+v", store.tasks[want.ID], want)
+			}
+			if ev := <-events; ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != want || len(ev.Removed) != 0 {
+				t.Errorf("event = %+v, want only the moved task at revision 1", ev)
+			}
+			if h := s.history.get("c1"); h == nil || len(h.undo) != 1 {
+				t.Errorf("undo history = %+v, want one step", h)
+			}
+		})
+	}
+}
+
+func TestMoveTaskNoOp(t *testing.T) {
+	// Placing a task where it already is changes nothing, like completing a done task.
+	ctx := context.Background()
+	tests := []struct {
+		name string
+		cmd  MoveTask
+	}{
+		{"between its neighbours", MoveTask{ID: mvB, After: mvA, Before: mvC}},
+		{"first to the start", MoveTask{ID: mvA, Before: mvB}},
+		{"last to the end", MoveTask{ID: mvD, After: mvC}},
+		{"own day given explicitly", MoveTask{ID: mvB, Day: today, After: mvA, Before: mvC}},
+		{"carried over within its day", MoveTask{ID: mvX1, Before: mvX2}},
+		{"alone on its day", MoveTask{ID: mvX}},
+		{"between tied neighbours it sorts after", MoveTask{ID: mvT2, After: mvT1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMemStore(moveSeed()...)
+			s := newService(t, store)
+			before := maps.Clone(store.tasks)
+			events := s.Subscribe(ctx)
+			<-events // baseline
+
+			tt.cmd.Client = "c1"
+			res, err := s.MoveTask(ctx, tt.cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Task != before[tt.cmd.ID] || res.Revision != 0 {
+				t.Errorf("result = %+v at revision %d, want the unchanged task at revision 0", res.Task, res.Revision)
+			}
+			assertTasks(t, s, store, before)
+			assertNoEvent(t, events)
+			if h := s.history.get("c1"); h != nil && len(h.undo) != 0 {
+				t.Errorf("a no-op move recorded %d undo steps", len(h.undo))
+			}
+		})
+	}
+}
+
+func TestMoveTaskFails(t *testing.T) {
+	ctx := context.Background()
+	const unknown domain.ID = "0193a5b0-0000-7000-8000-0000000000ff"
+	tests := []struct {
+		name     string
+		cmd      MoveTask
+		deleted  domain.ID // deleted by another client before the move
+		storeErr error
+		want     error
+	}{
+		// Stateless: malformed whatever the stored state.
+		{"no client", MoveTask{ID: mvC, After: mvA, Before: mvB}, "", nil, ErrInvalid},
+		{"over-long session", MoveTask{Client: "c1", ID: mvC, After: mvA, Before: mvB, Session: strings.Repeat("ś", maxSessionLen+1)}, "", nil, ErrInvalid},
+		{"after not a UUID", MoveTask{Client: "c1", ID: mvC, After: "a", Before: mvB}, "", nil, ErrInvalid},
+		{"before not canonical", MoveTask{Client: "c1", ID: mvC, Before: domain.ID(strings.ToUpper(string(mvA)))}, "", nil, ErrInvalid},
+		{"after is the task", MoveTask{Client: "c1", ID: mvC, After: mvC}, "", nil, ErrInvalid},
+		{"before is the task", MoveTask{Client: "c1", ID: mvC, After: mvB, Before: mvC}, "", nil, ErrInvalid},
+		{"after equals before", MoveTask{Client: "c1", ID: mvC, After: mvA, Before: mvA}, "", nil, ErrInvalid},
+		{"task is a subtask", MoveTask{Client: "c1", ID: mvSub, Before: mvA}, "", nil, ErrInvalid},
+
+		// The moved task.
+		{"unknown task", MoveTask{Client: "c1", ID: unknown, After: mvA, Before: mvB}, "", nil, ErrNotFound},
+		{"deleted task", MoveTask{Client: "c1", ID: mvC, After: mvA, Before: mvB}, mvC, nil, ErrNotFound},
+
+		// Neighbours checked against the stored order.
+		{"unknown after", MoveTask{Client: "c1", ID: mvC, After: unknown}, "", nil, ErrPrecondition},
+		{"deleted before", MoveTask{Client: "c1", ID: mvC, After: mvA, Before: mvB}, mvB, nil, ErrPrecondition},
+		{"subtask after", MoveTask{Client: "c1", ID: mvC, After: mvSub, Before: mvB}, "", nil, ErrPrecondition},
+		{"subtask before", MoveTask{Client: "c1", ID: mvC, After: mvA, Before: mvSub}, "", nil, ErrPrecondition},
+		{"neighbour on another day", MoveTask{Client: "c1", ID: mvC, After: mvX, Before: mvA}, "", nil, ErrPrecondition},
+		{"neighbours not on the target day", MoveTask{Client: "c1", ID: mvC, Day: today.AddDays(1), After: mvA, Before: mvB}, "", nil, ErrPrecondition},
+		{"not adjacent", MoveTask{Client: "c1", ID: mvD, After: mvA, Before: mvC}, "", nil, ErrPrecondition},
+		{"reversed", MoveTask{Client: "c1", ID: mvC, After: mvB, Before: mvA}, "", nil, ErrPrecondition},
+		{"after without before is not the last", MoveTask{Client: "c1", ID: mvC, After: mvA}, "", nil, ErrPrecondition},
+		{"before without after is not the first", MoveTask{Client: "c1", ID: mvC, Before: mvB}, "", nil, ErrPrecondition},
+		{"no neighbours on a day with other tasks", MoveTask{Client: "c1", ID: mvC}, "", nil, ErrPrecondition},
+		{"equal neighbour ranks", MoveTask{Client: "c1", ID: mvM, After: mvT1, Before: mvT2}, "", nil, ErrPrecondition},
+
+		{"store failure", MoveTask{Client: "c1", ID: mvC, After: mvA, Before: mvB}, "", errors.New("disk full"), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMemStore(moveSeed()...)
+			s := newService(t, store)
+			if tt.deleted != "" {
+				if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c2", ID: tt.deleted}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, revision := maps.Clone(store.tasks), s.revision
+			events := s.Subscribe(ctx)
+			<-events // baseline
+			store.err = tt.storeErr
+
+			_, err := s.MoveTask(ctx, tt.cmd)
+			if err == nil || (tt.want != nil && !errors.Is(err, tt.want)) {
+				t.Fatalf("err = %v, want %v", err, cmp.Or(tt.want, tt.storeErr))
+			}
+			assertTasks(t, s, store, before)
+			if s.revision != revision {
+				t.Errorf("revision = %d, want unchanged %d", s.revision, revision)
+			}
+			assertNoEvent(t, events)
+			if h := s.history.get("c1"); h != nil && len(h.undo) != 0 {
+				t.Errorf("a failed move recorded %d undo steps", len(h.undo))
+			}
+		})
+	}
+}
+
 func TestTaskCommandsInvalid(t *testing.T) {
 	ctx := context.Background()
 	done := domain.Task{ID: "done", Day: today, Rank: "V"}.Complete(now)

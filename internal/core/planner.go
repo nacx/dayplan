@@ -326,9 +326,88 @@ func (s *Service) setPhase(ctx context.Context, client ClientID, id domain.ID,
 	return Result{Task: t, Revision: ev.Revision}, nil
 }
 
-// MoveTask implements Planner.
-func (s *Service) MoveTask(_ context.Context, _ MoveTask) (Result, error) {
-	return Result{}, fmt.Errorf("%w: MoveTask not implemented", ErrPrecondition)
+// MoveTask implements Planner. Stateless checks come first (ErrInvalid), then the neighbours
+// are checked against Day's current order (ErrPrecondition); moving a task where it already is
+// changes nothing and records no step.
+func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if utf8.RuneCountInString(cmd.Session) > maxSessionLen {
+		return Result{}, fmt.Errorf("%w: session must have at most %d characters", ErrInvalid, maxSessionLen)
+	}
+	for _, n := range []domain.ID{cmd.After, cmd.Before} {
+		if n == "" {
+			continue
+		}
+		if !canonicalUUID(n) {
+			return Result{}, fmt.Errorf("%w: neighbour %q is not a canonical UUID", ErrInvalid, n)
+		}
+		if n == cmd.ID {
+			return Result{}, fmt.Errorf("%w: task %q can't be its own neighbour", ErrInvalid, n)
+		}
+	}
+	if cmd.After != "" && cmd.After == cmd.Before {
+		return Result{}, fmt.Errorf("%w: neighbours must differ", ErrInvalid)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.ParentID != "" {
+		return Result{}, fmt.Errorf("%w: task %q is a subtask", ErrInvalid, old.ID)
+	}
+	day := cmd.Day
+	if day.IsZero() {
+		day = old.Day
+	}
+	sib := s.siblings(day, "", old.ID)
+	// Neighbour positions in sib: an empty After is just before the first, an empty Before just
+	// after the last, so adjacent neighbours are one apart.
+	after, before := -1, len(sib)
+	if cmd.After != "" {
+		if after = slices.IndexFunc(sib, func(t domain.Task) bool { return t.ID == cmd.After }); after < 0 {
+			return Result{}, fmt.Errorf("%w: neighbour %q is not a top-level task of %s", ErrPrecondition, cmd.After, day)
+		}
+	}
+	if cmd.Before != "" {
+		if before = slices.IndexFunc(sib, func(t domain.Task) bool { return t.ID == cmd.Before }); before < 0 {
+			return Result{}, fmt.Errorf("%w: neighbour %q is not a top-level task of %s", ErrPrecondition, cmd.Before, day)
+		}
+	}
+	if before != after+1 {
+		return Result{}, fmt.Errorf("%w: neighbours are not adjacent in %s", ErrPrecondition, day)
+	}
+	if day == old.Day {
+		// Already there: the task sits right before the first sibling ordered after it.
+		at := slices.IndexFunc(sib, func(t domain.Task) bool { return compareTasks(old, t) < 0 })
+		if at < 0 {
+			at = len(sib)
+		}
+		if before == at {
+			return Result{Task: old, Revision: s.revision}, nil
+		}
+	}
+	var lo, hi string
+	if after >= 0 {
+		lo = sib[after].Rank
+	}
+	if before < len(sib) {
+		hi = sib[before].Rank
+	}
+	rank, err := domain.RankBetween(lo, hi)
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: rank between %q and %q: %w", ErrPrecondition, lo, hi, err)
+	}
+	t := old.MoveTo(day, rank, s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return Result{Task: t, Revision: ev.Revision}, nil
 }
 
 // DeleteTask implements Planner.
@@ -527,11 +606,34 @@ func (s *Service) nextRank(day domain.Day, parent domain.ID, rank string) string
 	return next
 }
 
+// siblings returns the live children of parent on day, except the task except, in order.
+// Must be called with mu held.
+func (s *Service) siblings(day domain.Day, parent, except domain.ID) []domain.Task {
+	var sib []domain.Task
+	for _, t := range s.tasks {
+		if t.Day == day && t.ParentID == parent && t.ID != except {
+			sib = append(sib, t)
+		}
+	}
+	sortTasks(sib)
+	return sib
+}
+
 // sortTasks orders tasks by day, then rank, then ID for a deterministic result.
 func sortTasks(ts []domain.Task) {
-	slices.SortFunc(ts, func(a, b domain.Task) int {
-		return cmp.Or(a.Day.Compare(b.Day), strings.Compare(a.Rank, b.Rank), strings.Compare(string(a.ID), string(b.ID)))
-	})
+	slices.SortFunc(ts, compareTasks)
+}
+
+// compareTasks orders a and b by day, then rank, then ID.
+func compareTasks(a, b domain.Task) int {
+	return cmp.Or(a.Day.Compare(b.Day), strings.Compare(a.Rank, b.Rank), strings.Compare(string(a.ID), string(b.ID)))
+}
+
+// canonicalUUID reports whether id is a UUID in its canonical form (lowercase, hyphenated):
+// uuid.Parse alone also accepts braces, a urn prefix and upper case.
+func canonicalUUID(id domain.ID) bool {
+	u, err := uuid.Parse(string(id))
+	return err == nil && u.String() == string(id)
 }
 
 // validTitle trims title and checks it has 1..domain.MaxTitleLen characters.
