@@ -90,6 +90,24 @@ func (g linkGraph) live(id domain.ID, isLive func(domain.ID) bool) []domain.Link
 	return out
 }
 
+// neighbours returns the other ends of every stored link of task id, live or not, in no fixed
+// order.
+func (g linkGraph) neighbours(id domain.ID) []domain.ID {
+	ps := g.byTask[id]
+	if len(ps) == 0 {
+		return nil
+	}
+	out := make([]domain.ID, 0, len(ps))
+	for p := range ps {
+		if p.Lo == id {
+			out = append(out, p.Hi)
+		} else {
+			out = append(out, p.Lo)
+		}
+	}
+	return out
+}
+
 // isLive reports whether task id is live. Must be called with mu held.
 func (s *Service) isLive(id domain.ID) bool {
 	_, ok := s.tasks[id]
@@ -116,6 +134,94 @@ func (s *Service) relations(id domain.ID) Relations {
 		Links:   refs,
 		Blocked: domain.Blocked(id, links, func(p domain.ID) bool { return s.tasks[p].Done() }),
 	}
+}
+
+// equalRelations reports whether a and b are the same relations.
+func equalRelations(a, b Relations) bool {
+	return a.Blocked == b.Blocked && slices.Equal(a.Links, b.Links)
+}
+
+// touched returns the tasks st changes and both ends of the links it writes, sorted by ID, each
+// once.
+func (s step) touched() []domain.ID {
+	ids := make([]domain.ID, 0, len(s.after)+2*len(s.linksAfter))
+	for id := range s.after {
+		ids = append(ids, id)
+	}
+	for p := range s.linksAfter {
+		ids = append(ids, p.Lo, p.Hi)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+// neighbourRelations returns the relations of the live neighbours of the touched tasks (sorted)
+// that aren't touched themselves; nil if there are none. Must be called with mu held.
+func (s *Service) neighbourRelations(touched []domain.ID) map[domain.ID]Relations {
+	var rel map[domain.ID]Relations
+	for _, id := range touched {
+		for _, n := range s.links.neighbours(id) {
+			if _, seen := rel[n]; seen || !s.isLive(n) {
+				continue
+			}
+			if _, isTouched := slices.BinarySearch(touched, n); isTouched {
+				continue
+			}
+			if rel == nil {
+				rel = make(map[domain.ID]Relations)
+			}
+			rel[n] = s.relations(n)
+		}
+	}
+	return rel
+}
+
+// affected returns the event of a step on the touched tasks (sorted), after it is applied to
+// memory: the live touched tasks, plus each live neighbour of theirs whose relations differ
+// from rel0 (or that has no rel0), sorted by ID, with the relations of each. Must be called
+// with mu held.
+func (s *Service) affected(touched []domain.ID, rel0 map[domain.ID]Relations) ([]domain.Task, map[domain.ID]Relations) {
+	var (
+		tasks []domain.Task
+		rel   map[domain.ID]Relations
+	)
+	add := func(t domain.Task, r Relations) {
+		if rel == nil {
+			rel = make(map[domain.ID]Relations, len(touched))
+		}
+		tasks = append(tasks, t)
+		rel[t.ID] = r
+	}
+	for _, id := range touched {
+		if t, ok := s.tasks[id]; ok {
+			add(t, s.relations(id))
+		}
+	}
+	widened := false
+	for _, id := range touched {
+		for _, n := range s.links.neighbours(id) {
+			t, live := s.tasks[n]
+			if !live {
+				continue
+			}
+			if _, seen := rel[n]; seen {
+				continue // touched, or already added
+			}
+			if _, isTouched := slices.BinarySearch(touched, n); isTouched {
+				continue
+			}
+			r := s.relations(n)
+			if old, ok := rel0[n]; ok && equalRelations(old, r) {
+				continue
+			}
+			add(t, r)
+			widened = true
+		}
+	}
+	if widened {
+		slices.SortFunc(tasks, func(a, b domain.Task) int { return cmp.Compare(a.ID, b.ID) })
+	}
+	return tasks, rel
 }
 
 // result returns the Result of a command that leaves t at revision, with t's relations. Must

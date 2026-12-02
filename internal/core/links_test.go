@@ -378,6 +378,161 @@ func TestRelationsSorted(t *testing.T) {
 	}
 }
 
+// wantEvent checks that ev upserts exactly want, in order, each with its relations in ev.
+func wantEvent(t *testing.T, name string, ev ChangeEvent, want ...domain.ID) {
+	t.Helper()
+	if got := ids(ev.Upserted); !slices.Equal(got, want) {
+		t.Errorf("%s: upserted %v, want %v", name, got, want)
+	}
+	if len(ev.Relations) != len(ev.Upserted) {
+		t.Errorf("%s: relations for %d tasks, want %d", name, len(ev.Relations), len(ev.Upserted))
+	}
+	for _, id := range want {
+		if _, ok := ev.Relations[id]; !ok {
+			t.Errorf("%s: no relations for %s", name, id)
+		}
+	}
+}
+
+func TestCompletingBlockerStreamsDependents(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkFixture(t, 4)
+	blocked, blocker, needer, other := uid(1), uid(2), uid(3), uid(4)
+	mustLink(t, s, blocked, blocker, domain.LinkBlocks)
+	mustLink(t, s, needer, blocker, domain.LinkDependsOn) // never blocked: not widened
+	mustLink(t, s, blocked, other, domain.LinkDependsOn)  // a neighbour of the dependent only
+
+	events := s.Subscribe(ctx)
+	<-events // baseline
+	for _, c := range []struct {
+		name    string
+		do      func() error
+		blocked bool
+	}{
+		{"complete", func() error {
+			_, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: blocker})
+			return err
+		}, false},
+		{"uncomplete", func() error {
+			_, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: blocker})
+			return err
+		}, true},
+		{"undo the uncomplete", func() error {
+			_, err := s.Undo(ctx, "c1")
+			return err
+		}, false},
+	} {
+		if err := c.do(); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		ev := <-events
+		// Sorted by ID: the dependent (uid 1) comes before the blocker (uid 2).
+		wantEvent(t, c.name, ev, blocked, blocker)
+		if got := ev.Relations[blocked].Blocked; got != c.blocked {
+			t.Errorf("%s: dependent blocked = %t, want %t", c.name, got, c.blocked)
+		}
+	}
+}
+
+func TestDeleteHidesLinksAndUndoStreamsDependent(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkFixture(t, 2)
+	a, b := uid(1), uid(2)
+	mustLink(t, s, b, a, domain.LinkBlocks)
+
+	ev, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEvent(t, "delete", ev, b)
+	if !slices.Equal(ev.Removed, []domain.ID{a}) {
+		t.Errorf("delete: removed %v, want %v", ev.Removed, []domain.ID{a})
+	}
+	if rel := ev.Relations[b]; len(rel.Links) != 0 || rel.Blocked {
+		t.Errorf("delete: relations of b = %+v, want none", rel)
+	}
+
+	ev, err = s.Undo(ctx, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEvent(t, "undo the delete", ev, a, b)
+	want := Relations{Links: []LinkRef{{Other: a, Role: domain.RoleBlockedBy}}, Blocked: true}
+	if rel := ev.Relations[b]; !equalRelations(rel, want) {
+		t.Errorf("undo the delete: relations of b = %+v, want %+v", rel, want)
+	}
+
+	ev, err = s.Redo(ctx, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEvent(t, "redo the delete", ev, b)
+}
+
+func TestEditingLinkedTaskDoesNotWiden(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkFixture(t, 2)
+	a, b := uid(1), uid(2)
+	mustLink(t, s, b, a, domain.LinkBlocks)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	title, notes := "renamed", "some notes"
+	if _, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: a, Title: &title, Notes: &notes}); err != nil {
+		t.Fatal(err)
+	}
+	wantEvent(t, "edit", <-events, a)
+}
+
+func TestSnapshotRelated(t *testing.T) {
+	ctx := context.Background()
+	later, gone := today.AddDays(3), today.AddDays(-3)
+	s := newService(t, newMemStore(
+		domain.Task{ID: uid(1), Day: today, Rank: "V"},
+		domain.Task{ID: uid(2), Day: today, Rank: "W"},
+		domain.Task{ID: uid(3), Day: today, Rank: "X"},
+		domain.Task{ID: uid(4), Day: later, Rank: "V"},
+		domain.Task{ID: uid(5), Day: gone, Rank: "V"},
+		domain.Task{ID: uid(6), Day: later, Rank: "W"},
+	))
+	mustLink(t, s, uid(1), uid(4), domain.LinkBlocks)    // two page tasks link to 4: once
+	mustLink(t, s, uid(2), uid(4), domain.LinkDependsOn) //
+	mustLink(t, s, uid(3), uid(1), domain.LinkDependsOn) // in the page: not related
+	mustLink(t, s, uid(5), uid(2), domain.LinkBlocks)    // 5 is deleted: not related
+	mustLink(t, s, uid(6), uid(4), domain.LinkBlocks)    // 6 links only outside the page
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: uid(5)}); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(snap.Related), []domain.ID{uid(4)}; !slices.Equal(got, want) {
+		t.Errorf("related = %v, want %v", got, want)
+	}
+	want := Relations{Links: []LinkRef{
+		{Other: uid(1), Role: domain.RoleBlocks},
+		{Other: uid(6), Role: domain.RoleBlocks},
+		{Other: uid(2), Role: domain.RoleNeededBy},
+	}}
+	if rel := snap.Relations[uid(4)]; !equalRelations(rel, want) {
+		t.Errorf("relations of related 4 = %+v, want %+v", rel, want)
+	}
+	if len(snap.Relations) != len(snap.Tasks)+len(snap.Related) {
+		t.Errorf("relations for %d tasks, want %d", len(snap.Relations), len(snap.Tasks)+len(snap.Related))
+	}
+
+	// Paged: each page carries the related tasks of its own tasks.
+	first, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today, PageSize: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(first.Related), []domain.ID{uid(3), uid(4)}; !slices.Equal(got, want) {
+		t.Errorf("first page related = %v, want %v", got, want)
+	}
+}
+
 func TestNewLoadsLinks(t *testing.T) {
 	store := newMemStore(domain.Task{ID: uid(1), Day: today, Rank: "V"}, domain.Task{ID: uid(2), Day: today, Rank: "W"})
 	l := domain.Link{Prereq: uid(1), Dependent: uid(2), Kind: domain.LinkBlocks}
@@ -397,7 +552,30 @@ func ids(ts []domain.Task) []domain.ID {
 	return out
 }
 
-// equalRelations compares two Relations.
-func equalRelations(a, b Relations) bool {
-	return a.Blocked == b.Blocked && slices.Equal(a.Links, b.Links)
+// BenchmarkCompleteWithDependents measures a complete plus an uncomplete of a task blocking 50
+// others, each streamed with its relations, over a 10k-task graph with 5k links (budget: well
+// under 16ms).
+func BenchmarkCompleteWithDependents(b *testing.B) {
+	ctx := context.Background()
+	store := newMemStore(append(benchTasks(), domain.Task{ID: "blocker", Day: today, Rank: "a"})...)
+	for i := range 5_000 {
+		l := domain.Link{Prereq: benchID(2 * i), Dependent: benchID(2*i + 1), Kind: domain.LinkBlocks}
+		if i < 50 {
+			l.Prereq = "blocker"
+		}
+		store.links[l.Pair()] = l
+	}
+	s, err := New(ctx, store, fixedClock(now))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "blocker"}); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: "blocker"}); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

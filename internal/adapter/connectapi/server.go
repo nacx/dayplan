@@ -60,6 +60,7 @@ func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1
 	}
 	return connect.NewResponse(&dayplanv1.GetSnapshotResponse{
 		Tasks:         tasksToProto(snap.Tasks, snap.Relations),
+		Related:       tasksToProto(snap.Related, snap.Relations),
 		Revision:      snap.Revision,
 		NextPageToken: snap.NextPageToken,
 	}), nil

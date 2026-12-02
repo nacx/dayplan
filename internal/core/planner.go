@@ -18,7 +18,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -129,6 +128,17 @@ func (s *Service) Snapshot(_ context.Context, q SnapshotQuery) (Snapshot, error)
 	for _, t := range out.Tasks {
 		out.Relations[t.ID] = s.relations(t.ID)
 	}
+	// Related: the other ends of the page's links that aren't in the page, each once.
+	for _, t := range out.Tasks {
+		for _, ref := range out.Relations[t.ID].Links {
+			if _, seen := out.Relations[ref.Other]; seen {
+				continue
+			}
+			out.Related = append(out.Related, s.tasks[ref.Other])
+			out.Relations[ref.Other] = s.relations(ref.Other)
+		}
+	}
+	sortTasks(out.Related)
 	return out, nil
 }
 
@@ -562,13 +572,16 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 // apply is the one write path for every command, undo and redo: it checks that st leaves no
 // cycle of live Blocks links (ErrPrecondition), persists st, then updates the in-memory graph,
 // records st in client's undo history if record is set, and publishes the change on behalf of
-// client. The event upserts the live tasks st changes and both ends of the links it writes,
-// with their relations. If the check or the store fails nothing changes, nothing is recorded
+// client. The event upserts, sorted by ID and with their relations, the live tasks st touches
+// (the tasks it changes and both ends of the links it writes) and their live neighbours whose
+// relations change; see docs/adr/0017-task-links.md. If the check or the store fails nothing changes, nothing is recorded
 // and nothing is published. Must be called with mu held.
 func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
 	if err := s.checkCycles(st); err != nil {
 		return ChangeEvent{}, err
 	}
+	touched := st.touched()
+	rel0 := s.neighbourRelations(touched)
 	m := st.mutation()
 	if record {
 		// A new intent that brings a task into existence creates it: Insert, so the store also
@@ -586,9 +599,10 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	if err := s.store.Apply(ctx, m); err != nil {
 		return ChangeEvent{}, err
 	}
-	upserted := slices.Concat(m.Insert, m.Upsert)
-	for _, t := range upserted {
-		s.tasks[t.ID] = t
+	for _, ts := range [][]domain.Task{m.Insert, m.Upsert} {
+		for _, t := range ts {
+			s.tasks[t.ID] = t
+		}
 	}
 	for _, id := range m.Remove {
 		delete(s.tasks, id)
@@ -599,27 +613,11 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	for _, l := range m.LinkUpsert {
 		s.links.set(l)
 	}
-	// Both ends of a written link change relations: add the live ones the step didn't upsert.
-	if len(st.linksAfter) > 0 {
-		for _, p := range slices.SortedFunc(maps.Keys(st.linksAfter), comparePairs) {
-			for _, id := range []domain.ID{p.Lo, p.Hi} {
-				t, live := s.tasks[id]
-				if live && !slices.ContainsFunc(upserted, func(u domain.Task) bool { return u.ID == id }) {
-					upserted = append(upserted, t)
-				}
-			}
-		}
-	}
 	if record {
 		s.history.getOrCreate(client).push(st)
 	}
-	ev := ChangeEvent{Origin: client, Upserted: upserted, Removed: m.Remove}
-	if len(upserted) > 0 {
-		ev.Relations = make(map[domain.ID]Relations, len(upserted))
-		for _, t := range upserted {
-			ev.Relations[t.ID] = s.relations(t.ID)
-		}
-	}
+	ev := ChangeEvent{Origin: client, Removed: m.Remove}
+	ev.Upserted, ev.Relations = s.affected(touched, rel0)
 	s.publish(ev)
 	ev.Revision = s.revision
 	return ev, nil
