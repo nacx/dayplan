@@ -14,11 +14,24 @@
  * limitations under the License.
  */
 
-// Drag and drop between days in the week and month views (calendar-views AC-17..AC-23, AC-25).
+// Drag and drop between days in the week and month views (calendar-views AC-17..AC-23, AC-25),
+// and a drag near the content region's edge scrolling it (AC-29, list and month).
 // Rows are dragged with Playwright's mouse (down, move in steps, up), which WebKit turns into
 // native drag events, as in reorder.spec.ts. The UI contract is listed in calendar.ts.
 import type { Locator, Page } from "@playwright/test";
-import { cell, cellRow, cellRows, FRI, listRows, MON, open, SAT, TUE, WED } from "./calendar";
+import {
+  cell,
+  cellRow,
+  cellRows,
+  FRI,
+  listRows,
+  MON,
+  open,
+  region,
+  SAT,
+  TUE,
+  WED,
+} from "./calendar";
 import {
   answers,
   expect,
@@ -147,6 +160,9 @@ test("a drag inside a cell reorders the day", async ({ page }) => {
 // AC-20: in month view, a task dragged to a day in another week row lands on that day at the drop
 // position.
 test("a month view drag lands on a day of another week", async ({ page }) => {
+  // The month's own window height (AC-28): at the default 720 px its last week is under the
+  // scroll region's bottom edge (AC-29), where a drag scrolls instead.
+  await page.setViewportSize({ width: 1280, height: 1000 });
   const [later1, later2] = ["2026-12-16", "2026-12-17"];
   await seedTask(page, "P", later1);
   await seedTask(page, "Q", later1);
@@ -297,6 +313,77 @@ test("a drag after a cancelled one still lands in a cell", async ({ page }) => {
   await page.mouse.up();
   await expect(cellRows(page, WED)).toHaveText(["A", "C"]);
   await expect(cellRows(page, MON)).toHaveCount(0);
+});
+
+/**
+ * Presses on `row` and holds it near the bottom edge of the content region (AC-29) until the
+ * region has scrolled to its end, without dropping.
+ */
+async function holdAtBottom(page: Page, row: Locator) {
+  await settled(page);
+  const from = (await row.boundingBox())!;
+  const box = (await region(page).boundingBox())!;
+  const x = from.x + Math.min(40, from.width / 2);
+  const y = box.y + box.height - 10;
+  await page.mouse.move(x, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + 4, from.y + from.height / 2 - 6, { steps: 4 });
+  await page.mouse.move(x, y, { steps: 12 });
+  await page.mouse.move(x, y + 1);
+  await expect
+    .poll(() => region(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), {
+      timeout: 10_000,
+    })
+    .toBeLessThanOrEqual(1);
+}
+
+/** Moves a held drag to `to` (as dragTo's end) and drops it there. */
+async function dropAt(page: Page, to: Spot) {
+  const box = (await ("row" in to ? to.row : to.empty).boundingBox())!;
+  const x = box.x + Math.min(44, box.width / 2);
+  const y =
+    "row" in to
+      ? to.edge === "top"
+        ? box.y + 4
+        : box.y + box.height - 4
+      : box.y + box.height - 12;
+  await page.mouse.move(x, y, { steps: 8 });
+  await page.mouse.move(x, y + 1);
+  await page.mouse.up();
+}
+
+// AC-29: a row dragged to the bottom edge of the list scrolls it, so it reaches a row that was
+// off screen, and drops there.
+test("a drag near the list's bottom edge scrolls to an off-screen row", async ({ page }) => {
+  await page.setViewportSize({ width: 784, height: 480 });
+  for (let i = 1; i <= 30; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
+  await open(page);
+  await expect(listRows(page)).toHaveCount(30);
+  const last = listRows(page).filter({ hasText: "Task 30" });
+  await expect(last).not.toBeInViewport();
+
+  await holdAtBottom(page, listRows(page).filter({ hasText: "Task 01" }));
+  await expect(last).toBeInViewport();
+  await dropAt(page, { row: last, edge: "bottom" });
+  await expect(listRows(page).last()).toHaveText("Task 01");
+});
+
+// AC-29: a row dragged to the bottom edge of the month scrolls its weeks, so it reaches a day
+// that was off screen, and drops there.
+test("a drag near the month's bottom edge scrolls to an off-screen day", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  const late = "2026-12-31";
+  await seedTask(page, "Mover", TUE);
+  await open(page);
+  await page.keyboard.press("m");
+  await expect(cellRows(page, TUE)).toHaveText(["Mover"]);
+  await expect(cell(page, late)).not.toBeInViewport();
+
+  await holdAtBottom(page, cellRow(page, TUE, "Mover"));
+  await expect(cell(page, late)).toBeInViewport();
+  await dropAt(page, { empty: cell(page, late) });
+  await expect(cellRows(page, late)).toHaveText(["Mover"]);
+  await expect(cellRows(page, TUE)).toHaveCount(0);
 });
 
 test.describe("with reduced motion", () => {

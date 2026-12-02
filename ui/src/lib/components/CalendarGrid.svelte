@@ -50,6 +50,7 @@
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
   import Hints, { type Hint } from "./Hints.svelte";
+  import ScrollRegion from "./ScrollRegion.svelte";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
@@ -569,33 +570,33 @@
   />
 {/snippet}
 
-{#if view.mode === "month"}
-  <div class="grid month" bind:this={grid}>
-    <span class="wk"></span>
-    {#each weekdays as name, i (i)}
-      <span class="weekday" aria-hidden="true">{name}</span>
-    {/each}
-    {#each weeks as week (week[0].day)}
-      <span class="wk" title="Week {isoWeek(week[0].date)}">W{isoWeek(week[0].date)}</span>
-      {#each week as c (c.day)}
-        {@render dayCell(c, week[0].day)}
+<!-- Only the cells scroll: the month's weekday row and the week's day headings stay on top. -->
+<ScrollRegion>
+  {#if view.mode === "month"}
+    <div class="grid month" bind:this={grid}>
+      <span class="wk corner"></span>
+      {#each weekdays as name, i (i)}
+        <span class="weekday" aria-hidden="true">{name}</span>
       {/each}
-    {/each}
-  </div>
-{:else}
-  <div class="grid week" bind:this={grid}>
-    {#each cells as c (c.day)}
-      {@render dayCell(c, cells[0].day)}
-    {/each}
-  </div>
-{/if}
+      {#each weeks as week (week[0].day)}
+        <span class="wk" title="Week {isoWeek(week[0].date)}">W{isoWeek(week[0].date)}</span>
+        {#each week as c (c.day)}
+          {@render dayCell(c, week[0].day)}
+        {/each}
+      {/each}
+    </div>
+  {:else}
+    <div class="grid week" bind:this={grid}>
+      {#each cells as c (c.day)}
+        {@render dayCell(c, cells[0].day)}
+      {/each}
+    </div>
+  {/if}
+</ScrollRegion>
 
 <Hints items={hints} />
 
 <style>
-  .grid {
-    margin-top: var(--space-2);
-  }
   /*
     The week: seven columns, the focused one wide. Its width follows the focus with a flex-grow
     transition: a layout change the user triggers, the one exception to transform/opacity-only
@@ -638,6 +639,18 @@
     padding: 0 8px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
+  }
+  /* The weekday row stays on top of the region while the weeks scroll under it (AC-29). */
+  .weekday,
+  .corner {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-bottom: var(--space-1);
+    background: var(--bg);
+  }
+  .corner {
+    padding-top: 0;
   }
   .wk {
     padding-top: 7px;

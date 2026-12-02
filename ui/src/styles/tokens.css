@@ -39,7 +39,7 @@
   --motion-fast: 120ms;
   --motion: 160ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  /* Stacking: the sticky bar is 2, popovers above the list and the bar, the notice on top (5). */
+  /* Stacking: the bar is 2, popovers above the list and the bar, the notice on top (5). */
   --z-popover: 4;
   /* How long a task completed with show completed off stays visible before it hides. */
   --grace: 600ms;

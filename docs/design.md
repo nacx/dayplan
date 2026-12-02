@@ -39,6 +39,11 @@ components use tokens, never raw values.
   On a 14" or 16" MacBook (a 994 point visible area) a five-week month fits whole and a six-week
   one is capped, so its last week needs a scroll. A switch starts at the top of the new view,
   then brings the selected row into view.
+- **Only the content scrolls.** The window never scrolls as a whole: the command bar (below the
+  traffic lights), the header and the month's weekday row stay put, and so do the week's day
+  headings. Only the content between them scrolls: the list's rows, the week's seven columns
+  together, the month's weeks. The key hints sit right below a short list and at the bottom of
+  the window once the content scrolls. A drag near the content's top or bottom edge scrolls it.
 
 ## Views
 

@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-// Week and month views (calendar-views AC-1..AC-5, AC-7..AC-16, AC-26..AC-28): switching, what
+// Week and month views (calendar-views AC-1..AC-5, AC-7..AC-16, AC-26..AC-29): switching, what
 // the cells show, stepping through periods, the grid keys, adding in a cell, show completed, the
-// filter and the scroll on a switch (the window resize itself has no runtime here: windowfit.ts's
-// unit tests). Drag and drop is calendar-drag.spec.ts, the switch budget calendar-perf.spec.ts.
-// The UI contract these specs rely on is listed in calendar.ts.
-import type { Page } from "@playwright/test";
+// filter, the scroll on a switch and the scroll regions (the window resize itself has no
+// runtime here: windowfit.ts's unit tests). Drag and drop is calendar-drag.spec.ts, the switch
+// budget calendar-perf.spec.ts. The UI contract these specs rely on is listed in calendar.ts.
+import type { Locator, Page } from "@playwright/test";
 import {
   bar,
   cell,
@@ -30,12 +30,14 @@ import {
   FRI,
   greyed,
   header,
+  hints,
   inflight,
   listRows,
   longDay,
   MON,
   open,
   plusDays,
+  region,
   SAT,
   selectedRow,
   SUN,
@@ -124,8 +126,9 @@ test("m shows this month with today marked", async ({ page }) => {
   await expect(listRows(page)).toHaveText(["Plan sprint"]);
 });
 
-// AC-28: a switch starts at the top, with the header in place, whatever the last view was
-// scrolled to: from a list scrolled down to a low row, and from a month scrolled down.
+// AC-28: a switch starts at the top, whatever the last view was scrolled to: from a list
+// scrolled down to a low row, and from a month scrolled down. Only the content region scrolls
+// (AC-29), so the reset is the region's.
 test("a switch of view shows the header, not the last view's scroll", async ({ page }) => {
   // A short window, so the month scrolls too.
   await page.setViewportSize({ width: 1280, height: 480 });
@@ -133,12 +136,12 @@ test("a switch of view shows the header, not the last view's scroll", async ({ p
   await open(page);
   for (let i = 0; i < 35; i++) await page.keyboard.press("j");
   await expect(selectedRow(page)).toHaveText("Task 35");
-  await expect(header(page)).not.toBeInViewport();
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
 
   await page.keyboard.press("m");
   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
   await expect(header(page)).toBeInViewport();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect.poll(() => scrollTop(page)).toBe(0);
 
   // Scrolled down in the month with nothing selected (an empty day focused): the week starts at
   // the top too.
@@ -146,12 +149,159 @@ test("a switch of view shows the header, not the last view's scroll", async ({ p
     .getByRole("button", { name: longDay(WED) })
     .click();
   await expect(selectedRow(page)).toHaveCount(0);
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await expect(header(page)).not.toBeInViewport();
+  await region(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
   await page.keyboard.press("w");
   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
   await expect(header(page)).toBeInViewport();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect.poll(() => scrollTop(page)).toBe(0);
+});
+
+/** How far the shown view's content region is scrolled down. */
+function scrollTop(page: Page): Promise<number> {
+  return region(page).evaluate((el) => el.scrollTop);
+}
+
+/** Whether the document itself scrolls: it is taller than the window, or scrolled. */
+function documentScrolls(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => window.scrollY !== 0 || document.documentElement.scrollHeight > window.innerHeight,
+  );
+}
+
+/** The top edges of `els`, in viewport px. */
+function tops(...els: Locator[]): Promise<number[]> {
+  return Promise.all(els.map(async (el) => (await el.boundingBox())!.y));
+}
+
+/** Scrolls the content region down with the mouse wheel, until it has moved. */
+async function wheelDown(page: Page, dy: number): Promise<void> {
+  const box = (await region(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, dy);
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(0);
+}
+
+/** The key hints are on screen in full, at the bottom of the window. */
+async function hintsAtBottom(page: Page): Promise<void> {
+  const box = (await hints(page).boundingBox())!;
+  const height = page.viewportSize()!.height;
+  expect(box.y + box.height).toBeLessThanOrEqual(height);
+  expect(box.y + box.height).toBeGreaterThan(height - 60);
+}
+
+// AC-29: with more rows than fit, the wheel scrolls only the list: the bar and the header keep
+// their places, the key hints stay at the bottom of the window, and the document never scrolls.
+// A keyboard selection below the fold scrolls the list to it.
+test("only the list's rows scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 784, height: 560 });
+  for (let i = 1; i <= 40; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
+  await open(page);
+  await expect(listRows(page)).toHaveCount(40);
+  const before = await tops(bar(page), header(page), hints(page));
+  await hintsAtBottom(page);
+  await expect(listRows(page).last()).not.toBeInViewport();
+
+  await wheelDown(page, 400);
+  expect(await tops(bar(page), header(page), hints(page))).toEqual(before);
+  await hintsAtBottom(page);
+  expect(await documentScrolls(page)).toBe(false);
+
+  await region(page).evaluate((el) => el.scrollTo(0, 0));
+  for (let i = 0; i < 38; i++) await page.keyboard.press("j");
+  await expect(selectedRow(page)).toHaveText("Task 38");
+  await expect(selectedRow(page)).toBeInViewport({ ratio: 1 });
+  expect(await tops(bar(page), header(page), hints(page))).toEqual(before);
+  expect(await documentScrolls(page)).toBe(false);
+});
+
+// AC-29: a short list has its key hints right below its last row, not at the window's bottom.
+test("a short list has its key hints right below the last row", async ({ page }) => {
+  await page.setViewportSize({ width: 784, height: 720 });
+  await seedTask(page, "One", TUE);
+  await seedTask(page, "Two", TUE);
+  await seedTask(page, "Three", TUE);
+  await open(page);
+  await expect(listRows(page)).toHaveCount(3);
+  const last = (await listRows(page).last().boundingBox())!;
+  const footer = (await hints(page).boundingBox())!;
+  expect(footer.y).toBeGreaterThan(last.y + last.height);
+  expect(footer.y - (last.y + last.height)).toBeLessThan(40);
+  expect(footer.y + footer.height).toBeLessThan(page.viewportSize()!.height - 200);
+  expect(await documentScrolls(page)).toBe(false);
+});
+
+// AC-29: in the week, the seven columns scroll together under the bar, the header and the day
+// headings; the key hints stay at the bottom.
+test("only the week's columns scroll, all together", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  for (let i = 1; i <= 30; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
+  for (let i = 1; i <= 20; i++) await seedTask(page, `Thu ${String(i).padStart(2, "0")}`, THU);
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(cellRows(page, TUE)).toHaveCount(30);
+  const heading = (day: string) => cell(page, day).getByRole("button", { name: longDay(day) });
+  const fixed = [bar(page), header(page), heading(TUE), heading(THU), heading(SUN), hints(page)];
+  const before = await tops(...fixed);
+  const rows = await tops(cellRow(page, TUE, "Task 10"), cellRow(page, THU, "Thu 10"));
+  await hintsAtBottom(page);
+
+  await wheelDown(page, 200);
+  const moved = await scrollTop(page);
+  expect(await tops(...fixed)).toEqual(before);
+  expect(await tops(cellRow(page, TUE, "Task 10"), cellRow(page, THU, "Thu 10"))).toEqual(
+    rows.map((y) => y - moved),
+  );
+  await hintsAtBottom(page);
+  expect(await documentScrolls(page)).toBe(false);
+
+  // A keyboard selection below the fold scrolls the columns to it.
+  await region(page).evaluate((el) => el.scrollTo(0, 0));
+  for (let i = 0; i < 29; i++) await page.keyboard.press("j");
+  await expect(selectedRow(page)).toHaveText("Task 30");
+  await expect(selectedRow(page)).toBeInViewport({ ratio: 1 });
+  expect(await tops(...fixed)).toEqual(before);
+});
+
+// AC-29: in the month, the weeks scroll under the bar, the header and the weekday row; the key
+// hints stay at the bottom, and "+N more" on a low week comes into view by keyboard.
+test("only the month's weeks scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  const last = "2026-12-31";
+  for (let i = 1; i <= 6; i++) await seedTask(page, `Late ${i}`, last);
+  for (let i = 1; i <= 4; i++) await seedTask(page, `Early ${i}`, TUE);
+  await open(page);
+  await page.keyboard.press("m");
+  await expect(cellRows(page, TUE)).toHaveCount(4);
+  const weekday = page.locator(".weekday").first();
+  const fixed = [bar(page), header(page), weekday, hints(page)];
+  const before = await tops(...fixed);
+  await hintsAtBottom(page);
+  await expect(cell(page, last)).not.toBeInViewport();
+
+  await wheelDown(page, 300);
+  expect(await tops(...fixed)).toEqual(before);
+  await hintsAtBottom(page);
+  expect(await documentScrolls(page)).toBe(false);
+
+  // Selecting a low week's day and stepping to its "+N more" brings them into view.
+  await region(page).evaluate((el) => el.scrollTo(0, 0));
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(cell(page, last)).toHaveClass(/\bselected\b/);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("j");
+  const more = cell(page, last).getByRole("button", { name: "+2 more" });
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Enter");
+  await expect(cellRows(page, last)).toHaveCount(6);
+  await expect(cell(page, last).getByRole("button", { name: "Show less" })).toBeInViewport({
+    ratio: 1,
+  });
+  expect(await tops(...fixed)).toEqual(before);
 });
 
 // AC-2: the Week and List tabs switch the view with one click and mark the current one.

@@ -142,6 +142,66 @@ export function resolve(
   return null;
 }
 
+/** How close to a scroll region's top or bottom edge (px) a drag scrolls it. */
+export const EDGE = 48;
+/** The fastest a drag scrolls a region, in px per frame: at its edge and past it. */
+export const EDGE_SPEED = 16;
+
+/**
+ * How far a region spanning `top`..`bottom` (viewport px) scrolls this frame with the pointer at
+ * `y`: up (negative) or down within EDGE of an edge, faster closer to it, at full speed up to
+ * EDGE past it (over the chrome around the region); 0 elsewhere.
+ */
+export function edgeSpeed(y: number, top: number, bottom: number): number {
+  const ramp = (depth: number) => Math.ceil((EDGE_SPEED * Math.min(depth, EDGE)) / EDGE);
+  if (y < top - EDGE || y > bottom + EDGE) return 0;
+  if (y < top + EDGE) return -ramp(top + EDGE - y);
+  if (y > bottom - EDGE) return ramp(y - (bottom - EDGE));
+  return 0;
+}
+
+/**
+ * Makes the element (a scroll region) scroll while a task is dragged near its top or bottom
+ * edge: WebKit's native drag doesn't scroll an inner overflow. Frames run only while the pointer
+ * is near an edge, reading its last place, so holding it there keeps scrolling and a drag
+ * elsewhere costs nothing. The region's box is read once per drag: it doesn't move meanwhile.
+ */
+export const scrollOnDrag: Attachment<HTMLElement> = (element) => {
+  let frame = 0;
+  let box: DOMRect | null = null;
+  let x = 0;
+  let y = 0;
+  const speed = () =>
+    box && x >= box.left && x <= box.right ? edgeSpeed(y, box.top, box.bottom) : 0;
+  const scroll = () => {
+    const dy = speed();
+    frame = dy === 0 ? 0 : requestAnimationFrame(scroll);
+    if (dy !== 0) element.scrollTop += dy;
+  };
+  const follow = (input: { clientX: number; clientY: number }) => {
+    ({ clientX: x, clientY: y } = input);
+    if (frame === 0 && speed() !== 0) frame = requestAnimationFrame(scroll);
+  };
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    box = null;
+  };
+  const unmonitor = monitorForElements({
+    canMonitor: ({ source }) => isDrag(source.data),
+    onDragStart: ({ location }) => {
+      box = element.getBoundingClientRect();
+      follow(location.current.input);
+    },
+    onDrag: ({ location }) => follow(location.current.input),
+    onDrop: stop,
+  });
+  return () => {
+    stop();
+    unmonitor();
+  };
+};
+
 /** A target's identity for the hover dedupe: type, ID, day and edge. */
 function key(t: DropTarget | null): string {
   if (!t) return "";

@@ -137,10 +137,9 @@
 </div>
 
 <style>
-  /* The bar stays in reach while the list scrolls. */
+  /* Above the view's content region, so it stays in reach while the content scrolls (AC-29). */
   .cmd {
-    position: sticky;
-    top: 0;
+    position: relative;
     z-index: 2;
     padding-top: var(--space-2);
     margin-bottom: 22px;

@@ -17,7 +17,7 @@
 import { attachClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge";
 import type { Input } from "@atlaskit/pragmatic-drag-and-drop/types";
 import { describe, expect, it } from "vitest";
-import { canDrop, resolve, type DragData } from "./dnd";
+import { canDrop, EDGE, EDGE_SPEED, edgeSpeed, resolve, type DragData } from "./dnd";
 
 const drag = (o: Partial<DragData> = {}): DragData => ({
   type: "task",
@@ -96,5 +96,32 @@ describe("resolve", () => {
     expect(resolve([])).toBeNull();
     expect(resolve([{ data: { type: "other" } }])).toBeNull();
     expect(resolve([{ data: { type: "row", id: "a", day: "2026-12-07" } }])).toBeNull();
+  });
+});
+
+describe("edgeSpeed", () => {
+  // A region from y 100 to y 500.
+  const at = (y: number) => edgeSpeed(y, 100, 500);
+
+  it("doesn't scroll away from the edges", () => {
+    expect(at(300)).toBe(0);
+    expect(at(100 + EDGE)).toBe(0);
+    expect(at(500 - EDGE)).toBe(0);
+  });
+
+  it("scrolls up near the top and down near the bottom, faster closer to the edge", () => {
+    expect(at(100 + EDGE - 1)).toBe(-1);
+    expect(at(100 + EDGE / 2)).toBe(-EDGE_SPEED / 2);
+    expect(at(100)).toBe(-EDGE_SPEED);
+    expect(at(500 - EDGE + 1)).toBe(1);
+    expect(at(500 - EDGE / 2)).toBe(EDGE_SPEED / 2);
+    expect(at(500)).toBe(EDGE_SPEED);
+  });
+
+  it("keeps full speed just past an edge, over the chrome, and stops further away", () => {
+    expect(at(100 - EDGE)).toBe(-EDGE_SPEED);
+    expect(at(500 + EDGE)).toBe(EDGE_SPEED);
+    expect(at(100 - EDGE - 1)).toBe(0);
+    expect(at(500 + EDGE + 1)).toBe(0);
   });
 });

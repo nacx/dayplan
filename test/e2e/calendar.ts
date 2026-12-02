@@ -30,7 +30,10 @@
 // - the header names the period ("Nov 30 – Dec 6, 2026", "December 2026"); the list keeps its
 //   `h1` heading ("Tue, Dec 1") and its listbox "Tasks";
 // - rows keep the list's names: checkbox "Done", textbox "Title", button "Priority: …", image
-//   "Carried over", and the new-task line is the textbox "New task".
+//   "Carried over", and the new-task line is the textbox "New task";
+// - each view's content (the list's rows, the week's columns, the month's weeks) is in one
+//   element carrying `data-region`, the only part of the window that scrolls; the key hints are
+//   the one `footer`, and the month's weekday names carry the class `weekday`.
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "./fixtures";
 
@@ -101,6 +104,16 @@ export function cellRow(page: Page, day: string, title: string): Locator {
 /** The rows of the list view. */
 export function listRows(page: Page): Locator {
   return page.getByRole("listbox", { name: "Tasks" }).getByRole("option");
+}
+
+/** The shown view's content region: the one part of the window that scrolls. */
+export function region(page: Page): Locator {
+  return page.locator("[data-region]");
+}
+
+/** The key hints below the view. */
+export function hints(page: Page): Locator {
+  return page.locator("footer");
 }
 
 /** The days of the cells on screen, in grid order. */

@@ -27,6 +27,7 @@
   import { dayName, ViewState } from "./lib/view.svelte";
   import { WindowFit } from "./lib/windowfit";
   import CalendarGrid from "./lib/components/CalendarGrid.svelte";
+  import { REGION } from "./lib/components/ScrollRegion.svelte";
   import TaskList from "./lib/components/TaskList.svelte";
   import ViewTabs from "./lib/components/ViewTabs.svelte";
   import Notice from "./lib/components/Notice.svelte";
@@ -74,12 +75,12 @@
     fitted = fit.fit(view.mode, weeks);
   });
 
-  // A switch of view starts at the top, with the period header and the bar in place, whatever
-  // the last view was scrolled to; then the selected row, if any, comes into view. After the
-  // new view renders (tick), so its rows exist and their focus has already moved, and again
-  // once the window has its new size (WebKit scrolls to the focused element on a resize).
+  // A switch of view starts its content region at the top, whatever the last view was scrolled
+  // to; then the selected row, if any, comes into view. After the new view renders (tick), so
+  // its rows exist and their focus has already moved, and again once the window has its new
+  // size (WebKit scrolls to the focused element on a resize). Only the region scrolls (AC-29).
   const top = () => {
-    window.scrollTo(0, 0);
+    document.querySelector(REGION)?.scrollTo(0, 0);
     document
       .querySelector("main [role=option][aria-selected=true]")
       ?.scrollIntoView?.({ block: "nearest" });
@@ -223,14 +224,32 @@
 {/snippet}
 
 <style>
+  /*
+    A window-high column that never scrolls itself (AC-29): the bar, the header and the key hints
+    stay put, and only the view's content region between them scrolls (ScrollRegion).
+  */
   main {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
     max-width: 720px;
     margin: 0 auto;
     padding: 0 var(--space-4) var(--space-6);
   }
+  main > :global(*) {
+    flex: none;
+  }
   /* The grids use the whole window: seven columns need the width. */
   main.wide {
     max-width: none;
+  }
+  /*
+    A grid's space below the header is the header's, not the grid's, so the weekday row and the
+    week's day headings sit at the top of the scroll region and never move (AC-29).
+  */
+  main.wide .head {
+    margin-bottom: calc(var(--space-1) + var(--space-2));
   }
   /* The hidden title bar: a strip to drag the window by. */
   .drag {

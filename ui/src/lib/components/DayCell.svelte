@@ -138,6 +138,14 @@
   onMount(() => reveal.start());
   /** Rows past the cap, expanded or not: the cell has a "+N more" toggle. */
   const over = $derived(cap !== null && rows.length > cap);
+  /** The "+N more" toggle, when the cell has one. */
+  let moreEl = $state<HTMLButtonElement>();
+  // The keyboard stop on "+N more" isn't a focus, so it comes into view itself, and again once
+  // Enter expands the week: the toggle, now below every row, brings the rows above it along.
+  $effect(() => {
+    void expanded;
+    if (more) moreEl?.scrollIntoView?.({ block: "nearest" });
+  });
   /** The row the new-task line follows, when it shows in the cell; null puts it at the end. */
   const lineAfter = $derived(
     adding && addAfter !== null && capped.shown.some((t) => t.id === addAfter) ? addAfter : null,
@@ -155,29 +163,32 @@
   class:outside={dimmed}
   class:drop={dropAt?.type === "day" && dropAt.day === key}
 >
-  <button
-    type="button"
-    class="day"
-    aria-label={longDay(day)}
-    title={open > 0 ? `${longDay(day)} · ${open} open` : longDay(day)}
-    onclick={onselectday}
-  >
-    {#if month}
-      <!-- The 1st names its month, so a neighbouring month's days read as such. -->
-      <span class="date">
-        {day.getDate() === 1
-          ? day.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-          : day.getDate()}
-      </span>
-      {#if isToday}<span class="now">Today</span>{/if}
-    {:else}
-      <span class="weekday">{weekday}</span>
-      <span class="date">{day.getDate()}</span>
-    {/if}
-    {#if !wide && open > 0}
-      <span class="open">{open}</span>
-    {/if}
-  </button>
+  <!-- The heading: a week column's stays on top while the rows scroll under it (AC-29). -->
+  <div class="head">
+    <button
+      type="button"
+      class="day"
+      aria-label={longDay(day)}
+      title={open > 0 ? `${longDay(day)} · ${open} open` : longDay(day)}
+      onclick={onselectday}
+    >
+      {#if month}
+        <!-- The 1st names its month, so a neighbouring month's days read as such. -->
+        <span class="date">
+          {day.getDate() === 1
+            ? day.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+            : day.getDate()}
+        </span>
+        {#if isToday}<span class="now">Today</span>{/if}
+      {:else}
+        <span class="weekday">{weekday}</span>
+        <span class="date">{day.getDate()}</span>
+      {/if}
+      {#if !wide && open > 0}
+        <span class="open">{open}</span>
+      {/if}
+    </button>
+  </div>
   <ul class="rows" role="listbox" aria-label={longDay(day)}>
     {#each reveal.rows(capped.shown) as task (task.id)}
       <TaskRow
@@ -223,6 +234,7 @@
       type="button"
       class="more"
       class:selected={more}
+      bind:this={moreEl}
       aria-expanded={expanded}
       onclick={onexpandweek}
       {@attach dayDropTarget({ day: () => key })}
@@ -255,6 +267,29 @@
     padding: var(--space-2) var(--space-1);
     background: var(--surface);
     box-shadow: var(--bar-shadow);
+  }
+  /* A flex box, so the heading's bottom margin stays inside it. */
+  .head {
+    display: flex;
+    flex-direction: column;
+  }
+  /*
+    A week column's heading sticks to the top of the region, on the column's own ground. It
+    holds the column's top padding, so it starts at the region's top and never moves (AC-29).
+  */
+  .cell:not(.month) {
+    padding-top: 0;
+  }
+  .cell:not(.month) .head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-top: var(--space-2);
+    border-radius: var(--radius-row) var(--radius-row) 0 0;
+    background: var(--bg);
+  }
+  .cell.wide .head {
+    background: var(--surface);
   }
   .day {
     all: unset;
@@ -395,7 +430,8 @@
   }
   /* A dragged task would land at the end of this day: the hover tint over the cell's ground. */
   .cell.drop,
-  .cell.month.drop {
+  .cell.month.drop,
+  .cell.drop:not(.month) .head {
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
   }
 </style>
