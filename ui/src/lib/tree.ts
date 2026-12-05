@@ -30,28 +30,37 @@ export type RowOpts = { showCompleted: boolean; keep: ReadonlySet<string>; query
 
 /**
  * The visible rows of a day in display order: each shown top-level task of `top` (in order)
- * followed by its visible subtasks, unless it is collapsed. Completed tasks show as `o` says;
- * the subtasks of a parent in `keep` show with it. With a query, a top-level task shows when its
- * title or notes match, with all its visible subtasks.
+ * followed by its visible subtasks, unless it is collapsed. Completed tasks show as `o` says; a
+ * parent in `keep` keeps the subtasks completed with it, so its block leaves together. With a
+ * query, a top-level task whose title or notes match shows with all its visible subtasks; one that
+ * doesn't match but has matching subtasks is a context row with only those under it (they show
+ * even when it is collapsed: the filter finds them).
  */
 export function rows(top: Task[], childrenOf: (id: string) => Task[], o: RowOpts): Row[] {
   const shown = (t: Task) => o.showCompleted || t.phase !== Phase.DONE || o.keep.has(t.id);
   const out: Row[] = [];
   for (const t of top) {
-    if (!shown(t) || !matches(t, o.query)) continue;
-    out.push({ task: t, depth: 0, context: false });
-    if (t.collapsed) continue;
-    // A parent kept in its grace period keeps its block: its subtasks leave with it.
+    if (!shown(t)) continue;
     const kept = o.keep.has(t.id);
-    for (const c of childrenOf(t.id)) {
-      if (kept || shown(c)) out.push({ task: c, depth: 1, context: false });
+    const visible = (c: Task) => shown(c) || (kept && c.completedWithParent);
+    if (matches(t, o.query)) {
+      out.push({ task: t, depth: 0, context: false });
+      if (t.collapsed) continue;
+      for (const c of childrenOf(t.id)) {
+        if (visible(c)) out.push({ task: c, depth: 1, context: false });
+      }
+      continue;
     }
+    const hits = childrenOf(t.id).filter((c) => visible(c) && matches(c, o.query));
+    if (hits.length === 0) continue;
+    out.push({ task: t, depth: 0, context: true });
+    for (const c of hits) out.push({ task: c, depth: 1, context: false });
   }
   return out;
 }
 
 /** Whether the task's title or notes contain the lower-cased `query` ("" matches every task). */
-function matches(t: Task, query: string): boolean {
+export function matches(t: Task, query: string): boolean {
   return !query || t.title.toLowerCase().includes(query) || t.notes.toLowerCase().includes(query);
 }
 

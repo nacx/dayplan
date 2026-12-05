@@ -35,7 +35,8 @@
   block) the next top-level task. Tab and Shift+Tab work the same while typing, in a title or on
   a new-task line (on the line, they change where the task will go; the bar's Tab moves the line
   under the last task). Subtasks show indented below their parent (tree.ts); the header counts
-  only top-level tasks. The day's own keys (←/→,
+  only top-level tasks. The filter shows a matching subtask under its parent, dimmed as context
+  when the parent itself doesn't match. The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
   drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
@@ -46,6 +47,7 @@
   import { onDestroy, onMount, tick, type Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { SvelteSet } from "svelte/reactivity";
+  import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import { dayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { createFlip, reordered, type Shown } from "../flip";
@@ -54,7 +56,7 @@
   import { dragDrop, keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
-  import { blockEnd, lineNestTarget, nestTarget, progress } from "../tree";
+  import { blockEnd, lineNestTarget, matches, nestTarget, progress } from "../tree";
   import LinkPopover from "./LinkPopover.svelte";
   import TaskRow from "./TaskRow.svelte";
 
@@ -104,6 +106,8 @@
   /** The visible rows: each top-level task followed by its visible subtasks, filtered by `query`. */
   const rows = $derived(store.rows(toPbDate(day), leaving, toPbDate(today), query));
   const tasks = $derived(rows.map((r) => r.task));
+  /** How many shown tasks the filter matched (not their context, nor a match's subtasks). */
+  const matching = $derived(tasks.filter((t) => matches(t, query)).length);
   /** The selected task, if any. */
   let selectedId = $state<string | null>(null);
   /** The task whose title is being edited, if any. */
@@ -230,20 +234,22 @@
 
   /**
    * Moves the task to `to`. With completed tasks hidden, a task that reaches done stays for the
-   * grace period, then hides; changing it again meanwhile keeps it.
+   * grace period, then hides; changing it again meanwhile keeps it. A parent's grace period keeps
+   * the subtasks completed with it, so its block leaves together; reopening a subtask reopens its
+   * done parent (ADR 0019), which then stays.
    */
   function setStatus(id: string, to: Status) {
     const task = store.tasks.get(id);
     if (!task) return;
     const from = statusOf(task);
     if (from === to) return;
-    clearTimeout(graceTimers.get(id));
-    graceTimers.delete(id);
-    leaving.delete(id);
+    release(id);
     if (to === "done") store.complete(id);
     else if (to === "doing") store.startTask(id);
     else if (from === "done") store.uncomplete(id);
     else store.stopTask(id);
+    const parent = task.parentId && store.tasks.get(task.parentId);
+    if (parent && !isDone(parent)) release(parent.id);
     if (to !== "done" || store.showCompleted) return;
     leaving.add(id);
     graceTimers.set(
@@ -275,15 +281,37 @@
     if (task) store.setPriority(id, nextPriority(task.priority, dir));
   }
 
-  /** Ends a task's grace period; if it hides, the selection moves to the next row. */
-  function hide(id: string) {
-    const i = tasks.findIndex((t) => t.id === id);
-    const task = tasks[i];
-    if (selectedId === id && task && isDone(task) && !store.showCompleted) {
-      selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
-    }
+  /** Ends a task's grace period early (its status changed again): it stays. */
+  function release(id: string) {
+    clearTimeout(graceTimers.get(id));
     graceTimers.delete(id);
     leaving.delete(id);
+  }
+
+  /**
+   * Ends a task's grace period; if the selected row hides with it (the task, or a subtask in its
+   * block), the selection moves to the next row still shown, else the previous one.
+   */
+  function hide(id: string) {
+    const before = tasks;
+    graceTimers.delete(id);
+    leaving.delete(id);
+    if (!selectedId) return;
+    const still = new Set(tasks.map((t) => t.id));
+    if (still.has(selectedId)) return;
+    const i = before.findIndex((t) => t.id === selectedId);
+    if (i < 0) return;
+    const next = before.slice(i + 1).find((t) => still.has(t.id));
+    selectedId = (next ?? before.slice(0, i).findLast((t) => still.has(t.id)))?.id ?? null;
+  }
+
+  /**
+   * Whether row `task` fades out: it is done and in its grace period, or completed with a parent
+   * in its grace period (the block leaves together).
+   */
+  function fading(task: Task): boolean {
+    if (store.showCompleted || !isDone(task)) return false;
+    return leaving.has(task.id) || (task.completedWithParent && leaving.has(task.parentId));
   }
 
   onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
@@ -470,13 +498,13 @@
   }
 
   // Optimistic: the task shows at once and the bar stays focused for the next one. With a
-  // filter, Enter goes to the first match instead.
+  // filter, Enter goes to the first match instead (a context row is not a match).
   function submit(e: SubmitEvent) {
     e.preventDefault();
     if (filtering) {
       if (tasks.length === 0) return;
       newInput.blur();
-      select(0);
+      select(tasks.findIndex((t) => matches(t, query)));
       return;
     }
     add(draft);
@@ -742,7 +770,7 @@
   {#if filtering}
     <p class="preview">
       <span>
-        {query ? `${tasks.length} matching “${query}”` : "Filter: type to narrow the list"}
+        {query ? `${matching} matching “${query}”` : "Filter: type to narrow the list"}
       </span>
       <span class="hint"><kbd>Esc</kbd> clear</span>
     </p>
@@ -757,11 +785,12 @@
 {@render header({ open, doing })}
 
 <ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
-  {#each rows as { task, depth }, i (task.id)}
+  {#each rows as { task, depth, context }, i (task.id)}
     <TaskRow
       {task}
       {query}
       {depth}
+      {context}
       progress={depth === 0 ? progress(store.childrenOf(task.id)) : null}
       collapsed={task.collapsed}
       carried={dayKey(task.day) < dayShown}
@@ -771,7 +800,7 @@
       selected={task.id === selectedId}
       editing={task.id === editingId}
       expanded={task.id === expandedId}
-      leaving={leaving.has(task.id) && !store.showCompleted}
+      leaving={fading(task)}
       blocked={store.blocked(task.id)}
       linked={store.linksOf(task.id).length > 0}
       links={store.linksOf(task.id)}

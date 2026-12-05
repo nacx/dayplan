@@ -14,11 +14,13 @@
  * limitations under the License.
  */
 
-// AC-22..AC-27, AC-29, AC-30 and AC-32 of subtasks: the tree in the day list, the count that
-// collapses it, a parent's notes above its subtasks, Tab / Shift+Tab on a selected row with the
-// nudge where they can't act, the same keys while typing, with Enter opening the next line at the
-// row's level, Alt+↑/↓ keeping a subtask within its parent, and drag and drop to nest and un-nest
-// (Playwright's mouse drives WebKit's native drag; the real app's drag is a human check).
+// AC-22..AC-32 of subtasks: the tree in the day list, the count that collapses it, a parent's
+// notes above its subtasks, Tab / Shift+Tab on a selected row with the nudge where they can't act,
+// the same keys while typing, with Enter opening the next line at the row's level, completing
+// with `x` (a parent's block leaves together after the grace period), Alt+↑/↓ keeping a subtask
+// within its parent, drag and drop to nest and un-nest (Playwright's mouse drives WebKit's native
+// drag; the real app's drag is a human check), and the `/` filter showing a matching subtask under
+// its parent, dimmed as context.
 // Subtasks are seeded through the API (fixtures seedSubtask).
 //
 // Accessible names these specs rely on: rows are options named by title; a parent's count is the
@@ -53,7 +55,11 @@ function collapsedSaved(page: Page) {
  * whose keyframes set `prop` to a value matching `value`. Start it before the key press: a nudge
  * lasts 220 ms, so it is looked for on every frame.
  */
-function animates(el: Locator, prop: "transform" | "boxShadow", value: RegExp): Promise<boolean> {
+function animates(
+  el: Locator,
+  prop: "transform" | "boxShadow" | "opacity",
+  value: RegExp,
+): Promise<boolean> {
   return el.evaluate(
     (e, [prop, source]) =>
       new Promise<boolean>((resolve) => {
@@ -75,6 +81,9 @@ function animates(el: Locator, prop: "transform" | "boxShadow", value: RegExp): 
     [prop, value.source] as const,
   );
 }
+
+/** Resolves to whether `r` starts fading out (a completed task's grace period) within a second. */
+const fades = (r: Locator) => animates(r, "opacity", /^0$/);
 
 /** Resolves to whether `r` shakes sideways (the nudge) within the next second. */
 const shakes = (r: Locator) => animates(r, "transform", /translateX\(-4px\)/);
@@ -840,6 +849,113 @@ test("c nudges a task without subtasks", async ({ page }) => {
   await page.keyboard.press("c");
   expect(await shook).toBe(true);
   await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Check the oil", "Buy snacks"]);
+});
+
+// AC-28: x on a subtask hides it after the grace period and counts it; x on the parent completes
+// its open subtasks, and the whole block fades and hides together.
+test("x completes a subtask, then the parent with its block", async ({ page }) => {
+  const completed = answers(page, "CompleteTask");
+  await seedTree(page);
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const selected = page.getByRole("option", { selected: true });
+  const parent = row(page, "Pack the car");
+  await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Check the oil", "Buy snacks"]);
+
+  await row(page, "Fill the tank").click();
+  await expect(selected).toHaveText("Fill the tank");
+  await page.keyboard.press("x");
+  await expect(row(page, "Fill the tank").getByRole("checkbox", { name: "Done" })).toBeChecked();
+  await expect(parent.getByRole("button", { name: "1 of 2 subtasks done" })).toHaveText("1/2");
+  await expect(rows).toHaveText([/Pack the car/, "Check the oil", "Buy snacks"]);
+  await expect(selected).toHaveText("Check the oil");
+
+  await page.keyboard.press("k");
+  await expect(selected).toHaveText(/Pack the car/);
+  const oil = row(page, "Check the oil");
+  const parentFades = fades(parent);
+  const oilFades = fades(oil);
+  const start = Date.now();
+  await page.keyboard.press("x");
+  await expect(parent.getByRole("checkbox", { name: "Done" })).toBeChecked();
+  await expect(oil.getByRole("checkbox", { name: "Done" })).toBeChecked();
+  await expect(parent.getByRole("button", { name: "2 of 2 subtasks done" })).toBeVisible();
+  // The subtask completed earlier stays hidden; the block fades as one.
+  await expect(rows).toHaveText([/Pack the car/, "Check the oil", "Buy snacks"]);
+  expect(await parentFades).toBe(true);
+  expect(await oilFades).toBe(true);
+
+  await expect(rows).toHaveText(["Buy snacks"]);
+  expect(Date.now() - start).toBeGreaterThanOrEqual(500);
+  await expect(selected).toHaveText("Buy snacks");
+
+  await expect.poll(completed).toBe(2);
+  await page.reload();
+  await expect(rows).toHaveText(["Buy snacks"]);
+  await page.getByRole("button", { name: "Show completed" }).click();
+  await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Check the oil", "Buy snacks"]);
+});
+
+// AC-28: reopening a subtask within its parent's grace period reopens the parent, and both stay.
+test("x on a subtask in its parent's grace period keeps the block", async ({ page }) => {
+  await seedTree(page);
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const selected = page.getByRole("option", { selected: true });
+  const parent = row(page, "Pack the car");
+
+  await row(page, "Fill the tank").click();
+  await page.keyboard.press("k");
+  await expect(selected).toHaveText(/Pack the car/);
+  await page.keyboard.press("x");
+  await expect(parent.getByRole("checkbox", { name: "Done" })).toBeChecked();
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await expect(selected).toHaveText("Check the oil");
+  await page.keyboard.press("x");
+  await expect(
+    row(page, "Check the oil").getByRole("checkbox", { name: "Done" }),
+  ).not.toBeChecked();
+  await expect(parent.getByRole("checkbox", { name: "Done" })).not.toBeChecked();
+
+  await page.waitForTimeout(1000); // well past the grace period
+  await expect(rows).toHaveText([/Pack the car/, "Check the oil", "Buy snacks"]);
+  await expect(parent.getByRole("button", { name: "1 of 2 subtasks done" })).toBeVisible();
+  await expect(selected).toHaveText("Check the oil");
+  await expect(parent).toHaveCSS("opacity", "1");
+});
+
+// AC-31: the filter shows a matching subtask under its parent, dimmed as context; a matching
+// parent shows all its subtasks.
+test("the filter shows a matching subtask under its dimmed parent", async ({ page }) => {
+  const p = await seedTask(page, "Release");
+  await seedSubtask(page, "Tag", p);
+  await seedSubtask(page, "Notes", p);
+  await seedTask(page, "Buy snacks");
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const bar = page.getByRole("textbox", { name: "New task" });
+  const release = row(page, "Release");
+  const plain = await titleColor(release, "Release");
+
+  await bar.fill("/release");
+  await expect(rows).toHaveText([/Release/, "Tag", "Notes"]);
+  await expect(page.getByText("1 matching “release”")).toBeVisible();
+  expect(await checkLeft(row(page, "Tag"))).toBeGreaterThan(await checkLeft(release));
+
+  await bar.fill("tag");
+  await expect(rows).toHaveText([/Release/, "Tag"]);
+  await expect(page.getByText("1 matching “tag”")).toBeVisible();
+  await expect.poll(() => titleColor(release, "Release")).not.toBe(plain);
+  expect(await checkLeft(row(page, "Tag"))).toBeGreaterThan(await checkLeft(release));
+  // Enter goes to the first match, not to its context.
+  await bar.press("Enter");
+  await expect(page.getByRole("option", { selected: true })).toHaveText("Tag");
+
+  await page.keyboard.press("Escape"); // leaves the row
+  await page.keyboard.press("Escape"); // clears the filter
+  await expect(rows).toHaveText([/Release/, "Tag", "Notes", "Buy snacks"]);
+  expect(await titleColor(release, "Release")).toBe(plain);
 });
 
 test.describe("with reduced motion", () => {

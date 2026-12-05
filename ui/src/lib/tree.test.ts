@@ -23,7 +23,11 @@ import { blockEnd, lineNestTarget, nestTarget, progress, rows, type RowOpts } fr
 const today = toPbDate(new Date(2026, 11, 1));
 const yesterday = toPbDate(new Date(2026, 10, 30));
 
-type Spec = Partial<Pick<Task, "parentId" | "collapsed" | "notes" | "day">> & { done?: boolean };
+type Spec = Partial<
+  Pick<Task, "parentId" | "collapsed" | "notes" | "day" | "completedWithParent">
+> & {
+  done?: boolean;
+};
 
 const task = (id: string, s: Spec = {}): Task =>
   create(TaskSchema, {
@@ -33,6 +37,7 @@ const task = (id: string, s: Spec = {}): Task =>
     parentId: s.parentId ?? "",
     collapsed: s.collapsed ?? false,
     notes: s.notes ?? "",
+    completedWithParent: s.completedWithParent ?? false,
     phase: s.done ? Phase.DONE : Phase.TODO,
   });
 
@@ -116,13 +121,24 @@ describe("rows", () => {
       ["P", "  S1"],
     ],
     [
-      "a parent in its grace period keeps its block",
+      "a parent in its grace period keeps the subtasks completed with it",
       [
         task("P", { done: true }),
         task("S1", { parentId: "P", done: true }),
-        task("S2", { parentId: "P", done: true }),
+        task("S2", { parentId: "P", done: true, completedWithParent: true }),
+        task("S3", { parentId: "P", done: true, completedWithParent: true }),
       ],
       { keep: new Set(["P"]) },
+      ["P", "  S2", "  S3"],
+    ],
+    [
+      "a parent in its grace period with a subtask in its own",
+      [
+        task("P", { done: true }),
+        task("S1", { parentId: "P", done: true }),
+        task("S2", { parentId: "P", done: true, completedWithParent: true }),
+      ],
+      { keep: new Set(["P", "S1"]) },
       ["P", "  S1", "  S2"],
     ],
     [
@@ -132,13 +148,80 @@ describe("rows", () => {
       ["Pack", "  S1"],
     ],
     ["a query matches notes", [task("P", { notes: "Boxes" }), task("Q")], { query: "box" }, ["P"]],
+    [
+      "a query keeps a matching parent collapsed",
+      [task("Pack", { collapsed: true }), task("S1", { parentId: "Pack" })],
+      { query: "pack" },
+      ["Pack"],
+    ],
+    [
+      "a query shows a matching subtask under its parent",
+      [task("P"), task("Tag", { parentId: "P" }), task("Notes", { parentId: "P" }), task("Q")],
+      { query: "tag" },
+      ["P", "  Tag"],
+    ],
+    [
+      "a query matches a subtask's notes",
+      [task("P"), task("S1", { parentId: "P", notes: "Boxes" }), task("S2", { parentId: "P" })],
+      { query: "box" },
+      ["P", "  S1"],
+    ],
+    [
+      "a query finds subtasks of a collapsed parent",
+      [
+        task("P", { collapsed: true }),
+        task("Tag", { parentId: "P" }),
+        task("Notes", { parentId: "P" }),
+      ],
+      { query: "tag" },
+      ["P", "  Tag"],
+    ],
+    [
+      "a query skips hidden completed subtasks",
+      [task("P"), task("Tag", { parentId: "P", done: true })],
+      { query: "tag" },
+      [],
+    ],
+    [
+      "a query shows a completed subtask with show completed",
+      [task("P"), task("Tag", { parentId: "P", done: true })],
+      { query: "tag", showCompleted: true },
+      ["P", "  Tag"],
+    ],
+    [
+      "a query skips a hidden completed parent",
+      [task("P", { done: true }), task("Tag", { parentId: "P", done: true })],
+      { query: "tag" },
+      [],
+    ],
   ])("%s", (_, all, o, want) => {
     expect(shown(all, o)).toEqual(want);
   });
 
-  it("marks no row as context", () => {
+  it("marks no row as context without a query", () => {
     const [top, childrenOf] = split([task("P"), task("S", { parentId: "P" })]);
     expect(rows(top, childrenOf, opts()).map((r) => r.context)).toEqual([false, false]);
+  });
+
+  it("marks a parent shown only for its matching subtasks as context", () => {
+    const [top, childrenOf] = split([
+      task("Release"),
+      task("Tag", { parentId: "Release" }),
+      task("Notes", { parentId: "Release" }),
+      task("Tagline"),
+    ]);
+    const context = (query: string) =>
+      rows(top, childrenOf, opts({ query })).map((r) => [r.task.id, r.context]);
+    expect(context("tag")).toEqual([
+      ["Release", true],
+      ["Tag", false],
+      ["Tagline", false],
+    ]);
+    expect(context("release")).toEqual([
+      ["Release", false],
+      ["Tag", false],
+      ["Notes", false],
+    ]);
   });
 });
 

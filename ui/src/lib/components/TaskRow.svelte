@@ -21,9 +21,10 @@
   notes glyph when it has notes, and, on the row the user is on, a disclosure that expands the
   notes field (and the task's links) below the title and a delete button. A parent shows how many
   of its subtasks are done (`1/2`) with a chevron, one control that shows or hides them; a subtask
-  is indented one check width, on a hairline under its parent's check (ADR 0019). A key that can't
-  act on the row (Tab with nowhere to nest) nudges it: a short shake. Tab and Shift+Tab in the
-  title editor nest and un-nest the row without ending the edit. It is an option of the parent
+  is indented one check width, on a hairline under its parent's check (ADR 0019); a parent the
+  filter shows only for its matching subtasks has a dimmed title, as their context. A key that
+  can't act on the row (Tab with nowhere to nest) nudges it: a short shake. Tab and Shift+Tab in
+  the title editor nest and un-nest the row without ending the edit. It is an option of the parent
   listbox and takes focus while selected (roving focus), so keys reach the list and screen
   readers follow the selection. The parent owns selection, edit and expanded state, by task ID. Notes save as the user types; each focus of the notes field is one editing session.
   The row can be dragged to another place in the list (dnd.ts), except while it is edited or a
@@ -62,6 +63,7 @@
     accepts,
     following = false,
     depth = 0,
+    context = false,
     progress = null,
     collapsed = false,
     nudging = 0,
@@ -115,6 +117,8 @@
     following?: boolean;
     /** 0 for a top-level task, 1 for a subtask (indented under its parent). */
     depth?: 0 | 1;
+    /** The filter shows the row only for its matching subtasks: it is dimmed, as their context. */
+    context?: boolean;
     /** How many of the task's subtasks are done, of how many; null when it has none. */
     progress?: { done: number; total: number } | null;
     /** The task's subtasks are hidden. */
@@ -362,6 +366,7 @@
   class:doing
   class:leaving
   class:d1={depth === 1}
+  class:context
   role="option"
   aria-selected={selected}
   aria-labelledby="title-{task.id}"
@@ -617,6 +622,10 @@
   }
   /* Completed tasks: a quieter check and a grey title that stays readable. */
   .row.done .title {
+    color: var(--text-muted);
+  }
+  /* A parent shown by the filter only as its matching subtasks' context. */
+  .row.context .title {
     color: var(--text-muted);
   }
   /* A completed task fades out at the end of its grace period, then hides. */
