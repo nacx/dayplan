@@ -17,7 +17,7 @@
 // Shared fixtures for the e2e specs: import `test` and `expect` from here, not from
 // @playwright/test. Every test starts from a fresh database with the browser and the core
 // clocks at NOW; the helpers drive the server's /__e2e control endpoints.
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 
 export { expect };
 
@@ -82,6 +82,169 @@ export function answers(page: Page, rpc: string): () => number {
  */
 export async function settled(page: Page): Promise<void> {
   await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+}
+
+/** Where a drag ends over its target: the top or bottom edge of a row, or a cell's empty area. */
+export type Spot = { row: Locator; edge: "top" | "bottom" } | { empty: Locator };
+
+/** A point in the viewport. */
+export type Point = { x: number; y: number };
+
+/** Where a drag aims for `to`: just inside a row's edge, or low in a cell's empty area. */
+export async function pointOf(to: Spot): Promise<Point> {
+  if ("row" in to) {
+    const box = (await to.row.boundingBox())!;
+    return {
+      x: box.x + Math.min(44, box.width / 2),
+      y: to.edge === "top" ? box.y + 4 : box.y + box.height - 4,
+    };
+  }
+  const box = (await to.empty.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height - 12 }; // below the cell's rows
+}
+
+/**
+ * Presses on `row` and nudges the pointer, which starts WebKit's native drag of it. Returns the
+ * point pressed.
+ */
+export async function press(page: Page, row: Locator): Promise<Point> {
+  await settled(page); // rows still sliding after the last move aren't where they'll be
+  const from = (await row.boundingBox())!;
+  const at = { x: from.x + Math.min(40, from.width / 2), y: from.y + from.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 4, at.y - 6, { steps: 4 });
+  return at;
+}
+
+/** Moves a held drag, in steps, to `to`. */
+export async function moveTo(page: Page, to: Point): Promise<void> {
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  // WebKit applies a drag's pointer moves one move late: one more lands the last one.
+  await page.mouse.move(to.x, to.y + 1);
+}
+
+// Swipes (swipe-navigation). A trackpad swipe reaches the webview as a burst of wheel events:
+// deltaX > 0 scrolls towards the next page (WebKit's deltaX already follows the system's scroll
+// direction). The UI ends a gesture at a gap of more than SWIPE_PAUSE ms between the events'
+// timestamps, so the helpers stamp each event's timeStamp themselves (the fake clock doesn't
+// control it) and dispatch a whole burst in one page.evaluate: nothing waits on real time.
+
+/** The contract's values (SWIPE in ui/src/lib/swipe.ts): travel that commits, gesture pause. */
+export const SWIPE_THRESHOLD = 80;
+export const SWIPE_PAUSE = 30;
+/** The gap between two swipes: just over the pause, so the second is a new gesture. */
+export const SWIPE_GAP = SWIPE_PAUSE + 1;
+
+/** -1 = towards the previous page, 1 = towards the next page. */
+export type SwipeDir = -1 | 1;
+
+/** What a burst did: its last event's stamp, how many events the page swallowed, and the move. */
+export type Burst = {
+  /** The timeStamp of the burst's last event. */
+  end: number;
+  /** How many of its events had their default prevented. */
+  prevented: number;
+  /** How far the live page (`[data-page="live"]`) moved sideways one frame after the burst, in px. */
+  shift: number;
+};
+
+/** The timeStamp a page's next burst starts at, when the caller doesn't give one. */
+const nextStamp = new WeakMap<Page, number>();
+
+/**
+ * Dispatches one burst of synthetic wheel events (deltaMode pixels), `[dx, dy]` each, on `on`
+ * (default: `main`) at its centre, all in one page.evaluate. Event i is stamped `t + i * step`;
+ * `t` defaults to SWIPE_GAP ms after the page's last burst, so consecutive calls are separate
+ * gestures, however long the test took in between.
+ */
+export async function swipe(
+  page: Page,
+  deltas: [number, number][],
+  { t, step = 8, on }: { t?: number; step?: number; on?: Locator } = {},
+): Promise<Burst> {
+  const start = t ?? nextStamp.get(page) ?? 1000;
+  const target = on ?? page.locator("main");
+  const burst = await target.evaluate(
+    async (el, { deltas, start, step }) => {
+      const live = () => document.querySelector('[data-page="live"]');
+      const before = live()?.getBoundingClientRect().x ?? 0;
+      const box = el.getBoundingClientRect();
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      let prevented = 0;
+      deltas.forEach(([dx, dy], i) => {
+        const ev = new WheelEvent("wheel", {
+          deltaX: dx,
+          deltaY: dy,
+          deltaMode: WheelEvent.DOM_DELTA_PIXEL,
+          clientX: x,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        });
+        Object.defineProperty(ev, "timeStamp", { value: start + i * step });
+        if (!el.dispatchEvent(ev)) prevented++;
+      });
+      // Feedback is due within one frame of the gesture.
+      await new Promise((done) => requestAnimationFrame(done));
+      const after = live()?.getBoundingClientRect().x ?? 0;
+      return { end: start + (deltas.length - 1) * step, prevented, shift: after - before };
+    },
+    { deltas, start, step },
+  );
+  nextStamp.set(page, burst.end + SWIPE_GAP);
+  return burst;
+}
+
+/** The horizontal deltas of one deliberate swipe: about twice the threshold, ending in momentum. */
+function swipeShape(): number[] {
+  return [4, 10, 18, 26, 30, 26, 20, 14, 10, 7, 5, 3]; // 173 px, momentum still arriving
+}
+
+/**
+ * One deliberate swipe towards `dir`: well past the threshold, with its momentum still arriving
+ * when the burst ends (a next swipe starts SWIPE_GAP ms later, as touching the trackpad stops it).
+ */
+export function swipeOnce(
+  page: Page,
+  dir: SwipeDir,
+  o: { t?: number; on?: Locator; drift?: number } = {},
+): Promise<Burst> {
+  return swipe(
+    page,
+    swipeShape().map((dx) => [dir * dx, o.drift ?? 0]),
+    o,
+  );
+}
+
+/**
+ * One long, fast swipe towards `dir`: a quick rise and a long momentum tail that decays to
+ * nothing, travelling many times the threshold, with every gap under the pause.
+ */
+export function longSwipe(page: Page, dir: SwipeDir, o: { t?: number } = {}): Promise<Burst> {
+  const deltas: [number, number][] = [];
+  for (const dx of [20, 60, 110, 140]) deltas.push([dir * dx, 0]);
+  for (let dx = 140; dx >= 1; dx = Math.floor(dx * 0.93)) deltas.push([dir * dx, 0]);
+  return swipe(page, deltas, { ...o, step: 12 });
+}
+
+/** A small sideways movement that stays under the threshold. */
+export function shortSwipe(page: Page, dir: SwipeDir, o: { t?: number } = {}): Promise<Burst> {
+  return swipe(
+    page,
+    [4, 8, 12, 12, 8, 5, 3].map((dx) => [dir * dx, 0]), // 52 px
+    o,
+  );
+}
+
+/**
+ * Lets the swipe's idle time pass (a swipe that stopped short settles back on a timer), then
+ * waits for any motion to finish.
+ */
+export async function swipeIdle(page: Page): Promise<void> {
+  await page.clock.runFor(SWIPE_GAP);
+  await settled(page);
 }
 
 /** The Connect procedure prefix of the planner service. */
