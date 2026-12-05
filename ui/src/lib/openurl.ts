@@ -26,9 +26,23 @@ export type UrlOpener = Pick<typeof Browser, "OpenURL">;
 /** The installed opener; none until App installs the runtime's. */
 let opener: UrlOpener | null = null;
 
+/** An absolute URL starts with its scheme; anything else is relative or scheme-less. */
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+/** Schemes that run code, embed content or reach local files: never opened, whatever the case. */
+const DENIED = new Set(["javascript:", "vbscript:", "data:", "file:", "blob:"]);
+
 /** The URL a notes link may open, or null when it must render as plain text (AC-9). */
-export function linkTarget(_: string): string | null {
-  throw new Error("not implemented");
+export function linkTarget(href: string): string | null {
+  const s = href.trim();
+  if (!SCHEME.test(s)) return null;
+  let url: URL;
+  try {
+    url = new URL(s);
+  } catch {
+    return null;
+  }
+  return DENIED.has(url.protocol) ? null : url.href;
 }
 
 /** Installs the shell's opener (App.svelte: setOpener(Browser)); null uninstalls (tests). */
