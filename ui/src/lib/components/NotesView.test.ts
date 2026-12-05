@@ -41,7 +41,7 @@ describe("NotesView", () => {
     getSelection()?.removeAllRanges();
   });
 
-  it("renders the notes as Markdown", () => {
+  it("renders the notes as Markdown (AC-1)", () => {
     const { view } = show("Some **bold** text");
     expect(view.querySelector("strong")?.textContent).toBe("bold");
     expect(view.textContent).toBe("Some bold text");
@@ -61,7 +61,7 @@ describe("NotesView", () => {
     expect(document.activeElement).toBe(view);
   });
 
-  it("edits on a click on the text", async () => {
+  it("edits on a click on the text (AC-3)", async () => {
     const { onstartedit } = show("Click me");
     await fireEvent.click(screen.getByText("Click me"));
     expect(onstartedit).toHaveBeenCalledOnce();
@@ -117,7 +117,7 @@ describe("NotesView", () => {
     expect(onstartedit).not.toHaveBeenCalled();
   });
 
-  it("edits on Enter on the notes themselves", async () => {
+  it("edits on Enter on the notes themselves (AC-4)", async () => {
     const { view, onstartedit, onclose } = show("Text");
     expect(await fireEvent.keyDown(view, { key: "Enter" })).toBe(false); // default prevented
     expect(onstartedit).toHaveBeenCalledOnce();

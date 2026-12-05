@@ -163,6 +163,14 @@ describe("TaskRow notes", () => {
     expect(document.activeElement).toBe(rendered());
   });
 
+  it("renders no notes while collapsed (AC-20)", async () => {
+    const { expand } = notesRow("Some **bold** text");
+    expect(rendered()).toBeNull();
+    expect(field()).toBeNull();
+    await expand();
+    expect(rendered()).not.toBeNull();
+  });
+
   it("expands blank notes into the focused field (AC-7)", async () => {
     const { expand } = notesRow("  ");
     await expand();

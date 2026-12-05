@@ -175,6 +175,16 @@
       opacity: 0.4;
     }
   }
+  /*
+    Never wait (AC-20): the browser styles and lays out only the blocks near the viewport, so long
+    notes render within the budget. Each top-level block then contains its paint and its children's
+    margins, so top-level lists start 3px further left (their task boxes sit 3px outside the
+    indent), and margins at a quote's or list's edge are dropped rather than collapsing through.
+  */
+  .notes-view > :global(*) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 20px;
+  }
   .notes-view > :global(:first-child) {
     margin-top: 0;
   }
@@ -189,6 +199,18 @@
   }
   .notes-view :global(li > :is(ul, ol)) {
     margin: 0;
+  }
+  /* The contained blocks (above) keep their look. */
+  .notes-view > :global(:is(ul, ol)) {
+    margin-left: -3px;
+    padding-left: 21px;
+  }
+  .notes-view :global(blockquote > :first-child) {
+    margin-top: 0;
+  }
+  .notes-view :global(blockquote > :last-child),
+  .notes-view > :global(:is(ul, ol) > li:last-child > :last-child) {
+    margin-bottom: 0;
   }
   /* Headings, every level: the date header's label. */
   .notes-view :global(:is(h1, h2, h3, h4, h5, h6)) {
