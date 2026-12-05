@@ -495,14 +495,20 @@ const pairOf = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 /**
  * A fake core with an undo history, following internal/core: each command is one step, a step
  * merges into the newest one as history.merges says (same kind and task, nothing to redo, not
- * sealed; updates or moves in the same session, any run of priority changes), a new step clears
- * redo and the seal, a successful undo or redo seals, and an empty undo or redo, completing a done
- * task, setting the priority a task has or a move to where the task is keeps the revision. Moves
- * place the task with domain.RankBetween of its neighbours. `failNext` fails the next undo, redo,
- * priority change or move. Links are kept by pair like the core's: a link is live while both its tasks
- * are, tasks are read with their live links and blocked state, a BLOCKED_BY link that would close
- * a cycle fails with FailedPrecondition, and a link step changes both its tasks and their linked
- * neighbours.
+ * sealed; updates or moves in the same session, any run of priority changes) as the union of
+ * both (each task from its oldest before to its newest after), a new step clears redo and the
+ * seal, a successful undo or redo seals, and an empty undo or redo, completing a done task,
+ * setting the priority a task has or a move to where the task is keeps the revision. Moves place
+ * the task with domain.RankBetween of its neighbours under the target parent. `failNext` fails
+ * the next undo, redo, priority change or move. Links are kept by pair like the core's: a link is
+ * live while both its tasks are, tasks are read with their live links and blocked state, a
+ * BLOCKED_BY link that would close a cycle fails with FailedPrecondition, and a link step changes
+ * both its tasks and their linked neighbours. Subtasks follow ADR 0019: each command's step is
+ * widened with its cascade (Service.tree: completing a parent closes its open subtasks, reopening
+ * it reopens those, reopening a subtask reopens a done parent, deleting a parent deletes its
+ * subtasks, a parent's day carries them), answers carry `upserted`/`removedIds`, nesting under a
+ * done parent fails with FailedPrecondition, SetCollapsed records nothing and undo and redo keep
+ * the current collapsed state.
  */
 function fakeCore(initial: Task[]) {
   const tasks = new Map(initial.map((t) => [t.id, t]));
@@ -579,9 +585,12 @@ function fakeCore(initial: Task[]) {
     }
     return false;
   };
-  const apply = (step: FakeStep, state: "before" | "after") => {
+  /** Applies one end of a step; `keepView` keeps each live task's collapsed (undo and redo). */
+  const apply = (step: FakeStep, state: "before" | "after", keepView = false) => {
     for (const t of step.tasks) {
-      const v = t[state];
+      let v = t[state];
+      const cur = tasks.get(t.id);
+      if (v && cur && keepView) v = { ...v, collapsed: cur.collapsed };
       if (v) tasks.set(t.id, v);
       else tasks.delete(t.id);
     }
@@ -590,6 +599,36 @@ function fakeCore(initial: Task[]) {
       if (v) links.set(l.pair, v);
       else links.delete(l.pair);
     }
+  };
+  /** The subtasks of `parent`. */
+  const children = (parent: string) => [...tasks.values()].filter((t) => t.parentId === parent);
+  /**
+   * The direct change of task `id` to `after` widened with its cascade (core Service.tree), the
+   * task's own change first.
+   */
+  const widen = (id: string, after: Task | undefined): FakeChange[] => {
+    const before = tasks.get(id);
+    const out: FakeChange[] = [{ id, before, after }];
+    const done = (t?: Task) => t?.phase === Phase.DONE;
+    const reopen = (t: Task) => ({ ...t, phase: Phase.TODO, completedWithParent: false });
+    if (before && !before.parentId) {
+      for (const c of children(id)) {
+        let t: Task | undefined = c;
+        if (!after) t = undefined;
+        else {
+          if (dayKey(after.day) !== dayKey(c.day)) t = { ...t, day: after.day };
+          if (!done(before) && done(after) && !done(c)) {
+            t = { ...t, phase: Phase.DONE, completedWithParent: true };
+          } else if (done(before) && !done(after) && c.completedWithParent) t = reopen(t);
+        }
+        if (t !== c) out.push({ id: c.id, before: c, after: t });
+      }
+    }
+    const parent = after?.parentId ? tasks.get(after.parentId) : undefined;
+    if (done(before) && after && !done(after) && parent && done(parent)) {
+      out.push({ id: parent.id, before: parent, after: reopen(parent) });
+    }
+    return out;
   };
   /** The task a step changes, for merging: its first task ("" for a link step). */
   const taskOf = (s: FakeStep) => s.tasks[0]?.id ?? "";
@@ -607,16 +646,26 @@ function fakeCore(initial: Task[]) {
     const merge = !!top && merges(top, step);
     core.sealed = false;
     if (top && merge) {
-      top.tasks[0].after = step.tasks[0].after;
+      for (const c of step.tasks) {
+        const t = top.tasks.find((u) => u.id === c.id);
+        if (t) t.after = c.after;
+        else top.tasks.push(c);
+      }
       return;
     }
     core.redo = [];
     core.undo.push(step);
   };
+  /** Records the step of task `id` changing to `after` and returns the command's answer. */
   const change = (id: string, after: Task | undefined, kind: FakeKind = "other", session = "") => {
-    record({ tasks: [{ id, before: tasks.get(id), after }], links: [], kind, session });
-    return { task: read(id), revision: core.revision };
+    const changes = widen(id, after);
+    record({ tasks: changes, links: [], kind, session });
+    const ids = changes.map((c) => c.id);
+    return { task: read(id), revision: core.revision, upserted: affected(ids) };
   };
+  /** The answer of a command that changes nothing. */
+  const same = (id: string) => ({ task: read(id), revision: core.revision });
+  const precondition = (msg: string) => new ConnectError(msg, Code.FailedPrecondition);
   const relink = (a: string, b: string, after?: FakeLink) => {
     const pair = pairOf(a, b);
     const before = links.get(pair);
@@ -634,7 +683,7 @@ function fakeCore(initial: Task[]) {
     const s = from.pop();
     if (!s) return { revision: core.revision };
     to.push(s);
-    apply(s, state);
+    apply(s, state, true);
     core.revision++;
     core.sealed = true;
     const ids = [...s.tasks.map((t) => t.id), ...s.links.flatMap((l) => l.pair.split("|"))];
@@ -642,7 +691,13 @@ function fakeCore(initial: Task[]) {
     return { upserted: affected(ids), removedIds, revision: core.revision };
   };
   const handlers: Partial<ServiceImpl<typeof PlannerService>> = {
-    addTask: (req) => change(req.taskId, task(req.taskId, "9", req.title)),
+    addTask: (req) => {
+      const t = task(req.taskId, "9", req.title);
+      const parent = tasks.get(req.parentTaskId);
+      if (req.parentTaskId && (!parent || parent.phase === Phase.DONE))
+        throw precondition("parent");
+      return change(t.id, parent ? { ...t, parentId: parent.id, day: parent.day } : t);
+    },
     updateTask: (req) => {
       const t = { ...tasks.get(req.task!.id)! };
       const paths = req.updateMask?.paths ?? [];
@@ -656,22 +711,78 @@ function fakeCore(initial: Task[]) {
         throw new ConnectError("stale neighbour", Code.FailedPrecondition);
       }
       const t = tasks.get(req.taskId)!;
-      const day = req.day ?? t.day;
+      const parentId = req.parentTaskId ?? t.parentId;
+      const parent = tasks.get(parentId);
+      if (parentId !== t.parentId && parent?.phase === Phase.DONE) throw precondition("done");
+      const day = parent?.day ?? req.day ?? t.day;
       const sibs = [...tasks.values()]
-        .filter((s) => s.id !== t.id && dayKey(s.day) === dayKey(day))
+        .filter((s) => s.id !== t.id && s.parentId === parentId && dayKey(s.day) === dayKey(day))
         .sort((p, q) => (p.rank < q.rank ? -1 : 1));
       const after = sibs.find((s) => s.id === req.afterTaskId);
       const before = sibs.find((s) => s.id === req.beforeTaskId);
       const next = sibs.find((s) => s.rank > t.rank);
-      if (dayKey(day) === dayKey(t.day) && before === next)
-        return { task: read(t.id), revision: core.revision };
+      if (dayKey(day) === dayKey(t.day) && parentId === t.parentId && before === next)
+        return same(t.id);
       const rank = rankBetween(after?.rank ?? "", before?.rank ?? "");
-      return change(t.id, { ...t, day, rank }, "move", req.moveSession);
+      const moved = { ...t, day, rank, parentId };
+      if (parentId !== t.parentId) moved.completedWithParent = false;
+      return change(t.id, moved, "move", req.moveSession);
     },
     completeTask: (req) => {
       const t = tasks.get(req.taskId)!;
-      if (t.phase === Phase.DONE) return { task: read(t.id), revision: core.revision };
-      return change(t.id, { ...t, phase: Phase.DONE });
+      if (t.phase === Phase.DONE) return same(t.id);
+      return change(t.id, { ...t, phase: Phase.DONE, completedWithParent: false });
+    },
+    uncompleteTask: (req) => {
+      const t = tasks.get(req.taskId)!;
+      if (t.phase !== Phase.DONE) return same(t.id);
+      return change(t.id, { ...t, phase: Phase.TODO, completedWithParent: false });
+    },
+    startTask: (req) => {
+      const t = tasks.get(req.taskId)!;
+      if (t.phase === Phase.DOING) return same(t.id);
+      return change(t.id, { ...t, phase: Phase.DOING, completedWithParent: false });
+    },
+    stopTask: (req) => {
+      const t = tasks.get(req.taskId)!;
+      if (t.phase !== Phase.DOING) return same(t.id);
+      return change(t.id, { ...t, phase: Phase.TODO });
+    },
+    nestTask: (req) => {
+      const t = tasks.get(req.taskId)!;
+      const p = tasks.get(req.parentTaskId);
+      if (!p || p.parentId || p.phase === Phase.DONE || t.parentId || children(t.id).length) {
+        throw precondition("can't nest");
+      }
+      const last = children(p.id).reduce((r, c) => (c.rank > r ? c.rank : r), "");
+      const nested = { ...t, parentId: p.id, day: p.day, rank: rankBetween(last, "") };
+      record({
+        tasks: [
+          { id: t.id, before: t, after: { ...nested, completedWithParent: false } },
+          ...(p.collapsed ? [{ id: p.id, before: p, after: { ...p, collapsed: false } }] : []),
+        ],
+        links: [],
+        kind: "other",
+      });
+      const upserted = [read(t.id)!, ...(p.collapsed ? [read(p.id)!] : [])];
+      return { task: read(t.id), revision: core.revision, upserted };
+    },
+    unnestTask: (req) => {
+      const t = tasks.get(req.taskId)!;
+      const p = tasks.get(t.parentId);
+      if (!p) throw precondition("top-level");
+      const next = [...tasks.values()]
+        .filter((s) => !s.parentId && dayKey(s.day) === dayKey(p.day) && s.rank > p.rank)
+        .reduce((r, s) => (!r || s.rank < r ? s.rank : r), "");
+      const rank = rankBetween(p.rank, next);
+      return change(t.id, { ...t, parentId: "", rank, completedWithParent: false });
+    },
+    setCollapsed: (req) => {
+      const t = tasks.get(req.taskId)!;
+      if (t.collapsed === req.collapsed) return same(t.id);
+      tasks.set(t.id, { ...t, collapsed: !!req.collapsed });
+      core.revision++; // no step, and the seal is kept
+      return { task: read(t.id), revision: core.revision };
     },
     setPriority: (req) => {
       fail();
@@ -679,7 +790,10 @@ function fakeCore(initial: Task[]) {
       if (t.priority === req.priority) return { task: read(t.id), revision: core.revision };
       return change(t.id, { ...t, priority: req.priority! }, "priority");
     },
-    deleteTask: (req) => ({ revision: change(req.taskId, undefined).revision }),
+    deleteTask: (req) => {
+      const removedIds = widen(req.taskId, undefined).map((c) => c.id);
+      return { revision: change(req.taskId, undefined).revision, removedIds };
+    },
     linkTasks: (req) =>
       relink(req.taskId, req.prerequisiteTaskId, {
         prereq: req.prerequisiteTaskId,
@@ -869,6 +983,29 @@ describe("TaskStore undo and redo", () => {
     expect(core.undo).toHaveLength(1);
     await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
     vi.restoreAllMocks();
+    store.stop();
+  });
+
+  it("keep a run's newest state when an earlier op of the run is answered", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const answer = deferred();
+    let calls = 0;
+    const { store } = await startedStore([...core.tasks.values()], {
+      ...handlers,
+      async setPriority(req, ctx) {
+        if (++calls === 2) await answer.promise;
+        return handlers.setPriority!(req, ctx);
+      },
+    });
+    store.setPriority("a", Priority.LOW);
+    store.setPriority("a", Priority.HIGH); // merged into the first step, answered later
+    await vi.waitFor(() => expect(calls).toBe(2)); // the first one is answered
+    store.undo();
+    store.redo();
+    expect(store.tasks.get("a")?.priority).toBe(Priority.HIGH);
+    answer.resolve();
+    await vi.waitFor(() => expect(core.revision).toBe(5n)); // 2 sets, undo, redo
+    expect(store.tasks.get("a")?.priority).toBe(Priority.HIGH);
     store.stop();
   });
 
@@ -1136,6 +1273,304 @@ describe("TaskStore.move", () => {
     await new Promise((r) => setTimeout(r));
     expect(calls).toEqual([]); // nothing was sent
 
+    store.stop();
+  });
+});
+
+describe("TaskStore subtasks", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const tomorrow = toPbDate(addDays(new Date(), 1));
+  const sub = (id: string, parent: string, rank: string, title = id) => ({
+    ...task(id, rank, title),
+    parentId: parent,
+  });
+  const done = (t: Task, completedWithParent = false): Task => ({
+    ...t,
+    phase: Phase.DONE,
+    completedAt: timestampFromDate(new Date()),
+    completedWithParent,
+  });
+  /** P with S1 (open) and S2 (done), and T, as internal/core treeSeed. */
+  const seed = () => [
+    task("p", "1", "P"),
+    sub("s1", "p", "1", "S1"),
+    done(sub("s2", "p", "2", "S2")),
+    task("t", "2", "T"),
+  ];
+  /** seed with P done: S1 closed by P's completion, S2 done before it (doneTreeSeed). */
+  const doneSeed = () =>
+    seed().map((t) => (t.id === "p" ? done(t) : t.id === "s1" ? done(t, true) : t));
+  /** Each task as `id parent/phase/day`, sorted by ID: the tree the user sees, without ranks. */
+  const tree = (tasks: Map<string, Task>) =>
+    [...tasks.values()]
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((t) => {
+        const phase = t.phase === Phase.DONE ? "done" : t.phase === Phase.DOING ? "doing" : "todo";
+        const flags = (t.completedWithParent ? "+with" : "") + (t.collapsed ? " collapsed" : "");
+        return `${t.id} ${t.parentId}/${phase}${flags}/${dayKey(t.day)}`;
+      });
+  const titles = (tasks: Task[]) => tasks.map((t) => t.title);
+  /** A started store over a fake core holding `initial`, with requests recorded per RPC. */
+  async function setup(initial: Task[]) {
+    const fake = fakeCore(initial);
+    const sent: Record<string, unknown[]> = {};
+    const handlers = Object.fromEntries(
+      Object.entries(fake.handlers).map(([name, h]) => [
+        name,
+        (req: unknown, ctx: unknown) => {
+          (sent[name] ??= []).push(req);
+          return (h as (req: unknown, ctx: unknown) => unknown)(req, ctx);
+        },
+      ]),
+    ) as typeof fake.handlers;
+    const { store } = await startedStore([...fake.core.tasks.values()], handlers);
+    const matchesCore = () =>
+      vi.waitFor(() => expect(tree(store.tasks)).toEqual(tree(fake.core.tasks)));
+    return { store, core: fake.core, sent, matchesCore };
+  }
+
+  it("keeps subtasks out of the day order and lists them under their parent", async () => {
+    const { store } = await setup(seed());
+    expect(titles(store.dayOrder(new Date()))).toEqual(["P", "T"]);
+    expect(titles(store.dayTasks(today))).toEqual(["P", "T"]);
+    expect(titles(store.forDay(new Date()))).toEqual(["P", "T"]);
+    expect(titles(store.childrenOf("p"))).toEqual(["S1", "S2"]);
+    expect(store.childrenOf("t")).toEqual([]);
+    store.stop();
+  });
+
+  it("complete a parent with its open subtasks, and reopen what it closed, one step each", async () => {
+    // TestTreeComplete: "complete a parent closes …", "reopen a parent reopens what it closed".
+    const { store, matchesCore } = await setup(seed());
+    const initial = tree(store.tasks);
+    store.complete("p");
+    const completed = [
+      `p /done/${dayKey(today)}`,
+      `s1 p/done+with/${dayKey(today)}`,
+      `s2 p/done/${dayKey(today)}`,
+      `t /todo/${dayKey(today)}`,
+    ];
+    expect(tree(store.tasks)).toEqual(completed); // at once
+    await matchesCore();
+
+    store.uncomplete("p");
+    expect(tree(store.tasks)).toEqual(initial);
+    await matchesCore();
+
+    store.undo();
+    expect(tree(store.tasks)).toEqual(completed);
+    await matchesCore();
+    store.undo();
+    expect(tree(store.tasks)).toEqual(initial);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("reopen a done parent with one of its subtasks, in the same step", async () => {
+    // TestTreeComplete: "reopen a subtask reopens its parent only", "start a done parent …".
+    const { store, matchesCore } = await setup(doneSeed());
+    const initial = tree(store.tasks);
+    store.uncomplete("s2");
+    expect(tree(store.tasks)).toEqual([
+      `p /todo/${dayKey(today)}`,
+      `s1 p/done+with/${dayKey(today)}`,
+      `s2 p/todo/${dayKey(today)}`,
+      `t /todo/${dayKey(today)}`,
+    ]);
+    await matchesCore();
+    store.undo();
+    expect(tree(store.tasks)).toEqual(initial);
+    await matchesCore();
+
+    store.startTask("p");
+    expect(tree(store.tasks).slice(0, 3)).toEqual([
+      `p /doing/${dayKey(today)}`,
+      `s1 p/todo/${dayKey(today)}`,
+      `s2 p/done/${dayKey(today)}`,
+    ]);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("delete a parent with its subtree at once, and undo brings it all back", async () => {
+    // TestTreeDelete
+    const { store, matchesCore } = await setup(seed());
+    const initial = tree(store.tasks);
+    store.remove("p");
+    expect([...store.tasks.keys()]).toEqual(["t"]);
+    await matchesCore();
+    store.undo();
+    expect(tree(store.tasks)).toEqual(initial);
+    await matchesCore();
+    store.remove("s1");
+    expect([...store.tasks.keys()].sort()).toEqual(["p", "s2", "t"]);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("nest a task as the parent's last subtask, expanding it; undo keeps it expanded", async () => {
+    const { store, core, sent, matchesCore } = await setup([
+      { ...task("p", "1", "P"), collapsed: true },
+      sub("s1", "p", "1", "S1"),
+      { ...task("t", "2", "T"), day: tomorrow },
+    ]);
+    store.nest("t", "p");
+    expect(titles(store.childrenOf("p"))).toEqual(["S1", "T"]);
+    expect(store.tasks.get("t")?.day).toEqual(today);
+    expect(store.tasks.get("p")?.collapsed).toBe(false);
+    await matchesCore();
+    expect(sent.nestTask).toMatchObject([{ taskId: "t", parentTaskId: "p" }]);
+    expect(store.tasks.get("t")?.rank).toBe(core.tasks.get("t")?.rank);
+
+    store.undo();
+    expect(store.tasks.get("t")?.parentId).toBe("");
+    expect(store.tasks.get("t")?.day).toEqual(tomorrow);
+    expect(store.tasks.get("p")?.collapsed).toBe(false); // the view state is kept
+    await matchesCore();
+    store.stop();
+  });
+
+  it("unnest a subtask right after its parent", async () => {
+    const { store, core, matchesCore } = await setup(seed());
+    store.unnest("s1");
+    expect(titles(store.dayOrder(new Date()))).toEqual(["P", "S1", "T"]);
+    expect(titles(store.childrenOf("p"))).toEqual(["S2"]);
+    await matchesCore();
+    expect(store.tasks.get("s1")?.rank).toBe(core.tasks.get("s1")?.rank);
+    store.undo();
+    expect(titles(store.childrenOf("p"))).toEqual(["S1", "S2"]);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("collapse at once without an undo step, a run's end or a lost redo", async () => {
+    const { store, core, matchesCore } = await setup(seed());
+    store.setPriority("p", Priority.LOW);
+    store.setCollapsed("p", true);
+    expect(store.tasks.get("p")?.collapsed).toBe(true);
+    store.setPriority("p", Priority.HIGH); // still the same run
+    store.undo();
+    expect(store.tasks.get("p")?.priority).toBe(Priority.UNSPECIFIED);
+    expect(store.tasks.get("p")?.collapsed).toBe(true); // undo keeps the view state
+    await matchesCore();
+    expect(core.undo).toHaveLength(0);
+
+    store.setCollapsed("p", false);
+    store.redo(); // collapsing cleared nothing to redo
+    expect(store.tasks.get("p")?.priority).toBe(Priority.HIGH);
+    expect(store.tasks.get("p")?.collapsed).toBe(false);
+    await vi.waitFor(() => expect(core.undo).toHaveLength(1));
+    await matchesCore();
+    expect(store.tasks.get("p")?.priority).toBe(Priority.HIGH);
+    store.stop();
+  });
+
+  it("add a subtask last, or after a sibling, on the parent's day", async () => {
+    const { store, sent, matchesCore } = await setup([
+      { ...task("p", "1", "P"), day: tomorrow },
+      { ...sub("s1", "p", "1", "S1"), day: tomorrow },
+      { ...sub("s2", "p", "2", "S2"), day: tomorrow },
+    ]);
+    const n = store.add("N", new Date(), undefined, "p");
+    expect(titles(store.childrenOf("p"))).toEqual(["S1", "S2", "N"]);
+    expect(store.tasks.get(n)?.day).toEqual(tomorrow);
+    const m = store.add("M", new Date(), "s1", "p");
+    expect(titles(store.childrenOf("p"))).toEqual(["S1", "M", "S2", "N"]);
+    expect(titles(store.dayTasks(tomorrow))).toEqual(["P"]);
+    await matchesCore();
+    expect(sent.addTask).toMatchObject([
+      { taskId: n, parentTaskId: "p", day: tomorrow },
+      { taskId: m, parentTaskId: "p", afterTaskId: "s1" },
+    ]);
+    store.stop();
+  });
+
+  it("move with the parent only when it changes, carrying a parent's subtasks", async () => {
+    const { store, sent, matchesCore } = await setup(seed());
+    const get = (id: string) => store.tasks.get(id)!;
+    // A reorder among siblings leaves the parent unset.
+    store.move("s2", { day: today, before: get("s1"), rank: rankBetween("", "1"), parent: "p" });
+    expect(titles(store.childrenOf("p"))).toEqual(["S2", "S1"]);
+    // To the top level after T.
+    store.move("s1", { day: today, after: get("t"), rank: rankBetween("2", ""), parent: "" });
+    expect(titles(store.dayOrder(new Date()))).toEqual(["P", "T", "S1"]);
+    expect(get("s1").parentId).toBe("");
+    // The parent to tomorrow: its remaining subtask goes with it.
+    store.move("p", { day: tomorrow, rank: "1", parent: "" });
+    expect(get("s2").day).toEqual(tomorrow);
+    expect(get("s1").day).toEqual(today);
+    await matchesCore();
+    expect(sent.moveTask?.map((r) => (r as { parentTaskId?: string }).parentTaskId)).toEqual([
+      undefined,
+      "",
+      undefined,
+    ]);
+
+    store.undo();
+    expect(get("p").day).toEqual(today);
+    expect(get("s2").day).toEqual(today);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("make one undo step of a parent's keyboard run that carries its subtasks", async () => {
+    // TestTreeMoveRunIsOneStep: the union merge (ADR 0019 amends ADR 0013).
+    const { store, core, matchesCore } = await setup([
+      ...seed(),
+      { ...task("u", "5", "U"), day: tomorrow },
+    ]);
+    const initial = tree(store.tasks);
+    const onTomorrow = (id: string) => dayKey(store.tasks.get(id)?.day) === dayKey(tomorrow);
+
+    // Within the day, then across: the second move is the first to carry the subtasks.
+    store.move("p", { day: today, after: store.tasks.get("t"), rank: "3", parent: "" }, "run");
+    store.move("p", { day: tomorrow, rank: "1", parent: "" }, "run");
+    expect(onTomorrow("s1")).toBe(true);
+    store.undo();
+    expect(tree(store.tasks)).toEqual(initial); // at once, the subtasks too
+    await matchesCore();
+    expect(core.undo).toHaveLength(0);
+
+    // Across, then within the new day: only the first move carries them.
+    store.move("p", { day: tomorrow, rank: "1", parent: "" }, "run2");
+    store.move("p", { day: tomorrow, after: store.tasks.get("u"), rank: "6", parent: "" }, "run2");
+    const moved = tree(store.tasks);
+    store.undo();
+    expect(tree(store.tasks)).toEqual(initial);
+    store.redo();
+    expect(tree(store.tasks)).toEqual(moved);
+    expect(onTomorrow("s2")).toBe(true);
+    await matchesCore();
+    expect(core.undo).toHaveLength(1);
+    store.stop();
+  });
+
+  it("show what the core changed beyond the prediction", async () => {
+    const { store, core, matchesCore } = await setup(seed());
+    // Another client added S3 under P and nested X under T; no change event arrives.
+    core.tasks.set("s3", sub("s3", "p", "3", "S3"));
+    store.complete("p");
+    await vi.waitFor(() => expect(store.tasks.get("s3")?.completedWithParent).toBe(true));
+
+    core.tasks.set("x", sub("x", "t", "1", "X"));
+    store.tasks = new Map(store.tasks).set("x", task("x", "3", "X")); // the view's stale copy
+    store.remove("t");
+    await vi.waitFor(() => expect(store.tasks.has("x")).toBe(false));
+    await matchesCore();
+    store.stop();
+  });
+
+  it("roll back a nest the core rejects, leaving no step", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { store, matchesCore } = await setup([done(task("p", "1", "P")), task("t", "2", "T")]);
+    const initial = tree(store.tasks);
+    store.nest("t", "p");
+    expect(store.tasks.get("t")?.parentId).toBe("p");
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
+    expect(tree(store.tasks)).toEqual(initial);
+    store.undo(); // nothing to undo
+    expect(tree(store.tasks)).toEqual(initial);
+    await matchesCore();
     store.stop();
   });
 });

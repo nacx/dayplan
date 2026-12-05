@@ -45,6 +45,7 @@ import { errors } from "../errors.svelte";
 import { isBlocked, predictLink, predictUnlink } from "../links";
 import type { MoveTarget } from "../order";
 import { rankBetween } from "../rank";
+import { cascade } from "../subtasks";
 import type { Row } from "../tree";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
@@ -79,6 +80,12 @@ const SHOW_COMPLETED_PREF = "dayplan.showCompleted";
 
 type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removedIds">;
 
+/** The tasks an op is expected to upsert and remove in the view. */
+type Expected = { upserted: Task[]; removed: string[] };
+
+/** An op expected to change nothing. */
+const NONE: Expected = { upserted: [], removed: [] };
+
 /** A user intent, applied to the view at once and then sent to the core. */
 type Op =
   | { kind: "add"; task: Task; after?: string; parent?: string } // id: crypto.randomUUID()
@@ -93,6 +100,7 @@ type Op =
       after?: string;
       before?: string;
       session?: string;
+      parent?: string; // undefined keeps the task's parent, "" = top level (ADR 0019)
     }
   | { kind: "link"; dependent: string; prereq: string; linkKind: LinkKind }
   | { kind: "unlink"; a: string; b: string }
@@ -399,16 +407,19 @@ export class TaskStore {
    * not given, at the end; returns its ID. With `parent`, it is that task's subtask (ADR 0019).
    */
   add(title: string, day: Date = new Date(), after?: string, parent?: string): string {
-    if (parent) throw new Error("not implemented");
-    const pbDay = toPbDate(day);
+    // A subtask is on its parent's day (the core rejects any other).
+    const pbDay = (parent && this.tasks.get(parent)?.day) || toPbDate(day);
     const task = create(TaskSchema, {
       id: crypto.randomUUID(),
       title,
       day: pbDay,
-      rank: after ? this.#rankAfter(pbDay, after) : this.#rankAfterLast(pbDay),
+      parentId: parent,
+      rank: after
+        ? rankAfter(this.tasks, pbDay, after, parent)
+        : rankAfterLast(this.tasks, pbDay, parent),
       phase: Phase.TODO,
     });
-    this.#intent(task.id, { kind: "add", task, after });
+    this.#intent(task.id, { kind: "add", task, after, parent });
     return task.id;
   }
 
@@ -446,7 +457,20 @@ export class TaskStore {
       this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
       return;
     }
-    const op: Op = { kind: "move", id, day, rank, after: after?.id, before: before?.id, session };
+    // A reorder among siblings leaves the parent unset (kept), as MoveTaskRequest allows; the
+    // core then checks the neighbours against the task's current parent.
+    const parent =
+      target.parent === (this.tasks.get(id)?.parentId ?? "") ? undefined : target.parent;
+    const op: Op = {
+      kind: "move",
+      id,
+      day,
+      rank,
+      after: after?.id,
+      before: before?.id,
+      session,
+      parent,
+    };
     this.#intent(id, op, session);
   }
 
@@ -467,17 +491,22 @@ export class TaskStore {
    * between the two. One undo step.
    */
   link(dependent: string, prereq: string, kind: LinkKind): void {
-    this.#intentMany([dependent, prereq], { kind: "link", dependent, prereq, linkKind: kind });
+    this.#record(dependent, [dependent, prereq], {
+      kind: "link",
+      dependent,
+      prereq,
+      linkKind: kind,
+    });
   }
 
   /** Removes the link between tasks `a` and `b`, whatever its kind or direction. One undo step. */
   unlink(a: string, b: string): void {
-    this.#intentMany([a, b], { kind: "unlink", a, b });
+    this.#record(a, [a, b], { kind: "unlink", a, b });
   }
 
   /** The task's subtasks in the view, in order (rank, then ID). */
   childrenOf(id: string): Task[] {
-    throw new Error("not implemented");
+    return childrenIn(this.tasks, id);
   }
 
   /**
@@ -490,17 +519,20 @@ export class TaskStore {
 
   /** Makes a top-level task the last subtask of `parent` (expanding it). One undo step. */
   nest(id: string, parent: string): void {
-    throw new Error("not implemented");
+    this.#intent(id, { kind: "nest", id, parent });
   }
 
   /** Makes a subtask top-level, right after its parent. One undo step. */
   unnest(id: string): void {
-    throw new Error("not implemented");
+    this.#intent(id, { kind: "unnest", id });
   }
 
-  /** Shows or hides a task's subtasks; a view preference that never enters the undo mirror. */
+  /**
+   * Shows or hides a task's subtasks; a view preference that never enters the undo mirror, so
+   * it neither ends a move or edit run nor clears what there is to redo (core SetCollapsed).
+   */
   setCollapsed(id: string, collapsed: boolean): void {
-    throw new Error("not implemented");
+    this.#push({ kind: "setCollapsed", id, collapsed });
   }
 
   /** Whether the task is blocked in the view: an unfinished task blocks it (links.ts). */
@@ -546,41 +578,34 @@ export class TaskStore {
   /** Reverts this client's most recent step. With nothing to undo nothing changes. */
   undo(): void {
     const r = this.#mirror.undo();
-    this.#push({ kind: "undo", ...restore(r?.step, "before") }, r?.recorded);
+    this.#push({ kind: "undo", ...restore(r?.step, "before", this.tasks) }, r?.recorded);
   }
 
   /** Re-applies this client's most recently undone step. With nothing to redo nothing changes. */
   redo(): void {
     const r = this.#mirror.redo();
-    this.#push({ kind: "redo", ...restore(r?.step, "after") }, r?.recorded);
-  }
-
-  /** Pushes the op of a user intent on task `id` and records it as a step in the undo mirror. */
-  #intent(id: string, op: Op, session?: string): void {
-    const before = this.tasks.get(id);
-    const p = this.#push(op);
-    p.recorded = this.#mirror.record({
-      id,
-      kind: op.kind,
-      before,
-      after: this.tasks.get(id),
-      session,
-    });
+    this.#push({ kind: "redo", ...restore(r?.step, "after", this.tasks) }, r?.recorded);
   }
 
   /**
-   * Pushes the op of a user intent that changes several tasks (`ids`, the first one the step's
-   * own) and records it as one step in the undo mirror.
+   * Pushes the op of a user intent on task `id` and records it as a step in the undo mirror,
+   * with every task it is expected to change (its subtask cascade included).
    */
-  #intentMany(ids: string[], op: Op): void {
-    const before = ids.map((id) => this.tasks.get(id));
+  #intent(id: string, op: Op, session?: string): void {
+    const { upserted, removed } = this.#expected(this.tasks, op);
+    this.#record(id, [id, ...upserted.map((t) => t.id), ...removed], op, session);
+  }
+
+  /**
+   * Pushes the op of a user intent that changes the tasks `ids` (`id`, the step's own task, among
+   * them) and records it as one step in the undo mirror.
+   */
+  #record(id: string, ids: string[], op: Op, session?: string): void {
+    const all = [...new Set(ids)];
+    const before = new Map(all.map((i) => [i, this.tasks.get(i)]));
     const p = this.#push(op);
-    const [first, ...also] = ids.map((id, i) => ({
-      id,
-      before: before[i],
-      after: this.tasks.get(id),
-    }));
-    p.recorded = this.#mirror.record({ ...first, kind: op.kind, also });
+    const after = new Map(all.map((i) => [i, this.tasks.get(i)]));
+    p.recorded = this.#mirror.record({ id, kind: op.kind, before, after, session });
   }
 
   /** Applies the op to the view at once and queues it to be sent after the previous ones. */
@@ -625,15 +650,24 @@ export class TaskStore {
   /** Calls the core for one op and returns its outcome as a change. */
   async #call(op: Op): Promise<ChangeEvent> {
     const opts = { signal: this.#abort.signal };
-    const changed = (res: { task?: Task; revision: bigint }): ChangeEvent => ({
+    // The tasks the command changed: `upserted` when the response has it (the task and the
+    // subtasks or parent it changed with it), else the task.
+    const changed = (res: { task?: Task; revision: bigint; upserted?: Task[] }): ChangeEvent => ({
       revision: res.revision,
-      upserted: res.task ? [res.task] : [],
+      upserted: res.upserted?.length ? res.upserted : res.task ? [res.task] : [],
       removedIds: [],
     });
     switch (op.kind) {
       case "add": {
         const { id, title, day } = op.task;
-        const req = { clientId, taskId: id, title, day, afterTaskId: op.after };
+        const req = {
+          clientId,
+          taskId: id,
+          title,
+          day,
+          afterTaskId: op.after,
+          parentTaskId: op.parent,
+        };
         return changed(await this.#client.addTask(req, opts));
       }
       case "update": {
@@ -662,7 +696,8 @@ export class TaskStore {
       }
       case "delete": {
         const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
-        return { revision: res.revision, upserted: [], removedIds: [op.id] };
+        const removedIds = res.removedIds.length ? res.removedIds : [op.id];
+        return { revision: res.revision, upserted: [], removedIds };
       }
       case "link": {
         const req = {
@@ -683,10 +718,16 @@ export class TaskStore {
         return await this.#client.undo({ clientId }, opts);
       case "redo":
         return await this.#client.redo({ clientId }, opts);
-      case "nest":
+      case "nest": {
+        const req = { clientId, taskId: op.id, parentTaskId: op.parent };
+        return changed(await this.#client.nestTask(req, opts));
+      }
       case "unnest":
-      case "setCollapsed":
-        throw new Error("not implemented");
+        return changed(await this.#client.unnestTask({ clientId, taskId: op.id }, opts));
+      case "setCollapsed": {
+        const req = { clientId, taskId: op.id, collapsed: op.collapsed };
+        return changed(await this.#client.setCollapsed(req, opts));
+      }
       case "move": {
         const req = {
           clientId,
@@ -695,6 +736,7 @@ export class TaskStore {
           afterTaskId: op.after,
           beforeTaskId: op.before,
           moveSession: op.session,
+          parentTaskId: op.parent,
         };
         return changed(await this.#client.moveTask(req, opts));
       }
@@ -723,52 +765,99 @@ export class TaskStore {
   /** The view after an op, as the core is expected to apply it. Ops on absent tasks are no-ops. */
   #predict(view: Map<string, Task>, op: Op): Map<string, Task> {
     switch (op.kind) {
-      case "add":
-        return view.has(op.task.id) ? view : this.#applyChange(view, [op.task], []);
-      case "delete":
-        return this.#applyChange(view, [], [op.id]);
-      case "undo":
-      case "redo":
-        return this.#applyChange(view, op.changes, op.removed);
       case "link":
         return predictLink(view, op.dependent, op.prereq, op.linkKind);
       case "unlink":
         return predictUnlink(view, op.a, op.b);
-      case "nest":
-      case "unnest":
-      case "setCollapsed":
-        throw new Error("not implemented");
+    }
+    const { upserted, removed } = this.#expected(view, op);
+    if (!upserted.length && !removed.length) return view;
+    return this.#applyChange(view, upserted, removed);
+  }
+
+  /**
+   * What an op is expected to change in `view`, as the core applies it: the task's own change
+   * widened by the subtask cascade (subtasks.ts, the mirror of Service.tree). Links are predicted
+   * by links.ts (#predict).
+   */
+  #expected(view: Map<string, Task>, op: Op): Expected {
+    switch (op.kind) {
+      case "add":
+        return view.has(op.task.id) ? NONE : { upserted: [op.task], removed: [] };
+      case "undo":
+      case "redo":
+        return { upserted: op.changes, removed: op.removed };
+      case "link":
+      case "unlink":
+        return NONE;
     }
     const t = view.get(op.id);
-    if (!t) return view;
-    let next: Task;
+    if (!t) return NONE;
+    const now = timestampNow();
+    const also: Task[] = []; // tasks the op changes directly besides t
+    let next: Task | undefined;
     switch (op.kind) {
+      case "delete":
+        next = undefined;
+        break;
       case "update":
         next = { ...t, title: op.title ?? t.title, notes: op.notes ?? t.notes };
         break;
       case "complete":
-        next = { ...t, phase: Phase.DONE, completedAt: timestampNow() };
+        next = { ...t, phase: Phase.DONE, completedAt: now, completedWithParent: false };
         break;
       case "uncomplete":
-        if (!isDone(t)) return view;
-        next = { ...t, phase: Phase.TODO, completedAt: undefined };
+        if (!isDone(t)) return NONE;
+        next = { ...t, phase: Phase.TODO, completedAt: undefined, completedWithParent: false };
         break;
       case "start":
-        next = { ...t, phase: Phase.DOING, completedAt: undefined };
+        next = { ...t, phase: Phase.DOING, completedAt: undefined, completedWithParent: false };
         break;
       case "stop":
-        if (!isDoing(t)) return view;
+        if (!isDoing(t)) return NONE;
         next = { ...t, phase: Phase.TODO };
         break;
       case "setPriority":
-        if (t.priority === op.priority) return view;
+        if (t.priority === op.priority) return NONE;
         next = { ...t, priority: op.priority };
         break;
       case "move":
         next = { ...t, day: op.day, rank: op.rank };
+        if (op.parent !== undefined && op.parent !== t.parentId) {
+          next = { ...next, parentId: op.parent, completedWithParent: false };
+        }
+        break;
+      case "nest": {
+        // core NestTask: the last subtask of the parent, on its day; a collapsed parent expands.
+        const p = view.get(op.parent);
+        if (!p?.day) return NONE;
+        const rank = rankBetween(lastRank(view, p.day, p.id), "");
+        next = { ...t, parentId: p.id, day: p.day, rank, completedWithParent: false };
+        if (p.collapsed) also.push({ ...p, collapsed: false });
+        break;
+      }
+      case "unnest": {
+        // core UnnestTask: top-level right after its former parent, on its day.
+        const p = view.get(t.parentId);
+        if (!p?.day) return NONE;
+        const rank = rankAfter(view, p.day, p.id);
+        next = { ...t, parentId: "", rank, completedWithParent: false };
+        break;
+      }
+      case "setCollapsed":
+        if (t.collapsed === op.collapsed) return NONE;
+        next = { ...t, collapsed: op.collapsed };
         break;
     }
-    return this.#applyChange(view, [next], []);
+    const more = cascade(
+      t,
+      next,
+      (id) => childrenIn(view, id),
+      (id) => view.get(id),
+      now,
+    );
+    if (!next) return { upserted: [], removed: [t.id, ...more.map((c) => c.id)] };
+    return { upserted: [next, ...also, ...more], removed: [] };
   }
 
   /** Returns a copy of `base` with `upserted` set and `removed` deleted. */
@@ -779,64 +868,27 @@ export class TaskStore {
     return next;
   }
 
-  /**
-   * A rank after every top-level task of the day in the view, so an added task shows last until
-   * the core assigns its real rank (also last). Ranks compare as strings, so any extension of
-   * the highest one sorts after it.
-   */
-  #rankAfterLast(day: PbDate): string {
-    const key = dayKey(day);
-    let last = "";
-    for (const t of this.tasks.values()) {
-      if (!t.parentId && dayKey(t.day) === key && t.rank > last) last = t.rank;
-    }
-    return last + "z";
-  }
-
-  /**
-   * The rank the core gives a task added to `day` after task `after` (AddTaskRequest
-   * after_task_id): right after it among the day's top-level tasks; first in the day when it is
-   * carried over from an earlier day, last when it is on a later one or not in the view.
-   */
-  #rankAfter(day: PbDate, after: string): string {
-    const a = this.tasks.get(after);
-    const key = dayKey(day);
-    const afterKey = a && dayKey(a.day);
-    if (!a || !afterKey || afterKey > key) return this.#rankAfterLast(day);
-    const prev = afterKey < key ? "" : a.rank;
-    let next = "";
-    for (const t of this.tasks.values()) {
-      if (!t.parentId && dayKey(t.day) === key && t.rank > prev && (!next || t.rank < next)) {
-        next = t.rank;
-      }
-    }
-    return rankBetween(prev, next);
-  }
-
   stop(): void {
     this.#abort.abort();
     this.#search?.abort();
   }
 }
 
-/** A task's state before and after an intent. */
-type TaskChange = {
-  id: string;
-  /** The task before the intent; undefined when it was absent (an add). */
-  before?: Task;
-  /** The task after the intent; undefined when it is absent (a delete). */
-  after?: Task;
-};
+/** Each task's state at one end of a step; undefined when it is absent (not yet added, or deleted). */
+type States = Map<string, Task | undefined>;
 
 /**
- * One step of this client's undo history: the states of the task an intent changed and, for an
- * intent on several tasks (a link), of the others (`also`).
+ * One step of this client's undo history (core step): the state of every task an intent changed
+ * (the task it is on, and the subtasks, parent or linked task it changed with it) before and
+ * after it.
  */
-type Step = TaskChange & {
+type Step = {
   /** The intent's op kind: only steps of the same kind may merge. */
   kind: Op["kind"];
-  /** The other tasks the intent changed. */
-  also?: TaskChange[];
+  /** The task the intent is on (core step.taskID): only steps on the same task may merge. */
+  id: string;
+  before: States;
+  after: States;
   /** The edit session of an update or the move session of a keyboard run: one session is one step. */
   session?: string;
 };
@@ -854,8 +906,9 @@ type Recorded = {
 /**
  * A mirror of this client's undo and redo stacks in the core (internal/core/undo.go), with the
  * same rules: a new step clears redo, and a step that `merges` with the newest one is merged
- * into it. A successful undo or redo seals the history, so the next step starts a new one. It
- * only predicts: when the core answers otherwise, the core's change is shown.
+ * into it as the union of both (each task from its oldest before to its newest after). A
+ * successful undo or redo seals the history, so the next step starts a new one. It only
+ * predicts: when the core answers otherwise, the core's change is shown.
  */
 class UndoMirror {
   #undo: Step[] = [];
@@ -878,17 +931,21 @@ class UndoMirror {
       if (this.#version === version) this.#sealed = sealed;
     };
     if (top && merge) {
-      const prev = top.after;
-      top.after = s.after;
-      // Only while no later step of the run has replaced the after state.
+      // The union of both steps (core history.push): each task from its oldest before to its
+      // newest after, in new maps, so the step's maps before the merge can be put back.
+      const prev = { before: top.before, after: top.after };
+      const before = new Map(top.before);
+      for (const [id, t] of s.before) if (!before.has(id)) before.set(id, t);
+      const after = new Map([...top.after, ...s.after]);
+      top.before = before;
+      top.after = after;
+      // Only while no later step of the run has replaced the maps.
       const back = () => {
         unseal();
-        if (top.after === s.after) top.after = prev;
+        if (top.after === after) Object.assign(top, prev);
       };
       return {
-        confirmed: (c) => {
-          if (top.after === s.after) top.after = stateIn(c, top.id, top.after);
-        },
+        confirmed: (c) => confirm(top.after, s.after, c),
         unchanged: back,
         failed: back,
       };
@@ -904,10 +961,10 @@ class UndoMirror {
       drop(this.#undo, s);
       drop(this.#redo, s);
     };
+    // A later step of the run merges into s, replacing s.after: its states stay its own.
+    const predicted = new Map(s.after);
     return {
-      confirmed: (c) => {
-        for (const t of changesOf(s)) t.after = stateIn(c, t.id, t.after);
-      },
+      confirmed: (c) => confirm(s.after, predicted, c),
       unchanged: back,
       failed: back,
     };
@@ -941,9 +998,7 @@ class UndoMirror {
     return {
       step,
       recorded: {
-        confirmed: (c) => {
-          for (const t of changesOf(step)) t.before = stateIn(c, t.id, t.before);
-        },
+        confirmed: (c) => confirm(step.before, step.before, c),
         // The core had nothing to undo: the step was never in its history.
         unchanged: () => {
           drop(this.#undo, step);
@@ -967,9 +1022,7 @@ class UndoMirror {
     return {
       step,
       recorded: {
-        confirmed: (c) => {
-          for (const t of changesOf(step)) t.after = stateIn(c, t.id, t.after);
-        },
+        confirmed: (c) => confirm(step.after, step.after, c),
         unchanged: () => {
           drop(this.#undo, step);
           drop(this.#redo, step);
@@ -982,21 +1035,28 @@ class UndoMirror {
   }
 }
 
-/** The change that puts each task of `step` in its `state` (undefined = absent). */
-function restore(step: Step | undefined, state: "before" | "after") {
+/**
+ * The change that puts each task of `step` in its `state` (undefined = absent). A task in `view`
+ * keeps its current `collapsed`, as the core's undo and redo keep the view state (keepView).
+ */
+function restore(step: Step | undefined, state: "before" | "after", view: Map<string, Task>) {
   const changes: Task[] = [];
   const removed: string[] = [];
-  for (const t of step ? changesOf(step) : []) {
-    const s = t[state];
-    if (s) changes.push(s);
-    else removed.push(t.id);
+  for (const [id, s] of step?.[state] ?? []) {
+    const cur = view.get(id);
+    if (s)
+      changes.push(cur && cur.collapsed !== s.collapsed ? { ...s, collapsed: cur.collapsed } : s);
+    else removed.push(id);
   }
   return { changes, removed };
 }
 
-/** Every task change of a step: its own and the others'. */
-function changesOf(step: Step): TaskChange[] {
-  return [step, ...(step.also ?? [])];
+/**
+ * Gives each task whose state in `states` is still the one an op `predicted` its state after the
+ * core's change `c`: a later op of a merged run that replaced a state keeps its own.
+ */
+function confirm(states: States, predicted: States, c: ChangeEvent): void {
+  for (const [id, t] of predicted) if (states.get(id) === t) states.set(id, stateIn(c, id, t));
 }
 
 /** Task `id`'s state after a change: upserted, removed (undefined) or untouched (`fallback`). */
@@ -1024,6 +1084,56 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
       resolve();
     }
   });
+}
+
+/** The subtasks of `parent` in `view`, in order (rank, then ID). */
+function childrenIn(view: Map<string, Task>, parent: string): Task[] {
+  return [...view.values()].filter((t) => t.parentId === parent).sort(compareTasks);
+}
+
+/** The highest rank among the tasks of `day` under `parent` ("" = top level) in `view`. */
+function lastRank(view: Map<string, Task>, day: PbDate, parent = ""): string {
+  const key = dayKey(day);
+  let last = "";
+  for (const t of view.values()) {
+    if (t.parentId === parent && dayKey(t.day) === key && t.rank > last) last = t.rank;
+  }
+  return last;
+}
+
+/**
+ * A rank after every task of the day under `parent` ("" = top level) in the view, so an added
+ * task shows last until the core assigns its real rank (also last). Ranks compare as strings,
+ * so any extension of the highest one sorts after it.
+ */
+function rankAfterLast(view: Map<string, Task>, day: PbDate, parent = ""): string {
+  return lastRank(view, day, parent) + "z";
+}
+
+/**
+ * The rank the core gives a task placed on `day` right after task `after` among its siblings
+ * under `parent` ("" = top level), as AddTaskRequest after_task_id (and UnnestTask, after the
+ * former parent): first in the day when `after` is carried over from an earlier day, last when
+ * it is on a later one or not in the view.
+ */
+function rankAfter(view: Map<string, Task>, day: PbDate, after: string, parent = ""): string {
+  const a = view.get(after);
+  const key = dayKey(day);
+  const afterKey = a && dayKey(a.day);
+  if (!a || !afterKey || afterKey > key) return rankAfterLast(view, day, parent);
+  const prev = afterKey < key ? "" : a.rank;
+  let next = "";
+  for (const t of view.values()) {
+    if (
+      t.parentId === parent &&
+      dayKey(t.day) === key &&
+      t.rank > prev &&
+      (!next || t.rank < next)
+    ) {
+      next = t.rank;
+    }
+  }
+  return rankBetween(prev, next);
 }
 
 /** Whether the task is in progress. */
