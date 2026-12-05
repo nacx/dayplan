@@ -20,13 +20,15 @@
   carried-over glyph when it is from an earlier day, a blocked or link glyph when it is linked, a
   notes glyph when it has notes (a button, named "Show notes", that expands or collapses the row
   like the disclosure and reports whether it is expanded), and, on the row the user is on, a
-  disclosure that expands the notes field (and the task's links) below the title and a delete
-  button. It is an option of the parent listbox and takes focus while selected (roving focus), so
-  keys reach the list and screen readers follow the selection. The parent owns selection, edit
-  and expanded state, by task ID. Notes save as the user types; each focus of the notes field is
-  one editing session. The row can be dragged to another place in the list (dnd.ts), except while
-  it is edited or a text field has the focus, so text selection keeps working; the parent shows
-  where it would land.
+  disclosure that expands the notes (and the task's links) below the title and a delete button.
+  It is an option of the parent listbox and takes focus while selected (roving focus), so keys
+  reach the list and screen readers follow the selection. The parent owns selection, edit and
+  expanded state, by task ID. Expanded notes show rendered (NotesView) until a click or Enter
+  edits them as raw text in place; Esc or leaving the field renders them again, and blank notes
+  are always the field. Notes save as the user types; each focus of the notes field is one
+  editing session. The row can be dragged to another place in the list (dnd.ts), except while it
+  is edited, a text field has the focus or the pointer is down in the notes, so text selection
+  keeps working; the parent shows where it would land.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
@@ -35,8 +37,10 @@
   import { dayKey, toPbDate } from "../day";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
+  import { hasNotes } from "../markdown";
   import { priorityLabel } from "../priority";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
+  import NotesView from "./NotesView.svelte";
   import TaskLinks from "./TaskLinks.svelte";
 
   /** How long typing in the notes pauses before they are saved, in milliseconds. */
@@ -172,6 +176,8 @@
   let titleEl: HTMLSpanElement | undefined = $state();
   let input: HTMLInputElement | undefined = $state();
   let notesEl: HTMLTextAreaElement | undefined = $state();
+  /** The expanded notes: the rendered notes or the field. */
+  let notesBox: HTMLDivElement | undefined = $state();
   let draft = $state("");
   /** Set once the current edit has been committed or cancelled, so a later blur is ignored. */
   let ended = false;
@@ -179,6 +185,22 @@
   /** The notes editing session, from focusing the field to leaving it; null when not editing. */
   let session: string | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The notes are being edited as raw text: set when the field takes the focus (or a click or
+   * Enter on the rendered notes asks for it), cleared when it is left. Latched, not derived from
+   * the notes, so a save while typing never swaps the field out.
+   */
+  let notesEditing = $state(false);
+  /** Blank notes have nothing to render: the field shows (AC-7). */
+  const showField = $derived(notesEditing || !hasNotes(task.notes));
+  /**
+   * The notes control about to show (the field or the rendered notes) takes the focus; the one
+   * that takes it clears this.
+   */
+  let notesFocus = $state(false);
+  /** The pointer is down inside the rendered notes: a drag there selects text. */
+  let notesPointer = false;
+  let wasExpanded = false;
   /** The row is being dragged. */
   let dragging = $state(false);
   /**
@@ -187,23 +209,40 @@
    */
   let dragged = false;
 
+  // Expanding moves the focus into the notes: the rendered notes, or the field of blank ones so
+  // the user can type at once. Collapsing leaves the editing mode. Runs before the markup, so the
+  // control mounting in the same update sees the flag.
+  $effect.pre(() => {
+    const now = expanded;
+    untrack(() => {
+      if (now && !wasExpanded) notesFocus = true;
+      if (!now) notesEditing = false;
+    });
+    wasExpanded = now;
+  });
+
   // Roving focus: the selected row holds the focus while it is not being edited, unless the
-  // user has just moved into a text field elsewhere (e.g. clicked the new-task line). A row
-  // moved to another place in the list loses the focus, so a new day or rank takes it back.
+  // user has just moved into a text field elsewhere (e.g. clicked the new-task line) or into its
+  // notes. A row moved to another place in the list loses the focus, so a new day or rank takes
+  // it back.
   $effect(() => {
     void task.day;
     void task.rank;
     if (!selected || editing) return;
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+    if (active && notesBox?.contains(active)) return;
     row.focus();
   });
 
-  // Expanding moves the focus into the notes, so the user can type at once. Declared after the
-  // roving focus, so it wins when both run.
+  // The field takes the focus when asked to (expanding blank notes, or editing the rendered
+  // ones). Declared after the roving focus, so it wins when both run.
   $effect(() => {
     const el = notesEl;
-    if (el) untrack(() => el.focus());
+    if (el && notesFocus) {
+      untrack(() => el.focus());
+      notesFocus = false;
+    }
   });
 
   // Each edit starts from the title at that moment, with the caret at the end. Later changes
@@ -271,11 +310,33 @@
     }
   }
 
+  /**
+   * Esc in the field: notes with text save and render, focused, with the row still expanded
+   * (AC-6); blank notes have nothing to render, so the row collapses.
+   */
   function notesKeydown(e: KeyboardEvent) {
     if (e.key !== "Escape" || e.isComposing) return;
     e.preventDefault();
+    if (hasNotes(notes)) {
+      saveNotes();
+      notesEditing = false;
+      notesFocus = true;
+      return;
+    }
     row.focus(); // leaves the field, which saves the notes
     onexpand();
+  }
+
+  /** Esc or Shift+Enter on the rendered notes: the row keeps the focus and collapses. */
+  function closeNotes() {
+    row.focus();
+    onexpand();
+  }
+
+  /** A click or Enter on the rendered notes: edit them as raw text, focused. */
+  function editNotes() {
+    notesEditing = true;
+    notesFocus = true;
   }
 </script>
 
@@ -307,7 +368,7 @@
     day: () => dayKey(task.day),
     from: () => cell,
     done: () => done,
-    canDrag: () => !editing && !isTextField(document.activeElement),
+    canDrag: () => !editing && !isTextField(document.activeElement) && !notesPointer,
     ondrag: (on) => {
       dragging = on;
       dragged = true;
@@ -455,25 +516,45 @@
     {/if}
   </div>
   {#if expanded}
-    <textarea
-      bind:this={notesEl}
-      bind:value={notes}
-      class="notes"
-      rows="1"
-      maxlength={MAX_NOTES_LEN}
-      placeholder="Notes"
-      aria-label="Notes"
-      onfocus={() => (session = crypto.randomUUID())}
-      oninput={() => {
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(saveNotes, NOTES_SAVE_MS);
-      }}
-      onblur={() => {
-        saveNotes();
-        session = null;
-      }}
-      onkeydown={notesKeydown}
-      {@attach notesField}></textarea>
+    <div bind:this={notesBox} class="notes" class:editing={showField}>
+      {#if showField}
+        <textarea
+          bind:this={notesEl}
+          bind:value={notes}
+          class="field"
+          rows="1"
+          maxlength={MAX_NOTES_LEN}
+          placeholder="Notes"
+          aria-label="Notes"
+          onfocus={() => {
+            session = crypto.randomUUID();
+            notesEditing = true;
+          }}
+          oninput={() => {
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(saveNotes, NOTES_SAVE_MS);
+          }}
+          onblur={() => {
+            saveNotes();
+            session = null;
+            // Switching to another app keeps the field: the user comes back to it.
+            if (document.hasFocus()) notesEditing = false;
+          }}
+          onkeydown={notesKeydown}
+          {@attach notesField}></textarea>
+      {:else}
+        <NotesView
+          notes={task.notes}
+          focus={notesFocus}
+          onfocused={() => (notesFocus = false)}
+          onstartedit={editNotes}
+          onclose={closeNotes}
+          ontick={() => {}}
+          onopen={() => {}}
+          onpointer={(down) => (notesPointer = down)}
+        />
+      {/if}
+    </div>
     <TaskLinks {links} {resolve} {day} {onunlink} />
   {/if}
 </li>
@@ -719,19 +800,22 @@
     transition: transform var(--motion-fast) var(--ease);
   }
   .notes {
-    all: unset;
-    display: block;
-    box-sizing: border-box;
-    width: 100%;
     margin-top: var(--space-1);
     padding-left: calc(17px + var(--space-3));
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    min-width: 0;
     font-size: var(--text-sm);
     line-height: var(--line);
     color: var(--text);
   }
-  .notes::placeholder {
+  .field {
+    all: unset;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .field::placeholder {
     color: var(--text-faint);
   }
 </style>

@@ -17,7 +17,8 @@
 // AC-16: notes edited in place, below the title.
 import { addTasks, expect, notesSaved, test } from "./fixtures";
 
-// AC-16: Shift+Enter expands the notes, typing saves them, Esc collapses; they persist with the glyph.
+// AC-16: Shift+Enter expands the notes, typing saves them, Esc renders them and a second Esc
+// collapses; they persist with the glyph.
 test("notes typed after Shift+Enter are saved and the row shows the notes glyph", async ({
   page,
 }) => {
@@ -39,15 +40,22 @@ test("notes typed after Shift+Enter are saved and the row shows the notes glyph"
 
   await page.keyboard.press("Escape");
   await expect(notes).toHaveCount(0);
-  await expect(rows.first()).toBeFocused();
+  const rendered = page.getByRole("group", { name: "Notes", exact: true });
+  await expect(rendered).toBeFocused();
   await expect(glyph).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(rendered).toHaveCount(0);
+  await expect(rows.first()).toBeFocused();
   await expect(rows).toHaveText(["Buy milk", "Call mum"]);
   await saved();
 
+  // After a reload the disclosure shows the saved notes rendered; Enter edits the raw text.
   await page.reload();
   await expect(glyph).toBeVisible();
   await expect(rows.nth(1).getByRole("button", { name: "Show notes" })).toHaveCount(0);
   await rows.first().getByRole("button", { name: "Notes", exact: true }).click();
+  await expect(rendered).toHaveText("Oat, not soy Two litres");
+  await page.keyboard.press("Enter");
   await expect(notes).toHaveValue("Oat, not soy\nTwo litres");
 });
 
@@ -72,9 +80,14 @@ test("notes typed after clicking the disclosure are saved", async ({ page }) => 
   await expect(row.getByRole("button", { name: "Show notes" })).toBeVisible();
   await saved();
 
+  // After a reload the disclosure shows the saved notes rendered; Enter edits the raw text.
   await page.reload();
   await expect(row.getByRole("button", { name: "Show notes" })).toBeVisible();
   await disclosure.click();
+  await expect(page.getByRole("group", { name: "Notes", exact: true })).toHaveText(
+    "Ask about Sunday",
+  );
+  await page.keyboard.press("Enter");
   await expect(notes).toHaveValue("Ask about Sunday");
   await expect(rows).toHaveText(["Buy milk", "Call mum"]);
 });
