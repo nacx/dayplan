@@ -15,21 +15,7 @@
  */
 
 // AC-16: notes edited in place, below the title.
-import type { Page } from "@playwright/test";
-import { addTasks, expect, test } from "./fixtures";
-
-/** Resolves once the core has answered every UpdateTask sent so far (and at least one). */
-function notesSaved(page: Page): () => Promise<void> {
-  let sent = 0;
-  let answered = 0;
-  page.on("request", (r) => {
-    if (r.url().endsWith("/UpdateTask")) sent++;
-  });
-  page.on("response", (r) => {
-    if (r.url().endsWith("/UpdateTask") && r.ok()) answered++;
-  });
-  return () => expect.poll(() => sent > 0 && answered === sent).toBe(true);
-}
+import { addTasks, expect, notesSaved, test } from "./fixtures";
 
 // AC-16: Shift+Enter expands the notes, typing saves them, Esc collapses; they persist with the glyph.
 test("notes typed after Shift+Enter are saved and the row shows the notes glyph", async ({

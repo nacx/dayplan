@@ -20,7 +20,7 @@
 // so disclosure locators always match it exactly.
 import type { Locator, Page } from "@playwright/test";
 import { cell, cellRow, open, selectedRow, TUE } from "./calendar";
-import { expect, rpc, SEED, seedTask, test } from "./fixtures";
+import { expect, notesSaved, rpc, SEED, seedTask, test } from "./fixtures";
 
 /** Adds a task through the API (on `day`, or today) with `notes`, and returns its ID. */
 async function seedNotes(page: Page, title: string, notes: string, day?: string): Promise<string> {
@@ -47,19 +47,6 @@ function listRow(page: Page, title: string): Locator {
 /** The notes editor of the expanded row (only one row is expanded at a time). */
 function notesEditor(page: Page): Locator {
   return page.getByRole("textbox", { name: "Notes" });
-}
-
-/** Resolves once the core has answered every UpdateTask sent so far (and at least one). */
-function notesSaved(page: Page): () => Promise<void> {
-  let sent = 0;
-  let answered = 0;
-  page.on("request", (r) => {
-    if (r.url().endsWith("/UpdateTask")) sent++;
-  });
-  page.on("response", (r) => {
-    if (r.url().endsWith("/UpdateTask") && r.ok()) answered++;
-  });
-  return () => expect.poll(() => sent > 0 && answered === sent).toBe(true);
 }
 
 /** Counts the requests the UI sends that change a task. */
@@ -276,4 +263,33 @@ test("a click on the notes glyph during a title edit commits it and opens the no
 
   await page.reload();
   await expect(page.getByRole("option")).toHaveText(["Call mum tonight"]);
+});
+
+// Edge case (AC-2): on an expanded row whose title is being edited, a click on the glyph commits
+// the title edit and collapses the row, like the disclosure.
+test("a click on the notes glyph during a title edit of an expanded row commits it and collapses", async ({
+  page,
+}) => {
+  await seedNotes(page, "Call mum", "Ask about Sunday");
+  await open(page);
+  const row = page.getByRole("option").first();
+
+  await glyph(row).click();
+  await expect(notesEditor(page)).toBeFocused();
+  await row.getByText("Call mum").click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" tonight");
+
+  await glyph(row).click();
+  await expect(title).toHaveCount(0);
+  await expect(page.getByRole("option")).toHaveText(["Call mum tonight"]);
+  await expect(disclosure(row)).toHaveAttribute("aria-expanded", "false");
+  await expect(notesEditor(page)).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("option")).toHaveText(["Call mum tonight"]);
+  await expect(glyph(page.getByRole("option").first())).toHaveCount(1);
 });

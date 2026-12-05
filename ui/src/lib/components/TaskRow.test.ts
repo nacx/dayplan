@@ -156,6 +156,13 @@ describe("TaskRow notes glyph", () => {
     expect(props.onexpand).not.toHaveBeenCalled();
   });
 
+  it("commits a title edit and collapses an expanded row on a click during the edit", async () => {
+    const props = glyphRow("Some notes", true, true);
+    await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
+    expect(props.oncommit).toHaveBeenCalledExactlyOnceWith("Noted", "none");
+    expect(props.onexpand).toHaveBeenCalledOnce();
+  });
+
   it("isn't shown when the task has no notes", () => {
     glyphRow("");
     expect(screen.queryByRole("button", { name: "Show notes" })).toBeNull();

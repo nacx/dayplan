@@ -21,12 +21,12 @@
   notes glyph when it has notes (a button, named "Show notes", that expands or collapses the row
   like the disclosure and reports whether it is expanded), and, on the row the user is on, a
   disclosure that expands the notes field (and the task's links) below the title and a delete
-  button. It is an option of the
-  parent listbox and takes focus while selected (roving focus), so keys reach the list and
-  screen readers follow the selection. The parent owns selection, edit and expanded state, by
-  task ID. Notes save as the user types; each focus of the notes field is one editing session.
-  The row can be dragged to another place in the list (dnd.ts), except while it is edited or a
-  text field has the focus, so text selection keeps working; the parent shows where it would land.
+  button. It is an option of the parent listbox and takes focus while selected (roving focus), so
+  keys reach the list and screen readers follow the selection. The parent owns selection, edit
+  and expanded state, by task ID. Notes save as the user types; each focus of the notes field is
+  one editing session. The row can be dragged to another place in the list (dnd.ts), except while
+  it is edited or a text field has the focus, so text selection keeps working; the parent shows
+  where it would land.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
@@ -406,9 +406,13 @@
         }}
         onclick={(e) => {
           e.stopPropagation();
-          // During a title edit the click commits it and opens the notes, like Shift+Enter.
-          if (editing) end("notes");
-          else onexpand();
+          // During a title edit the click commits it and toggles the row like the disclosure:
+          // an expanded row collapses, a collapsed one opens the notes, like Shift+Enter.
+          if (!editing) onexpand();
+          else if (expanded) {
+            end("none");
+            onexpand();
+          } else end("notes");
         }}
       >
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
