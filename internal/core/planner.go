@@ -194,7 +194,7 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // UpdateTask implements Planner.
@@ -240,7 +240,7 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // CompleteTask implements Planner.
@@ -262,7 +262,7 @@ func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, e
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // UncompleteTask implements Planner.
@@ -284,7 +284,7 @@ func (s *Service) UncompleteTask(ctx context.Context, cmd UncompleteTask) (Resul
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // StartTask implements Planner.
@@ -323,7 +323,7 @@ func (s *Service) SetPriority(ctx context.Context, cmd SetPriority) (Result, err
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise
@@ -348,7 +348,7 @@ func (s *Service) setPhase(ctx context.Context, client ClientID, id domain.ID,
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // MoveTask implements Planner. Stateless checks come first (ErrInvalid), then the neighbours
@@ -434,7 +434,7 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // NestTask implements Planner. See docs/adr/0019-subtasks.md.
@@ -473,9 +473,7 @@ func (s *Service) SetCollapsed(ctx context.Context, cmd SetCollapsed) (Result, e
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	res := s.result(t, ev.Revision)
-	res.Change = ev
-	return res, nil
+	return s.applied(t, ev), nil
 }
 
 // DeleteTask implements Planner.
@@ -667,14 +665,23 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 	return ch
 }
 
-// apply is the one write path for every command, undo and redo: it checks that st leaves no
-// cycle of live Blocks links (ErrPrecondition), persists st, then updates the in-memory graph,
-// records st in client's undo history if record is set, and publishes the change on behalf of
-// client. The event upserts, sorted by ID and with their relations, the live tasks st touches
-// (the tasks it changes and both ends of the links it writes) and their live neighbours whose
-// relations change; see docs/adr/0018-task-links.md. If the check or the store fails nothing
-// changes, nothing is recorded and nothing is published. Must be called with mu held.
+// apply is the one write path for every command, undo and redo. For a command (record set) it
+// first widens st with the subtasks and parents its change carries along (tree); then it checks
+// that st leaves the subtask tree whole (checkTree) and no cycle of live Blocks links
+// (checkCycles), both ErrPrecondition, persists st, updates the in-memory graph, records st in
+// client's undo history if record is set, and publishes the change on behalf of client. The
+// event upserts, sorted by ID and with their relations, the live tasks st touches (the tasks it
+// changes and both ends of the links it writes) and their live neighbours whose relations
+// change; see docs/adr/0018-task-links.md and docs/adr/0019-subtasks.md. If a check or the store
+// fails nothing changes, nothing is recorded and nothing is published. Must be called with mu
+// held.
 func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
+	if record {
+		st = s.tree(st, s.clock.Now())
+	}
+	if err := s.checkTree(st); err != nil {
+		return ChangeEvent{}, err
+	}
 	if err := s.checkCycles(st); err != nil {
 		return ChangeEvent{}, err
 	}

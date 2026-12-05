@@ -105,16 +105,26 @@ type history struct {
 	used       uint64 // histories.clock when last used, for LRU eviction
 }
 
-// push records a new step. When merges(top, s) holds, s is coalesced into the newest step (the
-// merged step goes from the older before to the newer after); otherwise it is appended, clearing
-// redo and keeping at most historyLimit steps, dropping the oldest. It always clears sealed.
-// See docs/adr/0013-undo-steps.md.
+// push records a new step. When merges(top, s) holds, s is coalesced into the newest step: the
+// merged step holds the union of the tasks both touch, each going from its oldest before to its
+// newest after (a run of moves of a parent may carry different subtasks at each move);
+// otherwise it is appended, clearing redo and keeping at most historyLimit steps, dropping the
+// oldest. It always clears sealed. See docs/adr/0013-undo-steps.md and
+// docs/adr/0019-subtasks.md.
 func (h *history) push(s step) {
 	n := len(h.undo)
 	merge := n > 0 && h.merges(h.undo[n-1], s)
 	h.sealed = false
 	if merge {
-		h.undo[n-1].after = s.after
+		top := &h.undo[n-1]
+		// Copies: the maps may be shared with the steps they came from.
+		top.before, top.after = maps.Clone(top.before), maps.Clone(top.after)
+		for id, t := range s.before {
+			if _, ok := top.before[id]; !ok {
+				top.before[id] = t
+			}
+		}
+		maps.Copy(top.after, s.after)
 		return
 	}
 	h.redo = nil
