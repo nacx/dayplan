@@ -417,6 +417,22 @@ test("AC-8: a short sideways movement settles back", async ({ page }) => {
   expect((await live(page).boundingBox())!.x).toBe(month.x);
 });
 
+// The neighbouring page of an empty day shows the day's empty message while it slides in, so the
+// page looks the same once it settles.
+test("an empty day's peek shows its empty message", async ({ page }) => {
+  await seedTask(page, "Stay here", TUE);
+  await open(page);
+
+  await shortSwipe(page, 1);
+  await expect(peek(page)).toHaveText("Nothing planned for tomorrow.");
+  await swipeIdle(page);
+  await shortSwipe(page, -1);
+  await expect(peek(page)).toHaveText("Nothing planned for yesterday.");
+  await swipeIdle(page);
+  await expect(peek(page)).toHaveCount(0);
+  await expect(heading(page)).toHaveText("Tue, Dec 1");
+});
+
 /** Scrolls with one trusted wheel event over `scroller` and waits until it moved and stopped. */
 async function wheelOver(page: Page, scroller: Locator, dx: number, dy: number): Promise<void> {
   const box = (await scroller.boundingBox())!;
@@ -482,8 +498,12 @@ test("AC-11: a swipe during a drag in the list is ignored", async ({ page }) => 
   await expect(listRows(page)).toHaveText(["A", "B", "C"]);
 
   await press(page, listRows(page).filter({ hasText: "A" }));
+  // Checked after each swipe: a there-and-back pair would hide a guard that misses both.
   await swipeOnce(page, 1);
+  await swipeIdle(page);
+  await expect(heading(page)).toHaveText("Tue, Dec 1");
   await longSwipe(page, -1);
+  await swipeIdle(page);
   await expect(heading(page)).toHaveText("Tue, Dec 1");
   await moveTo(
     page,

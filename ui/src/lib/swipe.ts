@@ -58,7 +58,7 @@ export type SwipeSignal =
   | { kind: "commit"; dir: PageDir; travel: number }
   /** The rest of a committed gesture: swallow it. */
   | { kind: "consumed" }
-  /** idle() while tracking below the threshold. */
+  /** idle() while tracking below the threshold, or after such a swipe was left for a new one. */
   | { kind: "cancel" };
 
 /** A gesture so far: axis not locked yet, vertical, or a swipe below or past the threshold. */
@@ -73,6 +73,8 @@ export class SwipeGesture {
   #dy = 0;
   /** The previous event's timestamp: the first event always starts a gesture. */
   #last = -Infinity;
+  /** A swipe was left below the threshold for a new gesture: idle() still owes its settle. */
+  #abandoned = false;
 
   constructor(o?: Partial<SwipeOptions>) {
     this.#o = { ...SWIPE, ...o };
@@ -85,6 +87,8 @@ export class SwipeGesture {
    */
   wheel(dx: number, dy: number, t: number): SwipeSignal {
     if (t - this.#last > this.#o.pause) {
+      // A short swipe whose idle timer hasn't run yet still has to spring back.
+      if (this.#phase === "tracking") this.#abandoned = true;
       this.#phase = "undecided";
       this.#dx = 0;
       this.#dy = 0;
@@ -104,16 +108,20 @@ export class SwipeGesture {
     }
     if (Math.abs(this.#dx) < this.#o.threshold) return { kind: "track", travel: this.#dx };
     this.#phase = "committed";
+    this.#abandoned = false; // the page change takes the page to rest
     return { kind: "commit", dir: this.#dx > 0 ? 1 : -1, travel: this.#dx };
   }
 
   /**
-   * Called by the attachment's timer ≥ pause ms after the last event. "cancel" while tracking
-   * below the threshold, else "none". It does not end the gesture: the next wheel() decides by its
-   * timestamp, so a late timer (main thread busy) can't split a swipe.
+   * Called by the attachment's timer ≥ pause ms after the last tracked event. "cancel" while
+   * tracking below the threshold, or when such a swipe was left for a new gesture (vertical or
+   * still pending) before the timer ran; else "none". It does not end the gesture: the next
+   * wheel() decides by its timestamp, so a late timer (main thread busy) can't split a swipe.
    */
   idle(): SwipeSignal {
-    return this.#phase === "tracking" ? { kind: "cancel" } : { kind: "none" };
+    const owed = this.#abandoned || this.#phase === "tracking";
+    this.#abandoned = false;
+    return owed ? { kind: "cancel" } : { kind: "none" };
   }
 }
 

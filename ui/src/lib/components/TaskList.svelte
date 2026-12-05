@@ -67,7 +67,7 @@
   import type { Grace } from "../grace.svelte";
   import type { Pager } from "../pager.svelte";
   import { FIRST_ROWS, Reveal } from "../reveal.svelte";
-  import type { PageDir, ViewState } from "../view.svelte";
+  import { dayName as nameOfDay, type PageDir, type ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
   import CommandBar from "./CommandBar.svelte";
   import Hints from "./Hints.svelte";
@@ -117,6 +117,10 @@
    * no more than can show in the slide.
    */
   const peekDay = $derived(pager.peek === null ? null : view.neighbour(pager.peek));
+  /** The peek's day as in a sentence, for its empty message. */
+  const peekName = $derived(
+    peekDay && pager.peek !== null ? nameOfDay(peekDay, view.offset + pager.peek) : "",
+  );
   const peekTasks = $derived.by(() => {
     if (!peekDay) return [];
     const rows = store.forDay(peekDay, grace.leaving, today);
@@ -487,17 +491,26 @@
     <ScrollRegion>
       {@render rows(reveal.rows(tasks), day, true)}
       {#if tasks.length === 0}
-        <p class="empty">
-          {#if filter.filtering}No matches.{:else if dayName === "today"}Nothing here yet. Type
-            above to add your first task.{:else}Nothing planned for {dayName}.{/if}
-        </p>
+        {@render empty(dayName)}
       {/if}
     </ScrollRegion>
   {:else if peekDay}
     <div class="peek">
       {@render rows(peekTasks, peekDay, false)}
+      {#if peekTasks.length === 0}
+        <!-- The empty day slides in as it will settle. -->
+        {@render empty(peekName)}
+      {/if}
     </div>
   {/if}
+{/snippet}
+
+<!-- An empty day's message, `name` the day as in a sentence ("today", "Fri, Dec 4"). -->
+{#snippet empty(name: string)}
+  <p class="empty">
+    {#if filter.filtering}No matches.{:else if name === "today"}Nothing here yet. Type above to add
+      your first task.{:else}Nothing planned for {name}.{/if}
+  </p>
 {/snippet}
 
 {#snippet rows(list: Task[], shown: Date, isLive: boolean)}

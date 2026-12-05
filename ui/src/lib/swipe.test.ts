@@ -81,6 +81,24 @@ describe("SwipeGesture", () => {
     expect(g.idle()).toEqual({ kind: "none" });
   });
 
+  it.each([
+    { name: "vertical", ev: [0, 20, 0] as Ev },
+    { name: "still pending", ev: [2, 0, 0] as Ev },
+  ])("idle still cancels a short swipe left for a new $name gesture", ({ ev: [dx, dy] }) => {
+    const g = new SwipeGesture();
+    run(burst([10, 30]), g); // tracking at 40 px, last stamp 8
+    g.wheel(dx, dy, 8 + 35);
+    expect(g.idle()).toEqual({ kind: "cancel" });
+    expect(g.idle()).toEqual({ kind: "none" });
+  });
+
+  it("a short swipe left for one that commits owes no settle", () => {
+    const g = new SwipeGesture();
+    run(burst([10, 30]), g);
+    expect(commits(run(burst(SWIPE_DXS, 8 + 35), g))).toHaveLength(1);
+    expect(g.idle()).toEqual({ kind: "none" });
+  });
+
   it("idle doesn't end the gesture: its next events go on tracking", () => {
     const g = new SwipeGesture();
     run(burst([10, 20]), g);
@@ -239,6 +257,21 @@ describe("swipeable", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(pager.settle).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    { name: "vertical", dx: 0, dy: 20 },
+    { name: "still pending", dx: 2, dy: 0 },
+  ])(
+    "settles a short swipe when a new $name gesture starts before the timer runs",
+    async ({ dx, dy }) => {
+      const { pager, wheel } = setup();
+      for (const [x, y, t] of burst([10, 30])) wheel(x, y, t); // 40 px, last stamp 8
+      wheel(dx, dy, 8 + 35);
+      expect(pager.settle).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(SWIPE.pause);
+      expect(pager.settle).toHaveBeenCalledOnce();
+    },
+  );
 
   it("doesn't settle after a commit", async () => {
     const { pager, wheel } = setup();
