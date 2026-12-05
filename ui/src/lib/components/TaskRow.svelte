@@ -18,13 +18,15 @@
   One task in a list: the check, the title (edited in place, matches of a filter marked), its
   priority dot (a click cycles it; with no priority, a faint ring on the row the user is on), a
   carried-over glyph when it is from an earlier day, a blocked or link glyph when it is linked, a
-  notes glyph when it has notes, and, on the row the user is on, a disclosure that expands the
-  notes field (and the task's links) below the title and a delete button. It is an option of the
-  parent listbox and takes focus while selected (roving focus), so keys reach the list and
-  screen readers follow the selection. The parent owns selection, edit and expanded state, by
-  task ID. Notes save as the user types; each focus of the notes field is one editing session.
-  The row can be dragged to another place in the list (dnd.ts), except while it is edited or a
-  text field has the focus, so text selection keeps working; the parent shows where it would land.
+  notes glyph when it has notes (a button, named "Show notes", that expands or collapses the row
+  like the disclosure and reports whether it is expanded), and, on the row the user is on, a
+  disclosure that expands the notes field (and the task's links) below the title and a delete
+  button. It is an option of the parent listbox and takes focus while selected (roving focus), so
+  keys reach the list and screen readers follow the selection. The parent owns selection, edit
+  and expanded state, by task ID. Notes save as the user types; each focus of the notes field is
+  one editing session. The row can be dragged to another place in the list (dnd.ts), except while
+  it is edited or a text field has the focus, so text selection keeps working; the parent shows
+  where it would land.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
@@ -118,7 +120,7 @@
     ontoggle: () => void;
     /** The notes changed to `text` in the editing session `session`. */
     onnotes: (text: string, session: string) => void;
-    /** The disclosure was clicked, or Esc left the notes field: expand or collapse. */
+    /** The disclosure or the notes glyph was clicked, or Esc left the notes field: expand or collapse. */
     onexpand: () => void;
     /** The delete button was clicked. */
     ondelete: () => void;
@@ -390,9 +392,34 @@
       </span>
     {/if}
     {#if task.notes && full}
-      <span class="glyph" role="img" aria-label="Has notes">
+      <button
+        type="button"
+        class="glyph notes-glyph"
+        aria-label="Show notes"
+        aria-expanded={expanded}
+        title="Notes (⇧↩)"
+        tabindex="-1"
+        onmousedown={(e) => {
+          // While the title is edited, keep its focus: a blur would commit it and bring the
+          // priority dot back, moving the glyph out from under the pointer before the click.
+          if (editing) e.preventDefault();
+        }}
+        onclick={(e) => {
+          e.stopPropagation();
+          // During a title edit the click commits it and toggles the row like the disclosure:
+          // an expanded row collapses, a collapsed one opens the notes, like Shift+Enter.
+          if (!editing) onexpand();
+          else if (expanded) {
+            // A blank title deletes the task: the parent has moved the selection off it, and a
+            // toggle would select it again.
+            const blank = !draft.trim();
+            end("none");
+            if (!blank) onexpand();
+          } else end("notes");
+        }}
+      >
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
-      </span>
+      </button>
     {/if}
     <!-- The disclosure and delete aren't rendered on an unselected compact row either, so a month
          cell's one aria-expanded control is its "+N more". -->
@@ -631,7 +658,8 @@
     on, or while open.
   */
   .quiet,
-  .priority {
+  .priority,
+  .notes-glyph {
     padding: 3px;
     margin: -3px;
     border-radius: var(--radius);
@@ -644,10 +672,12 @@
       transform var(--motion-fast) var(--ease);
   }
   .quiet:hover,
-  .priority:hover {
+  .priority:hover,
+  .notes-glyph:hover {
     background: var(--surface-hover);
   }
-  .quiet:hover {
+  .quiet:hover,
+  .notes-glyph:hover {
     color: var(--text);
   }
   .disclosure {
