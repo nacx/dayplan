@@ -17,8 +17,9 @@
 # 13. Undo history as before/after steps
 
 **Status:** accepted (2026-12-01), refines [0005](0005-commands-and-undo.md); amended
-(2026-12-02) for priority runs, move runs and sealing; amended by [0020](0020-calendar-views.md):
-same-session move steps merge their after states by union
+(2026-12-02) for priority runs, move runs and sealing; amended by [0019](0019-subtasks.md)
+(merged steps are a union, view state records no step) and [0020](0020-calendar-views.md)
+(same-session move steps merge their after states by union)
 
 **Context.** ADR 0005 puts a bounded per-client undo/redo stack in the core, phrased as commands
 with `Do` and `Undo`. Every mutation built so far, and the planned move, nest and postpone, changes
@@ -48,6 +49,10 @@ many updates that the user thinks of as one change.
   current revision. If the store fails, the step stays where it was.
 - Commands that change nothing (completing a done task) record no step and keep the revision.
 - Deletes stay soft, so undoing a delete is an upsert of the "before" state.
+- *Amended by [0019](0019-subtasks.md):* a step can hold many tasks (a parent and its subtasks),
+  so merging takes the union of the two steps' tasks: the oldest "before" and the newest "after" of
+  each. `SetCollapsed` is view state: it records no step and doesn't seal, and undo and redo keep
+  each task's current `collapsed`.
 
 **Consequences.** New commands get undo and redo for free by building their step. Undo restores
 this client's "before" state even if another client changed the task since: it is a write like any

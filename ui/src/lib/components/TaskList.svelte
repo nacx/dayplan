@@ -25,11 +25,23 @@
   none and Shift+P backwards, `l` opens the link popover on the row, Esc steps back (closes the
   notes, then leaves the row for the bar, then clears the bar) so a few presses always end at the
   empty bar, Cmd+Backspace deletes, and Alt+↑/↓ move the selected task up or down past the next
-  visible row (presses in a row are one undo step). The day's own keys (←/→,
-  `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
-  (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
-  drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
-  Whenever the order changes, the rows slide to their new places (flip.ts).
+  visible row (presses in a row are one undo step), `c` hides or shows a parent's subtasks
+  (on a subtask, its parent's, selecting the parent), Tab nests the selected task as the last
+  subtask of the top-level task above it and Shift+Tab moves a subtask out, right after its
+  parent. Where a key has nothing to act on (Tab on a subtask, a parent, the first task or under
+  a done one; Shift+Tab on a top-level task; `c` on a task without subtasks) the row nudges: a
+  short shake, nothing changes. Enter in a title editor opens a new-task line below the row, at
+  its level: a subtask's line adds the next subtask, a top-level task's line (below its whole
+  block) the next top-level task. Tab and Shift+Tab work the same while typing, in a title or on
+  a new-task line (on the line, they change where the task will go; the bar's Tab moves the line
+  under the last task). Subtasks show indented below their parent (tree.ts); the header counts
+  only top-level tasks. The filter shows a matching subtask under its parent, dimmed as context
+  when the parent itself doesn't match. The day's own keys (←/→, `t`) are the app's. A task
+  completed while completed tasks are hidden stays, dimmed, for a grace period (`--grace`), so a
+  mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the drop reads the
+  visible rows around it and the landing rule (order.ts) turns it into a move. Whenever the order
+  changes, the rows slide to their new places, and a row nested or moved out in place slides
+  sideways (flip.ts).
 -->
 <script lang="ts" module>
   import type { Hint } from "./Hints.svelte";
@@ -48,6 +60,8 @@
     { keys: ["⇧", "↵"], label: "notes" },
     { keys: ["⌥", "↑", "↓"], label: "move" },
     { keys: ["l"], label: "link" },
+    { keys: ["⇥", "⇧⇥"], label: "nest" },
+    { keys: ["c"], label: "subtasks" },
     { keys: ["←", "→"], label: "day" },
     { keys: ["L", "w", "m"], label: "view" },
     { keys: ["/"], label: "filter" },
@@ -60,15 +74,24 @@
   import { rowActions } from "../actions";
   import { dayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
-  import { createFlip, reordered } from "../flip";
+  import { createFlip, reordered, type Shown } from "../flip";
   import { isTextField } from "../keys";
-  import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
+  import { dragDrop, keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import type { Pager } from "../pager.svelte";
   import { FIRST_ROWS, Reveal } from "../reveal.svelte";
   import { dayName as nameOfDay, type PageDir, type ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
+  import {
+    blockEnd,
+    lineNestTarget,
+    matches,
+    mayNest,
+    nestTarget,
+    progress,
+    type Row,
+  } from "../tree";
   import CommandBar from "./CommandBar.svelte";
   import Hints from "./Hints.svelte";
   import LinkPopover from "./LinkPopover.svelte";
@@ -106,12 +129,19 @@
 
   /** The day shown. */
   const day = $derived(view.focused);
+  /** The day's top-level tasks as shown without a filter: the header counts them. */
   const all = $derived(store.forDay(day, grace.leaving, today));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
-  const tasks = $derived(filter.query ? all.filter(filter.matches) : all);
+  /** The visible rows: each top-level task followed by its visible subtasks, filtered. */
+  const rows = $derived(store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query));
+  const tasks = $derived(rows.map((r) => r.task));
+  /** How many shown tasks the filter matched (not their context, nor a match's subtasks). */
+  const matching = $derived(tasks.filter((t) => matches(t, filter.query)).length);
   /** A peek row's callbacks: the peek is inert, its rows only show. */
   const NOOP = () => {};
+  /** A peek row takes no subtask. */
+  const NO = () => false;
   /**
    * While a page turns, the neighbouring day beside the shown one (the peek) and its first rows:
    * no more than can show in the slide.
@@ -121,11 +151,13 @@
   const peekName = $derived(
     peekDay && pager.peek !== null ? nameOfDay(peekDay, view.offset + pager.peek) : "",
   );
-  const peekTasks = $derived.by(() => {
-    if (!peekDay) return [];
-    const rows = store.forDay(peekDay, grace.leaving, today);
-    return (filter.query ? rows.filter(filter.matches) : rows).slice(0, FIRST_ROWS);
-  });
+  const peekRows = $derived(
+    peekDay
+      ? store
+          .rows(toPbDate(peekDay), grace.leaving, toPbDate(today), filter.query)
+          .slice(0, FIRST_ROWS)
+      : [],
+  );
   /**
    * A long day renders its first rows in the first frame, so a view switch or a page turn shows at
    * once: the reveal starts over with each day shown.
@@ -139,13 +171,27 @@
   let editingId = $state<string | null>(null);
   /** The task whose notes are shown, if any. */
   let expandedId = $state<string | null>(null);
-  /** The task a new-task line was opened below (Enter on an edit), if any. */
-  let openAfter = $state<string | null>(null);
+  /**
+   * The new-task line opened in the list (Enter on an edit), if any: a task typed there is added
+   * right after task `after` (as the last subtask when unset) under `parent` (top-level when
+   * null). Tab and Shift+Tab on the line change where it goes before anything is added.
+   */
+  let line = $state<{ after?: string; parent: string | null } | null>(null);
+  /** What is typed on the new-task line: it stays when the line moves below another row. */
+  let lineDraft = $state("");
+  /** The new-task line, while it is open. */
+  let lineEl: NewTaskLine | undefined = $state();
   /** The task the link popover is open on, if any, and its row. */
   let linking = $state<{ id: string; anchor: HTMLElement } | null>(null);
   let bar: CommandBar;
-  /** Where a dragged task would land, shown as the drop indicator; null when not over a row. */
+  /** The task being dragged, if any. */
+  let dragId = $state<string | null>(null);
+  /** The drag's target under the pointer; null when not over a row. */
   let dropAt = $state<DropTarget | null>(null);
+  /** Where the dragged task would land, and where the drop indicator shows it. */
+  const landing = $derived(
+    dragId && dropAt?.type === "row" ? dragDrop(rows, dragId, dropAt, nestable(dragId)) : null,
+  );
   /**
    * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
    * Any other key, a pointer press or a change of selection ends the run.
@@ -157,23 +203,30 @@
    * Rows slide to their new places when the order changes, whatever changed it: a drop, a
    * keyboard move, undo or redo, or another client.
    */
-  const flip = createFlip(() => live?.querySelector<HTMLElement>(".list") ?? undefined);
-  /** The rows' order, by ID, as last shown. */
-  let shownIds: string[] = [];
+  const flip = createFlip(() => live?.querySelector<HTMLElement>(".list") ?? undefined, ".line");
+  /** The rows' order, by ID and depth, as last shown. */
+  let shownIds: Shown[] = [];
   /** Whether the order changed and the rows' old places are recorded, to slide from. */
   let sliding = false;
-  /** The task just dropped: it lands where its drag preview was let go, without a slide. */
-  let landed: string | null = null;
+  /**
+   * The task just dropped, with the subtasks it carried: they land where the drag preview was
+   * let go, without a slide.
+   */
+  let landed: string[] = [];
+  /** The last nudge: its row and a count of nudges, so a repeat on the same row plays again. */
+  let nudged = $state({ id: "", n: 0 });
 
   const selected = $derived(tasks.findIndex((t) => t.id === view.selectedId));
   /** The task the link popover is on, while it is the selected row. */
   const linkTask = $derived(
     linking && linking.id === view.selectedId ? tasks.find((t) => t.id === linking?.id) : undefined,
   );
-  // A line opened below the last row is the new-task line at the end.
-  const below = $derived(
-    openAfter && tasks.findIndex((t) => t.id === openAfter) < tasks.length - 1 ? openAfter : null,
-  );
+  /**
+   * The row the new-task line shows below: the row it adds after, or below the whole block of a
+   * top-level task (a task added after a parent goes after its subtasks), or below the parent's
+   * block when it adds a last subtask.
+   */
+  const lineAt = $derived(line && blockEnd(rows, line.after ?? line.parent ?? ""));
 
   /** Selects row `i`, kept within the list. */
   function select(i: number) {
@@ -208,8 +261,11 @@
     }
     if (then !== "next") return;
     view.selectedId = null;
-    if (tasks.at(-1)?.id === task.id) bar.focus();
-    else openAfter = task.id;
+    // The next task goes at the same level: a sibling subtask after a subtask, a top-level task
+    // after a top-level one's whole block. At the end of the list, that's the bar's job.
+    const parent = task.parentId || null;
+    if (!parent && blockEnd(rows, task.id) === tasks.at(-1)?.id) bar.focus();
+    else line = { after: task.id, parent };
   }
 
   function cancel() {
@@ -229,13 +285,32 @@
     actions.remove(task);
   }
 
-  /** A task's grace period ends; if it hides, the selection moves to the next row. */
+  /**
+   * A task's grace period ends; if the selected row hides with it (the task, or a subtask in its
+   * block), the selection moves to the next row still shown, else the previous one.
+   */
   function hide(id: string) {
-    const i = tasks.findIndex((t) => t.id === id);
-    const task = tasks[i];
-    if (view.selectedId === id && task && isDone(task) && !store.showCompleted) {
-      view.selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
-    }
+    const selectedId = view.selectedId;
+    if (!selectedId) return;
+    const keep = new Set(grace.leaving);
+    keep.delete(id);
+    const after = store.rows(toPbDate(day), keep, toPbDate(today), filter.query);
+    const still = new Set(after.map((r) => r.task.id));
+    if (still.has(selectedId)) return;
+    const i = tasks.findIndex((t) => t.id === selectedId);
+    if (i < 0) return;
+    const next = tasks.slice(i + 1).find((t) => still.has(t.id));
+    view.selectedId = (next ?? tasks.slice(0, i).findLast((t) => still.has(t.id)))?.id ?? null;
+  }
+
+  /**
+   * Whether row `task` fades out: it is done and in its grace period, or completed with a parent
+   * in its grace period (the block leaves together).
+   */
+  function fading(task: Task): boolean {
+    if (store.showCompleted || !isDone(task)) return false;
+    const { leaving } = grace;
+    return leaving.has(task.id) || (task.completedWithParent && leaving.has(task.parentId));
   }
 
   const actions = $derived(rowActions(store, grace, hide));
@@ -244,44 +319,66 @@
   const dayTasks: DayTasks = (d) => store.dayTasks(d);
 
   /**
-   * Drops the dragged task on a row's edge: the drop point is between that row and the visible
-   * row on the other side of the edge (the dragged task left out), and the landing rule places it
-   * in the day's full order. A drop outside the rows (`target` null) is cancelled.
+   * Drops the dragged task on a row: the drop point is between that row and the visible row on
+   * the other side of the edge (the dragged task left out), among top-level tasks or a parent's
+   * subtasks, or the row's last subtask on its make-child zone (dragDrop). The landing rule places
+   * it in the day's full order; a collapsed parent it nests into expands. A drop outside the rows
+   * (`target` null) is cancelled.
    */
   function dropTask(source: DragData, target: DropTarget | null) {
     run = null;
+    dragId = null;
     if (target?.type !== "row") return;
-    const rows = tasks.filter((t) => t.id !== source.id);
-    const i = rows.findIndex((t) => t.id === target.id);
-    if (i < 0) return;
-    const drop: Drop =
-      target.edge === "top"
-        ? { above: rows[i - 1]?.id, below: target.id }
-        : { above: target.id, below: rows[i + 1]?.id };
-    const move = planMove(store.dayOrder(day, today), source.id, drop, toPbDate(day), dayTasks);
+    const point = dragDrop(rows, source.id, target, nestable(source.id));
+    const move = point && plan(source.id, point.drop);
     if (!move) return;
-    landed = source.id;
+    if (move.parent) expandFor(move.parent);
+    landed = [source.id, ...store.childrenOf(source.id).map((t) => t.id)];
     store.move(source.id, move);
-    void tick().then(() => (landed = null));
+    void tick().then(() => (landed = []));
   }
 
   /**
-   * Alt+↑/↓: moves the selected task past the visible row above or below it, by the landing rule;
-   * at an end of the list, or where it would not change the order, it does nothing.
+   * Whether dragged task `source` may land under `parent` (tree.ts mayNest): a reorder among its
+   * siblings, or a new parent that is not done while it has no subtasks (hidden ones count).
+   */
+  function nestable(source: string) {
+    return (parent: string) => {
+      const s = store.tasks.get(source);
+      const kids = store.childrenOf(source).length > 0;
+      return !!s && mayNest(s, store.tasks.get(parent), kids);
+    };
+  }
+
+  /** The landing of a drop in this view (planMove over the day's full order and subtasks). */
+  function plan(id: string, drop: Drop) {
+    const order = store.dayOrder(day, today);
+    return planMove(order, id, drop, toPbDate(day), dayTasks, (p) => store.childrenOf(p));
+  }
+
+  /**
+   * Alt+↑/↓: moves the selected task past the visible row above or below it, by the landing rule:
+   * a parent with its subtasks past the next top-level block, a subtask past its next visible
+   * sibling (AC-29). At an end of the list, or where it would not change the order, it does
+   * nothing; a subtask at its first or last sibling gets the nudge.
    */
   function moveSelected(dir: "up" | "down") {
-    const id = tasks[selected]?.id;
-    if (!id) return;
-    const drop = keyboardDrop(tasks, id, dir, toPbDate(day));
-    const move = drop && planMove(store.dayOrder(day, today), id, drop, toPbDate(day), dayTasks);
-    if (!move) return;
+    const row = rows[selected];
+    if (!row) return;
+    const id = row.task.id;
+    const drop = keyboardDrop(rows, id, dir, toPbDate(day));
+    const move = drop && plan(id, drop);
+    if (!move) {
+      if (row.depth === 1) nudge(id);
+      return;
+    }
     if (run?.id !== id) run = { id, session: crypto.randomUUID() };
     store.move(id, move, run.session);
   }
 
   // Before the rows change order, record where they are; once they show the new order, slide them.
   $effect.pre(() => {
-    const ids = tasks.map((t) => t.id);
+    const ids = rows.map((r) => ({ id: r.task.id, depth: r.depth }));
     if (reordered(shownIds, ids)) {
       flip.before();
       sliding = true;
@@ -289,7 +386,7 @@
     shownIds = ids;
   });
   $effect(() => {
-    void tasks;
+    void rows;
     if (!sliding) return;
     sliding = false;
     flip.play(landed);
@@ -302,6 +399,7 @@
 
   onMount(() =>
     monitorTasks({
+      onStart: (source) => (dragId = source.id),
       onHover: (target) => (dropAt = target),
       onDrop: dropTask,
     }),
@@ -341,6 +439,48 @@
     shown = true;
   });
 
+  /** Shakes the task's row: a key had nothing to act on there. Nothing changes. */
+  function nudge(id: string) {
+    nudged = { id, n: nudged.n + 1 };
+  }
+
+  /**
+   * Tab: nests the task as the last subtask of the visible top-level task above it (which
+   * expands); nudges when there is none, it is done, or the task is a subtask or has subtasks.
+   */
+  function indent(id: string) {
+    const parent = nestTarget(rows, id, (t) => store.childrenOf(t).length > 0);
+    if (parent) store.nest(id, parent);
+    else nudge(id);
+  }
+
+  /** Shift+Tab: moves a subtask out, right after its parent; nudges a top-level task. */
+  function outdent(id: string) {
+    if (store.tasks.get(id)?.parentId) store.unnest(id);
+    else nudge(id);
+  }
+
+  /**
+   * `c` and a click on a parent's count: hides or shows the task's subtasks; on a subtask, hides
+   * its parent's; nudges a task without subtasks. A selection on a subtask that hides moves to
+   * its parent. Not an undo step.
+   */
+  function collapse(id: string) {
+    const task = store.tasks.get(id);
+    const parent = task?.parentId ? store.tasks.get(task.parentId) : task;
+    if (!parent) return;
+    if (store.childrenOf(parent.id).length === 0) {
+      nudge(id);
+      return;
+    }
+    const hide = !parent.collapsed;
+    store.setCollapsed(parent.id, hide);
+    const selectedId = view.selectedId;
+    if (hide && selectedId && store.tasks.get(selectedId)?.parentId === parent.id) {
+      view.selectedId = parent.id;
+    }
+  }
+
   /** Expands or collapses the task's notes; the task becomes the selected one. */
   function expand(id: string) {
     closeBelow();
@@ -348,29 +488,85 @@
     expandedId = expandedId === id ? null : id;
   }
 
-  /** Adds a task to the day, after task `after` (else at the end); returns its ID, if added. */
-  function add(title: string, after?: string): string | undefined {
+  /**
+   * Adds a task to the day, after task `after` (else at the end), as a subtask of `parent` if
+   * given; returns its ID, if added.
+   */
+  function add(title: string, after?: string, parent?: string): string | undefined {
     const trimmed = title.trim();
-    if (trimmed) return store.add(trimmed, day, after);
-  }
-
-  // The task goes right below the row the line was opened after, and the line moves below it
-  // for the next one, so tasks typed in a row keep their order.
-  function submitBelow(title: string) {
-    const id = add(title, openAfter ?? undefined);
-    if (id) openAfter = id;
-  }
-
-  function closeBelow() {
-    openAfter = null;
+    if (trimmed) return store.add(trimmed, day, after, parent);
   }
 
   /**
-   * Keys on a new-task line opened below row `anchor` (the last row for the line at the end):
-   * ↑ and Esc go back to that row, ↓ to the next one.
+   * Tab on the bar (the new-task line at the end): the task typed there will be the last subtask
+   * of the last top-level task. The bar can't show that, so the line moves into the list, at the
+   * subtask indent below that task's block, with the text typed so far. Shift+Tab, or Tab with
+   * nothing to nest under (no task, or it is done), nudges the bar.
+   */
+  function indentBar(outdent: boolean) {
+    const parent = outdent ? null : lineNestTarget(rows, tasks.at(-1)?.id);
+    if (!parent) {
+      bar.nudge();
+      return;
+    }
+    expandFor(parent);
+    lineDraft = filter.draft;
+    filter.draft = "";
+    line = { parent };
+  }
+
+  /**
+   * Tab on the new-task line shown below row `at`: what it adds will be the last subtask of the
+   * top-level task at or above it (which expands); nudges when it already adds a subtask, or
+   * there is nothing to nest under. Shift+Tab: it adds a top-level task right after the parent's
+   * block; nudges when it already adds a top-level task. Nothing changes until it is committed.
+   */
+  function indentLine(at: string, outdent: boolean) {
+    if (!line) return;
+    const parent = line.parent;
+    const to = outdent ? parent : !parent && lineNestTarget(rows, at);
+    if (!to) {
+      lineEl?.nudge();
+      return;
+    }
+    if (outdent) {
+      line = { after: to, parent: null };
+      return;
+    }
+    expandFor(to);
+    line = { parent: to };
+  }
+
+  /** Shows a collapsed parent's subtasks, for a subtask about to be added under it. */
+  function expandFor(parent: string) {
+    if (store.tasks.get(parent)?.collapsed) store.setCollapsed(parent, false);
+  }
+
+  // The task goes right below the row the line was opened after, at the line's level, and the
+  // line moves below it for the next one, so tasks typed in a row keep their order.
+  function submitBelow(title: string) {
+    if (!line) return;
+    const { after, parent } = line;
+    const id = add(title, after, parent ?? undefined);
+    if (id) line = { after: id, parent };
+  }
+
+  function closeBelow() {
+    line = null;
+    lineDraft = "";
+  }
+
+  /**
+   * Keys on a new-task line opened below row `anchor`: ↑ and Esc go back to that row, ↓ to the
+   * next one, Tab and Shift+Tab nest and un-nest what it will add.
    */
   function lineKeydown(e: KeyboardEvent, anchor: number) {
     if (e.isComposing) return;
+    if (e.key === "Tab") {
+      e.preventDefault();
+      indentLine(tasks[anchor].id, e.shiftKey);
+      return;
+    }
     const last = anchor === tasks.length - 1;
     let to: number | null;
     if (e.key === "ArrowUp") to = anchor;
@@ -381,6 +577,14 @@
     // Leave the field first: a selected row only takes the focus from outside a text field.
     (e.currentTarget as HTMLInputElement).blur();
     if (to !== null) select(to);
+  }
+
+  /** The first row the filter matched (a context row is not a match); the first row otherwise. */
+  function firstMatch(): number {
+    return Math.max(
+      tasks.findIndex((t) => matches(t, filter.query)),
+      0,
+    );
   }
 
   /** Keys that only modify others (e.g. Alt pressed again between moves) don't end a run. */
@@ -448,6 +652,15 @@
         if (selected < 0) return;
         openLink(tasks[selected].id);
         break;
+      case "c":
+        if (selected < 0) return;
+        collapse(tasks[selected].id);
+        break;
+      case "Tab":
+        if (selected < 0) return;
+        if (e.shiftKey) outdent(tasks[selected].id);
+        else indent(tasks[selected].id);
+        break;
       case "Escape":
         if (expandedId && expandedId === view.selectedId) {
           expandedId = null;
@@ -471,13 +684,15 @@
   bind:this={bar}
   {filter}
   {dayName}
-  matches={tasks.length}
+  matches={matching}
+  reachable={tasks.length}
   onsubmit={(title) => add(title)}
+  onindent={indentBar}
   onfocus={() => {
     view.selectedId = null;
     closeBelow();
   }}
-  onleave={(to) => select(to === "first" ? 0 : tasks.length - 1)}
+  onleave={(to) => select(to === "first" ? firstMatch() : tasks.length - 1)}
 />
 
 {@render header({ open, doing })}
@@ -489,15 +704,15 @@
 {#snippet page(dir: PageDir | 0)}
   {#if dir === 0}
     <ScrollRegion>
-      {@render rows(reveal.rows(tasks), day, true)}
+      {@render list(reveal.rows(rows), day, true)}
       {#if tasks.length === 0}
         {@render empty(dayName)}
       {/if}
     </ScrollRegion>
   {:else if peekDay}
     <div class="peek">
-      {@render rows(peekTasks, peekDay, false)}
-      {#if peekTasks.length === 0}
+      {@render list(peekRows, peekDay, false)}
+      {#if peekRows.length === 0}
         <!-- The empty day slides in as it will settle. -->
         {@render empty(peekName)}
       {/if}
@@ -513,19 +728,25 @@
   </p>
 {/snippet}
 
-{#snippet rows(list: Task[], shown: Date, isLive: boolean)}
+{#snippet list(shownRows: Row[], shown: Date, isLive: boolean)}
   {@const shownKey = dayKey(toPbDate(shown))}
   <ul class="list" role="listbox" aria-label="Tasks">
-    {#each list as task, i (task.id)}
+    {#each shownRows as { task, depth, context }, i (task.id)}
       <TaskRow
         {task}
         query={filter.query}
+        {depth}
+        {context}
+        progress={depth === 0 ? progress(store.childrenOf(task.id)) : null}
+        collapsed={task.collapsed}
         carried={dayKey(task.day) < shownKey}
-        drop={isLive && dropAt?.type === "row" && dropAt.id === task.id ? dropAt.edge : null}
+        drop={isLive && landing?.line.id === task.id ? landing.line.edge : null}
+        accepts={isLive ? (source) => nestable(source)(depth === 0 ? task.id : task.parentId) : NO}
+        following={isLive && !!dragId && task.parentId === dragId}
         selected={isLive && task.id === view.selectedId}
         editing={isLive && task.id === editingId}
         expanded={isLive && task.id === expandedId}
-        leaving={grace.leaving.has(task.id) && !store.showCompleted}
+        leaving={fading(task)}
         blocked={store.blocked(task.id)}
         linked={store.linksOf(task.id).length > 0}
         links={store.linksOf(task.id)}
@@ -541,9 +762,16 @@
         ondelete={isLive ? () => remove(task) : NOOP}
         onunlink={isLive ? (other) => store.unlink(task.id, other) : NOOP}
         onpriority={isLive ? () => actions.cyclePriority(task, 1) : NOOP}
+        oncollapse={isLive ? () => collapse(task.id) : NOOP}
+        nudging={isLive && nudged.id === task.id ? nudged.n : 0}
+        onindent={isLive ? () => indent(task.id) : NOOP}
+        onoutdent={isLive ? () => outdent(task.id) : NOOP}
       />
-      {#if isLive && task.id === below}
+      {#if isLive && task.id === lineAt}
         <NewTaskLine
+          bind:this={lineEl}
+          bind:draft={lineDraft}
+          nested={!!line?.parent}
           onsubmit={submitBelow}
           onkeydown={(e) => lineKeydown(e, i)}
           onclose={closeBelow}

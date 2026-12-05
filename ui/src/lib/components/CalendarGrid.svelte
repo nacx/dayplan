@@ -302,8 +302,11 @@
     const id = selectedTask?.id;
     if (!id) return;
     const day = toPbDate(view.focused);
-    const drop = keyboardDrop(shownRows, id, dir, day);
-    const move = drop && planMove(store.dayOrder(view.focused, today), id, drop, day, dayTasks);
+    // Cells show top-level tasks only (ADR 0019): a parent moves with its subtasks, by the core.
+    const top = shownRows.map((task) => ({ task, depth: 0 as const, context: false }));
+    const drop = keyboardDrop(top, id, dir, day);
+    const order = store.dayOrder(view.focused, today);
+    const move = drop && planMove(order, id, drop, day, dayTasks, () => []);
     if (!move) return;
     if (run?.id !== id) run = { id, session: crypto.randomUUID() };
     store.move(id, move, run.session);
@@ -341,7 +344,7 @@
     void cells;
     if (!sliding) return;
     sliding = false;
-    flip.play(landed);
+    flip.play(landed ? [landed] : []);
   });
 
   /**

@@ -103,6 +103,21 @@ func TestTaskCompleteAndReopen(t *testing.T) {
 			got:  Task{ID: "t1", Phase: PhaseDoing, CreatedAt: created}.Reopen(later),
 			want: Task{ID: "t1", Phase: PhaseTodo, CreatedAt: created, UpdatedAt: later},
 		},
+		{
+			name: "complete clears completed with parent",
+			got:  Task{ID: "t1", CompletedWithParent: true}.Complete(at),
+			want: Task{ID: "t1", Phase: PhaseDone, UpdatedAt: at, CompletedAt: at},
+		},
+		{
+			name: "reopen clears completed with parent",
+			got:  Task{ID: "t1", Phase: PhaseDone, CompletedAt: at, CompletedWithParent: true}.Reopen(later),
+			want: Task{ID: "t1", Phase: PhaseTodo, UpdatedAt: later},
+		},
+		{
+			name: "start clears completed with parent",
+			got:  Task{ID: "t1", Phase: PhaseDone, CompletedAt: at, CompletedWithParent: true}.Start(later),
+			want: Task{ID: "t1", Phase: PhaseDoing, UpdatedAt: later},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -175,6 +190,58 @@ func TestMoveTo(t *testing.T) {
 			want := tt.task
 			want.Day, want.Rank, want.UpdatedAt = today, "l", at
 			if got := tt.task.MoveTo(today, "l", at); got != want {
+				t.Errorf("got  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestNestUnder(t *testing.T) {
+	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	parent := Task{ID: "p", Day: DayOf(created), Rank: "V", CreatedAt: created}
+	flagged := Task{ID: "t1", Day: DayOf(at), Rank: "l", CreatedAt: created}.Complete(at.Add(-time.Hour))
+	flagged.CompletedWithParent = true
+	tests := []struct {
+		name string
+		task Task
+	}{
+		{"open task", Task{ID: "t1", Day: DayOf(at), Rank: "l", Title: "x", CreatedAt: created, UpdatedAt: created}},
+		{"in progress", Task{ID: "t1", Day: DayOf(at), Rank: "l", Phase: PhaseDoing, CreatedAt: created}},
+		{"done, flag cleared", flagged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// It takes the parent and its day; the phase and history are kept.
+			want := tt.task
+			want.ParentID, want.Day, want.Rank, want.UpdatedAt = parent.ID, parent.Day, "x", at
+			want.CompletedWithParent = false
+			if got := tt.task.NestUnder(parent, "x", at); got != want {
+				t.Errorf("got  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestUnnest(t *testing.T) {
+	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	flagged := Task{ID: "t1", ParentID: "p", Day: DayOf(created), Rank: "l", CreatedAt: created}.Complete(at.Add(-time.Hour))
+	flagged.CompletedWithParent = true
+	tests := []struct {
+		name string
+		task Task
+	}{
+		{"open subtask", Task{ID: "t1", ParentID: "p", Day: DayOf(created), Rank: "l", Title: "x", CreatedAt: created}},
+		{"done subtask, flag cleared", flagged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// It keeps its day (a carried-over parent's day), phase and history.
+			want := tt.task
+			want.ParentID, want.Rank, want.UpdatedAt = "", "x", at
+			want.CompletedWithParent = false
+			if got := tt.task.Unnest("x", at); got != want {
 				t.Errorf("got  %+v\nwant %+v", got, want)
 			}
 		})

@@ -131,6 +131,9 @@ func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 		CompletedAt:   timeToProto(t.CompletedAt),
 		Links:         links,
 		Blocked:       rel.Blocked,
+
+		Collapsed:           t.Collapsed,
+		CompletedWithParent: t.CompletedWithParent,
 	}
 }
 
@@ -161,6 +164,16 @@ func idsToProto(ids []domain.ID) []string {
 		out[i] = string(id)
 	}
 	return out
+}
+
+// optionalID maps a string field with explicit presence: nil stays nil (unset), anything else,
+// "" included, is a pointer to that ID.
+func optionalID(id *string) *domain.ID {
+	if id == nil {
+		return nil
+	}
+	d := domain.ID(*id)
+	return &d
 }
 
 func changeToProto(ev core.ChangeEvent) *dayplanv1.WatchChangesResponse {

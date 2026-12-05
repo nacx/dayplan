@@ -24,8 +24,11 @@ import { Grace } from "./grace.svelte";
 import { TaskStore } from "./stores/tasks.svelte";
 
 const today = toPbDate(new Date());
-const task = (id: string, rank: string, init: { phase?: Phase; priority?: Priority } = {}) =>
-  create(TaskSchema, { id, rank, title: id, day: today, ...init });
+const task = (
+  id: string,
+  rank: string,
+  init: { phase?: Phase; priority?: Priority; parentId?: string } = {},
+) => create(TaskSchema, { id, rank, title: id, day: today, ...init });
 
 /** An answer that never comes: the store keeps its prediction, which is what the tests read. */
 const never = () => new Promise<never>(() => {});
@@ -131,6 +134,22 @@ describe("rowActions grace period", () => {
     actions.toggleDone(get("a"));
     actions.toggleDone(get("a"));
     expect(grace.leaving.has("a")).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(onhide).not.toHaveBeenCalled();
+  });
+
+  it("ends a parent's grace period when reopening a subtask reopens it", async () => {
+    // ADR 0019: completing P completes S with it; reopening S reopens P, which then stays.
+    const { actions, get, grace, onhide } = await setup(
+      task("p", "1"),
+      task("s", "1", { parentId: "p" }),
+    );
+    actions.toggleDone(get("p"));
+    expect(get("s").phase).toBe(Phase.DONE);
+    expect(grace.leaving.has("p")).toBe(true);
+    actions.toggleDone(get("s"));
+    expect(get("p").phase).toBe(Phase.TODO);
+    expect(grace.leaving.has("p")).toBe(false);
     await vi.advanceTimersByTimeAsync(600);
     expect(onhide).not.toHaveBeenCalled();
   });

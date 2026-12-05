@@ -41,7 +41,8 @@ type Planner interface {
 	// (day, rank, id) order, and the revision it corresponds to.
 	Snapshot(ctx context.Context, q SnapshotQuery) (Snapshot, error)
 	// AddTask creates a task right after After when given (first of the day if that task is
-	// carried over), otherwise at the end of its day's list.
+	// carried over), otherwise at the end of its day's list; with Parent, a subtask of Parent
+	// (see AddTask).
 	AddTask(ctx context.Context, cmd AddTask) (Result, error)
 	// UpdateTask changes the title and/or notes of a task.
 	UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error)
@@ -61,12 +62,22 @@ type Planner interface {
 	// records no undo step and returns the current revision. Consecutive priority changes to the
 	// same task by the same client, with no other step, undo or redo in between, are one undo step.
 	SetPriority(ctx context.Context, cmd SetPriority) (Result, error)
-	// MoveTask places a top-level task between two adjacent tasks of Day (see MoveTask).
-	// Placing a task where it already is changes nothing: no undo step, and the revision stays
-	// the same.
+	// MoveTask places a task between two adjacent siblings under a parent on Day (see
+	// MoveTask). Placing a task where it already is changes nothing: no undo step, and the
+	// revision stays the same.
 	MoveTask(ctx context.Context, cmd MoveTask) (Result, error)
-	// DeleteTask removes a task (a soft delete, so it can be undone). It returns the published
-	// event.
+	// NestTask makes a top-level task without subtasks the last subtask of another top-level
+	// task that isn't done, on the parent's day, and expands a collapsed parent. One undo step.
+	NestTask(ctx context.Context, cmd NestTask) (Result, error)
+	// UnnestTask makes a subtask top-level, directly after its former parent, on the same day.
+	// One undo step.
+	UnnestTask(ctx context.Context, cmd UnnestTask) (Result, error)
+	// SetCollapsed shows or hides a task's subtasks in views. A view preference: it is stored
+	// and published but records no undo step and doesn't end a move or edit session run.
+	// Setting the current value changes nothing and returns the current revision.
+	SetCollapsed(ctx context.Context, cmd SetCollapsed) (Result, error)
+	// DeleteTask removes a task and its subtasks (a soft delete, so it can be undone). It
+	// returns the published event.
 	DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error)
 	// Undo reverts the most recent undoable command of client. With nothing to undo it returns
 	// ChangeEvent{Revision: <current>} and publishes nothing.
@@ -156,6 +167,10 @@ type Result struct {
 	Revision uint64
 	// Relations are the derived link state of Task.
 	Relations Relations
+	// Change is the event the command applied: Upserted holds Task plus every subtask or parent
+	// the command changed with it, with their Relations. Zero on a no-op. It reuses ChangeEvent
+	// so the changed tasks are never copied into a second shape.
+	Change ChangeEvent
 }
 
 // AddTask is the command to create a task.
@@ -163,6 +178,10 @@ type AddTask struct {
 	Client ClientID
 	// ID is an optional client-chosen ID (a UUID); empty means one is generated. An ID that
 	// isn't a UUID is ErrInvalid; one that was ever used, even by a deleted task, ErrConflict.
+	// A live task's ID is checked before Parent, so a retried add that went through gets
+	// ErrConflict while the task is live, whatever happened to its parent; once it is deleted
+	// (e.g. with its parent) the parent and After checks come first (ErrPrecondition,
+	// ErrNotFound).
 	ID    domain.ID
 	Title string
 	// Day to plan the task for; the zero Day means today.
@@ -171,6 +190,13 @@ type AddTask struct {
 	// If its day is earlier than Day (carried over) the task goes first in Day, if later, last.
 	// An unknown task is ErrNotFound.
 	After domain.ID
+	// Parent, when set, creates the task as a subtask of Parent, on its day: after After (which
+	// must then be a subtask of Parent) or as its last subtask. Parent equal to ID or After is
+	// ErrInvalid; a Parent that is unknown, deleted, a subtask or done, a Day that differs from
+	// the parent's, or an After that isn't its subtask is ErrPrecondition. Empty: a top-level
+	// task, and an After that is a subtask is ErrPrecondition. A collapsed parent stays
+	// collapsed (only NestTask expands).
+	Parent domain.ID
 }
 
 // UpdateTask is the command to change the free-text fields of a task.
@@ -218,22 +244,55 @@ type SetPriority struct {
 	Priority domain.Priority
 }
 
-// MoveTask is the command to place a top-level task at a position in a day's order.
+// MoveTask is the command to place a task at a position among its siblings under a parent on
+// a day.
 type MoveTask struct {
 	Client ClientID
 	ID     domain.ID
-	// Day is the target day; the zero Day means the task's current day.
+	// Day is the target day; the zero Day means the task's current day, or the parent's day when
+	// the task goes under a parent (any other Day is then ErrPrecondition).
 	Day domain.Day
 	// The moved task is placed right after After (empty: it becomes first) and right before
-	// Before (empty: it becomes last). Stateless checks are ErrInvalid: a non-canonical UUID, a
-	// neighbour equal to ID, or After == Before (both set). Checks against stored state are
-	// ErrPrecondition: a neighbour that is unknown, deleted, a subtask or not on Day, neighbours
-	// that are not adjacent in Day's order ignoring ID, or equal neighbour ranks.
+	// Before (empty: it becomes last), siblings under the target parent. Stateless checks are
+	// ErrInvalid: a non-canonical UUID, a neighbour or Parent equal to ID, a neighbour equal to
+	// Parent, or After == Before (both set). Checks against stored state are ErrPrecondition: a
+	// neighbour that is unknown, deleted, not a sibling under the target parent or not on Day,
+	// neighbours that are not adjacent ignoring ID, equal neighbour ranks, or a new parent that
+	// is unknown, deleted, a subtask or done, or ID having subtasks while going under a parent.
+	// Reordering a subtask among its siblings (the parent unchanged) is allowed under a done
+	// parent.
 	After  domain.ID
 	Before domain.ID
 	// Session, when non-empty, coalesces consecutive moves of the same task by the same client
 	// with the same session into one undo step (a keyboard run). At most 64 characters.
 	Session string
+	// Parent is the target parent: nil keeps the task's current parent (the neighbours are its
+	// current siblings); a pointer to "" moves it to the top level; a pointer to an ID places it
+	// under that parent. See docs/adr/0019-subtasks.md.
+	Parent *domain.ID
+}
+
+// NestTask is the command to make a top-level task the last subtask of another.
+type NestTask struct {
+	Client ClientID
+	// ID is the task to nest: a top-level task without subtasks.
+	ID domain.ID
+	// Parent is the new parent: a live top-level task that isn't done, other than ID.
+	Parent domain.ID
+}
+
+// UnnestTask is the command to make a subtask top-level, right after its former parent.
+type UnnestTask struct {
+	Client ClientID
+	ID     domain.ID
+}
+
+// SetCollapsed is the command to show or hide a task's subtasks in views (a view preference,
+// with no undo step).
+type SetCollapsed struct {
+	Client    ClientID
+	ID        domain.ID
+	Collapsed bool
 }
 
 // DeleteTask is the command to remove a task.

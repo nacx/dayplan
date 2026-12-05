@@ -303,6 +303,49 @@ func PendingCount(t testing.TB, c dayplanv1connect.PlannerServiceClient) int32 {
 	return res.Msg.GetCount()
 }
 
+// Nest makes task id the last subtask of parent for client.
+func Nest(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id, parent string) *dayplanv1.NestTaskResponse {
+	t.Helper()
+	res, err := c.NestTask(context.Background(), connect.NewRequest(&dayplanv1.NestTaskRequest{ClientId: client, TaskId: id, ParentTaskId: parent}))
+	if err != nil {
+		t.Fatalf("NestTask(%s under %s): %v", id, parent, err)
+	}
+	return res.Msg
+}
+
+// Unnest makes subtask id top-level (directly after its parent) for client.
+func Unnest(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.UnnestTaskResponse {
+	t.Helper()
+	res, err := c.UnnestTask(context.Background(), connect.NewRequest(&dayplanv1.UnnestTaskRequest{ClientId: client, TaskId: id}))
+	if err != nil {
+		t.Fatalf("UnnestTask(%s): %v", id, err)
+	}
+	return res.Msg
+}
+
+// AddSub adds a subtask of parent for client, right after the sibling subtask after (empty: as
+// the parent's last subtask), and returns it.
+func AddSub(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, title, parent, after string) *dayplanv1.Task {
+	t.Helper()
+	res, err := c.AddTask(context.Background(), connect.NewRequest(&dayplanv1.AddTaskRequest{
+		ClientId: client, Title: title, ParentTaskId: parent, AfterTaskId: after,
+	}))
+	if err != nil {
+		t.Fatalf("AddTask(%q under %s): %v", title, parent, err)
+	}
+	return res.Msg.GetTask()
+}
+
+// SetCollapsed sets the collapsed view flag of a task for client.
+func SetCollapsed(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string, collapsed bool) *dayplanv1.SetCollapsedResponse {
+	t.Helper()
+	res, err := c.SetCollapsed(context.Background(), connect.NewRequest(&dayplanv1.SetCollapsedRequest{ClientId: client, TaskId: id, Collapsed: &collapsed}))
+	if err != nil {
+		t.Fatalf("SetCollapsed(%s, %v): %v", id, collapsed, err)
+	}
+	return res.Msg
+}
+
 // SameDay reports whether two dates are the same calendar day.
 func SameDay(a, b *date.Date) bool {
 	return a.GetYear() == b.GetYear() && a.GetMonth() == b.GetMonth() && a.GetDay() == b.GetDay()

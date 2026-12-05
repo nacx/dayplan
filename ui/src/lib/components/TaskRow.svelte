@@ -21,6 +21,11 @@
   notes glyph when it has notes (a button, named "Show notes", that expands or collapses the row
   like the disclosure and reports whether it is expanded), and, on the row the user is on, a
   disclosure that expands the notes (and the task's links) below the title and a delete button.
+  A parent shows how many of its subtasks are done (`1/2`) with a chevron, one control that shows
+  or hides them; a subtask is indented one check width, on a hairline under its parent's check
+  (ADR 0019); a parent the filter shows only for its matching subtasks has a dimmed title, as
+  their context. A key that can't act on the row (Tab with nowhere to nest) nudges it: a short
+  shake. Tab and Shift+Tab in the title editor nest and un-nest the row without ending the edit.
   It is an option of the parent listbox and takes focus while selected (roving focus), so keys
   reach the list and screen readers follow the selection. The parent owns selection, edit and
   expanded state, by task ID. Expanded notes show rendered (NotesView) until a click or Enter
@@ -28,16 +33,19 @@
   are always the field. Notes save as the user types; each focus of the notes field is one
   editing session. The row can be dragged to another place in the list (dnd.ts), except while it
   is edited, a text field has the focus or the pointer is down in the notes, so text selection
-  keeps working; the parent shows where it would land.
+  keeps working; the parent shows where it would land. A parent is dragged with its shown
+  subtasks (the preview is the whole block), and a task dropped on the right part of a top-level
+  row becomes its last subtask.
 -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { LinkRole, Priority, type Task, type TaskLink } from "../../gen/dayplan/v1/planner_pb";
   import { dayKey, toPbDate } from "../day";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
   import { hasNotes, toggleTask } from "../markdown";
+  import { shake } from "../motion";
   import { openExternal } from "../openurl";
   import { priorityLabel } from "../priority";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
@@ -61,6 +69,13 @@
     query = "",
     carried = false,
     drop = null,
+    accepts = () => false,
+    following = false,
+    depth = 0,
+    context = false,
+    progress = null,
+    collapsed = false,
+    nudging = 0,
     compact = false,
     slot,
     echo = false,
@@ -74,6 +89,9 @@
     ondelete,
     onunlink,
     onpriority,
+    oncollapse,
+    onindent,
+    onoutdent,
   }: {
     task: Task;
     selected: boolean;
@@ -96,8 +114,33 @@
     query?: string;
     /** The task is from an earlier day than the one shown (carried over). */
     carried?: boolean;
-    /** A dragged task would land on this side of the row (the drop indicator), if any. */
-    drop?: "top" | "bottom" | null;
+    /**
+     * A dragged task would land on this side of the row (the drop indicator), under it as its
+     * last subtask ("child"), or below it at the top level ("after", the end of a parent's
+     * block), if any.
+     */
+    drop?: "top" | "bottom" | "child" | "after" | null;
+    /**
+     * Whether the dragged task `source` may become a subtask here: of this row (its make-child
+     * zone) or, for a subtask, of its parent (the gaps around it). None by default (calendar
+     * cells show top-level tasks only).
+     */
+    accepts?: (source: string) => boolean;
+    /** The row's parent is being dragged: the subtask goes with it, faded like it. */
+    following?: boolean;
+    /** 0 for a top-level task, 1 for a subtask (indented under its parent). */
+    depth?: 0 | 1;
+    /** The filter shows the row only for its matching subtasks: it is dimmed, as their context. */
+    context?: boolean;
+    /** How many of the task's subtasks are done, of how many; null when it has none. */
+    progress?: { done: number; total: number } | null;
+    /** The task's subtasks are hidden. */
+    collapsed?: boolean;
+    /**
+     * How many times a key that can't act on the row was pressed on it: each new value nudges
+     * the row once (a shake; a still focus ring at reduced motion). 0 when never.
+     */
+    nudging?: number;
     /**
      * The calendar cell layout: a single-line title with an ellipsis, affordances hidden while
      * not selected.
@@ -133,6 +176,15 @@
     onunlink: (otherId: string) => void;
     /** The priority dot was clicked: none → low → medium → high → none. */
     onpriority: () => void;
+    /** The subtask count was clicked: show or hide the subtasks. */
+    oncollapse?: () => void;
+    /**
+     * Tab in the title editor: nest the task (the edit goes on). Unset (a calendar cell), Tab
+     * keeps its browser meaning.
+     */
+    onindent?: () => void;
+    /** Shift+Tab in the title editor: move the subtask out (the edit goes on). */
+    onoutdent?: () => void;
   } = $props();
 
   /** The task's ID: the drag attachments are set up again only when it changes. */
@@ -182,6 +234,11 @@
   let draft = $state("");
   /** Set once the current edit has been committed or cancelled, so a later blur is ignored. */
   let ended = false;
+  /**
+   * Set while Tab or Shift+Tab nests or un-nests the row being edited: a row moved in the list
+   * can lose the focus, which is not the end of the edit.
+   */
+  let renesting = false;
   let notes = $state("");
   /** The notes editing session, from focusing the field to leaving it; null when not editing. */
   let session: string | null = null;
@@ -224,16 +281,31 @@
 
   // Roving focus: the selected row holds the focus while it is not being edited, unless the
   // user has just moved into a text field elsewhere (e.g. clicked the new-task line) or into its
-  // notes. A row moved to another place in the list loses the focus, so a new day or rank takes
-  // it back.
+  // notes. A row moved to another place in the list loses the focus, so a new day, rank or parent
+  // takes it back.
   $effect(() => {
     void task.day;
     void task.rank;
+    void task.parentId;
     if (!selected || editing) return;
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
     if (active && notesBox?.contains(active)) return;
     row.focus();
+  });
+
+  // A new nudge shakes the row; the value the row mounts with was already shown (or never was).
+  let nudged = untrack(() => nudging);
+  let shaking: Animation | undefined;
+  $effect(() => {
+    const n = nudging;
+    if (n === nudged) return;
+    nudged = n;
+    if (!n) return;
+    untrack(() => {
+      shaking?.cancel();
+      shaking = shake(row);
+    });
   });
 
   // The field takes the focus when asked to (expanding blank notes, or editing the rendered
@@ -288,6 +360,19 @@
     session = null;
   };
 
+  /** The subtask rows shown right below this one (a new-task line among them is left out). */
+  function subtaskRows(): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    for (
+      let el = row.nextElementSibling;
+      el?.classList.contains("d1");
+      el = el.nextElementSibling
+    ) {
+      if (el instanceof HTMLElement && el.dataset.id) out.push(el);
+    }
+    return out;
+  }
+
   function click(e: MouseEvent) {
     if (editing || dragged) return;
     if (titleEl?.contains(e.target as Node)) onedit();
@@ -300,10 +385,31 @@
     oncommit(draft, then);
   }
 
+  /**
+   * Tab and Shift+Tab while editing nest or un-nest the row and keep the edit going: the caret
+   * stays where it was, even if the row moved in the list.
+   */
+  async function renest(outdent: boolean) {
+    const el = input;
+    if (!el) return;
+    const [from, to] = [el.selectionStart, el.selectionEnd];
+    renesting = true;
+    if (outdent) onoutdent?.();
+    else onindent?.();
+    await tick();
+    renesting = false;
+    if (!editing || ended || document.activeElement === el) return;
+    el.focus();
+    el.setSelectionRange(from, to);
+  }
+
   function keydown(e: KeyboardEvent) {
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
       end(e.shiftKey ? "notes" : "next");
+    } else if (e.key === "Tab" && !e.isComposing && onindent) {
+      e.preventDefault();
+      void renest(e.shiftKey);
     } else if (e.key === "Escape") {
       e.preventDefault();
       ended = true;
@@ -364,12 +470,16 @@
   class:done
   class:doing
   class:leaving
+  class:d1={depth === 1}
+  class:context
   role="option"
   aria-selected={selected}
   aria-labelledby="title-{task.id}{suffix}"
-  class:dragging
+  class:dragging={dragging || following}
   class:drop-top={drop === "top"}
   class:drop-bottom={drop === "bottom"}
+  class:drop-child={drop === "child"}
+  class:drop-after={drop === "after"}
   tabindex={selected ? 0 : -1}
   onclick={click}
   onpointerdown={() => (dragged = false)}
@@ -383,9 +493,13 @@
       dragging = on;
       dragged = true;
     },
+    carries: () => (depth === 0 ? subtaskRows() : []),
   })}
-  {@attach taskDropTarget({ id, day: () => cell })}
+  {@attach taskDropTarget({ id, day: () => cell, depth, accepts: (source) => accepts(source) })}
 >
+  {#if depth === 1}
+    <span class="guide" aria-hidden="true"></span>
+  {/if}
   <div class="line">
     <button
       type="button"
@@ -411,7 +525,9 @@
         maxlength={MAX_TITLE_LEN}
         aria-label="Title"
         onkeydown={keydown}
-        onblur={() => end("none")}
+        onblur={() => {
+          if (!renesting) end("none");
+        }}
       />
     {:else}
       <span bind:this={titleEl} id="title-{task.id}{suffix}" class="title">
@@ -433,6 +549,25 @@
         }}
       >
         <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4" /></svg>
+      </button>
+    {/if}
+    {#if progress && !editing}
+      <button
+        type="button"
+        class="count"
+        class:complete={progress.done === progress.total}
+        aria-label="{progress.done} of {progress.total} subtasks done"
+        aria-expanded={!collapsed}
+        title="{collapsed ? 'Show' : 'Hide'} subtasks (c)"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          oncollapse?.();
+        }}
+      >
+        {progress.done}/{progress.total}<span class="chevron" aria-hidden="true">
+          <svg viewBox="0 0 14 14"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
+        </span>
       </button>
     {/if}
     {#if doing && !editing && full}
@@ -612,13 +747,34 @@
     border-radius: 2px;
     background: var(--accent);
   }
+  /* A subtask: one check width in; the selected row's accent bar moves in with it. */
+  .row.d1 {
+    padding-left: calc(var(--space-3) + var(--indent));
+  }
+  .row.d1.selected::before {
+    left: var(--indent);
+  }
+  /* The hairline that joins a subtask to its parent, centred under the parent's check. */
+  .guide {
+    position: absolute;
+    left: calc(var(--space-3) + 8px);
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--separator);
+  }
   /* The row being dragged stays in place, faded, while its preview follows the pointer. */
   .row.dragging {
     opacity: 0.4;
   }
-  /* Where a dragged task would land: an accent line on that edge of the row. */
+  /*
+   * Where a dragged task would land: an accent line on that edge of the row, one level in for a
+   * gap between subtasks and under a row that takes it as its last subtask ("child").
+   */
   .row.drop-top::after,
-  .row.drop-bottom::after {
+  .row.drop-bottom::after,
+  .row.drop-child::after,
+  .row.drop-after::after {
     content: "";
     position: absolute;
     left: var(--space-3);
@@ -628,14 +784,25 @@
     background: var(--accent);
     pointer-events: none;
   }
+  .row.d1.drop-top::after,
+  .row.d1.drop-bottom::after,
+  .row.drop-child::after {
+    left: calc(var(--space-3) + var(--indent));
+  }
   .row.drop-top::after {
     top: -1px;
   }
-  .row.drop-bottom::after {
+  .row.drop-bottom::after,
+  .row.drop-child::after,
+  .row.drop-after::after {
     bottom: -1px;
   }
   /* Completed tasks: a quieter check and a grey title that stays readable. */
   .row.done .title {
+    color: var(--text-muted);
+  }
+  /* A parent shown by the filter only as its matching subtasks' context. */
+  .row.context .title {
     color: var(--text-muted);
   }
   /* A completed task fades out at the end of its grace period, then hides. */
@@ -692,6 +859,44 @@
   }
   .check[aria-checked="mixed"] svg {
     display: none;
+  }
+  /* A parent's done/total, which also shows or hides its subtasks. */
+  .count {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 4px 1px 6px;
+    margin: -1px 0;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+  }
+  .count:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .count.complete {
+    color: var(--done-check);
+  }
+  .chevron {
+    display: flex;
+    width: var(--glyph);
+    height: var(--glyph);
+  }
+  .chevron svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--glyph-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform var(--motion-fast) var(--ease);
+  }
+  .count[aria-expanded="true"] .chevron svg {
+    transform: rotate(90deg);
   }
   .tag {
     flex: none;

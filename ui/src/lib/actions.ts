@@ -59,7 +59,9 @@ export function rowActions(
 ): RowActions {
   /**
    * Moves the task to `to`. With completed tasks hidden, a task that reaches done stays for the
-   * grace period, then hides; changing it again meanwhile keeps it.
+   * grace period, then hides; changing it again meanwhile keeps it. A parent's grace period keeps
+   * the subtasks completed with it, so its block leaves together; reopening a subtask reopens its
+   * done parent (ADR 0019), which then stays.
    */
   function setStatus(id: string, to: (from: Status) => Status) {
     const task = store.tasks.get(id);
@@ -72,6 +74,8 @@ export function rowActions(
     else if (next === "doing") store.startTask(id);
     else if (from === "done") store.uncomplete(id);
     else store.stopTask(id);
+    const parent = task.parentId && store.tasks.get(task.parentId);
+    if (parent && !isDone(parent)) grace.cancel(parent.id);
     if (next !== "done" || store.showCompleted) return;
     grace.start(id, onhide);
   }

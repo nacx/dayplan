@@ -14,7 +14,7 @@ paths:
          client clears what can be redone.
          Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
          re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
-         a cycle of BLOCKED_BY links. A failed redo keeps the step.
+         a cycle of BLOCKED_BY links or break the subtask rules. A failed redo keeps the step.
       operationId: dayplan.v1.PlannerService.Redo
       requestBody:
         content:
@@ -45,7 +45,8 @@ paths:
          succeeds, changes nothing and returns the unchanged revision.
          Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
          reverted against the current state; FAILED_PRECONDITION when reverting it would create a
-         cycle of BLOCKED_BY links. A failed undo keeps the step.
+         cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
+         parent since). A failed undo keeps the step.
       operationId: dayplan.v1.PlannerService.Undo
       requestBody:
         content:
@@ -197,9 +198,19 @@ paths:
       summary: AddTask
       description: |-
         AddTask creates a task right after after_task_id when given (first of the day if that task
-         is carried over from an earlier day), otherwise at the end of its day's list.
-         Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
-         NOT_FOUND for an unknown or deleted after_task_id.
+         is carried over from an earlier day), otherwise at the end of its day's list. With
+         parent_task_id it creates a subtask on the parent's day, after after_task_id or as the
+         parent's last subtask. It doesn't change the parent's collapsed flag: a subtask added under a
+         collapsed parent stays hidden until the client calls SetCollapsed (only NestTask expands).
+         Errors: INVALID_ARGUMENT (also parent_task_id equal to task_id or after_task_id),
+         ALREADY_EXISTS for a task_id ever used (even by a deleted task), NOT_FOUND for an unknown or
+         deleted after_task_id, FAILED_PRECONDITION when the parent is unknown, deleted, a subtask or
+         done, day differs from the parent's, after_task_id is not a subtask of the parent, or
+         after_task_id is a subtask and no parent is given. A live task_id is checked before the
+         parent, so a retry of an add that went through gets ALREADY_EXISTS while that task is live,
+         whatever happened to its parent since. Once the task is deleted (e.g. with its parent), the
+         parent and after_task_id checks come first, so a retry can get FAILED_PRECONDITION or
+         NOT_FOUND instead.
       operationId: dayplan.v1.PlannerService.AddTask
       requestBody:
         content:
@@ -287,9 +298,9 @@ paths:
         - dayplan.v1.PlannerService
       summary: DeleteTask
       description: |-
-        DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged, with its
-         links. While a task is deleted its links are hidden and don't block; the changes to the
-         linked tasks are delivered through WatchChanges.
+        DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
+         unchanged, with their links. While a task is deleted its links are hidden and don't block;
+         the changes to the linked tasks are delivered through WatchChanges.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
       operationId: dayplan.v1.PlannerService.DeleteTask
       parameters:
@@ -525,24 +536,31 @@ paths:
         - dayplan.v1.PlannerService
       summary: MoveTask
       description: |-
-        MoveTask places a top-level task in a day's order: right after after_task_id (empty: it
-         becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
-         must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
-         when the day has no other top-level task. A day other than the task's own moves it to that
-         day, keeping its creation and completion times. A move to another day moves the task's
-         subtasks with it, in the same undo step. Placing a task where it already is is a no-op:
-         no undo step, unchanged revision.
-         Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
-         task, equal neighbours) or when the task to move is a subtask; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
-         the request no longer fits the stored order: a neighbour unknown, deleted, a subtask or on
-         another day, neighbours not adjacent, or equal neighbour ranks (a tie, which a refresh does
-         not fix until ranks are rebalanced). Otherwise a client seeing
-         FAILED_PRECONDITION should refresh its view and retry.
+        MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
+         task's current parent, empty means the top level) on a day: right after after_task_id
+         (empty: it becomes first) and right before before_task_id (empty: it becomes last). The two
+         neighbours must be adjacent siblings in the current order of (day, parent), ignoring the
+         moved task; both empty is valid only when there is no other sibling. A target parent fixes
+         the day: the parent's day, and a different day is FAILED_PRECONDITION. A day other than the
+         task's own moves it to that day, keeping its creation and completion times, and its
+         subtasks move with it in the same undo step. Placing a task where it already is, under the
+         same parent, is a no-op: no undo step, unchanged revision. It doesn't change the parent's
+         collapsed flag: a task moved under a collapsed parent stays hidden until the client calls
+         SetCollapsed (only NestTask expands).
+         Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour or parent
+         equal to the task, equal neighbours, a neighbour equal to the parent); NOT_FOUND for an
+         unknown or deleted task; FAILED_PRECONDITION when the request no longer fits the stored
+         order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
+         another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
+         not fix until ranks are rebalanced), or a new parent that is unknown, deleted, a subtask or
+         done, or a task with subtasks placed under a parent. Reordering a subtask among its
+         siblings under its current parent is allowed even when that parent is done. Otherwise a
+         client seeing FAILED_PRECONDITION should refresh its view and retry.
       operationId: dayplan.v1.PlannerService.MoveTask
       parameters:
         - name: taskId
           in: path
-          description: Task to move (UUID). A subtask is INVALID_ARGUMENT.
+          description: 'Task to move (UUID): a top-level task or a subtask.'
           required: true
           schema:
             type: string
@@ -563,19 +581,21 @@ paths:
                 day:
                   title: day
                   description: |
-                    Target day; unset means the task's current day. An impossible date is INVALID_ARGUMENT.
+                    Target day. Unset means the parent's day when the task ends up under a parent, else the
+                     task's current day. Under a parent, a different day is FAILED_PRECONDITION. An impossible
+                     date is INVALID_ARGUMENT.
                     move_task.day.valid // day must have year 1..9999, month 1..12 and day 1..31
                   $ref: '#/components/schemas/google.type.Date'
                 afterTaskId:
                   type: string
                   title: after_task_id
                   format: uuid
-                  description: Optional task (UUID) that will come right before the moved task; empty means first.
+                  description: Optional sibling (UUID) that will come right before the moved task; empty means first.
                 beforeTaskId:
                   type: string
                   title: before_task_id
                   format: uuid
-                  description: Optional task (UUID) that will come right after the moved task; empty means last.
+                  description: Optional sibling (UUID) that will come right after the moved task; empty means last.
                 moveSession:
                   type: string
                   title: move_session
@@ -584,12 +604,24 @@ paths:
                     Optional move session: consecutive moves of the same task by the same client with the same
                      session form one undo step (a keyboard run). Moves never merge with edits, even if the same
                      string was used as an edit_session. At most 64 characters.
+                parentTaskId:
+                  type:
+                    - string
+                    - "null"
+                  title: parent_task_id
+                  description: |
+                    Optional target parent, with explicit presence: unset keeps the task's current parent (a
+                     reorder among its siblings); empty moves it to the top level; a UUID places it under that
+                     task, which fixes the day to the parent's. The neighbours are siblings under this parent.
+                    move_task.parent_task_id.uuid_or_empty // parent_task_id must be empty (top level) or a UUID
               title: MoveTaskRequest
               additionalProperties: false
               description: |
                 MoveTaskRequest places a task in a day's order.
+                move_task.neighbour_not_parent // after_task_id and before_task_id must differ from parent_task_id
                 move_task.neighbour_not_self // after_task_id and before_task_id must differ from task_id
                 move_task.neighbours_distinct // after_task_id and before_task_id must differ
+                move_task.parent_not_self // parent_task_id must differ from task_id
         required: true
       responses:
         default:
@@ -604,6 +636,123 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.MoveTaskResponse'
+  /v1/tasks/{taskId}:nest:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: NestTask
+      description: |-
+        NestTask makes a top-level task the last subtask of another top-level task. The task takes
+         its parent's day; a collapsed parent is expanded. Undoable as one step.
+         Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
+         unknown or deleted task; FAILED_PRECONDITION when the task is a subtask or has subtasks, or
+         the parent is unknown, deleted, a subtask or done.
+      operationId: dayplan.v1.PlannerService.NestTask
+      parameters:
+        - name: taskId
+          in: path
+          description: 'Task to nest (UUID): a top-level task without subtasks.'
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command; scopes its undo history (1..64 characters).
+                parentTaskId:
+                  type: string
+                  title: parent_task_id
+                  format: uuid
+                  description: 'New parent (UUID): a live top-level task that isn''t done.'
+              title: NestTaskRequest
+              additionalProperties: false
+              description: |
+                NestTaskRequest makes task_id the last subtask of parent_task_id.
+                nest_task.parent_not_self // parent_task_id must differ from task_id
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.NestTaskResponse'
+  /v1/tasks/{taskId}:setCollapsed:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: SetCollapsed
+      description: |-
+        SetCollapsed shows or hides a task's subtasks in views. It is a view preference: it is
+         stored and streamed but records no undo step, undo and redo never change it, and it does not
+         end a move or edit session run. It is allowed on any task and only affects views of its
+         subtasks. Setting the current value is a no-op: unchanged revision.
+         Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task.
+      operationId: dayplan.v1.PlannerService.SetCollapsed
+      parameters:
+        - name: taskId
+          in: path
+          description: Task whose subtasks are shown or hidden (UUID).
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command (1..64 characters); no undo step is recorded.
+                collapsed:
+                  type:
+                    - boolean
+                    - "null"
+                  title: collapsed
+                  description: |-
+                    Whether to hide the subtasks, required: omitting the field is INVALID_ARGUMENT, never a
+                     silent expand.
+              title: SetCollapsedRequest
+              required:
+                - collapsed
+              additionalProperties: false
+              description: SetCollapsedRequest shows or hides a task's subtasks in views.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.SetCollapsedResponse'
   /v1/tasks/{taskId}:setPriority:
     post:
       tags:
@@ -865,6 +1014,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.UnlinkTasksResponse'
+  /v1/tasks/{taskId}:unnest:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: UnnestTask
+      description: |-
+        UnnestTask makes a subtask top-level, directly after its former parent, on the same day. Its
+         sibling subtasks stay under the parent; a done subtask of an open parent stays done.
+         Undoable as one step.
+         Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
+         the task is top-level.
+      operationId: dayplan.v1.PlannerService.UnnestTask
+      parameters:
+        - name: taskId
+          in: path
+          description: Subtask to make top-level (UUID).
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command; scopes its undo history (1..64 characters).
+              title: UnnestTaskRequest
+              additionalProperties: false
+              description: UnnestTaskRequest makes a subtask top-level.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.UnnestTaskResponse'
 components:
   schemas:
     dayplan.v1.AddTaskRequest:
@@ -902,10 +1101,22 @@ components:
             Optional task (UUID) to insert after: the new task is placed right after it in its day's
              order. If that task's day is earlier than the new task's day (carried over), the new task
              goes first in its own day; if it is later, last. Empty means at the end. An unknown or
-             deleted task is NOT_FOUND.
+             deleted task is NOT_FOUND. With parent_task_id it must be a subtask of that parent; without
+             it, it must be a top-level task.
+        parentTaskId:
+          type: string
+          title: parent_task_id
+          format: uuid
+          description: |-
+            Optional parent task (UUID): the new task is created as its subtask, on the parent's day
+             (day must be unset or equal), after after_task_id or as the parent's last subtask. Empty
+             means a top-level task. The parent must be a live, top-level task that isn't done.
       title: AddTaskRequest
       additionalProperties: false
-      description: AddTaskRequest creates a task.
+      description: |
+        AddTaskRequest creates a task.
+        add_task.after_not_parent // after_task_id must differ from parent_task_id
+        add_task.parent_not_self // parent_task_id must differ from task_id
     dayplan.v1.AddTaskResponse:
       type: object
       properties:
@@ -950,6 +1161,16 @@ components:
           title: revision
           format: int64
           description: Revision after the command; unchanged when the task was already done (no undo step).
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks the command changed: the task and every subtask or parent it changed with it, in
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: CompleteTaskResponse
       additionalProperties: false
       description: CompleteTaskResponse is the outcome of CompleteTask.
@@ -978,6 +1199,12 @@ components:
           title: revision
           format: int64
           description: Revision after the change.
+        removedIds:
+          type: array
+          items:
+            type: string
+          title: removed_ids
+          description: 'Tasks removed: the task and its subtasks.'
       title: DeleteTaskResponse
       additionalProperties: false
       description: DeleteTaskResponse is the outcome of DeleteTask.
@@ -1160,23 +1387,25 @@ components:
           type: string
           title: task_id
           format: uuid
-          description: Task to move (UUID). A subtask is INVALID_ARGUMENT.
+          description: 'Task to move (UUID): a top-level task or a subtask.'
         day:
           title: day
           description: |
-            Target day; unset means the task's current day. An impossible date is INVALID_ARGUMENT.
+            Target day. Unset means the parent's day when the task ends up under a parent, else the
+             task's current day. Under a parent, a different day is FAILED_PRECONDITION. An impossible
+             date is INVALID_ARGUMENT.
             move_task.day.valid // day must have year 1..9999, month 1..12 and day 1..31
           $ref: '#/components/schemas/google.type.Date'
         afterTaskId:
           type: string
           title: after_task_id
           format: uuid
-          description: Optional task (UUID) that will come right before the moved task; empty means first.
+          description: Optional sibling (UUID) that will come right before the moved task; empty means first.
         beforeTaskId:
           type: string
           title: before_task_id
           format: uuid
-          description: Optional task (UUID) that will come right after the moved task; empty means last.
+          description: Optional sibling (UUID) that will come right after the moved task; empty means last.
         moveSession:
           type: string
           title: move_session
@@ -1185,12 +1414,24 @@ components:
             Optional move session: consecutive moves of the same task by the same client with the same
              session form one undo step (a keyboard run). Moves never merge with edits, even if the same
              string was used as an edit_session. At most 64 characters.
+        parentTaskId:
+          type:
+            - string
+            - "null"
+          title: parent_task_id
+          description: |
+            Optional target parent, with explicit presence: unset keeps the task's current parent (a
+             reorder among its siblings); empty moves it to the top level; a UUID places it under that
+             task, which fixes the day to the parent's. The neighbours are siblings under this parent.
+            move_task.parent_task_id.uuid_or_empty // parent_task_id must be empty (top level) or a UUID
       title: MoveTaskRequest
       additionalProperties: false
       description: |
         MoveTaskRequest places a task in a day's order.
+        move_task.neighbour_not_parent // after_task_id and before_task_id must differ from parent_task_id
         move_task.neighbour_not_self // after_task_id and before_task_id must differ from task_id
         move_task.neighbours_distinct // after_task_id and before_task_id must differ
+        move_task.parent_not_self // parent_task_id must differ from task_id
     dayplan.v1.MoveTaskResponse:
       type: object
       properties:
@@ -1203,9 +1444,67 @@ components:
           title: revision
           format: int64
           description: Revision after the command; unchanged when the task was already there (no undo step).
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks the command changed: the task and every subtask or parent it changed with it, in
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: MoveTaskResponse
       additionalProperties: false
       description: MoveTaskResponse is the outcome of MoveTask.
+    dayplan.v1.NestTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command; scopes its undo history (1..64 characters).
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: 'Task to nest (UUID): a top-level task without subtasks.'
+        parentTaskId:
+          type: string
+          title: parent_task_id
+          format: uuid
+          description: 'New parent (UUID): a live top-level task that isn''t done.'
+      title: NestTaskRequest
+      additionalProperties: false
+      description: |
+        NestTaskRequest makes task_id the last subtask of parent_task_id.
+        nest_task.parent_not_self // parent_task_id must differ from task_id
+    dayplan.v1.NestTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The nested task.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command.
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks the command changed: the nested task and, when it was collapsed, the parent, in their
+             new state, with their links and blocked state. Tasks whose blocked state changed as a
+             consequence arrive through WatchChanges.
+      title: NestTaskResponse
+      additionalProperties: false
+      description: NestTaskResponse is the outcome of NestTask.
     dayplan.v1.Phase:
       type: string
       title: Phase
@@ -1307,6 +1606,48 @@ components:
       title: SearchLinkCandidatesResponse
       additionalProperties: false
       description: SearchLinkCandidatesResponse is the outcome of SearchLinkCandidates.
+    dayplan.v1.SetCollapsedRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command (1..64 characters); no undo step is recorded.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task whose subtasks are shown or hidden (UUID).
+        collapsed:
+          type:
+            - boolean
+            - "null"
+          title: collapsed
+          description: |-
+            Whether to hide the subtasks, required: omitting the field is INVALID_ARGUMENT, never a
+             silent expand.
+      title: SetCollapsedRequest
+      required:
+        - collapsed
+      additionalProperties: false
+      description: SetCollapsedRequest shows or hides a task's subtasks in views.
+    dayplan.v1.SetCollapsedResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the task already had that value.
+      title: SetCollapsedResponse
+      additionalProperties: false
+      description: SetCollapsedResponse is the outcome of SetCollapsed.
     dayplan.v1.SetPriorityRequest:
       type: object
       properties:
@@ -1378,6 +1719,16 @@ components:
           title: revision
           format: int64
           description: Revision after the command; unchanged when the task was already in progress (no undo step).
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks the command changed: the task and every subtask or parent it changed with it, in
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: StartTaskResponse
       additionalProperties: false
       description: StartTaskResponse is the outcome of StartTask.
@@ -1410,6 +1761,16 @@ components:
           title: revision
           format: int64
           description: Revision after the command; unchanged when the task wasn't in progress (no undo step).
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks the command changed: the task and every subtask or parent it changed with it, in
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: StopTaskResponse
       additionalProperties: false
       description: StopTaskResponse is the outcome of StopTask.
@@ -1486,6 +1847,19 @@ components:
           description: |-
             Whether any task that blocks this one is unfinished. Derived by the server. Output only;
              ignored in requests.
+        collapsed:
+          type: boolean
+          title: collapsed
+          description: |-
+            Whether views hide the task's subtasks. A view preference, changed only by SetCollapsed
+             and by NestTask (which expands the new parent); undo never changes it. Output only; ignored
+             in requests.
+        completedWithParent:
+          type: boolean
+          title: completed_with_parent
+          description: |-
+            Whether this subtask was completed by its parent's completion, so reopening the parent
+             reopens it. Cleared by any other phase change. Output only; ignored in requests.
       title: Task
       additionalProperties: false
       description: Task is a unit of work planned for a day.
@@ -1532,6 +1906,16 @@ components:
           title: revision
           format: int64
           description: Revision after the command; unchanged when the task wasn't done (no undo step).
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks the command changed: the task and every subtask or parent it changed with it, in
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: UncompleteTaskResponse
       additionalProperties: false
       description: UncompleteTaskResponse is the outcome of UncompleteTask.
@@ -1613,6 +1997,46 @@ components:
       title: UnlinkTasksResponse
       additionalProperties: false
       description: UnlinkTasksResponse is the outcome of UnlinkTasks.
+    dayplan.v1.UnnestTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command; scopes its undo history (1..64 characters).
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Subtask to make top-level (UUID).
+      title: UnnestTaskRequest
+      additionalProperties: false
+      description: UnnestTaskRequest makes a subtask top-level.
+    dayplan.v1.UnnestTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task, now top-level.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command.
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks the command changed, in their new state, with their links and blocked state. Tasks
+             whose blocked state changed as a consequence arrive through WatchChanges.
+      title: UnnestTaskResponse
+      additionalProperties: false
+      description: UnnestTaskResponse is the outcome of UnnestTask.
     dayplan.v1.UpdateTaskRequest:
       type: object
       properties:
@@ -1809,4 +2233,10 @@ tags:
            command changed nothing and recorded no undo step.
          - Tasks whose links or blocked state change as a consequence of a command (e.g. dependents
            of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
-           command's response carries only its own tasks.
+           command's response carries only its own tasks and the subtasks or parent it changed with
+           them.
+         - Subtasks nest one level deep: a subtask's parent is a top-level task on the same day, and
+           a done parent has no open subtasks. Commands keep this true: moving a parent to another
+           day carries its subtasks, completing it completes its open subtasks, reopening it reopens
+           the subtasks its completion closed, reopening a subtask of a done parent reopens the
+           parent, and deleting a parent deletes its subtasks, each as one undo step.

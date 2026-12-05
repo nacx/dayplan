@@ -76,7 +76,7 @@ describe("createFlip", () => {
     const { animate, show, flip } = setup("a", "b", "c");
     flip.before();
     show("c", "a", "b");
-    flip.play("c");
+    flip.play(["c"]);
     expect(animate.mock.calls.map((c) => c[0])).toEqual(["a", "b"]);
   });
 
@@ -107,6 +107,47 @@ describe("createFlip", () => {
     for (const a of first) expect(a.cancel).toHaveBeenCalled();
   });
 
+  it("slides a row's content sideways when it moved within the row", () => {
+    const { list, animate, show } = setup("a", "b");
+    const flip = createFlip(() => list, ".line");
+    // b's content starts at its left edge, then indents by 27px (a nest in place).
+    let inset = 0;
+    const line = document.createElement("div");
+    line.className = "line";
+    line.getBoundingClientRect = () => ({ left: inset }) as DOMRect;
+    line.animate = (keyframes, options) => {
+      animate("b .line", keyframes, options);
+      return { cancel: vi.fn() } as unknown as Animation;
+    };
+    list.querySelector('[data-id="b"]')!.append(line);
+    flip.before();
+    inset = 27;
+    show("a", "b");
+    flip.play();
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate).toHaveBeenCalledWith(
+      "b .line",
+      [{ transform: "translate(-27px, 0px)" }, { transform: "none" }],
+      { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+    );
+  });
+
+  it("leaves content alone without a content selector", () => {
+    const { list, animate, show, flip } = setup("a", "b");
+    let inset = 0;
+    const line = document.createElement("div");
+    line.className = "line";
+    line.getBoundingClientRect = () => ({ left: inset }) as DOMRect;
+    line.animate = vi.fn();
+    list.querySelector('[data-id="b"]')!.append(line);
+    flip.before();
+    inset = 27;
+    show("a", "b");
+    flip.play();
+    expect(line.animate).not.toHaveBeenCalled();
+    expect(animate).not.toHaveBeenCalled();
+  });
+
   it("jumps under reduced motion (--motion is 0)", () => {
     root.style.setProperty("--motion", "0ms");
     const { animate, show, flip } = setup("a", "b");
@@ -128,6 +169,16 @@ describe("reordered", () => {
   ])("%j → %j: %s", (prev, next, want) => {
     expect(reordered(prev, next)).toBe(want);
   });
+
+  it.each([
+    [[r("a", 0), r("b", 0)], [r("a", 0), r("b", 1)], true],
+    [[r("a", 0), r("b", 1)], [r("a", 0), r("b", 0)], true],
+    [[r("a", 0), r("b", 1)], [r("a", 0), r("b", 1), r("c", 1)], false],
+    [[r("a", 0), r("b", 1)], [r("b", 1)], false],
+    [[r("a", 0), r("b", 1)], [r("b", 1), r("a", 0)], true],
+  ])("%j → %j (with depths): %s", (prev, next, want) => {
+    expect(reordered(prev, next)).toBe(want);
+  });
 });
 
 describe("relocated", () => {
@@ -144,3 +195,8 @@ describe("relocated", () => {
     expect(relocated(prev, next)).toBe(want);
   });
 });
+
+/** A shown row with a depth. */
+function r(id: string, depth: number) {
+  return { id, depth };
+}

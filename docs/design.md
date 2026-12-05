@@ -41,6 +41,7 @@ components use tokens, never raw values.
   On a 14" or 16" MacBook (a 994 point visible area) a five-week month fits whole and a six-week
   one is capped, so its last week needs a scroll. A switch starts at the top of the new view,
   then brings the selected row into view.
+
 - **Only the content scrolls.** The window never scrolls as a whole: the command bar (below the
   traffic lights), the header and the month's weekday row stay put, and so do the week's day
   headings. Only the content between them scrolls: the list's rows, the month's weeks, and each
@@ -104,6 +105,15 @@ it in the notes and saves at once. Links open outside the app, in the browser or
 belong to, and the planner stays put; a link the app won't open shows as muted text. Raw HTML
 shows as typed, and images never load: they show as links to their source.
 
+## Subtasks
+
+In the list, a task's subtasks ([ADR 0019](adr/0019-subtasks.md)) sit right below it, indented
+one step (`--indent`), with a hairline guide beside them. A parent shows "done/total" after its
+priority dot, a button that hides or shows its subtasks; a completed subtask hides like any
+completed task but still counts. A key that can't act (Tab with nothing to nest under, `c` on a
+task without subtasks) nudges the row: a short shake, or a still focus ring under reduced motion.
+Week and month cells show top-level tasks only.
+
 ## Keys
 
 Everywhere, outside a text field:
@@ -119,7 +129,7 @@ Everywhere, outside a text field:
 | ⌘Z / ⌘⇧Z                    | Undo / redo                        |
 
 In the week and month grids, the row keys act on the focused day's cell, as the list's act on its
-rows (the list also has `l` to link tasks):
+rows (the list has a few more, below):
 
 | Key                   | Action                                                                                                            |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -136,5 +146,16 @@ rows (the list also has `l` to link tasks):
 | ⌘⌫                    | Delete the task                                                                                                   |
 | `/`                   | Filter, across every view                                                                                         |
 | `Esc`                 | Collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar |
+
+The list also has:
+
+| Key                 | Action                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `l`                 | Link the task to another                                                                                                                                |
+| `Tab` / `Shift+Tab` | Nest the task under the top-level task above it / make a subtask top-level again; both also work while typing in the new-task line and the title editor |
+| `c`                 | Collapse or expand the subtasks of the parent (on a subtask, of its parent)                                                                             |
+
+In the list, `Alt+↑` / `Alt+↓` keeps a subtask within its parent: it moves among its siblings and
+stops (with a nudge) at the first and last. A parent moves as one block with its subtasks.
 
 Moving a task to another day is a drag for now: the keyboard path comes with scheduling.

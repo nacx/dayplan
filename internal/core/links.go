@@ -277,6 +277,14 @@ func (s *Service) result(t domain.Task, revision uint64) Result {
 	return Result{Task: t, Revision: revision, Relations: s.relations(t.ID)}
 }
 
+// applied returns the Result of a command that left t by applying ev: t with its relations, at
+// ev's revision, with ev as its Change. Must be called with mu held.
+func (s *Service) applied(t domain.Task, ev ChangeEvent) Result {
+	res := s.result(t, ev.Revision)
+	res.Change = ev
+	return res
+}
+
 // checkCycles fails with ErrPrecondition if applying st would leave a cycle of live Blocks
 // links. Only the Blocks links that may become live are checked (the links st writes, and the
 // links of the tasks st brings back): the graph has no cycle before st, so any cycle after it

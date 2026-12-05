@@ -50,7 +50,8 @@ type Service struct {
 
 	mu       sync.Mutex
 	tasks    map[domain.ID]domain.Task
-	links    linkGraph // every stored link; see links.go
+	subtasks map[domain.ID]map[domain.ID]struct{} // live subtask IDs per parent; see put in tree.go
+	links    linkGraph                            // every stored link; see links.go
 	revision uint64
 	subs     map[chan ChangeEvent]struct{}
 	history  histories
@@ -83,12 +84,13 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		return nil, fmt.Errorf("load links: %w", err)
 	}
 	s := &Service{
-		store: store,
-		clock: clock,
-		newID: func() domain.ID { return domain.ID(uuid.Must(uuid.NewV7()).String()) },
-		tasks: make(map[domain.ID]domain.Task, len(loaded)),
-		links: newLinkGraph(links),
-		subs:  make(map[chan ChangeEvent]struct{}),
+		store:    store,
+		clock:    clock,
+		newID:    func() domain.ID { return domain.ID(uuid.Must(uuid.NewV7()).String()) },
+		tasks:    make(map[domain.ID]domain.Task, len(loaded)),
+		subtasks: make(map[domain.ID]map[domain.ID]struct{}),
+		links:    newLinkGraph(links),
+		subs:     make(map[chan ChangeEvent]struct{}),
 
 		pendingSubs: make(map[chan int]struct{}),
 		dayCheck:    DefaultDayCheck,
@@ -97,7 +99,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		opt(s)
 	}
 	for _, t := range loaded {
-		s.tasks[t.ID] = t
+		s.put(t)
 	}
 	return s, nil
 }
@@ -159,6 +161,17 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 			return Result{}, fmt.Errorf("%w: task id %q is not a UUID", ErrInvalid, cmd.ID)
 		}
 	}
+	if cmd.Parent != "" {
+		if !canonicalUUID(cmd.Parent) {
+			return Result{}, fmt.Errorf("%w: parent id %q is not a canonical UUID", ErrInvalid, cmd.Parent)
+		}
+		if cmd.After == cmd.Parent {
+			return Result{}, fmt.Errorf("%w: task %q can't be both the parent and the previous task", ErrInvalid, cmd.Parent)
+		}
+		if cmd.ID == cmd.Parent {
+			return Result{}, fmt.Errorf("%w: task %q can't be its own parent", ErrInvalid, cmd.ID)
+		}
+	}
 	now := s.clock.Now()
 	day := cmd.Day
 	if day.IsZero() {
@@ -167,13 +180,26 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A retry of an add that went through is ALREADY_EXISTS while the task is live, whatever
+	// happened to its parent since, so a live ID's conflict comes before the parent checks. A
+	// deleted task's ID is only caught by the store's insert, after them.
 	id := cmd.ID
 	if id != "" {
 		if _, ok := s.tasks[id]; ok {
 			return Result{}, fmt.Errorf("%w: task %q", ErrConflict, id)
 		}
 	}
-	rank, err := s.newRank(day, cmd.After)
+	if cmd.Parent != "" {
+		p, err := s.checkParent(cmd.ID, cmd.Parent)
+		if err != nil {
+			return Result{}, err
+		}
+		if !cmd.Day.IsZero() && cmd.Day != p.Day {
+			return Result{}, fmt.Errorf("%w: day %s is not the day of parent %q", ErrPrecondition, cmd.Day, p.ID)
+		}
+		day = p.Day
+	}
+	rank, err := s.newRank(day, cmd.Parent, cmd.After)
 	if err != nil {
 		return Result{}, fmt.Errorf("rank new task: %w", err)
 	}
@@ -182,6 +208,7 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 	}
 	t := domain.Task{
 		ID:        id,
+		ParentID:  cmd.Parent,
 		Day:       day,
 		Rank:      rank,
 		Title:     title,
@@ -194,7 +221,7 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // UpdateTask implements Planner.
@@ -240,7 +267,7 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // CompleteTask implements Planner.
@@ -262,7 +289,7 @@ func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, e
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // UncompleteTask implements Planner.
@@ -284,7 +311,7 @@ func (s *Service) UncompleteTask(ctx context.Context, cmd UncompleteTask) (Resul
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // StartTask implements Planner.
@@ -323,7 +350,7 @@ func (s *Service) SetPriority(ctx context.Context, cmd SetPriority) (Result, err
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
 // setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise
@@ -348,12 +375,13 @@ func (s *Service) setPhase(ctx context.Context, client ClientID, id domain.ID,
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
 }
 
-// MoveTask implements Planner. Stateless checks come first (ErrInvalid), then the neighbours
-// are checked against Day's current order (ErrPrecondition); moving a task where it already is
-// changes nothing and records no step.
+// MoveTask implements Planner. Stateless checks come first (ErrInvalid), then the target
+// parent and the neighbours are checked against the current tree and order of (day, parent)
+// (ErrPrecondition); moving a task where it already is, under the same parent, changes nothing
+// and records no step. A day change carries the task's subtasks (tree, in apply).
 func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err := validClient(cmd.Client); err != nil {
 		return Result{}, err
@@ -375,6 +403,16 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if cmd.After != "" && cmd.After == cmd.Before {
 		return Result{}, fmt.Errorf("%w: neighbours must differ", ErrInvalid)
 	}
+	if cmd.Parent != nil && *cmd.Parent != "" {
+		switch p := *cmd.Parent; {
+		case !canonicalUUID(p):
+			return Result{}, fmt.Errorf("%w: parent %q is not a canonical UUID", ErrInvalid, p)
+		case p == cmd.ID:
+			return Result{}, fmt.Errorf("%w: task %q can't be its own parent", ErrInvalid, p)
+		case p == cmd.After || p == cmd.Before:
+			return Result{}, fmt.Errorf("%w: parent %q can't be a neighbour", ErrInvalid, p)
+		}
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -382,31 +420,28 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if old.ParentID != "" {
-		return Result{}, fmt.Errorf("%w: task %q is a subtask", ErrInvalid, old.ID)
+	parent, day, err := s.moveTarget(old, cmd)
+	if err != nil {
+		return Result{}, err
 	}
-	day := cmd.Day
-	if day.IsZero() {
-		day = old.Day
-	}
-	sib := s.siblings(day, "", old.ID)
+	sib := s.siblings(day, parent.ID, old.ID)
 	// Neighbour positions in sib: an empty After is just before the first, an empty Before just
 	// after the last, so adjacent neighbours are one apart.
 	after, before := -1, len(sib)
 	if cmd.After != "" {
 		if after = slices.IndexFunc(sib, func(t domain.Task) bool { return t.ID == cmd.After }); after < 0 {
-			return Result{}, fmt.Errorf("%w: neighbour %q is not a top-level task of %s", ErrPrecondition, cmd.After, day)
+			return Result{}, notSibling(cmd.After, parent.ID, day)
 		}
 	}
 	if cmd.Before != "" {
 		if before = slices.IndexFunc(sib, func(t domain.Task) bool { return t.ID == cmd.Before }); before < 0 {
-			return Result{}, fmt.Errorf("%w: neighbour %q is not a top-level task of %s", ErrPrecondition, cmd.Before, day)
+			return Result{}, notSibling(cmd.Before, parent.ID, day)
 		}
 	}
 	if before != after+1 {
 		return Result{}, fmt.Errorf("%w: neighbours are not adjacent in %s", ErrPrecondition, day)
 	}
-	if day == old.Day {
+	if day == old.Day && parent.ID == old.ParentID {
 		// Already there: the task sits right before the first sibling ordered after it.
 		at := slices.IndexFunc(sib, func(t domain.Task) bool { return compareTasks(old, t) < 0 })
 		if at < 0 {
@@ -427,24 +462,167 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: rank between %q and %q: %w", ErrPrecondition, lo, hi, err)
 	}
-	at := s.clock.Now()
-	t := old.MoveTo(day, rank, at)
+	now := s.clock.Now()
+	t := old.MoveTo(day, rank, now)
+	switch parent.ID {
+	case old.ParentID:
+	case "":
+		t = t.Unnest(rank, now)
+	default:
+		t = t.NestUnder(parent, rank, now)
+	}
 	st := change(t.ID, &old, &t)
 	st.session, st.kind = cmd.Session, stepMove
-	if day != old.Day {
-		// The subtasks go with it, each keeping its rank (ADR 0020).
-		for _, d := range s.descendants(old.ID) {
-			if d.Day != day {
-				moved := d.MoveTo(day, d.Rank, at)
-				st.before[d.ID], st.after[d.ID] = &d, &moved
-			}
+	ev, err := s.apply(ctx, cmd.Client, st, true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return s.applied(t, ev), nil
+}
+
+// moveTarget returns where cmd places old: the target parent (the zero Task for the top level)
+// and day. The parent is cmd.Parent when set, else old's current one; a parent fixes the day,
+// and a different cmd.Day is ErrPrecondition. A new parent must pass checkParent; keeping the
+// current one (a reorder among siblings) is allowed under a done parent, since it adds no open
+// subtask to it (checkTree still guards the invariants). Must be called with mu held.
+func (s *Service) moveTarget(old domain.Task, cmd MoveTask) (domain.Task, domain.Day, error) {
+	id := old.ParentID
+	if cmd.Parent != nil {
+		id = *cmd.Parent
+	}
+	if id == "" {
+		if cmd.Day.IsZero() {
+			return domain.Task{}, old.Day, nil
 		}
+		return domain.Task{}, cmd.Day, nil
+	}
+	p, ok := s.tasks[id]
+	if id != old.ParentID || !ok {
+		var err error
+		if p, err = s.checkParent(old.ID, id); err != nil {
+			return domain.Task{}, domain.Day{}, err
+		}
+	}
+	if !cmd.Day.IsZero() && cmd.Day != p.Day {
+		return domain.Task{}, domain.Day{}, fmt.Errorf("%w: day %s is not the day of parent %q (%s)", ErrPrecondition, cmd.Day, p.ID, p.Day)
+	}
+	return p, p.Day, nil
+}
+
+// notSibling is the ErrPrecondition of a neighbour that isn't a sibling under parent ("" for
+// the top level) on day.
+func notSibling(n, parent domain.ID, day domain.Day) error {
+	if parent == "" {
+		return fmt.Errorf("%w: neighbour %q is not a top-level task of %s", ErrPrecondition, n, day)
+	}
+	return fmt.Errorf("%w: neighbour %q is not a subtask of %q on %s", ErrPrecondition, n, parent, day)
+}
+
+// NestTask implements Planner: the task becomes the last subtask of the parent, on its day,
+// and a collapsed parent is expanded, as one undo step. See docs/adr/0019-subtasks.md.
+func (s *Service) NestTask(ctx context.Context, cmd NestTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	for _, id := range []domain.ID{cmd.ID, cmd.Parent} {
+		if !canonicalUUID(id) {
+			return Result{}, fmt.Errorf("%w: task id %q is not a canonical UUID", ErrInvalid, id)
+		}
+	}
+	if cmd.ID == cmd.Parent {
+		return Result{}, fmt.Errorf("%w: task %q can't be its own parent", ErrInvalid, cmd.ID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.ParentID != "" {
+		return Result{}, fmt.Errorf("%w: task %q is a subtask", ErrPrecondition, old.ID)
+	}
+	p, err := s.checkParent(old.ID, cmd.Parent)
+	if err != nil {
+		return Result{}, err
+	}
+	rank, err := domain.RankBetween(s.lastRank(p.Day, p.ID), "")
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: rank after the last subtask of %q: %w", ErrPrecondition, p.ID, err)
+	}
+	t := old.NestUnder(p, rank, s.clock.Now())
+	st := change(t.ID, &old, &t)
+	if p.Collapsed {
+		// Expanding is a view change, not an edit of the parent: UpdatedAt is kept.
+		expanded := p
+		expanded.Collapsed = false
+		st.before[p.ID], st.after[p.ID] = &p, &expanded
 	}
 	ev, err := s.apply(ctx, cmd.Client, st, true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
-	return s.result(t, ev.Revision), nil
+	return s.applied(t, ev), nil
+}
+
+// UnnestTask implements Planner: the subtask becomes top-level right after its former parent,
+// on the same day, as one undo step. See docs/adr/0019-subtasks.md.
+func (s *Service) UnnestTask(ctx context.Context, cmd UnnestTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if !canonicalUUID(cmd.ID) {
+		return Result{}, fmt.Errorf("%w: task id %q is not a canonical UUID", ErrInvalid, cmd.ID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.ParentID == "" {
+		return Result{}, fmt.Errorf("%w: task %q is not a subtask", ErrPrecondition, old.ID)
+	}
+	p := s.tasks[old.ParentID] // live and on old's day: the tree invariants hold in memory
+	next := s.nextRank(p.Day, "", p.Rank)
+	rank, err := domain.RankBetween(p.Rank, next)
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: rank between %q and %q: %w", ErrPrecondition, p.Rank, next, err)
+	}
+	t := old.Unnest(rank, s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return s.applied(t, ev), nil
+}
+
+// SetCollapsed implements Planner. It applies without recording an undo step (a view
+// preference, ADR 0019).
+func (s *Service) SetCollapsed(ctx context.Context, cmd SetCollapsed) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if !canonicalUUID(cmd.ID) {
+		return Result{}, fmt.Errorf("%w: task id %q is not a UUID", ErrInvalid, cmd.ID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.Collapsed == cmd.Collapsed {
+		return s.result(old, s.revision), nil
+	}
+	// A view preference, not an edit: UpdatedAt is kept, and the history is neither pushed nor
+	// sealed, so an undo after it undoes the previous command and a move or edit run goes on.
+	t := old
+	t.Collapsed = cmd.Collapsed
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), false)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return s.applied(t, ev), nil
 }
 
 // DeleteTask implements Planner.
@@ -478,7 +656,7 @@ func (s *Service) Undo(ctx context.Context, client ClientID) (ChangeEvent, error
 		return ChangeEvent{Revision: s.revision}, nil
 	}
 	st := h.undo[len(h.undo)-1]
-	ev, err := s.apply(ctx, client, st.inverse(), false)
+	ev, err := s.apply(ctx, client, s.keepView(st.inverse()), false)
 	if err != nil {
 		return ChangeEvent{}, fmt.Errorf("undo: %w", err)
 	}
@@ -501,7 +679,7 @@ func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error
 		return ChangeEvent{Revision: s.revision}, nil
 	}
 	st := h.redo[len(h.redo)-1]
-	ev, err := s.apply(ctx, client, st, false)
+	ev, err := s.apply(ctx, client, s.keepView(st), false)
 	if err != nil {
 		return ChangeEvent{}, fmt.Errorf("redo: %w", err)
 	}
@@ -636,14 +814,23 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 	return ch
 }
 
-// apply is the one write path for every command, undo and redo: it checks that st leaves no
-// cycle of live Blocks links (ErrPrecondition), persists st, then updates the in-memory graph,
-// records st in client's undo history if record is set, and publishes the change on behalf of
-// client. The event upserts, sorted by ID and with their relations, the live tasks st touches
-// (the tasks it changes and both ends of the links it writes) and their live neighbours whose
-// relations change; see docs/adr/0018-task-links.md. If the check or the store fails nothing
-// changes, nothing is recorded and nothing is published. Must be called with mu held.
+// apply is the one write path for every command, undo and redo. For a command (record set) it
+// first widens st with the subtasks and parents its change carries along (tree); then it checks
+// that st leaves the subtask tree whole (checkTree) and no cycle of live Blocks links
+// (checkCycles), both ErrPrecondition, persists st, updates the in-memory graph, records st in
+// client's undo history if record is set, and publishes the change on behalf of client. The
+// event upserts, sorted by ID and with their relations, the live tasks st touches (the tasks it
+// changes and both ends of the links it writes) and their live neighbours whose relations
+// change; see docs/adr/0018-task-links.md and docs/adr/0019-subtasks.md. If a check or the store
+// fails nothing changes, nothing is recorded and nothing is published. Must be called with mu
+// held.
 func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
+	if record {
+		st = s.tree(st, s.clock.Now())
+	}
+	if err := s.checkTree(st); err != nil {
+		return ChangeEvent{}, err
+	}
 	if err := s.checkCycles(st); err != nil {
 		return ChangeEvent{}, err
 	}
@@ -668,11 +855,11 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	}
 	for _, ts := range [][]domain.Task{m.Insert, m.Upsert} {
 		for _, t := range ts {
-			s.tasks[t.ID] = t
+			s.put(t)
 		}
 	}
 	for _, id := range m.Remove {
-		delete(s.tasks, id)
+		s.remove(id)
 	}
 	for _, p := range m.LinkRemove {
 		s.links.remove(p)
@@ -714,6 +901,24 @@ func (s *Service) drop(ch chan ChangeEvent) {
 	}
 }
 
+// keepView returns st with the current Collapsed of each task still in memory copied onto
+// its after states, so undo and redo never change a view preference (ADR 0019). The states are
+// shared with the history, so changed ones are copied, never edited. Must be called with mu
+// held.
+func (s *Service) keepView(st step) step {
+	after := make(map[domain.ID]*domain.Task, len(st.after))
+	for id, t := range st.after {
+		if cur, ok := s.tasks[id]; ok && t != nil && t.Collapsed != cur.Collapsed {
+			kept := *t
+			kept.Collapsed = cur.Collapsed
+			t = &kept
+		}
+		after[id] = t
+	}
+	st.after = after
+	return st
+}
+
 // getBoth checks that the tasks a and b are live, failing like get otherwise. Must be called
 // with mu held.
 func (s *Service) getBoth(a, b domain.ID) error {
@@ -746,24 +951,32 @@ func (s *Service) lastRank(day domain.Day, parent domain.ID) string {
 	return last
 }
 
-// newRank returns the rank of a new top-level task on day: right after the task after, or at
-// the end when after is empty. An after task on an earlier day (carried over) puts it first in
-// day, one on a later day last. Must be called with mu held.
-func (s *Service) newRank(day domain.Day, after domain.ID) (string, error) {
+// newRank returns the rank of a new task under parent ("" for the top level) on day: right
+// after the task after, or at the end when after is empty. A top-level after task on an earlier
+// day (carried over) puts it first in day, one on a later day last. An after task that isn't a
+// child of parent is ErrPrecondition. Must be called with mu held.
+func (s *Service) newRank(day domain.Day, parent, after domain.ID) (string, error) {
 	if after == "" {
-		return domain.RankBetween(s.lastRank(day, ""), "")
+		return domain.RankBetween(s.lastRank(day, parent), "")
 	}
 	a, err := s.get(after)
 	if err != nil {
 		return "", err
 	}
+	switch {
+	case a.ParentID == parent:
+	case parent == "":
+		return "", fmt.Errorf("%w: task %q is a subtask", ErrPrecondition, after)
+	default:
+		return "", fmt.Errorf("%w: task %q is not a subtask of %q", ErrPrecondition, after, parent)
+	}
 	switch c := a.Day.Compare(day); {
 	case c < 0:
-		return domain.RankBetween("", s.nextRank(day, "", ""))
+		return domain.RankBetween("", s.nextRank(day, parent, ""))
 	case c > 0:
-		return domain.RankBetween(s.lastRank(day, ""), "")
+		return domain.RankBetween(s.lastRank(day, parent), "")
 	}
-	return domain.RankBetween(a.Rank, s.nextRank(day, "", a.Rank))
+	return domain.RankBetween(a.Rank, s.nextRank(day, parent, a.Rank))
 }
 
 // nextRank returns the lowest rank above rank among the children of parent on day ("" if
@@ -789,24 +1002,6 @@ func (s *Service) siblings(day domain.Day, parent, except domain.ID) []domain.Ta
 	}
 	sortTasks(sib)
 	return sib
-}
-
-// descendants returns the live tasks whose ParentID chain reaches id, on any day: the tasks a
-// move to another day carries with id (ADR 0020), in order. Must be called with mu held.
-func (s *Service) descendants(id domain.ID) []domain.Task {
-	var out []domain.Task
-	parents := map[domain.ID]bool{id: true}
-	for found := true; found; {
-		found = false
-		for _, t := range s.tasks {
-			if parents[t.ParentID] && !parents[t.ID] {
-				out = append(out, t)
-				parents[t.ID], found = true, true
-			}
-		}
-	}
-	sortTasks(out)
-	return out
 }
 
 // sortTasks orders tasks by day, then rank, then ID for a deterministic result.

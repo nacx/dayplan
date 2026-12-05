@@ -106,11 +106,11 @@ type history struct {
 }
 
 // push records a new step. When merges(top, s) holds, s is coalesced into the newest step: the
-// merged step holds every task and link either touches, going from the older before to the
-// newer after (a union of the maps, so a run that moved subtasks with their parent in one step
-// keeps them); otherwise it is appended, clearing redo and keeping at most historyLimit steps,
-// dropping the oldest. It always clears sealed. See docs/adr/0013-undo-steps.md and
-// docs/adr/0020-calendar-views.md.
+// merged step holds every task and link either touches, each going from its oldest before to its
+// newest after (a union of the maps, so a run of moves of a parent that carried different subtasks
+// at each move keeps them all); otherwise it is appended, clearing redo and keeping at most
+// historyLimit steps, dropping the oldest. It always clears sealed. See
+// docs/adr/0013-undo-steps.md, docs/adr/0019-subtasks.md and docs/adr/0020-calendar-views.md.
 func (h *history) push(s step) {
 	n := len(h.undo)
 	merge := n > 0 && h.merges(h.undo[n-1], s)

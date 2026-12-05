@@ -286,3 +286,36 @@ func TestHistoriesEvictLeastRecentlyUsed(t *testing.T) {
 		t.Error("get created a history")
 	}
 }
+
+// A merged step holds the union of the tasks its steps touch, each from its oldest before to
+// its newest after, and never edits the maps of the steps it merged.
+func TestHistoryPushUnion(t *testing.T) {
+	move := func(states ...*domain.Task) step {
+		st := step{before: map[domain.ID]*domain.Task{}, after: map[domain.ID]*domain.Task{}, kind: stepMove, session: "r", taskID: "p"}
+		for i := 0; i < len(states); i += 2 {
+			st.before[states[i].ID], st.after[states[i].ID] = states[i], states[i+1]
+		}
+		return st
+	}
+	first := move(titled("p", "0"), titled("p", "1"), titled("c", "0"), titled("c", "1"))
+	var h history
+	h.push(first)
+	h.push(move(titled("p", "1"), titled("p", "2")))
+	h.push(move(titled("p", "2"), titled("p", "3"), titled("d", "0"), titled("d", "1")))
+	if len(h.undo) != 1 {
+		t.Fatalf("got %d steps, want 1", len(h.undo))
+	}
+	top := h.undo[0]
+	want := map[domain.ID][2]string{"p": {"0", "3"}, "c": {"0", "1"}, "d": {"0", "1"}}
+	if len(top.before) != len(want) || len(top.after) != len(want) {
+		t.Errorf("merged step touches %d/%d tasks, want %d", len(top.before), len(top.after), len(want))
+	}
+	for id, w := range want {
+		if top.before[id].Title != w[0] || top.after[id].Title != w[1] {
+			t.Errorf("%s goes %q -> %q, want %q -> %q", id, top.before[id].Title, top.after[id].Title, w[0], w[1])
+		}
+	}
+	if len(first.before) != 2 || first.after["p"].Title != "1" {
+		t.Errorf("merging edited the first step's maps: %+v", first)
+	}
+}

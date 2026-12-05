@@ -16,27 +16,46 @@
 
 <!--
   The in-place new-task line: below a row in the list, at the end of a day cell in the grid. It
-  takes the focus when shown; Enter adds the task and keeps the line open for the next one; a
-  blur with nothing typed closes it.
+  takes the focus when shown, with the caret after what is typed; Enter adds the task and keeps
+  the line open for the next one; a blur with nothing typed closes it, unless the focus went to
+  another new-task line (the line shows up below another row). A line that adds a subtask is
+  indented on its parent's hairline, like a subtask's row (TaskRow, ADR 0019). A key it can't act
+  on nudges it (`nudge`).
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import type { Attachment } from "svelte/attachments";
+  import { shake } from "../motion";
   import { MAX_TITLE_LEN } from "../stores/tasks.svelte";
 
   let {
+    draft = $bindable(""),
+    nested = false,
     onsubmit,
     onkeydown,
     onclose,
   }: {
+    /** What is typed; bound by a host that moves the line, so the text goes with it. */
+    draft?: string;
+    /** The line adds a subtask: indented, on the parent's hairline. */
+    nested?: boolean;
     /** Enter with a non-blank `title`. */
     onsubmit: (title: string) => void;
-    /** Keys the line doesn't handle itself (↑, ↓, Esc go back to the rows). */
+    /** Keys the line doesn't handle itself (↑, ↓, Esc go back to the rows; Tab nests). */
     onkeydown: (e: KeyboardEvent) => void;
     /** The line was left empty. */
     onclose: () => void;
   } = $props();
 
-  let draft = $state("");
+  let row: HTMLLIElement;
+  /** The last nudge, so the next one can cancel it. */
+  let shaking: Animation | undefined;
+
+  /** Shakes the line: a key had nothing to act on there. */
+  export function nudge() {
+    shaking?.cancel();
+    shaking = shake(row);
+  }
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -45,10 +64,18 @@
     if (title.trim()) onsubmit(title);
   }
 
-  const focusOnMount: Attachment<HTMLInputElement> = (el) => el.focus();
+  // The line can show up again below another row (Tab, Shift+Tab): the caret goes back to the end
+  // of what was typed.
+  const focusOnMount: Attachment<HTMLInputElement> = (el) => {
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  };
 </script>
 
-<li class="row new" role="option" aria-selected="true">
+<li bind:this={row} class="row new" class:d1={nested} role="option" aria-selected="true">
+  {#if nested}
+    <span class="guide" aria-hidden="true"></span>
+  {/if}
   <form onsubmit={submit}>
     <span class="plus" aria-hidden="true">
       <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" /></svg>
@@ -60,7 +87,10 @@
       aria-label="New task"
       {onkeydown}
       onblur={() => {
-        if (!draft.trim()) onclose();
+        // The line moving below another row (Tab, Shift+Tab) is not leaving it.
+        void tick().then(() => {
+          if (!draft.trim() && !document.activeElement?.closest(".new")) onclose();
+        });
       }}
       {@attach focusOnMount}
     />
@@ -83,7 +113,20 @@
     line-height: var(--line);
   }
   .new {
+    position: relative;
     background: var(--surface-selected);
+  }
+  /* A line that adds a subtask: indented and on the hairline, like a subtask's row (TaskRow). */
+  .new.d1 {
+    padding-left: calc(var(--space-3) + var(--indent));
+  }
+  .guide {
+    position: absolute;
+    left: calc(var(--space-3) + 8px);
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--separator);
   }
   .new form {
     display: flex;

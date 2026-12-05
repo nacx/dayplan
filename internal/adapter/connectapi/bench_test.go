@@ -48,21 +48,34 @@ func (s nopStore) Load(context.Context) ([]domain.Task, error)    { return s.tas
 func (nopStore) Apply(context.Context, core.Mutation) error       { return nil }
 func (nopStore) LoadLinks(context.Context) ([]domain.Link, error) { return nil, nil }
 
+// benchNow is the benchmarks' clock; benchHandler spreads its tasks around its day.
+var benchNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
+
 // benchHandler serves requests the way the Wails asset server does: an in-process
 // http.Handler call with no network, using the Connect protocol with binary protobuf.
 func benchHandler(b *testing.B, n int) (string, http.Handler) {
 	b.Helper()
-	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
-	today := domain.DayOf(now)
+	return benchHandlerWith(b, benchTasks(n))
+}
+
+// benchTasks returns n top-level tasks spread over a year around benchNow's day.
+func benchTasks(n int) []domain.Task {
+	today := domain.DayOf(benchNow)
 	var ts []domain.Task
 	for i := range n {
 		ts = append(ts, domain.Task{
 			ID: benchID(i), Day: today.AddDays(i%365 - 180),
 			Rank: fmt.Sprintf("V%05dV", i), Title: fmt.Sprintf("task number %d with a realistic title", i),
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt: benchNow, UpdatedAt: benchNow,
 		})
 	}
-	p, err := core.New(context.Background(), nopStore{ts}, fixedClock(now))
+	return ts
+}
+
+// benchHandlerWith is benchHandler over the given tasks.
+func benchHandlerWith(b *testing.B, ts []domain.Task) (string, http.Handler) {
+	b.Helper()
+	p, err := core.New(context.Background(), nopStore{ts}, fixedClock(benchNow))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -178,6 +191,41 @@ func BenchmarkMoveTaskRPC(b *testing.B) {
 			call(b, h, prefix+"MoveTask", up)
 		} else {
 			call(b, h, prefix+"MoveTask", down)
+		}
+		moved = !moved
+	}
+}
+
+// BenchmarkMoveParentRPC: one move round trip of a parent with 5 subtasks between two days
+// (alternating), so every call also carries the subtasks to the new day in the same step.
+func BenchmarkMoveParentRPC(b *testing.B) {
+	ts := benchTasks(10_000)
+	// Task 0 is first on its day, task 1 first on the next one (benchHandler).
+	parent := ts[0]
+	for i := range 5 {
+		ts = append(ts, domain.Task{
+			ID: benchID(10_000 + i), ParentID: parent.ID, Day: parent.Day,
+			Rank: fmt.Sprintf("V%05dV", i), Title: fmt.Sprintf("subtask number %d", i),
+			CreatedAt: benchNow, UpdatedAt: benchNow,
+		})
+	}
+	prefix, h := benchHandlerWith(b, ts)
+	id := string(parent.ID)
+	next := parent.Day.AddDays(1)
+	there := marshal(b, &dayplanv1.MoveTaskRequest{
+		ClientId: "c", TaskId: id, BeforeTaskId: string(benchID(1)),
+		Day: &date.Date{Year: int32(next.Year), Month: int32(next.Month), Day: int32(next.Day)}, //nolint:gosec // calendar values fit in int32
+	})
+	back := marshal(b, &dayplanv1.MoveTaskRequest{
+		ClientId: "c", TaskId: id, BeforeTaskId: string(benchID(365)),
+		Day: &date.Date{Year: int32(parent.Day.Year), Month: int32(parent.Day.Month), Day: int32(parent.Day.Day)}, //nolint:gosec // calendar values fit in int32
+	})
+	moved := false
+	for b.Loop() {
+		if moved {
+			call(b, h, prefix+"MoveTask", back)
+		} else {
+			call(b, h, prefix+"MoveTask", there)
 		}
 		moved = !moved
 	}

@@ -37,19 +37,26 @@ function rows(list: HTMLElement): Map<string, HTMLElement> {
   return byId;
 }
 
+/** Where a row was on screen: its rect, and how far its content (if any) was from its left edge. */
+type Place = { rect: DOMRect; inset: number | null };
+
 /**
  * Records row rects (by [data-id]) before a DOM update and animates rows whose order changed.
  * Call `before()` while the DOM still shows the old order and `play()` once it shows the new one;
- * a row whose ID is `still` is left where it lands (it was dropped there: its drag preview
- * already showed the way). A slide that is still running when the order changes again starts
- * the next one from where the row is on screen.
+ * rows whose IDs are in `still` are left where they land (they were dropped there: their drag
+ * preview already showed the way). A slide that is still running when the order changes again starts
+ * the next one from where the row is on screen. With `content`, a selector for a row's content,
+ * content that moved sideways within its row (an indent or outdent in place) also slides there.
  */
-export function createFlip(list: () => HTMLElement | undefined): {
+export function createFlip(
+  list: () => HTMLElement | undefined,
+  content?: string,
+): {
   before(): void;
-  play(still?: string | null): void;
+  play(still?: readonly string[]): void;
 } {
   /** Where each row was on screen at `before()`, by ID. */
-  let first = new Map<string, DOMRect>();
+  let first = new Map<string, Place>();
   /** The running slides, so a new order starts from where the rows are now. */
   const running = new Map<HTMLElement, Animation>();
 
@@ -58,10 +65,10 @@ export function createFlip(list: () => HTMLElement | undefined): {
       first = new Map();
       const el = list();
       if (!el || cssMs("--motion", MOTION_FALLBACK_MS) <= 0) return;
-      for (const [id, row] of rows(el)) first.set(id, row.getBoundingClientRect());
+      for (const [id, row] of rows(el)) first.set(id, place(row));
     },
 
-    play(still = null) {
+    play(still = []) {
       const was = first;
       first = new Map();
       const el = list();
@@ -75,11 +82,17 @@ export function createFlip(list: () => HTMLElement | undefined): {
       const moves: [HTMLElement, number, number][] = [];
       for (const [id, row] of rows(el)) {
         const from = was.get(id);
-        if (!from || id === still) continue;
-        const to = row.getBoundingClientRect();
-        const dx = from.left - to.left;
-        const dy = from.top - to.top;
+        if (!from || still.includes(id)) continue;
+        const to = place(row);
+        const dx = from.rect.left - to.rect.left;
+        const dy = from.rect.top - to.rect.top;
         if (dx !== 0 || dy !== 0) moves.push([row, dx, dy]);
+        // The content slides sideways within the row from where it was (the row's own slide
+        // carries it along).
+        const inner = content ? row.querySelector<HTMLElement>(content) : null;
+        if (inner && from.inset !== null && to.inset !== null && from.inset !== to.inset) {
+          moves.push([inner, from.inset - to.inset, 0]);
+        }
       }
       for (const [row, dx, dy] of moves) {
         const a = row.animate(
@@ -93,18 +106,36 @@ export function createFlip(list: () => HTMLElement | undefined): {
       }
     },
   };
+
+  /** Where `row` is now, and its content's offset from its left edge. */
+  function place(row: HTMLElement): Place {
+    const rect = row.getBoundingClientRect();
+    const inner = content ? row.querySelector<HTMLElement>(content) : null;
+    return { rect, inset: inner ? inner.getBoundingClientRect().left - rect.left : null };
+  }
 }
 
+/** A row as last shown: its ID, or its ID and its depth in a tree of rows (0 = top level). */
+export type Shown = string | { id: string; depth: number };
+
 /**
- * Whether the rows kept from `prev` to `next` (by ID) are in another order: a reorder, as opposed
- * to rows only coming or going.
+ * Whether the rows kept from `prev` to `next` (by ID) are in another order, or a kept row changed
+ * depth (indented or outdented in place): a reorder, as opposed to rows only coming or going.
  */
-export function reordered(prev: readonly string[], next: readonly string[]): boolean {
-  const kept = new Set(next);
-  const was = prev.filter((id) => kept.has(id));
-  const old = new Set(prev);
-  const now = next.filter((id) => old.has(id));
-  return was.some((id, i) => id !== now[i]);
+export function reordered(prev: readonly Shown[], next: readonly Shown[]): boolean {
+  const depths = new Map(next.map((s) => [idOf(s), depthOf(s)]));
+  const was = prev.filter((s) => depths.has(idOf(s)));
+  const old = new Set(prev.map(idOf));
+  const now = next.filter((s) => old.has(idOf(s)));
+  return was.some((s, i) => idOf(s) !== idOf(now[i]) || depthOf(s) !== depths.get(idOf(s)));
+}
+
+function idOf(s: Shown): string {
+  return typeof s === "string" ? s : s.id;
+}
+
+function depthOf(s: Shown): number {
+  return typeof s === "string" ? 0 : s.depth;
 }
 
 /**

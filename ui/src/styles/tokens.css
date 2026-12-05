@@ -34,12 +34,16 @@
   --radius-bar: 14px;
   --glyph: 14px;
   --glyph-stroke: 1.5px;
+  /* A subtask's indent: one check (17px) and the gap after it, so it lines up with the title. */
+  --indent: 27px;
   /* The gap between a month's day cards. */
   --grid-gap: 6px;
 
   --motion-fast: 120ms;
   --motion: 160ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* The shake of a row a key can't act on (Tab with nowhere to nest); a still ring at reduced motion. */
+  --nudge: 220ms;
   /* Stacking: the bar is 2, popovers above the list and the bar, the notice on top (5). */
   --z-popover: 4;
   /* How long a task completed with show completed off stays visible before it hides. */

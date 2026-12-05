@@ -290,6 +290,16 @@ export async function seedTask(page: Page, title: string, day?: string): Promise
   return res.task.id;
 }
 
+/** Adds a task through the API as the last subtask of `parent` (on its day); returns its ID. */
+export async function seedSubtask(page: Page, title: string, parent: string): Promise<string> {
+  const res = await rpc<{ task: { id: string } }>(page, "AddTask", {
+    clientId: SEED,
+    title,
+    parentTaskId: parent,
+  });
+  return res.task.id;
+}
+
 /** Sets a task's notes through the API under the seed client (no UI undo history). */
 export async function setNotes(page: Page, id: string, notes: string): Promise<void> {
   await rpc(page, "UpdateTask", { clientId: SEED, task: { id, notes }, updateMask: "notes" });

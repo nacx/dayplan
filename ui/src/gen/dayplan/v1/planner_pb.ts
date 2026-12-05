@@ -30,7 +30,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dayplan/v1/planner.proto.
  */
 export const file_dayplan_v1_planner: GenFile = /*@__PURE__*/
-  fileDesc("ChhkYXlwbGFuL3YxL3BsYW5uZXIucHJvdG8SCmRheXBsYW4udjEiPwoIVGFza0xpbmsSDwoHdGFza19pZBgBIAEoCRIiCgRyb2xlGAIgASgOMhQuZGF5cGxhbi52MS5MaW5rUm9sZSLFAwoEVGFzaxIKCgJpZBgBIAEoCRIRCglwYXJlbnRfaWQYAiABKAkSHgoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZRIMCgRyYW5rGAQgASgJEg0KBXRpdGxlGAUgASgJEg0KBW5vdGVzGAYgASgJEiYKCHByaW9yaXR5GAcgASgOMhQuZGF5cGxhbi52MS5Qcmlvcml0eRIgCgVwaGFzZRgIIAEoDjIRLmRheXBsYW4udjEuUGhhc2USKAoNc25vb3plZF91bnRpbBgJIAEoCzIRLmdvb2dsZS50eXBlLkRhdGUSFgoOcG9zdHBvbmVfY291bnQYCiABKAUSLgoKY3JlYXRlZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgMIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMY29tcGxldGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIjCgVsaW5rcxgOIAMoCzIULmRheXBsYW4udjEuVGFza0xpbmsSDwoHYmxvY2tlZBgPIAEoCCKeAQoSR2V0U25hcHNob3RSZXF1ZXN0EicKBGZyb20YASABKAsyES5nb29nbGUudHlwZS5EYXRlQga6SAPIAQESJQoCdG8YAiABKAsyES5nb29nbGUudHlwZS5EYXRlQga6SAPIAQESGgoJcGFnZV9zaXplGAMgASgFQge6SAQaAigAEhwKCnBhZ2VfdG9rZW4YBCABKAlCCLpIBXIDGIAQIoQBChNHZXRTbmFwc2hvdFJlc3BvbnNlEh8KBXRhc2tzGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCRIhCgdyZWxhdGVkGAQgAygLMhAuZGF5cGxhbi52MS5UYXNrIqsBCg5BZGRUYXNrUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgV0aXRsZRgCIAEoCUIKukgHcgUQARjoBxIeCgNkYXkYAyABKAsyES5nb29nbGUudHlwZS5EYXRlEhwKB3Rhc2tfaWQYBCABKAlCC7pICNgBAXIDsAEBEiIKDWFmdGVyX3Rhc2tfaWQYBSABKAlCC7pICNgBAXIDsAEBIkMKD0FkZFRhc2tSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIrUFChFVcGRhdGVUYXNrUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBImCgR0YXNrGAIgASgLMhAuZGF5cGxhbi52MS5UYXNrQga6SAPIAQESlwEKC3VwZGF0ZV9tYXNrGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLkZpZWxkTWFza0JmukhjugFMChV1cGRhdGVfbWFzay5ub25fZW1wdHkSHXVwZGF0ZV9tYXNrIG11c3Qgbm90IGJlIGVtcHR5GhRzaXplKHRoaXMucGF0aHMpID4gMMgBAeIBDhIFdGl0bGUSBW5vdGVzEh0KDGVkaXRfc2Vzc2lvbhgEIAEoCUIHukgEcgIYQDqgA7pInAMaqAEKEXVwZGF0ZV90YXNrLnRpdGxlEix0aXRsZSBtdXN0IGJlIDEuLjEwMDAgY2hhcmFjdGVycyB3aGVuIG1hc2tlZBplISgndGl0bGUnIGluIHRoaXMudXBkYXRlX21hc2sucGF0aHMpIHx8IChzaXplKHRoaXMudGFzay50aXRsZSkgPj0gMSAmJiBzaXplKHRoaXMudGFzay50aXRsZSkgPD0gMTAwMCkaXQoRdXBkYXRlX3Rhc2subm90ZXMSJ25vdGVzIG11c3QgYmUgYXQgbW9zdCAxMDAwMDAgY2hhcmFjdGVycxofc2l6ZSh0aGlzLnRhc2subm90ZXMpIDw9IDEwMDAwMBqPAQoOdXBkYXRlX3Rhc2suaWQSFnRhc2suaWQgbXVzdCBiZSBhIFVVSUQaZXRoaXMudGFzay5pZC5tYXRjaGVzKCdeWzAtOWEtZkEtRl17OH0tWzAtOWEtZkEtRl17NH0tWzAtOWEtZkEtRl17NH0tWzAtOWEtZkEtRl17NH0tWzAtOWEtZkEtRl17MTJ9JCcpIkYKElVwZGF0ZVRhc2tSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIk4KE0NvbXBsZXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiSAoUQ29tcGxldGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJQChVVbmNvbXBsZXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiSgoWVW5jb21wbGV0ZVRhc2tSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIksKEFN0YXJ0VGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiRQoRU3RhcnRUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJKCg9TdG9wVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiRAoQU3RvcFRhc2tSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIpQBChJTZXRQcmlvcml0eVJlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQESOAoIcHJpb3JpdHkYAyABKA4yFC5kYXlwbGFuLnYxLlByaW9yaXR5Qgu6SAjIAQGCAQIQAUgAiAEBQgsKCV9wcmlvcml0eSJHChNTZXRQcmlvcml0eVJlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQi3gUKD01vdmVUYXNrUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgd0YXNrX2lkGAIgASgJQgi6SAVyA7ABARLkAQoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZULDAbpIvwG6AbsBChNtb3ZlX3Rhc2suZGF5LnZhbGlkEjVkYXkgbXVzdCBoYXZlIHllYXIgMS4uOTk5OSwgbW9udGggMS4uMTIgYW5kIGRheSAxLi4zMRptdGhpcy55ZWFyID49IDEgJiYgdGhpcy55ZWFyIDw9IDk5OTkgJiYgdGhpcy5tb250aCA+PSAxICYmIHRoaXMubW9udGggPD0gMTIgJiYgdGhpcy5kYXkgPj0gMSAmJiB0aGlzLmRheSA8PSAzMRIiCg1hZnRlcl90YXNrX2lkGAQgASgJQgu6SAjYAQFyA7ABARIjCg5iZWZvcmVfdGFza19pZBgFIAEoCUILukgI2AEBcgOwAQESHQoMbW92ZV9zZXNzaW9uGAYgASgJQge6SARyAhhAOsICuki+AhqkAQocbW92ZV90YXNrLm5laWdoYm91cl9ub3Rfc2VsZhI5YWZ0ZXJfdGFza19pZCBhbmQgYmVmb3JlX3Rhc2tfaWQgbXVzdCBkaWZmZXIgZnJvbSB0YXNrX2lkGkl0aGlzLmFmdGVyX3Rhc2tfaWQgIT0gdGhpcy50YXNrX2lkICYmIHRoaXMuYmVmb3JlX3Rhc2tfaWQgIT0gdGhpcy50YXNrX2lkGpQBCh1tb3ZlX3Rhc2submVpZ2hib3Vyc19kaXN0aW5jdBIsYWZ0ZXJfdGFza19pZCBhbmQgYmVmb3JlX3Rhc2tfaWQgbXVzdCBkaWZmZXIaRXRoaXMuYWZ0ZXJfdGFza19pZCA9PSAnJyB8fCB0aGlzLmFmdGVyX3Rhc2tfaWQgIT0gdGhpcy5iZWZvcmVfdGFza19pZCJEChBNb3ZlVGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQiTAoRRGVsZXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiJgoSRGVsZXRlVGFza1Jlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgEIisKC1VuZG9SZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAIlkKDFVuZG9SZXNwb25zZRIiCgh1cHNlcnRlZBgBIAMoCzIQLmRheXBsYW4udjEuVGFzaxITCgtyZW1vdmVkX2lkcxgCIAMoCRIQCghyZXZpc2lvbhgDIAEoBCIrCgtSZWRvUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQCJZCgxSZWRvUmVzcG9uc2USIgoIdXBzZXJ0ZWQYASADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEwoLcmVtb3ZlZF9pZHMYAiADKAkSEAoIcmV2aXNpb24YAyABKAQiFQoTV2F0Y2hDaGFuZ2VzUmVxdWVzdCJ7ChRXYXRjaENoYW5nZXNSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoBBIYChBvcmlnaW5fY2xpZW50X2lkGAIgASgJEiIKCHVwc2VydGVkGAMgAygLMhAuZGF5cGxhbi52MS5UYXNrEhMKC3JlbW92ZWRfaWRzGAQgAygJIhgKFkdldFBlbmRpbmdDb3VudFJlcXVlc3QiKAoXR2V0UGVuZGluZ0NvdW50UmVzcG9uc2USDQoFY291bnQYASABKAUiGgoYV2F0Y2hQZW5kaW5nQ291bnRSZXF1ZXN0IioKGVdhdGNoUGVuZGluZ0NvdW50UmVzcG9uc2USDQoFY291bnQYASABKAUimAIKEExpbmtUYXNrc1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQESJgoUcHJlcmVxdWlzaXRlX3Rhc2tfaWQYAyABKAlCCLpIBXIDsAEBEi4KBGtpbmQYBCABKA4yFC5kYXlwbGFuLnYxLkxpbmtLaW5kQgq6SAeCAQQQASAAOnO6SHAabgoTbGlua190YXNrcy5kaXN0aW5jdBIsdGFza19pZCBhbmQgcHJlcmVxdWlzaXRlX3Rhc2tfaWQgbXVzdCBkaWZmZXIaKXRoaXMudGFza19pZCAhPSB0aGlzLnByZXJlcXVpc2l0ZV90YXNrX2lkIkkKEUxpbmtUYXNrc1Jlc3BvbnNlEiIKCHVwc2VydGVkGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEItcBChJVbmxpbmtUYXNrc1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQESHwoNb3RoZXJfdGFza19pZBgDIAEoCUIIukgFcgOwAQE6Z7pIZBpiChV1bmxpbmtfdGFza3MuZGlzdGluY3QSJXRhc2tfaWQgYW5kIG90aGVyX3Rhc2tfaWQgbXVzdCBkaWZmZXIaInRoaXMudGFza19pZCAhPSB0aGlzLm90aGVyX3Rhc2tfaWQiSwoTVW5saW5rVGFza3NSZXNwb25zZRIiCgh1cHNlcnRlZBgBIAMoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCLkAgobU2VhcmNoTGlua0NhbmRpZGF0ZXNSZXF1ZXN0EhkKB3Rhc2tfaWQYASABKAlCCLpIBXIDsAEBEhcKBXF1ZXJ5GAIgASgJQgi6SAVyAxjoBxL0AQoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZULTAbpIzwG6AcgBCiBzZWFyY2hfbGlua19jYW5kaWRhdGVzLmRheS52YWxpZBI1ZGF5IG11c3QgaGF2ZSB5ZWFyIDEuLjk5OTksIG1vbnRoIDEuLjEyIGFuZCBkYXkgMS4uMzEabXRoaXMueWVhciA+PSAxICYmIHRoaXMueWVhciA8PSA5OTk5ICYmIHRoaXMubW9udGggPj0gMSAmJiB0aGlzLm1vbnRoIDw9IDEyICYmIHRoaXMuZGF5ID49IDEgJiYgdGhpcy5kYXkgPD0gMzHIAQESGgoJcGFnZV9zaXplGAQgASgFQge6SAQaAigAIkYKDUxpbmtDYW5kaWRhdGUSHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIVCg1jcmVhdGVzX2N5Y2xlGAIgASgIIk0KHFNlYXJjaExpbmtDYW5kaWRhdGVzUmVzcG9uc2USLQoKY2FuZGlkYXRlcxgBIAMoCzIZLmRheXBsYW4udjEuTGlua0NhbmRpZGF0ZSpeCghQcmlvcml0eRIYChRQUklPUklUWV9VTlNQRUNJRklFRBAAEhAKDFBSSU9SSVRZX0xPVxABEhMKD1BSSU9SSVRZX01FRElVTRACEhEKDVBSSU9SSVRZX0hJR0gQAypPCgVQaGFzZRIVChFQSEFTRV9VTlNQRUNJRklFRBAAEg4KClBIQVNFX1RPRE8QARIPCgtQSEFTRV9ET0lORxACEg4KClBIQVNFX0RPTkUQAypZCghMaW5rS2luZBIZChVMSU5LX0tJTkRfVU5TUEVDSUZJRUQQABIYChRMSU5LX0tJTkRfQkxPQ0tFRF9CWRABEhgKFExJTktfS0lORF9ERVBFTkRTX09OEAIqiAEKCExpbmtSb2xlEhkKFUxJTktfUk9MRV9VTlNQRUNJRklFRBAAEhgKFExJTktfUk9MRV9CTE9DS0VEX0JZEAESFAoQTElOS19ST0xFX0JMT0NLUxACEhgKFExJTktfUk9MRV9ERVBFTkRTX09OEAMSFwoTTElOS19ST0xFX05FRURFRF9CWRAEMtUPCg5QbGFubmVyU2VydmljZRJnCgtHZXRTbmFwc2hvdBIeLmRheXBsYW4udjEuR2V0U25hcHNob3RSZXF1ZXN0Gh8uZGF5cGxhbi52MS5HZXRTbmFwc2hvdFJlc3BvbnNlIheQAgGC0+STAg4SDC92MS9zbmFwc2hvdBJYCgdBZGRUYXNrEhouZGF5cGxhbi52MS5BZGRUYXNrUmVxdWVzdBobLmRheXBsYW4udjEuQWRkVGFza1Jlc3BvbnNlIhSC0+STAg46ASoiCS92MS90YXNrcxJuCgpVcGRhdGVUYXNrEh0uZGF5cGxhbi52MS5VcGRhdGVUYXNrUmVxdWVzdBoeLmRheXBsYW4udjEuVXBkYXRlVGFza1Jlc3BvbnNlIiGC0+STAhs6BHRhc2syEy92MS90YXNrcy97dGFzay5pZH0SegoMQ29tcGxldGVUYXNrEh8uZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXF1ZXN0GiAuZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXNwb25zZSIngtPkkwIhOgEqIhwvdjEvdGFza3Mve3Rhc2tfaWR9OmNvbXBsZXRlEoIBCg5VbmNvbXBsZXRlVGFzaxIhLmRheXBsYW4udjEuVW5jb21wbGV0ZVRhc2tSZXF1ZXN0GiIuZGF5cGxhbi52MS5VbmNvbXBsZXRlVGFza1Jlc3BvbnNlIimC0+STAiM6ASoiHi92MS90YXNrcy97dGFza19pZH06dW5jb21wbGV0ZRJuCglTdGFydFRhc2sSHC5kYXlwbGFuLnYxLlN0YXJ0VGFza1JlcXVlc3QaHS5kYXlwbGFuLnYxLlN0YXJ0VGFza1Jlc3BvbnNlIiSC0+STAh46ASoiGS92MS90YXNrcy97dGFza19pZH06c3RhcnQSagoIU3RvcFRhc2sSGy5kYXlwbGFuLnYxLlN0b3BUYXNrUmVxdWVzdBocLmRheXBsYW4udjEuU3RvcFRhc2tSZXNwb25zZSIjgtPkkwIdOgEqIhgvdjEvdGFza3Mve3Rhc2tfaWR9OnN0b3ASegoLU2V0UHJpb3JpdHkSHi5kYXlwbGFuLnYxLlNldFByaW9yaXR5UmVxdWVzdBofLmRheXBsYW4udjEuU2V0UHJpb3JpdHlSZXNwb25zZSIqgtPkkwIkOgEqIh8vdjEvdGFza3Mve3Rhc2tfaWR9OnNldFByaW9yaXR5EmoKCE1vdmVUYXNrEhsuZGF5cGxhbi52MS5Nb3ZlVGFza1JlcXVlc3QaHC5kYXlwbGFuLnYxLk1vdmVUYXNrUmVzcG9uc2UiI4LT5JMCHToBKiIYL3YxL3Rhc2tzL3t0YXNrX2lkfTptb3ZlEmgKCkRlbGV0ZVRhc2sSHS5kYXlwbGFuLnYxLkRlbGV0ZVRhc2tSZXF1ZXN0Gh4uZGF5cGxhbi52MS5EZWxldGVUYXNrUmVzcG9uc2UiG4LT5JMCFSoTL3YxL3Rhc2tzL3t0YXNrX2lkfRJWCgRVbmRvEhcuZGF5cGxhbi52MS5VbmRvUmVxdWVzdBoYLmRheXBsYW4udjEuVW5kb1Jlc3BvbnNlIhuC0+STAhU6ASoiEC92MS9oaXN0b3J5OnVuZG8SVgoEUmVkbxIXLmRheXBsYW4udjEuUmVkb1JlcXVlc3QaGC5kYXlwbGFuLnYxLlJlZG9SZXNwb25zZSIbgtPkkwIVOgEqIhAvdjEvaGlzdG9yeTpyZWRvElMKDFdhdGNoQ2hhbmdlcxIfLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVxdWVzdBogLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVzcG9uc2UwARJ3Cg9HZXRQZW5kaW5nQ291bnQSIi5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlcXVlc3QaIy5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlc3BvbnNlIhuQAgGC0+STAhISEC92MS9wZW5kaW5nQ291bnQSYgoRV2F0Y2hQZW5kaW5nQ291bnQSJC5kYXlwbGFuLnYxLldhdGNoUGVuZGluZ0NvdW50UmVxdWVzdBolLmRheXBsYW4udjEuV2F0Y2hQZW5kaW5nQ291bnRSZXNwb25zZTABEm0KCUxpbmtUYXNrcxIcLmRheXBsYW4udjEuTGlua1Rhc2tzUmVxdWVzdBodLmRheXBsYW4udjEuTGlua1Rhc2tzUmVzcG9uc2UiI4LT5JMCHToBKiIYL3YxL3Rhc2tzL3t0YXNrX2lkfTpsaW5rEnUKC1VubGlua1Rhc2tzEh4uZGF5cGxhbi52MS5VbmxpbmtUYXNrc1JlcXVlc3QaHy5kYXlwbGFuLnYxLlVubGlua1Rhc2tzUmVzcG9uc2UiJYLT5JMCHzoBKiIaL3YxL3Rhc2tzL3t0YXNrX2lkfTp1bmxpbmsSmAEKFFNlYXJjaExpbmtDYW5kaWRhdGVzEicuZGF5cGxhbi52MS5TZWFyY2hMaW5rQ2FuZGlkYXRlc1JlcXVlc3QaKC5kYXlwbGFuLnYxLlNlYXJjaExpbmtDYW5kaWRhdGVzUmVzcG9uc2UiLZACAYLT5JMCJBIiL3YxL3Rhc2tzL3t0YXNrX2lkfS9saW5rQ2FuZGlkYXRlc0KdAQoOY29tLmRheXBsYW4udjFCDFBsYW5uZXJQcm90b1ABWjRnaXRodWIuY29tL25hY3gvZGF5cGxhbi9hcGkvZ2VuL2RheXBsYW4vdjE7ZGF5cGxhbnYxogIDRFhYqgIKRGF5cGxhbi5WMcoCCkRheXBsYW5cVjHiAhZEYXlwbGFuXFYxXEdQQk1ldGFkYXRh6gILRGF5cGxhbjo6VjFiBnByb3RvMw", [file_buf_validate_validate, file_google_api_annotations, file_google_protobuf_field_mask, file_google_protobuf_timestamp, file_google_type_date]);
+  fileDesc("ChhkYXlwbGFuL3YxL3BsYW5uZXIucHJvdG8SCmRheXBsYW4udjEiPwoIVGFza0xpbmsSDwoHdGFza19pZBgBIAEoCRIiCgRyb2xlGAIgASgOMhQuZGF5cGxhbi52MS5MaW5rUm9sZSL3AwoEVGFzaxIKCgJpZBgBIAEoCRIRCglwYXJlbnRfaWQYAiABKAkSHgoDZGF5GAMgASgLMhEuZ29vZ2xlLnR5cGUuRGF0ZRIMCgRyYW5rGAQgASgJEg0KBXRpdGxlGAUgASgJEg0KBW5vdGVzGAYgASgJEiYKCHByaW9yaXR5GAcgASgOMhQuZGF5cGxhbi52MS5Qcmlvcml0eRIgCgVwaGFzZRgIIAEoDjIRLmRheXBsYW4udjEuUGhhc2USKAoNc25vb3plZF91bnRpbBgJIAEoCzIRLmdvb2dsZS50eXBlLkRhdGUSFgoOcG9zdHBvbmVfY291bnQYCiABKAUSLgoKY3JlYXRlZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgMIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMY29tcGxldGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIjCgVsaW5rcxgOIAMoCzIULmRheXBsYW4udjEuVGFza0xpbmsSDwoHYmxvY2tlZBgPIAEoCBIRCgljb2xsYXBzZWQYECABKAgSHQoVY29tcGxldGVkX3dpdGhfcGFyZW50GBEgASgIIp4BChJHZXRTbmFwc2hvdFJlcXVlc3QSJwoEZnJvbRgBIAEoCzIRLmdvb2dsZS50eXBlLkRhdGVCBrpIA8gBARIlCgJ0bxgCIAEoCzIRLmdvb2dsZS50eXBlLkRhdGVCBrpIA8gBARIaCglwYWdlX3NpemUYAyABKAVCB7pIBBoCKAASHAoKcGFnZV90b2tlbhgEIAEoCUIIukgFcgMYgBAihAEKE0dldFNuYXBzaG90UmVzcG9uc2USHwoFdGFza3MYASADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQSFwoPbmV4dF9wYWdlX3Rva2VuGAMgASgJEiEKB3JlbGF0ZWQYBCADKAsyEC5kYXlwbGFuLnYxLlRhc2si9AMKDkFkZFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKBXRpdGxlGAIgASgJQgq6SAdyBRABGOgHEh4KA2RheRgDIAEoCzIRLmdvb2dsZS50eXBlLkRhdGUSHAoHdGFza19pZBgEIAEoCUILukgI2AEBcgOwAQESIgoNYWZ0ZXJfdGFza19pZBgFIAEoCUILukgI2AEBcgOwAQESIwoOcGFyZW50X3Rhc2tfaWQYBiABKAlCC7pICNgBAXIDsAEBOqECukidAhqFAQoYYWRkX3Rhc2sucGFyZW50X25vdF9zZWxmEidwYXJlbnRfdGFza19pZCBtdXN0IGRpZmZlciBmcm9tIHRhc2tfaWQaQHRoaXMucGFyZW50X3Rhc2tfaWQgPT0gJycgfHwgdGhpcy5wYXJlbnRfdGFza19pZCAhPSB0aGlzLnRhc2tfaWQakgEKGWFkZF90YXNrLmFmdGVyX25vdF9wYXJlbnQSLWFmdGVyX3Rhc2tfaWQgbXVzdCBkaWZmZXIgZnJvbSBwYXJlbnRfdGFza19pZBpGdGhpcy5wYXJlbnRfdGFza19pZCA9PSAnJyB8fCB0aGlzLmFmdGVyX3Rhc2tfaWQgIT0gdGhpcy5wYXJlbnRfdGFza19pZCJDCg9BZGRUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCK1BQoRVXBkYXRlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASJgoEdGFzaxgCIAEoCzIQLmRheXBsYW4udjEuVGFza0IGukgDyAEBEpcBCgt1cGRhdGVfbWFzaxgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5GaWVsZE1hc2tCZrpIY7oBTAoVdXBkYXRlX21hc2subm9uX2VtcHR5Eh11cGRhdGVfbWFzayBtdXN0IG5vdCBiZSBlbXB0eRoUc2l6ZSh0aGlzLnBhdGhzKSA+IDDIAQHiAQ4SBXRpdGxlEgVub3RlcxIdCgxlZGl0X3Nlc3Npb24YBCABKAlCB7pIBHICGEA6oAO6SJwDGqgBChF1cGRhdGVfdGFzay50aXRsZRIsdGl0bGUgbXVzdCBiZSAxLi4xMDAwIGNoYXJhY3RlcnMgd2hlbiBtYXNrZWQaZSEoJ3RpdGxlJyBpbiB0aGlzLnVwZGF0ZV9tYXNrLnBhdGhzKSB8fCAoc2l6ZSh0aGlzLnRhc2sudGl0bGUpID49IDEgJiYgc2l6ZSh0aGlzLnRhc2sudGl0bGUpIDw9IDEwMDApGl0KEXVwZGF0ZV90YXNrLm5vdGVzEidub3RlcyBtdXN0IGJlIGF0IG1vc3QgMTAwMDAwIGNoYXJhY3RlcnMaH3NpemUodGhpcy50YXNrLm5vdGVzKSA8PSAxMDAwMDAajwEKDnVwZGF0ZV90YXNrLmlkEhZ0YXNrLmlkIG11c3QgYmUgYSBVVUlEGmV0aGlzLnRhc2suaWQubWF0Y2hlcygnXlswLTlhLWZBLUZdezh9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezEyfSQnKSJGChJVcGRhdGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCJOChNDb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBImwKFENvbXBsZXRlVGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQSIgoIdXBzZXJ0ZWQYAyADKAsyEC5kYXlwbGFuLnYxLlRhc2siUAoVVW5jb21wbGV0ZVRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBIm4KFlVuY29tcGxldGVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBBIiCgh1cHNlcnRlZBgDIAMoCzIQLmRheXBsYW4udjEuVGFzayJLChBTdGFydFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBImkKEVN0YXJ0VGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQSIgoIdXBzZXJ0ZWQYAyADKAsyEC5kYXlwbGFuLnYxLlRhc2siSgoPU3RvcFRhc2tSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBImgKEFN0b3BUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBBIiCgh1cHNlcnRlZBgDIAMoCzIQLmRheXBsYW4udjEuVGFzayKUAQoSU2V0UHJpb3JpdHlSZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAEhkKB3Rhc2tfaWQYAiABKAlCCLpIBXIDsAEBEjgKCHByaW9yaXR5GAMgASgOMhQuZGF5cGxhbi52MS5Qcmlvcml0eUILukgIyAEBggECEAFIAIgBAUILCglfcHJpb3JpdHkiRwoTU2V0UHJpb3JpdHlSZXNwb25zZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIqsKCg9Nb3ZlVGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQES5AEKA2RheRgDIAEoCzIRLmdvb2dsZS50eXBlLkRhdGVCwwG6SL8BugG7AQoTbW92ZV90YXNrLmRheS52YWxpZBI1ZGF5IG11c3QgaGF2ZSB5ZWFyIDEuLjk5OTksIG1vbnRoIDEuLjEyIGFuZCBkYXkgMS4uMzEabXRoaXMueWVhciA+PSAxICYmIHRoaXMueWVhciA8PSA5OTk5ICYmIHRoaXMubW9udGggPj0gMSAmJiB0aGlzLm1vbnRoIDw9IDEyICYmIHRoaXMuZGF5ID49IDEgJiYgdGhpcy5kYXkgPD0gMzESIgoNYWZ0ZXJfdGFza19pZBgEIAEoCUILukgI2AEBcgOwAQESIwoOYmVmb3JlX3Rhc2tfaWQYBSABKAlCC7pICNgBAXIDsAEBEh0KDG1vdmVfc2Vzc2lvbhgGIAEoCUIHukgEcgIYQBLvAQoOcGFyZW50X3Rhc2tfaWQYByABKAlC0QG6SM0BugHJAQombW92ZV90YXNrLnBhcmVudF90YXNrX2lkLnV1aWRfb3JfZW1wdHkSMnBhcmVudF90YXNrX2lkIG11c3QgYmUgZW1wdHkgKHRvcCBsZXZlbCkgb3IgYSBVVUlEGmt0aGlzID09ICcnIHx8IHRoaXMubWF0Y2hlcygnXlswLTlhLWZBLUZdezh9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezR9LVswLTlhLWZBLUZdezEyfSQnKUgAiAEBOooFukiGBRqkAQocbW92ZV90YXNrLm5laWdoYm91cl9ub3Rfc2VsZhI5YWZ0ZXJfdGFza19pZCBhbmQgYmVmb3JlX3Rhc2tfaWQgbXVzdCBkaWZmZXIgZnJvbSB0YXNrX2lkGkl0aGlzLmFmdGVyX3Rhc2tfaWQgIT0gdGhpcy50YXNrX2lkICYmIHRoaXMuYmVmb3JlX3Rhc2tfaWQgIT0gdGhpcy50YXNrX2lkGpQBCh1tb3ZlX3Rhc2submVpZ2hib3Vyc19kaXN0aW5jdBIsYWZ0ZXJfdGFza19pZCBhbmQgYmVmb3JlX3Rhc2tfaWQgbXVzdCBkaWZmZXIaRXRoaXMuYWZ0ZXJfdGFza19pZCA9PSAnJyB8fCB0aGlzLmFmdGVyX3Rhc2tfaWQgIT0gdGhpcy5iZWZvcmVfdGFza19pZBppChltb3ZlX3Rhc2sucGFyZW50X25vdF9zZWxmEidwYXJlbnRfdGFza19pZCBtdXN0IGRpZmZlciBmcm9tIHRhc2tfaWQaI3RoaXMucGFyZW50X3Rhc2tfaWQgIT0gdGhpcy50YXNrX2lkGtoBCh5tb3ZlX3Rhc2submVpZ2hib3VyX25vdF9wYXJlbnQSQGFmdGVyX3Rhc2tfaWQgYW5kIGJlZm9yZV90YXNrX2lkIG11c3QgZGlmZmVyIGZyb20gcGFyZW50X3Rhc2tfaWQadnRoaXMucGFyZW50X3Rhc2tfaWQgPT0gJycgfHwgKHRoaXMuYWZ0ZXJfdGFza19pZCAhPSB0aGlzLnBhcmVudF90YXNrX2lkICYmIHRoaXMuYmVmb3JlX3Rhc2tfaWQgIT0gdGhpcy5wYXJlbnRfdGFza19pZClCEQoPX3BhcmVudF90YXNrX2lkImgKEE1vdmVUYXNrUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBBIiCgh1cHNlcnRlZBgDIAMoCzIQLmRheXBsYW4udjEuVGFzayJMChFEZWxldGVUYXNrUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgd0YXNrX2lkGAIgASgJQgi6SAVyA7ABASI7ChJEZWxldGVUYXNrUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAQSEwoLcmVtb3ZlZF9pZHMYAiADKAkiKwoLVW5kb1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEAiWQoMVW5kb1Jlc3BvbnNlEiIKCHVwc2VydGVkGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhMKC3JlbW92ZWRfaWRzGAIgAygJEhAKCHJldmlzaW9uGAMgASgEIisKC1JlZG9SZXF1ZXN0EhwKCWNsaWVudF9pZBgBIAEoCUIJukgGcgQQARhAIlkKDFJlZG9SZXNwb25zZRIiCgh1cHNlcnRlZBgBIAMoCzIQLmRheXBsYW4udjEuVGFzaxITCgtyZW1vdmVkX2lkcxgCIAMoCRIQCghyZXZpc2lvbhgDIAEoBCIVChNXYXRjaENoYW5nZXNSZXF1ZXN0InsKFFdhdGNoQ2hhbmdlc1Jlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgEEhgKEG9yaWdpbl9jbGllbnRfaWQYAiABKAkSIgoIdXBzZXJ0ZWQYAyADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEwoLcmVtb3ZlZF9pZHMYBCADKAkiGAoWR2V0UGVuZGluZ0NvdW50UmVxdWVzdCIoChdHZXRQZW5kaW5nQ291bnRSZXNwb25zZRINCgVjb3VudBgBIAEoBSIaChhXYXRjaFBlbmRpbmdDb3VudFJlcXVlc3QiKgoZV2F0Y2hQZW5kaW5nQ291bnRSZXNwb25zZRINCgVjb3VudBgBIAEoBSKYAgoQTGlua1Rhc2tzUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgd0YXNrX2lkGAIgASgJQgi6SAVyA7ABARImChRwcmVyZXF1aXNpdGVfdGFza19pZBgDIAEoCUIIukgFcgOwAQESLgoEa2luZBgEIAEoDjIULmRheXBsYW4udjEuTGlua0tpbmRCCrpIB4IBBBABIAA6c7pIcBpuChNsaW5rX3Rhc2tzLmRpc3RpbmN0Eix0YXNrX2lkIGFuZCBwcmVyZXF1aXNpdGVfdGFza19pZCBtdXN0IGRpZmZlchopdGhpcy50YXNrX2lkICE9IHRoaXMucHJlcmVxdWlzaXRlX3Rhc2tfaWQiSQoRTGlua1Rhc2tzUmVzcG9uc2USIgoIdXBzZXJ0ZWQYASADKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQi1wEKElVubGlua1Rhc2tzUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgd0YXNrX2lkGAIgASgJQgi6SAVyA7ABARIfCg1vdGhlcl90YXNrX2lkGAMgASgJQgi6SAVyA7ABATpnukhkGmIKFXVubGlua190YXNrcy5kaXN0aW5jdBIldGFza19pZCBhbmQgb3RoZXJfdGFza19pZCBtdXN0IGRpZmZlchoidGhpcy50YXNrX2lkICE9IHRoaXMub3RoZXJfdGFza19pZCJLChNVbmxpbmtUYXNrc1Jlc3BvbnNlEiIKCHVwc2VydGVkGAEgAygLMhAuZGF5cGxhbi52MS5UYXNrEhAKCHJldmlzaW9uGAIgASgEIuQCChtTZWFyY2hMaW5rQ2FuZGlkYXRlc1JlcXVlc3QSGQoHdGFza19pZBgBIAEoCUIIukgFcgOwAQESFwoFcXVlcnkYAiABKAlCCLpIBXIDGOgHEvQBCgNkYXkYAyABKAsyES5nb29nbGUudHlwZS5EYXRlQtMBukjPAboByAEKIHNlYXJjaF9saW5rX2NhbmRpZGF0ZXMuZGF5LnZhbGlkEjVkYXkgbXVzdCBoYXZlIHllYXIgMS4uOTk5OSwgbW9udGggMS4uMTIgYW5kIGRheSAxLi4zMRptdGhpcy55ZWFyID49IDEgJiYgdGhpcy55ZWFyIDw9IDk5OTkgJiYgdGhpcy5tb250aCA+PSAxICYmIHRoaXMubW9udGggPD0gMTIgJiYgdGhpcy5kYXkgPj0gMSAmJiB0aGlzLmRheSA8PSAzMcgBARIaCglwYWdlX3NpemUYBCABKAVCB7pIBBoCKAAiRgoNTGlua0NhbmRpZGF0ZRIeCgR0YXNrGAEgASgLMhAuZGF5cGxhbi52MS5UYXNrEhUKDWNyZWF0ZXNfY3ljbGUYAiABKAgiTQocU2VhcmNoTGlua0NhbmRpZGF0ZXNSZXNwb25zZRItCgpjYW5kaWRhdGVzGAEgAygLMhkuZGF5cGxhbi52MS5MaW5rQ2FuZGlkYXRlItwBCg9OZXN0VGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQESIAoOcGFyZW50X3Rhc2tfaWQYAyABKAlCCLpIBXIDsAEBOm66SGsaaQoZbmVzdF90YXNrLnBhcmVudF9ub3Rfc2VsZhIncGFyZW50X3Rhc2tfaWQgbXVzdCBkaWZmZXIgZnJvbSB0YXNrX2lkGiN0aGlzLnBhcmVudF90YXNrX2lkICE9IHRoaXMudGFza19pZCJoChBOZXN0VGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQSIgoIdXBzZXJ0ZWQYAyADKAsyEC5kYXlwbGFuLnYxLlRhc2siTAoRVW5uZXN0VGFza1JlcXVlc3QSHAoJY2xpZW50X2lkGAEgASgJQgm6SAZyBBABGEASGQoHdGFza19pZBgCIAEoCUIIukgFcgOwAQEiagoSVW5uZXN0VGFza1Jlc3BvbnNlEh4KBHRhc2sYASABKAsyEC5kYXlwbGFuLnYxLlRhc2sSEAoIcmV2aXNpb24YAiABKAQSIgoIdXBzZXJ0ZWQYAyADKAsyEC5kYXlwbGFuLnYxLlRhc2sifAoTU2V0Q29sbGFwc2VkUmVxdWVzdBIcCgljbGllbnRfaWQYASABKAlCCbpIBnIEEAEYQBIZCgd0YXNrX2lkGAIgASgJQgi6SAVyA7ABARIeCgljb2xsYXBzZWQYAyABKAhCBrpIA8gBAUgAiAEBQgwKCl9jb2xsYXBzZWQiSAoUU2V0Q29sbGFwc2VkUmVzcG9uc2USHgoEdGFzaxgBIAEoCzIQLmRheXBsYW4udjEuVGFzaxIQCghyZXZpc2lvbhgCIAEoBCpeCghQcmlvcml0eRIYChRQUklPUklUWV9VTlNQRUNJRklFRBAAEhAKDFBSSU9SSVRZX0xPVxABEhMKD1BSSU9SSVRZX01FRElVTRACEhEKDVBSSU9SSVRZX0hJR0gQAypPCgVQaGFzZRIVChFQSEFTRV9VTlNQRUNJRklFRBAAEg4KClBIQVNFX1RPRE8QARIPCgtQSEFTRV9ET0lORxACEg4KClBIQVNFX0RPTkUQAypZCghMaW5rS2luZBIZChVMSU5LX0tJTkRfVU5TUEVDSUZJRUQQABIYChRMSU5LX0tJTkRfQkxPQ0tFRF9CWRABEhgKFExJTktfS0lORF9ERVBFTkRTX09OEAIqiAEKCExpbmtSb2xlEhkKFUxJTktfUk9MRV9VTlNQRUNJRklFRBAAEhgKFExJTktfUk9MRV9CTE9DS0VEX0JZEAESFAoQTElOS19ST0xFX0JMT0NLUxACEhgKFExJTktfUk9MRV9ERVBFTkRTX09OEAMSFwoTTElOS19ST0xFX05FRURFRF9CWRAEMrUSCg5QbGFubmVyU2VydmljZRJnCgtHZXRTbmFwc2hvdBIeLmRheXBsYW4udjEuR2V0U25hcHNob3RSZXF1ZXN0Gh8uZGF5cGxhbi52MS5HZXRTbmFwc2hvdFJlc3BvbnNlIheQAgGC0+STAg4SDC92MS9zbmFwc2hvdBJYCgdBZGRUYXNrEhouZGF5cGxhbi52MS5BZGRUYXNrUmVxdWVzdBobLmRheXBsYW4udjEuQWRkVGFza1Jlc3BvbnNlIhSC0+STAg46ASoiCS92MS90YXNrcxJuCgpVcGRhdGVUYXNrEh0uZGF5cGxhbi52MS5VcGRhdGVUYXNrUmVxdWVzdBoeLmRheXBsYW4udjEuVXBkYXRlVGFza1Jlc3BvbnNlIiGC0+STAhs6BHRhc2syEy92MS90YXNrcy97dGFzay5pZH0SegoMQ29tcGxldGVUYXNrEh8uZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXF1ZXN0GiAuZGF5cGxhbi52MS5Db21wbGV0ZVRhc2tSZXNwb25zZSIngtPkkwIhOgEqIhwvdjEvdGFza3Mve3Rhc2tfaWR9OmNvbXBsZXRlEoIBCg5VbmNvbXBsZXRlVGFzaxIhLmRheXBsYW4udjEuVW5jb21wbGV0ZVRhc2tSZXF1ZXN0GiIuZGF5cGxhbi52MS5VbmNvbXBsZXRlVGFza1Jlc3BvbnNlIimC0+STAiM6ASoiHi92MS90YXNrcy97dGFza19pZH06dW5jb21wbGV0ZRJuCglTdGFydFRhc2sSHC5kYXlwbGFuLnYxLlN0YXJ0VGFza1JlcXVlc3QaHS5kYXlwbGFuLnYxLlN0YXJ0VGFza1Jlc3BvbnNlIiSC0+STAh46ASoiGS92MS90YXNrcy97dGFza19pZH06c3RhcnQSagoIU3RvcFRhc2sSGy5kYXlwbGFuLnYxLlN0b3BUYXNrUmVxdWVzdBocLmRheXBsYW4udjEuU3RvcFRhc2tSZXNwb25zZSIjgtPkkwIdOgEqIhgvdjEvdGFza3Mve3Rhc2tfaWR9OnN0b3ASegoLU2V0UHJpb3JpdHkSHi5kYXlwbGFuLnYxLlNldFByaW9yaXR5UmVxdWVzdBofLmRheXBsYW4udjEuU2V0UHJpb3JpdHlSZXNwb25zZSIqgtPkkwIkOgEqIh8vdjEvdGFza3Mve3Rhc2tfaWR9OnNldFByaW9yaXR5EmoKCE1vdmVUYXNrEhsuZGF5cGxhbi52MS5Nb3ZlVGFza1JlcXVlc3QaHC5kYXlwbGFuLnYxLk1vdmVUYXNrUmVzcG9uc2UiI4LT5JMCHToBKiIYL3YxL3Rhc2tzL3t0YXNrX2lkfTptb3ZlEmgKCkRlbGV0ZVRhc2sSHS5kYXlwbGFuLnYxLkRlbGV0ZVRhc2tSZXF1ZXN0Gh4uZGF5cGxhbi52MS5EZWxldGVUYXNrUmVzcG9uc2UiG4LT5JMCFSoTL3YxL3Rhc2tzL3t0YXNrX2lkfRJWCgRVbmRvEhcuZGF5cGxhbi52MS5VbmRvUmVxdWVzdBoYLmRheXBsYW4udjEuVW5kb1Jlc3BvbnNlIhuC0+STAhU6ASoiEC92MS9oaXN0b3J5OnVuZG8SVgoEUmVkbxIXLmRheXBsYW4udjEuUmVkb1JlcXVlc3QaGC5kYXlwbGFuLnYxLlJlZG9SZXNwb25zZSIbgtPkkwIVOgEqIhAvdjEvaGlzdG9yeTpyZWRvElMKDFdhdGNoQ2hhbmdlcxIfLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVxdWVzdBogLmRheXBsYW4udjEuV2F0Y2hDaGFuZ2VzUmVzcG9uc2UwARJ3Cg9HZXRQZW5kaW5nQ291bnQSIi5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlcXVlc3QaIy5kYXlwbGFuLnYxLkdldFBlbmRpbmdDb3VudFJlc3BvbnNlIhuQAgGC0+STAhISEC92MS9wZW5kaW5nQ291bnQSYgoRV2F0Y2hQZW5kaW5nQ291bnQSJC5kYXlwbGFuLnYxLldhdGNoUGVuZGluZ0NvdW50UmVxdWVzdBolLmRheXBsYW4udjEuV2F0Y2hQZW5kaW5nQ291bnRSZXNwb25zZTABEm0KCUxpbmtUYXNrcxIcLmRheXBsYW4udjEuTGlua1Rhc2tzUmVxdWVzdBodLmRheXBsYW4udjEuTGlua1Rhc2tzUmVzcG9uc2UiI4LT5JMCHToBKiIYL3YxL3Rhc2tzL3t0YXNrX2lkfTpsaW5rEnUKC1VubGlua1Rhc2tzEh4uZGF5cGxhbi52MS5VbmxpbmtUYXNrc1JlcXVlc3QaHy5kYXlwbGFuLnYxLlVubGlua1Rhc2tzUmVzcG9uc2UiJYLT5JMCHzoBKiIaL3YxL3Rhc2tzL3t0YXNrX2lkfTp1bmxpbmsSmAEKFFNlYXJjaExpbmtDYW5kaWRhdGVzEicuZGF5cGxhbi52MS5TZWFyY2hMaW5rQ2FuZGlkYXRlc1JlcXVlc3QaKC5kYXlwbGFuLnYxLlNlYXJjaExpbmtDYW5kaWRhdGVzUmVzcG9uc2UiLZACAYLT5JMCJBIiL3YxL3Rhc2tzL3t0YXNrX2lkfS9saW5rQ2FuZGlkYXRlcxJqCghOZXN0VGFzaxIbLmRheXBsYW4udjEuTmVzdFRhc2tSZXF1ZXN0GhwuZGF5cGxhbi52MS5OZXN0VGFza1Jlc3BvbnNlIiOC0+STAh06ASoiGC92MS90YXNrcy97dGFza19pZH06bmVzdBJyCgpVbm5lc3RUYXNrEh0uZGF5cGxhbi52MS5Vbm5lc3RUYXNrUmVxdWVzdBoeLmRheXBsYW4udjEuVW5uZXN0VGFza1Jlc3BvbnNlIiWC0+STAh86ASoiGi92MS90YXNrcy97dGFza19pZH06dW5uZXN0En4KDFNldENvbGxhcHNlZBIfLmRheXBsYW4udjEuU2V0Q29sbGFwc2VkUmVxdWVzdBogLmRheXBsYW4udjEuU2V0Q29sbGFwc2VkUmVzcG9uc2UiK4LT5JMCJToBKiIgL3YxL3Rhc2tzL3t0YXNrX2lkfTpzZXRDb2xsYXBzZWRCnQEKDmNvbS5kYXlwbGFuLnYxQgxQbGFubmVyUHJvdG9QAVo0Z2l0aHViLmNvbS9uYWN4L2RheXBsYW4vYXBpL2dlbi9kYXlwbGFuL3YxO2RheXBsYW52MaICA0RYWKoCCkRheXBsYW4uVjHKAgpEYXlwbGFuXFYx4gIWRGF5cGxhblxWMVxHUEJNZXRhZGF0YeoCC0RheXBsYW46OlYxYgZwcm90bzM", [file_buf_validate_validate, file_google_api_annotations, file_google_protobuf_field_mask, file_google_protobuf_timestamp, file_google_type_date]);
 
 /**
  * TaskLink is one live link as seen from a task.
@@ -174,6 +174,23 @@ export type Task = Message<"dayplan.v1.Task"> & {
    * @generated from field: bool blocked = 15;
    */
   blocked: boolean;
+
+  /**
+   * Whether views hide the task's subtasks. A view preference, changed only by SetCollapsed
+   * and by NestTask (which expands the new parent); undo never changes it. Output only; ignored
+   * in requests.
+   *
+   * @generated from field: bool collapsed = 16;
+   */
+  collapsed: boolean;
+
+  /**
+   * Whether this subtask was completed by its parent's completion, so reopening the parent
+   * reopens it. Cleared by any other phase change. Output only; ignored in requests.
+   *
+   * @generated from field: bool completed_with_parent = 17;
+   */
+  completedWithParent: boolean;
 };
 
 /**
@@ -311,11 +328,21 @@ export type AddTaskRequest = Message<"dayplan.v1.AddTaskRequest"> & {
    * Optional task (UUID) to insert after: the new task is placed right after it in its day's
    * order. If that task's day is earlier than the new task's day (carried over), the new task
    * goes first in its own day; if it is later, last. Empty means at the end. An unknown or
-   * deleted task is NOT_FOUND.
+   * deleted task is NOT_FOUND. With parent_task_id it must be a subtask of that parent; without
+   * it, it must be a top-level task.
    *
    * @generated from field: string after_task_id = 5;
    */
   afterTaskId: string;
+
+  /**
+   * Optional parent task (UUID): the new task is created as its subtask, on the parent's day
+   * (day must be unset or equal), after after_task_id or as the parent's last subtask. Empty
+   * means a top-level task. The parent must be a live, top-level task that isn't done.
+   *
+   * @generated from field: string parent_task_id = 6;
+   */
+  parentTaskId: string;
 };
 
 /**
@@ -471,6 +498,16 @@ export type CompleteTaskResponse = Message<"dayplan.v1.CompleteTaskResponse"> & 
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
+
+  /**
+   * Tasks the command changed: the task and every subtask or parent it changed with it, in
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 3;
+   */
+  upserted: Task[];
 };
 
 /**
@@ -527,6 +564,16 @@ export type UncompleteTaskResponse = Message<"dayplan.v1.UncompleteTaskResponse"
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
+
+  /**
+   * Tasks the command changed: the task and every subtask or parent it changed with it, in
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 3;
+   */
+  upserted: Task[];
 };
 
 /**
@@ -583,6 +630,16 @@ export type StartTaskResponse = Message<"dayplan.v1.StartTaskResponse"> & {
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
+
+  /**
+   * Tasks the command changed: the task and every subtask or parent it changed with it, in
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 3;
+   */
+  upserted: Task[];
 };
 
 /**
@@ -639,6 +696,16 @@ export type StopTaskResponse = Message<"dayplan.v1.StopTaskResponse"> & {
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
+
+  /**
+   * Tasks the command changed: the task and every subtask or parent it changed with it, in
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 3;
+   */
+  upserted: Task[];
 };
 
 /**
@@ -726,28 +793,30 @@ export type MoveTaskRequest = Message<"dayplan.v1.MoveTaskRequest"> & {
   clientId: string;
 
   /**
-   * Task to move (UUID). A subtask is INVALID_ARGUMENT.
+   * Task to move (UUID): a top-level task or a subtask.
    *
    * @generated from field: string task_id = 2;
    */
   taskId: string;
 
   /**
-   * Target day; unset means the task's current day. An impossible date is INVALID_ARGUMENT.
+   * Target day. Unset means the parent's day when the task ends up under a parent, else the
+   * task's current day. Under a parent, a different day is FAILED_PRECONDITION. An impossible
+   * date is INVALID_ARGUMENT.
    *
    * @generated from field: google.type.Date day = 3;
    */
   day?: Date | undefined;
 
   /**
-   * Optional task (UUID) that will come right before the moved task; empty means first.
+   * Optional sibling (UUID) that will come right before the moved task; empty means first.
    *
    * @generated from field: string after_task_id = 4;
    */
   afterTaskId: string;
 
   /**
-   * Optional task (UUID) that will come right after the moved task; empty means last.
+   * Optional sibling (UUID) that will come right after the moved task; empty means last.
    *
    * @generated from field: string before_task_id = 5;
    */
@@ -761,6 +830,15 @@ export type MoveTaskRequest = Message<"dayplan.v1.MoveTaskRequest"> & {
    * @generated from field: string move_session = 6;
    */
   moveSession: string;
+
+  /**
+   * Optional target parent, with explicit presence: unset keeps the task's current parent (a
+   * reorder among its siblings); empty moves it to the top level; a UUID places it under that
+   * task, which fixes the day to the parent's. The neighbours are siblings under this parent.
+   *
+   * @generated from field: optional string parent_task_id = 7;
+   */
+  parentTaskId?: string | undefined;
 };
 
 /**
@@ -789,6 +867,16 @@ export type MoveTaskResponse = Message<"dayplan.v1.MoveTaskResponse"> & {
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
+
+  /**
+   * Tasks the command changed: the task and every subtask or parent it changed with it, in
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 3;
+   */
+  upserted: Task[];
 };
 
 /**
@@ -838,6 +926,13 @@ export type DeleteTaskResponse = Message<"dayplan.v1.DeleteTaskResponse"> & {
    * @generated from field: uint64 revision = 1;
    */
   revision: bigint;
+
+  /**
+   * Tasks removed: the task and its subtasks.
+   *
+   * @generated from field: repeated string removed_ids = 2;
+   */
+  removedIds: string[];
 };
 
 /**
@@ -1322,6 +1417,206 @@ export const SearchLinkCandidatesResponseSchema: GenMessage<SearchLinkCandidates
   messageDesc(file_dayplan_v1_planner, 38);
 
 /**
+ * NestTaskRequest makes task_id the last subtask of parent_task_id.
+ *
+ * @generated from message dayplan.v1.NestTaskRequest
+ */
+export type NestTaskRequest = Message<"dayplan.v1.NestTaskRequest"> & {
+  /**
+   * Client issuing the command; scopes its undo history (1..64 characters).
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Task to nest (UUID): a top-level task without subtasks.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * New parent (UUID): a live top-level task that isn't done.
+   *
+   * @generated from field: string parent_task_id = 3;
+   */
+  parentTaskId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.NestTaskRequest.
+ * Use `create(NestTaskRequestSchema)` to create a new message.
+ */
+export const NestTaskRequestSchema: GenMessage<NestTaskRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 39);
+
+/**
+ * NestTaskResponse is the outcome of NestTask.
+ *
+ * @generated from message dayplan.v1.NestTaskResponse
+ */
+export type NestTaskResponse = Message<"dayplan.v1.NestTaskResponse"> & {
+  /**
+   * The nested task.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Revision after the command.
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+
+  /**
+   * Tasks the command changed: the nested task and, when it was collapsed, the parent, in their
+   * new state, with their links and blocked state. Tasks whose blocked state changed as a
+   * consequence arrive through WatchChanges.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 3;
+   */
+  upserted: Task[];
+};
+
+/**
+ * Describes the message dayplan.v1.NestTaskResponse.
+ * Use `create(NestTaskResponseSchema)` to create a new message.
+ */
+export const NestTaskResponseSchema: GenMessage<NestTaskResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 40);
+
+/**
+ * UnnestTaskRequest makes a subtask top-level.
+ *
+ * @generated from message dayplan.v1.UnnestTaskRequest
+ */
+export type UnnestTaskRequest = Message<"dayplan.v1.UnnestTaskRequest"> & {
+  /**
+   * Client issuing the command; scopes its undo history (1..64 characters).
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Subtask to make top-level (UUID).
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+};
+
+/**
+ * Describes the message dayplan.v1.UnnestTaskRequest.
+ * Use `create(UnnestTaskRequestSchema)` to create a new message.
+ */
+export const UnnestTaskRequestSchema: GenMessage<UnnestTaskRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 41);
+
+/**
+ * UnnestTaskResponse is the outcome of UnnestTask.
+ *
+ * @generated from message dayplan.v1.UnnestTaskResponse
+ */
+export type UnnestTaskResponse = Message<"dayplan.v1.UnnestTaskResponse"> & {
+  /**
+   * The task, now top-level.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Revision after the command.
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+
+  /**
+   * Tasks the command changed, in their new state, with their links and blocked state. Tasks
+   * whose blocked state changed as a consequence arrive through WatchChanges.
+   *
+   * @generated from field: repeated dayplan.v1.Task upserted = 3;
+   */
+  upserted: Task[];
+};
+
+/**
+ * Describes the message dayplan.v1.UnnestTaskResponse.
+ * Use `create(UnnestTaskResponseSchema)` to create a new message.
+ */
+export const UnnestTaskResponseSchema: GenMessage<UnnestTaskResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 42);
+
+/**
+ * SetCollapsedRequest shows or hides a task's subtasks in views.
+ *
+ * @generated from message dayplan.v1.SetCollapsedRequest
+ */
+export type SetCollapsedRequest = Message<"dayplan.v1.SetCollapsedRequest"> & {
+  /**
+   * Client issuing the command (1..64 characters); no undo step is recorded.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * Task whose subtasks are shown or hidden (UUID).
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * Whether to hide the subtasks, required: omitting the field is INVALID_ARGUMENT, never a
+   * silent expand.
+   *
+   * @generated from field: optional bool collapsed = 3;
+   */
+  collapsed?: boolean | undefined;
+};
+
+/**
+ * Describes the message dayplan.v1.SetCollapsedRequest.
+ * Use `create(SetCollapsedRequestSchema)` to create a new message.
+ */
+export const SetCollapsedRequestSchema: GenMessage<SetCollapsedRequest> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 43);
+
+/**
+ * SetCollapsedResponse is the outcome of SetCollapsed.
+ *
+ * @generated from message dayplan.v1.SetCollapsedResponse
+ */
+export type SetCollapsedResponse = Message<"dayplan.v1.SetCollapsedResponse"> & {
+  /**
+   * The task after the command.
+   *
+   * @generated from field: dayplan.v1.Task task = 1;
+   */
+  task?: Task | undefined;
+
+  /**
+   * Revision after the command; unchanged when the task already had that value.
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message dayplan.v1.SetCollapsedResponse.
+ * Use `create(SetCollapsedResponseSchema)` to create a new message.
+ */
+export const SetCollapsedResponseSchema: GenMessage<SetCollapsedResponse> = /*@__PURE__*/
+  messageDesc(file_dayplan_v1_planner, 44);
+
+/**
  * Priority of a task. Unspecified means no priority.
  *
  * @generated from enum dayplan.v1.Priority
@@ -1499,7 +1794,13 @@ export const LinkRoleSchema: GenEnum<LinkRole> = /*@__PURE__*/
  *     command changed nothing and recorded no undo step.
  *   - Tasks whose links or blocked state change as a consequence of a command (e.g. dependents
  *     of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
- *     command's response carries only its own tasks.
+ *     command's response carries only its own tasks and the subtasks or parent it changed with
+ *     them.
+ *   - Subtasks nest one level deep: a subtask's parent is a top-level task on the same day, and
+ *     a done parent has no open subtasks. Commands keep this true: moving a parent to another
+ *     day carries its subtasks, completing it completes its open subtasks, reopening it reopens
+ *     the subtasks its completion closed, reopening a subtask of a done parent reopens the
+ *     parent, and deleting a parent deletes its subtasks, each as one undo step.
  *
  * @generated from service dayplan.v1.PlannerService
  */
@@ -1521,9 +1822,19 @@ export const PlannerService: GenService<{
   },
   /**
    * AddTask creates a task right after after_task_id when given (first of the day if that task
-   * is carried over from an earlier day), otherwise at the end of its day's list.
-   * Errors: INVALID_ARGUMENT, ALREADY_EXISTS for a task_id ever used (even by a deleted task),
-   * NOT_FOUND for an unknown or deleted after_task_id.
+   * is carried over from an earlier day), otherwise at the end of its day's list. With
+   * parent_task_id it creates a subtask on the parent's day, after after_task_id or as the
+   * parent's last subtask. It doesn't change the parent's collapsed flag: a subtask added under a
+   * collapsed parent stays hidden until the client calls SetCollapsed (only NestTask expands).
+   * Errors: INVALID_ARGUMENT (also parent_task_id equal to task_id or after_task_id),
+   * ALREADY_EXISTS for a task_id ever used (even by a deleted task), NOT_FOUND for an unknown or
+   * deleted after_task_id, FAILED_PRECONDITION when the parent is unknown, deleted, a subtask or
+   * done, day differs from the parent's, after_task_id is not a subtask of the parent, or
+   * after_task_id is a subtask and no parent is given. A live task_id is checked before the
+   * parent, so a retry of an add that went through gets ALREADY_EXISTS while that task is live,
+   * whatever happened to its parent since. Once the task is deleted (e.g. with its parent), the
+   * parent and after_task_id checks come first, so a retry can get FAILED_PRECONDITION or
+   * NOT_FOUND instead.
    *
    * @generated from rpc dayplan.v1.PlannerService.AddTask
    */
@@ -1611,19 +1922,26 @@ export const PlannerService: GenService<{
     output: typeof SetPriorityResponseSchema;
   },
   /**
-   * MoveTask places a top-level task in a day's order: right after after_task_id (empty: it
-   * becomes first) and right before before_task_id (empty: it becomes last). The two neighbours
-   * must be adjacent in the day's current order, ignoring the moved task; both empty is valid only
-   * when the day has no other top-level task. A day other than the task's own moves it to that
-   * day, keeping its creation and completion times. A move to another day moves the task's
-   * subtasks with it, in the same undo step. Placing a task where it already is is a no-op:
-   * no undo step, unchanged revision.
-   * Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour equal to the
-   * task, equal neighbours) or when the task to move is a subtask; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
-   * the request no longer fits the stored order: a neighbour unknown, deleted, a subtask or on
-   * another day, neighbours not adjacent, or equal neighbour ranks (a tie, which a refresh does
-   * not fix until ranks are rebalanced). Otherwise a client seeing
-   * FAILED_PRECONDITION should refresh its view and retry.
+   * MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
+   * task's current parent, empty means the top level) on a day: right after after_task_id
+   * (empty: it becomes first) and right before before_task_id (empty: it becomes last). The two
+   * neighbours must be adjacent siblings in the current order of (day, parent), ignoring the
+   * moved task; both empty is valid only when there is no other sibling. A target parent fixes
+   * the day: the parent's day, and a different day is FAILED_PRECONDITION. A day other than the
+   * task's own moves it to that day, keeping its creation and completion times, and its
+   * subtasks move with it in the same undo step. Placing a task where it already is, under the
+   * same parent, is a no-op: no undo step, unchanged revision. It doesn't change the parent's
+   * collapsed flag: a task moved under a collapsed parent stays hidden until the client calls
+   * SetCollapsed (only NestTask expands).
+   * Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour or parent
+   * equal to the task, equal neighbours, a neighbour equal to the parent); NOT_FOUND for an
+   * unknown or deleted task; FAILED_PRECONDITION when the request no longer fits the stored
+   * order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
+   * another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
+   * not fix until ranks are rebalanced), or a new parent that is unknown, deleted, a subtask or
+   * done, or a task with subtasks placed under a parent. Reordering a subtask among its
+   * siblings under its current parent is allowed even when that parent is done. Otherwise a
+   * client seeing FAILED_PRECONDITION should refresh its view and retry.
    *
    * @generated from rpc dayplan.v1.PlannerService.MoveTask
    */
@@ -1633,9 +1951,9 @@ export const PlannerService: GenService<{
     output: typeof MoveTaskResponseSchema;
   },
   /**
-   * DeleteTask removes a task. Deletes are soft, so Undo restores the task unchanged, with its
-   * links. While a task is deleted its links are hidden and don't block; the changes to the
-   * linked tasks are delivered through WatchChanges.
+   * DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
+   * unchanged, with their links. While a task is deleted its links are hidden and don't block;
+   * the changes to the linked tasks are delivered through WatchChanges.
    * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
    *
    * @generated from rpc dayplan.v1.PlannerService.DeleteTask
@@ -1650,7 +1968,8 @@ export const PlannerService: GenService<{
    * succeeds, changes nothing and returns the unchanged revision.
    * Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
    * reverted against the current state; FAILED_PRECONDITION when reverting it would create a
-   * cycle of BLOCKED_BY links. A failed undo keeps the step.
+   * cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
+   * parent since). A failed undo keeps the step.
    *
    * @generated from rpc dayplan.v1.PlannerService.Undo
    */
@@ -1664,7 +1983,7 @@ export const PlannerService: GenService<{
    * client clears what can be redone.
    * Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
    * re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
-   * a cycle of BLOCKED_BY links. A failed redo keeps the step.
+   * a cycle of BLOCKED_BY links or break the subtask rules. A failed redo keeps the step.
    *
    * @generated from rpc dayplan.v1.PlannerService.Redo
    */
@@ -1757,6 +2076,48 @@ export const PlannerService: GenService<{
     methodKind: "unary";
     input: typeof SearchLinkCandidatesRequestSchema;
     output: typeof SearchLinkCandidatesResponseSchema;
+  },
+  /**
+   * NestTask makes a top-level task the last subtask of another top-level task. The task takes
+   * its parent's day; a collapsed parent is expanded. Undoable as one step.
+   * Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
+   * unknown or deleted task; FAILED_PRECONDITION when the task is a subtask or has subtasks, or
+   * the parent is unknown, deleted, a subtask or done.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.NestTask
+   */
+  nestTask: {
+    methodKind: "unary";
+    input: typeof NestTaskRequestSchema;
+    output: typeof NestTaskResponseSchema;
+  },
+  /**
+   * UnnestTask makes a subtask top-level, directly after its former parent, on the same day. Its
+   * sibling subtasks stay under the parent; a done subtask of an open parent stays done.
+   * Undoable as one step.
+   * Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when
+   * the task is top-level.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.UnnestTask
+   */
+  unnestTask: {
+    methodKind: "unary";
+    input: typeof UnnestTaskRequestSchema;
+    output: typeof UnnestTaskResponseSchema;
+  },
+  /**
+   * SetCollapsed shows or hides a task's subtasks in views. It is a view preference: it is
+   * stored and streamed but records no undo step, undo and redo never change it, and it does not
+   * end a move or edit session run. It is allowed on any task and only affects views of its
+   * subtasks. Setting the current value is a no-op: unchanged revision.
+   * Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task.
+   *
+   * @generated from rpc dayplan.v1.PlannerService.SetCollapsed
+   */
+  setCollapsed: {
+    methodKind: "unary";
+    input: typeof SetCollapsedRequestSchema;
+    output: typeof SetCollapsedResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_dayplan_v1_planner, 0);

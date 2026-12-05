@@ -18,7 +18,16 @@ import { attachClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/clos
 import type { Input } from "@atlaskit/pragmatic-drag-and-drop/types";
 import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { describe, expect, it, vi } from "vitest";
-import { canDrop, EDGE, EDGE_SPEED, edgeSpeed, resolve, watchDrags, type DragData } from "./dnd";
+import {
+  canDrop,
+  EDGE,
+  EDGE_SPEED,
+  edgeSpeed,
+  inChildZone,
+  resolve,
+  watchDrags,
+  type DragData,
+} from "./dnd";
 
 // Spied so a test can play a monitor's events: jsdom has no native drag.
 vi.mock(import("@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter"), async (original) => {
@@ -89,6 +98,11 @@ describe("resolve", () => {
     expect(resolve([{ data: rowData("a", "2026-12-07", 17) }])).toMatchObject({ edge: "bottom" });
   });
 
+  it("reads a row's make-child zone as the child edge", () => {
+    const data = { type: "row", id: "a", day: "2026-12-07", child: true };
+    expect(resolve([{ data }])).toEqual({ type: "row", id: "a", day: "2026-12-07", edge: "child" });
+  });
+
   it("prefers the innermost row, then the day", () => {
     const day = { data: { type: "day", day: "2026-12-09" } };
     expect(resolve([{ data: rowData("a", "2026-12-09", 3) }, day])).toMatchObject({
@@ -147,5 +161,20 @@ describe("watchDrags", () => {
     monitor.onDrop?.(source(drag()));
     expect(on.mock.calls).toEqual([[true], [false]]);
     stop();
+  });
+});
+
+describe("inChildZone", () => {
+  const rect = { left: 100, top: 50, width: 400, height: 40 };
+
+  it.each<[string, number, number, boolean]>([
+    ["the right part, centred", 400, 70, true],
+    ["just past the left part", 281, 70, true],
+    ["the left part (the title)", 279, 70, false],
+    ["the top edge", 400, 57, false],
+    ["the bottom edge", 400, 83, false],
+    ["just inside the edges", 400, 59, true],
+  ])("%s", (_, x, y, want) => {
+    expect(inChildZone(rect, x, y)).toBe(want);
   });
 });

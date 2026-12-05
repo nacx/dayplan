@@ -16,10 +16,13 @@
 
 <!--
   The command bar on top of every view: type to add a task to the view's day, or start with `/`
-  to filter every view in place (Filter). Esc clears it; ↓ and ↑ leave it for the rows.
+  to filter every view in place (Filter). Esc clears it; ↓ and ↑ leave it for the rows. A view
+  that nests (the list, ADR 0019) hears Tab and Shift+Tab while adding (`onindent`); a key the
+  bar can't act on nudges it (`nudge`).
 -->
 <script lang="ts">
   import type { Filter } from "../filter.svelte";
+  import { shake } from "../motion";
   import { MAX_TITLE_LEN } from "../stores/tasks.svelte";
 
   let {
@@ -28,6 +31,7 @@
     matches,
     reachable = matches,
     onsubmit,
+    onindent,
     onfocus,
     onleave,
   }: {
@@ -40,6 +44,8 @@
     reachable?: number;
     /** Enter with `title` (not filtering). */
     onsubmit: (title: string) => void;
+    /** Tab (`outdent` false) or Shift+Tab while adding; unset, Tab keeps its browser meaning. */
+    onindent?: (outdent: boolean) => void;
     /** The bar took the focus. */
     onfocus: () => void;
     /** ↓/Enter (to the first row) or ↑ (to the last) left the bar. */
@@ -47,10 +53,19 @@
   } = $props();
 
   let input: HTMLInputElement;
+  let form: HTMLFormElement;
+  /** The last nudge, so the next one can cancel it. */
+  let shaking: Animation | undefined;
 
   /** Puts the caret in the bar. */
   export function focus() {
     input.focus();
+  }
+
+  /** Shakes the bar: a key had nothing to act on there. */
+  export function nudge() {
+    shaking?.cancel();
+    shaking = shake(form);
   }
 
   // Optimistic: the task shows at once and the bar stays focused for the next one. With a
@@ -74,6 +89,11 @@
    */
   function keydown(e: KeyboardEvent) {
     if (e.isComposing) return;
+    if (e.key === "Tab" && onindent && !filter.filtering) {
+      e.preventDefault();
+      onindent(e.shiftKey);
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       filter.clear();
@@ -95,7 +115,7 @@
 </script>
 
 <div class="cmd">
-  <form class="bar" onsubmit={submit}>
+  <form bind:this={form} class="bar" onsubmit={submit}>
     <span class="icon" aria-hidden="true">
       {#if filter.filtering}
         <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2l3 3" /></svg>
