@@ -94,7 +94,8 @@ A task's notes are Markdown ([ADR 0023](adr/0023-markdown-notes-and-external-lin
 expanded row shows them rendered, in place, below the title; a click on the text or Enter edits
 the raw text right there, and Esc or leaving the field renders them again. Blank notes are the
 field, ready to type. The look is "the margin rule": a hairline under the check's centre runs
-beside the notes and turns the accent while the raw text is edited, and the two swap with a
+beside the notes and turns `--text-muted` while the raw text is edited (a neutral, not the
+accent, which the selected row's bar already shows beside it), and the two swap with a
 120 ms fade. The rendered notes are quiet prose in the row's 13 px type: headings of every level
 in the date header's small uppercase label, links underlined with a faint line (the accent on
 hover), and code in `--font-mono` on `--surface-hover`. Code blocks and wide tables scroll inside

@@ -822,7 +822,10 @@
   .compact .notes {
     padding-left: calc(17px + 6px);
   }
-  /* The margin rule, on the check's centre line: the accent while the raw text is edited. */
+  /*
+    The margin rule, on the check's centre line: stronger while the raw text is edited, in a
+    neutral, since the selected row's accent bar sits just to its left.
+  */
   .notes::before {
     content: "";
     position: absolute;
@@ -835,7 +838,7 @@
     transition: background var(--motion-fast) var(--ease);
   }
   .notes.editing::before {
-    background: var(--accent);
+    background: var(--text-muted);
   }
   .field {
     all: unset;
