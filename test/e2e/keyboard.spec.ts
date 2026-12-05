@@ -111,7 +111,7 @@ test("every action in the key table is reachable from the keyboard", async ({ pa
   await page.keyboard.type("A note");
   await page.keyboard.press("Escape");
   await expect(notes).toHaveCount(0);
-  await expect(three.getByRole("img", { name: "Has notes" })).toBeVisible();
+  await expect(three.getByRole("button", { name: "Show notes" })).toBeVisible();
 
   // x completes the selected row, which hides; h shows completed tasks and hides them again.
   await page.keyboard.press("x");

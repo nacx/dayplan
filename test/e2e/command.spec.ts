@@ -61,7 +61,7 @@ test("Shift+Enter in a title edit saves it and opens the notes", async ({ page }
   await expect(rows).toHaveText(["Write the Q1 report"]);
   await page.keyboard.type("Numbers from finance");
   await page.keyboard.press("Escape");
-  await expect(rows.first().getByRole("img", { name: "Has notes" })).toBeVisible();
+  await expect(rows.first().getByRole("button", { name: "Show notes" })).toBeVisible();
   await page.reload();
   await expect(rows).toHaveText(["Write the Q1 report"]);
 });
