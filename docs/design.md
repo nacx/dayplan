@@ -4,7 +4,8 @@ Minimal but beautiful (tenet 11). Tokens live in [`ui/src/styles/tokens.css`](..
 components use tokens, never raw values.
 
 - **Type.** System font only (SF Pro on macOS); no web fonts. Base 14 px, line height 1.45; day
-  headings 22 px / 600. Text is the interface: metadata never competes with titles.
+  headings 22 px / 600. Text is the interface: metadata never competes with titles. Code and the
+  raw notes being edited use the system monospace (`--font-mono`).
 - **Space.** 4 / 6 / 10 / 16 / 32 px scale. Rows breathe; the list is centred with a max width
   of 720 px so lines stay readable. The week and month grids are the exception: seven columns
   need the width, so they use the whole window.
@@ -87,6 +88,21 @@ year. ‹ › step a whole week or month, and "Today" comes back to it.
   (with the carried glyph); a task completed on a later day shows in both too. Only the one in
   its own day slides when tasks move.
 
+## Notes
+
+A task's notes are Markdown ([ADR 0023](adr/0023-markdown-notes-and-external-links.md)). An
+expanded row shows them rendered, in place, below the title; a click on the text or Enter edits
+the raw text right there, and Esc or leaving the field renders them again. Blank notes are the
+field, ready to type. The look is "the margin rule": a hairline under the check's centre runs
+beside the notes and turns the accent while the raw text is edited, and the two swap with a
+120 ms fade. The rendered notes are quiet prose in the row's 13 px type: headings of every level
+in the date header's small uppercase label, links underlined with a faint line (the accent on
+hover), and code in `--font-mono` on `--surface-hover`. Code blocks and wide tables scroll inside
+the notes, so the row never widens. Checklist items use a smaller row check; ticking one flips
+it in the notes and saves at once. Links open outside the app, in the browser or the app they
+belong to, and the planner stays put; a link the app won't open shows as muted text. Raw HTML
+shows as typed, and images never load: they show as links to their source.
+
 ## Keys
 
 Everywhere, outside a text field:
@@ -104,19 +120,20 @@ Everywhere, outside a text field:
 In the week and month grids, the row keys act on the focused day's cell, as the list's act on its
 rows (the list also has `l` to link tasks):
 
-| Key                   | Action                                                                 |
-| --------------------- | ---------------------------------------------------------------------- |
-| `Shift+←` / `Shift+→` | Focus the previous / next day (the period follows)                     |
-| `Shift+↑` / `Shift+↓` | Focus the same weekday a week before / after (month only)              |
-| `j` / `k`, ↓ / ↑      | Next / previous row of the day, then the "+N more" stop                |
-| `Enter`               | Edit the title; on "+N more", expand or collapse the week              |
-| `Shift+Enter`         | Show the notes                                                         |
-| `n`                   | New task at the end of the day                                         |
-| `x` / `s` / `Space`   | Done / in progress / cycle the status                                  |
-| `p` / `Shift+P`       | Next / previous priority                                               |
-| `Alt+↑` / `Alt+↓`     | Move the task up / down within the day                                 |
-| ⌘⌫                    | Delete the task                                                        |
-| `/`                   | Filter, across every view                                              |
-| `Esc`                 | Collapse the expanded week, else close the notes, else back to the bar |
+| Key                   | Action                                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `Shift+←` / `Shift+→` | Focus the previous / next day (the period follows)                                                                |
+| `Shift+↑` / `Shift+↓` | Focus the same weekday a week before / after (month only)                                                         |
+| `j` / `k`, ↓ / ↑      | Next / previous row of the day, then the "+N more" stop                                                           |
+| `Enter`               | Edit the title; on "+N more", expand or collapse the week                                                         |
+| `Shift+Enter`         | Show the notes                                                                                                    |
+| `Enter` (in notes)    | Edit the rendered notes as raw text                                                                               |
+| `n`                   | New task at the end of the day                                                                                    |
+| `x` / `s` / `Space`   | Done / in progress / cycle the status                                                                             |
+| `p` / `Shift+P`       | Next / previous priority                                                                                          |
+| `Alt+↑` / `Alt+↓`     | Move the task up / down within the day                                                                            |
+| ⌘⌫                    | Delete the task                                                                                                   |
+| `/`                   | Filter, across every view                                                                                         |
+| `Esc`                 | Collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar |
 
 Moving a task to another day is a drag for now: the keyboard path comes with scheduling.
