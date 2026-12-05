@@ -213,11 +213,16 @@ async function selectedText(page: Page): Promise<string> {
   return (await sel.count()) ? ((await sel.first().textContent()) ?? "") : "";
 }
 
-/** Selects the row titled `title` by pressing j until it is the selected one. */
+/** Selects the row titled `title` with j / k, whichever way it is from the selection. */
 async function selectRow(page: Page, title: string): Promise<void> {
-  for (let i = 0; i < 20; i++) {
-    if ((await selectedText(page)).includes(title)) return;
-    await page.keyboard.press("j");
+  // Walk down to the last row, then up: the row may sit above the current selection.
+  for (const key of ["j", "k"]) {
+    for (let i = 0; i < 20; i++) {
+      const before = await selectedText(page);
+      if (before.includes(title)) return;
+      await page.keyboard.press(key);
+      if ((await selectedText(page)) === before) break;
+    }
   }
   await expect(selectedRow(page)).toContainText(title);
 }
