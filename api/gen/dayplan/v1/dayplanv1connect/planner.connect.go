@@ -121,11 +121,14 @@ type PlannerServiceClient interface {
 	// parent's last subtask. It doesn't change the parent's collapsed flag: a subtask added under a
 	// collapsed parent stays hidden until the client calls SetCollapsed (only NestTask expands).
 	// Errors: INVALID_ARGUMENT (also parent_task_id equal to task_id or after_task_id),
-	// ALREADY_EXISTS for a task_id ever used (even by a deleted task; checked before the parent, so
-	// a retry of an add that went through gets it whatever happened to the parent since),
-	// NOT_FOUND for an unknown or deleted after_task_id, FAILED_PRECONDITION when the parent is
-	// unknown, deleted, a subtask or done, day differs from the parent's, after_task_id is not a
-	// subtask of the parent, or after_task_id is a subtask and no parent is given.
+	// ALREADY_EXISTS for a task_id ever used (even by a deleted task), NOT_FOUND for an unknown or
+	// deleted after_task_id, FAILED_PRECONDITION when the parent is unknown, deleted, a subtask or
+	// done, day differs from the parent's, after_task_id is not a subtask of the parent, or
+	// after_task_id is a subtask and no parent is given. A live task_id is checked before the
+	// parent, so a retry of an add that went through gets ALREADY_EXISTS while that task is live,
+	// whatever happened to its parent since. Once the task is deleted (e.g. with its parent), the
+	// parent and after_task_id checks come first, so a retry can get FAILED_PRECONDITION or
+	// NOT_FOUND instead.
 	AddTask(context.Context, *connect.Request[v1.AddTaskRequest]) (*connect.Response[v1.AddTaskResponse], error)
 	// UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
 	// task; every other field of task is ignored.
@@ -541,11 +544,14 @@ type PlannerServiceHandler interface {
 	// parent's last subtask. It doesn't change the parent's collapsed flag: a subtask added under a
 	// collapsed parent stays hidden until the client calls SetCollapsed (only NestTask expands).
 	// Errors: INVALID_ARGUMENT (also parent_task_id equal to task_id or after_task_id),
-	// ALREADY_EXISTS for a task_id ever used (even by a deleted task; checked before the parent, so
-	// a retry of an add that went through gets it whatever happened to the parent since),
-	// NOT_FOUND for an unknown or deleted after_task_id, FAILED_PRECONDITION when the parent is
-	// unknown, deleted, a subtask or done, day differs from the parent's, after_task_id is not a
-	// subtask of the parent, or after_task_id is a subtask and no parent is given.
+	// ALREADY_EXISTS for a task_id ever used (even by a deleted task), NOT_FOUND for an unknown or
+	// deleted after_task_id, FAILED_PRECONDITION when the parent is unknown, deleted, a subtask or
+	// done, day differs from the parent's, after_task_id is not a subtask of the parent, or
+	// after_task_id is a subtask and no parent is given. A live task_id is checked before the
+	// parent, so a retry of an add that went through gets ALREADY_EXISTS while that task is live,
+	// whatever happened to its parent since. Once the task is deleted (e.g. with its parent), the
+	// parent and after_task_id checks come first, so a retry can get FAILED_PRECONDITION or
+	// NOT_FOUND instead.
 	AddTask(context.Context, *connect.Request[v1.AddTaskRequest]) (*connect.Response[v1.AddTaskResponse], error)
 	// UpdateTask changes free-text fields of a task. Only the paths in update_mask are read from
 	// task; every other field of task is ignored.

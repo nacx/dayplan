@@ -177,8 +177,11 @@ type Result struct {
 type AddTask struct {
 	Client ClientID
 	// ID is an optional client-chosen ID (a UUID); empty means one is generated. An ID that
-	// isn't a UUID is ErrInvalid; one that was ever used, even by a deleted task, ErrConflict
-	// (checked before Parent, so a retried add that went through always gets it).
+	// isn't a UUID is ErrInvalid; one that was ever used, even by a deleted task, ErrConflict.
+	// A live task's ID is checked before Parent, so a retried add that went through gets
+	// ErrConflict while the task is live, whatever happened to its parent; once it is deleted
+	// (e.g. with its parent) the parent and After checks come first (ErrPrecondition,
+	// ErrNotFound).
 	ID    domain.ID
 	Title string
 	// Day to plan the task for; the zero Day means today.

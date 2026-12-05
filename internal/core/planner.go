@@ -180,8 +180,9 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// A retry of an add that went through is ALREADY_EXISTS whatever happened to its parent
-	// since, so the conflict comes before the parent checks.
+	// A retry of an add that went through is ALREADY_EXISTS while the task is live, whatever
+	// happened to its parent since, so a live ID's conflict comes before the parent checks. A
+	// deleted task's ID is only caught by the store's insert, after them.
 	id := cmd.ID
 	if id != "" {
 		if _, ok := s.tasks[id]; ok {

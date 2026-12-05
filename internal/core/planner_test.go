@@ -1272,6 +1272,8 @@ func TestAddSubtaskFails(t *testing.T) {
 	}{
 		{"malformed parent id", AddTask{Parent: "a"}, "", nil, ErrInvalid},
 		{"parent equal to the task id", AddTask{ID: unknown, Parent: unknown}, "", nil, ErrInvalid},
+		// Not ErrConflict: the task id is live, but the self-parent rule comes first.
+		{"parent equal to a live task id", AddTask{ID: mvA, Parent: mvA}, "", nil, ErrInvalid},
 		{"after equal to the parent", AddTask{Parent: mvA, After: mvA}, "", nil, ErrInvalid},
 		{"unknown parent", AddTask{Parent: unknown}, "", nil, ErrPrecondition},
 		{"deleted parent", AddTask{Parent: mvB}, mvB, nil, ErrPrecondition},
@@ -1295,19 +1297,21 @@ func TestAddSubtaskFails(t *testing.T) {
 }
 
 // TestAddSubtaskRetry checks that a retried add whose first attempt went through is a conflict
-// (ALREADY_EXISTS, the dedup signal) even when the parent checks would now fail.
+// (ALREADY_EXISTS, the dedup signal) while the task is live, even when the parent checks would
+// now fail; once it is deleted with its parent, the parent checks come first.
 func TestAddSubtaskRetry(t *testing.T) {
 	ctx := context.Background()
 	const x domain.ID = "0193a5b0-0000-7000-8000-0000000000aa"
 	tests := []struct {
 		name    string
 		between func(t *testing.T, s *Service) // what happens between the two attempts
+		want    error
 	}{
 		{"parent completed", func(t *testing.T, s *Service) {
 			if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c2", ID: mvA}); err != nil {
 				t.Fatal(err)
 			}
-		}},
+		}, ErrConflict},
 		{"task un-nested and given subtasks", func(t *testing.T, s *Service) {
 			if _, err := s.UnnestTask(ctx, UnnestTask{Client: "c2", ID: x}); err != nil {
 				t.Fatal(err)
@@ -1315,7 +1319,13 @@ func TestAddSubtaskRetry(t *testing.T) {
 			if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: mvB, Parent: x}); err != nil {
 				t.Fatal(err)
 			}
-		}},
+		}, ErrConflict},
+		// The task went with its parent: only the store knows its ID, after the parent checks.
+		{"parent deleted", func(t *testing.T, s *Service) {
+			if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c2", ID: mvA}); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrPrecondition},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1326,8 +1336,8 @@ func TestAddSubtaskRetry(t *testing.T) {
 			}
 			tt.between(t, s)
 			revision := s.revision
-			if _, err := s.AddTask(ctx, add); !errors.Is(err, ErrConflict) {
-				t.Errorf("retry err = %v, want ErrConflict", err)
+			if _, err := s.AddTask(ctx, add); !errors.Is(err, tt.want) {
+				t.Errorf("retry err = %v, want %v", err, tt.want)
 			}
 			if s.revision != revision {
 				t.Errorf("revision = %d, want %d", s.revision, revision)
