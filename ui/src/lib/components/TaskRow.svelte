@@ -18,9 +18,10 @@
   One task in a list: the check, the title (edited in place, matches of a filter marked), its
   priority dot (a click cycles it; with no priority, a faint ring on the row the user is on), a
   carried-over glyph when it is from an earlier day, a blocked or link glyph when it is linked, a
-  notes glyph when it has notes (a button, named "Show notes", reporting whether the row is
-  expanded), and, on the row the user is on, a disclosure that expands the notes field (and the
-  task's links) below the title and a delete button. It is an option of the
+  notes glyph when it has notes (a button, named "Show notes", that expands or collapses the row
+  like the disclosure and reports whether it is expanded), and, on the row the user is on, a
+  disclosure that expands the notes field (and the task's links) below the title and a delete
+  button. It is an option of the
   parent listbox and takes focus while selected (roving focus), so keys reach the list and
   screen readers follow the selection. The parent owns selection, edit and expanded state, by
   task ID. Notes save as the user types; each focus of the notes field is one editing session.
@@ -398,6 +399,17 @@
         aria-expanded={expanded}
         title="Notes (⇧↩)"
         tabindex="-1"
+        onmousedown={(e) => {
+          // While the title is edited, keep its focus: a blur would commit it and bring the
+          // priority dot back, moving the glyph out from under the pointer before the click.
+          if (editing) e.preventDefault();
+        }}
+        onclick={(e) => {
+          e.stopPropagation();
+          // During a title edit the click commits it and opens the notes, like Shift+Enter.
+          if (editing) end("notes");
+          else onexpand();
+        }}
       >
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
       </button>
@@ -639,7 +651,8 @@
     on, or while open.
   */
   .quiet,
-  .priority {
+  .priority,
+  .notes-glyph {
     padding: 3px;
     margin: -3px;
     border-radius: var(--radius);
@@ -652,10 +665,12 @@
       transform var(--motion-fast) var(--ease);
   }
   .quiet:hover,
-  .priority:hover {
+  .priority:hover,
+  .notes-glyph:hover {
     background: var(--surface-hover);
   }
-  .quiet:hover {
+  .quiet:hover,
+  .notes-glyph:hover {
     color: var(--text);
   }
   .disclosure {

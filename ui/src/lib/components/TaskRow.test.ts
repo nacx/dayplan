@@ -15,7 +15,7 @@
  */
 
 import { create } from "@bufbuild/protobuf";
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskSchema } from "../../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "../day";
@@ -92,5 +92,72 @@ describe("TaskRow compact", () => {
     cleanup();
     row(MON, "2026-11-30", false, { compact: false });
     expect(screen.getByRole("button", { name: "Notes" })).toBeDefined();
+  });
+});
+
+describe("TaskRow notes glyph", () => {
+  afterEach(cleanup);
+
+  /** Renders a full row of a task with `notes`, maybe expanded or edited; returns its props. */
+  function glyphRow(notes: string, expanded = false, editing = false) {
+    const props = {
+      task: create(TaskSchema, { id: "n", title: "Noted", day: toPbDate(MON), notes }),
+      selected: editing,
+      editing,
+      expanded,
+      leaving: false,
+      blocked: false,
+      linked: false,
+      links: [],
+      resolve: () => undefined,
+      day: MON,
+      compact: false,
+      slot: "2026-11-30",
+      echo: false,
+      onselect: vi.fn(),
+      onedit: vi.fn(),
+      oncommit: vi.fn(),
+      oncancel: vi.fn(),
+      ontoggle: vi.fn(),
+      onnotes: vi.fn(),
+      onexpand: vi.fn(),
+      ondelete: vi.fn(),
+      onunlink: vi.fn(),
+      onpriority: vi.fn(),
+    };
+    render(TaskRow, props);
+    return props;
+  }
+
+  it("is a button named Show notes that reports whether the row is expanded", () => {
+    glyphRow("Some notes");
+    expect(screen.getByRole("button", { name: "Show notes" }).getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+    cleanup();
+    glyphRow("Some notes", true);
+    expect(screen.getByRole("button", { name: "Show notes" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+  });
+
+  it("expands on a click, without selecting or editing the row", async () => {
+    const props = glyphRow("Some notes");
+    await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
+    expect(props.onexpand).toHaveBeenCalledOnce();
+    expect(props.onselect).not.toHaveBeenCalled();
+    expect(props.onedit).not.toHaveBeenCalled();
+  });
+
+  it("commits a title edit and opens the notes on a click during the edit", async () => {
+    const props = glyphRow("Some notes", false, true);
+    await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
+    expect(props.oncommit).toHaveBeenCalledExactlyOnceWith("Noted", "notes");
+    expect(props.onexpand).not.toHaveBeenCalled();
+  });
+
+  it("isn't shown when the task has no notes", () => {
+    glyphRow("");
+    expect(screen.queryByRole("button", { name: "Show notes" })).toBeNull();
   });
 });
