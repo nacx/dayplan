@@ -564,6 +564,158 @@ func TestSetPriorityDeletedTask(t *testing.T) {
 	}
 }
 
+func TestSetCollapsed(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(moveSeed()...)
+	s := newService(t, store)
+	orig := store.tasks[mvA]
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.SetCollapsed(ctx, SetCollapsed{Client: "c1", ID: mvA, Collapsed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A view preference: only the flag changes, UpdatedAt included.
+	want := orig
+	want.Collapsed = true
+	if res.Task != want || res.Revision != 1 || len(res.Change.Upserted) != 1 || res.Change.Upserted[0] != want {
+		t.Errorf("result = %+v, want %+v at revision 1 with it in Change", res, want)
+	}
+	if store.tasks[mvA] != want {
+		t.Errorf("stored = %+v, want %+v", store.tasks[mvA], want)
+	}
+	if ev := <-events; ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != want {
+		t.Errorf("event = %+v, want the collapsed task at revision 1", ev)
+	}
+
+	// The same value again is a no-op: same revision, nothing published, zero Change.
+	res, err = s.SetCollapsed(ctx, SetCollapsed{Client: "c1", ID: mvA, Collapsed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task != want || res.Revision != 1 || len(res.Change.Upserted) != 0 {
+		t.Errorf("same value = %+v, want the unchanged task at revision 1", res)
+	}
+	assertNoEvent(t, events)
+
+	// No undo step: there is nothing to undo.
+	if ev, err := s.Undo(ctx, "c1"); err != nil || ev.Revision != 1 || len(ev.Upserted) != 0 {
+		t.Errorf("undo = %+v, %v, want nothing to undo at revision 1", ev, err)
+	}
+	if store.tasks[mvA] != want {
+		t.Errorf("after undo = %+v, want still collapsed", store.tasks[mvA])
+	}
+}
+
+func TestSetCollapsedFails(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(moveSeed()...))
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: mvB}); err != nil {
+		t.Fatal(err)
+	}
+	events := s.Subscribe(ctx)
+	<-events // baseline
+	for _, tc := range []struct {
+		name string
+		cmd  SetCollapsed
+		want error
+	}{
+		{"no client", SetCollapsed{ID: mvA, Collapsed: true}, ErrInvalid},
+		{"malformed id", SetCollapsed{Client: "c1", ID: "A", Collapsed: true}, ErrInvalid},
+		{"unknown task", SetCollapsed{Client: "c1", ID: "0193a5b0-0000-7000-8000-0000000000ff", Collapsed: true}, ErrNotFound},
+		{"deleted task", SetCollapsed{Client: "c1", ID: mvB, Collapsed: true}, ErrNotFound},
+	} {
+		if _, err := s.SetCollapsed(ctx, tc.cmd); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", tc.name, err, tc.want)
+		}
+	}
+	assertNoEvent(t, events)
+}
+
+// Collapsing in the middle of a move run neither ends the run nor is undone by it.
+func TestSetCollapsedKeepsMoveRun(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(moveSeed()...)
+	s := newService(t, store)
+	before := maps.Clone(store.tasks)
+	move := func(cmd MoveTask) {
+		t.Helper()
+		cmd.Client, cmd.ID, cmd.Session = "c1", mvC, "run"
+		if _, err := s.MoveTask(ctx, cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move(MoveTask{After: mvA, Before: mvB})
+	if _, err := s.SetCollapsed(ctx, SetCollapsed{Client: "c1", ID: mvC, Collapsed: true}); err != nil {
+		t.Fatal(err)
+	}
+	move(MoveTask{Before: mvA})
+
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	want := maps.Clone(before)
+	c := want[mvC]
+	c.Collapsed = true
+	want[mvC] = c
+	assertTasks(t, s, store, want)
+	if ev, err := s.Undo(ctx, "c1"); err != nil || len(ev.Upserted)+len(ev.Removed) != 0 {
+		t.Errorf("second undo = %+v, %v, want the run undone as one step", ev, err)
+	}
+}
+
+// Undo and redo keep the current Collapsed of every task they restore, even when the step's
+// states hold another value (a nest expands its parent: undoing it must not collapse it again).
+func TestUndoRedoKeepView(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(moveSeed()...)
+	s := newService(t, store)
+	if _, err := s.SetCollapsed(ctx, SetCollapsed{Client: "c1", ID: mvA, Collapsed: true}); err != nil {
+		t.Fatal(err)
+	}
+	// A nest-like step: B becomes a subtask of A, and A (collapsed) is expanded.
+	a0, b0 := store.tasks[mvA], store.tasks[mvB]
+	a1, b1 := a0, b0.NestUnder(a0, "X", now)
+	a1.Collapsed = false
+	s.mu.Lock()
+	st := change(mvA, &a0, &a1)
+	st.before[mvB], st.after[mvB] = &b0, &b1
+	_, err := s.apply(ctx, "c1", st, true)
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.tasks[mvA]; got.Collapsed || store.tasks[mvA].Collapsed {
+		t.Errorf("after undo: A collapsed, want kept expanded")
+	}
+	if got := s.tasks[mvB]; got.ParentID != "" {
+		t.Errorf("after undo: B parent = %q, want top level", got.ParentID)
+	}
+	// The history keeps its own states: collapsing now and redoing keeps A collapsed.
+	if _, err := s.SetCollapsed(ctx, SetCollapsed{Client: "c1", ID: mvA, Collapsed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.tasks[mvA]; !got.Collapsed || !store.tasks[mvA].Collapsed {
+		t.Errorf("after redo: A expanded, want kept collapsed")
+	}
+	if got := s.tasks[mvB]; got.ParentID != mvA {
+		t.Errorf("after redo: B parent = %q, want %q", got.ParentID, mvA)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if top := s.history.get("c1").undo[0]; !top.before[mvA].Collapsed || top.after[mvA].Collapsed {
+		t.Errorf("the recorded step changed: before %v, after %v", top.before[mvA].Collapsed, top.after[mvA].Collapsed)
+	}
+}
+
 func TestDeleteTask(t *testing.T) {
 	ctx := context.Background()
 	keep := domain.Task{ID: "keep", Day: today, Rank: "V"}

@@ -449,8 +449,33 @@ func (s *Service) UnnestTask(_ context.Context, _ UnnestTask) (Result, error) {
 
 // SetCollapsed implements Planner. It applies without recording an undo step (a view
 // preference, ADR 0019).
-func (s *Service) SetCollapsed(_ context.Context, _ SetCollapsed) (Result, error) {
-	return Result{}, fmt.Errorf("%w: not implemented", ErrPrecondition)
+func (s *Service) SetCollapsed(ctx context.Context, cmd SetCollapsed) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if !canonicalUUID(cmd.ID) {
+		return Result{}, fmt.Errorf("%w: task id %q is not a UUID", ErrInvalid, cmd.ID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.Collapsed == cmd.Collapsed {
+		return s.result(old, s.revision), nil
+	}
+	// A view preference, not an edit: UpdatedAt is kept, and the history is neither pushed nor
+	// sealed, so an undo after it undoes the previous command and a move or edit run goes on.
+	t := old
+	t.Collapsed = cmd.Collapsed
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), false)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	res := s.result(t, ev.Revision)
+	res.Change = ev
+	return res, nil
 }
 
 // DeleteTask implements Planner.
@@ -484,7 +509,7 @@ func (s *Service) Undo(ctx context.Context, client ClientID) (ChangeEvent, error
 		return ChangeEvent{Revision: s.revision}, nil
 	}
 	st := h.undo[len(h.undo)-1]
-	ev, err := s.apply(ctx, client, st.inverse(), false)
+	ev, err := s.apply(ctx, client, s.keepView(st.inverse()), false)
 	if err != nil {
 		return ChangeEvent{}, fmt.Errorf("undo: %w", err)
 	}
@@ -507,7 +532,7 @@ func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error
 		return ChangeEvent{Revision: s.revision}, nil
 	}
 	st := h.redo[len(h.redo)-1]
-	ev, err := s.apply(ctx, client, st, false)
+	ev, err := s.apply(ctx, client, s.keepView(st), false)
 	if err != nil {
 		return ChangeEvent{}, fmt.Errorf("redo: %w", err)
 	}
@@ -718,6 +743,24 @@ func (s *Service) drop(ch chan ChangeEvent) {
 		delete(s.subs, ch)
 		close(ch)
 	}
+}
+
+// keepView returns st with the current Collapsed of each task still in memory copied onto
+// its after states, so undo and redo never change a view preference (ADR 0019). The states are
+// shared with the history, so changed ones are copied, never edited. Must be called with mu
+// held.
+func (s *Service) keepView(st step) step {
+	after := make(map[domain.ID]*domain.Task, len(st.after))
+	for id, t := range st.after {
+		if cur, ok := s.tasks[id]; ok && t != nil && t.Collapsed != cur.Collapsed {
+			kept := *t
+			kept.Collapsed = cur.Collapsed
+			t = &kept
+		}
+		after[id] = t
+	}
+	st.after = after
+	return st
 }
 
 // getBoth checks that the tasks a and b are live, failing like get otherwise. Must be called

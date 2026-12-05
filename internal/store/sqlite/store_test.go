@@ -45,7 +45,10 @@ func TestRoundTrip(t *testing.T) {
 		Priority: domain.PriorityHigh, Phase: domain.PhaseDone, SnoozedUntil: domain.NewDay(2026, 12, 3),
 		PostponeCount: 2, CreatedAt: ts, UpdatedAt: ts, CompletedAt: ts,
 	}
-	child := domain.Task{ID: "c", ParentID: "p", Day: parent.Day, Rank: "V", Title: "child", CreatedAt: ts, UpdatedAt: ts}
+	child := domain.Task{
+		ID: "c", ParentID: "p", Day: parent.Day, Rank: "V", Title: "child", Phase: domain.PhaseDone,
+		CreatedAt: ts, UpdatedAt: ts, CompletedAt: ts,
+	}
 	gone := domain.Task{ID: "g", Day: parent.Day, Rank: "l", Title: "gone", CreatedAt: ts, UpdatedAt: ts}
 
 	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{parent, child, gone}}); err != nil {
@@ -54,8 +57,10 @@ func TestRoundTrip(t *testing.T) {
 	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"g"}}); err != nil {
 		t.Fatal(err)
 	}
-	child.Title = "renamed"
-	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{child}}); err != nil {
+	// The upsert of an existing row updates both flags too.
+	child.Title, child.CompletedWithParent = "renamed", true
+	parent.Collapsed = true
+	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{parent, child}}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()
@@ -291,5 +296,6 @@ func equalTask(a, b domain.Task) bool {
 	return a.ID == b.ID && a.ParentID == b.ParentID && a.Day == b.Day && a.Rank == b.Rank &&
 		a.Title == b.Title && a.Notes == b.Notes && a.Priority == b.Priority && a.Phase == b.Phase &&
 		a.SnoozedUntil == b.SnoozedUntil && a.PostponeCount == b.PostponeCount &&
-		a.CreatedAt.Equal(b.CreatedAt) && a.UpdatedAt.Equal(b.UpdatedAt) && a.CompletedAt.Equal(b.CompletedAt)
+		a.CreatedAt.Equal(b.CreatedAt) && a.UpdatedAt.Equal(b.UpdatedAt) && a.CompletedAt.Equal(b.CompletedAt) &&
+		a.Collapsed == b.Collapsed && a.CompletedWithParent == b.CompletedWithParent
 }

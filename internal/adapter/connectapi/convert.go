@@ -131,6 +131,9 @@ func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 		CompletedAt:   timeToProto(t.CompletedAt),
 		Links:         links,
 		Blocked:       rel.Blocked,
+
+		Collapsed:           t.Collapsed,
+		CompletedWithParent: t.CompletedWithParent,
 	}
 }
 

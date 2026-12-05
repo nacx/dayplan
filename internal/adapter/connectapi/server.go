@@ -337,8 +337,21 @@ func (s *Server) UnnestTask(_ context.Context, _ *connect.Request[dayplanv1.Unne
 }
 
 // SetCollapsed implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) SetCollapsed(_ context.Context, _ *connect.Request[dayplanv1.SetCollapsedRequest]) (*connect.Response[dayplanv1.SetCollapsedResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SetCollapsed is not implemented"))
+func (s *Server) SetCollapsed(ctx context.Context, req *connect.Request[dayplanv1.SetCollapsedRequest]) (*connect.Response[dayplanv1.SetCollapsedResponse], error) {
+	// GetCollapsed reads an omitted flag as false, which would expand the task: reject it here
+	// too, not only in the validator.
+	if req.Msg.Collapsed == nil {
+		return nil, toConnectError(fmt.Errorf("%w: collapsed is required", core.ErrInvalid))
+	}
+	res, err := s.planner.SetCollapsed(ctx, core.SetCollapsed{
+		Client:    core.ClientID(req.Msg.GetClientId()),
+		ID:        domain.ID(req.Msg.GetTaskId()),
+		Collapsed: req.Msg.GetCollapsed(),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SetCollapsedResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
 // toConnectError maps core errors to Connect codes; unknown errors are internal.
