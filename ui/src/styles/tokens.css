@@ -17,6 +17,7 @@
 /* Design tokens. See docs/design.md. System font only; light and dark themes. */
 :root {
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
   --text-sm: 13px;
   --text-md: 14px;
   --text-lg: 18px;
@@ -133,11 +134,7 @@ kbd {
   margin: 0 1px;
   border: 1px solid var(--separator);
   border-radius: 4px;
-  font:
-    500 11px/1.2 ui-monospace,
-    "SF Mono",
-    Menlo,
-    monospace;
+  font: 500 11px/1.2 var(--font-mono);
   text-align: center;
   color: var(--text-muted);
 }

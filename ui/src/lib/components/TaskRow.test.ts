@@ -16,9 +16,11 @@
 
 import { create } from "@bufbuild/protobuf";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskSchema } from "../../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "../day";
+import { setOpener } from "../openurl";
 import TaskRow from "./TaskRow.svelte";
 
 const MON = new Date(2026, 10, 30);
@@ -92,6 +94,197 @@ describe("TaskRow compact", () => {
     cleanup();
     row(MON, "2026-11-30", false, { compact: false });
     expect(screen.getByRole("button", { name: "Notes" })).toBeDefined();
+  });
+});
+
+/**
+ * Renders a selected list row of a task with `notes`, collapsed, whose callbacks act like the
+ * parent's: the disclosure toggles `expanded` and saved notes become the task's.
+ */
+function notesRow(notes: string) {
+  let t = create(TaskSchema, { id: "n", title: "Errand", day: toPbDate(TUE), notes });
+  let expanded = false;
+  const onnotes = vi.fn();
+  const r = render(TaskRow, {
+    task: t,
+    selected: true,
+    editing: false,
+    expanded,
+    leaving: false,
+    blocked: false,
+    linked: false,
+    links: [],
+    resolve: () => undefined,
+    day: TUE,
+    onselect: vi.fn(),
+    onedit: vi.fn(),
+    oncommit: vi.fn(),
+    oncancel: vi.fn(),
+    ontoggle: vi.fn(),
+    onnotes: (text: string, session?: string) => {
+      onnotes(text, session);
+      t = create(TaskSchema, { ...t, notes: text });
+      void r.rerender({ task: t });
+    },
+    onexpand: () => {
+      expanded = !expanded;
+      void r.rerender({ expanded });
+    },
+    ondelete: vi.fn(),
+    onunlink: vi.fn(),
+    onpriority: vi.fn(),
+  });
+  const row = screen.getByRole("option");
+  row.focus();
+  /** Expands the row from the keyboard (the parent's Shift+Enter). */
+  const expand = async () => {
+    expanded = true;
+    await r.rerender({ expanded });
+    await tick();
+  };
+  return { row, expand, onnotes };
+}
+
+const rendered = () => screen.queryByRole("group", { name: "Notes" });
+const field = () => screen.queryByRole("textbox", { name: "Notes" }) as HTMLTextAreaElement | null;
+
+describe("TaskRow notes", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("expands notes with text rendered, with the focus on them (AC-1)", async () => {
+    const { expand } = notesRow("Some **bold** text");
+    await expand();
+    expect(field()).toBeNull();
+    expect(rendered()?.querySelector("strong")?.textContent).toBe("bold");
+    expect(document.activeElement).toBe(rendered());
+  });
+
+  it("renders no notes while collapsed (AC-20)", async () => {
+    const { expand } = notesRow("Some **bold** text");
+    expect(rendered()).toBeNull();
+    expect(field()).toBeNull();
+    await expand();
+    expect(rendered()).not.toBeNull();
+  });
+
+  it("expands blank notes into the focused field (AC-7)", async () => {
+    const { expand } = notesRow("  ");
+    await expand();
+    expect(rendered()).toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("opens notes with text rendered and focused from the notes glyph, like the disclosure", async () => {
+    notesRow("Some **bold** text");
+    await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
+    await tick();
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(rendered());
+  });
+
+  it("opens whitespace-only notes into the focused field from the notes glyph", async () => {
+    notesRow("  ");
+    await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
+    await tick();
+    expect(rendered()).toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("keeps the field while typing into blank notes saves them", async () => {
+    vi.useFakeTimers();
+    const { expand, onnotes } = notesRow("");
+    await expand();
+    const f = field()!;
+    f.value = "Now **text**";
+    await fireEvent.input(f);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(onnotes).toHaveBeenCalledWith("Now **text**", expect.any(String));
+    expect(field()).toBe(f);
+    expect(document.activeElement).toBe(f);
+    expect(rendered()).toBeNull();
+  });
+
+  it("renders on Esc in the field, focused, and collapses on a second Esc (AC-6)", async () => {
+    const { row, expand, onnotes } = notesRow("Draft");
+    await expand();
+    await fireEvent.keyDown(rendered()!, { key: "Enter" });
+    await tick();
+    const f = field()!;
+    expect(document.activeElement).toBe(f);
+    f.value = "Draft **done**";
+    await fireEvent.input(f);
+
+    await fireEvent.keyDown(f, { key: "Escape" });
+    await tick();
+    expect(onnotes).toHaveBeenCalledWith("Draft **done**", expect.any(String));
+    expect(field()).toBeNull();
+    expect(rendered()?.querySelector("strong")?.textContent).toBe("done");
+    expect(document.activeElement).toBe(rendered());
+
+    await fireEvent.keyDown(rendered()!, { key: "Escape" });
+    await tick();
+    expect(rendered()).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it("collapses on Esc in a blank field", async () => {
+    const { row, expand } = notesRow("");
+    await expand();
+    await fireEvent.keyDown(field()!, { key: "Escape" });
+    await tick();
+    expect(field()).toBeNull();
+    expect(screen.getByRole("button", { name: "Notes" }).getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+    expect(document.activeElement).toBe(row);
+  });
+
+  it("renders once the field is left, unless the whole window lost the focus", async () => {
+    const { row, expand } = notesRow("Text");
+    await expand();
+    await fireEvent.click(screen.getByText("Text"));
+    await tick();
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    field()!.blur();
+    await tick();
+    expect(field()).not.toBeNull();
+
+    focused.mockReturnValue(true);
+    field()!.focus();
+    row.focus();
+    await tick();
+    expect(field()).toBeNull();
+    expect(rendered()?.textContent).toBe("Text");
+  });
+
+  it("saves a ticked checkbox at once, as its own undo step, and stays rendered (AC-11)", async () => {
+    const { expand, onnotes } = notesRow("- [ ] buy milk\n- [x] call Ann");
+    await expand();
+    const ticks = () => [...rendered()!.querySelectorAll<HTMLInputElement>("input.tick")];
+    await fireEvent.click(ticks()[0]);
+    await tick();
+    expect(onnotes).toHaveBeenCalledExactlyOnceWith("- [x] buy milk\n- [x] call Ann", undefined);
+    expect(field()).toBeNull();
+    expect(ticks().map((b) => b.checked)).toEqual([true, true]);
+  });
+
+  it("opens a clicked link outside the app (AC-8)", async () => {
+    const OpenURL = vi.fn(() => Promise.resolve());
+    setOpener({ OpenURL });
+    try {
+      const { expand } = notesRow("See [site](https://example.com/a)");
+      await expand();
+      await fireEvent.click(screen.getByRole("link", { name: "site" }));
+      await tick();
+      expect(OpenURL).toHaveBeenCalledExactlyOnceWith("https://example.com/a");
+      expect(field()).toBeNull();
+    } finally {
+      setOpener(null);
+    }
   });
 });
 

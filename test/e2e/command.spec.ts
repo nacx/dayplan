@@ -16,7 +16,7 @@
 
 // The command bar layout: the bar filters with `/`, Shift+Enter in a title edit opens the
 // notes, and each row has a delete button.
-import { addTasks, expect, test } from "./fixtures";
+import { addTasks, expect, renderedNotes, test } from "./fixtures";
 
 test("/ in the bar filters the list in place, and Esc clears it", async ({ page }) => {
   await page.goto("/");
@@ -60,7 +60,10 @@ test("Shift+Enter in a title edit saves it and opens the notes", async ({ page }
   await expect(notes).toBeFocused();
   await expect(rows).toHaveText(["Write the Q1 report"]);
   await page.keyboard.type("Numbers from finance");
+  // Esc renders the typed notes, focused, with the row still expanded.
   await page.keyboard.press("Escape");
+  await expect(notes).toHaveCount(0);
+  await expect(renderedNotes(page)).toBeFocused();
   await expect(rows.first().getByRole("button", { name: "Show notes" })).toBeVisible();
   await page.reload();
   await expect(rows).toHaveText(["Write the Q1 report"]);
