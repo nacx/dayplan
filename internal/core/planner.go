@@ -161,6 +161,14 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 			return Result{}, fmt.Errorf("%w: task id %q is not a UUID", ErrInvalid, cmd.ID)
 		}
 	}
+	if cmd.Parent != "" {
+		if !canonicalUUID(cmd.Parent) {
+			return Result{}, fmt.Errorf("%w: parent id %q is not a canonical UUID", ErrInvalid, cmd.Parent)
+		}
+		if cmd.After == cmd.Parent {
+			return Result{}, fmt.Errorf("%w: task %q can't be both the parent and the previous task", ErrInvalid, cmd.Parent)
+		}
+	}
 	now := s.clock.Now()
 	day := cmd.Day
 	if day.IsZero() {
@@ -169,13 +177,23 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if cmd.Parent != "" {
+		p, err := s.checkParent(cmd.ID, cmd.Parent)
+		if err != nil {
+			return Result{}, err
+		}
+		if !cmd.Day.IsZero() && cmd.Day != p.Day {
+			return Result{}, fmt.Errorf("%w: day %s is not the day of parent %q", ErrPrecondition, cmd.Day, p.ID)
+		}
+		day = p.Day
+	}
 	id := cmd.ID
 	if id != "" {
 		if _, ok := s.tasks[id]; ok {
 			return Result{}, fmt.Errorf("%w: task %q", ErrConflict, id)
 		}
 	}
-	rank, err := s.newRank(day, cmd.After)
+	rank, err := s.newRank(day, cmd.Parent, cmd.After)
 	if err != nil {
 		return Result{}, fmt.Errorf("rank new task: %w", err)
 	}
@@ -184,6 +202,7 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 	}
 	t := domain.Task{
 		ID:        id,
+		ParentID:  cmd.Parent,
 		Day:       day,
 		Rank:      rank,
 		Title:     title,
@@ -439,14 +458,82 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	return s.applied(t, ev), nil
 }
 
-// NestTask implements Planner. See docs/adr/0019-subtasks.md.
-func (s *Service) NestTask(_ context.Context, _ NestTask) (Result, error) {
-	return Result{}, fmt.Errorf("%w: not implemented", ErrPrecondition)
+// NestTask implements Planner: the task becomes the last subtask of the parent, on its day,
+// and a collapsed parent is expanded, as one undo step. See docs/adr/0019-subtasks.md.
+func (s *Service) NestTask(ctx context.Context, cmd NestTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	for _, id := range []domain.ID{cmd.ID, cmd.Parent} {
+		if !canonicalUUID(id) {
+			return Result{}, fmt.Errorf("%w: task id %q is not a canonical UUID", ErrInvalid, id)
+		}
+	}
+	if cmd.ID == cmd.Parent {
+		return Result{}, fmt.Errorf("%w: task %q can't be its own parent", ErrInvalid, cmd.ID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.ParentID != "" {
+		return Result{}, fmt.Errorf("%w: task %q is a subtask", ErrPrecondition, old.ID)
+	}
+	p, err := s.checkParent(old.ID, cmd.Parent)
+	if err != nil {
+		return Result{}, err
+	}
+	rank, err := domain.RankBetween(s.lastRank(p.Day, p.ID), "")
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: rank after the last subtask of %q: %w", ErrPrecondition, p.ID, err)
+	}
+	t := old.NestUnder(p, rank, s.clock.Now())
+	st := change(t.ID, &old, &t)
+	if p.Collapsed {
+		// Expanding is a view change, not an edit of the parent: UpdatedAt is kept.
+		expanded := p
+		expanded.Collapsed = false
+		st.before[p.ID], st.after[p.ID] = &p, &expanded
+	}
+	ev, err := s.apply(ctx, cmd.Client, st, true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return s.applied(t, ev), nil
 }
 
-// UnnestTask implements Planner. See docs/adr/0019-subtasks.md.
-func (s *Service) UnnestTask(_ context.Context, _ UnnestTask) (Result, error) {
-	return Result{}, fmt.Errorf("%w: not implemented", ErrPrecondition)
+// UnnestTask implements Planner: the subtask becomes top-level right after its former parent,
+// on the same day, as one undo step. See docs/adr/0019-subtasks.md.
+func (s *Service) UnnestTask(ctx context.Context, cmd UnnestTask) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if !canonicalUUID(cmd.ID) {
+		return Result{}, fmt.Errorf("%w: task id %q is not a canonical UUID", ErrInvalid, cmd.ID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.ParentID == "" {
+		return Result{}, fmt.Errorf("%w: task %q is not a subtask", ErrPrecondition, old.ID)
+	}
+	p := s.tasks[old.ParentID] // live and on old's day: the tree invariants hold in memory
+	next := s.nextRank(p.Day, "", p.Rank)
+	rank, err := domain.RankBetween(p.Rank, next)
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: rank between %q and %q: %w", ErrPrecondition, p.Rank, next, err)
+	}
+	t := old.Unnest(rank, s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return s.applied(t, ev), nil
 }
 
 // SetCollapsed implements Planner. It applies without recording an undo step (a view
@@ -804,24 +891,32 @@ func (s *Service) lastRank(day domain.Day, parent domain.ID) string {
 	return last
 }
 
-// newRank returns the rank of a new top-level task on day: right after the task after, or at
-// the end when after is empty. An after task on an earlier day (carried over) puts it first in
-// day, one on a later day last. Must be called with mu held.
-func (s *Service) newRank(day domain.Day, after domain.ID) (string, error) {
+// newRank returns the rank of a new task under parent ("" for the top level) on day: right
+// after the task after, or at the end when after is empty. A top-level after task on an earlier
+// day (carried over) puts it first in day, one on a later day last. An after task that isn't a
+// child of parent is ErrPrecondition. Must be called with mu held.
+func (s *Service) newRank(day domain.Day, parent, after domain.ID) (string, error) {
 	if after == "" {
-		return domain.RankBetween(s.lastRank(day, ""), "")
+		return domain.RankBetween(s.lastRank(day, parent), "")
 	}
 	a, err := s.get(after)
 	if err != nil {
 		return "", err
 	}
+	switch {
+	case a.ParentID == parent:
+	case parent == "":
+		return "", fmt.Errorf("%w: task %q is a subtask", ErrPrecondition, after)
+	default:
+		return "", fmt.Errorf("%w: task %q is not a subtask of %q", ErrPrecondition, after, parent)
+	}
 	switch c := a.Day.Compare(day); {
 	case c < 0:
-		return domain.RankBetween("", s.nextRank(day, "", ""))
+		return domain.RankBetween("", s.nextRank(day, parent, ""))
 	case c > 0:
-		return domain.RankBetween(s.lastRank(day, ""), "")
+		return domain.RankBetween(s.lastRank(day, parent), "")
 	}
-	return domain.RankBetween(a.Rank, s.nextRank(day, "", a.Rank))
+	return domain.RankBetween(a.Rank, s.nextRank(day, parent, a.Rank))
 }
 
 // nextRank returns the lowest rank above rank among the children of parent on day ("" if

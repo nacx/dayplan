@@ -74,6 +74,7 @@ func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.Add
 		Title:  req.Msg.GetTitle(),
 		Day:    dayFromProto(req.Msg.GetDay()),
 		After:  domain.ID(req.Msg.GetAfterTaskId()),
+		Parent: domain.ID(req.Msg.GetParentTaskId()),
 	})
 	if err != nil {
 		return nil, toConnectError(err)
@@ -347,13 +348,36 @@ func (s *Server) WatchPendingCount(ctx context.Context, _ *connect.Request[daypl
 }
 
 // NestTask implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) NestTask(_ context.Context, _ *connect.Request[dayplanv1.NestTaskRequest]) (*connect.Response[dayplanv1.NestTaskResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("NestTask is not implemented"))
+func (s *Server) NestTask(ctx context.Context, req *connect.Request[dayplanv1.NestTaskRequest]) (*connect.Response[dayplanv1.NestTaskResponse], error) {
+	res, err := s.planner.NestTask(ctx, core.NestTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+		Parent: domain.ID(req.Msg.GetParentTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.NestTaskResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+	}), nil
 }
 
 // UnnestTask implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) UnnestTask(_ context.Context, _ *connect.Request[dayplanv1.UnnestTaskRequest]) (*connect.Response[dayplanv1.UnnestTaskResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("UnnestTask is not implemented"))
+func (s *Server) UnnestTask(ctx context.Context, req *connect.Request[dayplanv1.UnnestTaskRequest]) (*connect.Response[dayplanv1.UnnestTaskResponse], error) {
+	res, err := s.planner.UnnestTask(ctx, core.UnnestTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.UnnestTaskResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+	}), nil
 }
 
 // SetCollapsed implements dayplanv1connect.PlannerServiceHandler.

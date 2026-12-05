@@ -195,3 +195,55 @@ func TestMoveTo(t *testing.T) {
 		})
 	}
 }
+
+func TestNestUnder(t *testing.T) {
+	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	parent := Task{ID: "p", Day: DayOf(created), Rank: "V", CreatedAt: created}
+	flagged := Task{ID: "t1", Day: DayOf(at), Rank: "l", CreatedAt: created}.Complete(at.Add(-time.Hour))
+	flagged.CompletedWithParent = true
+	tests := []struct {
+		name string
+		task Task
+	}{
+		{"open task", Task{ID: "t1", Day: DayOf(at), Rank: "l", Title: "x", CreatedAt: created, UpdatedAt: created}},
+		{"in progress", Task{ID: "t1", Day: DayOf(at), Rank: "l", Phase: PhaseDoing, CreatedAt: created}},
+		{"done, flag cleared", flagged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// It takes the parent and its day; the phase and history are kept.
+			want := tt.task
+			want.ParentID, want.Day, want.Rank, want.UpdatedAt = parent.ID, parent.Day, "x", at
+			want.CompletedWithParent = false
+			if got := tt.task.NestUnder(parent, "x", at); got != want {
+				t.Errorf("got  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestUnnest(t *testing.T) {
+	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	flagged := Task{ID: "t1", ParentID: "p", Day: DayOf(created), Rank: "l", CreatedAt: created}.Complete(at.Add(-time.Hour))
+	flagged.CompletedWithParent = true
+	tests := []struct {
+		name string
+		task Task
+	}{
+		{"open subtask", Task{ID: "t1", ParentID: "p", Day: DayOf(created), Rank: "l", Title: "x", CreatedAt: created}},
+		{"done subtask, flag cleared", flagged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// It keeps its day (a carried-over parent's day), phase and history.
+			want := tt.task
+			want.ParentID, want.Rank, want.UpdatedAt = "", "x", at
+			want.CompletedWithParent = false
+			if got := tt.task.Unnest("x", at); got != want {
+				t.Errorf("got  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}

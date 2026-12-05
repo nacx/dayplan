@@ -89,10 +89,22 @@ func (s *Service) unindex(t domain.Task) {
 // checkParent returns the parent task for placing task id (zero ID for a new task) under
 // parent: ErrInvalid if parent == id; ErrPrecondition if parent is unknown or deleted, is itself
 // a subtask, is done, or id has children. Must be called with mu held.
-//
-//nolint:unused // declared ahead of its callers (AddTask, MoveTask, NestTask).
-func (s *Service) checkParent(_, _ domain.ID) (domain.Task, error) {
-	return domain.Task{}, nil
+func (s *Service) checkParent(id, parent domain.ID) (domain.Task, error) {
+	if parent == id {
+		return domain.Task{}, fmt.Errorf("%w: task %q can't be its own parent", ErrInvalid, id)
+	}
+	p, ok := s.tasks[parent]
+	switch {
+	case !ok:
+		return domain.Task{}, fmt.Errorf("%w: parent %q is unknown or deleted", ErrPrecondition, parent)
+	case p.ParentID != "":
+		return domain.Task{}, fmt.Errorf("%w: parent %q is a subtask", ErrPrecondition, parent)
+	case p.Done():
+		return domain.Task{}, fmt.Errorf("%w: parent %q is done", ErrPrecondition, parent)
+	case len(s.subtasks[id]) > 0:
+		return domain.Task{}, fmt.Errorf("%w: task %q has subtasks", ErrPrecondition, id)
+	}
+	return p, nil
 }
 
 // tree widens a step whose before/after describe the command's direct change so the tree
