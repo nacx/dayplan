@@ -163,6 +163,16 @@ describe("TaskRow notes glyph", () => {
     expect(props.onexpand).toHaveBeenCalledOnce();
   });
 
+  it("deletes a blanked task without toggling the row on a click during the edit", async () => {
+    const props = glyphRow("Some notes", true, true);
+    await fireEvent.input(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "  " },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
+    expect(props.oncommit).toHaveBeenCalledExactlyOnceWith("  ", "none");
+    expect(props.onexpand).not.toHaveBeenCalled();
+  });
+
   it("isn't shown when the task has no notes", () => {
     glyphRow("");
     expect(screen.queryByRole("button", { name: "Show notes" })).toBeNull();

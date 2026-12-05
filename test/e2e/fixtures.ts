@@ -76,7 +76,10 @@ export function answers(page: Page, rpc: string): () => number {
   return () => n;
 }
 
-/** Resolves once the core has answered every UpdateTask sent so far (and at least one). */
+/**
+ * Resolves once the core has answered every UpdateTask sent so far (and at least one), notes
+ * saves or not: callers use it after a notes edit, when those are the only updates in flight.
+ */
 export function notesSaved(page: Page): () => Promise<void> {
   let sent = 0;
   let answered = 0;

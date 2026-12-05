@@ -410,8 +410,11 @@
           // an expanded row collapses, a collapsed one opens the notes, like Shift+Enter.
           if (!editing) onexpand();
           else if (expanded) {
+            // A blank title deletes the task: the parent has moved the selection off it, and a
+            // toggle would select it again.
+            const blank = !draft.trim();
             end("none");
-            onexpand();
+            if (!blank) onexpand();
           } else end("notes");
         }}
       >
