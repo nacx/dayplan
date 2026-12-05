@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-// Priority: the dot after the title, `p` / Shift+P, a click on the dot, undo and the footer hint.
+// Priority: the dot after the checkbox, `p` / Shift+P, a click on the dot, undo and the footer
+// hint.
 import type { Locator, Page } from "@playwright/test";
 import { addTasks, expect, failNextWrites, setDelay, test } from "./fixtures";
 
@@ -53,7 +54,7 @@ test("p and Shift+P cycle the selected task's priority", async ({ page }) => {
     await expect(priority).toHaveAccessibleName(`Priority: ${level}`);
     await expect(selected).toHaveText("Write report");
   }
-  await expect(priority).toHaveClass(/quiet/); // no dot, only the ring of the selected row
+  await expect(priority).toHaveClass(/empty/); // no dot, only the empty ring
   for (const level of ["high", "medium"]) {
     await page.keyboard.press("Shift+P");
     await expect(priority).toHaveAccessibleName(`Priority: ${level}`);
@@ -85,29 +86,20 @@ test("p and Shift+P cycle the selected task's priority", async ({ page }) => {
   expect(sent()).toBe(6);
 });
 
-// AC-11: a task with no priority shows a faint ring only when hovered or selected; a click on it
-// sets low, another sets medium, and the title doesn't enter edit mode.
+// AC-11: a click on the ring sets low, another sets medium, and the title doesn't enter edit
+// mode. The ring used to show only when hovered or selected; it is now always shown, as
+// priority-marker AC-5 checks (priority-marker.spec.ts).
 test("a click on the ring or the dot cycles the priority", async ({ page }) => {
   await page.goto("/");
   await addTasks(page, "Write report", "Call mum");
   await page.getByRole("textbox", { name: "New task" }).blur();
-  const rows = page.getByRole("option");
   const report = dot(page, "Write report");
   const mum = dot(page, "Call mum");
   const away = () => page.mouse.move(1, 1);
 
   await away();
-  await expect(report).toHaveCSS("opacity", "0");
-  await expect(mum).toHaveCSS("opacity", "0");
-
-  await rows.filter({ hasText: "Call mum" }).hover();
-  await expect(mum).toHaveCSS("opacity", "1");
-  await expect(report).toHaveCSS("opacity", "0");
-
-  await away();
   await page.keyboard.press("j"); // selects "Write report"
-  await expect(report).toHaveCSS("opacity", "1");
-  await expect(mum).toHaveCSS("opacity", "0");
+  await expect(page.getByRole("option", { selected: true })).toHaveText("Write report");
 
   await mum.click();
   await expect(mum).toHaveAccessibleName("Priority: low");
@@ -121,7 +113,7 @@ test("a click on the ring or the dot cycles the priority", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(page.getByRole("option", { selected: true })).toHaveCount(0);
   await expect(mum).toHaveCSS("opacity", "1");
-  await expect(report).toHaveCSS("opacity", "0");
+  await expect(report).toHaveAccessibleName("Priority: none");
 
   await page.reload();
   await expect(dot(page, "Call mum")).toHaveAccessibleName("Priority: medium");
@@ -165,7 +157,7 @@ test("Cmd+Z undoes a run of p presses at once and Cmd+Shift+Z redoes it", async 
 
   await page.keyboard.press("Meta+z");
   await expect(priority).toHaveAccessibleName("Priority: none");
-  await expect(priority).toHaveClass(/quiet/);
+  await expect(priority).toHaveClass(/empty/);
 
   // Undo history belongs to this page's client, so the core is checked only at the end.
   await page.keyboard.press("Meta+Shift+z");

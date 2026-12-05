@@ -15,13 +15,14 @@
 -->
 
 <!--
-  One task in a list: the check, the title (edited in place, matches of a filter marked), its
-  priority dot (a click cycles it; with no priority, a faint ring on the row the user is on), a
-  carried-over glyph when it is from an earlier day, a blocked or link glyph when it is linked, a
-  notes glyph when it has notes (a button, named "Show notes", that expands or collapses the row
-  like the disclosure and reports whether it is expanded), and, on the row the user is on, a
-  disclosure that expands the notes (and the task's links) below the title and a delete button.
-  A parent shows how many of its subtasks are done (`1/2`) with a chevron, one control that shows
+  One task in a list: the check, its priority dot right after it (a click cycles it; with no
+  priority, a faint empty ring; an inert slot of the same size while the title is edited, so the
+  title never moves), the title (edited in place, matches of a filter marked), a carried-over
+  glyph when it is from an earlier day, a blocked or link glyph when it is linked, a notes glyph
+  when it has notes (a button, named "Show notes", that expands or collapses the row like the
+  disclosure and reports whether it is expanded), and, on the row the user is on, a disclosure
+  that expands the notes (and the task's links) below the title and a delete button. A parent
+  shows how many of its subtasks are done (`1/2`) with a chevron, one control that shows
   or hides them; a subtask is indented one check width, on a hairline under its parent's check
   (ADR 0019); a parent the filter shows only for its matching subtasks has a dimmed title, as
   their context. A key that can't act on the row (Tab with nowhere to nest) nudges it: a short
@@ -516,6 +517,26 @@
     >
       <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 7.2 6 9.5l4.5-5" /></svg>
     </button>
+    <!-- The dot is a fixed column on every row, compact too, so dots and titles line up. -->
+    {#if editing}
+      <span class="glyph slot" aria-hidden="true"></span>
+    {:else}
+      <button
+        type="button"
+        class="glyph priority"
+        class:empty={task.priority === Priority.UNSPECIFIED}
+        aria-label="Priority: {priority}"
+        title="Priority: {priority}"
+        data-priority={priority}
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onpriority();
+        }}
+      >
+        <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4" /></svg>
+      </button>
+    {/if}
     {#if editing}
       <input
         bind:this={input}
@@ -533,23 +554,6 @@
       <span bind:this={titleEl} id="title-{task.id}{suffix}" class="title">
         {#if marked}{marked[0]}<mark>{marked[1]}</mark>{marked[2]}{:else}{task.title}{/if}
       </span>
-    {/if}
-    {#if !editing && (full || task.priority !== Priority.UNSPECIFIED)}
-      <button
-        type="button"
-        class="glyph priority"
-        class:quiet={task.priority === Priority.UNSPECIFIED}
-        aria-label="Priority: {priority}"
-        title="Priority: {priority}"
-        data-priority={priority}
-        tabindex="-1"
-        onclick={(e) => {
-          e.stopPropagation();
-          onpriority();
-        }}
-      >
-        <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4" /></svg>
-      </button>
     {/if}
     {#if progress && !editing}
       <button
@@ -606,8 +610,8 @@
         title="Notes (⇧↩)"
         tabindex="-1"
         onmousedown={(e) => {
-          // While the title is edited, keep its focus: a blur would commit it and bring the
-          // priority dot back, moving the glyph out from under the pointer before the click.
+          // While the title is edited, keep its focus: a blur would commit it and shrink the
+          // title back to its text, moving the glyph out from under the pointer before the click.
           if (editing) e.preventDefault();
         }}
         onclick={(e) => {
@@ -950,12 +954,14 @@
     stroke-linejoin: round;
   }
   /*
-    The disclosure, delete and the empty priority ring are quiet: shown on the row the user is
-    on, or while open.
+    The disclosure and delete are quiet: shown on the row the user is on, or while open. The
+    priority dot and the notes glyph share their hit area. The slot that holds the dot's place
+    while the title is edited has the same outer box.
   */
   .quiet,
   .priority,
-  .notes-glyph {
+  .notes-glyph,
+  .slot {
     padding: 3px;
     margin: -3px;
     border-radius: var(--radius);
@@ -979,9 +985,20 @@
   .disclosure {
     margin-left: auto;
   }
+  /* Not squeezed by the title field's flex: 1. */
+  .slot {
+    flex: none;
+  }
   /* The priority dot: the same size at every level, so the title never shifts. */
   .priority circle {
     stroke: none;
+  }
+  /*
+    The dot sits where a drag usually starts (right after the check). A drag that starts on its
+    SVG stops getting drag moves in WebKit, so a press there lands on the button instead.
+  */
+  .priority svg {
+    pointer-events: none;
   }
   .priority[data-priority="low"] circle {
     fill: var(--priority-low);
@@ -992,12 +1009,12 @@
   .priority[data-priority="high"] circle {
     fill: var(--priority-high);
   }
-  /* No priority: a faint empty ring, shown like the other quiet controls. */
-  .priority.quiet circle {
+  /* No priority: a faint empty ring, always shown. */
+  .priority.empty circle {
     stroke: var(--text-faint);
   }
   /* A completed task's dot is dimmed like the rest of the row. */
-  .row.done .priority:not(.quiet) circle {
+  .row.done .priority:not(.empty) circle {
     opacity: 0.5;
   }
   .delete:hover {
@@ -1018,14 +1035,15 @@
   .notes {
     position: relative;
     margin-top: var(--space-1);
-    padding-left: calc(17px + var(--space-3));
+    /* The check, the gap, the dot and the gap: in line with the title. */
+    padding-left: calc(17px + var(--glyph) + 2 * var(--space-3));
     min-width: 0;
     font-size: var(--text-sm);
     line-height: var(--line);
     color: var(--text);
   }
   .compact .notes {
-    padding-left: calc(17px + 6px);
+    padding-left: calc(17px + var(--glyph) + 2 * 6px);
   }
   /*
     The margin rule, on the check's centre line: stronger while the raw text is edited, in a
