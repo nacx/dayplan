@@ -1555,9 +1555,10 @@ func BenchmarkSnapshot(b *testing.B) {
 	}
 }
 
-// benchID returns the ID of the i-th task of benchTasks.
+// benchID returns the ID of the i-th task of benchTasks: a canonical UUID (commands validate
+// IDs) that sorts like i.
 func benchID(i int) domain.ID {
-	return domain.ID(fmt.Sprintf("t%05d", i))
+	return domain.ID(fmt.Sprintf("00000000-0000-4000-8000-%012d", i))
 }
 
 // benchTasks returns the 10k tasks of the benchmark graph, spread over a year around today.
