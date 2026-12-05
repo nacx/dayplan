@@ -844,6 +844,9 @@ func TestMoveTaskNoOp(t *testing.T) {
 		{"carried over within its day", MoveTask{ID: mvX1, Before: mvX2}},
 		{"alone on its day", MoveTask{ID: mvX}},
 		{"between tied neighbours it sorts after", MoveTask{ID: mvT2, After: mvT1}},
+		{"subtask alone under its parent", MoveTask{ID: mvSub}},
+		{"subtask with its own parent and day given", MoveTask{ID: mvSub, Parent: parentID(mvA), Day: today}},
+		{"top-level task with the top level given", MoveTask{ID: mvB, Parent: parentID(""), After: mvA, Before: mvC}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -888,7 +891,7 @@ func TestMoveTaskFails(t *testing.T) {
 		{"after is the task", MoveTask{Client: "c1", ID: mvC, After: mvC}, "", nil, ErrInvalid},
 		{"before is the task", MoveTask{Client: "c1", ID: mvC, After: mvB, Before: mvC}, "", nil, ErrInvalid},
 		{"after equals before", MoveTask{Client: "c1", ID: mvC, After: mvA, Before: mvA}, "", nil, ErrInvalid},
-		{"task is a subtask", MoveTask{Client: "c1", ID: mvSub, Before: mvA}, "", nil, ErrInvalid},
+		{"subtask before its own parent (parent unset)", MoveTask{Client: "c1", ID: mvSub, Before: mvA}, "", nil, ErrPrecondition},
 
 		// The moved task.
 		{"unknown task", MoveTask{Client: "c1", ID: unknown, After: mvA, Before: mvB}, "", nil, ErrNotFound},
@@ -1287,6 +1290,150 @@ func TestAddSubtaskFails(t *testing.T) {
 			tt.cmd.Client, tt.cmd.Title = "c1", "new"
 			_, err := s.AddTask(ctx, tt.cmd)
 			assertFailed(t, s, store, events, before, revision, err, tt.want)
+		})
+	}
+}
+
+// parentID is a MoveTask Parent: the task id, or "" for the top level.
+func parentID(id domain.ID) *domain.ID { return &id }
+
+func TestMoveTaskWithParent(t *testing.T) {
+	ctx := context.Background()
+	later := today.AddDays(3)
+	tests := []struct {
+		name    string
+		cmd     MoveTask
+		flagged bool       // the moved task starts done with CompletedWithParent
+		parent  domain.ID  // the moved task's parent after
+		day     domain.Day // the moved task's day after
+		// order is the order after the move: the parent's subtasks, or day's top level.
+		order []domain.ID
+		carry []domain.ID // subtasks whose day follows the moved task
+	}{
+		{"reorder among siblings, parent unset", MoveTask{ID: nsS2, Before: mvSub}, false, mvA, today, []domain.ID{nsS2, mvSub}, nil},
+		{"reorder among siblings, parent given", MoveTask{ID: nsS2, Parent: parentID(mvA), Before: mvSub}, false, mvA, today, []domain.ID{nsS2, mvSub}, nil},
+		{"re-parent under a task without subtasks", MoveTask{ID: mvSub, Parent: parentID(mvB)}, false, mvB, today, []domain.ID{mvSub}, nil},
+		{"re-parent adopts a carried-over parent's day", MoveTask{ID: mvSub, Parent: parentID(mvX), After: nsXS}, false, mvX, today.AddDays(-2), []domain.ID{nsXS, mvSub}, nil},
+		{"re-parent with the parent's day given", MoveTask{ID: mvSub, Parent: parentID(mvX), Day: today.AddDays(-2), Before: nsXS}, false, mvX, today.AddDays(-2), []domain.ID{mvSub, nsXS}, nil},
+		{"re-parent clears CompletedWithParent", MoveTask{ID: nsXS, Parent: parentID(mvB)}, true, mvB, today, []domain.ID{nsXS}, nil},
+		{"top-level task between subtasks", MoveTask{ID: mvC, Parent: parentID(mvA), After: mvSub, Before: nsS2}, false, mvA, today, []domain.ID{mvSub, mvC, nsS2}, nil},
+		// ARCH-6: by rank the subtask already sits between A and B, so only the parent makes
+		// this a move rather than a no-op.
+		{"un-nest where its rank already fits", MoveTask{ID: mvSub, Parent: parentID(""), After: mvA, Before: mvB}, false, "", today, []domain.ID{mvA, mvSub, mvB, mvC, mvD}, nil},
+		{"un-nest to another day", MoveTask{ID: mvSub, Parent: parentID(""), Day: later}, false, "", later, []domain.ID{mvSub}, nil},
+		{"top level kept explicitly", MoveTask{ID: mvC, Parent: parentID(""), Before: mvA}, false, "", today, []domain.ID{mvC, mvA, mvB, mvD}, nil},
+		{"parent to another day carries its subtasks", MoveTask{ID: mvA, Day: later}, false, "", later, []domain.ID{mvA}, []domain.ID{mvSub, nsS2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			seed := nestSeed()
+			for i := range seed {
+				if seed[i].ID == tt.cmd.ID && tt.flagged {
+					seed[i].CompletedWithParent = true
+				}
+			}
+			store := newMemStore(seed...)
+			s := newService(t, store)
+			old := s.tasks[tt.cmd.ID]
+			before := maps.Clone(store.tasks)
+			events := s.Subscribe(ctx)
+			<-events // baseline
+
+			tt.cmd.Client = "c1"
+			res, err := s.MoveTask(ctx, tt.cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := old.MoveTo(tt.day, res.Task.Rank, now)
+			want.ParentID = tt.parent
+			if tt.parent != old.ParentID {
+				want.CompletedWithParent = false
+			}
+			if res.Task != want || res.Revision != 1 {
+				t.Fatalf("result = %+v at revision %d, want %+v at revision 1", res.Task, res.Revision, want)
+			}
+			got := topLevelOrder(s, tt.day)
+			if tt.parent != "" {
+				got = childOrder(s, tt.parent)
+			}
+			if !slices.Equal(got, tt.order) {
+				t.Errorf("order = %v, want %v", got, tt.order)
+			}
+			after := maps.Clone(before)
+			after[want.ID] = want
+			changed := []domain.Task{want}
+			for _, id := range tt.carry {
+				c := before[id].MoveTo(tt.day, before[id].Rank, now)
+				after[id] = c
+				changed = append(changed, c)
+			}
+			assertTasks(t, s, store, after)
+			sortTasks(changed)
+			if ev := <-events; ev.Revision != 1 || len(ev.Removed) != 0 || !slices.Equal(sorted(slices.Clone(ev.Upserted)), changed) {
+				t.Errorf("event = %+v, want %v at revision 1", ev, changed)
+			}
+			if !slices.Equal(sorted(slices.Clone(res.Change.Upserted)), changed) {
+				t.Errorf("result change = %v, want %v", res.Change.Upserted, changed)
+			}
+
+			// One undo step back, and redo again.
+			if _, err := s.Undo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			assertTasks(t, s, store, before)
+			if _, err := s.Redo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			assertTasks(t, s, store, after)
+		})
+	}
+}
+
+func TestMoveTaskWithParentFails(t *testing.T) {
+	ctx := context.Background()
+	const unknown domain.ID = "0193a5b0-0000-7000-8000-0000000000ff"
+	tests := []struct {
+		name     string
+		cmd      MoveTask
+		deleted  domain.ID // deleted by another client before the move
+		storeErr error
+		want     error
+		cause    string // in the error text, so the case fails for the rule under test
+	}{
+		// Stateless.
+		{"malformed parent", MoveTask{ID: mvB, Parent: parentID("a")}, "", nil, ErrInvalid, "not a canonical UUID"},
+		{"parent equal to the task", MoveTask{ID: mvB, Parent: parentID(mvB)}, "", nil, ErrInvalid, "its own parent"},
+		{"after equal to the parent", MoveTask{ID: mvB, Parent: parentID(mvA), After: mvA}, "", nil, ErrInvalid, "can't be a neighbour"},
+		{"before equal to the parent", MoveTask{ID: mvB, Parent: parentID(mvA), Before: mvA}, "", nil, ErrInvalid, "can't be a neighbour"},
+
+		// The target parent (each would succeed otherwise: the parent has no subtasks).
+		{"unknown parent", MoveTask{ID: mvB, Parent: parentID(unknown)}, "", nil, ErrPrecondition, "unknown or deleted"},
+		{"deleted parent", MoveTask{ID: mvB, Parent: parentID(mvC)}, mvC, nil, ErrPrecondition, "unknown or deleted"},
+		{"parent is a subtask", MoveTask{ID: mvB, Parent: parentID(nsS2)}, "", nil, ErrPrecondition, "is a subtask"},
+		{"subtask under a subtask", MoveTask{ID: mvSub, Parent: parentID(nsS2)}, "", nil, ErrPrecondition, "is a subtask"},
+		{"parent is done", MoveTask{ID: mvB, Parent: parentID(mvD)}, "", nil, ErrPrecondition, "is done"},
+		{"a parent with subtasks into a subtask slot", MoveTask{ID: mvA, Parent: parentID(mvB)}, "", nil, ErrPrecondition, "has subtasks"},
+		{"day other than the parent's", MoveTask{ID: mvB, Parent: parentID(mvA), Day: today.AddDays(1), After: nsS2}, "", nil, ErrPrecondition, "not the day of parent"},
+		{"subtask to another day on its own", MoveTask{ID: mvSub, Day: today.AddDays(1)}, "", nil, ErrPrecondition, "not the day of parent"},
+
+		// Neighbours are siblings under the target parent.
+		{"top-level neighbour under a parent", MoveTask{ID: mvB, Parent: parentID(mvA), After: mvC}, "", nil, ErrPrecondition, "is not a subtask of"},
+		{"another parent's subtask", MoveTask{ID: mvB, Parent: parentID(mvX), After: mvSub}, "", nil, ErrPrecondition, "is not a subtask of"},
+		{"subtask reorder (parent unset) with top-level neighbours", MoveTask{ID: mvSub, After: mvB, Before: mvC}, "", nil, ErrPrecondition, "is not a subtask of"},
+		{"un-nest next to a subtask", MoveTask{ID: mvSub, Parent: parentID(""), After: nsS2}, "", nil, ErrPrecondition, "is not a top-level task"},
+		{"subtasks not adjacent", MoveTask{ID: mvB, Parent: parentID(mvA), After: mvSub}, "", nil, ErrPrecondition, "not adjacent"},
+
+		{"store failure", MoveTask{ID: mvSub, Parent: parentID(mvB)}, "", errors.New("disk full"), nil, "disk full"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, store, events, before, revision := failingService(t, tt.deleted, tt.storeErr)
+			tt.cmd.Client = "c1"
+			_, err := s.MoveTask(ctx, tt.cmd)
+			assertFailed(t, s, store, events, before, revision, err, tt.want)
+			if !strings.Contains(err.Error(), tt.cause) {
+				t.Errorf("err = %v, want it to mention %q", err, tt.cause)
+			}
 		})
 	}
 }

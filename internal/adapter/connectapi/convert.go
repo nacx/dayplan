@@ -166,6 +166,16 @@ func idsToProto(ids []domain.ID) []string {
 	return out
 }
 
+// optionalID maps a string field with explicit presence: nil stays nil (unset), anything else,
+// "" included, is a pointer to that ID.
+func optionalID(id *string) *domain.ID {
+	if id == nil {
+		return nil
+	}
+	d := domain.ID(*id)
+	return &d
+}
+
 func changeToProto(ev core.ChangeEvent) *dayplanv1.WatchChangesResponse {
 	return &dayplanv1.WatchChangesResponse{
 		Revision:       ev.Revision,

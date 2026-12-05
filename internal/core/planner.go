@@ -372,9 +372,10 @@ func (s *Service) setPhase(ctx context.Context, client ClientID, id domain.ID,
 	return s.applied(t, ev), nil
 }
 
-// MoveTask implements Planner. Stateless checks come first (ErrInvalid), then the neighbours
-// are checked against Day's current order (ErrPrecondition); moving a task where it already is
-// changes nothing and records no step.
+// MoveTask implements Planner. Stateless checks come first (ErrInvalid), then the target
+// parent and the neighbours are checked against the current tree and order of (day, parent)
+// (ErrPrecondition); moving a task where it already is, under the same parent, changes nothing
+// and records no step. A day change carries the task's subtasks (tree, in apply).
 func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err := validClient(cmd.Client); err != nil {
 		return Result{}, err
@@ -396,6 +397,16 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if cmd.After != "" && cmd.After == cmd.Before {
 		return Result{}, fmt.Errorf("%w: neighbours must differ", ErrInvalid)
 	}
+	if cmd.Parent != nil && *cmd.Parent != "" {
+		switch p := *cmd.Parent; {
+		case !canonicalUUID(p):
+			return Result{}, fmt.Errorf("%w: parent %q is not a canonical UUID", ErrInvalid, p)
+		case p == cmd.ID:
+			return Result{}, fmt.Errorf("%w: task %q can't be its own parent", ErrInvalid, p)
+		case p == cmd.After || p == cmd.Before:
+			return Result{}, fmt.Errorf("%w: parent %q can't be a neighbour", ErrInvalid, p)
+		}
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -403,31 +414,28 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if old.ParentID != "" {
-		return Result{}, fmt.Errorf("%w: task %q is a subtask", ErrInvalid, old.ID)
+	parent, day, err := s.moveTarget(old, cmd)
+	if err != nil {
+		return Result{}, err
 	}
-	day := cmd.Day
-	if day.IsZero() {
-		day = old.Day
-	}
-	sib := s.siblings(day, "", old.ID)
+	sib := s.siblings(day, parent.ID, old.ID)
 	// Neighbour positions in sib: an empty After is just before the first, an empty Before just
 	// after the last, so adjacent neighbours are one apart.
 	after, before := -1, len(sib)
 	if cmd.After != "" {
 		if after = slices.IndexFunc(sib, func(t domain.Task) bool { return t.ID == cmd.After }); after < 0 {
-			return Result{}, fmt.Errorf("%w: neighbour %q is not a top-level task of %s", ErrPrecondition, cmd.After, day)
+			return Result{}, notSibling(cmd.After, parent.ID, day)
 		}
 	}
 	if cmd.Before != "" {
 		if before = slices.IndexFunc(sib, func(t domain.Task) bool { return t.ID == cmd.Before }); before < 0 {
-			return Result{}, fmt.Errorf("%w: neighbour %q is not a top-level task of %s", ErrPrecondition, cmd.Before, day)
+			return Result{}, notSibling(cmd.Before, parent.ID, day)
 		}
 	}
 	if before != after+1 {
 		return Result{}, fmt.Errorf("%w: neighbours are not adjacent in %s", ErrPrecondition, day)
 	}
-	if day == old.Day {
+	if day == old.Day && parent.ID == old.ParentID {
 		// Already there: the task sits right before the first sibling ordered after it.
 		at := slices.IndexFunc(sib, func(t domain.Task) bool { return compareTasks(old, t) < 0 })
 		if at < 0 {
@@ -448,7 +456,15 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: rank between %q and %q: %w", ErrPrecondition, lo, hi, err)
 	}
-	t := old.MoveTo(day, rank, s.clock.Now())
+	now := s.clock.Now()
+	t := old.MoveTo(day, rank, now)
+	switch parent.ID {
+	case old.ParentID:
+	case "":
+		t = t.Unnest(rank, now)
+	default:
+		t = t.NestUnder(parent, rank, now)
+	}
 	st := change(t.ID, &old, &t)
 	st.session, st.kind = cmd.Session, stepMove
 	ev, err := s.apply(ctx, cmd.Client, st, true)
@@ -456,6 +472,39 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
 	return s.applied(t, ev), nil
+}
+
+// moveTarget returns where cmd places old: the target parent (the zero Task for the top level)
+// and day. The parent is cmd.Parent when set, else old's current one; a parent fixes the day,
+// and a different cmd.Day is ErrPrecondition. Must be called with mu held.
+func (s *Service) moveTarget(old domain.Task, cmd MoveTask) (domain.Task, domain.Day, error) {
+	id := old.ParentID
+	if cmd.Parent != nil {
+		id = *cmd.Parent
+	}
+	if id == "" {
+		if cmd.Day.IsZero() {
+			return domain.Task{}, old.Day, nil
+		}
+		return domain.Task{}, cmd.Day, nil
+	}
+	p, err := s.checkParent(old.ID, id)
+	if err != nil {
+		return domain.Task{}, domain.Day{}, err
+	}
+	if !cmd.Day.IsZero() && cmd.Day != p.Day {
+		return domain.Task{}, domain.Day{}, fmt.Errorf("%w: day %s is not the day of parent %q (%s)", ErrPrecondition, cmd.Day, p.ID, p.Day)
+	}
+	return p, p.Day, nil
+}
+
+// notSibling is the ErrPrecondition of a neighbour that isn't a sibling under parent ("" for
+// the top level) on day.
+func notSibling(n, parent domain.ID, day domain.Day) error {
+	if parent == "" {
+		return fmt.Errorf("%w: neighbour %q is not a top-level task of %s", ErrPrecondition, n, day)
+	}
+	return fmt.Errorf("%w: neighbour %q is not a subtask of %q on %s", ErrPrecondition, n, parent, day)
 }
 
 // NestTask implements Planner: the task becomes the last subtask of the parent, on its day,

@@ -194,6 +194,7 @@ func (s *Server) MoveTask(ctx context.Context, req *connect.Request[dayplanv1.Mo
 		After:   domain.ID(req.Msg.GetAfterTaskId()),
 		Before:  domain.ID(req.Msg.GetBeforeTaskId()),
 		Session: req.Msg.GetMoveSession(),
+		Parent:  optionalID(req.Msg.ParentTaskId),
 	})
 	if err != nil {
 		return nil, toConnectError(err)
