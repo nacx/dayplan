@@ -18,24 +18,27 @@
   One task in a list: the check, the title (edited in place, matches of a filter marked), its
   priority dot (a click cycles it; with no priority, a faint ring on the row the user is on), a
   carried-over glyph when it is from an earlier day, a blocked or link glyph when it is linked, a
-  notes glyph when it has notes, and, on the row the user is on, a disclosure that expands the
-  notes field (and the task's links) below the title and a delete button. A parent shows how many
-  of its subtasks are done (`1/2`) with a chevron, one control that shows or hides them; a subtask
-  is indented one check width, on a hairline under its parent's check (ADR 0019); a parent the
-  filter shows only for its matching subtasks has a dimmed title, as their context. A key that
-  can't act on the row (Tab with nowhere to nest) nudges it: a short shake. Tab and Shift+Tab in
-  the title editor nest and un-nest the row without ending the edit. It is an option of the parent
-  listbox and takes focus while selected (roving focus), so keys reach the list and screen
-  readers follow the selection. The parent owns selection, edit and expanded state, by task ID. Notes save as the user types; each focus of the notes field is one editing session.
-  The row can be dragged to another place in the list (dnd.ts), except while it is edited or a
-  text field has the focus, so text selection keeps working; the parent shows where it would land.
-  A parent is dragged with its shown subtasks (the preview is the whole block), and a task dropped
-  on the right part of a top-level row becomes its last subtask.
+  notes glyph when it has notes (a button, named "Show notes", that expands or collapses the row
+  like the disclosure and reports whether it is expanded), and, on the row the user is on, a
+  disclosure that expands the notes field (and the task's links) below the title and a delete
+  button. A parent shows how many of its subtasks are done (`1/2`) with a chevron, one control
+  that shows or hides them; a subtask is indented one check width, on a hairline under its
+  parent's check (ADR 0019); a parent the filter shows only for its matching subtasks has a dimmed
+  title, as their context. A key that can't act on the row (Tab with nowhere to nest) nudges it: a
+  short shake. Tab and Shift+Tab in the title editor nest and un-nest the row without ending the
+  edit. It is an option of the parent listbox and takes focus while selected (roving focus), so
+  keys reach the list and screen readers follow the selection. The parent owns selection, edit
+  and expanded state, by task ID. Notes save as the user types; each focus of the notes field is
+  one editing session. The row can be dragged to another place in the list (dnd.ts), except while
+  it is edited or a text field has the focus, so text selection keeps working; the parent shows
+  where it would land. A parent is dragged with its shown subtasks (the preview is the whole
+  block), and a task dropped on the right part of a top-level row becomes its last subtask.
 -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { LinkRole, Priority, type Task, type TaskLink } from "../../gen/dayplan/v1/planner_pb";
+  import { dayKey, toPbDate } from "../day";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
   import { shake } from "../motion";
@@ -60,13 +63,16 @@
     query = "",
     carried = false,
     drop = null,
-    accepts,
+    accepts = () => false,
     following = false,
     depth = 0,
     context = false,
     progress = null,
     collapsed = false,
     nudging = 0,
+    compact = false,
+    slot,
+    echo = false,
     onselect,
     onedit,
     oncommit,
@@ -110,9 +116,10 @@
     drop?: "top" | "bottom" | "child" | "after" | null;
     /**
      * Whether the dragged task `source` may become a subtask here: of this row (its make-child
-     * zone) or, for a subtask, of its parent (the gaps around it).
+     * zone) or, for a subtask, of its parent (the gaps around it). None by default (calendar
+     * cells show top-level tasks only).
      */
-    accepts: (source: string) => boolean;
+    accepts?: (source: string) => boolean;
     /** The row's parent is being dragged: the subtask goes with it, faded like it. */
     following?: boolean;
     /** 0 for a top-level task, 1 for a subtask (indented under its parent). */
@@ -128,6 +135,18 @@
      * the row once (a shake; a still focus ring at reduced motion). 0 when never.
      */
     nudging?: number;
+    /**
+     * The calendar cell layout: a single-line title with an ellipsis, affordances hidden while
+     * not selected.
+     */
+    compact?: boolean;
+    /** The day of the cell (or list) the row shows in, as a dayKey; defaults to `day`'s. */
+    slot?: string;
+    /**
+     * A second rendering of a task shown in two cells (carried over, or completed on a later
+     * day): its DOM IDs are suffixed with `slot` and it carries `data-echo` instead of `data-id`.
+     */
+    echo?: boolean;
     /** The row was clicked outside its title and controls. */
     onselect: () => void;
     /** The title was clicked. */
@@ -143,7 +162,7 @@
     ontoggle: () => void;
     /** The notes changed to `text` in the editing session `session`. */
     onnotes: (text: string, session: string) => void;
-    /** The disclosure was clicked, or Esc left the notes field: expand or collapse. */
+    /** The disclosure or the notes glyph was clicked, or Esc left the notes field: expand or collapse. */
     onexpand: () => void;
     /** The delete button was clicked. */
     ondelete: () => void;
@@ -152,17 +171,29 @@
     /** The priority dot was clicked: none → low → medium → high → none. */
     onpriority: () => void;
     /** The subtask count was clicked: show or hide the subtasks. */
-    oncollapse: () => void;
-    /** Tab in the title editor: nest the task (the edit goes on). */
-    onindent: () => void;
+    oncollapse?: () => void;
+    /**
+     * Tab in the title editor: nest the task (the edit goes on). Unset (a calendar cell), Tab
+     * keeps its browser meaning.
+     */
+    onindent?: () => void;
     /** Shift+Tab in the title editor: move the subtask out (the edit goes on). */
-    onoutdent: () => void;
+    onoutdent?: () => void;
   } = $props();
 
   /** The task's ID: the drag attachments are set up again only when it changes. */
   const id = $derived(task.id);
   const done = $derived(isDone(task));
+  /** The day of the cell (or list) the row shows in, as a dayKey. */
+  const cell = $derived(slot ?? dayKey(toPbDate(day)));
+  /** The DOM ID suffix: an echo's IDs carry its cell's day, so they stay unique. */
+  const suffix = $derived(echo ? `-${cell}` : "");
   const doing = $derived(isDoing(task));
+  /**
+   * The row shows its affordances: always in a list, only while selected in a calendar cell. A
+   * compact row doesn't render the ones it hides, so a month of cells stays light (AC-6).
+   */
+  const full = $derived(!compact || selected);
   const priority = $derived(priorityLabel(task.priority));
   const checkTip = $derived(
     done
@@ -322,8 +353,8 @@
     if (!el) return;
     const [from, to] = [el.selectionStart, el.selectionEnd];
     renesting = true;
-    if (outdent) onoutdent();
-    else onindent();
+    if (outdent) onoutdent?.();
+    else onindent?.();
     await tick();
     renesting = false;
     if (!editing || ended || document.activeElement === el) return;
@@ -335,7 +366,7 @@
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
       end(e.shiftKey ? "notes" : "next");
-    } else if (e.key === "Tab" && !e.isComposing) {
+    } else if (e.key === "Tab" && !e.isComposing && onindent) {
       e.preventDefault();
       void renest(e.shiftKey);
     } else if (e.key === "Escape") {
@@ -357,9 +388,11 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <li
   bind:this={row}
-  id="task-{task.id}"
-  data-id={task.id}
+  id="task-{task.id}{suffix}"
+  data-id={echo ? undefined : task.id}
+  data-echo={echo ? task.id : undefined}
   class="row"
+  class:compact
   class:selected
   class:editing
   class:done
@@ -369,7 +402,7 @@
   class:context
   role="option"
   aria-selected={selected}
-  aria-labelledby="title-{task.id}"
+  aria-labelledby="title-{task.id}{suffix}"
   class:dragging={dragging || following}
   class:drop-top={drop === "top"}
   class:drop-bottom={drop === "bottom"}
@@ -380,6 +413,9 @@
   onpointerdown={() => (dragged = false)}
   {@attach draggableTask({
     id,
+    day: () => dayKey(task.day),
+    from: () => cell,
+    done: () => done,
     canDrag: () => !editing && !isTextField(document.activeElement),
     ondrag: (on) => {
       dragging = on;
@@ -387,7 +423,7 @@
     },
     carries: () => (depth === 0 ? subtaskRows() : []),
   })}
-  {@attach taskDropTarget({ id, depth, accepts: (source) => accepts(source) })}
+  {@attach taskDropTarget({ id, day: () => cell, depth, accepts: (source) => accepts(source) })}
 >
   {#if depth === 1}
     <span class="guide" aria-hidden="true"></span>
@@ -412,7 +448,7 @@
       <input
         bind:this={input}
         bind:value={draft}
-        id="title-{task.id}"
+        id="title-{task.id}{suffix}"
         class="title"
         maxlength={MAX_TITLE_LEN}
         aria-label="Title"
@@ -422,11 +458,11 @@
         }}
       />
     {:else}
-      <span bind:this={titleEl} id="title-{task.id}" class="title">
+      <span bind:this={titleEl} id="title-{task.id}{suffix}" class="title">
         {#if marked}{marked[0]}<mark>{marked[1]}</mark>{marked[2]}{:else}{task.title}{/if}
       </span>
     {/if}
-    {#if !editing}
+    {#if !editing && (full || task.priority !== Priority.UNSPECIFIED)}
       <button
         type="button"
         class="glyph priority"
@@ -454,7 +490,7 @@
         tabindex="-1"
         onclick={(e) => {
           e.stopPropagation();
-          oncollapse();
+          oncollapse?.();
         }}
       >
         {progress.done}/{progress.total}<span class="chevron" aria-hidden="true">
@@ -462,17 +498,19 @@
         </span>
       </button>
     {/if}
-    {#if doing && !editing}
+    {#if doing && !editing && full}
       <span class="tag">In progress</span>
     {/if}
-    {#if carried}
+    {#if carried && full}
       <span class="glyph" role="img" aria-label="Carried over">
         <svg viewBox="0 0 14 14" aria-hidden="true">
           <path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5" />
         </svg>
       </span>
     {/if}
-    {#if blocked}
+    {#if !full}
+      <!-- The other glyphs and the quiet controls show once a compact row is selected. -->
+    {:else if blocked}
       <span class="glyph blocked" role="img" aria-label="Blocked" title={blockedTip}>
         <svg viewBox="0 0 14 14" aria-hidden="true">
           <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
@@ -487,39 +525,68 @@
         </svg>
       </span>
     {/if}
-    {#if task.notes}
-      <span class="glyph" role="img" aria-label="Has notes">
+    {#if task.notes && full}
+      <button
+        type="button"
+        class="glyph notes-glyph"
+        aria-label="Show notes"
+        aria-expanded={expanded}
+        title="Notes (⇧↩)"
+        tabindex="-1"
+        onmousedown={(e) => {
+          // While the title is edited, keep its focus: a blur would commit it and bring the
+          // priority dot back, moving the glyph out from under the pointer before the click.
+          if (editing) e.preventDefault();
+        }}
+        onclick={(e) => {
+          e.stopPropagation();
+          // During a title edit the click commits it and toggles the row like the disclosure:
+          // an expanded row collapses, a collapsed one opens the notes, like Shift+Enter.
+          if (!editing) onexpand();
+          else if (expanded) {
+            // A blank title deletes the task: the parent has moved the selection off it, and a
+            // toggle would select it again.
+            const blank = !draft.trim();
+            end("none");
+            if (!blank) onexpand();
+          } else end("notes");
+        }}
+      >
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
-      </span>
+      </button>
     {/if}
-    <button
-      type="button"
-      class="glyph quiet disclosure"
-      aria-label="Notes"
-      aria-expanded={expanded}
-      tabindex="-1"
-      onclick={(e) => {
-        e.stopPropagation();
-        onexpand();
-      }}
-    >
-      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
-    </button>
-    <button
-      type="button"
-      class="glyph quiet delete"
-      aria-label="Delete"
-      title="Delete (⌘⌫)"
-      tabindex="-1"
-      onclick={(e) => {
-        e.stopPropagation();
-        ondelete();
-      }}
-    >
-      <svg viewBox="0 0 14 14" aria-hidden="true">
-        <path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5" />
-      </svg>
-    </button>
+    <!-- The disclosure and delete aren't rendered on an unselected compact row either, so a month
+         cell's one aria-expanded control is its "+N more". -->
+    {#if full}
+      <button
+        type="button"
+        class="glyph quiet disclosure"
+        aria-label="Notes"
+        aria-expanded={expanded}
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onexpand();
+        }}
+      >
+        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
+      </button>
+      <button
+        type="button"
+        class="glyph quiet delete"
+        aria-label="Delete"
+        title="Delete (⌘⌫)"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          ondelete();
+        }}
+      >
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5" />
+        </svg>
+      </button>
+    {/if}
   </div>
   {#if expanded}
     <textarea
@@ -555,6 +622,24 @@
   }
   .row:hover {
     background: var(--surface-hover);
+  }
+  /* A calendar cell's row: one smaller line. */
+  .row.compact {
+    padding: 4px 6px;
+    font-size: var(--text-sm);
+  }
+  .row.compact.selected::before {
+    top: 6px;
+    bottom: 6px;
+  }
+  .compact .line {
+    gap: 6px;
+  }
+  .compact .title {
+    flex: 1 1 auto;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   /* The row the user is on: a tint and a short accent bar, never an outline. */
   .row.selected {
@@ -777,7 +862,8 @@
     on, or while open.
   */
   .quiet,
-  .priority {
+  .priority,
+  .notes-glyph {
     padding: 3px;
     margin: -3px;
     border-radius: var(--radius);
@@ -790,10 +876,12 @@
       transform var(--motion-fast) var(--ease);
   }
   .quiet:hover,
-  .priority:hover {
+  .priority:hover,
+  .notes-glyph:hover {
     background: var(--surface-hover);
   }
-  .quiet:hover {
+  .quiet:hover,
+  .notes-glyph:hover {
     color: var(--text);
   }
   .disclosure {

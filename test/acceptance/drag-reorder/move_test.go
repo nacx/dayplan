@@ -33,7 +33,7 @@ func TestAC1_MoveBetweenNeighbours(t *testing.T) {
 	if res.GetTask().GetId() != cc.GetId() {
 		t.Errorf("response task = %s, want the moved task %s", res.GetTask().GetId(), cc.GetId())
 	}
-	if !sameDay(res.GetTask().GetDay(), harness.Today) {
+	if !harness.SameDay(res.GetTask().GetDay(), harness.Today) {
 		t.Errorf("moved task day = %v, want today %v", res.GetTask().GetDay(), harness.Today)
 	}
 	s := wantOrder(t, c, "A", "C", "B")
@@ -85,7 +85,7 @@ func TestAC3_OnlyTheMovedTaskChanges(t *testing.T) {
 		t.Errorf("moved task rank = %q, want it changed", now.GetRank())
 	}
 	if now.GetTitle() != was.GetTitle() || now.GetNotes() != was.GetNotes() || now.GetPhase() != was.GetPhase() ||
-		!sameDay(now.GetDay(), was.GetDay()) || !proto.Equal(now.GetCreatedAt(), was.GetCreatedAt()) {
+		!harness.SameDay(now.GetDay(), was.GetDay()) || !proto.Equal(now.GetCreatedAt(), was.GetCreatedAt()) {
 		t.Errorf("moved task data changed beyond its position:\nbefore %v\nafter  %v", was, now)
 	}
 }
@@ -111,7 +111,7 @@ func TestAC4_CarriedOverTaskAdoptsToday(t *testing.T) {
 
 			s := wantOrder(t, c, "A", "X", "B")
 			got := s.Find(x.GetId())
-			if !sameDay(got.GetDay(), harness.Today) || !sameDay(res.GetTask().GetDay(), harness.Today) {
+			if !harness.SameDay(got.GetDay(), harness.Today) || !harness.SameDay(res.GetTask().GetDay(), harness.Today) {
 				t.Errorf("moved task day = %v (response %v), want today %v", got.GetDay(), res.GetTask().GetDay(), harness.Today)
 			}
 			if !proto.Equal(got.GetCreatedAt(), x.GetCreatedAt()) {
@@ -136,10 +136,10 @@ func TestAC5_TodayTaskIntoCarriedOverBlock(t *testing.T) {
 	move(t, c, moveReq{client: clientA, id: b.GetId(), before: a.GetId()})
 
 	s := wantOrder(t, c, "X", "B", "A")
-	if got := s.Find(b.GetId()).GetDay(); !sameDay(got, harness.Today) {
+	if got := s.Find(b.GetId()).GetDay(); !harness.SameDay(got, harness.Today) {
 		t.Errorf("B day = %v, want today %v", got, harness.Today)
 	}
-	if got := s.Find(x.GetId()).GetDay(); !sameDay(got, harness.DayOffset(-1)) {
+	if got := s.Find(x.GetId()).GetDay(); !harness.SameDay(got, harness.DayOffset(-1)) {
 		t.Errorf("X day = %v, want its own day %v", got, harness.DayOffset(-1))
 	}
 }
@@ -160,7 +160,7 @@ func TestAC6_ReorderWithinCarriedOverKeepsDays(t *testing.T) {
 		id   string
 		want int
 	}{{x1.GetId(), -1}, {x2.GetId(), -1}, {y.GetId(), -2}} {
-		if got := s.Find(task.id).GetDay(); !sameDay(got, harness.DayOffset(task.want)) {
+		if got := s.Find(task.id).GetDay(); !harness.SameDay(got, harness.DayOffset(task.want)) {
 			t.Errorf("task %s day = %v, want %v", task.id, got, harness.DayOffset(task.want))
 		}
 	}

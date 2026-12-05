@@ -18,7 +18,8 @@
 
 **Status:** accepted (2026-12-01), refines [0005](0005-commands-and-undo.md); amended
 (2026-12-02) for priority runs, move runs and sealing; amended by [0019](0019-subtasks.md)
-(merged steps are a union, view state records no step)
+(merged steps are a union, view state records no step) and [0020](0020-calendar-views.md)
+(same-session move steps merge their after states by union)
 
 **Context.** ADR 0005 puts a bounded per-client undo/redo stack in the core, phrased as commands
 with `Do` and `Undo`. Every mutation built so far, and the planned move, nest and postpone, changes

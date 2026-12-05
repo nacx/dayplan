@@ -121,6 +121,9 @@ test("dragging over 200 tasks keeps up with the frame rate", { tag: "@perf" }, a
   await reset(page, new Date().toISOString());
   await seed(page, ROWS);
   const moved = answers(page, "MoveTask");
+  // Tall enough that the sweep below stays clear of the list's bottom edge, where a drag
+  // scrolls the list instead (calendar-views AC-29).
+  await page.setViewportSize({ width: 1280, height: 1300 });
   await page.goto("/");
   const rows = page.getByRole("option");
   await expect(rows).toHaveCount(ROWS);
@@ -181,6 +184,9 @@ test(
     await reset(page, new Date().toISOString());
     await seedTree(page, ROWS / 5, 4);
     const moved = answers(page, "MoveTask");
+    // Tall enough that the block and the sweep below it stay clear of the list's bottom edge,
+    // where a drag scrolls the list instead (calendar-views AC-29).
+    await page.setViewportSize({ width: 1280, height: 1300 });
     await page.goto("/");
     const rows = page.getByRole("option");
     await expect(rows).toHaveCount(ROWS);

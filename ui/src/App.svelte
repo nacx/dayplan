@@ -18,11 +18,20 @@
   import { onMount, tick } from "svelte";
   import { Window } from "@wailsio/runtime";
   import { createPlannerClient } from "./lib/api/client";
-  import { addDays } from "./lib/day";
+  import { addDays, monthParts } from "./lib/day";
+  import { Filter } from "./lib/filter.svelte";
+  import { Grace } from "./lib/grace.svelte";
   import { isTextField } from "./lib/keys";
+  import { Pager } from "./lib/pager.svelte";
   import { TaskStore } from "./lib/stores/tasks.svelte";
+  import { swipeable } from "./lib/swipe";
   import { Today } from "./lib/today.svelte";
+  import { dayName, ViewState } from "./lib/view.svelte";
+  import { WindowFit } from "./lib/windowfit";
+  import CalendarGrid from "./lib/components/CalendarGrid.svelte";
+  import { REGION } from "./lib/components/ScrollRegion.svelte";
   import TaskList from "./lib/components/TaskList.svelte";
+  import ViewTabs from "./lib/components/ViewTabs.svelte";
   import Notice from "./lib/components/Notice.svelte";
   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
   import { errors } from "./lib/errors.svelte";
@@ -31,31 +40,66 @@
   // The list follows the day: past midnight the heading and the list move to the new today,
   // while selection and editing, kept by task ID, stay as they were.
   const today = new Today();
-  // The day shown, in days from today (← and → move it). Kept as an offset, so the view of
-  // today follows a rollover at midnight.
-  let offset = $state(0);
-  const day = $derived(addDays(today.date, offset));
+  // The grace periods and the `/` filter belong to the app, not to a view, so they survive a
+  // switch of view.
+  const grace = new Grace();
+  const filter = new Filter();
+  // The view shown (list, week or month), its focused day as an offset from today (← and →
+  // move it by a period; kept as an offset, so the view of today follows a rollover at midnight)
+  // and the selection, shared by every view.
+  const view = new ViewState(today);
+  // The page turn (ADR 0021): ←/→ and ‹ › change the page through it, so they all slide the same.
+  const pager = new Pager(view);
+  const day = $derived(view.focused);
+  const offset = $derived(view.offset);
+  const grid = $derived(view.mode !== "list");
   const short = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString(undefined, o);
-  const monthDay = $derived(short(day, { month: "short", day: "numeric" }));
-  /** The header: "Tue, Dec 1", with "Yesterday" or "Tomorrow" in place of the weekday. */
+  /** The list's header: "Tue, Dec 1", with "Yesterday" or "Tomorrow" in place of the weekday. */
   const heading = $derived(
-    `${offset === -1 ? "Yesterday" : offset === 1 ? "Tomorrow" : short(day, { weekday: "short" })}, ${monthDay}`,
+    `${offset === -1 ? "Yesterday" : offset === 1 ? "Tomorrow" : short(day, { weekday: "short" })}, ${short(day, { month: "short", day: "numeric" })}`,
   );
-  /** How the day reads in a sentence ("Add … to tomorrow"). */
-  const dayName = $derived(
-    offset === 0
-      ? "today"
-      : offset === -1
-        ? "yesterday"
-        : offset === 1
-          ? "tomorrow"
-          : `${short(day, { weekday: "short" })}, ${monthDay}`,
-  );
-  $effect(() => store.cover(day));
+  /** What ‹ and › step by: "day", "week" or "month". */
+  const unit = $derived(view.mode === "list" ? "day" : view.mode);
+  // The list loads around its day; a grid loads its period plus one period each side, so a step
+  // never shows an empty grid (ADR 0011).
+  $effect(() => {
+    if (!grid) return store.cover(day);
+    const { from, to } = view.period;
+    const span = view.mode === "week" ? 7 : 42;
+    store.coverRange(addDays(from, -span), addDays(to, span));
+  });
+
+  // The window fits the view shown (AC-28): on launch, before the window first shows, and on
+  // every switch of view or month of another height, after the view renders. A manual resize
+  // lasts until then. `fitted` is the launch's fit, which the first Show waits for.
+  const fit = new WindowFit(Window);
+  const weeks = $derived(view.period.days.length / 7);
+  let fitted: Promise<void> = Promise.resolve();
+  $effect(() => {
+    fitted = fit.fit(view.mode, weeks);
+  });
+
+  // A switch of view starts its content region at the top, whatever the last view was scrolled
+  // to; then the selected row, if any, comes into view. After the new view renders (tick), so
+  // its rows exist and their focus has already moved, and again once the window has its new
+  // size (WebKit scrolls to the focused element on a resize). Only the regions scroll (AC-29):
+  // the list's or the month's one, or each week column.
+  const top = () => {
+    for (const region of document.querySelectorAll(REGION)) region.scrollTo(0, 0);
+    document
+      .querySelector("main [role=option][aria-selected=true]")
+      ?.scrollIntoView?.({ block: "nearest" });
+  };
+  $effect(() => {
+    void view.mode;
+    void tick().then(top);
+    void fitted.then(top);
+  });
 
   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
-  // `h` toggles show completed, ←/→ go to the previous or next day, `t` back to today, Cmd+Z
-  // undoes and Cmd+Shift+Z redoes.
+  // `h` toggles show completed, ←/→ (without Shift, which selects days in a grid) step to the
+  // previous or next day, week or month, `t` back to today, `L`/`w`/`m` show the list, week or
+  // month, Cmd+Z undoes and Cmd+Shift+Z redoes.
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
     if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z") {
@@ -66,9 +110,12 @@
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "h") store.showCompleted = !store.showCompleted;
-    else if (e.key === "ArrowLeft") offset -= 1;
-    else if (e.key === "ArrowRight") offset += 1;
-    else if (e.key === "t") offset = 0;
+    else if (e.key === "ArrowLeft" && !e.shiftKey) pager.go(-1);
+    else if (e.key === "ArrowRight" && !e.shiftKey) pager.go(1);
+    else if (e.key === "t") view.home();
+    else if (e.key === "L") view.switchTo("list");
+    else if (e.key === "w") view.switchTo("week");
+    else if (e.key === "m") view.switchTo("month");
     else return;
     e.preventDefault();
   }
@@ -79,87 +126,143 @@
       .start()
       .then(() => errors.ready(`${store.tasks.size} tasks loaded`))
       .catch((err) => errors.report(err, "Couldn't load your tasks"))
-      // The window starts hidden; show it once the first view is in the DOM. Not after
-      // requestAnimationFrame: WebKit runs no frames in a hidden window, so it would never fire.
-      // Outside the desktop app (e2e) there is no window to show; the core's fallback in
-      // main.go shows it anyway if this fails.
+      // The window starts hidden; show it once the first view is in the DOM, at the view's size.
+      // Not after requestAnimationFrame: WebKit runs no frames in a hidden window, so it would
+      // never fire. Outside the desktop app (e2e) there is no window to show; the core's
+      // fallback in main.go shows it anyway if this fails.
       .finally(
         () =>
-          void tick().then(() =>
+          void Promise.all([fitted, tick()]).then(() =>
             Window.Show().catch((err) => errors.warn(err, "Couldn't show the window")),
           ),
       );
     return () => {
       today.stop();
       store.stop();
+      grace.dispose();
     };
   });
 </script>
 
 <svelte:window onkeydown={keydown} />
 
-<main>
+<main class:wide={grid} {@attach swipeable({ pager })}>
   <div class="drag" aria-hidden="true"></div>
   <Notice notice={store.notice} ondismiss={() => (store.notice = null)} />
   <ErrorPanel />
   {#if store.ready}
-    <TaskList {store} {day} today={today.date} {offset} {dayName}>
-      {#snippet header({ open, doing }: { open: number; doing: number })}
-        <header class="head">
-          <nav class="days" aria-label="Days">
-            <button
-              type="button"
-              class="step"
-              aria-label="Previous day"
-              title="Previous day (←)"
-              onclick={() => (offset -= 1)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.8 5.8 8l4.2 4.2" /></svg>
-            </button>
-            <h1 aria-live="polite">{heading}</h1>
-            <button
-              type="button"
-              class="step"
-              aria-label="Next day"
-              title="Next day (→)"
-              onclick={() => (offset += 1)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.8 10.2 8 6 12.2" /></svg>
-            </button>
-            {#if offset !== 0}
-              <button
-                type="button"
-                class="back"
-                title="Back to today (t)"
-                onclick={() => (offset = 0)}
-              >
-                Today
-              </button>
-            {/if}
-          </nav>
-          <span class="count">
-            {open} open{#if doing > 0}&nbsp;· <span class="doing">{doing} in progress</span>{/if}
-          </span>
-          <button
-            type="button"
-            class="toggle"
-            aria-pressed={store.showCompleted}
-            onclick={() => (store.showCompleted = !store.showCompleted)}
-          >
-            <span class="switch" aria-hidden="true"><i></i></span>
-            Show completed
-          </button>
-        </header>
-      {/snippet}
-    </TaskList>
+    {#if grid}
+      <CalendarGrid {store} {view} {pager} {grace} {filter} today={today.date}>
+        {#snippet header()}
+          {@render head(null)}
+        {/snippet}
+      </CalendarGrid>
+    {:else}
+      <TaskList
+        {store}
+        {view}
+        {pager}
+        today={today.date}
+        dayName={dayName(day, offset)}
+        {grace}
+        {filter}
+      >
+        {#snippet header(counts: { open: number; doing: number })}
+          {@render head(counts)}
+        {/snippet}
+      </TaskList>
+    {/if}
   {/if}
 </main>
 
+<!-- The header: ‹ the day or period ›, Today when away from it, the list's counts, the view
+     selector and show completed. -->
+{#snippet head(counts: { open: number; doing: number } | null)}
+  <header class="head">
+    <nav class="days" aria-label="Days">
+      <button
+        type="button"
+        class="step"
+        aria-label={`Previous ${unit}`}
+        title={`Previous ${unit} (←)`}
+        onclick={() => pager.go(-1)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.8 5.8 8l4.2 4.2" /></svg>
+      </button>
+      {#if view.mode === "month"}
+        <!-- The month's title: "December" large, its year muted. -->
+        <span class="period month" aria-live="polite">
+          {#each monthParts(view.focused) as part, i (i)}
+            {#if part.type === "year"}<span class="year">{part.value}</span>{:else}{part.value}{/if}
+          {/each}
+        </span>
+      {:else if grid}
+        <span class="period" aria-live="polite">{view.period.label}</span>
+      {:else}
+        <h1 aria-live="polite">{heading}</h1>
+      {/if}
+      <button
+        type="button"
+        class="step"
+        aria-label={`Next ${unit}`}
+        title={`Next ${unit} (→)`}
+        onclick={() => pager.go(1)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.8 10.2 8 6 12.2" /></svg>
+      </button>
+      {#if offset !== 0}
+        <button type="button" class="back" title="Back to today (t)" onclick={() => view.home()}>
+          Today
+        </button>
+      {/if}
+    </nav>
+    {#if counts}
+      <span class="count">
+        {counts.open} open{#if counts.doing > 0}&nbsp;· <span class="doing">
+            {counts.doing} in progress
+          </span>{/if}
+      </span>
+    {/if}
+    <div class="views"><ViewTabs {view} /></div>
+    <button
+      type="button"
+      class="toggle"
+      aria-pressed={store.showCompleted}
+      onclick={() => (store.showCompleted = !store.showCompleted)}
+    >
+      <span class="switch" aria-hidden="true"><i></i></span>
+      Show completed
+    </button>
+  </header>
+{/snippet}
+
 <style>
+  /*
+    A window-high column that never scrolls itself (AC-29): the bar, the header and the key hints
+    stay put, and only the view's content region between them scrolls (ScrollRegion).
+  */
   main {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
     max-width: 720px;
     margin: 0 auto;
     padding: 0 var(--space-4) var(--space-6);
+  }
+  main > :global(*) {
+    flex: none;
+  }
+  /* The grids use the whole window: seven columns need the width. */
+  main.wide {
+    max-width: none;
+  }
+  /*
+    A grid's space below the header is the header's, not the grid's, so the month's weekday row
+    sits at the top of its scroll region and never moves (AC-29).
+  */
+  main.wide .head {
+    margin-bottom: calc(var(--space-1) + var(--space-2));
   }
   /* The hidden title bar: a strip to drag the window by. */
   .drag {
@@ -181,7 +284,8 @@
     gap: 2px;
     margin-left: -6px;
   }
-  h1 {
+  h1,
+  .period {
     margin: 0;
     padding: 0 2px;
     font-size: var(--text-sm);
@@ -189,6 +293,17 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     white-space: nowrap;
+  }
+  /* The month view's title: large, the year set apart in a quieter tone. */
+  .period.month {
+    padding: 0 4px;
+    font-size: var(--text-xl);
+    text-transform: none;
+    letter-spacing: -0.01em;
+  }
+  .year {
+    font-weight: 400;
+    color: var(--text-muted);
   }
   button {
     all: unset;
@@ -239,9 +354,13 @@
   .doing {
     color: var(--accent);
   }
+  /* The view selector and the show completed switch sit at the right. */
+  .views {
+    margin-left: auto;
+    display: flex;
+  }
   /* A small switch, quiet until it is on. */
   .toggle {
-    margin-left: auto;
     display: inline-flex;
     align-items: center;
     gap: 7px;

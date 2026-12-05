@@ -137,3 +137,22 @@ function idOf(s: Shown): string {
 function depthOf(s: Shown): number {
   return typeof s === "string" ? 0 : s.depth;
 }
+
+/**
+ * Whether a row kept from `prev` to `next` moved: `prev` and `next` are "<dayKey>|<id>" in grid
+ * order. True when a kept ID changed day, or the kept IDs changed order.
+ */
+export function relocated(prev: readonly string[], next: readonly string[]): boolean {
+  /** "<dayKey>|<id>" as [id, dayKey]. */
+  const split = (k: string): [string, string] => {
+    const i = k.indexOf("|");
+    return [k.slice(i + 1), k.slice(0, i)];
+  };
+  const was = new Map(prev.map(split));
+  const now = next.map(split);
+  if (now.some(([id, day]) => was.has(id) && was.get(id) !== day)) return true;
+  return reordered(
+    [...was.keys()],
+    now.map(([id]) => id),
+  );
+}

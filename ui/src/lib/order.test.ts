@@ -19,7 +19,15 @@ import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Date as PbDate } from "../gen/google/type/date_pb";
 import { addDays, dayKey, toPbDate } from "./day";
-import { dragDrop, keyboardDrop, planMove, type Drop } from "./order";
+import {
+  dragDrop,
+  keyboardDrop,
+  planAppend,
+  planCellDrop,
+  planMove,
+  type Drop,
+  type MoveTarget,
+} from "./order";
 import { rankBetween } from "./rank";
 import { rows, type Row } from "./tree";
 
@@ -70,7 +78,11 @@ const asRows = (tasks: Task[]): Row[] =>
  * (defaults to `order`), the source of each day's full order.
  */
 function land(order: Task[], id: string, drop: Drop, all: Task[] = order): string[] | null {
-  const target = planMove(order, id, drop, viewDay, byDay(all), noKids);
+  return after(planMove(order, id, drop, viewDay, byDay(all), noKids), id, all);
+}
+
+/** The order after moving `id` to `target`, written as in land; null for no target. */
+function after(target: MoveTarget | null, id: string, all: Task[]): string[] | null {
   if (!target) return null;
   const { after, before, rank, day } = target;
   // The neighbours are adjacent in the target day and the rank sorts between them.
@@ -118,9 +130,6 @@ describe("planMove", () => {
     // AC-4
     const x = task("X", "5", -1);
     expect(land([x, a, b], "X", { above: "A", below: "B" })).toEqual(["A", "X", "B"]);
-    // A task of an earlier day completed on the viewed day follows the same rule.
-    const done = task("Y", "5", -1, true);
-    expect(land([done, a, b], "Y", { above: "B" })).toEqual(["A", "B", "Y"]);
     const target = planMove(
       [x, a, b],
       "X",
@@ -131,6 +140,28 @@ describe("planMove", () => {
     );
     expect(target?.day).toEqual(viewDay);
     expect([target?.after?.id, target?.before?.id]).toEqual(["A", "B"]);
+  });
+
+  it("never moves a completed task to another day, but reorders it within its own", () => {
+    // ADR 0020: a task of an earlier day completed on the viewed day doesn't adopt it.
+    const y = task("Y", "5", -1, true);
+    expect(land([y, a, b], "Y", { above: "B" })).toBeNull();
+    expect(land([y, a, b], "Y", { below: "A" })).toBeNull();
+    const step = keyboardDrop(asRows([y, a, b]), "Y", "down", viewDay);
+    expect(step && planMove([y, a, b], "Y", step, viewDay, byDay([y, a, b]), noKids)).toBeNull();
+    // Among the tasks of its own day it still moves, keeping that day.
+    const z = task("Z", "7", -1, true);
+    expect(land([y, z, a], "Y", { above: "Z", below: "A" })).toEqual(["Z@-1", "Y@-1", "A"]);
+    // A completed task of the viewed day reorders as any other.
+    const d = task("D", "3", 0, true);
+    expect(land([a, b, d], "D", { above: "A", below: "B" })).toEqual(["A", "D", "B"]);
+  });
+
+  it("never moves a completed task of a later day dropped among another day's tasks", () => {
+    const later = task("L", "1", 1, true);
+    expect(
+      planMove([a, b, later], "L", { above: "A" }, viewDay, byDay([a, b, later]), noKids),
+    ).toBeNull();
   });
 
   it("adopts the viewed day for a carried-over task dropped at the boundary, first", () => {
@@ -712,5 +743,167 @@ describe("dragDrop over a tree", () => {
     expect(drag(all, "A", "gone", "top")).toBeNull();
     // A subtask row has no make-child zone.
     expect(drag([a, p, s1], "A", "S1", "child")).toBeNull();
+  });
+});
+
+/**
+ * The order after dropping `source` by `drop` in the viewed day's cell, written as in land.
+ * `order` is the cell's order; `all` holds every task, the source included.
+ */
+function dropIn(source: Task, order: Task[], drop: Drop, all: Task[]): string[] | null {
+  return after(planCellDrop(source, drop, viewDay, order, byDay(all)), source.id, all);
+}
+
+describe("planCellDrop", () => {
+  const [a, b] = [task("A", "2"), task("B", "4")];
+  /** A task of a later day, dragged into the viewed day's cell. */
+  const s = task("S", "3", 2);
+  /** Today's carried-over block: unfinished tasks of an earlier day. */
+  const [x, y] = [task("X", "1", -1), task("Y", "5", -1)];
+
+  it("lands between two rows of the cell day's own section", () => {
+    // AC-17
+    expect(dropIn(s, [x, y, a, b], { above: "A", below: "B" }, [x, y, a, b, s])).toEqual([
+      "X@-1",
+      "Y@-1",
+      "A",
+      "S",
+      "B",
+    ]);
+    expect(dropIn(s, [a, b], { above: "B" }, [a, b, s])).toEqual(["A", "B", "S"]);
+    expect(dropIn(s, [a, b], { below: "A" }, [a, b, s])).toEqual(["S", "A", "B"]);
+  });
+
+  it("lands first on the cell's day at the boundary under the carried-over block", () => {
+    const target = planCellDrop(
+      s,
+      { above: "Y", below: "A" },
+      viewDay,
+      [x, y, a, b],
+      byDay([x, y, a, b, s]),
+    );
+    expect(target?.day).toEqual(viewDay);
+    expect([target?.after?.id, target?.before?.id]).toEqual([undefined, "A"]);
+  });
+
+  it("lands at the nearest end of the own section when dropped in another group", () => {
+    // AC-17: within today's carried-over block, it lands on today, first.
+    expect(dropIn(s, [x, y, a, b], { above: "X", below: "Y" }, [x, y, a, b, s])).toEqual([
+      "X@-1",
+      "Y@-1",
+      "S",
+      "A",
+      "B",
+    ]);
+    // A past cell's block of tasks completed on it sorts by their own (earlier or later) day.
+    const early = task("E", "1", -3, true);
+    const late = task("L", "1", 1, true);
+    expect(dropIn(s, [early, a, b, late], { below: "E" }, [early, a, b, late, s])).toEqual([
+      "E@-3",
+      "S",
+      "A",
+      "B",
+      "L@1",
+    ]);
+    expect(dropIn(s, [early, a, b, late], { above: "L" }, [early, a, b, late, s])).toEqual([
+      "E@-3",
+      "A",
+      "B",
+      "S",
+      "L@1",
+    ]);
+  });
+
+  it("gives no neighbours when the cell day has no tasks of its own", () => {
+    const target = planCellDrop(s, { above: "X" }, viewDay, [x], byDay([x, s]));
+    expect(target).toEqual({
+      day: viewDay,
+      after: undefined,
+      before: undefined,
+      rank: "V",
+      parent: "",
+    });
+  });
+
+  it("moves a carried-over task dragged within today's cell to today", () => {
+    // AC-23: even among the carried-over block, unlike planMove.
+    expect(dropIn(x, [x, y, a, b], { above: "Y", below: "A" }, [x, y, a, b])).toEqual([
+      "Y@-1",
+      "X",
+      "A",
+      "B",
+    ]);
+    expect(dropIn(x, [x, y, a, b], { above: "Y" }, [x, y, a, b])).toEqual(["Y@-1", "X", "A", "B"]);
+    // The list keeps it on its own day there.
+    expect(
+      planMove([x, y, a, b], "X", { above: "Y" }, viewDay, byDay([x, y, a, b]), noKids)?.day,
+    ).toEqual(on(-1));
+  });
+
+  it("is planMove for a task of the cell's day", () => {
+    // AC-19
+    expect(dropIn(b, [x, a, b], { below: "A" }, [x, a, b])).toEqual(["X@-1", "B", "A"]);
+    expect(dropIn(b, [x, a, b], { above: "A" }, [x, a, b])).toBeNull();
+    // AC-22: a completed task reorders within its own day.
+    const done = task("D", "1", 0, true);
+    expect(dropIn(done, [done, a], { above: "A" }, [done, a])).toEqual(["A", "D"]);
+  });
+
+  it("takes the neighbours from the day's full order, hidden rows included", () => {
+    const h = task("H", "3", 0, true);
+    const target = planCellDrop(
+      s,
+      { above: "A", below: "B" },
+      viewDay,
+      [a, b],
+      byDay([a, h, b, s]),
+    );
+    expect([target?.after?.id, target?.before?.id]).toEqual(["A", "H"]);
+  });
+
+  it("never moves a completed task of another day into the cell", () => {
+    // AC-22
+    const done = task("D", "3", 2, true);
+    expect(planCellDrop(done, { above: "A" }, viewDay, [a, b], byDay([a, b, done]))).toBeNull();
+    const carried = task("C", "3", -1, true);
+    expect(
+      planCellDrop(carried, { above: "A" }, viewDay, [carried, a, b], byDay([carried, a, b])),
+    ).toBeNull();
+  });
+
+  it("returns null for an unknown row, no row around the drop, or a task with no day", () => {
+    expect(planCellDrop(s, { above: "gone" }, viewDay, [a, b], byDay([a, b, s]))).toBeNull();
+    expect(planCellDrop(s, {}, viewDay, [a, b], byDay([a, b, s]))).toBeNull();
+    const nowhere = create(TaskSchema, { id: "N", rank: "1" });
+    expect(planCellDrop(nowhere, { above: "A" }, viewDay, [a, b], byDay([a, b]))).toBeNull();
+  });
+});
+
+describe("planAppend", () => {
+  const [a, b] = [task("A", "2"), task("B", "4")];
+  const s = task("S", "3", 2);
+
+  it("lands after the day's last task", () => {
+    // AC-18
+    expect(after(planAppend("S", viewDay, byDay([a, b, s])), "S", [a, b, s])).toEqual([
+      "A",
+      "B",
+      "S",
+    ]);
+    const target = planAppend("A", viewDay, byDay([a, b]));
+    expect([target?.after?.id, target?.before?.id]).toEqual(["B", undefined]);
+  });
+
+  it("gives no neighbours on an empty day", () => {
+    expect(planAppend("S", viewDay, byDay([s]))).toEqual({
+      day: viewDay,
+      after: undefined,
+      rank: "V",
+      parent: "",
+    });
+  });
+
+  it("returns null when the task is already last on the day", () => {
+    expect(planAppend("B", viewDay, byDay([a, b]))).toBeNull();
   });
 });

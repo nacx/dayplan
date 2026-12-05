@@ -36,80 +36,129 @@
   a new-task line (on the line, they change where the task will go; the bar's Tab moves the line
   under the last task). Subtasks show indented below their parent (tree.ts); the header counts
   only top-level tasks. The filter shows a matching subtask under its parent, dimmed as context
-  when the parent itself doesn't match. The day's own keys (←/→,
-  `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
-  (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
-  drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
-  Whenever the order changes, the rows slide to their new places, and a row nested or moved out
-  in place slides sideways (flip.ts).
+  when the parent itself doesn't match. The day's own keys (←/→, `t`) are the app's. A task
+  completed while completed tasks are hidden stays, dimmed, for a grace period (`--grace`), so a
+  mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the drop reads the
+  visible rows around it and the landing rule (order.ts) turns it into a move. Whenever the order
+  changes, the rows slide to their new places, and a row nested or moved out in place slides
+  sideways (flip.ts).
 -->
+<script lang="ts" module>
+  import type { Hint } from "./Hints.svelte";
+
+  /** The list has shown once: a later mount is a switch back from another view. */
+  let shown = false;
+
+  /** The key hints below the list. */
+  const HINTS: Hint[] = [
+    { keys: ["↑", "↓"], label: "select" },
+    { keys: ["↵"], label: "edit" },
+    { keys: ["␣"], label: "status" },
+    { keys: ["x"], label: "done" },
+    { keys: ["s"], label: "start" },
+    { keys: ["p"], label: "priority" },
+    { keys: ["⇧", "↵"], label: "notes" },
+    { keys: ["⌥", "↑", "↓"], label: "move" },
+    { keys: ["l"], label: "link" },
+    { keys: ["⇥"], label: "nest" },
+    { keys: ["c"], label: "subtasks" },
+    { keys: ["←", "→"], label: "day" },
+    { keys: ["L", "w", "m"], label: "view" },
+    { keys: ["/"], label: "filter" },
+  ];
+</script>
+
 <script lang="ts">
-  import { onDestroy, onMount, tick, type Snippet } from "svelte";
-  import type { Attachment } from "svelte/attachments";
-  import { SvelteSet } from "svelte/reactivity";
+  import { onMount, tick, type Snippet } from "svelte";
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
+  import { rowActions } from "../actions";
   import { dayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { createFlip, reordered, type Shown } from "../flip";
   import { isTextField } from "../keys";
-  import { cssMs, shake } from "../motion";
   import { dragDrop, keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
-  import { nextPriority, type Direction } from "../priority";
-  import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
-  import { blockEnd, lineNestTarget, matches, nestTarget, progress } from "../tree";
+  import type { Filter } from "../filter.svelte";
+  import type { Grace } from "../grace.svelte";
+  import type { Pager } from "../pager.svelte";
+  import { FIRST_ROWS, Reveal } from "../reveal.svelte";
+  import { dayName as nameOfDay, type PageDir, type ViewState } from "../view.svelte";
+  import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
+  import { blockEnd, lineNestTarget, matches, nestTarget, progress, type Row } from "../tree";
+  import CommandBar from "./CommandBar.svelte";
+  import Hints from "./Hints.svelte";
   import LinkPopover from "./LinkPopover.svelte";
+  import NewTaskLine from "./NewTaskLine.svelte";
+  import PageTrack from "./PageTrack.svelte";
+  import ScrollRegion from "./ScrollRegion.svelte";
   import TaskRow from "./TaskRow.svelte";
-
-  /** The grace period if the `--grace` token can't be read (it is the token's value). */
-  const GRACE_FALLBACK_MS = 600;
 
   let {
     store,
-    day,
+    view,
+    pager,
     today,
-    offset,
     dayName,
+    grace,
+    filter,
     header,
   }: {
     store: TaskStore;
-    /** The day shown. */
-    day: Date;
+    /** The shown day (its focused day and offset from today) and the selection, shared by every view. */
+    view: ViewState;
+    /** The page turn of ←/→ and ‹ ›, shared by every view. */
+    pager: Pager;
     /** The current day: only its view carries over unfinished tasks from earlier days. */
     today: Date;
-    /** The day shown, in days from today; changes when the user moves to another day. */
-    offset: number;
     /** How the day reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
     dayName: string;
+    /** The grace periods of completions, shared by every view. */
+    grace: Grace;
+    /** The bar's `/` filter, shared by every view. */
+    filter: Filter;
     /** The day's header, shown below the bar; given the counts of open and in-progress tasks. */
     header: Snippet<[{ open: number; doing: number }]>;
   } = $props();
 
-  /** Tasks completed in their grace period, still shown while completed tasks are hidden. */
-  const leaving = new SvelteSet<string>();
-  /** The timers that end each grace period. */
-  const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** The bar's text: a new task, or the filter while filtering. */
-  let draft = $state("");
-  /**
-   * Whether the bar filters the list. `/` turns it on as a command: the bar's icon changes and
-   * the `/` itself is not kept in the text. Backspace on an empty filter or Esc turns it off.
-   */
-  let filtering = $state(false);
-  /** The filter, lower-cased; empty when not filtering. */
-  const query = $derived(filtering ? draft.trim().toLowerCase() : "");
+  /** The day shown. */
+  const day = $derived(view.focused);
   /** The day's top-level tasks as shown without a filter: the header counts them. */
-  const all = $derived(store.forDay(day, leaving, today));
-  /** The day shown, as a key: rows from an earlier day are carried over. */
-  const dayShown = $derived(dayKey(toPbDate(day)));
+  const all = $derived(store.forDay(day, grace.leaving, today));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
-  /** The visible rows: each top-level task followed by its visible subtasks, filtered by `query`. */
-  const rows = $derived(store.rows(toPbDate(day), leaving, toPbDate(today), query));
+  /** The visible rows: each top-level task followed by its visible subtasks, filtered. */
+  const rows = $derived(store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query));
   const tasks = $derived(rows.map((r) => r.task));
   /** How many shown tasks the filter matched (not their context, nor a match's subtasks). */
-  const matching = $derived(tasks.filter((t) => matches(t, query)).length);
-  /** The selected task, if any. */
-  let selectedId = $state<string | null>(null);
+  const matching = $derived(tasks.filter((t) => matches(t, filter.query)).length);
+  /** A peek row's callbacks: the peek is inert, its rows only show. */
+  const NOOP = () => {};
+  /** A peek row takes no subtask. */
+  const NO = () => false;
+  /**
+   * While a page turns, the neighbouring day beside the shown one (the peek) and its first rows:
+   * no more than can show in the slide.
+   */
+  const peekDay = $derived(pager.peek === null ? null : view.neighbour(pager.peek));
+  /** The peek's day as in a sentence, for its empty message. */
+  const peekName = $derived(
+    peekDay && pager.peek !== null ? nameOfDay(peekDay, view.offset + pager.peek) : "",
+  );
+  const peekRows = $derived(
+    peekDay
+      ? store
+          .rows(toPbDate(peekDay), grace.leaving, toPbDate(today), filter.query)
+          .slice(0, FIRST_ROWS)
+      : [],
+  );
+  /**
+   * A long day renders its first rows in the first frame, so a view switch or a page turn shows at
+   * once: the reveal starts over with each day shown.
+   */
+  const reveal = new Reveal();
+  $effect.pre(() => {
+    void day;
+    return reveal.start();
+  });
   /** The task whose title is being edited, if any. */
   let editingId = $state<string | null>(null);
   /** The task whose notes are shown, if any. */
@@ -120,34 +169,33 @@
    * null). Tab and Shift+Tab on the line change where it goes before anything is added.
    */
   let line = $state<{ after?: string; parent: string | null } | null>(null);
+  /** What is typed on the new-task line: it stays when the line moves below another row. */
+  let lineDraft = $state("");
+  /** The new-task line, while it is open. */
+  let lineEl: NewTaskLine | undefined = $state();
   /** The task the link popover is open on, if any, and its row. */
   let linking = $state<{ id: string; anchor: HTMLElement } | null>(null);
-  let belowDraft = $state("");
-  let newInput: HTMLInputElement;
-  let bar: HTMLFormElement;
-  /** The new-task line's row, while it is open. */
-  let lineRow: HTMLLIElement | undefined = $state();
-  /** The last nudge of the bar or the new-task line, so the next one can cancel it. */
-  let lineShake: Animation | undefined;
+  let bar: CommandBar;
   /** The task being dragged, if any. */
   let dragId = $state<string | null>(null);
   /** The drag's target under the pointer; null when not over a row. */
   let dropAt = $state<DropTarget | null>(null);
   /** Where the dragged task would land, and where the drop indicator shows it. */
   const landing = $derived(
-    dragId && dropAt ? dragDrop(rows, dragId, dropAt, nestable(dragId)) : null,
+    dragId && dropAt?.type === "row" ? dragDrop(rows, dragId, dropAt, nestable(dragId)) : null,
   );
   /**
    * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
    * Any other key, a pointer press or a change of selection ends the run.
    */
   let run: { id: string; session: string } | null = null;
-  let list: HTMLUListElement;
+  /** The live page's pane: its list is the one whose rows slide. */
+  let live = $state<HTMLElement>();
   /**
    * Rows slide to their new places when the order changes, whatever changed it: a drop, a
    * keyboard move, undo or redo, or another client.
    */
-  const flip = createFlip(() => list, ".line");
+  const flip = createFlip(() => live?.querySelector<HTMLElement>(".list") ?? undefined, ".line");
   /** The rows' order, by ID and depth, as last shown. */
   let shownIds: Shown[] = [];
   /** Whether the order changed and the rows' old places are recorded, to slide from. */
@@ -160,10 +208,10 @@
   /** The last nudge: its row and a count of nudges, so a repeat on the same row plays again. */
   let nudged = $state({ id: "", n: 0 });
 
-  const selected = $derived(tasks.findIndex((t) => t.id === selectedId));
+  const selected = $derived(tasks.findIndex((t) => t.id === view.selectedId));
   /** The task the link popover is on, while it is the selected row. */
   const linkTask = $derived(
-    linking && linking.id === selectedId ? tasks.find((t) => t.id === linking?.id) : undefined,
+    linking && linking.id === view.selectedId ? tasks.find((t) => t.id === linking?.id) : undefined,
   );
   /**
    * The row the new-task line shows below: the row it adds after, or below the whole block of a
@@ -175,134 +223,76 @@
   /** Selects row `i`, kept within the list. */
   function select(i: number) {
     closeBelow();
-    selectedId = tasks[Math.min(Math.max(i, 0), tasks.length - 1)]?.id ?? null;
+    view.selectedId = tasks[Math.min(Math.max(i, 0), tasks.length - 1)]?.id ?? null;
   }
 
   function focusNew() {
-    selectedId = null;
+    view.selectedId = null;
     closeBelow();
-    newInput.focus();
+    bar.focus();
   }
 
   function edit(id: string) {
     closeBelow();
-    selectedId = id;
+    view.selectedId = id;
     editingId = id;
   }
 
-  function commit(id: string, title: string, then: "none" | "next" | "notes") {
+  function commit(task: Task, title: string, then: "none" | "next" | "notes") {
     editingId = null;
-    const task = store.tasks.get(id);
-    if (!task) return;
-    const trimmed = title.trim();
-    if (!trimmed) {
-      remove(id);
-      return;
-    }
-    if (trimmed !== task.title) store.update(id, { title: trimmed });
+    if (!store.tasks.has(task.id)) return;
+    // A blank title deletes the task: the selection moves off it first.
+    const blank = !title.trim();
+    if (blank) leave(task.id);
+    actions.commit(task, title);
+    if (blank) return;
     if (then === "notes") {
-      selectedId = id;
-      expandedId = id;
+      view.selectedId = task.id;
+      expandedId = task.id;
       return;
     }
     if (then !== "next") return;
-    selectedId = null;
+    view.selectedId = null;
     // The next task goes at the same level: a sibling subtask after a subtask, a top-level task
     // after a top-level one's whole block. At the end of the list, that's the bar's job.
     const parent = task.parentId || null;
-    if (!parent && blockEnd(rows, id) === tasks.at(-1)?.id) newInput.focus();
-    else line = { after: id, parent };
+    if (!parent && blockEnd(rows, task.id) === tasks.at(-1)?.id) bar.focus();
+    else line = { after: task.id, parent };
   }
 
   function cancel() {
     editingId = null;
   }
 
-  /** Deletes the task, moving the selection to the next row (or the previous one). */
-  function remove(id: string) {
+  /** The task is going away: the selection moves to the next row (or the previous one). */
+  function leave(id: string) {
     const i = tasks.findIndex((t) => t.id === id);
-    if (selectedId === id) selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
+    if (view.selectedId === id) view.selectedId = (tasks[i + 1] ?? tasks[i - 1])?.id ?? null;
     if (editingId === id) editingId = null;
-    store.remove(id);
   }
 
-  type Status = "open" | "doing" | "done";
-  const statusOf = (t: { phase: number }): Status =>
-    isDone(t as never) ? "done" : isDoing(t as never) ? "doing" : "open";
-  /** A click on the check and Space: open → in progress → done → open. */
-  const NEXT: Record<Status, Status> = { open: "doing", doing: "done", done: "open" };
-
-  /**
-   * Moves the task to `to`. With completed tasks hidden, a task that reaches done stays for the
-   * grace period, then hides; changing it again meanwhile keeps it. A parent's grace period keeps
-   * the subtasks completed with it, so its block leaves together; reopening a subtask reopens its
-   * done parent (ADR 0019), which then stays.
-   */
-  function setStatus(id: string, to: Status) {
-    const task = store.tasks.get(id);
-    if (!task) return;
-    const from = statusOf(task);
-    if (from === to) return;
-    release(id);
-    if (to === "done") store.complete(id);
-    else if (to === "doing") store.startTask(id);
-    else if (from === "done") store.uncomplete(id);
-    else store.stopTask(id);
-    const parent = task.parentId && store.tasks.get(task.parentId);
-    if (parent && !isDone(parent)) release(parent.id);
-    if (to !== "done" || store.showCompleted) return;
-    leaving.add(id);
-    graceTimers.set(
-      id,
-      setTimeout(() => hide(id), cssMs("--grace", GRACE_FALLBACK_MS)),
-    );
-  }
-
-  function cycle(id: string) {
-    const task = store.tasks.get(id);
-    if (task) setStatus(id, NEXT[statusOf(task)]);
-  }
-
-  /** `x`: complete, or reopen a completed task. */
-  function toggleDone(id: string) {
-    const task = store.tasks.get(id);
-    if (task) setStatus(id, isDone(task) ? "open" : "done");
-  }
-
-  /** `s`: start, or stop a task in progress. */
-  function toggleDoing(id: string) {
-    const task = store.tasks.get(id);
-    if (task) setStatus(id, isDoing(task) ? "open" : "doing");
-  }
-
-  /** `p` and a click on the dot: the next priority (`dir` 1), or the previous one (Shift+P). */
-  function cyclePriority(id: string, dir: Direction) {
-    const task = store.tasks.get(id);
-    if (task) store.setPriority(id, nextPriority(task.priority, dir));
-  }
-
-  /** Ends a task's grace period early (its status changed again): it stays. */
-  function release(id: string) {
-    clearTimeout(graceTimers.get(id));
-    graceTimers.delete(id);
-    leaving.delete(id);
+  /** Deletes the task, moving the selection off it. */
+  function remove(task: Task) {
+    leave(task.id);
+    actions.remove(task);
   }
 
   /**
-   * Ends a task's grace period; if the selected row hides with it (the task, or a subtask in its
+   * A task's grace period ends; if the selected row hides with it (the task, or a subtask in its
    * block), the selection moves to the next row still shown, else the previous one.
    */
   function hide(id: string) {
-    const before = tasks;
-    graceTimers.delete(id);
-    leaving.delete(id);
+    const selectedId = view.selectedId;
     if (!selectedId) return;
-    const still = new Set(tasks.map((t) => t.id));
+    const keep = new Set(grace.leaving);
+    keep.delete(id);
+    const after = store.rows(toPbDate(day), keep, toPbDate(today), filter.query);
+    const still = new Set(after.map((r) => r.task.id));
     if (still.has(selectedId)) return;
-    const i = before.findIndex((t) => t.id === selectedId);
+    const i = tasks.findIndex((t) => t.id === selectedId);
     if (i < 0) return;
-    const next = before.slice(i + 1).find((t) => still.has(t.id));
-    selectedId = (next ?? before.slice(0, i).findLast((t) => still.has(t.id)))?.id ?? null;
+    const next = tasks.slice(i + 1).find((t) => still.has(t.id));
+    view.selectedId = (next ?? tasks.slice(0, i).findLast((t) => still.has(t.id)))?.id ?? null;
   }
 
   /**
@@ -311,10 +301,11 @@
    */
   function fading(task: Task): boolean {
     if (store.showCompleted || !isDone(task)) return false;
+    const { leaving } = grace;
     return leaving.has(task.id) || (task.completedWithParent && leaving.has(task.parentId));
   }
 
-  onDestroy(() => graceTimers.forEach((timer) => clearTimeout(timer)));
+  const actions = $derived(rowActions(store, grace, hide));
 
   /** A day's full order, for planMove: another day's block shows only part of it. */
   const dayTasks: DayTasks = (d) => store.dayTasks(d);
@@ -329,7 +320,7 @@
   function dropTask(source: DragData, target: DropTarget | null) {
     run = null;
     dragId = null;
-    if (!target) return;
+    if (target?.type !== "row") return;
     const point = dragDrop(rows, source.id, target, nestable(source.id));
     const move = point && plan(source.id, point.drop);
     if (!move) return;
@@ -386,7 +377,7 @@
     shownIds = ids;
   });
   $effect(() => {
-    void tasks;
+    void rows;
     if (!sliding) return;
     sliding = false;
     flip.play(landed);
@@ -394,7 +385,7 @@
 
   // A change of selection ends a keyboard run.
   $effect(() => {
-    if (run && run.id !== selectedId) run = null;
+    if (run && run.id !== view.selectedId) run = null;
   });
 
   onMount(() =>
@@ -406,14 +397,15 @@
   );
 
   // Going to another day starts it fresh: no selection, edit or open notes carried along. A
-  // rollover at midnight keeps them: the offset from today stays the same.
+  // rollover at midnight keeps them: the offset from today stays the same. Coming from another
+  // view keeps the selection: the list mounts with the offset it shows.
   let shownOffset: number | undefined;
   $effect.pre(() => {
     const prev = shownOffset;
-    if (offset === prev) return;
-    shownOffset = offset;
+    if (view.offset === prev) return;
+    shownOffset = view.offset;
     if (prev === undefined) return;
-    selectedId = null;
+    view.selectedId = null;
     editingId = null;
     expandedId = null;
     linking = null;
@@ -431,9 +423,11 @@
     if (anchor) linking = { id, anchor };
   }
 
-  // An empty day opens ready to type: the caret on the new-task line is the invitation.
+  // An empty day opens ready to type: the caret on the new-task line is the invitation. A switch
+  // back from another view leaves the focus alone, so the app's keys (←/→, t) keep working.
   onMount(() => {
-    if (tasks.length === 0) newInput.focus();
+    if (!shown && tasks.length === 0) bar.focus();
+    shown = true;
   });
 
   /** Shakes the task's row: a key had nothing to act on there. Nothing changes. */
@@ -472,20 +466,17 @@
     }
     const hide = !parent.collapsed;
     store.setCollapsed(parent.id, hide);
+    const selectedId = view.selectedId;
     if (hide && selectedId && store.tasks.get(selectedId)?.parentId === parent.id) {
-      selectedId = parent.id;
+      view.selectedId = parent.id;
     }
   }
 
   /** Expands or collapses the task's notes; the task becomes the selected one. */
   function expand(id: string) {
     closeBelow();
-    selectedId = id;
+    view.selectedId = id;
     expandedId = expandedId === id ? null : id;
-  }
-
-  function saveNotes(id: string, notes: string, session: string) {
-    if (store.tasks.has(id)) store.update(id, { notes }, session);
   }
 
   /**
@@ -497,52 +488,6 @@
     if (trimmed) return store.add(trimmed, day, after, parent);
   }
 
-  // Optimistic: the task shows at once and the bar stays focused for the next one. With a
-  // filter, Enter goes to the first match instead (a context row is not a match).
-  function submit(e: SubmitEvent) {
-    e.preventDefault();
-    if (filtering) {
-      if (tasks.length === 0) return;
-      newInput.blur();
-      select(tasks.findIndex((t) => matches(t, query)));
-      return;
-    }
-    add(draft);
-    draft = "";
-  }
-
-  /**
-   * Keys on the bar: ↓ goes to the first row (also while filtering), ↑ on an empty bar to the
-   * last one, and Esc clears the bar (text and filter) but keeps it focused: the bar, empty and
-   * ready to type, is where a run of Esc presses always ends.
-   */
-  function barKeydown(e: KeyboardEvent) {
-    if (e.isComposing) return;
-    if (e.key === "Tab" && !filtering) {
-      e.preventDefault();
-      indentBar(e.shiftKey);
-      return;
-    }
-    if (e.key === "Escape") {
-      e.preventDefault();
-      draft = "";
-      filtering = false;
-      return;
-    }
-    let to: number | null;
-    if (e.key === "Backspace" && filtering && !draft) {
-      e.preventDefault();
-      filtering = false;
-      return;
-    }
-    if (e.key === "ArrowDown" && (!draft || filtering)) to = 0;
-    else if (e.key === "ArrowUp" && !draft) to = tasks.length - 1;
-    else return;
-    e.preventDefault();
-    newInput.blur();
-    if (to !== null && tasks.length > 0) select(to);
-  }
-
   /**
    * Tab on the bar (the new-task line at the end): the task typed there will be the last subtask
    * of the last top-level task. The bar can't show that, so the line moves into the list, at the
@@ -552,12 +497,12 @@
   function indentBar(outdent: boolean) {
     const parent = outdent ? null : lineNestTarget(rows, tasks.at(-1)?.id);
     if (!parent) {
-      nudgeLine(bar);
+      bar.nudge();
       return;
     }
     expandFor(parent);
-    belowDraft = draft;
-    draft = "";
+    lineDraft = filter.draft;
+    filter.draft = "";
     line = { parent };
   }
 
@@ -572,7 +517,7 @@
     const parent = line.parent;
     const to = outdent ? parent : !parent && lineNestTarget(rows, at);
     if (!to) {
-      if (lineRow) nudgeLine(lineRow);
+      lineEl?.nudge();
       return;
     }
     if (outdent) {
@@ -588,26 +533,18 @@
     if (store.tasks.get(parent)?.collapsed) store.setCollapsed(parent, false);
   }
 
-  /** Shakes the bar or the new-task line: a key had nothing to act on there. */
-  function nudgeLine(el: HTMLElement) {
-    lineShake?.cancel();
-    lineShake = shake(el);
-  }
-
   // The task goes right below the row the line was opened after, at the line's level, and the
   // line moves below it for the next one, so tasks typed in a row keep their order.
-  function submitBelow(e: SubmitEvent) {
-    e.preventDefault();
+  function submitBelow(title: string) {
     if (!line) return;
     const { after, parent } = line;
-    const id = add(belowDraft, after, parent ?? undefined);
-    belowDraft = "";
+    const id = add(title, after, parent ?? undefined);
     if (id) line = { after: id, parent };
   }
 
   function closeBelow() {
     line = null;
-    belowDraft = "";
+    lineDraft = "";
   }
 
   /**
@@ -633,12 +570,13 @@
     if (to !== null) select(to);
   }
 
-  // The line can show up again below another row (Tab, Shift+Tab): the caret goes back to the end
-  // of what was typed.
-  const focusOnMount: Attachment<HTMLInputElement> = (el) => {
-    el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
-  };
+  /** The first row the filter matched (a context row is not a match); the first row otherwise. */
+  function firstMatch(): number {
+    return Math.max(
+      tasks.findIndex((t) => matches(t, filter.query)),
+      0,
+    );
+  }
 
   /** Keys that only modify others (e.g. Alt pressed again between moves) don't end a run. */
   const MODIFIERS = new Set(["Alt", "Shift", "Meta", "Control"]);
@@ -648,9 +586,9 @@
     if (!moveKey && !MODIFIERS.has(e.key)) run = null;
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
     if (e.metaKey && e.key === "Backspace") {
-      if (selectedId && selected >= 0) {
+      if (view.selectedId && selected >= 0) {
         e.preventDefault();
-        remove(selectedId);
+        remove(tasks[selected]);
       }
       return;
     }
@@ -673,8 +611,7 @@
         focusNew();
         break;
       case "/":
-        draft = "";
-        filtering = true;
+        filter.open();
         focusNew();
         break;
       case "Enter":
@@ -684,23 +621,23 @@
         break;
       case "x":
         if (selected < 0) return;
-        toggleDone(tasks[selected].id);
+        actions.toggleDone(tasks[selected]);
         break;
       case "s":
         if (selected < 0) return;
-        toggleDoing(tasks[selected].id);
+        actions.toggleDoing(tasks[selected]);
         break;
       case "p":
         if (selected < 0) return;
-        cyclePriority(tasks[selected].id, 1);
+        actions.cyclePriority(tasks[selected], 1);
         break;
       case "P":
         if (selected < 0 || !e.shiftKey) return;
-        cyclePriority(tasks[selected].id, -1);
+        actions.cyclePriority(tasks[selected], -1);
         break;
       case " ":
         if (selected < 0) return;
-        cycle(tasks[selected].id);
+        actions.cycle(tasks[selected]);
         break;
       case "l":
         if (selected < 0) return;
@@ -716,16 +653,13 @@
         else indent(tasks[selected].id);
         break;
       case "Escape":
-        if (expandedId && expandedId === selectedId) {
+        if (expandedId && expandedId === view.selectedId) {
           expandedId = null;
           break;
         }
         // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filter
         // stays while a row is selected, so Esc from a match returns to the filter.
-        if (selected < 0) {
-          draft = "";
-          filtering = false;
-        }
+        if (selected < 0) filter.clear();
         focusNew();
         break;
       default:
@@ -737,124 +671,108 @@
 
 <svelte:window onkeydown={keydown} onpointerdown={() => (run = null)} />
 
-<div class="cmd">
-  <form bind:this={bar} class="bar" onsubmit={submit}>
-    <span class="icon" aria-hidden="true">
-      {#if filtering}
-        <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2l3 3" /></svg>
-      {:else}
-        <svg viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6" /></svg>
-      {/if}
-    </span>
-    <input
-      bind:this={newInput}
-      bind:value={draft}
-      maxlength={MAX_TITLE_LEN}
-      placeholder={filtering ? "Filter tasks" : "Add a task, or / to filter"}
-      oninput={() => {
-        // A leading `/` is the filter command, not text.
-        if (!filtering && draft.startsWith("/")) {
-          filtering = true;
-          draft = draft.slice(1);
-        }
-      }}
-      aria-label="New task"
-      onfocus={() => {
-        selectedId = null;
-        closeBelow();
-      }}
-      onkeydown={barKeydown}
-    />
-    <kbd aria-hidden="true">↵</kbd>
-  </form>
-  {#if filtering}
-    <p class="preview">
-      <span>
-        {query ? `${matching} matching “${query}”` : "Filter: type to narrow the list"}
-      </span>
-      <span class="hint"><kbd>Esc</kbd> clear</span>
-    </p>
-  {:else if draft.trim()}
-    <p class="preview add">
-      <span>Add <b>{draft.trim()}</b> to {dayName}</span>
-      <span class="hint"><kbd>↵</kbd></span>
-    </p>
-  {/if}
-</div>
+<CommandBar
+  bind:this={bar}
+  {filter}
+  {dayName}
+  matches={matching}
+  reachable={tasks.length}
+  onsubmit={(title) => add(title)}
+  onindent={indentBar}
+  onfocus={() => {
+    view.selectedId = null;
+    closeBelow();
+  }}
+  onleave={(to) => select(to === "first" ? firstMatch() : tasks.length - 1)}
+/>
 
 {@render header({ open, doing })}
 
-<ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
-  {#each rows as { task, depth, context }, i (task.id)}
-    <TaskRow
-      {task}
-      {query}
-      {depth}
-      {context}
-      progress={depth === 0 ? progress(store.childrenOf(task.id)) : null}
-      collapsed={task.collapsed}
-      carried={dayKey(task.day) < dayShown}
-      drop={landing?.line.id === task.id ? landing.line.edge : null}
-      accepts={(source) => nestable(source)(depth === 0 ? task.id : task.parentId)}
-      following={!!dragId && task.parentId === dragId}
-      selected={task.id === selectedId}
-      editing={task.id === editingId}
-      expanded={task.id === expandedId}
-      leaving={fading(task)}
-      blocked={store.blocked(task.id)}
-      linked={store.linksOf(task.id).length > 0}
-      links={store.linksOf(task.id)}
-      resolve={(id) => store.tasks.get(id)}
-      {day}
-      onselect={() => select(i)}
-      onedit={() => edit(task.id)}
-      oncommit={(title, then) => commit(task.id, title, then)}
-      oncancel={cancel}
-      ontoggle={() => cycle(task.id)}
-      onnotes={(notes, session) => saveNotes(task.id, notes, session)}
-      onexpand={() => expand(task.id)}
-      ondelete={() => remove(task.id)}
-      onunlink={(other) => store.unlink(task.id, other)}
-      onpriority={() => cyclePriority(task.id, 1)}
-      oncollapse={() => collapse(task.id)}
-      nudging={nudged.id === task.id ? nudged.n : 0}
-      onindent={() => indent(task.id)}
-      onoutdent={() => outdent(task.id)}
-    />
-    {#if task.id === lineAt}
-      <li
-        bind:this={lineRow}
-        class="row new"
-        class:d1={!!line?.parent}
-        role="option"
-        aria-selected="true"
-      >
-        {#if line?.parent}
-          <span class="guide" aria-hidden="true"></span>
-        {/if}
-        <form onsubmit={submitBelow}>
-          <span class="plus" aria-hidden="true">
-            <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" /></svg>
-          </span>
-          <input
-            bind:value={belowDraft}
-            maxlength={MAX_TITLE_LEN}
-            placeholder="Add a task"
-            aria-label="New task"
-            onkeydown={(e) => lineKeydown(e, i)}
-            onblur={() => {
-              // The line moving below another row (Tab, Shift+Tab) is not leaving it.
-              void tick().then(() => {
-                if (!belowDraft.trim() && !document.activeElement?.closest(".new")) closeBelow();
-              });
-            }}
-            {@attach focusOnMount}
-          />
-        </form>
-      </li>
-    {/if}
-  {/each}
-</ul>
+<!--
+  The live page scrolls in its region and holds the selection, the edit, the open notes, the drop
+  indicator and the new-task lines; the peek (dir ±1) shows its first rows only, inert.
+-->
+{#snippet page(dir: PageDir | 0)}
+  {#if dir === 0}
+    <ScrollRegion>
+      {@render list(reveal.rows(rows), day, true)}
+      {#if tasks.length === 0}
+        {@render empty(dayName)}
+      {/if}
+    </ScrollRegion>
+  {:else if peekDay}
+    <div class="peek">
+      {@render list(peekRows, peekDay, false)}
+      {#if peekRows.length === 0}
+        <!-- The empty day slides in as it will settle. -->
+        {@render empty(peekName)}
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- An empty day's message, `name` the day as in a sentence ("today", "Fri, Dec 4"). -->
+{#snippet empty(name: string)}
+  <p class="empty">
+    {#if filter.filtering}No matches.{:else if name === "today"}Nothing here yet. Type above to add
+      your first task.{:else}Nothing planned for {name}.{/if}
+  </p>
+{/snippet}
+
+{#snippet list(shownRows: Row[], shown: Date, isLive: boolean)}
+  {@const shownKey = dayKey(toPbDate(shown))}
+  <ul class="list" role="listbox" aria-label="Tasks">
+    {#each shownRows as { task, depth, context }, i (task.id)}
+      <TaskRow
+        {task}
+        query={filter.query}
+        {depth}
+        {context}
+        progress={depth === 0 ? progress(store.childrenOf(task.id)) : null}
+        collapsed={task.collapsed}
+        carried={dayKey(task.day) < shownKey}
+        drop={isLive && landing?.line.id === task.id ? landing.line.edge : null}
+        accepts={isLive ? (source) => nestable(source)(depth === 0 ? task.id : task.parentId) : NO}
+        following={isLive && !!dragId && task.parentId === dragId}
+        selected={isLive && task.id === view.selectedId}
+        editing={isLive && task.id === editingId}
+        expanded={isLive && task.id === expandedId}
+        leaving={fading(task)}
+        blocked={store.blocked(task.id)}
+        linked={store.linksOf(task.id).length > 0}
+        links={store.linksOf(task.id)}
+        resolve={(id) => store.tasks.get(id)}
+        day={shown}
+        onselect={isLive ? () => select(i) : NOOP}
+        onedit={isLive ? () => edit(task.id) : NOOP}
+        oncommit={isLive ? (title, then) => commit(task, title, then) : NOOP}
+        oncancel={isLive ? cancel : NOOP}
+        ontoggle={isLive ? () => actions.cycle(task) : NOOP}
+        onnotes={isLive ? (notes, session) => actions.saveNotes(task, notes, session) : NOOP}
+        onexpand={isLive ? () => expand(task.id) : NOOP}
+        ondelete={isLive ? () => remove(task) : NOOP}
+        onunlink={isLive ? (other) => store.unlink(task.id, other) : NOOP}
+        onpriority={isLive ? () => actions.cyclePriority(task, 1) : NOOP}
+        oncollapse={isLive ? () => collapse(task.id) : NOOP}
+        nudging={isLive && nudged.id === task.id ? nudged.n : 0}
+        onindent={isLive ? () => indent(task.id) : NOOP}
+        onoutdent={isLive ? () => outdent(task.id) : NOOP}
+      />
+      {#if isLive && task.id === lineAt}
+        <NewTaskLine
+          bind:this={lineEl}
+          bind:draft={lineDraft}
+          nested={!!line?.parent}
+          onsubmit={submitBelow}
+          onkeydown={(e) => lineKeydown(e, i)}
+          onclose={closeBelow}
+        />
+      {/if}
+    {/each}
+  </ul>
+{/snippet}
+
+<PageTrack {pager} bind:live {page} />
 {#if linking && linkTask}
   <LinkPopover
     {store}
@@ -864,168 +782,23 @@
     onclose={() => (linking = null)}
   />
 {/if}
-{#if tasks.length === 0}
-  <p class="empty">
-    {#if filtering}No matches.{:else if dayName === "today"}Nothing here yet. Type above to add your
-      first task.{:else}Nothing planned for {dayName}.{/if}
-  </p>
-{/if}
 
-<footer class="hints" aria-hidden="true">
-  <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
-  <span><kbd>↵</kbd> edit</span>
-  <span><kbd>␣</kbd> status</span>
-  <span><kbd>x</kbd> done</span>
-  <span><kbd>s</kbd> start</span>
-  <span><kbd>p</kbd> priority</span>
-  <span><kbd>⇧</kbd><kbd>↵</kbd> notes</span>
-  <span><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> move</span>
-  <span><kbd>l</kbd> link</span>
-  <span><kbd>⇥</kbd> nest</span>
-  <span><kbd>c</kbd> subtasks</span>
-  <span><kbd>←</kbd><kbd>→</kbd> day</span>
-  <span><kbd>/</kbd> filter</span>
-</footer>
+<Hints items={HINTS} />
 
 <style>
-  /* The bar stays in reach while the list scrolls. */
-  .cmd {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    padding-top: var(--space-2);
-    margin-bottom: 22px;
-  }
-  /* No focus ring: the caret is the cue. */
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px var(--space-4);
-    border-radius: var(--radius-bar);
-    background: var(--surface);
-    box-shadow: var(--bar-shadow);
-    font-size: var(--text-lg);
-  }
-  .bar input {
-    all: unset;
-    flex: 1;
-    min-width: 0;
-    color: var(--text);
-  }
-  .bar input::placeholder {
-    color: var(--text-faint);
-  }
-  .icon {
-    display: flex;
-    flex: none;
-    width: 20px;
-    height: 20px;
-    color: var(--accent);
-  }
-  svg {
-    width: 100%;
-    height: 100%;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6px;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  kbd {
-    display: inline-block;
-    min-width: 18px;
-    padding: 2px 5px;
-    margin: 0 1px;
-    border: 1px solid var(--separator);
-    border-radius: 4px;
-    font:
-      500 11px/1.2 ui-monospace,
-      "SF Mono",
-      Menlo,
-      monospace;
-    text-align: center;
-    color: var(--text-muted);
-  }
-  .preview {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin: var(--space-2) var(--space-2) 0;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-  }
-  .preview b {
-    color: var(--text);
-    font-weight: 550;
-    overflow-wrap: anywhere;
-  }
-  .hint {
-    margin-left: auto;
-    flex: none;
-  }
   .list {
     list-style: none;
     margin: 0;
     padding: 0;
   }
-  .row {
-    padding: 8px var(--space-3);
-    border-radius: var(--radius-row);
-    line-height: var(--line);
-  }
-  .new {
-    position: relative;
-    background: var(--surface-selected);
-  }
-  /* A line that adds a subtask: indented and on the hairline, like a subtask's row (TaskRow). */
-  .new.d1 {
-    padding-left: calc(var(--space-3) + var(--indent));
-  }
-  .guide {
-    position: absolute;
-    left: calc(var(--space-3) + 8px);
-    top: 0;
-    bottom: 0;
-    width: 1px;
-    background: var(--separator);
-  }
-  .new form {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  .plus {
-    display: flex;
-    flex: none;
-    width: 17px;
-    height: var(--glyph);
-    color: var(--accent);
-  }
-  .new input {
-    all: unset;
-    flex: 1;
-    min-width: 0;
-    color: var(--text);
-  }
-  .new input::placeholder {
-    color: var(--text-muted);
+  /* The peek's rows: cut at the live page's height, like a region scrolled to its top. */
+  .peek {
+    min-height: 0;
+    overflow: hidden;
   }
   .empty {
     margin: var(--space-4) 0;
     text-align: center;
     color: var(--text-muted);
-  }
-  .hints {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--space-1) 12px;
-    margin-top: 20px;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-  .hints span {
-    white-space: nowrap;
   }
 </style>

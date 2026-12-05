@@ -15,8 +15,8 @@
  */
 
 // The one drag mechanism (ADR 0007): @atlaskit/pragmatic-drag-and-drop wrapped as Svelte 5
-// attachments plus a monitor, with typed source and target data. Later features extend the data
-// types: #11 day-cell targets.
+// attachments plus a monitor, with typed source and target data: rows (with a make-child zone,
+// ADR 0019), and day cells for the calendar views (ADR 0020).
 
 import {
   draggable,
@@ -29,20 +29,28 @@ import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import type { Attachment } from "svelte/attachments";
 
-/** What is being dragged. */
-export type DragData = { type: "task"; id: string };
+/**
+ * What is being dragged: task `id`, its own `day` (dayKey), the day of the cell (or list) the
+ * drag started in (`from`), and whether it is done.
+ */
+export type DragData = { type: "task"; id: string; day: string; from: string; done: boolean };
 
 /**
- * The data a drop target registers: a row, with `child` set when the pointer is over its
- * make-child zone (otherwise the closest edge is attached). #11 adds { type: "day"; day }.
+/**
+ * The data a drop target registers: a row, with the day of the cell (or list) it shows in and
+ * `child` set when the pointer is over its make-child zone (otherwise the closest edge is
+ * attached), or a day cell's empty area.
  */
-export type DropData = { type: "row"; id: string; child?: true };
+export type DropData =
+  { type: "row"; id: string; day: string; child?: true } | { type: "day"; day: string };
 
 /**
- * Resolved drop target passed to the monitor: a gap above or below a row, or "child" (make the
- * dragged task the row's last subtask, ADR 0019); #11 adds { type: "day"; day }.
+ * Resolved drop target passed to the monitor: a gap above or below a row (in the cell of `day`),
+ * or "child" (make the dragged task the row's last subtask, ADR 0019), or a day cell's empty area.
  */
-export type DropTarget = { type: "row"; id: string; edge: "top" | "bottom" | "child" };
+export type DropTarget =
+  | { type: "row"; id: string; day: string; edge: "top" | "bottom" | "child" }
+  | { type: "day"; day: string };
 
 const isDrag = (d: Record<string | symbol, unknown>): d is DragData =>
   d.type === "task" && typeof d.id === "string";
@@ -55,6 +63,11 @@ const isDrag = (d: Record<string | symbol, unknown>): d is DragData =>
  */
 export function draggableTask(o: {
   id: string;
+  /** The task's own day (dayKey). */
+  day: () => string;
+  /** The day of the cell (or list) the row shows in (dayKey). */
+  from: () => string;
+  done: () => boolean;
   canDrag: () => boolean;
   ondrag?: (dragging: boolean) => void;
   carries?: () => HTMLElement[];
@@ -63,7 +76,13 @@ export function draggableTask(o: {
     draggable({
       element,
       canDrag: () => o.canDrag(),
-      getInitialData: (): DragData => ({ type: "task", id: o.id }),
+      getInitialData: (): DragData => ({
+        type: "task",
+        id: o.id,
+        day: o.day(),
+        from: o.from(),
+        done: o.done(),
+      }),
       onGenerateDragPreview: ({ nativeSetDragImage, location }) => {
         const rows = o.carries?.() ?? [];
         if (rows.length === 0) return;
@@ -117,14 +136,25 @@ export function inChildZone(
 }
 
 /**
- * Makes the element a drop target for task `id`, a row at `depth`, resolving the closest edge:
- * top or bottom. `accepts(source)` says whether the dragged task `source` may become a subtask
- * here (it has no subtasks of its own and the parent is not done, ADR 0019). On a top-level row
+ * Whether the dragged task may land in the cell (or list) of `day` (dayKey). A completed task
+ * only reorders within the cell of its own day (ADR 0020): dragged from the cell of the day it
+ * was completed on, or onto another day, it has nowhere to land, so no indicator shows.
+ */
+export function canDrop(source: DragData, day: string): boolean {
+  return !source.done || (source.from === source.day && day === source.day);
+}
+
+/**
+ * Makes the element a drop target for task `id`, a row at `depth` shown in the cell (or list) of
+ * `day`, resolving the closest edge: top or bottom. `accepts(source)` says whether the dragged
+ * task `source` may become a subtask here (it has no subtasks of its own and the parent is not
+ * done, ADR 0019). On a top-level row
  * it adds the make-child zone ("child": the row's last subtask); a subtask row's edges are gaps
  * between that parent's subtasks, so the row is no target at all for a task it doesn't accept.
  */
 export function taskDropTarget(o: {
   id: string;
+  day: () => string;
   depth: 0 | 1;
   accepts: (source: string) => boolean;
 }): Attachment<HTMLElement> {
@@ -135,9 +165,10 @@ export function taskDropTarget(o: {
       canDrop: ({ source }) =>
         isDrag(source.data) &&
         source.data.id !== o.id &&
+        canDrop(source.data, o.day()) &&
         (o.depth === 0 || o.accepts(source.data.id)),
       getData: ({ input, source }) => {
-        const data: DropData = { type: "row", id: o.id };
+        const data: DropData = { type: "row", id: o.id, day: o.day() };
         if (
           o.depth === 0 &&
           isDrag(source.data) &&
@@ -151,16 +182,105 @@ export function taskDropTarget(o: {
     });
 }
 
-/** The target under the pointer: the innermost drop target, read with its closest edge. */
-function resolve(
+/**
+ * Makes the element (a day cell's empty area) a drop target for day `day` (dayKey): a drop there
+ * appends the task to the day.
+ */
+export function dayDropTarget(o: { day: () => string }): Attachment<HTMLElement> {
+  return (element) =>
+    dropTargetForElements({
+      element,
+      canDrop: ({ source }) => isDrag(source.data) && canDrop(source.data, o.day()),
+      getData: (): DropData => ({ type: "day", day: o.day() }),
+    });
+}
+
+/**
+ * The target under the pointer, from the drop targets innermost first: the innermost row, read
+ * with its make-child zone or closest edge, else the innermost day cell; null over neither.
+ */
+export function resolve(
   targets: readonly { data: Record<string | symbol, unknown> }[],
 ): DropTarget | null {
-  const data = targets[0]?.data;
-  if (data?.type !== "row" || typeof data.id !== "string") return null;
-  if (data.child === true) return { type: "row", id: data.id, edge: "child" };
-  const edge = extractClosestEdge(data);
-  if (edge !== "top" && edge !== "bottom") return null;
-  return { type: "row", id: data.id, edge };
+  for (const { data } of targets) {
+    if (data.type !== "row" || typeof data.id !== "string" || typeof data.day !== "string") {
+      continue;
+    }
+    if (data.child === true) return { type: "row", id: data.id, day: data.day, edge: "child" };
+    const edge = extractClosestEdge(data);
+    if (edge !== "top" && edge !== "bottom") return null;
+    return { type: "row", id: data.id, day: data.day, edge };
+  }
+  for (const { data } of targets) {
+    if (data.type === "day" && typeof data.day === "string") return { type: "day", day: data.day };
+  }
+  return null;
+}
+
+/** How close to a scroll region's top or bottom edge (px) a drag scrolls it. */
+export const EDGE = 48;
+/** The fastest a drag scrolls a region, in px per frame: at its edge and past it. */
+export const EDGE_SPEED = 16;
+
+/**
+ * How far a region spanning `top`..`bottom` (viewport px) scrolls this frame with the pointer at
+ * `y`: up (negative) or down within EDGE of an edge, faster closer to it, at full speed up to
+ * EDGE past it (over the chrome around the region); 0 elsewhere.
+ */
+export function edgeSpeed(y: number, top: number, bottom: number): number {
+  const ramp = (depth: number) => Math.ceil((EDGE_SPEED * Math.min(depth, EDGE)) / EDGE);
+  if (y < top - EDGE || y > bottom + EDGE) return 0;
+  if (y < top + EDGE) return -ramp(top + EDGE - y);
+  if (y > bottom - EDGE) return ramp(y - (bottom - EDGE));
+  return 0;
+}
+
+/**
+ * Makes the element (a scroll region) scroll while a task is dragged near its top or bottom
+ * edge: WebKit's native drag doesn't scroll an inner overflow. Frames run only while the pointer
+ * is near an edge, reading its last place, so holding it there keeps scrolling and a drag
+ * elsewhere costs nothing. The region's box is read once per drag: it doesn't move meanwhile.
+ */
+export const scrollOnDrag: Attachment<HTMLElement> = (element) => {
+  let frame = 0;
+  let box: DOMRect | null = null;
+  let x = 0;
+  let y = 0;
+  const speed = () =>
+    box && x >= box.left && x <= box.right ? edgeSpeed(y, box.top, box.bottom) : 0;
+  const scroll = () => {
+    const dy = speed();
+    frame = dy === 0 ? 0 : requestAnimationFrame(scroll);
+    if (dy !== 0) element.scrollTop += dy;
+  };
+  const follow = (input: { clientX: number; clientY: number }) => {
+    ({ clientX: x, clientY: y } = input);
+    if (frame === 0 && speed() !== 0) frame = requestAnimationFrame(scroll);
+  };
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    box = null;
+  };
+  const unmonitor = monitorForElements({
+    canMonitor: ({ source }) => isDrag(source.data),
+    onDragStart: ({ location }) => {
+      box = element.getBoundingClientRect();
+      follow(location.current.input);
+    },
+    onDrag: ({ location }) => follow(location.current.input),
+    onDrop: stop,
+  });
+  return () => {
+    stop();
+    unmonitor();
+  };
+};
+
+/** A target's identity for the hover dedupe: type, ID, day and edge. */
+function key(t: DropTarget | null): string {
+  if (!t) return "";
+  return t.type === "row" ? `row|${t.id}|${t.day}|${t.edge}` : `day|${t.day}`;
 }
 
 /**
@@ -175,7 +295,7 @@ export function monitorTasks(o: {
 }): () => void {
   let last: DropTarget | null = null;
   const hover = (target: DropTarget | null) => {
-    if (target?.id === last?.id && target?.edge === last?.edge) return;
+    if (key(target) === key(last)) return;
     last = target;
     o.onHover(target);
   };
@@ -190,5 +310,18 @@ export function monitorTasks(o: {
       hover(null);
       if (isDrag(source.data)) o.onDrop(source.data, resolve(location.current.dropTargets));
     },
+  });
+}
+
+/**
+ * Calls on(true) when a task drag starts and on(false) when it ends. Returns the cleanup.
+ * The start is heard at the native dragstart (onGenerateDragPreview): onDragStart comes a frame
+ * later, and a swipe in between would page under the held row.
+ */
+export function watchDrags(on: (dragging: boolean) => void): () => void {
+  return monitorForElements({
+    canMonitor: ({ source }) => isDrag(source.data),
+    onGenerateDragPreview: () => on(true),
+    onDrop: () => on(false),
   });
 }

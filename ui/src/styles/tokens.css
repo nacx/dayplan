@@ -35,13 +35,15 @@
   --glyph-stroke: 1.5px;
   /* A subtask's indent: one check (17px) and the gap after it, so it lines up with the title. */
   --indent: 27px;
+  /* The gap between a month's day cards. */
+  --grid-gap: 6px;
 
   --motion-fast: 120ms;
   --motion: 160ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   /* The shake of a row a key can't act on (Tab with nowhere to nest); a still ring at reduced motion. */
   --nudge: 220ms;
-  /* Stacking: the sticky bar is 2, popovers above the list and the bar, the notice on top (5). */
+  /* Stacking: the bar is 2, popovers above the list and the bar, the notice on top (5). */
   --z-popover: 4;
   /* How long a task completed with show completed off stays visible before it hides. */
   --grace: 600ms;
@@ -53,6 +55,10 @@
   --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
   /* Anchored popovers (one shared look): lifted like the bar, with a hairline edge. */
   --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+  /* A month's day cards: a hairline lift off the ground. */
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  /* Weekend day cards: quieter than weekdays. */
+  --surface-weekend: #fafafa;
   --surface-hover: rgb(0 0 0 / 3.5%);
   --surface-selected: rgb(242 84 27 / 9%);
   --text: #18181b;
@@ -85,6 +91,8 @@
     --surface: #202024;
     --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
     --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --surface-weekend: #1b1b1e;
     --surface-hover: rgb(255 255 255 / 4.5%);
     --surface-selected: rgb(255 122 69 / 13%);
     --text: #f4f4f5;
@@ -119,4 +127,21 @@ body {
   font-family: var(--font);
   font-size: var(--text-md);
   -webkit-font-smoothing: antialiased;
+}
+
+/* A key cap: the key hints, the command bar and the link popover. */
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 2px 5px;
+  margin: 0 1px;
+  border: 1px solid var(--separator);
+  border-radius: 4px;
+  font:
+    500 11px/1.2 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  text-align: center;
+  color: var(--text-muted);
 }

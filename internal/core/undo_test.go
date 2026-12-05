@@ -16,6 +16,7 @@ package core
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -195,6 +196,56 @@ func TestHistoryPushMerges(t *testing.T) {
 	}
 	if top := h.undo[0]; top.before["a"].Title != "0" || top.after["a"].Title != "3" {
 		t.Errorf("merged run goes %q -> %q, want \"0\" -> \"3\"", top.before["a"].Title, top.after["a"].Title)
+	}
+}
+
+func TestHistoryPushMergesUnion(t *testing.T) {
+	// A merged step holds every task and link of both steps: before keeps the oldest state of
+	// each, after the newest.
+	p, q := domain.Pair{Lo: "a", Hi: "b"}, domain.Pair{Lo: "a", Hi: "c"}
+	link := func(p domain.Pair) *domain.Link { return &domain.Link{Prereq: p.Lo, Dependent: p.Hi} }
+	first := step{
+		before:      map[domain.ID]*domain.Task{"a": titled("a", "0"), "b": titled("b", "0")},
+		after:       map[domain.ID]*domain.Task{"a": titled("a", "1"), "b": titled("b", "1")},
+		linksBefore: map[domain.Pair]*domain.Link{p: nil},
+		linksAfter:  map[domain.Pair]*domain.Link{p: link(p)},
+		kind:        stepMove, session: "r", taskID: "a",
+	}
+	second := step{
+		before:      map[domain.ID]*domain.Task{"a": titled("a", "1"), "c": titled("c", "0")},
+		after:       map[domain.ID]*domain.Task{"a": titled("a", "2"), "c": titled("c", "1")},
+		linksBefore: map[domain.Pair]*domain.Link{q: link(q)},
+		linksAfter:  map[domain.Pair]*domain.Link{q: nil},
+		kind:        stepMove, session: "r", taskID: "a",
+	}
+	var h history
+	h.push(first)
+	h.push(second)
+	if len(h.undo) != 1 {
+		t.Fatalf("got %d steps, want 1", len(h.undo))
+	}
+	top := h.undo[0]
+	titles := func(m map[domain.ID]*domain.Task) map[domain.ID]string {
+		out := map[domain.ID]string{}
+		for id, t := range m {
+			out[id] = t.Title
+		}
+		return out
+	}
+	if got, want := titles(top.before), map[domain.ID]string{"a": "0", "b": "0", "c": "0"}; !maps.Equal(got, want) {
+		t.Errorf("before = %v, want %v", got, want)
+	}
+	if got, want := titles(top.after), map[domain.ID]string{"a": "2", "b": "1", "c": "1"}; !maps.Equal(got, want) {
+		t.Errorf("after = %v, want %v", got, want)
+	}
+	if top.linksBefore[p] != nil || top.linksBefore[q] == nil || len(top.linksBefore) != 2 {
+		t.Errorf("links before = %v, want %v without a link and %v linked", top.linksBefore, p, q)
+	}
+	if top.linksAfter[p] == nil || top.linksAfter[q] != nil || len(top.linksAfter) != 2 {
+		t.Errorf("links after = %v, want %v linked and %v without a link", top.linksAfter, p, q)
+	}
+	if len(first.after) != 2 || first.after["a"].Title != "1" {
+		t.Errorf("merging changed the pushed step: %v", titles(first.after))
 	}
 }
 

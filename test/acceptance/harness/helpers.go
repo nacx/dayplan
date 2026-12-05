@@ -345,3 +345,25 @@ func SetCollapsed(t testing.TB, c dayplanv1connect.PlannerServiceClient, client,
 	}
 	return res.Msg
 }
+
+// SameDay reports whether two dates are the same calendar day.
+func SameDay(a, b *date.Date) bool {
+	return a.GetYear() == b.GetYear() && a.GetMonth() == b.GetMonth() && a.GetDay() == b.GetDay()
+}
+
+// Move moves id onto day (nil: the task's current day) for client, right after `after` and right
+// before `before` (empty: first / last of the day), with no move session.
+func Move(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string, day *date.Date, after, before string) *dayplanv1.MoveTaskResponse {
+	t.Helper()
+	res, err := c.MoveTask(context.Background(), connect.NewRequest(&dayplanv1.MoveTaskRequest{
+		ClientId:     client,
+		TaskId:       id,
+		Day:          day,
+		AfterTaskId:  after,
+		BeforeTaskId: before,
+	}))
+	if err != nil {
+		t.Fatalf("MoveTask(%s to %v after %q before %q): %v", id, day, after, before, err)
+	}
+	return res.Msg
+}

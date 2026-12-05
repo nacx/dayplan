@@ -106,25 +106,19 @@ type history struct {
 }
 
 // push records a new step. When merges(top, s) holds, s is coalesced into the newest step: the
-// merged step holds the union of the tasks both touch, each going from its oldest before to its
-// newest after (a run of moves of a parent may carry different subtasks at each move);
-// otherwise it is appended, clearing redo and keeping at most historyLimit steps, dropping the
-// oldest. It always clears sealed. See docs/adr/0013-undo-steps.md and
-// docs/adr/0019-subtasks.md.
+// merged step holds every task and link either touches, each going from its oldest before to its
+// newest after (a union of the maps, so a run of moves of a parent that carried different subtasks
+// at each move keeps them all); otherwise it is appended, clearing redo and keeping at most
+// historyLimit steps, dropping the oldest. It always clears sealed. See
+// docs/adr/0013-undo-steps.md, docs/adr/0019-subtasks.md and docs/adr/0020-calendar-views.md.
 func (h *history) push(s step) {
 	n := len(h.undo)
 	merge := n > 0 && h.merges(h.undo[n-1], s)
 	h.sealed = false
 	if merge {
 		top := &h.undo[n-1]
-		// Copies: the maps may be shared with the steps they came from.
-		top.before, top.after = maps.Clone(top.before), maps.Clone(top.after)
-		for id, t := range s.before {
-			if _, ok := top.before[id]; !ok {
-				top.before[id] = t
-			}
-		}
-		maps.Copy(top.after, s.after)
+		top.before, top.after = overlay(s.before, top.before), overlay(top.after, s.after)
+		top.linksBefore, top.linksAfter = overlay(s.linksBefore, top.linksBefore), overlay(top.linksAfter, s.linksAfter)
 		return
 	}
 	h.redo = nil
@@ -150,6 +144,15 @@ func (h *history) merges(top, s step) bool {
 	default:
 		return false
 	}
+}
+
+// overlay returns a new map with the entries of base, replaced by those of top where both
+// have a key.
+func overlay[M ~map[K]V, K comparable, V any](base, top M) M {
+	m := make(M, len(base)+len(top))
+	maps.Copy(m, base)
+	maps.Copy(m, top)
+	return m
 }
 
 // seal makes the next push start a new step. Undo and Redo call it, so a run never continues

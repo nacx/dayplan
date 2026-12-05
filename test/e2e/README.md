@@ -26,15 +26,17 @@ Name it after the flow, `<flow>.spec.ts`, and import `test` and `expect` from
 [`fixtures.ts`](fixtures.ts), not from `@playwright/test`. The fixtures reset the server before
 every test and install the browser clock at `NOW` (Tuesday 1 December 2026, 09:00). Then:
 
-| Helper                      | Does                                                                          |
-| --------------------------- | ----------------------------------------------------------------------------- |
-| `setNow(page, iso)`         | Moves both clocks, the browser's and the core's (e.g. to test a day rollover) |
-| `setDelay(page, ms)`        | Delays every API call by `ms` (e.g. to check the UI never waits)              |
-| `failNextWrites(page, n)`   | Makes the next `n` database writes fail (e.g. to check rollback)              |
-| `reset(page, now?)`         | Starts over with an empty database (the fixture already does this)            |
-| `addTasks(page, ...titles)` | Adds tasks from the new-task line and waits until the core has saved them     |
-| `answers(page, rpc)`        | Counts the core's successful answers to `rpc` (e.g. `"MoveTask"`)             |
-| `settled(page)`             | Waits until the rows' slides have finished, before measuring rows             |
+| Helper                        | Does                                                                                      |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| `setNow(page, iso)`           | Moves both clocks, the browser's and the core's (e.g. to test a day rollover)             |
+| `setDelay(page, ms)`          | Delays every API call by `ms` (e.g. to check the UI never waits)                          |
+| `failNextWrites(page, n)`     | Makes the next `n` database writes fail (e.g. to check rollback)                          |
+| `reset(page, now?)`           | Starts over with an empty database (the fixture already does this)                        |
+| `addTasks(page, ...titles)`   | Adds tasks from the new-task line and waits until the core has saved them                 |
+| `answers(page, rpc)`          | Counts the core's successful answers to `rpc` (e.g. `"MoveTask"`)                         |
+| `settled(page)`               | Waits until the rows' slides have finished, before measuring rows                         |
+| `seedTask(page, title, day?)` | Adds a task through the API under the `SEED` client, so the UI's undo history stays empty |
+| `rpc(page, method, body)`     | Calls any planner RPC with Connect JSON (e.g. `CompleteTask`, `MoveTask`) as seed data    |
 
 Delays and failures last until the next reset, so they never leak into another test. Tests run
 one at a time, since they share one server.
@@ -50,7 +52,13 @@ WebKit has no tracing protocol, so frame budgets are measured in the page: the s
 time of every `requestAnimationFrame` while it drives the UI and checks the gaps between frames.
 [`reorder-perf.spec.ts`](reorder-perf.spec.ts) drags a row over 200 tasks, one pointer move a
 frame, and allows at most one dropped frame (a gap under 32 ms); the drop must be on screen in
-the next frame. These specs are tagged `@perf` and run locally with the rest (`make test-e2e`). CI skips them
+the next frame. [`calendar-perf.spec.ts`](calendar-perf.spec.ts) switches between the list, week
+and month with 1,000 tasks, and each switch must be on screen within 50 ms of the key press.
+[`swipe-perf.spec.ts`](swipe-perf.spec.ts) swipes to the next page and back in the list (today
+carries ~500 rows) and in a busy month, with the same tasks: a swipe's first events must do their
+work within 16 ms, with the page moved in the next frame, and the new page must be on screen
+within 50 ms of the event that crosses the threshold.
+These specs are tagged `@perf` and run locally with the rest (`make test-e2e`). CI skips them
 (`make test-e2e E2E_ARGS='--grep-invert @perf'`): its shared Linux runners render WebKit without a
 GPU and miss frames for reasons unrelated to the app (127 ms gaps where a Mac shows 24-29 ms).
 Run them alone with `make test-e2e E2E_ARGS='--grep @perf'`, and before merging any change to

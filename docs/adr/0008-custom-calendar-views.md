@@ -1,6 +1,7 @@
 # 8. Custom week and month views
 
-**Status:** accepted (2026-12-01), to be implemented with the calendar feature
+**Status:** accepted (2026-12-01), implemented with calendar-views (2026-12-02, see
+[0020](0020-calendar-views.md)): rows gain a `compact` layout for cells
 
 **Context.** dayplan is day-granular (tenet 8) and edits everything in place (tenet 1).
 

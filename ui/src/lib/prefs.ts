@@ -36,3 +36,29 @@ export function savePref(key: string, value: boolean): void {
     // Not persisted: the preference still holds for this session.
   }
 }
+
+/**
+ * The stored preference `key` when it is one of `allowed`, or `fallback` when unset, unknown or
+ * unreadable.
+ */
+export function loadPrefChoice<T extends string>(
+  key: string,
+  fallback: T,
+  allowed: readonly T[],
+): T {
+  try {
+    const v = localStorage.getItem(key);
+    return allowed.find((a) => a === v) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Stores the string preference `key`; does nothing if storage is unavailable. */
+export function savePrefChoice(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not persisted: the preference still holds for this session.
+  }
+}

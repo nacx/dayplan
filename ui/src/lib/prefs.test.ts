@@ -15,7 +15,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadPref, savePref } from "./prefs";
+import { loadPref, loadPrefChoice, savePref, savePrefChoice } from "./prefs";
 
 describe("prefs", () => {
   afterEach(() => {
@@ -42,5 +42,26 @@ describe("prefs", () => {
     expect(() => savePref("p", true)).not.toThrow();
     expect(loadPref("p", false)).toBe(false);
     expect(loadPref("p", true)).toBe(true);
+  });
+
+  it("returns a saved choice only when it is one of the allowed values", () => {
+    const modes = ["list", "week", "month"] as const;
+    expect(loadPrefChoice("view", "list", modes)).toBe("list");
+    savePrefChoice("view", "month");
+    expect(loadPrefChoice("view", "list", modes)).toBe("month");
+    savePrefChoice("view", "year");
+    expect(loadPrefChoice("view", "list", modes)).toBe("list");
+    expect(loadPrefChoice("view", "week", modes)).toBe("week");
+  });
+
+  it("falls back to the default choice when storage throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    expect(() => savePrefChoice("view", "week")).not.toThrow();
+    expect(loadPrefChoice("view", "list", ["list", "week"])).toBe("list");
   });
 });

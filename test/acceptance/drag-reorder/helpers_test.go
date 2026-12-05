@@ -88,8 +88,3 @@ func wantOrder(t *testing.T, c dayplanv1connect.PlannerServiceClient, want ...st
 	}
 	return s
 }
-
-// sameDay reports whether two dates are the same calendar day.
-func sameDay(a, b *date.Date) bool {
-	return a.GetYear() == b.GetYear() && a.GetMonth() == b.GetMonth() && a.GetDay() == b.GetDay()
-}

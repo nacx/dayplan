@@ -1922,8 +1922,8 @@ export const PlannerService: GenService<{
    * moved task; both empty is valid only when there is no other sibling. A target parent fixes
    * the day: the parent's day, and a different day is FAILED_PRECONDITION. A day other than the
    * task's own moves it to that day, keeping its creation and completion times, and its
-   * subtasks move with it. Placing a task where it already is, under the same parent, is a
-   * no-op: no undo step, unchanged revision.
+   * subtasks move with it in the same undo step. Placing a task where it already is, under the
+   * same parent, is a no-op: no undo step, unchanged revision.
    * Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour or parent
    * equal to the task, equal neighbours, a neighbour equal to the parent); NOT_FOUND for an
    * unknown or deleted task; FAILED_PRECONDITION when the request no longer fits the stored
