@@ -54,7 +54,7 @@
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
-  import type { ViewState } from "../view.svelte";
+  import type { PageDir, ViewState } from "../view.svelte";
 
   let {
     store,
@@ -576,29 +576,33 @@
   each week column on its own under its heading (DayCell), the columns as tall as the window
   allows.
 -->
-{#if view.mode === "month"}
-  <!-- The weekday row's height: it sizes the row and keeps scrolled-to rows below it. -->
-  <ScrollRegion --sticky-top="17px">
-    <div class="grid month" bind:this={grid}>
-      <span class="wk corner"></span>
-      {#each weekdays as name, i (i)}
-        <span class="weekday" aria-hidden="true">{name}</span>
-      {/each}
-      {#each weeks as week (week[0].day)}
-        <span class="wk" title="Week {isoWeek(week[0].date)}">W{isoWeek(week[0].date)}</span>
-        {#each week as c (c.day)}
-          {@render dayCell(c, week[0].day)}
+{#snippet page(dir: PageDir | 0)}
+  {#if view.mode === "month"}
+    <!-- The weekday row's height: it sizes the row and keeps scrolled-to rows below it. -->
+    <ScrollRegion --sticky-top="17px">
+      <div class="grid month" bind:this={grid}>
+        <span class="wk corner"></span>
+        {#each weekdays as name, i (i)}
+          <span class="weekday" aria-hidden="true">{name}</span>
         {/each}
+        {#each weeks as week (week[0].day)}
+          <span class="wk" title="Week {isoWeek(week[0].date)}">W{isoWeek(week[0].date)}</span>
+          {#each week as c (c.day)}
+            {@render dayCell(c, week[0].day)}
+          {/each}
+        {/each}
+      </div>
+    </ScrollRegion>
+  {:else}
+    <div class="grid week" bind:this={grid}>
+      {#each cells as c (c.day)}
+        {@render dayCell(c, cells[0].day)}
       {/each}
     </div>
-  </ScrollRegion>
-{:else}
-  <div class="grid week" bind:this={grid}>
-    {#each cells as c (c.day)}
-      {@render dayCell(c, cells[0].day)}
-    {/each}
-  </div>
-{/if}
+  {/if}
+{/snippet}
+
+{@render page(0)}
 
 <Hints items={hints} />
 

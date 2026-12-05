@@ -66,7 +66,7 @@
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import { Reveal } from "../reveal.svelte";
-  import type { ViewState } from "../view.svelte";
+  import type { PageDir, ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
   import CommandBar from "./CommandBar.svelte";
   import Hints from "./Hints.svelte";
@@ -456,50 +456,54 @@
 
 {@render header({ open, doing })}
 
-<ScrollRegion>
-  <ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
-    {#each reveal.rows(tasks) as task, i (task.id)}
-      <TaskRow
-        {task}
-        query={filter.query}
-        carried={dayKey(task.day) < dayShown}
-        drop={dropAt?.type === "row" && dropAt.id === task.id ? dropAt.edge : null}
-        selected={task.id === view.selectedId}
-        editing={task.id === editingId}
-        expanded={task.id === expandedId}
-        leaving={grace.leaving.has(task.id) && !store.showCompleted}
-        blocked={store.blocked(task.id)}
-        linked={store.linksOf(task.id).length > 0}
-        links={store.linksOf(task.id)}
-        resolve={(id) => store.tasks.get(id)}
-        {day}
-        onselect={() => select(i)}
-        onedit={() => edit(task.id)}
-        oncommit={(title, then) => commit(task, title, then)}
-        oncancel={cancel}
-        ontoggle={() => actions.cycle(task)}
-        onnotes={(notes, session) => actions.saveNotes(task, notes, session)}
-        onexpand={() => expand(task.id)}
-        ondelete={() => remove(task)}
-        onunlink={(other) => store.unlink(task.id, other)}
-        onpriority={() => actions.cyclePriority(task, 1)}
-      />
-      {#if task.id === below}
-        <NewTaskLine
-          onsubmit={submitBelow}
-          onkeydown={(e) => lineKeydown(e, i)}
-          onclose={closeBelow}
+{#snippet page(dir: PageDir | 0)}
+  <ScrollRegion>
+    <ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
+      {#each reveal.rows(tasks) as task, i (task.id)}
+        <TaskRow
+          {task}
+          query={filter.query}
+          carried={dayKey(task.day) < dayShown}
+          drop={dropAt?.type === "row" && dropAt.id === task.id ? dropAt.edge : null}
+          selected={task.id === view.selectedId}
+          editing={task.id === editingId}
+          expanded={task.id === expandedId}
+          leaving={grace.leaving.has(task.id) && !store.showCompleted}
+          blocked={store.blocked(task.id)}
+          linked={store.linksOf(task.id).length > 0}
+          links={store.linksOf(task.id)}
+          resolve={(id) => store.tasks.get(id)}
+          {day}
+          onselect={() => select(i)}
+          onedit={() => edit(task.id)}
+          oncommit={(title, then) => commit(task, title, then)}
+          oncancel={cancel}
+          ontoggle={() => actions.cycle(task)}
+          onnotes={(notes, session) => actions.saveNotes(task, notes, session)}
+          onexpand={() => expand(task.id)}
+          ondelete={() => remove(task)}
+          onunlink={(other) => store.unlink(task.id, other)}
+          onpriority={() => actions.cyclePriority(task, 1)}
         />
-      {/if}
-    {/each}
-  </ul>
-  {#if tasks.length === 0}
-    <p class="empty">
-      {#if filter.filtering}No matches.{:else if dayName === "today"}Nothing here yet. Type above to
-        add your first task.{:else}Nothing planned for {dayName}.{/if}
-    </p>
-  {/if}
-</ScrollRegion>
+        {#if task.id === below}
+          <NewTaskLine
+            onsubmit={submitBelow}
+            onkeydown={(e) => lineKeydown(e, i)}
+            onclose={closeBelow}
+          />
+        {/if}
+      {/each}
+    </ul>
+    {#if tasks.length === 0}
+      <p class="empty">
+        {#if filter.filtering}No matches.{:else if dayName === "today"}Nothing here yet. Type above
+          to add your first task.{:else}Nothing planned for {dayName}.{/if}
+      </p>
+    {/if}
+  </ScrollRegion>
+{/snippet}
+
+{@render page(0)}
 {#if linking && linkTask}
   <LinkPopover
     {store}
