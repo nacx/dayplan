@@ -19,10 +19,11 @@
 // target, the task's adjacent neighbours in the full order of the target day, which the core
 // checks and places with the same rank the UI predicts. Pure, no Svelte.
 
-import { Phase, type Task } from "../gen/dayplan/v1/planner_pb";
+import type { Task } from "../gen/dayplan/v1/planner_pb";
 import type { Date as PbDate } from "../gen/google/type/date_pb";
 import { dayKey } from "./day";
 import type { DropTarget } from "./dnd";
+import { isDone } from "./phase";
 import { rankBetween } from "./rank";
 import type { Row } from "./tree";
 
@@ -311,11 +312,6 @@ export function dragDrop(
   let end = i + 1;
   while (shown[end + 1]?.depth === 1) end++;
   return { drop, line: { id: shown[end].task.id, edge: "after" } };
-}
-
-/** Whether the task is completed (TaskStore's isDone; order.ts stays free of the store). */
-function isDone(t: Task): boolean {
-  return t.phase === Phase.DONE;
 }
 
 /** The group a row belongs to: its own day (carried-over and completed rows group by day). */
