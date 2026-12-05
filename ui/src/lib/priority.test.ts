@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
+import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { Priority } from "../gen/dayplan/v1/planner_pb";
-import { nextPriority, priorityLabel } from "./priority";
+import { Phase, Priority, TaskSchema } from "../gen/dayplan/v1/planner_pb";
+import { nextPriority, priorityCounts, priorityLabel } from "./priority";
 
 describe("nextPriority", () => {
   it("cycles none → low → medium → high → none forward", () => {
@@ -50,5 +51,50 @@ describe("priorityLabel", () => {
     expect(priorityLabel(Priority.LOW)).toBe("low");
     expect(priorityLabel(Priority.MEDIUM)).toBe("medium");
     expect(priorityLabel(Priority.HIGH)).toBe("high");
+  });
+});
+
+describe("priorityCounts", () => {
+  const task = (priority: Priority, phase = Phase.TODO) =>
+    create(TaskSchema, { id: `${priority}-${phase}`, priority, phase });
+
+  it.each([
+    { name: "empty input", tasks: [], want: { high: 0, medium: 0, low: 0 } },
+    {
+      name: "only none",
+      tasks: [task(Priority.UNSPECIFIED), task(Priority.UNSPECIFIED, Phase.DOING)],
+      want: { high: 0, medium: 0, low: 0 },
+    },
+    {
+      name: "done tasks excluded",
+      tasks: [task(Priority.HIGH, Phase.DONE), task(Priority.LOW, Phase.DONE)],
+      want: { high: 0, medium: 0, low: 0 },
+    },
+    {
+      name: "in progress counted",
+      tasks: [task(Priority.MEDIUM, Phase.DOING)],
+      want: { high: 0, medium: 1, low: 0 },
+    },
+    {
+      name: "a mix",
+      tasks: [
+        task(Priority.HIGH),
+        task(Priority.HIGH, Phase.DOING),
+        task(Priority.HIGH, Phase.DONE),
+        task(Priority.MEDIUM, Phase.UNSPECIFIED),
+        task(Priority.LOW),
+        task(Priority.LOW),
+        task(Priority.LOW),
+        task(Priority.UNSPECIFIED),
+      ],
+      want: { high: 2, medium: 1, low: 3 },
+    },
+  ])("$name", ({ tasks, want }) => {
+    expect(priorityCounts(tasks)).toEqual(want);
+  });
+
+  it("takes any iterable, such as a map's values", () => {
+    const m = new Map([["a", task(Priority.HIGH)]]);
+    expect(priorityCounts(m.values())).toEqual({ high: 1, medium: 0, low: 0 });
   });
 });
