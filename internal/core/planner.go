@@ -50,7 +50,8 @@ type Service struct {
 
 	mu       sync.Mutex
 	tasks    map[domain.ID]domain.Task
-	links    linkGraph // every stored link; see links.go
+	subtasks map[domain.ID]map[domain.ID]struct{} // live subtask IDs per parent; see put in tree.go
+	links    linkGraph                            // every stored link; see links.go
 	revision uint64
 	subs     map[chan ChangeEvent]struct{}
 	history  histories
@@ -83,12 +84,13 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		return nil, fmt.Errorf("load links: %w", err)
 	}
 	s := &Service{
-		store: store,
-		clock: clock,
-		newID: func() domain.ID { return domain.ID(uuid.Must(uuid.NewV7()).String()) },
-		tasks: make(map[domain.ID]domain.Task, len(loaded)),
-		links: newLinkGraph(links),
-		subs:  make(map[chan ChangeEvent]struct{}),
+		store:    store,
+		clock:    clock,
+		newID:    func() domain.ID { return domain.ID(uuid.Must(uuid.NewV7()).String()) },
+		tasks:    make(map[domain.ID]domain.Task, len(loaded)),
+		subtasks: make(map[domain.ID]map[domain.ID]struct{}),
+		links:    newLinkGraph(links),
+		subs:     make(map[chan ChangeEvent]struct{}),
 
 		pendingSubs: make(map[chan int]struct{}),
 		dayCheck:    DefaultDayCheck,
@@ -97,7 +99,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		opt(s)
 	}
 	for _, t := range loaded {
-		s.tasks[t.ID] = t
+		s.put(t)
 	}
 	return s, nil
 }
@@ -706,11 +708,11 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	}
 	for _, ts := range [][]domain.Task{m.Insert, m.Upsert} {
 		for _, t := range ts {
-			s.tasks[t.ID] = t
+			s.put(t)
 		}
 	}
 	for _, id := range m.Remove {
-		delete(s.tasks, id)
+		s.remove(id)
 	}
 	for _, p := range m.LinkRemove {
 		s.links.remove(p)

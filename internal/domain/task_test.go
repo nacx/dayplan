@@ -103,6 +103,21 @@ func TestTaskCompleteAndReopen(t *testing.T) {
 			got:  Task{ID: "t1", Phase: PhaseDoing, CreatedAt: created}.Reopen(later),
 			want: Task{ID: "t1", Phase: PhaseTodo, CreatedAt: created, UpdatedAt: later},
 		},
+		{
+			name: "complete clears completed with parent",
+			got:  Task{ID: "t1", CompletedWithParent: true}.Complete(at),
+			want: Task{ID: "t1", Phase: PhaseDone, UpdatedAt: at, CompletedAt: at},
+		},
+		{
+			name: "reopen clears completed with parent",
+			got:  Task{ID: "t1", Phase: PhaseDone, CompletedAt: at, CompletedWithParent: true}.Reopen(later),
+			want: Task{ID: "t1", Phase: PhaseTodo, UpdatedAt: later},
+		},
+		{
+			name: "start clears completed with parent",
+			got:  Task{ID: "t1", Phase: PhaseDone, CompletedAt: at, CompletedWithParent: true}.Start(later),
+			want: Task{ID: "t1", Phase: PhaseDoing, UpdatedAt: later},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

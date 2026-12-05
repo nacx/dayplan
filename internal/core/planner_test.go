@@ -1431,6 +1431,25 @@ func assertTasks(t *testing.T, s *Service, store *memStore, want map[domain.ID]d
 	if !maps.Equal(store.tasks, want) {
 		t.Errorf("stored tasks = %+v, want %+v", store.tasks, want)
 	}
+	assertIndex(t, s)
+}
+
+// assertIndex checks s's subtasks index matches its live tasks, as if built from scratch.
+func assertIndex(t *testing.T, s *Service) {
+	t.Helper()
+	want := make(map[domain.ID]map[domain.ID]struct{})
+	for id, task := range s.tasks {
+		if task.ParentID == "" {
+			continue
+		}
+		if want[task.ParentID] == nil {
+			want[task.ParentID] = make(map[domain.ID]struct{})
+		}
+		want[task.ParentID][id] = struct{}{}
+	}
+	if !maps.EqualFunc(s.subtasks, want, maps.Equal) {
+		t.Errorf("subtasks index = %v, want %v", s.subtasks, want)
+	}
 }
 
 // assertUnchanged checks s still holds n tasks for today at revision 0.

@@ -501,8 +501,9 @@ export type CompleteTaskResponse = Message<"dayplan.v1.CompleteTaskResponse"> & 
 
   /**
    * Tasks the command changed: the task and every subtask or parent it changed with it, in
-   * their new state, with their links and blocked state. Tasks whose blocked state changed as a
-   * consequence arrive through WatchChanges. Empty when nothing changed.
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
    *
    * @generated from field: repeated dayplan.v1.Task upserted = 3;
    */
@@ -566,8 +567,9 @@ export type UncompleteTaskResponse = Message<"dayplan.v1.UncompleteTaskResponse"
 
   /**
    * Tasks the command changed: the task and every subtask or parent it changed with it, in
-   * their new state, with their links and blocked state. Tasks whose blocked state changed as a
-   * consequence arrive through WatchChanges. Empty when nothing changed.
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
    *
    * @generated from field: repeated dayplan.v1.Task upserted = 3;
    */
@@ -631,8 +633,9 @@ export type StartTaskResponse = Message<"dayplan.v1.StartTaskResponse"> & {
 
   /**
    * Tasks the command changed: the task and every subtask or parent it changed with it, in
-   * their new state, with their links and blocked state. Tasks whose blocked state changed as a
-   * consequence arrive through WatchChanges. Empty when nothing changed.
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
    *
    * @generated from field: repeated dayplan.v1.Task upserted = 3;
    */
@@ -696,8 +699,9 @@ export type StopTaskResponse = Message<"dayplan.v1.StopTaskResponse"> & {
 
   /**
    * Tasks the command changed: the task and every subtask or parent it changed with it, in
-   * their new state, with their links and blocked state. Tasks whose blocked state changed as a
-   * consequence arrive through WatchChanges. Empty when nothing changed.
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
    *
    * @generated from field: repeated dayplan.v1.Task upserted = 3;
    */
@@ -864,8 +868,9 @@ export type MoveTaskResponse = Message<"dayplan.v1.MoveTaskResponse"> & {
 
   /**
    * Tasks the command changed: the task and every subtask or parent it changed with it, in
-   * their new state, with their links and blocked state. Tasks whose blocked state changed as a
-   * consequence arrive through WatchChanges. Empty when nothing changed.
+   * their new state, with their links and blocked state. It may also include tasks whose links
+   * or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+   * which WatchChanges delivers too. Empty when nothing changed.
    *
    * @generated from field: repeated dayplan.v1.Task upserted = 3;
    */

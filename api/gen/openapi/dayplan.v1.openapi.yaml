@@ -1158,8 +1158,9 @@ components:
           title: upserted
           description: |-
             Tasks the command changed: the task and every subtask or parent it changed with it, in
-             their new state, with their links and blocked state. Tasks whose blocked state changed as a
-             consequence arrive through WatchChanges. Empty when nothing changed.
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: CompleteTaskResponse
       additionalProperties: false
       description: CompleteTaskResponse is the outcome of CompleteTask.
@@ -1438,8 +1439,9 @@ components:
           title: upserted
           description: |-
             Tasks the command changed: the task and every subtask or parent it changed with it, in
-             their new state, with their links and blocked state. Tasks whose blocked state changed as a
-             consequence arrive through WatchChanges. Empty when nothing changed.
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: MoveTaskResponse
       additionalProperties: false
       description: MoveTaskResponse is the outcome of MoveTask.
@@ -1712,8 +1714,9 @@ components:
           title: upserted
           description: |-
             Tasks the command changed: the task and every subtask or parent it changed with it, in
-             their new state, with their links and blocked state. Tasks whose blocked state changed as a
-             consequence arrive through WatchChanges. Empty when nothing changed.
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: StartTaskResponse
       additionalProperties: false
       description: StartTaskResponse is the outcome of StartTask.
@@ -1753,8 +1756,9 @@ components:
           title: upserted
           description: |-
             Tasks the command changed: the task and every subtask or parent it changed with it, in
-             their new state, with their links and blocked state. Tasks whose blocked state changed as a
-             consequence arrive through WatchChanges. Empty when nothing changed.
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: StopTaskResponse
       additionalProperties: false
       description: StopTaskResponse is the outcome of StopTask.
@@ -1897,8 +1901,9 @@ components:
           title: upserted
           description: |-
             Tasks the command changed: the task and every subtask or parent it changed with it, in
-             their new state, with their links and blocked state. Tasks whose blocked state changed as a
-             consequence arrive through WatchChanges. Empty when nothing changed.
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
       title: UncompleteTaskResponse
       additionalProperties: false
       description: UncompleteTaskResponse is the outcome of UncompleteTask.

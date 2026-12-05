@@ -103,28 +103,33 @@ func (t Task) InRange(from, to Day) bool {
 	return !t.Day.Before(from) || !t.Done()
 }
 
-// Complete returns t marked done at the given instant. Its Day and CreatedAt never change.
+// Complete returns t marked done at the given instant, CompletedWithParent cleared (a parent's
+// completion sets it afterwards). Its Day and CreatedAt never change.
 func (t Task) Complete(at time.Time) Task {
 	t.Phase = PhaseDone
 	t.CompletedAt = at
+	t.CompletedWithParent = false
 	t.UpdatedAt = at
 	return t
 }
 
 // Start returns t marked in progress (PhaseDoing), updated at the given instant. A done task
-// is reopened first (no CompletedAt). Its Day and CreatedAt never change.
+// is reopened first (no CompletedAt, CompletedWithParent cleared). Its Day and CreatedAt never
+// change.
 func (t Task) Start(at time.Time) Task {
 	t.Phase = PhaseDoing
 	t.CompletedAt = time.Time{}
+	t.CompletedWithParent = false
 	t.UpdatedAt = at
 	return t
 }
 
-// Reopen returns t marked not done (PhaseTodo, no CompletedAt), updated at the given instant.
-// Its Day and CreatedAt never change.
+// Reopen returns t marked not done (PhaseTodo, no CompletedAt, CompletedWithParent cleared),
+// updated at the given instant. Its Day and CreatedAt never change.
 func (t Task) Reopen(at time.Time) Task {
 	t.Phase = PhaseTodo
 	t.CompletedAt = time.Time{}
+	t.CompletedWithParent = false
 	t.UpdatedAt = at
 	return t
 }

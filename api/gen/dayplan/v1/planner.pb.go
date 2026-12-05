@@ -1017,8 +1017,9 @@ type CompleteTaskResponse struct {
 	// Revision after the command; unchanged when the task was already done (no undo step).
 	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Tasks the command changed: the task and every subtask or parent it changed with it, in
-	// their new state, with their links and blocked state. Tasks whose blocked state changed as a
-	// consequence arrive through WatchChanges. Empty when nothing changed.
+	// their new state, with their links and blocked state. It may also include tasks whose links
+	// or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+	// which WatchChanges delivers too. Empty when nothing changed.
 	Upserted      []*Task `protobuf:"bytes,3,rep,name=upserted,proto3" json:"upserted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1138,8 +1139,9 @@ type UncompleteTaskResponse struct {
 	// Revision after the command; unchanged when the task wasn't done (no undo step).
 	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Tasks the command changed: the task and every subtask or parent it changed with it, in
-	// their new state, with their links and blocked state. Tasks whose blocked state changed as a
-	// consequence arrive through WatchChanges. Empty when nothing changed.
+	// their new state, with their links and blocked state. It may also include tasks whose links
+	// or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+	// which WatchChanges delivers too. Empty when nothing changed.
 	Upserted      []*Task `protobuf:"bytes,3,rep,name=upserted,proto3" json:"upserted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1259,8 +1261,9 @@ type StartTaskResponse struct {
 	// Revision after the command; unchanged when the task was already in progress (no undo step).
 	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Tasks the command changed: the task and every subtask or parent it changed with it, in
-	// their new state, with their links and blocked state. Tasks whose blocked state changed as a
-	// consequence arrive through WatchChanges. Empty when nothing changed.
+	// their new state, with their links and blocked state. It may also include tasks whose links
+	// or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+	// which WatchChanges delivers too. Empty when nothing changed.
 	Upserted      []*Task `protobuf:"bytes,3,rep,name=upserted,proto3" json:"upserted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1380,8 +1383,9 @@ type StopTaskResponse struct {
 	// Revision after the command; unchanged when the task wasn't in progress (no undo step).
 	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Tasks the command changed: the task and every subtask or parent it changed with it, in
-	// their new state, with their links and blocked state. Tasks whose blocked state changed as a
-	// consequence arrive through WatchChanges. Empty when nothing changed.
+	// their new state, with their links and blocked state. It may also include tasks whose links
+	// or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+	// which WatchChanges delivers too. Empty when nothing changed.
 	Upserted      []*Task `protobuf:"bytes,3,rep,name=upserted,proto3" json:"upserted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1670,8 +1674,9 @@ type MoveTaskResponse struct {
 	// Revision after the command; unchanged when the task was already there (no undo step).
 	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Tasks the command changed: the task and every subtask or parent it changed with it, in
-	// their new state, with their links and blocked state. Tasks whose blocked state changed as a
-	// consequence arrive through WatchChanges. Empty when nothing changed.
+	// their new state, with their links and blocked state. It may also include tasks whose links
+	// or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+	// which WatchChanges delivers too. Empty when nothing changed.
 	Upserted      []*Task `protobuf:"bytes,3,rep,name=upserted,proto3" json:"upserted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

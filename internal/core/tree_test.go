@@ -49,6 +49,17 @@ func treeSeed() []domain.Task {
 	}
 }
 
+// doneTreeSeed is treeSeed with P done: S1 closed by P's completion (CompletedWithParent),
+// S2 done before it.
+func doneTreeSeed() []domain.Task {
+	ts := treeSeed()
+	at := now.AddDate(0, 0, -1)
+	ts[0] = ts[0].Complete(at)
+	ts[1] = ts[1].Complete(at)
+	ts[1].CompletedWithParent = true
+	return ts
+}
+
 // applyStep applies st as a command of client (recorded, widened by tree), as the commands
 // that set a parent do: it seeds structural changes that have no command yet.
 func applyStep(t *testing.T, s *Service, client ClientID, st step) {
@@ -199,26 +210,241 @@ func TestTreeMoveRunIsOneStep(t *testing.T) {
 }
 
 func TestTreeIsIdempotent(t *testing.T) {
-	s := newService(t, newMemStore(treeSeed()...))
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p := s.tasks[trP]
-	moved := p.MoveTo(today.AddDays(1), p.Rank, now)
-	for name, st := range map[string]step{
-		"delete": change(trP, &p, nil),
-		"move":   change(trP, &p, &moved),
-	} {
-		once := s.tree(st, now)
-		if len(once.after) != 3 {
-			t.Errorf("%s: widened to %d tasks, want 3", name, len(once.after))
+	tests := []struct {
+		name string
+		seed []domain.Task
+		step func(s *Service) step
+		want int // tasks in the widened step
+	}{
+		{"delete", treeSeed(), func(s *Service) step {
+			p := s.tasks[trP]
+			return change(trP, &p, nil)
+		}, 3},
+		{"move", treeSeed(), func(s *Service) step {
+			p := s.tasks[trP]
+			moved := p.MoveTo(today.AddDays(1), p.Rank, now)
+			return change(trP, &p, &moved)
+		}, 3},
+		{"complete", treeSeed(), func(s *Service) step {
+			p := s.tasks[trP]
+			done := p.Complete(now)
+			return change(trP, &p, &done)
+		}, 2},
+		{"reopen", doneTreeSeed(), func(s *Service) step {
+			p := s.tasks[trP]
+			open := p.Reopen(now)
+			return change(trP, &p, &open)
+		}, 2},
+		{"reopen a subtask", doneTreeSeed(), func(s *Service) step {
+			s2 := s.tasks[trS2]
+			open := s2.Reopen(now)
+			return change(trS2, &s2, &open)
+		}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newService(t, newMemStore(tt.seed...))
+			st := tt.step(s)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			once := s.tree(st, now)
+			if len(once.after) != tt.want {
+				t.Errorf("widened to %d tasks, want %d", len(once.after), tt.want)
+			}
+			if twice := s.tree(once, now); !reflect.DeepEqual(twice, once) {
+				t.Errorf("tree is not idempotent: %+v, then %+v", once, twice)
+			}
+			if len(st.after) != 1 {
+				t.Error("tree changed the step it was given")
+			}
+		})
+	}
+}
+
+// Completing a parent closes its open subtasks, reopening it reopens what that closed, and
+// reopening a subtask reopens its done parent; each in one undo step (AC-14..17).
+func TestTreeComplete(t *testing.T) {
+	ctx := context.Background()
+	type state struct {
+		phase domain.Phase
+		cwp   bool // CompletedWithParent
+	}
+	var (
+		todo     = state{phase: domain.PhaseTodo}
+		doing    = state{phase: domain.PhaseDoing}
+		done     = state{phase: domain.PhaseDone}
+		doneWith = state{phase: domain.PhaseDone, cwp: true}
+	)
+	staleFlag := func() []domain.Task { // S2 done with a flag left by an earlier completion of P
+		ts := treeSeed()
+		ts[2].CompletedWithParent = true
+		return ts
+	}
+	tests := []struct {
+		name     string
+		seed     []domain.Task
+		cmd      func(s *Service) (Result, error)
+		want     map[domain.ID]state
+		upserted []domain.ID
+	}{
+		{
+			"complete a parent closes its open subtasks", treeSeed(),
+			func(s *Service) (Result, error) { return s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: trP}) },
+			map[domain.ID]state{trP: done, trS1: doneWith, trS2: done},
+			[]domain.ID{trP, trS1},
+		},
+		{
+			"complete a parent clears a stale flag", staleFlag(),
+			func(s *Service) (Result, error) { return s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: trP}) },
+			map[domain.ID]state{trP: done, trS1: doneWith, trS2: done},
+			[]domain.ID{trP, trS1, trS2},
+		},
+		{
+			"reopen a parent reopens what it closed", doneTreeSeed(),
+			func(s *Service) (Result, error) { return s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: trP}) },
+			map[domain.ID]state{trP: todo, trS1: todo, trS2: done},
+			[]domain.ID{trP, trS1},
+		},
+		{
+			"start a done parent reopens what it closed", doneTreeSeed(),
+			func(s *Service) (Result, error) { return s.StartTask(ctx, StartTask{Client: "c1", ID: trP}) },
+			map[domain.ID]state{trP: doing, trS1: todo, trS2: done},
+			[]domain.ID{trP, trS1},
+		},
+		{
+			"reopen a subtask reopens its parent only", doneTreeSeed(),
+			func(s *Service) (Result, error) { return s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: trS2}) },
+			map[domain.ID]state{trP: todo, trS1: doneWith, trS2: todo},
+			[]domain.ID{trP, trS2},
+		},
+		{
+			"reopen a subtask closed by its parent", doneTreeSeed(),
+			func(s *Service) (Result, error) { return s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: trS1}) },
+			map[domain.ID]state{trP: todo, trS1: todo, trS2: done},
+			[]domain.ID{trP, trS1},
+		},
+		{
+			"start a done subtask reopens its parent", doneTreeSeed(),
+			func(s *Service) (Result, error) { return s.StartTask(ctx, StartTask{Client: "c1", ID: trS2}) },
+			map[domain.ID]state{trP: todo, trS1: doneWith, trS2: doing},
+			[]domain.ID{trP, trS2},
+		},
+		{
+			"start an open subtask leaves the parent", treeSeed(),
+			func(s *Service) (Result, error) { return s.StartTask(ctx, StartTask{Client: "c1", ID: trS1}) },
+			map[domain.ID]state{trP: todo, trS1: doing, trS2: done},
+			[]domain.ID{trS1},
+		},
+		{
+			"complete the last open subtask leaves the parent open", treeSeed(),
+			func(s *Service) (Result, error) { return s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: trS1}) },
+			map[domain.ID]state{trP: todo, trS1: done, trS2: done},
+			[]domain.ID{trS1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMemStore(tt.seed...)
+			s := newService(t, store)
+			before := maps.Clone(store.tasks)
+			res, err := tt.cmd(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for id, want := range tt.want {
+				if got := s.tasks[id]; got.Phase != want.phase || got.CompletedWithParent != want.cwp ||
+					got.Done() == got.CompletedAt.IsZero() {
+					t.Errorf("%s = %+v, want %+v", id, got, want)
+				}
+			}
+			var got []domain.ID
+			for _, u := range res.Change.Upserted {
+				got = append(got, u.ID)
+			}
+			if !slices.Equal(got, tt.upserted) {
+				t.Errorf("Change.Upserted = %v, want %v", got, tt.upserted)
+			}
+			assertTasks(t, s, store, s.tasks)
+
+			if _, err := s.Undo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			assertTasks(t, s, store, before)
+		})
+	}
+}
+
+// The subtasks index follows the live tasks through New, commands, undo and redo, and children
+// reads it.
+func TestSubtaskIndex(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore(treeSeed()...)
+	s := newService(t, store)
+	assertIndex(t, s)
+	children := func(id domain.ID) []domain.ID {
+		t.Helper()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var ids []domain.ID
+		for _, c := range s.children(s.tasks[id]) {
+			ids = append(ids, c.ID)
 		}
-		if twice := s.tree(once, now); !reflect.DeepEqual(twice, once) {
-			t.Errorf("%s: tree is not idempotent: %+v, then %+v", name, once, twice)
-		}
-		if len(st.after) != 1 {
-			t.Errorf("%s: tree changed the step it was given", name)
+		return ids
+	}
+	check := func(what string, parent domain.ID, want ...domain.ID) {
+		t.Helper()
+		assertIndex(t, s)
+		if got := children(parent); !slices.Equal(got, want) {
+			t.Errorf("%s: children of %s = %v, want %v", what, parent, got, want)
 		}
 	}
+	undo := func(what string) {
+		t.Helper()
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	redo := func(what string) {
+		t.Helper()
+		if _, err := s.Redo(ctx, "c1"); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	check("loaded", trP, trS1, trS2)
+	check("loaded", trQ, trR)
+
+	applyStep(t, s, "c1", nestStep(s, trT, trP))
+	check("nest", trP, trS1, trS2, trT)
+	undo("undo nest")
+	check("undo nest", trP, trS1, trS2)
+	redo("redo nest")
+	check("redo nest", trP, trS1, trS2, trT)
+	applyStep(t, s, "c1", unnestStep(s, trT))
+	check("unnest", trP, trS1, trS2)
+
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: trP}); err != nil {
+		t.Fatal(err)
+	}
+	check("delete", trP)
+	undo("undo delete")
+	check("undo delete", trP, trS1, trS2)
+	redo("redo delete")
+	check("redo delete", trP)
+	undo("undo delete again")
+
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: trR}); err != nil {
+		t.Fatal(err)
+	}
+	check("delete a subtask", trQ)
+	if _, ok := s.subtasks[trQ]; ok {
+		t.Error("a parent without subtasks keeps an index entry")
+	}
+	undo("undo delete a subtask")
+	check("undo delete a subtask", trQ, trR)
+
+	// A fresh Service over the same store builds the same index.
+	s = newService(t, store)
+	check("reloaded", trP, trS1, trS2)
 }
 
 // checkTree rejects a step that would break the tree, whoever applies it; the table applies
