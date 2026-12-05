@@ -443,6 +443,8 @@ test("AC-5: the empty ring is always shown", async ({ page }) => {
 
   // Compact rows: Wednesday's week column (today's is the wide one), then month cells.
   await page.keyboard.press("Escape");
+  // Escape on a selected row focuses the New task bar; leave it so `w` reaches the view.
+  await page.getByRole("textbox", { name: "New task" }).blur();
   await page.keyboard.press("w");
   await expect(cell(page, TUE)).toHaveClass(/\bselected\b/);
   await away(page);
