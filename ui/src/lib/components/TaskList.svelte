@@ -30,8 +30,12 @@
   subtask of the top-level task above it and Shift+Tab moves a subtask out, right after its
   parent. Where a key has nothing to act on (Tab on a subtask, a parent, the first task or under
   a done one; Shift+Tab on a top-level task; `c` on a task without subtasks) the row nudges: a
-  short shake, nothing changes. Subtasks show indented below their parent (tree.ts); the header
-  counts only top-level tasks. The day's own keys (←/→,
+  short shake, nothing changes. Enter in a title editor opens a new-task line below the row, at
+  its level: a subtask's line adds the next subtask, a top-level task's line (below its whole
+  block) the next top-level task. Tab and Shift+Tab work the same while typing, in a title or on
+  a new-task line (on the line, they change where the task will go; the bar's Tab moves the line
+  under the last task). Subtasks show indented below their parent (tree.ts); the header counts
+  only top-level tasks. The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
   drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
@@ -46,11 +50,11 @@
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { createFlip, reordered, type Shown } from "../flip";
   import { isTextField } from "../keys";
-  import { cssMs } from "../motion";
+  import { cssMs, shake } from "../motion";
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
-  import { nestTarget, progress } from "../tree";
+  import { blockEnd, lineNestTarget, nestTarget, progress } from "../tree";
   import LinkPopover from "./LinkPopover.svelte";
   import TaskRow from "./TaskRow.svelte";
 
@@ -106,12 +110,21 @@
   let editingId = $state<string | null>(null);
   /** The task whose notes are shown, if any. */
   let expandedId = $state<string | null>(null);
-  /** The task a new-task line was opened below (Enter on an edit), if any. */
-  let openAfter = $state<string | null>(null);
+  /**
+   * The new-task line opened in the list (Enter on an edit), if any: a task typed there is added
+   * right after task `after` (as the last subtask when unset) under `parent` (top-level when
+   * null). Tab and Shift+Tab on the line change where it goes before anything is added.
+   */
+  let line = $state<{ after?: string; parent: string | null } | null>(null);
   /** The task the link popover is open on, if any, and its row. */
   let linking = $state<{ id: string; anchor: HTMLElement } | null>(null);
   let belowDraft = $state("");
   let newInput: HTMLInputElement;
+  let bar: HTMLFormElement;
+  /** The new-task line's row, while it is open. */
+  let lineRow: HTMLLIElement | undefined = $state();
+  /** The last nudge of the bar or the new-task line, so the next one can cancel it. */
+  let lineShake: Animation | undefined;
   /** Where a dragged task would land, shown as the drop indicator; null when not over a row. */
   let dropAt = $state<DropTarget | null>(null);
   /**
@@ -139,10 +152,12 @@
   const linkTask = $derived(
     linking && linking.id === selectedId ? tasks.find((t) => t.id === linking?.id) : undefined,
   );
-  // A line opened below the last row is the new-task line at the end.
-  const below = $derived(
-    openAfter && tasks.findIndex((t) => t.id === openAfter) < tasks.length - 1 ? openAfter : null,
-  );
+  /**
+   * The row the new-task line shows below: the row it adds after, or below the whole block of a
+   * top-level task (a task added after a parent goes after its subtasks), or below the parent's
+   * block when it adds a last subtask.
+   */
+  const lineAt = $derived(line && blockEnd(rows, line.after ?? line.parent ?? ""));
 
   /** Selects row `i`, kept within the list. */
   function select(i: number) {
@@ -179,8 +194,11 @@
     }
     if (then !== "next") return;
     selectedId = null;
-    if (tasks.at(-1)?.id === id) newInput.focus();
-    else openAfter = id;
+    // The next task goes at the same level: a sibling subtask after a subtask, a top-level task
+    // after a top-level one's whole block. At the end of the list, that's the bar's job.
+    const parent = task.parentId || null;
+    if (!parent && blockEnd(rows, id) === tasks.at(-1)?.id) newInput.focus();
+    else line = { after: id, parent };
   }
 
   function cancel() {
@@ -414,10 +432,13 @@
     if (store.tasks.has(id)) store.update(id, { notes }, session);
   }
 
-  /** Adds a task to the day, after task `after` (else at the end); returns its ID, if added. */
-  function add(title: string, after?: string): string | undefined {
+  /**
+   * Adds a task to the day, after task `after` (else at the end), as a subtask of `parent` if
+   * given; returns its ID, if added.
+   */
+  function add(title: string, after?: string, parent?: string): string | undefined {
     const trimmed = title.trim();
-    if (trimmed) return store.add(trimmed, day, after);
+    if (trimmed) return store.add(trimmed, day, after, parent);
   }
 
   // Optimistic: the task shows at once and the bar stays focused for the next one. With a
@@ -441,6 +462,11 @@
    */
   function barKeydown(e: KeyboardEvent) {
     if (e.isComposing) return;
+    if (e.key === "Tab" && !filtering) {
+      e.preventDefault();
+      indentBar(e.shiftKey);
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       draft = "";
@@ -461,26 +487,84 @@
     if (to !== null && tasks.length > 0) select(to);
   }
 
-  // The task goes right below the row the line was opened after, and the line moves below it
-  // for the next one, so tasks typed in a row keep their order.
+  /**
+   * Tab on the bar (the new-task line at the end): the task typed there will be the last subtask
+   * of the last top-level task. The bar can't show that, so the line moves into the list, at the
+   * subtask indent below that task's block, with the text typed so far. Shift+Tab, or Tab with
+   * nothing to nest under (no task, or it is done), nudges the bar.
+   */
+  function indentBar(outdent: boolean) {
+    const parent = outdent ? null : lineNestTarget(rows, tasks.at(-1)?.id);
+    if (!parent) {
+      nudgeLine(bar);
+      return;
+    }
+    expandFor(parent);
+    belowDraft = draft;
+    draft = "";
+    line = { parent };
+  }
+
+  /**
+   * Tab on the new-task line shown below row `at`: what it adds will be the last subtask of the
+   * top-level task at or above it (which expands); nudges when it already adds a subtask, or
+   * there is nothing to nest under. Shift+Tab: it adds a top-level task right after the parent's
+   * block; nudges when it already adds a top-level task. Nothing changes until it is committed.
+   */
+  function indentLine(at: string, outdent: boolean) {
+    if (!line) return;
+    const parent = line.parent;
+    const to = outdent ? parent : !parent && lineNestTarget(rows, at);
+    if (!to) {
+      if (lineRow) nudgeLine(lineRow);
+      return;
+    }
+    if (outdent) {
+      line = { after: to, parent: null };
+      return;
+    }
+    expandFor(to);
+    line = { parent: to };
+  }
+
+  /** Shows a collapsed parent's subtasks, for a subtask about to be added under it. */
+  function expandFor(parent: string) {
+    if (store.tasks.get(parent)?.collapsed) store.setCollapsed(parent, false);
+  }
+
+  /** Shakes the bar or the new-task line: a key had nothing to act on there. */
+  function nudgeLine(el: HTMLElement) {
+    lineShake?.cancel();
+    lineShake = shake(el);
+  }
+
+  // The task goes right below the row the line was opened after, at the line's level, and the
+  // line moves below it for the next one, so tasks typed in a row keep their order.
   function submitBelow(e: SubmitEvent) {
     e.preventDefault();
-    const id = add(belowDraft, openAfter ?? undefined);
+    if (!line) return;
+    const { after, parent } = line;
+    const id = add(belowDraft, after, parent ?? undefined);
     belowDraft = "";
-    if (id) openAfter = id;
+    if (id) line = { after: id, parent };
   }
 
   function closeBelow() {
-    openAfter = null;
+    line = null;
     belowDraft = "";
   }
 
   /**
-   * Keys on a new-task line opened below row `anchor` (the last row for the line at the end):
-   * ↑ and Esc go back to that row, ↓ to the next one.
+   * Keys on a new-task line opened below row `anchor`: ↑ and Esc go back to that row, ↓ to the
+   * next one, Tab and Shift+Tab nest and un-nest what it will add.
    */
   function lineKeydown(e: KeyboardEvent, anchor: number) {
     if (e.isComposing) return;
+    if (e.key === "Tab") {
+      e.preventDefault();
+      indentLine(tasks[anchor].id, e.shiftKey);
+      return;
+    }
     const last = anchor === tasks.length - 1;
     let to: number | null;
     if (e.key === "ArrowUp") to = anchor;
@@ -493,7 +577,12 @@
     if (to !== null) select(to);
   }
 
-  const focusOnMount: Attachment<HTMLInputElement> = (el) => el.focus();
+  // The line can show up again below another row (Tab, Shift+Tab): the caret goes back to the end
+  // of what was typed.
+  const focusOnMount: Attachment<HTMLInputElement> = (el) => {
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  };
 
   /** Keys that only modify others (e.g. Alt pressed again between moves) don't end a run. */
   const MODIFIERS = new Set(["Alt", "Shift", "Meta", "Control"]);
@@ -593,7 +682,7 @@
 <svelte:window onkeydown={keydown} onpointerdown={() => (run = null)} />
 
 <div class="cmd">
-  <form class="bar" onsubmit={submit}>
+  <form bind:this={bar} class="bar" onsubmit={submit}>
     <span class="icon" aria-hidden="true">
       {#if filtering}
         <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2l3 3" /></svg>
@@ -670,9 +759,20 @@
       onpriority={() => cyclePriority(task.id, 1)}
       oncollapse={() => collapse(task.id)}
       nudging={nudged.id === task.id ? nudged.n : 0}
+      onindent={() => indent(task.id)}
+      onoutdent={() => outdent(task.id)}
     />
-    {#if task.id === below}
-      <li class="row new" role="option" aria-selected="true">
+    {#if task.id === lineAt}
+      <li
+        bind:this={lineRow}
+        class="row new"
+        class:d1={!!line?.parent}
+        role="option"
+        aria-selected="true"
+      >
+        {#if line?.parent}
+          <span class="guide" aria-hidden="true"></span>
+        {/if}
         <form onsubmit={submitBelow}>
           <span class="plus" aria-hidden="true">
             <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" /></svg>
@@ -684,7 +784,10 @@
             aria-label="New task"
             onkeydown={(e) => lineKeydown(e, i)}
             onblur={() => {
-              if (!belowDraft.trim()) closeBelow();
+              // The line moving below another row (Tab, Shift+Tab) is not leaving it.
+              void tick().then(() => {
+                if (!belowDraft.trim() && !document.activeElement?.closest(".new")) closeBelow();
+              });
             }}
             {@attach focusOnMount}
           />
@@ -813,7 +916,20 @@
     line-height: var(--line);
   }
   .new {
+    position: relative;
     background: var(--surface-selected);
+  }
+  /* A line that adds a subtask: indented and on the hairline, like a subtask's row (TaskRow). */
+  .new.d1 {
+    padding-left: calc(var(--space-3) + var(--indent));
+  }
+  .guide {
+    position: absolute;
+    left: calc(var(--space-3) + 8px);
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--separator);
   }
   .new form {
     display: flex;

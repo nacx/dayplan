@@ -73,7 +73,34 @@ export function nestTarget(
 ): string | null {
   const i = rows.findIndex((r) => r.task.id === id);
   if (i < 0 || rows[i].depth !== 0 || hasChildren(id)) return null;
-  const prev = rows.slice(0, i).findLast((r) => r.depth === 0);
+  return parentAbove(rows, i);
+}
+
+/**
+ * The parent Tab would nest a new-task line drawn below row `at` under: the depth-0 row at or
+ * above it; null when there's none (`at` unset or not shown) or it's done. The line has no
+ * subtasks of its own, so only the rows above it count.
+ */
+export function lineNestTarget(rows: Row[], at: string | undefined): string | null {
+  const i = rows.findIndex((r) => r.task.id === at);
+  return i < 0 ? null : parentAbove(rows, i + 1);
+}
+
+/**
+ * The last row of `id`'s block: the row itself, or its last visible subtask when it's a
+ * top-level task with subtasks shown; null when `id` isn't shown. A line opened below a parent
+ * goes below its whole block.
+ */
+export function blockEnd(rows: Row[], id: string): string | null {
+  let i = rows.findIndex((r) => r.task.id === id);
+  if (i < 0) return null;
+  if (rows[i].depth === 0) while (rows[i + 1]?.depth === 1) i++;
+  return rows[i].task.id;
+}
+
+/** The last depth-0 row before row `end`, unless it is done. */
+function parentAbove(rows: Row[], end: number): string | null {
+  const prev = rows.slice(0, end).findLast((r) => r.depth === 0);
   if (!prev || prev.task.phase === Phase.DONE) return null;
   return prev.task.id;
 }

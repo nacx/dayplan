@@ -22,36 +22,26 @@
   notes field (and the task's links) below the title and a delete button. A parent shows how many
   of its subtasks are done (`1/2`) with a chevron, one control that shows or hides them; a subtask
   is indented one check width, on a hairline under its parent's check (ADR 0019). A key that can't
-  act on the row (Tab with nowhere to nest) nudges it: a short shake. It is an option of the
-  parent listbox and takes focus while selected (roving focus), so keys reach the list and
-  screen readers follow the selection. The parent owns selection, edit and expanded state, by
-  task ID. Notes save as the user types; each focus of the notes field is one editing session.
+  act on the row (Tab with nowhere to nest) nudges it: a short shake. Tab and Shift+Tab in the
+  title editor nest and un-nest the row without ending the edit. It is an option of the parent
+  listbox and takes focus while selected (roving focus), so keys reach the list and screen
+  readers follow the selection. The parent owns selection, edit and expanded state, by task ID. Notes save as the user types; each focus of the notes field is one editing session.
   The row can be dragged to another place in the list (dnd.ts), except while it is edited or a
   text field has the focus, so text selection keeps working; the parent shows where it would land.
 -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { LinkRole, Priority, type Task, type TaskLink } from "../../gen/dayplan/v1/planner_pb";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
-  import { cssMs, cssVar } from "../motion";
+  import { shake } from "../motion";
   import { priorityLabel } from "../priority";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
   import TaskLinks from "./TaskLinks.svelte";
 
   /** How long typing in the notes pauses before they are saved, in milliseconds. */
   const NOTES_SAVE_MS = 300;
-  /** The `--nudge` token if it can't be read (it is the token's value). */
-  const NUDGE_FALLBACK_MS = 220;
-  /** The nudge: a short sideways shake, left, right and back. */
-  const SHAKE: Keyframe[] = [
-    { transform: "none" },
-    { transform: "translateX(-4px)", offset: 0.2 },
-    { transform: "translateX(3px)", offset: 0.5 },
-    { transform: "translateX(-1.5px)", offset: 0.8 },
-    { transform: "none" },
-  ];
 
   let {
     task,
@@ -82,6 +72,8 @@
     onunlink,
     onpriority,
     oncollapse,
+    onindent,
+    onoutdent,
   }: {
     task: Task;
     selected: boolean;
@@ -145,6 +137,10 @@
     onpriority: () => void;
     /** The subtask count was clicked: show or hide the subtasks. */
     oncollapse: () => void;
+    /** Tab in the title editor: nest the task (the edit goes on). */
+    onindent: () => void;
+    /** Shift+Tab in the title editor: move the subtask out (the edit goes on). */
+    onoutdent: () => void;
   } = $props();
 
   /** The task's ID: the drag attachments are set up again only when it changes. */
@@ -183,6 +179,11 @@
   let draft = $state("");
   /** Set once the current edit has been committed or cancelled, so a later blur is ignored. */
   let ended = false;
+  /**
+   * Set while Tab or Shift+Tab nests or un-nests the row being edited: a row moved in the list
+   * can lose the focus, which is not the end of the edit.
+   */
+  let renesting = false;
   let notes = $state("");
   /** The notes editing session, from focusing the field to leaving it; null when not editing. */
   let session: string | null = null;
@@ -210,22 +211,15 @@
 
   // A new nudge shakes the row; the value the row mounts with was already shown (or never was).
   let nudged = untrack(() => nudging);
-  let shake: Animation | undefined;
+  let shaking: Animation | undefined;
   $effect(() => {
     const n = nudging;
     if (n === nudged) return;
     nudged = n;
     if (!n) return;
     untrack(() => {
-      shake?.cancel();
-      const duration = cssMs("--nudge", NUDGE_FALLBACK_MS);
-      if (cssMs("--motion", 0) > 0) {
-        shake = row.animate(SHAKE, { duration, easing: cssVar("--ease", "ease-out") });
-        return;
-      }
-      // Reduced motion: a still inset ring instead of the shake.
-      const ring = { boxShadow: `inset 0 0 0 1px ${cssVar("--focus", "currentColor")}` };
-      shake = row.animate([ring, ring], { duration });
+      shaking?.cancel();
+      shaking = shake(row);
     });
   });
 
@@ -290,10 +284,31 @@
     oncommit(draft, then);
   }
 
+  /**
+   * Tab and Shift+Tab while editing nest or un-nest the row and keep the edit going: the caret
+   * stays where it was, even if the row moved in the list.
+   */
+  async function renest(outdent: boolean) {
+    const el = input;
+    if (!el) return;
+    const [from, to] = [el.selectionStart, el.selectionEnd];
+    renesting = true;
+    if (outdent) onoutdent();
+    else onindent();
+    await tick();
+    renesting = false;
+    if (!editing || ended || document.activeElement === el) return;
+    el.focus();
+    el.setSelectionRange(from, to);
+  }
+
   function keydown(e: KeyboardEvent) {
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
       end(e.shiftKey ? "notes" : "next");
+    } else if (e.key === "Tab" && !e.isComposing) {
+      e.preventDefault();
+      void renest(e.shiftKey);
     } else if (e.key === "Escape") {
       e.preventDefault();
       ended = true;
@@ -369,7 +384,9 @@
         maxlength={MAX_TITLE_LEN}
         aria-label="Title"
         onkeydown={keydown}
-        onblur={() => end("none")}
+        onblur={() => {
+          if (!renesting) end("none");
+        }}
       />
     {:else}
       <span bind:this={titleEl} id="title-{task.id}" class="title">

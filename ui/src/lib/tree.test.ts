@@ -18,7 +18,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "./day";
-import { nestTarget, progress, rows, type RowOpts } from "./tree";
+import { blockEnd, lineNestTarget, nestTarget, progress, rows, type RowOpts } from "./tree";
 
 const today = toPbDate(new Date(2026, 11, 1));
 const yesterday = toPbDate(new Date(2026, 10, 30));
@@ -217,5 +217,77 @@ describe("nestTarget", () => {
     ["none for a task not shown", [task("A"), task("B")], "X", {}, null],
   ])("%s", (_, all, id, o, want) => {
     expect(target(all, id, o)).toBe(want);
+  });
+});
+
+describe("lineNestTarget", () => {
+  /** The target of Tab on a new-task line drawn below row `at` of `all` as shown with `o`. */
+  function target(all: Task[], at: string | undefined, o: Partial<RowOpts> = {}): string | null {
+    const [top, childrenOf] = split(all);
+    return lineNestTarget(rows(top, childrenOf, opts(o)), at);
+  }
+
+  it.each<[string, Task[], string | undefined, Partial<RowOpts>, string | null]>([
+    ["the task above", [task("A"), task("B")], "A", {}, "A"],
+    ["the last task, for the line at the end", [task("A"), task("B")], "B", {}, "B"],
+    ["the parent, below a subtask", [task("A"), task("S", { parentId: "A" })], "S", {}, "A"],
+    [
+      "a collapsed task above",
+      [task("A", { collapsed: true }), task("S", { parentId: "A" })],
+      "A",
+      {},
+      "A",
+    ],
+    [
+      "none when the task above is done",
+      [task("A"), task("D", { done: true })],
+      "D",
+      { showCompleted: true },
+      null,
+    ],
+    ["none with no rows", [], undefined, {}, null],
+    ["none below a row not shown", [task("A")], "X", {}, null],
+  ])("%s", (_, all, at, o, want) => {
+    expect(target(all, at, o)).toBe(want);
+  });
+});
+
+describe("blockEnd", () => {
+  /** The last row of `id`'s block in the rows of `all`. */
+  function end(all: Task[], id: string): string | null {
+    const [top, childrenOf] = split(all);
+    return blockEnd(rows(top, childrenOf, opts()), id);
+  }
+
+  it.each<[string, Task[], string, string | null]>([
+    ["a task without subtasks", [task("A"), task("B")], "A", "A"],
+    [
+      "a parent's last subtask",
+      [task("P"), task("S1", { parentId: "P" }), task("S2", { parentId: "P" }), task("B")],
+      "P",
+      "S2",
+    ],
+    [
+      "a collapsed parent",
+      [task("P", { collapsed: true }), task("S", { parentId: "P" }), task("B")],
+      "P",
+      "P",
+    ],
+    [
+      "a parent whose subtasks are hidden",
+      [task("P"), task("S", { parentId: "P", done: true }), task("B")],
+      "P",
+      "P",
+    ],
+    [
+      "a subtask is its own block",
+      [task("P"), task("S1", { parentId: "P" }), task("S2", { parentId: "P" })],
+      "S1",
+      "S1",
+    ],
+    ["a parent at the end", [task("P"), task("S", { parentId: "P" })], "P", "S"],
+    ["none for a row not shown", [task("A")], "X", null],
+  ])("%s", (_, all, id, want) => {
+    expect(end(all, id)).toBe(want);
   });
 });

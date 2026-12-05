@@ -14,14 +14,17 @@
  * limitations under the License.
  */
 
-// AC-22..AC-26 of subtasks: the tree in the day list, the count that collapses it, a parent's
-// notes above its subtasks, and Tab / Shift+Tab on a selected row with the nudge where they can't
-// act. Subtasks are seeded through the API (fixtures seedSubtask).
+// AC-22..AC-27 and AC-32 of subtasks: the tree in the day list, the count that collapses it, a
+// parent's notes above its subtasks, Tab / Shift+Tab on a selected row with the nudge where they
+// can't act, and the same keys while typing, with Enter opening the next line at the row's level.
+// Subtasks are seeded through the API (fixtures seedSubtask).
 //
 // Accessible names these specs rely on: rows are options named by title; a parent's count is the
-// button "N of M subtasks done" with aria-expanded (expanded = its subtasks show).
+// button "N of M subtasks done" with aria-expanded (expanded = its subtasks show); the title
+// editor is the textbox "Title"; the new-task line in the list is the last textbox "New task"
+// (the bar is the first), in an option with no text.
 import type { Locator, Page } from "@playwright/test";
-import { expect, rpc, SEED, seedSubtask, seedTask, settled, test } from "./fixtures";
+import { answers, expect, rpc, SEED, seedSubtask, seedTask, settled, test } from "./fixtures";
 
 /** The row of the task titled `title`. */
 const row = (page: Page, title: string) => page.getByRole("option", { name: title, exact: true });
@@ -73,6 +76,16 @@ function animates(el: Locator, prop: "transform" | "boxShadow", value: RegExp): 
 
 /** Resolves to whether `r` shakes sideways (the nudge) within the next second. */
 const shakes = (r: Locator) => animates(r, "transform", /translateX\(-4px\)/);
+
+/** The new-task line opened in the list (the bar is the first "New task"). */
+const line = (page: Page) => page.getByRole("textbox", { name: "New task" }).last();
+
+/** The left edge of a text field (the title editor or a new-task line). */
+async function fieldLeft(field: Locator): Promise<number> {
+  const box = await field.boundingBox();
+  if (!box) throw new Error("field not visible");
+  return box.x;
+}
 
 /** P "Pack the car" with S1 and S2, then the top-level Q "Buy snacks", all open. */
 async function seedTree(page: Page): Promise<{ p: string; s1: string; s2: string }> {
@@ -318,6 +331,257 @@ test("Tab and Shift+Tab nudge where they can't act, recording no undo step", asy
   await page.keyboard.press("Meta+z");
   await expect(snacks.getByRole("button", { name: "Priority: none" })).toBeAttached();
   await expect(rows).toHaveText(order);
+});
+
+// AC-27: Enter on A's title (the last row: the bar takes the next task), "x", Tab, Enter, "y",
+// Enter: x and y are A's subtasks in that order, and a text field has the focus throughout.
+test("typing x, Tab, Enter, y, Enter after A builds A's subtasks", async ({ page }) => {
+  await seedTask(page, "Book the ferry");
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const a = row(page, "Book the ferry");
+  await a.getByText("Book the ferry").click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  const bar = page.getByRole("textbox", { name: "New task" }).first();
+  await expect(bar).toBeFocused();
+
+  await page.keyboard.type("Print the tickets");
+  await page.keyboard.press("Tab");
+  // The line moves under A, at the subtask indent, with what was typed and the caret at its end.
+  await expect(rows).toHaveText([/Book the ferry/, ""]);
+  await expect(line(page)).toBeFocused();
+  await expect(line(page)).toHaveValue("Print the tickets");
+  await expect(bar).toHaveValue("");
+  expect(await fieldLeft(line(page))).toBeGreaterThan(
+    await fieldLeft(a.getByText("Book the ferry")),
+  );
+  const adds = answers(page, "AddTask");
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText([/Book the ferry/, "Print the tickets", ""]);
+  await expect(line(page)).toBeFocused();
+  await page.keyboard.type("Pack the passports");
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText([/Book the ferry/, "Print the tickets", "Pack the passports", ""]);
+  await expect(line(page)).toBeFocused();
+  await expect(a.getByRole("button", { name: "0 of 2 subtasks done" })).toBeVisible();
+  await expect.poll(adds).toBe(2);
+
+  await page.reload();
+  await expect(rows).toHaveText([/Book the ferry/, "Print the tickets", "Pack the passports"]);
+  const left = await checkLeft(a);
+  expect(await checkLeft(row(page, "Print the tickets"))).toBeGreaterThan(left);
+  expect(await checkLeft(row(page, "Pack the passports"))).toBeGreaterThan(left);
+});
+
+// AC-27: the same flow on a line in the middle of the list; Shift+Tab on the line for y makes it
+// a top-level task after A's block, and Tab on a line that already adds a subtask nudges it.
+test("Tab and Shift+Tab on the new-task line set its level before it is added", async ({
+  page,
+}) => {
+  await seedTask(page, "Book the ferry");
+  await seedTask(page, "Buy snacks");
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const a = row(page, "Book the ferry");
+  await a.getByText("Book the ferry").click();
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText(["Book the ferry", "", "Buy snacks"]);
+  await expect(line(page)).toBeFocused();
+  const top = await fieldLeft(line(page));
+
+  await page.keyboard.type("Print the tickets");
+  await page.keyboard.press("Tab");
+  await expect(line(page)).toBeFocused();
+  await expect(line(page)).toHaveValue("Print the tickets");
+  expect(await fieldLeft(line(page))).toBeGreaterThan(top);
+  // Already a subtask: Tab again nudges the line, and nothing changes.
+  const lineRow = rows.nth(1);
+  const shook = shakes(lineRow);
+  await page.keyboard.press("Tab");
+  expect(await shook).toBe(true);
+  await expect(line(page)).toBeFocused();
+  await expect(line(page)).toHaveValue("Print the tickets");
+
+  const adds = answers(page, "AddTask");
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText([/Book the ferry/, "Print the tickets", "", "Buy snacks"]);
+  await page.keyboard.type("Water the plants");
+  await page.keyboard.press("Shift+Tab");
+  await expect(line(page)).toBeFocused();
+  await expect(line(page)).toHaveValue("Water the plants");
+  expect(await fieldLeft(line(page))).toBe(top);
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText([
+    /Book the ferry/,
+    "Print the tickets",
+    "Water the plants",
+    "",
+    "Buy snacks",
+  ]);
+  await expect.poll(adds).toBe(2);
+
+  await page.reload();
+  await expect(rows).toHaveText([
+    /Book the ferry/,
+    "Print the tickets",
+    "Water the plants",
+    "Buy snacks",
+  ]);
+  await expect(a.getByRole("button", { name: "0 of 1 subtasks done" })).toBeVisible();
+  expect(await checkLeft(row(page, "Water the plants"))).toBe(await checkLeft(a));
+});
+
+// AC-27: Tab and Shift+Tab in a row's title editor nest and un-nest it without ending the edit;
+// Enter on a subtask's title opens a line that adds the next subtask right after it.
+test("Tab in the title editor nests the row and Enter on a subtask adds a sibling", async ({
+  page,
+}) => {
+  const p = await seedTask(page, "Pack the car");
+  await seedSubtask(page, "Fill the tank", p);
+  await seedSubtask(page, "Check the oil", p);
+  const b = await seedTask(page, "Buy snacks");
+  await seedTask(page, "Call the garage");
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const parent = row(page, "Pack the car");
+  // By ID: while edited, the row is named by what is typed.
+  const snacks = page.locator(`#task-${b}`);
+  await snacks.getByText("Buy snacks").click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  const top = await fieldLeft(title);
+  await page.keyboard.type(" and water");
+
+  const nested = page.waitForResponse((r) => r.url().endsWith("/NestTask") && r.ok());
+  await page.keyboard.press("Tab");
+  await expect(parent.getByRole("button", { name: "0 of 3 subtasks done" })).toBeVisible();
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue("Buy snacks and water");
+  await settled(page);
+  expect(await fieldLeft(title)).toBeGreaterThan(top);
+  await nested;
+  // A subtask: Tab again nudges the row, and the edit goes on.
+  const shook = shakes(snacks);
+  await page.keyboard.press("Tab");
+  expect(await shook).toBe(true);
+  await expect(title).toBeFocused();
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(parent.getByRole("button", { name: "0 of 2 subtasks done" })).toBeVisible();
+  await expect(title).toBeFocused();
+  await settled(page);
+  expect(await fieldLeft(title)).toBe(top);
+  await page.keyboard.press("Tab");
+  await expect(parent.getByRole("button", { name: "0 of 3 subtasks done" })).toBeVisible();
+  await expect(title).toBeFocused();
+
+  // Enter commits the title; the line below adds the next subtask, after the edited one.
+  const adds = answers(page, "AddTask");
+  await page.keyboard.press("Enter");
+  await expect(line(page)).toBeFocused();
+  await expect(rows).toHaveText([
+    /Pack the car/,
+    "Fill the tank",
+    "Check the oil",
+    "Buy snacks and water",
+    "",
+    "Call the garage",
+  ]);
+  await page.keyboard.type("Pump the tyres");
+  await page.keyboard.press("Enter");
+  await expect.poll(adds).toBe(1);
+  await page.reload();
+  await expect(rows).toHaveText([
+    /Pack the car/,
+    "Fill the tank",
+    "Check the oil",
+    "Buy snacks and water",
+    "Pump the tyres",
+    "Call the garage",
+  ]);
+  await expect(parent.getByRole("button", { name: "0 of 4 subtasks done" })).toBeVisible();
+});
+
+// AC-32: Enter on a parent's title opens the line below its whole block; what is typed there is
+// a top-level task between the parent's block and the next task.
+test("Enter on a parent adds a top-level task after its block", async ({ page }) => {
+  await seedTree(page);
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const parent = row(page, "Pack the car");
+  await parent.getByText("Pack the car").click();
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText([
+    /Pack the car/,
+    "Fill the tank",
+    "Check the oil",
+    "",
+    "Buy snacks",
+  ]);
+  await expect(line(page)).toBeFocused();
+  expect(await fieldLeft(line(page))).toBe(await fieldLeft(parent.getByText("Pack the car")));
+
+  const adds = answers(page, "AddTask");
+  await page.keyboard.type("Load the bikes");
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText([
+    /Pack the car/,
+    "Fill the tank",
+    "Check the oil",
+    "Load the bikes",
+    "",
+    "Buy snacks",
+  ]);
+  await expect.poll(adds).toBe(1);
+  await page.reload();
+  await expect(rows).toHaveText([
+    /Pack the car/,
+    "Fill the tank",
+    "Check the oil",
+    "Load the bikes",
+    "Buy snacks",
+  ]);
+  await expect(parent.getByRole("button", { name: "0 of 2 subtasks done" })).toBeVisible();
+  expect(await checkLeft(row(page, "Load the bikes"))).toBe(await checkLeft(parent));
+});
+
+// AC-32: Tab in the line below a parent's block (collapsed: right below the row) makes what is
+// typed the parent's last subtask, and the parent expands.
+test("Tab in the line below a collapsed parent nests it as its last subtask", async ({ page }) => {
+  const { p } = await seedTree(page);
+  await rpc(page, "SetCollapsed", { clientId: SEED, taskId: p, collapsed: true });
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const parent = row(page, "Pack the car");
+  await parent.getByText("Pack the car").click();
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText([/Pack the car/, "", "Buy snacks"]);
+
+  await page.keyboard.type("Load the bikes");
+  await page.keyboard.press("Tab");
+  await expect(rows).toHaveText([
+    /Pack the car/,
+    "Fill the tank",
+    "Check the oil",
+    "",
+    "Buy snacks",
+  ]);
+  await expect(line(page)).toBeFocused();
+  await expect(line(page)).toHaveValue("Load the bikes");
+  const adds = answers(page, "AddTask");
+  await page.keyboard.press("Enter");
+  await expect(parent.getByRole("button", { name: "0 of 3 subtasks done" })).toBeVisible();
+  await expect.poll(adds).toBe(1);
+  await page.reload();
+  await expect(rows).toHaveText([
+    /Pack the car/,
+    "Fill the tank",
+    "Check the oil",
+    "Load the bikes",
+    "Buy snacks",
+  ]);
+  expect(await checkLeft(row(page, "Load the bikes"))).toBeGreaterThan(await checkLeft(parent));
 });
 
 // `c` on a task without subtasks nudges it, and nothing changes.
