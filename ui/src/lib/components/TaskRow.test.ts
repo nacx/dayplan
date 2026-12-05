@@ -178,6 +178,22 @@ describe("TaskRow notes", () => {
     expect(document.activeElement).toBe(field());
   });
 
+  it("opens notes with text rendered and focused from the notes glyph, like the disclosure", async () => {
+    notesRow("Some **bold** text");
+    await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
+    await tick();
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(rendered());
+  });
+
+  it("opens whitespace-only notes into the focused field from the notes glyph", async () => {
+    notesRow("  ");
+    await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
+    await tick();
+    expect(rendered()).toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
   it("keeps the field while typing into blank notes saves them", async () => {
     vi.useFakeTimers();
     const { expand, onnotes } = notesRow("");
