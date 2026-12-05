@@ -25,7 +25,9 @@
   none and Shift+P backwards, `l` opens the link popover on the row, Esc steps back (closes the
   notes, then leaves the row for the bar, then clears the bar) so a few presses always end at the
   empty bar, Cmd+Backspace deletes, and Alt+↑/↓ move the selected task up or down past the next
-  visible row (presses in a row are one undo step). The day's own keys (←/→,
+  visible row (presses in a row are one undo step), and `c` hides or shows a parent's subtasks
+  (on a subtask, its parent's, selecting the parent). Subtasks show indented below their parent
+  (tree.ts); the header counts only top-level tasks. The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
   drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
@@ -37,12 +39,13 @@
   import { SvelteSet } from "svelte/reactivity";
   import { dayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
-  import { createFlip, reordered } from "../flip";
+  import { createFlip, reordered, type Shown } from "../flip";
   import { isTextField } from "../keys";
   import { cssMs } from "../motion";
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
+  import { progress } from "../tree";
   import LinkPopover from "./LinkPopover.svelte";
   import TaskRow from "./TaskRow.svelte";
 
@@ -83,18 +86,15 @@
   let filtering = $state(false);
   /** The filter, lower-cased; empty when not filtering. */
   const query = $derived(filtering ? draft.trim().toLowerCase() : "");
+  /** The day's top-level tasks as shown without a filter: the header counts them. */
   const all = $derived(store.forDay(day, leaving, today));
   /** The day shown, as a key: rows from an earlier day are carried over. */
   const dayShown = $derived(dayKey(toPbDate(day)));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
-  const tasks = $derived(
-    query
-      ? all.filter(
-          (t) => t.title.toLowerCase().includes(query) || t.notes.toLowerCase().includes(query),
-        )
-      : all,
-  );
+  /** The visible rows: each top-level task followed by its visible subtasks, filtered by `query`. */
+  const rows = $derived(store.rows(toPbDate(day), leaving, toPbDate(today), query));
+  const tasks = $derived(rows.map((r) => r.task));
   /** The selected task, if any. */
   let selectedId = $state<string | null>(null);
   /** The task whose title is being edited, if any. */
@@ -120,8 +120,8 @@
    * keyboard move, undo or redo, or another client.
    */
   const flip = createFlip(() => list);
-  /** The rows' order, by ID, as last shown. */
-  let shownIds: string[] = [];
+  /** The rows' order, by ID and depth, as last shown. */
+  let shownIds: Shown[] = [];
   /** Whether the order changed and the rows' old places are recorded, to slide from. */
   let sliding = false;
   /** The task just dropped: it lands where its drag preview was let go, without a slide. */
@@ -265,13 +265,14 @@
   function dropTask(source: DragData, target: DropTarget | null) {
     run = null;
     if (!target) return;
-    const rows = tasks.filter((t) => t.id !== source.id);
-    const i = rows.findIndex((t) => t.id === target.id);
+    // Only top-level tasks move by drag for now: subtasks are left out of the drop points.
+    const top = rows.filter((r) => r.depth === 0 && r.task.id !== source.id).map((r) => r.task);
+    const i = top.findIndex((t) => t.id === target.id);
     if (i < 0) return;
     const drop: Drop =
       target.edge === "top"
-        ? { above: rows[i - 1]?.id, below: target.id }
-        : { above: target.id, below: rows[i + 1]?.id };
+        ? { above: top[i - 1]?.id, below: target.id }
+        : { above: target.id, below: top[i + 1]?.id };
     const move = planMove(store.dayOrder(day, today), source.id, drop, toPbDate(day), dayTasks);
     if (!move) return;
     landed = source.id;
@@ -285,8 +286,10 @@
    */
   function moveSelected(dir: "up" | "down") {
     const id = tasks[selected]?.id;
-    if (!id) return;
-    const drop = keyboardDrop(tasks, id, dir, toPbDate(day));
+    if (!id || rows[selected].depth !== 0) return;
+    // A parent moves past whole rows of top-level tasks; its subtasks go with it.
+    const top = rows.filter((r) => r.depth === 0).map((r) => r.task);
+    const drop = keyboardDrop(top, id, dir, toPbDate(day));
     const move = drop && planMove(store.dayOrder(day, today), id, drop, toPbDate(day), dayTasks);
     if (!move) return;
     if (run?.id !== id) run = { id, session: crypto.randomUUID() };
@@ -295,7 +298,7 @@
 
   // Before the rows change order, record where they are; once they show the new order, slide them.
   $effect.pre(() => {
-    const ids = tasks.map((t) => t.id);
+    const ids = rows.map((r) => ({ id: r.task.id, depth: r.depth }));
     if (reordered(shownIds, ids)) {
       flip.before();
       sliding = true;
@@ -351,6 +354,21 @@
   onMount(() => {
     if (tasks.length === 0) newInput.focus();
   });
+
+  /**
+   * `c` and a click on a parent's count: hides or shows the task's subtasks; on a subtask, hides
+   * its parent's. A selection on a subtask that hides moves to its parent. Not an undo step.
+   */
+  function collapse(id: string) {
+    const task = store.tasks.get(id);
+    const parent = task?.parentId ? store.tasks.get(task.parentId) : task;
+    if (!parent || store.childrenOf(parent.id).length === 0) return;
+    const hide = !parent.collapsed;
+    store.setCollapsed(parent.id, hide);
+    if (hide && selectedId && store.tasks.get(selectedId)?.parentId === parent.id) {
+      selectedId = parent.id;
+    }
+  }
 
   /** Expands or collapses the task's notes; the task becomes the selected one. */
   function expand(id: string) {
@@ -510,6 +528,10 @@
         if (selected < 0) return;
         openLink(tasks[selected].id);
         break;
+      case "c":
+        if (selected < 0) return;
+        collapse(tasks[selected].id);
+        break;
       case "Escape":
         if (expandedId && expandedId === selectedId) {
           expandedId = null;
@@ -580,10 +602,13 @@
 {@render header({ open, doing })}
 
 <ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
-  {#each tasks as task, i (task.id)}
+  {#each rows as { task, depth }, i (task.id)}
     <TaskRow
       {task}
       {query}
+      {depth}
+      progress={depth === 0 ? progress(store.childrenOf(task.id)) : null}
+      collapsed={task.collapsed}
       carried={dayKey(task.day) < dayShown}
       drop={dropAt?.id === task.id ? dropAt.edge : null}
       selected={task.id === selectedId}
@@ -605,6 +630,7 @@
       ondelete={() => remove(task.id)}
       onunlink={(other) => store.unlink(task.id, other)}
       onpriority={() => cyclePriority(task.id, 1)}
+      oncollapse={() => collapse(task.id)}
     />
     {#if task.id === below}
       <li class="row new" role="option" aria-selected="true">
@@ -654,6 +680,7 @@
   <span><kbd>⇧</kbd><kbd>↵</kbd> notes</span>
   <span><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> move</span>
   <span><kbd>l</kbd> link</span>
+  <span><kbd>c</kbd> subtasks</span>
   <span><kbd>←</kbd><kbd>→</kbd> day</span>
   <span><kbd>/</kbd> filter</span>
 </footer>

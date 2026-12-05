@@ -128,4 +128,19 @@ describe("reordered", () => {
   ])("%j → %j: %s", (prev, next, want) => {
     expect(reordered(prev, next)).toBe(want);
   });
+
+  it.each([
+    [[r("a", 0), r("b", 0)], [r("a", 0), r("b", 1)], true],
+    [[r("a", 0), r("b", 1)], [r("a", 0), r("b", 0)], true],
+    [[r("a", 0), r("b", 1)], [r("a", 0), r("b", 1), r("c", 1)], false],
+    [[r("a", 0), r("b", 1)], [r("b", 1)], false],
+    [[r("a", 0), r("b", 1)], [r("b", 1), r("a", 0)], true],
+  ])("%j → %j (with depths): %s", (prev, next, want) => {
+    expect(reordered(prev, next)).toBe(want);
+  });
 });
+
+/** A shown row with a depth. */
+function r(id: string, depth: number) {
+  return { id, depth };
+}

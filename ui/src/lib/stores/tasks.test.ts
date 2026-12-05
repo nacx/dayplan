@@ -1339,6 +1339,28 @@ describe("TaskStore subtasks", () => {
     store.stop();
   });
 
+  it("shows each parent's visible subtasks after it, following the view", async () => {
+    const { store, matchesCore } = await setup(seed());
+    const shown = () =>
+      store
+        .rows(today, new Set(), today, "")
+        .map((r) => (r.depth ? `  ${r.task.title}` : r.task.title));
+    expect(shown()).toEqual(["P", "  S1", "T"]);
+    store.showCompleted = true;
+    expect(shown()).toEqual(["P", "  S1", "  S2", "T"]);
+    store.showCompleted = false;
+
+    store.setCollapsed("p", true);
+    expect(shown()).toEqual(["P", "T"]); // at once
+    await matchesCore();
+    store.setCollapsed("p", false);
+    store.add("S3", new Date(), undefined, "p");
+    expect(shown()).toEqual(["P", "  S1", "  S3", "T"]);
+    await matchesCore();
+    expect(titles(store.childrenOf("p"))).toEqual(["S1", "S2", "S3"]);
+    store.stop();
+  });
+
   it("complete a parent with its open subtasks, and reopen what it closed, one step each", async () => {
     // TestTreeComplete: "complete a parent closes …", "reopen a parent reopens what it closed".
     const { store, matchesCore } = await setup(seed());

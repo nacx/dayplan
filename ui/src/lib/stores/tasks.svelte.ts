@@ -46,7 +46,7 @@ import { isBlocked, predictLink, predictUnlink } from "../links";
 import type { MoveTarget } from "../order";
 import { rankBetween } from "../rank";
 import { cascade } from "../subtasks";
-import type { Row } from "../tree";
+import { rows, type Row } from "../tree";
 
 /** Days loaded around today at startup (tenet: never make the user wait). */
 const RANGE_DAYS = 42;
@@ -118,6 +118,11 @@ type Pending = { op: Op; confirmed?: ChangeEvent; recorded?: Recorded };
 export class TaskStore {
   /** The view: the confirmed base with the pending ops applied, in order. */
   tasks = $state<Map<string, Task>>(new Map());
+  /**
+   * The view's subtasks by parent ID, in order: one pass over the view each time it changes, so
+   * rendering a day reads each parent's subtasks without scanning every task.
+   */
+  #children = $derived(childIndex(this.tasks));
   /** The revision of the confirmed base. */
   revision = 0n;
   ready = $state(false);
@@ -183,11 +188,7 @@ export class TaskStore {
 
   /** Top-level tasks of `day` in display order, completed ones included (forDay filters this). */
   dayOrder(day: Date, today: Date = day): Task[] {
-    const key = dayKey(toPbDate(day));
-    const carry = key === dayKey(toPbDate(today));
-    return [...this.tasks.values()]
-      .filter((t) => !t.parentId && inDay(t, key, carry))
-      .sort(compareTasks);
+    return topOf(this.tasks, dayKey(toPbDate(day)), dayKey(toPbDate(today)));
   }
 
   /**
@@ -506,7 +507,7 @@ export class TaskStore {
 
   /** The task's subtasks in the view, in order (rank, then ID). */
   childrenOf(id: string): Task[] {
-    return childrenIn(this.tasks, id);
+    return [...(this.#children.get(id) ?? [])];
   }
 
   /**
@@ -514,7 +515,13 @@ export class TaskStore {
    * visible subtasks, filtered by `query`.
    */
   rows(day: PbDate, keep: ReadonlySet<string>, today: PbDate, query: string): Row[] {
-    throw new Error("not implemented");
+    const top = topOf(this.tasks, dayKey(day), dayKey(today));
+    const children = this.#children;
+    return rows(top, (id) => children.get(id) ?? [], {
+      showCompleted: this.showCompleted,
+      keep,
+      query,
+    });
   }
 
   /** Makes a top-level task the last subtask of `parent` (expanding it). One undo step. */
@@ -1084,6 +1091,28 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
       resolve();
     }
   });
+}
+
+/**
+ * The top-level tasks in the view of the day `key`, in order, completed ones included (as
+ * domain.Task.InRange); unfinished ones carry over only into `today`.
+ */
+function topOf(view: Map<string, Task>, key: string, today: string): Task[] {
+  const carry = key === today;
+  return [...view.values()].filter((t) => !t.parentId && inDay(t, key, carry)).sort(compareTasks);
+}
+
+/** The subtasks in `view` by parent ID, each list in order (rank, then ID). */
+function childIndex(view: Map<string, Task>): Map<string, Task[]> {
+  const index = new Map<string, Task[]>();
+  for (const t of view.values()) {
+    if (!t.parentId) continue;
+    const list = index.get(t.parentId);
+    if (list) list.push(t);
+    else index.set(t.parentId, [t]);
+  }
+  for (const list of index.values()) list.sort(compareTasks);
+  return index;
 }
 
 /** The subtasks of `parent` in `view`, in order (rank, then ID). */

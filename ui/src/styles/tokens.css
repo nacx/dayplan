@@ -33,6 +33,8 @@
   --radius-bar: 14px;
   --glyph: 14px;
   --glyph-stroke: 1.5px;
+  /* A subtask's indent: one check (17px) and the gap after it, so it lines up with the title. */
+  --indent: 27px;
 
   --motion-fast: 120ms;
   --motion: 160ms;

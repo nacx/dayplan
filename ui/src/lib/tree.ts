@@ -17,7 +17,7 @@
 // The rows of a day view as a tree (ADR 0019): each top-level task followed by its visible
 // subtasks, one level deep. A pure projection of the store's tasks, no Svelte; TaskList renders
 // it and the keys (Tab, Shift+Tab) read their targets from it.
-import type { Task } from "../gen/dayplan/v1/planner_pb";
+import { Phase, type Task } from "../gen/dayplan/v1/planner_pb";
 
 /** A visible row: the task, its depth (0 top-level, 1 subtask) and whether it is only context. */
 export type Row = { task: Task; depth: 0 | 1; context: boolean };
@@ -29,17 +29,37 @@ export type Row = { task: Task; depth: 0 | 1; context: boolean };
 export type RowOpts = { showCompleted: boolean; keep: ReadonlySet<string>; query: string };
 
 /**
- * The visible rows of a day in display order: each top-level task followed by its visible
- * subtasks (unless collapsed). With a query, a parent that doesn't match but has a matching
- * subtask is a context row (dimmed); a matching parent shows all its visible subtasks.
+ * The visible rows of a day in display order: each shown top-level task of `top` (in order)
+ * followed by its visible subtasks, unless it is collapsed. Completed tasks show as `o` says;
+ * the subtasks of a parent in `keep` show with it. With a query, a top-level task shows when its
+ * title or notes match, with all its visible subtasks.
  */
 export function rows(top: Task[], childrenOf: (id: string) => Task[], o: RowOpts): Row[] {
-  throw new Error("not implemented");
+  const shown = (t: Task) => o.showCompleted || t.phase !== Phase.DONE || o.keep.has(t.id);
+  const out: Row[] = [];
+  for (const t of top) {
+    if (!shown(t) || !matches(t, o.query)) continue;
+    out.push({ task: t, depth: 0, context: false });
+    if (t.collapsed) continue;
+    // A parent kept in its grace period keeps its block: its subtasks leave with it.
+    const kept = o.keep.has(t.id);
+    for (const c of childrenOf(t.id)) {
+      if (kept || shown(c)) out.push({ task: c, depth: 1, context: false });
+    }
+  }
+  return out;
+}
+
+/** Whether the task's title or notes contain the lower-cased `query` ("" matches every task). */
+function matches(t: Task, query: string): boolean {
+  return !query || t.title.toLowerCase().includes(query) || t.notes.toLowerCase().includes(query);
 }
 
 /** done/total over all direct subtasks (hidden ones included); null when there are none. */
 export function progress(children: Task[]): { done: number; total: number } | null {
-  throw new Error("not implemented");
+  if (children.length === 0) return null;
+  const done = children.filter((c) => c.phase === Phase.DONE).length;
+  return { done, total: children.length };
 }
 
 /**

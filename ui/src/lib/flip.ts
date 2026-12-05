@@ -95,14 +95,25 @@ export function createFlip(list: () => HTMLElement | undefined): {
   };
 }
 
+/** A row as last shown: its ID, or its ID and its depth in a tree of rows (0 = top level). */
+export type Shown = string | { id: string; depth: number };
+
 /**
- * Whether the rows kept from `prev` to `next` (by ID) are in another order: a reorder, as opposed
- * to rows only coming or going.
+ * Whether the rows kept from `prev` to `next` (by ID) are in another order, or a kept row changed
+ * depth (indented or outdented in place): a reorder, as opposed to rows only coming or going.
  */
-export function reordered(prev: readonly string[], next: readonly string[]): boolean {
-  const kept = new Set(next);
-  const was = prev.filter((id) => kept.has(id));
-  const old = new Set(prev);
-  const now = next.filter((id) => old.has(id));
-  return was.some((id, i) => id !== now[i]);
+export function reordered(prev: readonly Shown[], next: readonly Shown[]): boolean {
+  const depths = new Map(next.map((s) => [idOf(s), depthOf(s)]));
+  const was = prev.filter((s) => depths.has(idOf(s)));
+  const old = new Set(prev.map(idOf));
+  const now = next.filter((s) => old.has(idOf(s)));
+  return was.some((s, i) => idOf(s) !== idOf(now[i]) || depthOf(s) !== depths.get(idOf(s)));
+}
+
+function idOf(s: Shown): string {
+  return typeof s === "string" ? s : s.id;
+}
+
+function depthOf(s: Shown): number {
+  return typeof s === "string" ? 0 : s.depth;
 }

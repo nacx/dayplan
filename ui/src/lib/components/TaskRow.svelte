@@ -19,7 +19,9 @@
   priority dot (a click cycles it; with no priority, a faint ring on the row the user is on), a
   carried-over glyph when it is from an earlier day, a blocked or link glyph when it is linked, a
   notes glyph when it has notes, and, on the row the user is on, a disclosure that expands the
-  notes field (and the task's links) below the title and a delete button. It is an option of the
+  notes field (and the task's links) below the title and a delete button. A parent shows how many
+  of its subtasks are done (`1/2`) with a chevron, one control that shows or hides them; a subtask
+  is indented one check width, on a hairline under its parent's check (ADR 0019). It is an option of the
   parent listbox and takes focus while selected (roving focus), so keys reach the list and
   screen readers follow the selection. The parent owns selection, edit and expanded state, by
   task ID. Notes save as the user types; each focus of the notes field is one editing session.
@@ -53,6 +55,9 @@
     query = "",
     carried = false,
     drop = null,
+    depth = 0,
+    progress = null,
+    collapsed = false,
     onselect,
     onedit,
     oncommit,
@@ -63,6 +68,7 @@
     ondelete,
     onunlink,
     onpriority,
+    oncollapse,
   }: {
     task: Task;
     selected: boolean;
@@ -90,6 +96,12 @@
      * last subtask ("child"), if any.
      */
     drop?: "top" | "bottom" | "child" | null;
+    /** 0 for a top-level task, 1 for a subtask (indented under its parent). */
+    depth?: 0 | 1;
+    /** How many of the task's subtasks are done, of how many; null when it has none. */
+    progress?: { done: number; total: number } | null;
+    /** The task's subtasks are hidden. */
+    collapsed?: boolean;
     /** The row was clicked outside its title and controls. */
     onselect: () => void;
     /** The title was clicked. */
@@ -113,6 +125,8 @@
     onunlink: (otherId: string) => void;
     /** The priority dot was clicked: none → low → medium → high → none. */
     onpriority: () => void;
+    /** The subtask count was clicked: show or hide the subtasks. */
+    oncollapse: () => void;
   } = $props();
 
   /** The task's ID: the drag attachments are set up again only when it changes. */
@@ -165,10 +179,11 @@
 
   // Roving focus: the selected row holds the focus while it is not being edited, unless the
   // user has just moved into a text field elsewhere (e.g. clicked the new-task line). A row
-  // moved to another place in the list loses the focus, so a new day or rank takes it back.
+  // moved to another place in the list loses the focus, so a new day, rank or parent takes it back.
   $effect(() => {
     void task.day;
     void task.rank;
+    void task.parentId;
     if (!selected || editing) return;
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
@@ -267,6 +282,7 @@
   class:done
   class:doing
   class:leaving
+  class:d1={depth === 1}
   role="option"
   aria-selected={selected}
   aria-labelledby="title-{task.id}"
@@ -286,6 +302,9 @@
   })}
   {@attach taskDropTarget({ id })}
 >
+  {#if depth === 1}
+    <span class="guide" aria-hidden="true"></span>
+  {/if}
   <div class="line">
     <button
       type="button"
@@ -333,6 +352,25 @@
         }}
       >
         <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4" /></svg>
+      </button>
+    {/if}
+    {#if progress && !editing}
+      <button
+        type="button"
+        class="count"
+        class:complete={progress.done === progress.total}
+        aria-label="{progress.done} of {progress.total} subtasks done"
+        aria-expanded={!collapsed}
+        title="{collapsed ? 'Show' : 'Hide'} subtasks (c)"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          oncollapse();
+        }}
+      >
+        {progress.done}/{progress.total}<span class="chevron" aria-hidden="true">
+          <svg viewBox="0 0 14 14"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
+        </span>
       </button>
     {/if}
     {#if doing && !editing}
@@ -443,6 +481,22 @@
     border-radius: 2px;
     background: var(--accent);
   }
+  /* A subtask: one check width in; the selected row's accent bar moves in with it. */
+  .row.d1 {
+    padding-left: calc(var(--space-3) + var(--indent));
+  }
+  .row.d1.selected::before {
+    left: var(--indent);
+  }
+  /* The hairline that joins a subtask to its parent, centred under the parent's check. */
+  .guide {
+    position: absolute;
+    left: calc(var(--space-3) + 8px);
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--separator);
+  }
   /* The row being dragged stays in place, faded, while its preview follows the pointer. */
   .row.dragging {
     opacity: 0.4;
@@ -523,6 +577,44 @@
   }
   .check[aria-checked="mixed"] svg {
     display: none;
+  }
+  /* A parent's done/total, which also shows or hides its subtasks. */
+  .count {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 4px 1px 6px;
+    margin: -1px 0;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+  }
+  .count:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .count.complete {
+    color: var(--done-check);
+  }
+  .chevron {
+    display: flex;
+    width: var(--glyph);
+    height: var(--glyph);
+  }
+  .chevron svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--glyph-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform var(--motion-fast) var(--ease);
+  }
+  .count[aria-expanded="true"] .chevron svg {
+    transform: rotate(90deg);
   }
   .tag {
     flex: none;
