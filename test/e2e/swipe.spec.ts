@@ -256,7 +256,7 @@ function frames(page: Page, n: number): Promise<void> {
 
 // AC-1: in the list on Tuesday 2026-12-01, one swipe "next" shows Wednesday 2026-12-02 with its
 // tasks, exactly as →.
-test.fixme("AC-1: a swipe next in the list shows the next day", async ({ page }) => {
+test("AC-1: a swipe next in the list shows the next day", async ({ page }) => {
   await seedTask(page, "Tuesday thing", TUE);
   await seedTask(page, "Wednesday errand", WED);
   await open(page);
@@ -270,7 +270,7 @@ test.fixme("AC-1: a swipe next in the list shows the next day", async ({ page })
 
 // AC-2: in the list on Tuesday 2026-12-01, one swipe "previous" shows Monday 2026-11-30, exactly
 // as ←.
-test.fixme("AC-2: a swipe previous in the list shows the previous day", async ({ page }) => {
+test("AC-2: a swipe previous in the list shows the previous day", async ({ page }) => {
   await open(page);
   await expect(heading(page)).toHaveText("Tue, Dec 1");
 
@@ -281,7 +281,7 @@ test.fixme("AC-2: a swipe previous in the list shows the previous day", async ({
 
 // AC-3: in the week of 2026-11-30, a swipe "next" shows the week of 2026-12-07, a swipe
 // "previous" the week of 2026-11-30 again, exactly as → and ←.
-test.fixme("AC-3: swipes step the week view by a week each way", async ({ page }) => {
+test("AC-3: swipes step the week view by a week each way", async ({ page }) => {
   await seedTask(page, "Next Tuesday", "2026-12-08");
   await openWeek(page);
 
@@ -300,7 +300,7 @@ test.fixme("AC-3: swipes step the week view by a week each way", async ({ page }
 // AC-4: in the month view on December 2026, focused on the 31st, a swipe "next" then two
 // "previous" show January 2027 (31st), December 2026 (31st), then November 2026 with the focus
 // clamped to the 30th: the same months and focused days as → ← ←.
-test.fixme("AC-4: swipes step the month view and clamp the focused day", async ({ page }) => {
+test("AC-4: swipes step the month view and clamp the focused day", async ({ page }) => {
   /** Opens December 2026 focused on the 31st. */
   const start = async () => {
     await openMonth(page);
@@ -331,7 +331,7 @@ test.fixme("AC-4: swipes step the month view and clamp the focused day", async (
 });
 
 // AC-5: a positive horizontal delta shows the next page and a negative one the previous page.
-test.fixme("AC-5: the sign of the horizontal delta picks the direction", async ({ page }) => {
+test("AC-5: the sign of the horizontal delta picks the direction", async ({ page }) => {
   await openWeek(page);
   const burst = (sign: number) =>
     [6, 14, 24, 30, 24, 14, 6].map((dx): [number, number] => [sign * dx, 0]);
@@ -346,7 +346,7 @@ test.fixme("AC-5: the sign of the horizontal delta picks the direction", async (
 
 // AC-6: one long, fast swipe (momentum included, many times the threshold) moves exactly one
 // page, in every view, both ways.
-test.fixme("AC-6: a long fast swipe moves exactly one page", async ({ page }) => {
+test("AC-6: a long fast swipe moves exactly one page", async ({ page }) => {
   await open(page);
   await longSwipe(page, 1);
   await swipeIdle(page);
@@ -372,7 +372,7 @@ test.fixme("AC-6: a long fast swipe moves exactly one page", async ({ page }) =>
 
 // AC-7: three swipes "next" in quick succession, each starting while the previous one's momentum
 // is still arriving, move three pages; a swipe "previous" during the momentum moves back one.
-test.fixme("AC-7: consecutive swipes each move one page", async ({ page }) => {
+test("AC-7: consecutive swipes each move one page", async ({ page }) => {
   await open(page);
 
   // Each burst ends with its momentum still arriving; the next one starts just past the pause.
@@ -394,7 +394,7 @@ test.fixme("AC-7: consecutive swipes each move one page", async ({ page }) => {
 
 // AC-8: a horizontal movement under the threshold doesn't change page; the page follows it and
 // then settles back to rest, with no neighbouring page left.
-test.fixme("AC-8: a short sideways movement settles back", async ({ page }) => {
+test("AC-8: a short sideways movement settles back", async ({ page }) => {
   await seedTask(page, "Stay here", TUE);
   await open(page);
   const before = (await live(page).boundingBox())!;
@@ -435,7 +435,7 @@ async function wheelOver(page: Page, scroller: Locator, dx: number, dy: number):
 
 // AC-9: a mostly vertical gesture with a little sideways drift scrolls the list (and the month)
 // as before and never changes page.
-test.fixme("AC-9: a mostly vertical gesture scrolls and doesn't page", async ({ page }) => {
+test("AC-9: a mostly vertical gesture scrolls and doesn't page", async ({ page }) => {
   await page.setViewportSize({ width: 784, height: 560 });
   for (let i = 1; i <= 40; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
   await open(page);
@@ -456,7 +456,7 @@ test.fixme("AC-9: a mostly vertical gesture scrolls and doesn't page", async ({ 
 
 // AC-10: from the top of a list with more tasks than fit, a mostly horizontal swipe with a little
 // vertical drift changes page and scrolls nothing.
-test.fixme("AC-10: a mostly horizontal swipe pages without scrolling", async ({ page }) => {
+test("AC-10: a mostly horizontal swipe pages without scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 784, height: 560 });
   for (let i = 1; i <= 40; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
   for (let i = 1; i <= 40; i++) await seedTask(page, `Wed ${String(i).padStart(2, "0")}`, WED);
@@ -587,7 +587,7 @@ for (const field of FIELDS) {
 }
 
 // AC-12: an unfocused text field under the pointer doesn't stop a swipe: it pages.
-test.fixme("AC-12: a swipe over an unfocused text field pages", async ({ page }) => {
+test("AC-12: a swipe over an unfocused text field pages", async ({ page }) => {
   await open(page);
   const bar = page.getByRole("textbox", { name: "New task" }).first();
   await expect(bar).not.toBeFocused();
@@ -648,7 +648,7 @@ test.fixme("AC-13: a swipe over an open popover is the popover's", async ({ page
 
 // AC-14: in the month view with an expanded week, a swipe "next" leaves the same state as → from
 // the same start (expansion, focused day, header).
-test.fixme("AC-14: a swipe in a month with an expanded week is →", async ({ page }) => {
+test("AC-14: a swipe in a month with an expanded week is →", async ({ page }) => {
   for (let i = 1; i <= 6; i++) await seedTask(page, `T${i}`, THU);
   const start = async () => {
     await openMonth(page);
@@ -669,7 +669,7 @@ test.fixme("AC-14: a swipe in a month with an expanded week is →", async ({ pa
 
 // AC-14: with a task selected (list and week), a swipe "next" leaves the same state as →.
 for (const view of ["list", "week"] as const) {
-  test.fixme(`AC-14: a swipe with a task selected in the ${view} is →`, async ({ page }) => {
+  test(`AC-14: a swipe with a task selected in the ${view} is →`, async ({ page }) => {
     await seedTask(page, "Selected", TUE);
     await seedTask(page, "Other", TUE);
     await seedTask(page, "Tomorrow", WED);
@@ -696,7 +696,7 @@ test.describe("with reduced motion", () => {
 
   // AC-15: under reduced motion a swipe past the threshold changes page at once: no follow, no
   // neighbouring page, no slide; a short one doesn't move the page at all.
-  test.fixme("AC-15: a swipe switches the page instantly", async ({ page }) => {
+  test("AC-15: a swipe switches the page instantly", async ({ page }) => {
     await seedTask(page, "Tuesday thing", TUE);
     await open(page);
     const read = await watchMotion(page);
@@ -744,7 +744,7 @@ test.describe("with reduced motion", () => {
 
 // AC-16: with the next pages already loaded and the core slowed down, a swipe shows the
 // destination's tasks at once (list and week), with no loading state.
-test.fixme("AC-16: a swipe shows the prefetched tasks at once", async ({ page }) => {
+test("AC-16: a swipe shows the prefetched tasks at once", async ({ page }) => {
   const snapshots = inflight(page, "GetSnapshot");
   await seedTask(page, "Wednesday errand", WED);
   await seedTask(page, "Next Tuesday", "2026-12-08");
@@ -793,9 +793,7 @@ for (const v of VIEWS) {
   // AC-17: in the ${view}, → and › play the same slide as a committed swipe "next": the old page
   // as a peek on the left, sliding away over --motion with --ease (transform only), and no peek
   // left once it ends.
-  test.fixme(`AC-17: keys, buttons and swipes slide the same in the ${v.view}`, async ({
-    page,
-  }) => {
+  test(`AC-17: keys, buttons and swipes slide the same in the ${v.view}`, async ({ page }) => {
     await seedTask(page, "Tuesday thing", TUE);
     await open(page);
     await page.keyboard.press(v.key);

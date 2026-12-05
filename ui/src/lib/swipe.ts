@@ -36,6 +36,9 @@ export const SWIPE = {
   pause: 30,
 } as const;
 
+/** A wheel line (deltaMode 1), in px. */
+const LINE_PX = 16;
+
 /** A gesture's tuning: SWIPE, or a test's. */
 export type SwipeOptions = { threshold: number; axisLock: number; pause: number };
 
@@ -56,9 +59,18 @@ export type SwipeSignal =
   /** idle() while tracking below the threshold. */
   | { kind: "cancel" };
 
+/** A gesture so far: axis not locked yet, vertical, or a swipe below or past the threshold. */
+type Phase = "undecided" | "vertical" | "tracking" | "committed";
+
 /** One swipe at a time: undecided, then vertical or tracking, then committed (one page). */
 export class SwipeGesture {
   #o: SwipeOptions;
+  #phase: Phase = "undecided";
+  /** The gesture's travel so far, in px. */
+  #dx = 0;
+  #dy = 0;
+  /** The previous event's timestamp: the first event always starts a gesture. */
+  #last = -Infinity;
 
   constructor(o?: Partial<SwipeOptions>) {
     this.#o = { ...SWIPE, ...o };
@@ -69,8 +81,28 @@ export class SwipeGesture {
    * scroll direction). t = WheelEvent.timeStamp: a gap > pause since the previous call starts a
    * new gesture.
    */
-  wheel(_dx: number, _dy: number, _t: number): SwipeSignal {
-    return { kind: "none" };
+  wheel(dx: number, dy: number, t: number): SwipeSignal {
+    if (t - this.#last > this.#o.pause) {
+      this.#phase = "undecided";
+      this.#dx = 0;
+      this.#dy = 0;
+    }
+    this.#last = t;
+    if (this.#phase === "vertical") return { kind: "scroll" };
+    if (this.#phase === "committed") return { kind: "consumed" };
+    this.#dx += dx;
+    this.#dy += dy;
+    if (this.#phase === "undecided") {
+      const [x, y] = [Math.abs(this.#dx), Math.abs(this.#dy)];
+      if (x + y < this.#o.axisLock) {
+        return { kind: "pending", horizontal: Math.abs(dx) > Math.abs(dy) };
+      }
+      this.#phase = x > y ? "tracking" : "vertical";
+      if (this.#phase === "vertical") return { kind: "scroll" };
+    }
+    if (Math.abs(this.#dx) < this.#o.threshold) return { kind: "track", travel: this.#dx };
+    this.#phase = "committed";
+    return { kind: "commit", dir: this.#dx > 0 ? 1 : -1, travel: this.#dx };
   }
 
   /**
@@ -79,7 +111,7 @@ export class SwipeGesture {
    * timestamp, so a late timer (main thread busy) can't split a swipe.
    */
   idle(): SwipeSignal {
-    return { kind: "none" };
+    return this.#phase === "tracking" ? { kind: "cancel" } : { kind: "none" };
   }
 }
 
@@ -100,6 +132,45 @@ export type SwipeTarget = {
  * field (a ‹ › press does this natively), then calls pager.go(dir, travel). deltaMode 1 (lines)
  * × 16 px; 2 (pages) × the target's width.
  */
-export function swipeable(_o: SwipeTarget): Attachment<HTMLElement> {
-  return () => {};
+export function swipeable(o: SwipeTarget): Attachment<HTMLElement> {
+  return (element) => {
+    const gesture = new SwipeGesture(o.options);
+    const pause = o.options?.pause ?? SWIPE.pause;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    /** A swipe that stopped short of the threshold springs back. */
+    const idle = () => {
+      timer = undefined;
+      if (gesture.idle().kind === "cancel") o.pager.settle();
+    };
+    const onwheel = (e: WheelEvent) => {
+      const scale = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? element.clientWidth : 1;
+      const signal = gesture.wheel(e.deltaX * scale, e.deltaY * scale, e.timeStamp);
+      switch (signal.kind) {
+        case "pending":
+          // A sideways start must not scroll the content before the axis locks (AC-10).
+          if (signal.horizontal) e.preventDefault();
+          return;
+        case "track":
+          e.preventDefault();
+          o.pager.follow(signal.travel);
+          clearTimeout(timer);
+          timer = setTimeout(idle, pause);
+          return;
+        case "commit":
+          e.preventDefault();
+          clearTimeout(timer);
+          timer = undefined;
+          o.pager.go(signal.dir, signal.travel);
+          return;
+        case "consumed":
+          e.preventDefault();
+          return;
+      }
+    };
+    element.addEventListener("wheel", onwheel, { passive: false });
+    return () => {
+      clearTimeout(timer);
+      element.removeEventListener("wheel", onwheel);
+    };
+  };
 }

@@ -24,6 +24,7 @@
   import { isTextField } from "./lib/keys";
   import { Pager } from "./lib/pager.svelte";
   import { TaskStore } from "./lib/stores/tasks.svelte";
+  import { swipeable } from "./lib/swipe";
   import { Today } from "./lib/today.svelte";
   import { dayName, ViewState } from "./lib/view.svelte";
   import { WindowFit } from "./lib/windowfit";
@@ -145,7 +146,7 @@
 
 <svelte:window onkeydown={keydown} />
 
-<main class:wide={grid}>
+<main class:wide={grid} {@attach swipeable({ pager })}>
   <div class="drag" aria-hidden="true"></div>
   <Notice notice={store.notice} ondismiss={() => (store.notice = null)} />
   <ErrorPanel />

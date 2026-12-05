@@ -652,8 +652,9 @@
     {store}
     day={c.date}
     {today}
-    rows={isMonth ? c.rows : c.rows.slice(0, FIRST_ROWS)}
+    rows={c.rows}
     cap={isMonth ? MONTH_CAP : null}
+    limit={isMonth ? null : FIRST_ROWS}
     month={isMonth}
     expanded={false}
     wide={!isMonth && peekFocus !== null && c.day === dayKey(toPbDate(peekFocus))}
