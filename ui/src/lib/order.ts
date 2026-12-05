@@ -22,6 +22,7 @@
 import type { Task } from "../gen/dayplan/v1/planner_pb";
 import type { Date as PbDate } from "../gen/google/type/date_pb";
 import { dayKey } from "./day";
+import type { DropTarget } from "./dnd";
 import { rankBetween } from "./rank";
 import type { Row } from "./tree";
 
@@ -231,6 +232,66 @@ function siblingDrop(visible: readonly Row[], task: Task, dir: "up" | "down"): D
   }
   if (i === 0) return null;
   return { above: sib(i - 2), below: sib(i - 1), parent };
+}
+
+/**
+ * Where the drop indicator is drawn: on an edge of row `id`, under it one level in ("child"), or
+ * at its bottom edge at the top level ("after": the end of a parent's block, drawn on its last
+ * subtask).
+ */
+export type DropLine = { id: string; edge: "top" | "bottom" | "child" | "after" };
+
+/**
+ * Reads a drag's target over the `visible` rows into a drop point, and where its indicator goes,
+ * for dragged task `id` (its own row left out). `nestable(parent)` says whether the task may
+ * become a subtask of `parent` (it has no subtasks, the parent is not done). A top-level row's
+ * make-child zone is its last subtask; a subtask row's edges are gaps between its parent's
+ * subtasks; a top-level row's edges are top-level gaps, except the bottom edge of a parent whose
+ * subtasks show, which is the gap before its first subtask when the task may nest there, and
+ * otherwise the end of its block. Null for a row that isn't shown or a nest it doesn't allow.
+ */
+export function dragDrop(
+  visible: readonly Row[],
+  id: string,
+  target: DropTarget,
+  nestable: (parent: string) => boolean,
+): { drop: Drop; line: DropLine } | null {
+  const shown = visible.filter((r) => r.task.id !== id);
+  const i = shown.findIndex((r) => r.task.id === target.id);
+  const row = shown[i];
+  if (!row) return null;
+  const line: DropLine = { id: target.id, edge: target.edge };
+  if (target.edge === "child") {
+    if (row.depth === 1 || !nestable(row.task.id)) return null;
+    return { drop: { parent: row.task.id }, line };
+  }
+  const top = target.edge === "top";
+  if (row.depth === 1) {
+    const parent = row.task.parentId;
+    if (!nestable(parent)) return null;
+    const siblings = shown.filter((r) => r.depth === 1 && r.task.parentId === parent);
+    const j = siblings.indexOf(row);
+    const sib = (k: number) => siblings[k]?.task.id;
+    const drop = top
+      ? { above: sib(j - 1), below: row.task.id, parent }
+      : { above: row.task.id, below: sib(j + 1), parent };
+    return { drop, line };
+  }
+  const tops = shown.filter((r) => r.depth === 0);
+  const j = tops.indexOf(row);
+  if (top) return { drop: { above: tops[j - 1]?.task.id, below: row.task.id, parent: "" }, line };
+  const first = shown[i + 1]?.depth === 1 ? shown[i + 1] : undefined;
+  if (first && nestable(row.task.id)) {
+    return {
+      drop: { below: first.task.id, parent: row.task.id },
+      line: { id: first.task.id, edge: "top" },
+    };
+  }
+  const drop = { above: row.task.id, below: tops[j + 1]?.task.id, parent: "" };
+  if (!first) return { drop, line };
+  let end = i + 1;
+  while (shown[end + 1]?.depth === 1) end++;
+  return { drop, line: { id: shown[end].task.id, edge: "after" } };
 }
 
 /** The group a row belongs to: its own day (carried-over and completed rows group by day). */

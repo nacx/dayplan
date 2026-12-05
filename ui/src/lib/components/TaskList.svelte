@@ -51,7 +51,7 @@
   import { createFlip, reordered, type Shown } from "../flip";
   import { isTextField } from "../keys";
   import { cssMs, shake } from "../motion";
-  import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
+  import { dragDrop, keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
   import { blockEnd, lineNestTarget, nestTarget, progress } from "../tree";
@@ -125,8 +125,14 @@
   let lineRow: HTMLLIElement | undefined = $state();
   /** The last nudge of the bar or the new-task line, so the next one can cancel it. */
   let lineShake: Animation | undefined;
-  /** Where a dragged task would land, shown as the drop indicator; null when not over a row. */
+  /** The task being dragged, if any. */
+  let dragId = $state<string | null>(null);
+  /** The drag's target under the pointer; null when not over a row. */
   let dropAt = $state<DropTarget | null>(null);
+  /** Where the dragged task would land, and where the drop indicator shows it. */
+  const landing = $derived(
+    dragId && dropAt ? dragDrop(rows, dragId, dropAt, nestable(dragId)) : null,
+  );
   /**
    * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
    * Any other key, a pointer press or a change of selection ends the run.
@@ -142,8 +148,11 @@
   let shownIds: Shown[] = [];
   /** Whether the order changed and the rows' old places are recorded, to slide from. */
   let sliding = false;
-  /** The task just dropped: it lands where its drag preview was let go, without a slide. */
-  let landed: string | null = null;
+  /**
+   * The task just dropped, with the subtasks it carried: they land where the drag preview was
+   * let go, without a slide.
+   */
+  let landed: string[] = [];
   /** The last nudge: its row and a count of nudges, so a repeat on the same row plays again. */
   let nudged = $state({ id: "", n: 0 });
 
@@ -283,26 +292,34 @@
   const dayTasks: DayTasks = (d) => store.dayTasks(d);
 
   /**
-   * Drops the dragged task on a row's edge: the drop point is between that row and the visible
-   * row on the other side of the edge (the dragged task left out), and the landing rule places it
-   * in the day's full order. A drop outside the rows (`target` null) is cancelled.
+   * Drops the dragged task on a row: the drop point is between that row and the visible row on
+   * the other side of the edge (the dragged task left out), among top-level tasks or a parent's
+   * subtasks, or the row's last subtask on its make-child zone (dragDrop). The landing rule places
+   * it in the day's full order; a collapsed parent it nests into expands. A drop outside the rows
+   * (`target` null) is cancelled.
    */
   function dropTask(source: DragData, target: DropTarget | null) {
     run = null;
+    dragId = null;
     if (!target) return;
-    // Only top-level tasks move by drag for now: subtasks are left out of the drop points.
-    const top = rows.filter((r) => r.depth === 0 && r.task.id !== source.id).map((r) => r.task);
-    const i = top.findIndex((t) => t.id === target.id);
-    if (i < 0) return;
-    const drop: Drop =
-      target.edge === "top"
-        ? { above: top[i - 1]?.id, below: target.id }
-        : { above: target.id, below: top[i + 1]?.id };
-    const move = plan(source.id, drop);
+    const point = dragDrop(rows, source.id, target, nestable(source.id));
+    const move = point && plan(source.id, point.drop);
     if (!move) return;
-    landed = source.id;
+    if (move.parent) expandFor(move.parent);
+    landed = [source.id, ...store.childrenOf(source.id).map((t) => t.id)];
     store.move(source.id, move);
-    void tick().then(() => (landed = null));
+    void tick().then(() => (landed = []));
+  }
+
+  /**
+   * Whether dragged task `source` may become a subtask of `parent`: it has no subtasks of its own
+   * (hidden ones count) and `parent` is not done (ADR 0019).
+   */
+  function nestable(source: string) {
+    return (parent: string) => {
+      const p = store.tasks.get(parent);
+      return !!p && parent !== source && !isDone(p) && store.childrenOf(source).length === 0;
+    };
   }
 
   /** The landing of a drop in this view (planMove over the day's full order and subtasks). */
@@ -354,6 +371,7 @@
 
   onMount(() =>
     monitorTasks({
+      onStart: (source) => (dragId = source.id),
       onHover: (target) => (dropAt = target),
       onDrop: dropTask,
     }),
@@ -747,7 +765,9 @@
       progress={depth === 0 ? progress(store.childrenOf(task.id)) : null}
       collapsed={task.collapsed}
       carried={dayKey(task.day) < dayShown}
-      drop={dropAt?.id === task.id ? dropAt.edge : null}
+      drop={landing?.line.id === task.id ? landing.line.edge : null}
+      accepts={(source) => nestable(source)(depth === 0 ? task.id : task.parentId)}
+      following={!!dragId && task.parentId === dragId}
       selected={task.id === selectedId}
       editing={task.id === editingId}
       expanded={task.id === expandedId}

@@ -28,6 +28,8 @@
   readers follow the selection. The parent owns selection, edit and expanded state, by task ID. Notes save as the user types; each focus of the notes field is one editing session.
   The row can be dragged to another place in the list (dnd.ts), except while it is edited or a
   text field has the focus, so text selection keeps working; the parent shows where it would land.
+  A parent is dragged with its shown subtasks (the preview is the whole block), and a task dropped
+  on the right part of a top-level row becomes its last subtask.
 -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
@@ -57,6 +59,8 @@
     query = "",
     carried = false,
     drop = null,
+    accepts,
+    following = false,
     depth = 0,
     progress = null,
     collapsed = false,
@@ -97,10 +101,18 @@
     /** The task is from an earlier day than the one shown (carried over). */
     carried?: boolean;
     /**
-     * A dragged task would land on this side of the row (the drop indicator), or under it as its
-     * last subtask ("child"), if any.
+     * A dragged task would land on this side of the row (the drop indicator), under it as its
+     * last subtask ("child"), or below it at the top level ("after", the end of a parent's
+     * block), if any.
      */
-    drop?: "top" | "bottom" | "child" | null;
+    drop?: "top" | "bottom" | "child" | "after" | null;
+    /**
+     * Whether the dragged task `source` may become a subtask here: of this row (its make-child
+     * zone) or, for a subtask, of its parent (the gaps around it).
+     */
+    accepts: (source: string) => boolean;
+    /** The row's parent is being dragged: the subtask goes with it, faded like it. */
+    following?: boolean;
     /** 0 for a top-level task, 1 for a subtask (indented under its parent). */
     depth?: 0 | 1;
     /** How many of the task's subtasks are done, of how many; null when it has none. */
@@ -272,6 +284,19 @@
     session = null;
   };
 
+  /** The subtask rows shown right below this one (a new-task line among them is left out). */
+  function subtaskRows(): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    for (
+      let el = row.nextElementSibling;
+      el?.classList.contains("d1");
+      el = el.nextElementSibling
+    ) {
+      if (el instanceof HTMLElement && el.dataset.id) out.push(el);
+    }
+    return out;
+  }
+
   function click(e: MouseEvent) {
     if (editing || dragged) return;
     if (titleEl?.contains(e.target as Node)) onedit();
@@ -340,9 +365,11 @@
   role="option"
   aria-selected={selected}
   aria-labelledby="title-{task.id}"
-  class:dragging
+  class:dragging={dragging || following}
   class:drop-top={drop === "top"}
   class:drop-bottom={drop === "bottom"}
+  class:drop-child={drop === "child"}
+  class:drop-after={drop === "after"}
   tabindex={selected ? 0 : -1}
   onclick={click}
   onpointerdown={() => (dragged = false)}
@@ -353,8 +380,9 @@
       dragging = on;
       dragged = true;
     },
+    carries: () => (depth === 0 ? subtaskRows() : []),
   })}
-  {@attach taskDropTarget({ id })}
+  {@attach taskDropTarget({ id, depth, accepts: (source) => accepts(source) })}
 >
   {#if depth === 1}
     <span class="guide" aria-hidden="true"></span>
@@ -557,9 +585,14 @@
   .row.dragging {
     opacity: 0.4;
   }
-  /* Where a dragged task would land: an accent line on that edge of the row. */
+  /*
+   * Where a dragged task would land: an accent line on that edge of the row, one level in for a
+   * gap between subtasks and under a row that takes it as its last subtask ("child").
+   */
   .row.drop-top::after,
-  .row.drop-bottom::after {
+  .row.drop-bottom::after,
+  .row.drop-child::after,
+  .row.drop-after::after {
     content: "";
     position: absolute;
     left: var(--space-3);
@@ -569,10 +602,17 @@
     background: var(--accent);
     pointer-events: none;
   }
+  .row.d1.drop-top::after,
+  .row.d1.drop-bottom::after,
+  .row.drop-child::after {
+    left: calc(var(--space-3) + var(--indent));
+  }
   .row.drop-top::after {
     top: -1px;
   }
-  .row.drop-bottom::after {
+  .row.drop-bottom::after,
+  .row.drop-child::after,
+  .row.drop-after::after {
     bottom: -1px;
   }
   /* Completed tasks: a quieter check and a grey title that stays readable. */

@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
-// AC-22..AC-27, AC-29 and AC-32 of subtasks: the tree in the day list, the count that collapses
-// it, a parent's notes above its subtasks, Tab / Shift+Tab on a selected row with the nudge where
-// they can't act, the same keys while typing, with Enter opening the next line at the row's level,
-// and Alt+↑/↓ keeping a subtask within its parent.
+// AC-22..AC-27, AC-29, AC-30 and AC-32 of subtasks: the tree in the day list, the count that
+// collapses it, a parent's notes above its subtasks, Tab / Shift+Tab on a selected row with the
+// nudge where they can't act, the same keys while typing, with Enter opening the next line at the
+// row's level, Alt+↑/↓ keeping a subtask within its parent, and drag and drop to nest and un-nest
+// (Playwright's mouse drives WebKit's native drag; the real app's drag is a human check).
 // Subtasks are seeded through the API (fixtures seedSubtask).
 //
 // Accessible names these specs rely on: rows are options named by title; a parent's count is the
@@ -648,6 +649,184 @@ test("Alt+arrows keep a subtask in its parent and move a parent with its block",
   await expect.poll(undone).toBe(2);
   await page.reload();
   await expect(rows).toHaveText(start);
+});
+
+/** Where a drag ends over a row: near its top or bottom edge, or on its make-child zone. */
+type Spot = "top" | "bottom" | "child";
+
+/**
+ * Presses on row `r` and moves the pointer, in steps, to `spot` of row `over`, without dropping:
+ * the make-child zone is the right part of the row, vertically centred.
+ */
+async function dragOver(page: Page, r: Locator, over: Locator, spot: Spot) {
+  await settled(page); // rows still sliding after the last move aren't where they'll be
+  const from = (await r.boundingBox())!;
+  const to = (await over.boundingBox())!;
+  await page.mouse.move(from.x + 80, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 84, from.y + from.height / 2 - 6, { steps: 4 });
+  const x = spot === "child" ? to.x + to.width * 0.75 : to.x + 80;
+  const y =
+    spot === "top" ? to.y + 4 : spot === "bottom" ? to.y + to.height - 4 : to.y + to.height / 2;
+  await page.mouse.move(x, y, { steps: 10 });
+  // WebKit applies a drag's pointer moves one move late: one more lands the last one.
+  await page.mouse.move(x + 1, y);
+}
+
+/** Drags row `r` and drops it on `spot` of row `over`. */
+async function dropOn(page: Page, r: Locator, over: Locator, spot: Spot) {
+  await dragOver(page, r, over, spot);
+  await page.mouse.up();
+}
+
+// AC-30: B dropped on A's make-child zone becomes A's last subtask; dragged into a top-level gap
+// it is top-level there; each drop is one Cmd+Z.
+test("dragging onto a row's right part nests a task and into a gap un-nests it", async ({
+  page,
+}) => {
+  await seedTask(page, "Book the ferry");
+  await seedTask(page, "Print the tickets");
+  const moved = answers(page, "MoveTask");
+  const undone = answers(page, "Undo");
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const [ferry, tickets] = [row(page, "Book the ferry"), row(page, "Print the tickets")];
+  await expect(rows).toHaveText(["Book the ferry", "Print the tickets"]);
+
+  // The indicator shows the nest one level in, under the row.
+  await dragOver(page, tickets, ferry, "child");
+  await expect(ferry).toHaveClass(/drop-child/);
+  const line = await ferry.evaluate((e) => {
+    const after = getComputedStyle(e, "::after");
+    return { left: parseFloat(after.left), indent: parseFloat(getComputedStyle(e).paddingLeft) };
+  });
+  expect(line.left).toBeGreaterThan(line.indent);
+  await page.mouse.up();
+  await expect(rows).toHaveText([/Book the ferry/, "Print the tickets"]);
+  await expect(ferry.getByRole("button", { name: "0 of 1 subtasks done" })).toBeVisible();
+  await settled(page); // the content slides sideways to its level
+  expect(await checkLeft(tickets)).toBeGreaterThan(await checkLeft(ferry));
+  await expect(page.locator(".drop-top, .drop-bottom, .drop-child, .dragging")).toHaveCount(0);
+  await expect.poll(moved).toBe(1);
+
+  // Into the top-level gap above its parent: top-level there.
+  await dropOn(page, tickets, ferry, "top");
+  await expect(rows).toHaveText(["Print the tickets", "Book the ferry"]);
+  await settled(page); // the content slides sideways to its level
+  expect(await checkLeft(tickets)).toBe(await checkLeft(ferry));
+  await expect(ferry.getByRole("button", { name: /subtasks done/ })).toHaveCount(0);
+  await expect.poll(moved).toBe(2);
+
+  await ferry.click();
+  await page.keyboard.press("Meta+z");
+  await expect(rows).toHaveText([/Book the ferry/, "Print the tickets"]);
+  await settled(page); // the content slides sideways to its level
+  expect(await checkLeft(tickets)).toBeGreaterThan(await checkLeft(ferry));
+  await page.keyboard.press("Meta+z");
+  await expect(rows).toHaveText(["Book the ferry", "Print the tickets"]);
+  await settled(page); // the content slides sideways to its level
+  expect(await checkLeft(tickets)).toBe(await checkLeft(ferry));
+  await expect.poll(undone).toBe(2);
+  await page.reload();
+  await expect(rows).toHaveText(["Book the ferry", "Print the tickets"]);
+});
+
+// AC-30: a subtask row's edges are gaps between its siblings, and a parent's bottom edge is the gap
+// before its first subtask; a collapsed parent a task nests into opens.
+test("dropping between subtasks nests a task at that place", async ({ page }) => {
+  const { p } = await seedTree(page);
+  const moved = answers(page, "MoveTask");
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const [pack, fill, oil, snacks] = [
+    "Pack the car",
+    "Fill the tank",
+    "Check the oil",
+    "Buy snacks",
+  ];
+
+  await dragOver(page, row(page, snacks), row(page, fill), "bottom");
+  await expect(row(page, fill)).toHaveClass(/drop-bottom/);
+  await page.mouse.up();
+  await expect(rows).toHaveText([/Pack the car/, fill, snacks, oil]);
+  await settled(page); // the content slides sideways to its level
+  expect(await checkLeft(row(page, snacks))).toBe(await checkLeft(row(page, fill)));
+
+  // The parent's bottom edge: before its first subtask, drawn there.
+  await dragOver(page, row(page, oil), row(page, pack), "bottom");
+  await expect(row(page, fill)).toHaveClass(/drop-top/);
+  await page.mouse.up();
+  await expect(rows).toHaveText([/Pack the car/, oil, fill, snacks]);
+  await expect.poll(moved).toBe(2);
+
+  // A collapsed parent opens for a task nested into it.
+  await rpc(page, "SetCollapsed", { clientId: SEED, taskId: p, collapsed: true });
+  await expect(rows).toHaveText([/Pack the car/]);
+  await seedTask(page, "Buy a map");
+  await expect(rows).toHaveText([/Pack the car/, "Buy a map"]);
+  await dropOn(page, row(page, "Buy a map"), row(page, pack), "child");
+  await expect(rows).toHaveText([/Pack the car/, oil, fill, snacks, "Buy a map"]);
+  await expect(row(page, pack).getByRole("button", { name: /subtasks done/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+});
+
+// AC-30: a parent is dragged with its block, and gets no make-child zone or subtask gap.
+test("a dragged parent carries its subtasks and can't nest", async ({ page }) => {
+  await seedTree(page);
+  const q = await seedTask(page, "Call the garage");
+  await seedSubtask(page, "Ask for a quote", q);
+  const moved = answers(page, "MoveTask");
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const [pack, fill, oil] = [
+    row(page, "Pack the car"),
+    row(page, "Fill the tank"),
+    row(page, "Check the oil"),
+  ];
+  const snacks = row(page, "Buy snacks");
+
+  await dragOver(page, pack, snacks, "child");
+  // Its subtasks are faded with it; the right part of a row is only its bottom edge.
+  await expect(pack).toHaveClass(/dragging/);
+  await expect(fill).toHaveClass(/dragging/);
+  await expect(oil).toHaveClass(/dragging/);
+  await expect(snacks).toHaveClass(/drop-(top|bottom)/);
+  await expect(snacks).not.toHaveClass(/drop-child/);
+  // Over a subtask row: no drop at all.
+  const quote = row(page, "Ask for a quote");
+  const box = (await quote.boundingBox())!;
+  await page.mouse.move(box.x + 80, box.y + 4, { steps: 4 });
+  await page.mouse.move(box.x + 81, box.y + 4);
+  await expect(page.locator(".drop-top, .drop-bottom, .drop-child, .drop-after")).toHaveCount(0);
+  // The bottom edge of a shown parent is the end of its block, drawn on its last subtask.
+  const garage = (await row(page, "Call the garage").boundingBox())!;
+  await page.mouse.move(garage.x + 80, garage.y + garage.height - 4, { steps: 4 });
+  await page.mouse.move(garage.x + 81, garage.y + garage.height - 4);
+  await expect(quote).toHaveClass(/drop-after/);
+  await page.mouse.up();
+  await expect(rows).toHaveText([
+    "Buy snacks",
+    /Call the garage/,
+    "Ask for a quote",
+    /Pack the car/,
+    "Fill the tank",
+    "Check the oil",
+  ]);
+  await settled(page); // the content slides sideways to its level
+  expect(await checkLeft(fill)).toBeGreaterThan(await checkLeft(pack));
+  await expect(page.locator(".dragging")).toHaveCount(0);
+  await expect.poll(moved).toBe(1);
+  await page.keyboard.press("Meta+z");
+  await expect(rows).toHaveText([
+    /Pack the car/,
+    "Fill the tank",
+    "Check the oil",
+    "Buy snacks",
+    /Call the garage/,
+    "Ask for a quote",
+  ]);
 });
 
 // `c` on a task without subtasks nudges it, and nothing changes.

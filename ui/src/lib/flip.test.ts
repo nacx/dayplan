@@ -76,7 +76,7 @@ describe("createFlip", () => {
     const { animate, show, flip } = setup("a", "b", "c");
     flip.before();
     show("c", "a", "b");
-    flip.play("c");
+    flip.play(["c"]);
     expect(animate.mock.calls.map((c) => c[0])).toEqual(["a", "b"]);
   });
 

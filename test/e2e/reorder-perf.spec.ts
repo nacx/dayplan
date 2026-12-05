@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-// The drag performance budget (AC-20), measured in the page: WebKit has no tracing protocol, so
-// the spec samples the gaps between animation frames while a row is dragged over 200 rows, and
-// checks the drop is on screen by the next frame. It needs real frames, so it runs without the
+// The drag performance budget (AC-20, and subtasks' 60 fps for a parent dragged with its block),
+// measured in the page: WebKit has no tracing protocol, so the spec samples the gaps between
+// animation frames while a row is dragged over 200 rows, and checks the drop is on screen by the
+// next frame. It needs real frames, so it runs without the
 // fake clock (which drives requestAnimationFrame from its own timers) and with the core on the
 // wall clock, so both agree on today. Tagged @perf: see README.md (Performance budgets).
 import type { Page } from "@playwright/test";
@@ -42,6 +43,21 @@ async function seed(page: Page, n: number) {
       data: { clientId: "e2e-seed", title: `Task ${String(i).padStart(3, "0")}` },
     });
     expect(res.ok()).toBe(true);
+  }
+}
+
+/** Adds `parents` tasks with `kids` subtasks each to today through the API. */
+async function seedTree(page: Page, parents: number, kids: number) {
+  const add = async (title: string, parentTaskId?: string) => {
+    const res = await page.request.post("/dayplan.v1.PlannerService/AddTask", {
+      data: { clientId: "e2e-seed", title, parentTaskId },
+    });
+    expect(res.ok()).toBe(true);
+    return ((await res.json()) as { task: { id: string } }).task.id;
+  };
+  for (let i = 1; i <= parents; i++) {
+    const p = await add(`Task ${String(i).padStart(3, "0")}`);
+    for (let j = 1; j <= kids; j++) await add(`Step ${i}.${j}`, p);
   }
 }
 
@@ -154,3 +170,64 @@ test("dragging over 200 tasks keeps up with the frame rate", { tag: "@perf" }, a
   expect(drop.ms, "time from the drop to its frame (ms)").toBeLessThanOrEqual(MAX_GAP_MS);
   await expect.poll(moved).toBe(1);
 });
+
+// Subtasks: dragging a parent with its block over 200 rows (tops and subtasks, over the right part
+// where a make-child zone would be) keeps 60 fps, and the block's drop is on screen by the next
+// frame.
+test(
+  "dragging a parent block over 200 rows keeps up with the frame rate",
+  { tag: "@perf" },
+  async ({ page }) => {
+    await reset(page, new Date().toISOString());
+    await seedTree(page, ROWS / 5, 4);
+    const moved = answers(page, "MoveTask");
+    await page.goto("/");
+    const rows = page.getByRole("option");
+    await expect(rows).toHaveCount(ROWS);
+
+    // Drag the fourth parent (row 16, its block below it) up to the top of the list.
+    const row = rows.nth(15);
+    const id = (await row.getAttribute("data-id"))!;
+    const from = (await row.boundingBox())!;
+    const to = (await rows.nth(0).boundingBox())!;
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 44, from.y + from.height / 2 - 6, { steps: 4 });
+    await expect(rows.nth(16)).toHaveClass(/dragging/);
+
+    const x = to.x + to.width * 0.75;
+    const start = from.y + from.height / 2 - 6;
+    const [bottom, top] = [from.y + from.height * 8, to.y + 4];
+    const half = STEPS / 2;
+    await startFrames(page);
+    for (let i = 1; i <= STEPS; i++) {
+      const y =
+        i <= half
+          ? start + ((bottom - start) * i) / half
+          : bottom + ((top - bottom) * (i - half)) / half;
+      await page.mouse.move(x, y);
+      await nextFrame(page);
+    }
+    const gaps = await stopFrames(page);
+    // WebKit reports a drag's pointer moves one move late: one more lands the last one.
+    await page.mouse.move(x, top + 1);
+    await expect(rows.first()).toHaveClass(/drop-top/);
+
+    const dropped = await watchDrop(page, id);
+    await page.mouse.up();
+    const drop = await dropped();
+    await expect(rows.first()).toHaveAttribute("data-id", id);
+    await expect(rows.nth(1)).toHaveText("Step 4.1");
+
+    const worst = Math.max(...gaps);
+    test.info().annotations.push({
+      type: "subtasks",
+      description: `${gaps.length} frames while dragging a block, worst gap ${worst.toFixed(1)} ms; drop frame ${drop.ms.toFixed(1)} ms`,
+    });
+    expect(gaps.length, "frames sampled while dragging").toBeGreaterThan(STEPS / 2);
+    expect(worst, "longest gap between frames while dragging (ms)").toBeLessThanOrEqual(MAX_GAP_MS);
+    expect(drop.first, "the dropped parent is first in the frame after the drop").toBe(true);
+    expect(drop.ms, "time from the drop to its frame (ms)").toBeLessThanOrEqual(MAX_GAP_MS);
+    await expect.poll(moved).toBe(1);
+  },
+);

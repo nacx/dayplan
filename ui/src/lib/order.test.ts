@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Date as PbDate } from "../gen/google/type/date_pb";
 import { addDays, dayKey, toPbDate } from "./day";
-import { keyboardDrop, planMove, type Drop } from "./order";
+import { dragDrop, keyboardDrop, planMove, type Drop } from "./order";
 import { rankBetween } from "./rank";
 import { rows, type Row } from "./tree";
 
@@ -596,5 +596,121 @@ describe("keyboardDrop over a tree", () => {
     expect(step([x, x1, p, s1], "X", "down")).toEqual(["X", ">X1", "P", ">S1"]);
     // The first block of the day under a carried-over block is already first.
     expect(step([x, x1, p, s1], "P", "up")).toBeNull();
+  });
+});
+
+describe("dragDrop over a tree", () => {
+  const opts = { showCompleted: false, keep: new Set<string>(), query: "" };
+  const visible = (all: Task[], done = false) =>
+    rows(sorted(all.filter((t) => !t.parentId)), kids(all), { ...opts, showCompleted: done });
+  /** Whether `id` may nest under a parent in `all`: no subtasks, parent not done. */
+  const nestable = (all: Task[], id: string) => (parent: string) =>
+    parent !== id &&
+    !kids(all)(id).length &&
+    all.find((t) => t.id === parent)?.phase !== Phase.DONE;
+  /** The drop of `id` over `target`'s `edge`, the tree it lands in and its indicator. */
+  const drag = (all: Task[], id: string, target: string, edge: "top" | "bottom" | "child") => {
+    const point = dragDrop(visible(all), id, { type: "row", id: target, edge }, nestable(all, id));
+    return point && { tree: landTree(all, id, point.drop), line: point.line };
+  };
+
+  const a = task("A", "1");
+  const b = task("B", "2");
+  const p = task("P", "3");
+  const [s1, s2] = [sub("S1", "1", "P"), sub("S2", "2", "P")];
+  const q = task("Q", "4");
+
+  it("nests a task on a top-level row's make-child zone and un-nests it into a gap", () => {
+    // AC-30
+    const nested = drag([a, b], "B", "A", "child");
+    expect(nested).toEqual({ tree: ["A", ">B"], line: { id: "A", edge: "child" } });
+    const b1 = sub("B", "1", "A");
+    expect(drag([a, b1, q], "B", "Q", "top")).toEqual({
+      tree: ["A", "B", "Q"],
+      line: { id: "Q", edge: "top" },
+    });
+    expect(drag([a, b1, q], "B", "Q", "bottom")?.tree).toEqual(["A", "Q", "B"]);
+  });
+
+  it("lands as the last subtask behind the shown ones", () => {
+    const all = [a, b, p, s1, s2, q];
+    expect(drag(all, "A", "P", "child")?.tree).toEqual(["B", "P", ">S1", ">S2", ">A", "Q"]);
+    // A subtask on its own parent's zone goes last.
+    expect(drag(all, "S1", "P", "child")?.tree).toEqual(["A", "B", "P", ">S2", ">S1", "Q"]);
+  });
+
+  it("reads a subtask row's edges as gaps between its siblings", () => {
+    const all = [a, p, s1, s2, q];
+    expect(drag(all, "A", "S1", "bottom")).toEqual({
+      tree: ["P", ">S1", ">A", ">S2", "Q"],
+      line: { id: "S1", edge: "bottom" },
+    });
+    expect(drag(all, "Q", "S1", "top")?.tree).toEqual(["A", "P", ">Q", ">S1", ">S2"]);
+    expect(drag(all, "S2", "S1", "top")?.tree).toEqual(["A", "P", ">S2", ">S1", "Q"]);
+    // Already there.
+    expect(drag(all, "S1", "S2", "top")?.tree).toBeNull();
+  });
+
+  it("reads a shown parent's bottom edge as the gap before its first subtask", () => {
+    const all = [a, p, s1, s2, q];
+    expect(drag(all, "A", "P", "bottom")).toEqual({
+      tree: ["P", ">A", ">S1", ">S2", "Q"],
+      line: { id: "S1", edge: "top" },
+    });
+    // The only shown subtask dragged: the gap below its parent is a top-level one.
+    expect(drag([p, s1, q], "S1", "P", "bottom")).toEqual({
+      tree: ["P", "S1", "Q"],
+      line: { id: "P", edge: "bottom" },
+    });
+    // Collapsed, the parent's bottom edge is the gap after it.
+    const folded = create(TaskSchema, { ...p, collapsed: true });
+    expect(drag([a, folded, s1, s2, q], "A", "P", "bottom")?.tree).toEqual([
+      "P",
+      ">S1",
+      ">S2",
+      "A",
+      "Q",
+    ]);
+  });
+
+  it("offers a task with subtasks no make-child zone or subtask gap", () => {
+    // AC-30
+    const r = task("R", "5");
+    const [r1] = [sub("R1", "1", "R")];
+    const all = [a, p, s1, s2, q, r, r1];
+    expect(drag(all, "R", "A", "child")).toBeNull();
+    expect(drag(all, "R", "S1", "top")).toBeNull();
+    expect(drag(all, "R", "S2", "bottom")).toBeNull();
+    // Hidden (done) subtasks count.
+    const hidden = sub("R1", "1", "R", 0, true);
+    expect(drag([a, r, hidden], "R", "A", "child")).toBeNull();
+    // A shown parent's bottom edge is the end of its block, drawn on its last subtask.
+    expect(drag(all, "R", "P", "bottom")).toEqual({
+      tree: ["A", "P", ">S1", ">S2", "R", ">R1", "Q"],
+      line: { id: "S2", edge: "after" },
+    });
+    expect(drag(all, "R", "A", "top")?.tree).toEqual(["R", ">R1", "A", "P", ">S1", ">S2", "Q"]);
+  });
+
+  it("never nests under a done parent", () => {
+    const d = task("D", "3", 0, true);
+    const [d1] = [sub("D1", "1", "D", 0, true)];
+    const all = [a, d, d1, q];
+    const point = (target: string, edge: "top" | "bottom" | "child") =>
+      dragDrop(visible(all, true), "A", { type: "row", id: target, edge }, nestable(all, "A"));
+    expect(point("D", "child")).toBeNull();
+    expect(point("D1", "top")).toBeNull();
+    expect(point("D", "bottom")).toEqual({
+      drop: { above: "D", below: "Q", parent: "" },
+      line: { id: "D1", edge: "after" },
+    });
+  });
+
+  it("finds nothing over a row that isn't shown or the task itself", () => {
+    const all = [a, b];
+    expect(drag(all, "A", "A", "top")).toBeNull();
+    expect(drag(all, "A", "gone", "top")).toBeNull();
+    // A subtask row has no make-child zone.
+    expect(drag([a, p, s1], "A", "S1", "child")).toBeNull();
   });
 });

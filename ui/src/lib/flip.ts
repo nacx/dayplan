@@ -43,8 +43,8 @@ type Place = { rect: DOMRect; inset: number | null };
 /**
  * Records row rects (by [data-id]) before a DOM update and animates rows whose order changed.
  * Call `before()` while the DOM still shows the old order and `play()` once it shows the new one;
- * a row whose ID is `still` is left where it lands (it was dropped there: its drag preview
- * already showed the way). A slide that is still running when the order changes again starts
+ * rows whose IDs are in `still` are left where they land (they were dropped there: their drag
+ * preview already showed the way). A slide that is still running when the order changes again starts
  * the next one from where the row is on screen. With `content`, a selector for a row's content,
  * content that moved sideways within its row (an indent or outdent in place) also slides there.
  */
@@ -53,7 +53,7 @@ export function createFlip(
   content?: string,
 ): {
   before(): void;
-  play(still?: string | null): void;
+  play(still?: readonly string[]): void;
 } {
   /** Where each row was on screen at `before()`, by ID. */
   let first = new Map<string, Place>();
@@ -68,7 +68,7 @@ export function createFlip(
       for (const [id, row] of rows(el)) first.set(id, place(row));
     },
 
-    play(still = null) {
+    play(still = []) {
       const was = first;
       first = new Map();
       const el = list();
@@ -82,7 +82,7 @@ export function createFlip(
       const moves: [HTMLElement, number, number][] = [];
       for (const [id, row] of rows(el)) {
         const from = was.get(id);
-        if (!from || id === still) continue;
+        if (!from || still.includes(id)) continue;
         const to = place(row);
         const dx = from.rect.left - to.rect.left;
         const dy = from.rect.top - to.rect.top;
