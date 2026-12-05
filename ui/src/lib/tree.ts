@@ -71,5 +71,9 @@ export function nestTarget(
   id: string,
   hasChildren: (id: string) => boolean,
 ): string | null {
-  throw new Error("not implemented");
+  const i = rows.findIndex((r) => r.task.id === id);
+  if (i < 0 || rows[i].depth !== 0 || hasChildren(id)) return null;
+  const prev = rows.slice(0, i).findLast((r) => r.depth === 0);
+  if (!prev || prev.task.phase === Phase.DONE) return null;
+  return prev.task.id;
 }

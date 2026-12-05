@@ -21,7 +21,8 @@
   notes glyph when it has notes, and, on the row the user is on, a disclosure that expands the
   notes field (and the task's links) below the title and a delete button. A parent shows how many
   of its subtasks are done (`1/2`) with a chevron, one control that shows or hides them; a subtask
-  is indented one check width, on a hairline under its parent's check (ADR 0019). It is an option of the
+  is indented one check width, on a hairline under its parent's check (ADR 0019). A key that can't
+  act on the row (Tab with nowhere to nest) nudges it: a short shake. It is an option of the
   parent listbox and takes focus while selected (roving focus), so keys reach the list and
   screen readers follow the selection. The parent owns selection, edit and expanded state, by
   task ID. Notes save as the user types; each focus of the notes field is one editing session.
@@ -34,12 +35,23 @@
   import { LinkRole, Priority, type Task, type TaskLink } from "../../gen/dayplan/v1/planner_pb";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
+  import { cssMs, cssVar } from "../motion";
   import { priorityLabel } from "../priority";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
   import TaskLinks from "./TaskLinks.svelte";
 
   /** How long typing in the notes pauses before they are saved, in milliseconds. */
   const NOTES_SAVE_MS = 300;
+  /** The `--nudge` token if it can't be read (it is the token's value). */
+  const NUDGE_FALLBACK_MS = 220;
+  /** The nudge: a short sideways shake, left, right and back. */
+  const SHAKE: Keyframe[] = [
+    { transform: "none" },
+    { transform: "translateX(-4px)", offset: 0.2 },
+    { transform: "translateX(3px)", offset: 0.5 },
+    { transform: "translateX(-1.5px)", offset: 0.8 },
+    { transform: "none" },
+  ];
 
   let {
     task,
@@ -58,6 +70,7 @@
     depth = 0,
     progress = null,
     collapsed = false,
+    nudging = 0,
     onselect,
     onedit,
     oncommit,
@@ -102,6 +115,11 @@
     progress?: { done: number; total: number } | null;
     /** The task's subtasks are hidden. */
     collapsed?: boolean;
+    /**
+     * How many times a key that can't act on the row was pressed on it: each new value nudges
+     * the row once (a shake; a still focus ring at reduced motion). 0 when never.
+     */
+    nudging?: number;
     /** The row was clicked outside its title and controls. */
     onselect: () => void;
     /** The title was clicked. */
@@ -188,6 +206,27 @@
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
     row.focus();
+  });
+
+  // A new nudge shakes the row; the value the row mounts with was already shown (or never was).
+  let nudged = untrack(() => nudging);
+  let shake: Animation | undefined;
+  $effect(() => {
+    const n = nudging;
+    if (n === nudged) return;
+    nudged = n;
+    if (!n) return;
+    untrack(() => {
+      shake?.cancel();
+      const duration = cssMs("--nudge", NUDGE_FALLBACK_MS);
+      if (cssMs("--motion", 0) > 0) {
+        shake = row.animate(SHAKE, { duration, easing: cssVar("--ease", "ease-out") });
+        return;
+      }
+      // Reduced motion: a still inset ring instead of the shake.
+      const ring = { boxShadow: `inset 0 0 0 1px ${cssVar("--focus", "currentColor")}` };
+      shake = row.animate([ring, ring], { duration });
+    });
   });
 
   // Expanding moves the focus into the notes, so the user can type at once. Declared after the

@@ -25,13 +25,18 @@
   none and Shift+P backwards, `l` opens the link popover on the row, Esc steps back (closes the
   notes, then leaves the row for the bar, then clears the bar) so a few presses always end at the
   empty bar, Cmd+Backspace deletes, and Alt+↑/↓ move the selected task up or down past the next
-  visible row (presses in a row are one undo step), and `c` hides or shows a parent's subtasks
-  (on a subtask, its parent's, selecting the parent). Subtasks show indented below their parent
-  (tree.ts); the header counts only top-level tasks. The day's own keys (←/→,
+  visible row (presses in a row are one undo step), `c` hides or shows a parent's subtasks
+  (on a subtask, its parent's, selecting the parent), Tab nests the selected task as the last
+  subtask of the top-level task above it and Shift+Tab moves a subtask out, right after its
+  parent. Where a key has nothing to act on (Tab on a subtask, a parent, the first task or under
+  a done one; Shift+Tab on a top-level task; `c` on a task without subtasks) the row nudges: a
+  short shake, nothing changes. Subtasks show indented below their parent (tree.ts); the header
+  counts only top-level tasks. The day's own keys (←/→,
   `t`) are the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
   (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
   drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
-  Whenever the order changes, the rows slide to their new places (flip.ts).
+  Whenever the order changes, the rows slide to their new places, and a row nested or moved out
+  in place slides sideways (flip.ts).
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, type Snippet } from "svelte";
@@ -45,7 +50,7 @@
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { nextPriority, type Direction } from "../priority";
   import { isDoing, isDone, MAX_TITLE_LEN, type TaskStore } from "../stores/tasks.svelte";
-  import { progress } from "../tree";
+  import { nestTarget, progress } from "../tree";
   import LinkPopover from "./LinkPopover.svelte";
   import TaskRow from "./TaskRow.svelte";
 
@@ -119,13 +124,15 @@
    * Rows slide to their new places when the order changes, whatever changed it: a drop, a
    * keyboard move, undo or redo, or another client.
    */
-  const flip = createFlip(() => list);
+  const flip = createFlip(() => list, ".line");
   /** The rows' order, by ID and depth, as last shown. */
   let shownIds: Shown[] = [];
   /** Whether the order changed and the rows' old places are recorded, to slide from. */
   let sliding = false;
   /** The task just dropped: it lands where its drag preview was let go, without a slide. */
   let landed: string | null = null;
+  /** The last nudge: its row and a count of nudges, so a repeat on the same row plays again. */
+  let nudged = $state({ id: "", n: 0 });
 
   const selected = $derived(tasks.findIndex((t) => t.id === selectedId));
   /** The task the link popover is on, while it is the selected row. */
@@ -355,14 +362,40 @@
     if (tasks.length === 0) newInput.focus();
   });
 
+  /** Shakes the task's row: a key had nothing to act on there. Nothing changes. */
+  function nudge(id: string) {
+    nudged = { id, n: nudged.n + 1 };
+  }
+
+  /**
+   * Tab: nests the task as the last subtask of the visible top-level task above it (which
+   * expands); nudges when there is none, it is done, or the task is a subtask or has subtasks.
+   */
+  function indent(id: string) {
+    const parent = nestTarget(rows, id, (t) => store.childrenOf(t).length > 0);
+    if (parent) store.nest(id, parent);
+    else nudge(id);
+  }
+
+  /** Shift+Tab: moves a subtask out, right after its parent; nudges a top-level task. */
+  function outdent(id: string) {
+    if (store.tasks.get(id)?.parentId) store.unnest(id);
+    else nudge(id);
+  }
+
   /**
    * `c` and a click on a parent's count: hides or shows the task's subtasks; on a subtask, hides
-   * its parent's. A selection on a subtask that hides moves to its parent. Not an undo step.
+   * its parent's; nudges a task without subtasks. A selection on a subtask that hides moves to
+   * its parent. Not an undo step.
    */
   function collapse(id: string) {
     const task = store.tasks.get(id);
     const parent = task?.parentId ? store.tasks.get(task.parentId) : task;
-    if (!parent || store.childrenOf(parent.id).length === 0) return;
+    if (!parent) return;
+    if (store.childrenOf(parent.id).length === 0) {
+      nudge(id);
+      return;
+    }
     const hide = !parent.collapsed;
     store.setCollapsed(parent.id, hide);
     if (hide && selectedId && store.tasks.get(selectedId)?.parentId === parent.id) {
@@ -532,6 +565,11 @@
         if (selected < 0) return;
         collapse(tasks[selected].id);
         break;
+      case "Tab":
+        if (selected < 0) return;
+        if (e.shiftKey) outdent(tasks[selected].id);
+        else indent(tasks[selected].id);
+        break;
       case "Escape":
         if (expandedId && expandedId === selectedId) {
           expandedId = null;
@@ -631,6 +669,7 @@
       onunlink={(other) => store.unlink(task.id, other)}
       onpriority={() => cyclePriority(task.id, 1)}
       oncollapse={() => collapse(task.id)}
+      nudging={nudged.id === task.id ? nudged.n : 0}
     />
     {#if task.id === below}
       <li class="row new" role="option" aria-selected="true">
@@ -680,6 +719,7 @@
   <span><kbd>⇧</kbd><kbd>↵</kbd> notes</span>
   <span><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> move</span>
   <span><kbd>l</kbd> link</span>
+  <span><kbd>⇥</kbd> nest</span>
   <span><kbd>c</kbd> subtasks</span>
   <span><kbd>←</kbd><kbd>→</kbd> day</span>
   <span><kbd>/</kbd> filter</span>

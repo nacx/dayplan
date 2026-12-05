@@ -37,19 +37,26 @@ function rows(list: HTMLElement): Map<string, HTMLElement> {
   return byId;
 }
 
+/** Where a row was on screen: its rect, and how far its content (if any) was from its left edge. */
+type Place = { rect: DOMRect; inset: number | null };
+
 /**
  * Records row rects (by [data-id]) before a DOM update and animates rows whose order changed.
  * Call `before()` while the DOM still shows the old order and `play()` once it shows the new one;
  * a row whose ID is `still` is left where it lands (it was dropped there: its drag preview
  * already showed the way). A slide that is still running when the order changes again starts
- * the next one from where the row is on screen.
+ * the next one from where the row is on screen. With `content`, a selector for a row's content,
+ * content that moved sideways within its row (an indent or outdent in place) also slides there.
  */
-export function createFlip(list: () => HTMLElement | undefined): {
+export function createFlip(
+  list: () => HTMLElement | undefined,
+  content?: string,
+): {
   before(): void;
   play(still?: string | null): void;
 } {
   /** Where each row was on screen at `before()`, by ID. */
-  let first = new Map<string, DOMRect>();
+  let first = new Map<string, Place>();
   /** The running slides, so a new order starts from where the rows are now. */
   const running = new Map<HTMLElement, Animation>();
 
@@ -58,7 +65,7 @@ export function createFlip(list: () => HTMLElement | undefined): {
       first = new Map();
       const el = list();
       if (!el || cssMs("--motion", MOTION_FALLBACK_MS) <= 0) return;
-      for (const [id, row] of rows(el)) first.set(id, row.getBoundingClientRect());
+      for (const [id, row] of rows(el)) first.set(id, place(row));
     },
 
     play(still = null) {
@@ -76,10 +83,16 @@ export function createFlip(list: () => HTMLElement | undefined): {
       for (const [id, row] of rows(el)) {
         const from = was.get(id);
         if (!from || id === still) continue;
-        const to = row.getBoundingClientRect();
-        const dx = from.left - to.left;
-        const dy = from.top - to.top;
+        const to = place(row);
+        const dx = from.rect.left - to.rect.left;
+        const dy = from.rect.top - to.rect.top;
         if (dx !== 0 || dy !== 0) moves.push([row, dx, dy]);
+        // The content slides sideways within the row from where it was (the row's own slide
+        // carries it along).
+        const inner = content ? row.querySelector<HTMLElement>(content) : null;
+        if (inner && from.inset !== null && to.inset !== null && from.inset !== to.inset) {
+          moves.push([inner, from.inset - to.inset, 0]);
+        }
       }
       for (const [row, dx, dy] of moves) {
         const a = row.animate(
@@ -93,6 +106,13 @@ export function createFlip(list: () => HTMLElement | undefined): {
       }
     },
   };
+
+  /** Where `row` is now, and its content's offset from its left edge. */
+  function place(row: HTMLElement): Place {
+    const rect = row.getBoundingClientRect();
+    const inner = content ? row.querySelector<HTMLElement>(content) : null;
+    return { rect, inset: inner ? inner.getBoundingClientRect().left - rect.left : null };
+  }
 }
 
 /** A row as last shown: its ID, or its ID and its depth in a tree of rows (0 = top level). */

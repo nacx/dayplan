@@ -14,13 +14,14 @@
  * limitations under the License.
  */
 
-// AC-22..AC-24 of subtasks: the tree in the day list, the count that collapses it, and a parent's
-// notes above its subtasks. Subtasks are seeded through the API (fixtures seedSubtask).
+// AC-22..AC-26 of subtasks: the tree in the day list, the count that collapses it, a parent's
+// notes above its subtasks, and Tab / Shift+Tab on a selected row with the nudge where they can't
+// act. Subtasks are seeded through the API (fixtures seedSubtask).
 //
 // Accessible names these specs rely on: rows are options named by title; a parent's count is the
 // button "N of M subtasks done" with aria-expanded (expanded = its subtasks show).
 import type { Locator, Page } from "@playwright/test";
-import { expect, rpc, SEED, seedSubtask, seedTask, test } from "./fixtures";
+import { expect, rpc, SEED, seedSubtask, seedTask, settled, test } from "./fixtures";
 
 /** The row of the task titled `title`. */
 const row = (page: Page, title: string) => page.getByRole("option", { name: title, exact: true });
@@ -41,6 +42,37 @@ function titleColor(r: Locator, title: string): Promise<string> {
 function collapsedSaved(page: Page) {
   return page.waitForResponse((r) => r.url().endsWith("/SetCollapsed") && r.ok());
 }
+
+/**
+ * Resolves to whether `el` (a row, or a part of it) runs, within the next second, a Web Animation
+ * whose keyframes set `prop` to a value matching `value`. Start it before the key press: a nudge
+ * lasts 220 ms, so it is looked for on every frame.
+ */
+function animates(el: Locator, prop: "transform" | "boxShadow", value: RegExp): Promise<boolean> {
+  return el.evaluate(
+    (e, [prop, source]) =>
+      new Promise<boolean>((resolve) => {
+        const re = new RegExp(source);
+        const until = performance.now() + 1000;
+        const look = () => {
+          const hit = e
+            .getAnimations()
+            .some((a) =>
+              (a.effect as KeyframeEffect)
+                .getKeyframes()
+                .some((k) => re.test(String(k[prop] ?? ""))),
+            );
+          if (hit || performance.now() > until) resolve(hit);
+          else requestAnimationFrame(look);
+        };
+        look();
+      }),
+    [prop, value.source] as const,
+  );
+}
+
+/** Resolves to whether `r` shakes sideways (the nudge) within the next second. */
+const shakes = (r: Locator) => animates(r, "transform", /translateX\(-4px\)/);
 
 /** P "Pack the car" with S1 and S2, then the top-level Q "Buy snacks", all open. */
 async function seedTree(page: Page): Promise<{ p: string; s1: string; s2: string }> {
@@ -169,4 +201,152 @@ test("a parent's notes open between it and its subtasks", async ({ page }) => {
   expect(box.y).toBeGreaterThan(parent.y + parent.height);
   expect(box.y + box.height).toBeLessThanOrEqual(first.y);
   await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Check the oil", "Buy snacks"]);
+});
+
+// AC-25: Tab nests the selected task under the task above (expanding it), Shift+Tab moves it out
+// right after its parent, and two undos return to the start.
+test("Tab nests the selected task and Shift+Tab moves it out", async ({ page }) => {
+  const p = await seedTask(page, "Pack the car");
+  await seedSubtask(page, "Fill the tank", p);
+  await rpc(page, "SetCollapsed", { clientId: SEED, taskId: p, collapsed: true });
+  await seedTask(page, "Buy snacks");
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const parent = row(page, "Pack the car");
+  const b = row(page, "Buy snacks");
+  await expect(rows).toHaveText([/Pack the car/, "Buy snacks"]);
+  await expect(parent.getByRole("button", { name: "0 of 1 subtasks done" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await expect(b).toHaveAttribute("aria-selected", "true");
+  // The row's content slides in to the indent.
+  const slid = animates(b.locator(".line"), "transform", /translate\(-?\d/);
+  await page.keyboard.press("Tab");
+  await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Buy snacks"]);
+  const count = parent.getByRole("button", { name: "0 of 2 subtasks done" });
+  await expect(count).toHaveAttribute("aria-expanded", "true");
+  await expect(b).toHaveAttribute("aria-selected", "true");
+  await expect(b).toBeFocused();
+  expect(await slid).toBe(true);
+  await settled(page);
+  expect(await checkLeft(b)).toBe(await checkLeft(row(page, "Fill the tank")));
+  expect(await checkLeft(b)).toBeGreaterThan(await checkLeft(parent));
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(parent.getByRole("button", { name: "0 of 1 subtasks done" })).toBeVisible();
+  await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Buy snacks"]);
+  await expect(b).toHaveAttribute("aria-selected", "true");
+  await expect(b).toBeFocused();
+  await settled(page);
+  expect(await checkLeft(b)).toBe(await checkLeft(parent));
+
+  // The first undo nests it again, the second takes it back to the top level after P. P stays
+  // expanded: collapsing is view state, which undo keeps (AC-20).
+  await page.keyboard.press("Meta+z");
+  await expect(parent.getByRole("button", { name: "0 of 2 subtasks done" })).toBeVisible();
+  await settled(page);
+  expect(await checkLeft(b)).toBeGreaterThan(await checkLeft(parent));
+  const undone = page.waitForResponse((r) => r.url().endsWith("/Undo") && r.ok());
+  await page.keyboard.press("Meta+z");
+  await expect(parent.getByRole("button", { name: "0 of 1 subtasks done" })).toBeVisible();
+  await undone;
+  await page.reload();
+  await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Buy snacks"]);
+  await expect(parent.getByRole("button", { name: "0 of 1 subtasks done" })).toBeVisible();
+  expect(await checkLeft(b)).toBe(await checkLeft(parent));
+});
+
+// AC-26: Tab on the first task, a parent, a subtask or below a done task (and Shift+Tab on a
+// top-level task) nudges the row and changes nothing: Cmd+Z still undoes the command before.
+test("Tab and Shift+Tab nudge where they can't act, recording no undo step", async ({ page }) => {
+  const first = await seedTask(page, "Book the ferry");
+  const p = await seedTask(page, "Pack the car");
+  await seedSubtask(page, "Fill the tank", p);
+  await seedTask(page, "Buy snacks");
+  const done = await seedTask(page, "Water the plants");
+  await rpc(page, "CompleteTask", { clientId: SEED, taskId: done });
+  await seedTask(page, "Call the garage");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Show completed" }).click();
+  const rows = page.getByRole("option");
+  const order = [
+    "Book the ferry",
+    /Pack the car/,
+    "Fill the tank",
+    "Buy snacks",
+    "Water the plants",
+    "Call the garage",
+  ];
+  await expect(rows).toHaveText(order);
+  // Not even a rejected attempt: no nest or un-nest is sent at all.
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (/\/(Nest|Unnest)Task$/.test(r.url())) sent.push(r.url());
+  });
+
+  // The command an undo should still reach: B's priority.
+  const snacks = row(page, "Buy snacks");
+  await snacks.click();
+  await page.keyboard.press("p");
+  await expect(snacks.getByRole("button", { name: "Priority: low" })).toBeVisible();
+  await settled(page);
+
+  const cases: [string, string][] = [
+    ["Book the ferry", "Tab"], // the first task of the day
+    ["Pack the car", "Tab"], // a task with subtasks
+    ["Fill the tank", "Tab"], // a subtask
+    ["Call the garage", "Tab"], // the task above is done
+    ["Book the ferry", "Shift+Tab"], // already top-level
+  ];
+  for (const [title, key] of cases) {
+    const r = row(page, title);
+    await r.click();
+    await expect(r).toHaveAttribute("aria-selected", "true");
+    const shook = shakes(r);
+    await page.keyboard.press(key);
+    expect(await shook, `${key} on ${title} nudges`).toBe(true);
+    await expect(rows).toHaveText(order);
+    await expect(r).toHaveAttribute("aria-selected", "true");
+    await expect(r).toBeFocused();
+  }
+  expect(sent).toEqual([]);
+
+  await page.keyboard.press("Meta+z");
+  await expect(snacks.getByRole("button", { name: "Priority: none" })).toBeAttached();
+  await expect(rows).toHaveText(order);
+});
+
+// `c` on a task without subtasks nudges it, and nothing changes.
+test("c nudges a task without subtasks", async ({ page }) => {
+  await seedTree(page);
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const snacks = row(page, "Buy snacks");
+  await snacks.click();
+  const shook = shakes(snacks);
+  await page.keyboard.press("c");
+  expect(await shook).toBe(true);
+  await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Check the oil", "Buy snacks"]);
+});
+
+test.describe("with reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  // AC-26: with reduced motion the nudge is a still focus ring, not a shake.
+  test("a nudge shows a ring instead of a shake", async ({ page }) => {
+    await seedTask(page, "Book the ferry");
+    await page.goto("/");
+    const r = row(page, "Book the ferry");
+    await r.click();
+    const ring = animates(r, "boxShadow", /inset/);
+    const shook = shakes(r);
+    await page.keyboard.press("Tab");
+    expect(await ring).toBe(true);
+    expect(await shook).toBe(false);
+    await expect(page.getByRole("option")).toHaveText(["Book the ferry"]);
+  });
 });

@@ -18,7 +18,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "./day";
-import { progress, rows, type RowOpts } from "./tree";
+import { nestTarget, progress, rows, type RowOpts } from "./tree";
 
 const today = toPbDate(new Date(2026, 11, 1));
 const yesterday = toPbDate(new Date(2026, 10, 30));
@@ -150,5 +150,72 @@ describe("progress", () => {
   it("counts every direct subtask, completed ones included", () => {
     const children = [task("S1", { done: true }), task("S2"), task("S3", { done: true })];
     expect(progress(children)).toEqual({ done: 2, total: 3 });
+  });
+});
+
+describe("nestTarget", () => {
+  /** The target of Tab on `id` over the rows of `all` as shown with `o`. */
+  function target(all: Task[], id: string, o: Partial<RowOpts> = {}): string | null {
+    const [top, childrenOf] = split(all);
+    return nestTarget(rows(top, childrenOf, opts(o)), id, (t) => childrenOf(t).length > 0);
+  }
+
+  it.each<[string, Task[], string, Partial<RowOpts>, string | null]>([
+    ["the previous task", [task("A"), task("B")], "B", {}, "A"],
+    [
+      "past the previous task's subtasks",
+      [task("A"), task("S", { parentId: "A" }), task("B")],
+      "B",
+      {},
+      "A",
+    ],
+    [
+      "a collapsed previous task",
+      [task("A", { collapsed: true }), task("S", { parentId: "A" }), task("B")],
+      "B",
+      {},
+      "A",
+    ],
+    [
+      "past a hidden completed task",
+      [task("A"), task("D", { done: true }), task("B")],
+      "B",
+      {},
+      "A",
+    ],
+    ["a carried-over previous task", [task("A", { day: yesterday }), task("B")], "B", {}, "A"],
+    ["none for the first task", [task("A"), task("B")], "A", {}, null],
+    [
+      "none when the previous visible task is done",
+      [task("A"), task("D", { done: true }), task("B")],
+      "B",
+      { showCompleted: true },
+      null,
+    ],
+    [
+      "none when the previous task is done in its grace period",
+      [task("D", { done: true }), task("B")],
+      "B",
+      { keep: new Set(["D"]) },
+      null,
+    ],
+    ["none for a subtask", [task("A"), task("S", { parentId: "A" })], "S", {}, null],
+    [
+      "none for a task with subtasks",
+      [task("A"), task("B"), task("S", { parentId: "B" })],
+      "B",
+      {},
+      null,
+    ],
+    [
+      "none for a task whose subtasks are all hidden",
+      [task("A"), task("B"), task("S", { parentId: "B", done: true })],
+      "B",
+      {},
+      null,
+    ],
+    ["none for a task not shown", [task("A"), task("B")], "X", {}, null],
+  ])("%s", (_, all, id, o, want) => {
+    expect(target(all, id, o)).toBe(want);
   });
 });
