@@ -17,23 +17,24 @@
 // Reordering from the keyboard (AC-14, AC-15, AC-16, AC-18): Alt+↑/↓ move the selected task past
 // the visible row above or below it.
 import type { Page } from "@playwright/test";
-import { addTasks, answers, expect, NOW, rpc, SEED, seedTask, setNow, test } from "./fixtures";
+import {
+  addTasks,
+  answers,
+  expect,
+  NOW,
+  rpc,
+  SEED,
+  seedTask,
+  selectRow,
+  setNow,
+  test,
+} from "./fixtures";
 
 /** Opens today's list with the given tasks and leaves the new-task line, so keys reach the list. */
 async function open(page: Page, ...titles: string[]) {
   await page.goto("/");
   await addTasks(page, ...titles);
   await page.getByRole("textbox", { name: "New task" }).blur();
-}
-
-/** Selects the row titled `title` from the keyboard: ↓ to the first row, then j until it. */
-async function selectRow(page: Page, title: string) {
-  const selected = page.getByRole("option", { selected: true });
-  await page.keyboard.press("ArrowDown");
-  for (let i = 0; i < 10 && (await selected.textContent())?.trim() !== title; i++) {
-    await page.keyboard.press("j");
-  }
-  await expect(selected).toHaveText(title);
 }
 
 // AC-14: Alt+↑/↓ move the selected task one row, it stays selected; at the ends and while typing nothing happens.

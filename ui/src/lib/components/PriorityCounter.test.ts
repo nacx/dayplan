@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import PriorityCounter from "./PriorityCounter.svelte";
 
@@ -39,10 +39,13 @@ describe("PriorityCounter", () => {
 
   it("names each level, singular for 1", () => {
     render(PriorityCounter, { counts: { high: 2, medium: 1, low: 0 } });
-    expect(level("high").getAttribute("aria-label")).toBe("2 high priority open tasks");
+    const g = group()!;
+    expect(within(g).getByRole("img", { name: "2 high priority open tasks" })).toBe(level("high"));
+    expect(within(g).getByRole("img", { name: "1 medium priority open task" })).toBe(
+      level("medium"),
+    );
+    expect(within(g).getByRole("img", { name: "0 low priority open tasks" })).toBe(level("low"));
     expect(level("high").title).toBe("2 high priority open tasks");
-    expect(level("medium").getAttribute("aria-label")).toBe("1 medium priority open task");
-    expect(level("low").getAttribute("aria-label")).toBe("0 low priority open tasks");
   });
 
   it("has nothing focusable", () => {

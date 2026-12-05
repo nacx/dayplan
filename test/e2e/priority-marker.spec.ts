@@ -24,9 +24,9 @@
 //   unless its title is being edited; the title is the row's `.title` element (an `input.title`
 //   while editing);
 // - the empty ring of a row without a priority is an SVG `circle` with no fill and a stroke;
-// - the counter is the group "Open tasks by priority" in the header, with one element per level
-//   carrying `data-priority="high|medium|low"`, an `aria-label` such as "2 high priority open
-//   tasks" and the number as its text; it renders nothing when all three counts are 0.
+// - the counter is the group "Open tasks by priority" in the header, with one image per level
+//   carrying `data-priority="high|medium|low"`, named such as "2 high priority open tasks", and
+//   the number as its text; it renders nothing when all three counts are 0.
 import type { Locator, Page } from "@playwright/test";
 import {
   cell,
@@ -41,7 +41,19 @@ import {
   TUE,
   WED,
 } from "./calendar";
-import { addTasks, expect, rpc, SEED, seedTask, setDelay, settled, test } from "./fixtures";
+import {
+  addTasks,
+  expect,
+  rpc,
+  SEED,
+  seedComplete,
+  seedLink,
+  seedTask,
+  selectRow,
+  setDelay,
+  settled,
+  test,
+} from "./fixtures";
 
 type Level = "none" | "low" | "medium" | "high";
 type Counts = { high: number; medium: number; low: number };
@@ -70,29 +82,9 @@ async function seedStart(page: Page, id: string): Promise<void> {
   await rpc(page, "StartTask", { clientId: SEED, taskId: id });
 }
 
-/** Completes a task through the API. */
-async function seedComplete(page: Page, id: string): Promise<void> {
-  await rpc(page, "CompleteTask", { clientId: SEED, taskId: id });
-}
-
 /** Gives a task notes through the API. */
 async function seedNotesOn(page: Page, id: string, notes: string): Promise<void> {
   await rpc(page, "UpdateTask", { clientId: SEED, task: { id, notes }, updateMask: "notes" });
-}
-
-/** Links `dependent` to `prereq` through the API. */
-async function seedLink(
-  page: Page,
-  dependent: string,
-  prereq: string,
-  kind: "LINK_KIND_BLOCKED_BY" | "LINK_KIND_DEPENDS_ON",
-): Promise<void> {
-  await rpc(page, "LinkTasks", {
-    clientId: SEED,
-    taskId: dependent,
-    prerequisiteTaskId: prereq,
-    kind,
-  });
 }
 
 /** A title long enough to be truncated with an ellipsis in any view. */
@@ -202,29 +194,10 @@ function levelName(n: number, l: keyof Counts): string {
 async function expectCounts(page: Page, c: Counts, timeout?: number): Promise<void> {
   await expect(counter(page)).toBeVisible({ timeout });
   for (const l of ["high", "medium", "low"] as const) {
-    await expect(level(page, l)).toHaveAttribute("aria-label", levelName(c[l], l), { timeout });
+    await expect(level(page, l)).toHaveRole("img", { timeout });
+    await expect(level(page, l)).toHaveAccessibleName(levelName(c[l], l), { timeout });
     await expect(level(page, l)).toHaveText(String(c[l]), { timeout });
   }
-}
-
-/** The text of the selected row, or "" when no row is selected. */
-async function selectedText(page: Page): Promise<string> {
-  const sel = selectedRow(page);
-  return (await sel.count()) ? ((await sel.first().textContent()) ?? "") : "";
-}
-
-/** Selects the row titled `title` with j / k, whichever way it is from the selection. */
-async function selectRow(page: Page, title: string): Promise<void> {
-  // Walk down to the last row, then up: the row may sit above the current selection.
-  for (const key of ["j", "k"]) {
-    for (let i = 0; i < 20; i++) {
-      const before = await selectedText(page);
-      if (before.includes(title)) return;
-      await page.keyboard.press(key);
-      if ((await selectedText(page)) === before) break;
-    }
-  }
-  await expect(selectedRow(page)).toContainText(title);
 }
 
 /** A colour as the browser's normalised `rgb(...)` string. */
@@ -761,8 +734,12 @@ test("AC-13: the counter is quiet and accessible", async ({ page }) => {
   });
   await open(page);
   await expectCounts(page, { high: 2, medium: 1, low: 1 });
-  await expect(level(page, "high")).toHaveAttribute("aria-label", "2 high priority open tasks");
-  await expect(level(page, "medium")).toHaveAttribute("aria-label", "1 medium priority open task");
+  await expect(counter(page).getByRole("img", { name: "2 high priority open tasks" })).toHaveCount(
+    1,
+  );
+  await expect(counter(page).getByRole("img", { name: "1 medium priority open task" })).toHaveCount(
+    1,
+  );
 
   // A click on each level changes nothing.
   await selectRow(page, "Medium one");

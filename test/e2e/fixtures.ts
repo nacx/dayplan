@@ -335,6 +335,46 @@ export function disclosure(row: Locator): Locator {
   return row.getByRole("button", { name: "Notes", exact: true });
 }
 
+/** Completes a task through the API, at the core's current time. */
+export async function seedComplete(page: Page, id: string): Promise<void> {
+  await rpc(page, "CompleteTask", { clientId: SEED, taskId: id });
+}
+
+/** Links `dependent` to `prereq` through the API: "dependent <kind> prereq". */
+export async function seedLink(
+  page: Page,
+  dependent: string,
+  prereq: string,
+  kind: "LINK_KIND_BLOCKED_BY" | "LINK_KIND_DEPENDS_ON",
+): Promise<void> {
+  await rpc(page, "LinkTasks", {
+    clientId: SEED,
+    taskId: dependent,
+    prerequisiteTaskId: prereq,
+    kind,
+  });
+}
+
+/**
+ * Selects the row named `title` (exactly) from the keyboard: j down to the last row, then k up,
+ * so the row may sit above or below the selection (or there may be none yet).
+ */
+export async function selectRow(page: Page, title: string): Promise<void> {
+  const selected = page.getByRole("option", { selected: true });
+  const target = page.getByRole("option", { name: title, exact: true, selected: true });
+  const current = async () =>
+    (await selected.count()) ? await selected.first().getAttribute("id") : null;
+  for (const key of ["j", "k"]) {
+    for (let i = 0; i < 20; i++) {
+      if (await target.count()) return;
+      const before = await current();
+      await page.keyboard.press(key);
+      if ((await current()) === before) break;
+    }
+  }
+  await expect(target).toHaveCount(1);
+}
+
 /** A report the UI sent to the core's log (apphttp.Report). */
 export type Report = {
   kind: "error" | "warn" | "ready";

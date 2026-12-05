@@ -37,7 +37,14 @@
 {#if total > 0}
   <span class="priorities" role="group" aria-label="Open tasks by priority">
     {#each LEVELS as level (level)}
-      <span class="level" data-priority={level} aria-label={name(level)} title={name(level)}>
+      <!-- An image with its name, like the rows' glyphs: a bare span can't carry one. -->
+      <span
+        class="level"
+        role="img"
+        data-priority={level}
+        aria-label={name(level)}
+        title={name(level)}
+      >
         <svg viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" /></svg>
         {counts[level]}
       </span>
