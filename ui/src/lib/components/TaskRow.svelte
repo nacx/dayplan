@@ -799,13 +799,33 @@
   .disclosure svg {
     transition: transform var(--motion-fast) var(--ease);
   }
+  /* The notes sit under the title, with a hairline rule under the check (option C). */
   .notes {
+    position: relative;
     margin-top: var(--space-1);
     padding-left: calc(17px + var(--space-3));
     min-width: 0;
     font-size: var(--text-sm);
     line-height: var(--line);
     color: var(--text);
+  }
+  .compact .notes {
+    padding-left: calc(17px + 6px);
+  }
+  /* The margin rule, on the check's centre line: the accent while the raw text is edited. */
+  .notes::before {
+    content: "";
+    position: absolute;
+    left: calc((17px - var(--glyph-stroke)) / 2);
+    top: 2px;
+    bottom: 2px;
+    width: var(--glyph-stroke);
+    border-radius: 2px;
+    background: var(--separator);
+    transition: background var(--motion-fast) var(--ease);
+  }
+  .notes.editing::before {
+    background: var(--accent);
   }
   .field {
     all: unset;
@@ -814,6 +834,14 @@
     width: 100%;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    animation: field-in var(--motion-fast) var(--ease);
+  }
+  @keyframes field-in {
+    from {
+      opacity: 0.4;
+    }
   }
   .field::placeholder {
     color: var(--text-faint);

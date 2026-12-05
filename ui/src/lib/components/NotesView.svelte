@@ -137,6 +137,12 @@
 ></div>
 
 <style>
+  /*
+    Option C, the margin rule (docs/design.md): quiet prose in the row's type, headings in the
+    header's label style, underlined links, and code and wide tables that scroll inside the notes
+    so they never widen the row. The elements come from renderNotes, so the rules are :global
+    under the notes root.
+  */
   .notes-view {
     min-width: 0;
     overflow-wrap: anywhere;
@@ -146,5 +152,149 @@
     -webkit-user-select: text;
     user-select: text;
     -webkit-user-drag: none;
+    /* Rendering and editing swap in place with a short fade (none under reduced motion). */
+    animation: notes-in var(--motion-fast) var(--ease);
+  }
+  @keyframes notes-in {
+    from {
+      opacity: 0.4;
+    }
+  }
+  .notes-view > :global(:first-child) {
+    margin-top: 0;
+  }
+  .notes-view > :global(:last-child) {
+    margin-bottom: 0;
+  }
+  .notes-view :global(:is(p, ul, ol, blockquote, pre, table, hr)) {
+    margin: 0 0 var(--space-2);
+  }
+  .notes-view :global(:is(ul, ol)) {
+    padding-left: 18px;
+  }
+  .notes-view :global(li > :is(ul, ol)) {
+    margin: 0;
+  }
+  /* Headings, every level: the date header's label. */
+  .notes-view :global(:is(h1, h2, h3, h4, h5, h6)) {
+    margin: var(--space-3) 0 var(--space-1);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+  .notes-view :global(a) {
+    color: var(--text);
+    text-decoration: underline;
+    text-decoration-color: var(--text-faint);
+    text-underline-offset: 2px;
+    cursor: default;
+  }
+  .notes-view :global(a:hover) {
+    color: var(--accent);
+    text-decoration-color: var(--accent);
+  }
+  /* A link whose target isn't allowed: its text, not clickable. */
+  .notes-view :global(.dead) {
+    color: var(--text-muted);
+  }
+  .notes-view :global(code) {
+    padding: 1px var(--space-1);
+    border-radius: 4px;
+    background: var(--surface-hover);
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+  }
+  .notes-view :global(pre) {
+    overflow-x: auto;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius);
+    background: var(--surface-hover);
+    font-family: var(--font-mono);
+  }
+  .notes-view :global(pre code) {
+    padding: 0;
+    background: none;
+    font-size: 0.92em;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+  /* The table scrolls itself, so a wide one stays inside the notes. */
+  .notes-view :global(table) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    overflow-wrap: normal;
+  }
+  .notes-view :global(:is(th, td)) {
+    padding: 3px var(--space-3) 3px 0;
+    border-bottom: 1px solid var(--separator);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .notes-view :global(th) {
+    font-weight: 600;
+  }
+  .notes-view :global(.align-center) {
+    text-align: center;
+  }
+  .notes-view :global(.align-right) {
+    text-align: right;
+  }
+  .notes-view :global(blockquote) {
+    padding-left: var(--space-3);
+    border-left: 2px solid var(--separator);
+    color: var(--text-muted);
+  }
+  .notes-view :global(hr) {
+    border: none;
+    border-top: 1px solid var(--separator);
+  }
+  /* Task items: the row's check, smaller, in the list's indent. */
+  .notes-view :global(li.task) {
+    position: relative;
+    list-style: none;
+  }
+  .notes-view :global(.tick) {
+    position: absolute;
+    left: -21px;
+    top: 2px;
+    display: grid;
+    place-items: center;
+    width: var(--glyph);
+    height: var(--glyph);
+    box-sizing: border-box;
+    margin: 0;
+    border: var(--glyph-stroke) solid var(--text-faint);
+    border-radius: 4.5px;
+    background: transparent;
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: default;
+    transition:
+      background var(--motion-fast) var(--ease),
+      border-color var(--motion-fast) var(--ease);
+  }
+  .notes-view :global(.tick:hover) {
+    border-color: var(--accent);
+  }
+  .notes-view :global(.tick:checked) {
+    border-color: var(--done-check);
+    background: var(--done-check);
+  }
+  .notes-view :global(.tick:checked::after) {
+    content: "";
+    width: 6px;
+    height: 3.5px;
+    border: solid var(--surface);
+    border-width: 0 0 1.6px 1.6px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+  .notes-view :global(li.task.done > span) {
+    color: var(--text-muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--text-faint);
   }
 </style>
