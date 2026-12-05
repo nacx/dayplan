@@ -43,10 +43,29 @@
 </script>
 
 <div class="track" class:fill>
-  <div class="slide" {@attach (el) => pager.bind(el)}>
+  <div
+    class="slide"
+    style:transform={pager.offset ? `translateX(${pager.offset}px)` : undefined}
+    {@attach (el) => pager.bind(el)}
+  >
     <div class="pane" data-page="live" bind:this={live}>
       {@render page(0)}
     </div>
+    {#if pager.peek}
+      <!--
+        The neighbour, one slide distance away (past the clip edge): content only, inert and out
+        of flow, so the track's height stays the live page's.
+      -->
+      <div
+        class="pane peek"
+        data-page="peek"
+        inert
+        aria-hidden="true"
+        style:left="calc({pager.peek} * (100% + 2 * var(--space-1)))"
+      >
+        {@render page(pager.peek)}
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -84,5 +103,13 @@
   /* The slide wrapper: it moves the live page and its neighbour together. */
   .slide {
     position: relative;
+  }
+  /* The peek: beside the live page, as tall as it, cut at its height. */
+  .peek {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
   }
 </style>

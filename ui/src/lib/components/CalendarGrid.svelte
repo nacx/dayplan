@@ -46,7 +46,8 @@
     type Drop,
     type MoveTarget,
   } from "../order";
-  import { capRows, dayName, dayStep, echoes, MONTH_CAP, rowStep } from "../view.svelte";
+  import { FIRST_ROWS } from "../reveal.svelte";
+  import { capRows, dayName, dayStep, echoes, MONTH_CAP, periodOf, rowStep } from "../view.svelte";
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
   import Hints, { type Hint } from "./Hints.svelte";
@@ -94,10 +95,20 @@
   const focusedKey = $derived(dayKey(toPbDate(view.focused)));
   /** The focused day's rows. */
   const focusedRows = $derived(cells.find((c) => c.day === focusedKey)?.rows ?? []);
-  /** The weeks of the grid, seven cells each, in order (one for the week view). */
-  const weeks = $derived(
-    Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7)),
-  );
+  /** The weeks of a grid's cells, seven cells each, in order (one for the week view). */
+  const weeksOf = <T,>(cells: T[]) =>
+    Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+  /** The weeks of the grid. */
+  const weeks = $derived(weeksOf(cells));
+  /**
+   * While a page turns, the neighbouring period beside the shown one (the peek): its focused day
+   * and cells, with the same rule as a step and the same rows as its live page.
+   */
+  const peekFocus = $derived(pager.peek === null ? null : view.neighbour(pager.peek));
+  const peekCells = $derived(peekFocus ? cellsOf(periodOf(view.mode, peekFocus).days) : []);
+  const peekEchoed = $derived(echoes(peekCells));
+  /** A peek cell's callbacks: the peek is inert, its cells only show. */
+  const NOOP = () => {};
   /** The weekday names over the month's columns, Monday first. */
   const weekdays = $derived(
     cells.slice(0, 7).map((c) => c.date.toLocaleDateString(undefined, { weekday: "short" })),
@@ -579,32 +590,99 @@
 <!--
   Only the cells scroll (AC-29): the month's weeks in one region under the fixed weekday row, and
   each week column on its own under its heading (DayCell), the columns as tall as the window
-  allows.
+  allows. The live page holds the selection, the edits, the new-task line and the expanded week; the peek
+  (dir ±1) shows its cells only, inert: the month's in a plain clipped box, the week's columns
+  each with its first rows.
 -->
 {#snippet page(dir: PageDir | 0)}
   {#if view.mode === "month"}
-    <!-- The weekday row's height: it sizes the row and keeps scrolled-to rows below it. -->
-    <ScrollRegion --sticky-top="17px">
-      <div class="grid month">
-        <span class="wk corner"></span>
-        {#each weekdays as name, i (i)}
-          <span class="weekday" aria-hidden="true">{name}</span>
-        {/each}
-        {#each weeks as week (week[0].day)}
-          <span class="wk" title="Week {isoWeek(week[0].date)}">W{isoWeek(week[0].date)}</span>
-          {#each week as c (c.day)}
-            {@render dayCell(c, week[0].day)}
-          {/each}
-        {/each}
+    {#if dir === 0}
+      <!-- The weekday row's height: it sizes the row and keeps scrolled-to rows below it. -->
+      <ScrollRegion --sticky-top="17px">
+        {@render monthGrid(weeks, month, dir)}
+      </ScrollRegion>
+    {:else if peekFocus}
+      <div class="peek" style:--sticky-top="17px">
+        {@render monthGrid(weeksOf(peekCells), peekFocus.getMonth(), dir)}
       </div>
-    </ScrollRegion>
+    {/if}
   {:else}
     <div class="grid week">
-      {#each cells as c (c.day)}
-        {@render dayCell(c, cells[0].day)}
+      {#each dir === 0 ? cells : peekCells as c (c.day)}
+        {@render cell(c, cells[0].day, dir)}
       {/each}
     </div>
   {/if}
+{/snippet}
+
+{#snippet monthGrid(weeks: (typeof cells)[], month: number, dir: PageDir | 0)}
+  <div class="grid month">
+    <span class="wk corner"></span>
+    {#each weekdays as name, i (i)}
+      <span class="weekday" aria-hidden="true">{name}</span>
+    {/each}
+    {#each weeks as week (week[0].day)}
+      <span class="wk" title="Week {isoWeek(week[0].date)}">W{isoWeek(week[0].date)}</span>
+      {#each week as c (c.day)}
+        {#if dir === 0}
+          {@render dayCell(c, week[0].day)}
+        {:else}
+          {@render peekCell(c, month)}
+        {/if}
+      {/each}
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet cell(c: (typeof cells)[number], week: string, dir: PageDir | 0)}
+  {#if dir === 0}
+    {@render dayCell(c, week)}
+  {:else}
+    {@render peekCell(c, month)}
+  {/if}
+{/snippet}
+
+<!--
+  A peek's cell: its rows as on its live page (a month card's first MONTH_CAP, a week column's
+  first FIRST_ROWS), with no selection, edit, drop indicator or new-task line.
+-->
+{#snippet peekCell(c: (typeof cells)[number], month: number)}
+  {@const isMonth = view.mode === "month"}
+  <DayCell
+    {store}
+    day={c.date}
+    {today}
+    rows={isMonth ? c.rows : c.rows.slice(0, FIRST_ROWS)}
+    cap={isMonth ? MONTH_CAP : null}
+    month={isMonth}
+    expanded={false}
+    wide={!isMonth && peekFocus !== null && c.day === dayKey(toPbDate(peekFocus))}
+    focused={false}
+    dimmed={isMonth && c.date.getMonth() !== month}
+    echoes={peekEchoed}
+    selectedId={null}
+    editingId={null}
+    expandedId={null}
+    leaving={(id) => grace.leaving.has(id) && !store.showCompleted}
+    dropAt={null}
+    adding={false}
+    addAfter={null}
+    more={false}
+    {actions}
+    query={filter.query}
+    onselectday={NOOP}
+    onselect={NOOP}
+    onedit={NOOP}
+    oncommit={NOOP}
+    oncancel={NOOP}
+    onexpand={NOOP}
+    ondelete={NOOP}
+    onexpandweek={NOOP}
+    onaddopen={NOOP}
+    onadd={NOOP}
+    onaddkeydown={NOOP}
+    onaddclose={NOOP}
+  />
 {/snippet}
 
 <PageTrack {pager} fill={view.mode === "week"} bind:live {page} />
@@ -644,6 +722,11 @@
   }
   .grid.month > :global(.cell) {
     min-height: 92px;
+  }
+  /* The month peek: cut at the live page's height, like the region scrolled to its top. */
+  .peek {
+    min-height: 0;
+    overflow: hidden;
   }
   .weekday,
   .wk {

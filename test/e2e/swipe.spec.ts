@@ -719,7 +719,7 @@ test.describe("with reduced motion", () => {
   });
 
   // AC-15, AC-17: under reduced motion → and › change page instantly, with no slide.
-  test.fixme("AC-17: keys and buttons switch the page instantly", async ({ page }) => {
+  test("AC-17: keys and buttons switch the page instantly", async ({ page }) => {
     await open(page);
     const read = await watchMotion(page);
 
