@@ -46,6 +46,7 @@
     type Drop,
     type MoveTarget,
   } from "../order";
+  import { priorityCounts, type PriorityCounts } from "../priority";
   import { FIRST_ROWS } from "../reveal.svelte";
   import { capRows, dayName, dayStep, echoes, MONTH_CAP, periodOf, rowStep } from "../view.svelte";
   import CommandBar from "./CommandBar.svelte";
@@ -76,8 +77,8 @@
     filter: Filter;
     /** The current day. */
     today: Date;
-    /** The view's header, shown below the bar. */
-    header: Snippet;
+    /** The view's header, shown below the bar; given the period's open tasks per priority. */
+    header: Snippet<[PriorityCounts]>;
   } = $props();
 
   /** The cells of `days`, in grid order: each day, its key and its rows (forDay, filtered). */
@@ -137,7 +138,13 @@
   /** The focused day's rows on screen. */
   const shownRows = $derived(onScreen(focusedRows, view.focused));
   /** The tasks shown in the period's cells, each once (an echo or a row under the cap counts). */
-  const periodTasks = $derived(new Set(cells.flatMap((c) => c.rows.map((t) => t.id))).size);
+  const periodUnique = $derived(
+    new Map(cells.flatMap((c) => c.rows.map((t) => [t.id, t] as const))),
+  );
+  /** How many tasks the period's cells show. */
+  const periodTasks = $derived(periodUnique.size);
+  /** The period's open tasks per priority, for the header's counter. */
+  const priorities = $derived(priorityCounts(periodUnique.values()));
   /** The key hints below the grid. */
   const hints = $derived<Hint[]>([
     { keys: ["↑", "↓"], label: "select" },
@@ -549,7 +556,7 @@
 
 <svelte:window onkeydown={keydown} onpointerdown={() => (run = null)} />
 
-{@render header()}
+{@render header(priorities)}
 
 {#snippet dayCell(c: (typeof cells)[number], week: string)}
   {@const isMonth = view.mode === "month"}

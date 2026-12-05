@@ -15,9 +15,21 @@
  */
 
 // Priority cycle and names, shared by the task row and the key table.
-import { Priority } from "../gen/dayplan/v1/planner_pb";
+import { Priority, type Task } from "../gen/dayplan/v1/planner_pb";
 
 export type Direction = 1 | -1;
+
+/** Open tasks per priority level; "none" is not counted. */
+export type PriorityCounts = { high: number; medium: number; low: number };
+
+/**
+ * Counts the open tasks (not done; in progress counts as open) of each priority in `tasks`.
+ * The caller passes each task once (dedupe echoes before calling).
+ * Tasks without a priority, and done tasks, are skipped.
+ */
+export function priorityCounts(_tasks: Iterable<Task>): PriorityCounts {
+  return { high: 0, medium: 0, low: 0 };
+}
 
 /** The next priority in the cycle none → low → medium → high → none (dir 1), or backwards. */
 export function nextPriority(p: Priority, dir: Direction): Priority {

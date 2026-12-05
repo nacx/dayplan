@@ -77,6 +77,7 @@
   import { createFlip, reordered, type Shown } from "../flip";
   import { isTextField } from "../keys";
   import { dragDrop, keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
+  import { priorityCounts, type PriorityCounts } from "../priority";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import type { Pager } from "../pager.svelte";
@@ -123,8 +124,11 @@
     grace: Grace;
     /** The bar's `/` filter, shared by every view. */
     filter: Filter;
-    /** The day's header, shown below the bar; given the counts of open and in-progress tasks. */
-    header: Snippet<[{ open: number; doing: number }]>;
+    /**
+     * The day's header, shown below the bar; given the counts of open and in-progress tasks, and
+     * the open tasks shown per priority.
+     */
+    header: Snippet<[{ open: number; doing: number }, PriorityCounts]>;
   } = $props();
 
   /** The day shown. */
@@ -136,6 +140,8 @@
   /** The visible rows: each top-level task followed by its visible subtasks, filtered. */
   const rows = $derived(store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query));
   const tasks = $derived(rows.map((r) => r.task));
+  /** The open tasks shown per priority (after the filter), for the header's counter. */
+  const priorities = $derived(priorityCounts(tasks));
   /** How many shown tasks the filter matched (not their context, nor a match's subtasks). */
   const matching = $derived(tasks.filter((t) => matches(t, filter.query)).length);
   /** A peek row's callbacks: the peek is inert, its rows only show. */
@@ -695,7 +701,7 @@
   onleave={(to) => select(to === "first" ? firstMatch() : tasks.length - 1)}
 />
 
-{@render header({ open, doing })}
+{@render header({ open, doing }, priorities)}
 
 <!--
   The live page scrolls in its region and holds the selection, the edit, the open notes, the drop
