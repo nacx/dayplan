@@ -391,7 +391,8 @@ test("AC-8: links open outside the app", async ({ page }) => {
   expect(page.context().pages()).toHaveLength(1);
   await expect(view).toBeVisible();
   await expect(field(page)).toHaveCount(0);
-  await expect(listRows(page)).toHaveText(["Read"]);
+  await expect(listRows(page)).toHaveCount(1);
+  await expect(listRows(page)).toHaveAccessibleName("Read");
 });
 
 // AC-8 (edge): when the default handler can't open the URL, nothing happens in the app and no
@@ -861,7 +862,8 @@ test("AC-18: dragging to select text keeps the notes rendered", async ({ page })
   const selected = await page.evaluate(() => window.getSelection()?.toString() ?? "");
   expect(selected.length).toBeGreaterThan(5);
   expect(sentence).toContain(selected.trim());
-  await expect(listRows(page)).toHaveText(["Selectable"]);
+  await expect(listRows(page)).toHaveCount(1);
+  await expect(listRows(page)).toHaveAccessibleName("Selectable");
 });
 
 /** The notes for AC-19: a heading, a link, inline code, a code block, a blockquote and a table. */
