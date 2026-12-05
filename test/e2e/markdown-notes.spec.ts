@@ -29,19 +29,17 @@
 // intercept and answer, so nothing leaves the test.
 import type { Locator, Page } from "@playwright/test";
 import { cell, cellRow, hints, listRows, open, tab, TUE } from "./calendar";
-import { expect, pbDate, rpc, SEED, seedTask, test } from "./fixtures";
-
-/** Sets a task's notes through the API under the seed client (no UI undo history). */
-async function setNotes(page: Page, id: string, notes: string): Promise<void> {
-  await rpc(page, "UpdateTask", { clientId: SEED, task: { id, notes }, updateMask: "notes" });
-}
-
-/** Adds a task on `day` (today by default) with `notes`, through the API, and returns its ID. */
-async function seedNotes(page: Page, title: string, notes: string, day = TUE): Promise<string> {
-  const id = await seedTask(page, title, day);
-  if (notes !== "") await setNotes(page, id, notes);
-  return id;
-}
+import {
+  disclosure,
+  expect,
+  notesField,
+  pbDate,
+  renderedNotes,
+  rpc,
+  seedNotes,
+  setNotes,
+  test,
+} from "./fixtures";
 
 /** The notes of task `id` (on `day`) as the core stores them. */
 async function storedNotes(page: Page, id: string, day = TUE): Promise<string> {
@@ -52,21 +50,6 @@ async function storedNotes(page: Page, id: string, day = TUE): Promise<string> {
   const task = res.tasks?.find((t) => t.id === id);
   if (!task) throw new Error(`task ${id} not in the snapshot of ${day}`);
   return task.notes ?? "";
-}
-
-/** The rendered notes of the expanded row (inside `scope`, the page by default). */
-function rendered(scope: Page | Locator): Locator {
-  return scope.getByRole("group", { name: "Notes", exact: true });
-}
-
-/** The raw-text notes field of the expanded row (inside `scope`, the page by default). */
-function field(scope: Page | Locator): Locator {
-  return scope.getByRole("textbox", { name: "Notes", exact: true });
-}
-
-/** The notes disclosure of `row`. */
-function disclosure(row: Locator): Locator {
-  return row.getByRole("button", { name: "Notes", exact: true });
 }
 
 /** Opens the list, selects its first row and expands it with Shift+Enter. */
@@ -122,13 +105,18 @@ async function handedOff(page: Page, status = 200): Promise<string[]> {
 // AC-1: Shift+Enter shows the notes rendered (heading, bold, emphasis, a two-item list), with no
 // raw markers and no editing field, and the rendered notes have keyboard focus.
 test("AC-1: notes are rendered on expand with Shift+Enter and focused", async ({ page }) => {
-  await seedNotes(page, "Plan the week", "# Plan\n\nSome **bold** and *em* text\n\n- one\n- two");
+  await seedNotes(
+    page,
+    "Plan the week",
+    "# Plan\n\nSome **bold** and *em* text\n\n- one\n- two",
+    TUE,
+  );
   await openExpanded(page);
 
-  const notes = rendered(page);
+  const notes = renderedNotes(page);
   await expect(notes).toBeVisible();
   await expect(notes).toBeFocused();
-  await expect(field(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   await expect(notes.getByRole("heading", { name: "Plan", exact: true })).toBeVisible();
   await expect(notes.locator("strong")).toHaveText("bold");
   await expect(notes.locator("em")).toHaveText("em");
@@ -143,24 +131,24 @@ test("AC-1: notes are rendered on expand with Shift+Enter and focused", async ({
 
 // AC-1: a click on the disclosure expands the row with its notes rendered too.
 test("AC-1: notes are rendered on expand with the disclosure", async ({ page }) => {
-  await seedNotes(page, "Plan the week", "Some **bold** text");
+  await seedNotes(page, "Plan the week", "Some **bold** text", TUE);
   await open(page);
   const row = listRows(page).filter({ hasText: "Plan the week" });
 
   await disclosure(row).click();
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
-  await expect(rendered(row).locator("strong")).toHaveText("bold");
-  await expect(field(page)).toHaveCount(0);
+  await expect(renderedNotes(row).locator("strong")).toHaveText("bold");
+  await expect(notesField(page)).toHaveCount(0);
 });
 
 // AC-20: a collapsed row with notes renders nothing of them.
 test("AC-20: collapsed rows render no notes", async ({ page }) => {
-  await seedNotes(page, "First", "# Secret heading\n\n- hidden item");
-  await seedNotes(page, "Second", "Some **hidden bold**");
+  await seedNotes(page, "First", "# Secret heading\n\n- hidden item", TUE);
+  await seedNotes(page, "Second", "Some **hidden bold**", TUE);
   await open(page);
   await expect(listRows(page)).toHaveText(["First", "Second"]);
 
-  await expect(rendered(page)).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(0);
   await expect(page.getByText("Secret heading")).toHaveCount(0);
   await expect(page.getByText("hidden bold")).toHaveCount(0);
   await expect(listRows(page).locator("strong, h1, ul ul")).toHaveCount(0);
@@ -199,10 +187,10 @@ test("AC-2: lists, blockquote, code, rule, table, strikethrough, tasks and links
     "",
     "See https://example.com/page for more.",
   ].join("\n");
-  await seedNotes(page, "Everything", notes);
+  await seedNotes(page, "Everything", notes, TUE);
   await openExpanded(page);
 
-  const view = rendered(page);
+  const view = renderedNotes(page);
   await expect(view).toBeVisible();
   await expect(view.locator("ol")).toHaveCount(2);
   await expect(view.locator("ol > li ul > li")).toHaveText("nested bullet");
@@ -231,10 +219,10 @@ test("AC-2: lists, blockquote, code, rule, table, strikethrough, tasks and links
 
 // AC-2 (edge): entities and backslash escapes render per CommonMark.
 test("AC-2: entities and backslash escapes render per CommonMark", async ({ page }) => {
-  await seedNotes(page, "Escapes", "&copy; 2026 and \\*not emphasis\\*");
+  await seedNotes(page, "Escapes", "&copy; 2026 and \\*not emphasis\\*", TUE);
   await openExpanded(page);
 
-  const view = rendered(page);
+  const view = renderedNotes(page);
   await expect(view).toHaveText("© 2026 and *not emphasis*");
   await expect(view.locator("em")).toHaveCount(0);
 });
@@ -242,55 +230,55 @@ test("AC-2: entities and backslash escapes render per CommonMark", async ({ page
 // AC-3: a click on the rendered text (not a link or a checkbox) edits the exact stored Markdown.
 test("AC-3: a click on the rendered text edits the raw notes in place", async ({ page }) => {
   const notes = "Call **Ann** about the trip\n\n- [ ] book [hotel](https://example.com/h)";
-  await seedNotes(page, "Trip", notes);
+  await seedNotes(page, "Trip", notes, TUE);
   await openExpanded(page);
   const row = listRows(page).filter({ hasText: "Trip" });
-  await expect(rendered(row)).toBeVisible();
+  await expect(renderedNotes(row)).toBeVisible();
 
-  await rendered(row).getByText("about the trip").click();
-  await expect(rendered(page)).toHaveCount(0);
-  await expect(field(row)).toBeVisible();
-  await expect(field(row)).toHaveValue(notes);
-  await expect(field(row)).toBeFocused();
+  await renderedNotes(row).getByText("about the trip").click();
+  await expect(renderedNotes(page)).toHaveCount(0);
+  await expect(notesField(row)).toBeVisible();
+  await expect(notesField(row)).toHaveValue(notes);
+  await expect(notesField(row)).toBeFocused();
 });
 
 // AC-3: a click on a link or a task-list checkbox does not enter editing.
 test("AC-3: clicks on a link or a checkbox don't edit", async ({ page }) => {
   await handedOff(page);
-  await seedNotes(page, "Trip", "Read [the guide](https://example.com/g)\n\n- [ ] pack");
+  await seedNotes(page, "Trip", "Read [the guide](https://example.com/g)\n\n- [ ] pack", TUE);
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
 
   await view.getByRole("link", { name: "the guide" }).click();
   await expect(view).toBeVisible();
-  await expect(field(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
 
   await view.getByRole("checkbox", { name: "Done" }).click();
   await expect(view).toBeVisible();
-  await expect(field(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
 });
 
 // AC-4: Enter on the focused rendered notes edits the stored Markdown, focused.
 test("AC-4: Enter on the rendered notes edits the raw notes", async ({ page }) => {
   const notes = "# Plan\n\n- one\n- two";
-  await seedNotes(page, "Plan", notes);
+  await seedNotes(page, "Plan", notes, TUE);
   await openExpanded(page);
-  await expect(rendered(page)).toBeFocused();
+  await expect(renderedNotes(page)).toBeFocused();
 
   await page.keyboard.press("Enter");
-  await expect(rendered(page)).toHaveCount(0);
-  await expect(field(page)).toHaveValue(notes);
-  await expect(field(page)).toBeFocused();
+  await expect(renderedNotes(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveValue(notes);
+  await expect(notesField(page)).toBeFocused();
   // Enter edited the notes and did nothing else: the title isn't being edited.
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
 });
 
 // AC-5: leaving the field saves the change and renders the notes again.
 test("AC-5: leaving the field saves and renders the notes", async ({ page }) => {
-  const id = await seedNotes(page, "List", "- one\n- two");
+  const id = await seedNotes(page, "List", "- one\n- two", TUE);
   await openExpanded(page);
   await page.keyboard.press("Enter");
-  const f = field(page);
+  const f = notesField(page);
   await expect(f).toBeFocused();
 
   await caretToEnd(f);
@@ -299,8 +287,8 @@ test("AC-5: leaving the field saves and renders the notes", async ({ page }) => 
   await expect(f).toHaveValue("- one\n- **two**");
 
   await clickElsewhere(page);
-  await expect(field(page)).toHaveCount(0);
-  const view = rendered(page);
+  await expect(notesField(page)).toHaveCount(0);
+  const view = renderedNotes(page);
   await expect(view).toBeVisible();
   await expect(view.locator("strong")).toHaveText("two");
   await expect(view.getByRole("listitem")).toHaveText(["one", "two"]);
@@ -310,16 +298,16 @@ test("AC-5: leaving the field saves and renders the notes", async ({ page }) => 
 // AC-6: Esc while editing saves, renders, keeps the row expanded with the rendered notes
 // focused; a second Esc collapses the row.
 test("AC-6: Esc while editing renders the notes, a second Esc collapses", async ({ page }) => {
-  const id = await seedNotes(page, "List", "- one");
+  const id = await seedNotes(page, "List", "- one", TUE);
   await openExpanded(page);
   const row = listRows(page).filter({ hasText: "List" });
   await page.keyboard.press("Enter");
-  await caretToEnd(field(page));
+  await caretToEnd(notesField(page));
   await page.keyboard.type("\n- three");
 
   await page.keyboard.press("Escape");
-  await expect(field(page)).toHaveCount(0);
-  const view = rendered(row);
+  await expect(notesField(page)).toHaveCount(0);
+  const view = renderedNotes(row);
   await expect(view).toBeVisible();
   await expect(view).toBeFocused();
   await expect(view.getByRole("listitem")).toHaveText(["one", "three"]);
@@ -327,8 +315,8 @@ test("AC-6: Esc while editing renders the notes, a second Esc collapses", async 
   await expect.poll(() => storedNotes(page, id)).toBe("- one\n- three");
 
   await page.keyboard.press("Escape");
-  await expect(rendered(page)).toHaveCount(0);
-  await expect(field(page)).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "false");
   await expect(row).toBeFocused();
   await expect(listRows(page)).toHaveText(["List"]);
@@ -341,21 +329,21 @@ for (const [kind, notes] of [
   ["whitespace-only", "  \n\t\n "],
 ] as const) {
   test(`AC-7: ${kind} notes open the editing field directly`, async ({ page }) => {
-    const id = await seedNotes(page, "Errand", notes);
+    const id = await seedNotes(page, "Errand", notes, TUE);
     await openExpanded(page);
 
-    const f = field(page);
+    const f = notesField(page);
     await expect(f).toBeVisible();
     await expect(f).toBeFocused();
     await expect(f).toHaveAttribute("placeholder", "Notes");
     await expect(f).toHaveValue(notes);
-    await expect(rendered(page)).toHaveCount(0);
+    await expect(renderedNotes(page)).toHaveCount(0);
 
     await clickElsewhere(page);
     await expect(f).toBeVisible();
     await expect(f).not.toBeFocused();
     await expect(f).toHaveAttribute("placeholder", "Notes");
-    await expect(rendered(page)).toHaveCount(0);
+    await expect(renderedNotes(page)).toHaveCount(0);
     expect((await storedNotes(page, id)).trim()).toBe("");
   });
 }
@@ -364,10 +352,10 @@ for (const [kind, notes] of [
 // planner and the notes stay rendered. A Cmd+click and Enter on the focused link do the same.
 test("AC-8: links open outside the app", async ({ page }) => {
   const urls = await handedOff(page);
-  await seedNotes(page, "Read", "Go to [site](https://example.com/a) today");
+  await seedNotes(page, "Read", "Go to [site](https://example.com/a) today", TUE);
   await openExpanded(page);
   const start = page.url();
-  const view = rendered(page);
+  const view = renderedNotes(page);
   const link = view.getByRole("link", { name: "site", exact: true });
   await expect(link).toHaveAttribute("href", "https://example.com/a");
 
@@ -376,7 +364,7 @@ test("AC-8: links open outside the app", async ({ page }) => {
   expect(page.url()).toBe(start);
   expect(page.context().pages()).toHaveLength(1);
   await expect(view).toBeVisible();
-  await expect(field(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
 
   await link.click({ modifiers: ["Meta"] });
   await expect.poll(() => urls).toEqual(["https://example.com/a", "https://example.com/a"]);
@@ -390,7 +378,7 @@ test("AC-8: links open outside the app", async ({ page }) => {
   expect(page.url()).toBe(start);
   expect(page.context().pages()).toHaveLength(1);
   await expect(view).toBeVisible();
-  await expect(field(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   await expect(listRows(page)).toHaveCount(1);
   await expect(listRows(page)).toHaveAccessibleName("Read");
 });
@@ -399,14 +387,14 @@ test("AC-8: links open outside the app", async ({ page }) => {
 // error is shown (the noErrors fixture also checks that the UI reported none).
 test("AC-8: a URL the system can't open shows no error", async ({ page }) => {
   const urls = await handedOff(page, 500);
-  await seedNotes(page, "Chat", "Ping [team](slack://open) now");
+  await seedNotes(page, "Chat", "Ping [team](slack://open) now", TUE);
   await openExpanded(page);
   const start = page.url();
 
-  await rendered(page).getByRole("link", { name: "team" }).click();
+  await renderedNotes(page).getByRole("link", { name: "team" }).click();
   await expect.poll(() => urls).toEqual(["slack://open"]);
   expect(page.url()).toBe(start);
-  await expect(rendered(page)).toBeVisible();
+  await expect(renderedNotes(page)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -426,10 +414,10 @@ test("AC-9: allowed and denied link targets", async ({ page }) => {
     "- [rel](./relative)",
     "- [https://example.com/looks-safe](javascript:alert(2))",
   ].join("\n");
-  await seedNotes(page, "Links", notes);
+  await seedNotes(page, "Links", notes, TUE);
   await openExpanded(page);
   const start = page.url();
-  const view = rendered(page);
+  const view = renderedNotes(page);
   await expect(view).toBeVisible();
 
   await expect(view.locator("a")).toHaveCount(2);
@@ -471,9 +459,10 @@ test("AC-10: autolinks", async ({ page }) => {
     page,
     "Autolinks",
     "Site https://example.com here\n\nHost www.example.com here\n\nMail me@example.com here",
+    TUE,
   );
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
 
   await expect(view.getByRole("link")).toHaveCount(3);
   await expect(view.getByRole("link", { name: "https://example.com" })).toHaveAttribute(
@@ -493,9 +482,9 @@ test("AC-10: autolinks", async ({ page }) => {
 // AC-11: a click on a task-list checkbox flips that item in the stored notes at once, the notes
 // stay rendered, and Cmd+Z restores it.
 test("AC-11: a task-list checkbox toggles its line and undoes", async ({ page }) => {
-  const id = await seedNotes(page, "Shopping", "- [ ] buy milk\n- [x] call Ann");
+  const id = await seedNotes(page, "Shopping", "- [ ] buy milk\n- [x] call Ann", TUE);
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
   const milk = view.getByRole("listitem").filter({ hasText: "buy milk" }).getByRole("checkbox");
   const ann = view.getByRole("listitem").filter({ hasText: "call Ann" }).getByRole("checkbox");
   await expect(milk).not.toBeChecked();
@@ -505,21 +494,21 @@ test("AC-11: a task-list checkbox toggles its line and undoes", async ({ page })
   await expect(milk).toBeChecked();
   await expect(ann).toBeChecked();
   await expect(view).toBeVisible();
-  await expect(field(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   await expect.poll(() => storedNotes(page, id)).toBe("- [x] buy milk\n- [x] call Ann");
 
   await page.keyboard.press("Meta+z");
   await expect.poll(() => storedNotes(page, id)).toBe("- [ ] buy milk\n- [x] call Ann");
   await expect(milk).not.toBeChecked();
   await expect(ann).toBeChecked();
-  await expect(rendered(page)).toBeVisible();
+  await expect(renderedNotes(page)).toBeVisible();
 });
 
 // AC-11 (edge): with several identical task lines, only the clicked one flips.
 test("AC-11: only the clicked one of identical task lines flips", async ({ page }) => {
-  const id = await seedNotes(page, "Twins", "- [ ] same\n- [ ] same\n- [ ] same");
+  const id = await seedNotes(page, "Twins", "- [ ] same\n- [ ] same\n- [ ] same", TUE);
   await openExpanded(page);
-  const checks = rendered(page).getByRole("checkbox", { name: "Done" });
+  const checks = renderedNotes(page).getByRole("checkbox", { name: "Done" });
   await expect(checks).toHaveCount(3);
 
   await checks.nth(1).click();
@@ -532,9 +521,9 @@ test("AC-11: only the clicked one of identical task lines flips", async ({ page 
 // AC-11 + AC-16 (edge): a toggle after another client changed the notes applies to the notes as
 // shown, and saves like any edit.
 test("AC-11: a toggle applies to the notes as changed by another client", async ({ page }) => {
-  const id = await seedNotes(page, "Chores", "- [ ] a\n- [ ] b");
+  const id = await seedNotes(page, "Chores", "- [ ] a\n- [ ] b", TUE);
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
   await expect(view.getByRole("checkbox", { name: "Done" })).toHaveCount(2);
 
   await setNotes(page, id, "- [ ] a\n- [ ] b\n- [ ] c");
@@ -556,9 +545,10 @@ test("AC-12: images render as links and never load", async ({ page }) => {
     page,
     "Pictures",
     "![logo](https://example.com/logo.png)\n\n![](https://example.com/bare.png)",
+    TUE,
   );
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
 
   await expect(view.getByRole("link", { name: "logo", exact: true })).toHaveAttribute(
     "href",
@@ -582,9 +572,9 @@ test("AC-13: raw HTML is literal text", async ({ page }) => {
     '<iframe src="https://example.com"></iframe>',
   ];
   await page.route("https://example.com/**", (route) => route.abort());
-  await seedNotes(page, "Markup", `Inline ${html[0]} here\n\n${html.slice(1).join("\n\n")}`);
+  await seedNotes(page, "Markup", `Inline ${html[0]} here\n\n${html.slice(1).join("\n\n")}`, TUE);
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
 
   await expect(view).toBeVisible();
   for (const s of html) await expect(view).toContainText(s);
@@ -612,9 +602,9 @@ test("AC-14: rendered notes hold only allowed elements and links", async ({ page
     '<iframe src="https://example.com"></iframe>\n\n<div style="color:red" onclick="x()">d</div>',
   ].join("\n\n");
   await page.route("https://example.com/**", (route) => route.abort());
-  await seedNotes(page, "Hostile", notes);
+  await seedNotes(page, "Hostile", notes, TUE);
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
   await expect(view.locator("h1, h2, h3, h4, h5, h6").first()).toBeVisible();
 
   const found = await view.evaluate((root) => {
@@ -653,7 +643,7 @@ for (const [view, key] of [
   test(`AC-15: notes in the ${view.toLowerCase()} behave as in the list`, async ({ page }) => {
     const urls = await handedOff(page);
     const notes = "Plan **bold** ahead\n\nSee [site](https://example.com/a)";
-    const id = await seedNotes(page, "Cell task", notes);
+    const id = await seedNotes(page, "Cell task", notes, TUE);
     await open(page);
     await page.keyboard.press(key);
     await expect(tab(page, view)).toHaveAttribute("aria-selected", "true");
@@ -664,11 +654,11 @@ for (const [view, key] of [
     // AC-1: rendered on expand, focused, no field.
     await page.keyboard.press("j");
     await page.keyboard.press("Shift+Enter");
-    const shown = rendered(today);
+    const shown = renderedNotes(today);
     await expect(shown).toBeVisible();
     await expect(shown).toBeFocused();
     await expect(shown.locator("strong")).toHaveText("bold");
-    await expect(field(page)).toHaveCount(0);
+    await expect(notesField(page)).toHaveCount(0);
     const start = page.url();
 
     // AC-8: a link opens outside, the notes stay rendered.
@@ -680,33 +670,33 @@ for (const [view, key] of [
 
     // AC-3: a click on the text edits the raw notes in place.
     await shown.getByText("ahead").click();
-    await expect(field(today)).toBeFocused();
-    await expect(field(today)).toHaveValue(notes);
+    await expect(notesField(today)).toBeFocused();
+    await expect(notesField(today)).toHaveValue(notes);
 
     // AC-5: leaving saves and renders.
-    await caretToEnd(field(today));
+    await caretToEnd(notesField(today));
     await page.keyboard.type("\n\nMore *later*");
     await clickElsewhere(page);
-    await expect(field(page)).toHaveCount(0);
-    await expect(rendered(today).locator("em")).toHaveText("later");
+    await expect(notesField(page)).toHaveCount(0);
+    await expect(renderedNotes(today).locator("em")).toHaveText("later");
     await expect.poll(() => storedNotes(page, id)).toBe(`${notes}\n\nMore *later*`);
 
     // AC-4 + AC-6: Enter edits; Esc saves, renders and focuses the notes; Esc again collapses.
-    await rendered(today).focus();
+    await renderedNotes(today).focus();
     await page.keyboard.press("Enter");
-    await expect(field(today)).toBeFocused();
-    await caretToEnd(field(today));
+    await expect(notesField(today)).toBeFocused();
+    await caretToEnd(notesField(today));
     await page.keyboard.type(" soon");
     await page.keyboard.press("Escape");
-    await expect(field(page)).toHaveCount(0);
-    await expect(rendered(today)).toBeFocused();
-    await expect(rendered(today)).toContainText("later soon");
+    await expect(notesField(page)).toHaveCount(0);
+    await expect(renderedNotes(today)).toBeFocused();
+    await expect(renderedNotes(today)).toContainText("later soon");
     await expect.poll(() => storedNotes(page, id)).toBe(`${notes}\n\nMore *later* soon`);
     await expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
 
     await page.keyboard.press("Escape");
-    await expect(rendered(page)).toHaveCount(0);
-    await expect(field(page)).toHaveCount(0);
+    await expect(renderedNotes(page)).toHaveCount(0);
+    await expect(notesField(page)).toHaveCount(0);
     await expect(disclosure(row)).toHaveAttribute("aria-expanded", "false");
     await expect(tab(page, view)).toHaveAttribute("aria-selected", "true");
   });
@@ -714,9 +704,9 @@ for (const [view, key] of [
 
 // AC-16: an update through the API by another client re-renders the shown notes, no reload.
 test("AC-16: another client's change re-renders the notes", async ({ page }) => {
-  const id = await seedNotes(page, "Remote", "First version");
+  const id = await seedNotes(page, "Remote", "First version", TUE);
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
   await expect(view).toHaveText("First version");
   let loads = 0;
   page.on("load", () => loads++);
@@ -724,19 +714,19 @@ test("AC-16: another client's change re-renders the notes", async ({ page }) => 
   await setNotes(page, id, "Second **version**");
   await expect(view.locator("strong")).toHaveText("version");
   await expect(view).toHaveText("Second version");
-  await expect(field(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   expect(loads).toBe(0);
 });
 
 // AC-16: an undo of the notes re-renders the shown notes.
 test("AC-16: an undo re-renders the notes", async ({ page }) => {
-  const id = await seedNotes(page, "Undoable", "Before");
+  const id = await seedNotes(page, "Undoable", "Before", TUE);
   await openExpanded(page);
   await page.keyboard.press("Enter");
-  await caretToEnd(field(page));
+  await caretToEnd(notesField(page));
   await page.keyboard.type(" and **after**");
   await page.keyboard.press("Escape");
-  const view = rendered(page);
+  const view = renderedNotes(page);
   await expect(view.locator("strong")).toHaveText("after");
   await expect(view).toBeFocused();
   await expect.poll(() => storedNotes(page, id)).toBe("Before and **after**");
@@ -744,7 +734,7 @@ test("AC-16: an undo re-renders the notes", async ({ page }) => {
   await page.keyboard.press("Meta+z");
   await expect(view).toHaveText("Before");
   await expect(view.locator("strong")).toHaveCount(0);
-  await expect(field(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
 });
 
 /** Notes with a 300-character code line and a 12-column table (AC-17). */
@@ -800,7 +790,7 @@ async function width(el: Locator): Promise<number> {
 // AC-17: in the list, a long code line and a wide table scroll inside the notes area; the row
 // and the list don't widen.
 test("AC-17: wide notes scroll inside the row in the list", async ({ page }) => {
-  await seedNotes(page, "Wide", wideNotes());
+  await seedNotes(page, "Wide", wideNotes(), TUE);
   await open(page);
   const row = listRows(page).filter({ hasText: "Wide" });
   const list = page.getByRole("listbox", { name: "Tasks" });
@@ -808,7 +798,7 @@ test("AC-17: wide notes scroll inside the row in the list", async ({ page }) => 
 
   await page.keyboard.press("j");
   await page.keyboard.press("Shift+Enter");
-  const view = rendered(row);
+  const view = renderedNotes(row);
   await expect(view.locator("pre")).toBeVisible();
   await expect(view.locator("table")).toBeVisible();
 
@@ -822,7 +812,7 @@ test("AC-17: wide notes scroll inside the row in the list", async ({ page }) => 
 
 // AC-17: in a week cell, the same notes scroll inside the notes area; the cell doesn't widen.
 test("AC-17: wide notes scroll inside the week cell", async ({ page }) => {
-  await seedNotes(page, "Wide", wideNotes());
+  await seedNotes(page, "Wide", wideNotes(), TUE);
   await open(page);
   await page.keyboard.press("w");
   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
@@ -833,7 +823,7 @@ test("AC-17: wide notes scroll inside the week cell", async ({ page }) => {
 
   await page.keyboard.press("j");
   await page.keyboard.press("Shift+Enter");
-  const view = rendered(today);
+  const view = renderedNotes(today);
   await expect(view.locator("pre")).toBeVisible();
 
   expect(await contained(view)).toEqual({ pre: true, table: true, notes: true });
@@ -843,9 +833,9 @@ test("AC-17: wide notes scroll inside the week cell", async ({ page }) => {
 // AC-18: dragging across the rendered text selects it and keeps the notes rendered.
 test("AC-18: dragging to select text keeps the notes rendered", async ({ page }) => {
   const sentence = "Select these words to copy them";
-  await seedNotes(page, "Selectable", `${sentence}\n\nAnother paragraph`);
+  await seedNotes(page, "Selectable", `${sentence}\n\nAnother paragraph`, TUE);
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
   const para = view.getByText(sentence);
   const box = await para.boundingBox();
   if (!box) throw new Error("no paragraph box");
@@ -858,7 +848,7 @@ test("AC-18: dragging to select text keeps the notes rendered", async ({ page })
   await page.mouse.up();
 
   await expect(view).toBeVisible();
-  await expect(field(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   const selected = await page.evaluate(() => window.getSelection()?.toString() ?? "");
   expect(selected.length).toBeGreaterThan(5);
   expect(sentence).toContain(selected.trim());
@@ -981,9 +971,9 @@ async function styles(view: Locator): Promise<Styles> {
 // dark, and the colours change with the scheme.
 test("AC-19: rendered notes follow the tokens in light and dark", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  await seedNotes(page, "Styled", STYLED);
+  await seedNotes(page, "Styled", STYLED, TUE);
   await openExpanded(page);
-  const view = rendered(page);
+  const view = renderedNotes(page);
   await expect(view.locator("table")).toBeVisible();
 
   const light = await styles(view);
@@ -1010,8 +1000,8 @@ test("AC-19: rendered notes follow the tokens in light and dark", async ({ page 
 
 // Edge case: a filter matches the raw notes text, and the notes render without highlights.
 test("a filter matches the raw notes and the notes render without highlights", async ({ page }) => {
-  await seedNotes(page, "Errand", "Ask about **Sunday** plans");
-  await seedNotes(page, "Other", "nothing here");
+  await seedNotes(page, "Errand", "Ask about **Sunday** plans", TUE);
+  await seedNotes(page, "Other", "nothing here", TUE);
   await open(page);
   await expect(listRows(page)).toHaveCount(2);
 
@@ -1022,7 +1012,7 @@ test("a filter matches the raw notes and the notes render without highlights", a
   await page.keyboard.press("j");
   await page.keyboard.press("Shift+Enter");
 
-  const view = rendered(page);
+  const view = renderedNotes(page);
   await expect(view.locator("strong")).toHaveText("Sunday");
   await expect(view.locator("mark")).toHaveCount(0);
 });

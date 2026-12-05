@@ -138,15 +138,30 @@ describe("NotesView", () => {
   });
 
   it("keeps Enter and Space on a link from the rest of the app", async () => {
-    const { onstartedit } = show("[a](https://example.com/a)");
+    const { onstartedit, onopen } = show("[a](https://example.com/a)");
     const outer = vi.fn();
     window.addEventListener("keydown", outer);
-    await fireEvent.keyDown(screen.getByRole("link"), { key: "Enter" });
-    await fireEvent.keyDown(screen.getByRole("link"), { key: " " });
+    const enter = await fireEvent.keyDown(screen.getByRole("link"), { key: "Enter" });
+    const space = await fireEvent.keyDown(screen.getByRole("link"), { key: " " });
     await fireEvent.keyDown(screen.getByRole("link"), { key: "j" });
     window.removeEventListener("keydown", outer);
     expect(outer).toHaveBeenCalledOnce(); // j only
     expect(onstartedit).not.toHaveBeenCalled();
+    // Enter activates the link natively; Space neither scrolls nor opens it.
+    expect(enter).toBe(true);
+    expect(space).toBe(false);
+    expect(onopen).not.toHaveBeenCalled();
+  });
+
+  it("keeps the native context menu off links only", () => {
+    const { onopen } = show("See [site](https://example.com/a) and text");
+    const onLink = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+    screen.getByRole("link", { name: "site" }).dispatchEvent(onLink);
+    expect(onLink.defaultPrevented).toBe(true);
+    expect(onopen).not.toHaveBeenCalled();
+    const onText = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+    screen.getByRole("group", { name: "Notes" }).querySelector("p")!.dispatchEvent(onText);
+    expect(onText.defaultPrevented).toBe(false);
   });
 
   it("takes the focus when asked, at mount or later", async () => {

@@ -21,38 +21,25 @@
 // text rendered (the group "Notes") with the focus on them; Enter edits them in the field.
 import type { Locator, Page } from "@playwright/test";
 import { cell, cellRow, open, selectedRow, TUE } from "./calendar";
-import { expect, notesSaved, rpc, SEED, seedTask, test } from "./fixtures";
-
-/** Adds a task through the API (on `day`, or today) with `notes`, and returns its ID. */
-async function seedNotes(page: Page, title: string, notes: string, day?: string): Promise<string> {
-  const id = await seedTask(page, title, day);
-  await rpc(page, "UpdateTask", { clientId: SEED, task: { id, notes }, updateMask: "notes" });
-  return id;
-}
+import {
+  disclosure,
+  expect,
+  notesField,
+  notesSaved,
+  renderedNotes,
+  seedNotes,
+  seedTask,
+  test,
+} from "./fixtures";
 
 /** The notes glyph of `row`. */
 function glyph(row: Locator): Locator {
   return row.getByRole("button", { name: "Show notes" });
 }
 
-/** The notes disclosure (chevron) of `row`. */
-function disclosure(row: Locator): Locator {
-  return row.getByRole("button", { name: "Notes", exact: true });
-}
-
 /** The row titled `title` in the list view. */
 function listRow(page: Page, title: string): Locator {
   return page.getByRole("option").filter({ hasText: title });
-}
-
-/** The notes editor of the expanded row (only one row is expanded at a time). */
-function notesEditor(page: Page): Locator {
-  return page.getByRole("textbox", { name: "Notes" });
-}
-
-/** The rendered notes of the expanded row, or of `scope`. */
-function renderedNotes(scope: Page | Locator): Locator {
-  return scope.getByRole("group", { name: "Notes", exact: true });
 }
 
 /** Counts the requests the UI sends that change a task. */
@@ -81,7 +68,7 @@ test("a click on the notes glyph opens the notes", async ({ page }) => {
   await seedNotes(page, "Call mum", "Ask about Sunday");
   await open(page);
   const row = listRow(page, "Call mum");
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   await expect(selectedRow(page)).toHaveCount(0);
 
   await glyph(row).click();
@@ -102,12 +89,12 @@ test("a second click on the notes glyph closes and saves the notes", async ({ pa
   await glyph(row).click();
   await expect(renderedNotes(page)).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(notesField(page)).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.type("\nAnd Monday");
 
   await glyph(row).click();
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   await expect(renderedNotes(page)).toHaveCount(0);
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "false");
   await saved();
@@ -116,7 +103,7 @@ test("a second click on the notes glyph closes and saves the notes", async ({ pa
   await expect(glyph(row)).toBeVisible();
   await disclosure(row).click();
   await page.keyboard.press("Enter");
-  await expect(notesEditor(page)).toHaveValue("Ask about Sunday\nAnd Monday");
+  await expect(notesField(page)).toHaveValue("Ask about Sunday\nAnd Monday");
 });
 
 // AC-3: with the first row expanded, a click on the second row's glyph expands the second row
@@ -202,11 +189,11 @@ test("the notes glyph toggles the notes in the week and month views", async ({ p
   await expect(renderedNotes(week)).toHaveText("Ask about Sunday");
   await expect(renderedNotes(page)).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(notesField(page)).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.type(" and Monday");
   await glyph(week).click();
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   await expect(renderedNotes(page)).toHaveCount(0);
   await expect(disclosure(week)).toHaveAttribute("aria-expanded", "false");
   await saved();

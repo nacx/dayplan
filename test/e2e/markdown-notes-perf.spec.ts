@@ -23,7 +23,7 @@
 // with the core on the wall clock. Tagged @perf: see README.md (Performance budgets).
 import type { Page } from "@playwright/test";
 import { open } from "./calendar";
-import { expect, reset, rpc, SEED, seedTask, test } from "./fixtures";
+import { expect, notesField, renderedNotes, reset, seedNotes, test } from "./fixtures";
 
 test.use({ fakeClock: false });
 
@@ -113,18 +113,13 @@ for (const [label, size, budget] of [
     { tag: "@perf" },
     async ({ page }) => {
       await reset(page, new Date().toISOString());
-      const id = await seedTask(page, "Long notes");
-      await rpc(page, "UpdateTask", {
-        clientId: SEED,
-        task: { id, notes: notesOf(size) },
-        updateMask: "notes",
-      });
+      await seedNotes(page, "Long notes", notesOf(size));
       await open(page);
       const row = page.getByRole("listbox", { name: "Tasks" }).getByRole("option");
       await expect(row).toHaveCount(1);
       await page.keyboard.press("j");
-      const view = page.getByRole("group", { name: "Notes", exact: true });
-      const field = page.getByRole("textbox", { name: "Notes", exact: true });
+      const view = renderedNotes(page);
+      const field = notesField(page);
 
       const expand: number[] = [];
       const leave: number[] = [];

@@ -15,7 +15,7 @@
  */
 
 // AC-16: notes edited in place, below the title.
-import { addTasks, expect, notesSaved, test } from "./fixtures";
+import { addTasks, disclosure, expect, notesSaved, renderedNotes, test } from "./fixtures";
 
 // AC-16: Shift+Enter expands the notes, typing saves them, Esc renders them and a second Esc
 // collapses; they persist with the glyph.
@@ -40,7 +40,7 @@ test("notes typed after Shift+Enter are saved and the row shows the notes glyph"
 
   await page.keyboard.press("Escape");
   await expect(notes).toHaveCount(0);
-  const rendered = page.getByRole("group", { name: "Notes", exact: true });
+  const rendered = renderedNotes(page);
   await expect(rendered).toBeFocused();
   await expect(glyph).toBeVisible();
   await page.keyboard.press("Escape");
@@ -53,7 +53,7 @@ test("notes typed after Shift+Enter are saved and the row shows the notes glyph"
   await page.reload();
   await expect(glyph).toBeVisible();
   await expect(rows.nth(1).getByRole("button", { name: "Show notes" })).toHaveCount(0);
-  await rows.first().getByRole("button", { name: "Notes", exact: true }).click();
+  await disclosure(rows.first()).click();
   await expect(rendered).toHaveText("Oat, not soy Two litres");
   await page.keyboard.press("Enter");
   await expect(notes).toHaveValue("Oat, not soy\nTwo litres");
@@ -66,16 +66,16 @@ test("notes typed after clicking the disclosure are saved", async ({ page }) => 
   await addTasks(page, "Buy milk", "Call mum");
   const rows = page.getByRole("option");
   const row = rows.filter({ hasText: "Call mum" });
-  const disclosure = row.getByRole("button", { name: "Notes", exact: true });
+  const chevron = disclosure(row);
   const notes = page.getByRole("textbox", { name: "Notes" });
 
-  await disclosure.click();
-  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  await chevron.click();
+  await expect(chevron).toHaveAttribute("aria-expanded", "true");
   await expect(notes).toBeFocused();
   await notes.pressSequentially("Ask about Sunday");
   await expect(rows.filter({ hasText: "Buy milk" })).toBeVisible();
 
-  await disclosure.click();
+  await chevron.click();
   await expect(notes).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Show notes" })).toBeVisible();
   await saved();
@@ -83,10 +83,8 @@ test("notes typed after clicking the disclosure are saved", async ({ page }) => 
   // After a reload the disclosure shows the saved notes rendered; Enter edits the raw text.
   await page.reload();
   await expect(row.getByRole("button", { name: "Show notes" })).toBeVisible();
-  await disclosure.click();
-  await expect(page.getByRole("group", { name: "Notes", exact: true })).toHaveText(
-    "Ask about Sunday",
-  );
+  await chevron.click();
+  await expect(renderedNotes(page)).toHaveText("Ask about Sunday");
   await page.keyboard.press("Enter");
   await expect(notes).toHaveValue("Ask about Sunday");
   await expect(rows).toHaveText(["Buy milk", "Call mum"]);

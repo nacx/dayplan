@@ -1,6 +1,7 @@
 # 1. Wails v3 as the desktop shell
 
-**Status:** accepted (2026-12-01)
+**Status:** accepted (2026-12-01); amended by [0023](0023-markdown-notes-and-external-links.md):
+the shell also opens URLs (Browser.OpenURL); runtime values are imported only by App.svelte
 
 **Context.** dayplan is a macOS app first, with Linux as a possible later target. The author is a
 Go developer. The UI needs rich in-place editing and drag and drop, which is easiest with web

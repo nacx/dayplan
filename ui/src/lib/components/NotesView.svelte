@@ -104,6 +104,12 @@
     if (e.button === 1) onopen(link.href);
   }
 
+  // No native menu over a link: its "Open Link" would navigate the app's own window, past the
+  // click handlers. Selected text elsewhere keeps the menu, so copying still works.
+  function contextmenu(e: MouseEvent) {
+    if (linkOf(e)) e.preventDefault();
+  }
+
   function keydown(e: KeyboardEvent) {
     if (e.isComposing) return;
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
@@ -118,7 +124,9 @@
       e.target instanceof Element &&
       e.target.closest("a")
     ) {
-      // A focused link activates natively (a click); the list's Enter and Space don't run.
+      // On a focused link only Enter activates natively (a click); Space would scroll, so it does
+      // nothing. The list's Enter and Space don't run.
+      if (e.key === " ") e.preventDefault();
       e.stopPropagation();
     }
   }
@@ -146,6 +154,7 @@
   tabindex="-1"
   onclick={click}
   onauxclick={auxclick}
+  oncontextmenu={contextmenu}
   onkeydown={keydown}
   onpointerdown={pointerdown}
   {@attach render}
