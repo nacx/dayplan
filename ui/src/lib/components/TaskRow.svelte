@@ -118,8 +118,8 @@
     oncancel: () => void;
     /** The check was clicked: open → in progress → done → open. */
     ontoggle: () => void;
-    /** The notes changed to `text` in the editing session `session`. */
-    onnotes: (text: string, session: string) => void;
+    /** The notes changed to `text` in the editing session `session`; none = its own undo step. */
+    onnotes: (text: string, session?: string) => void;
     /** The disclosure or the notes glyph was clicked, or Esc left the notes field: expand or collapse. */
     onexpand: () => void;
     /** The delete button was clicked. */

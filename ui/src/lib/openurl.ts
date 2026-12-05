@@ -1,0 +1,43 @@
+/**
+ * Copyright 2026 Ignasi Barrera
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Opening a notes link outside the app (ADR 0023): the link policy, and the shell's URL opener.
+// Only the runtime's type is imported here; App.svelte installs the runtime's Browser with
+// setOpener, so tests use a fake and never load the runtime.
+
+import type { Browser } from "@wailsio/runtime";
+
+/** The runtime call used to open URLs (`Browser` from @wailsio/runtime, installed by App). */
+export type UrlOpener = Pick<typeof Browser, "OpenURL">;
+
+/** The installed opener; none until App installs the runtime's. */
+let opener: UrlOpener | null = null;
+
+/** The URL a notes link may open, or null when it must render as plain text (AC-9). */
+export function linkTarget(_: string): string | null {
+  throw new Error("not implemented");
+}
+
+/** Installs the shell's opener (App.svelte: setOpener(Browser)); null uninstalls (tests). */
+export function setOpener(o: UrlOpener | null): void {
+  opener = o;
+}
+
+/** Opens an allowed URL in its default handler; failures are logged, never shown. No opener: no-op. */
+export function openExternal(_: string): Promise<void> {
+  if (!opener) return Promise.resolve();
+  return Promise.reject(new Error("not implemented"));
+}
