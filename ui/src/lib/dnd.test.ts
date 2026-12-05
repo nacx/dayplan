@@ -16,8 +16,15 @@
 
 import { attachClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge";
 import type { Input } from "@atlaskit/pragmatic-drag-and-drop/types";
-import { describe, expect, it } from "vitest";
-import { canDrop, EDGE, EDGE_SPEED, edgeSpeed, resolve, type DragData } from "./dnd";
+import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
+import { describe, expect, it, vi } from "vitest";
+import { canDrop, EDGE, EDGE_SPEED, edgeSpeed, resolve, watchDrags, type DragData } from "./dnd";
+
+// Spied so a test can play a monitor's events: jsdom has no native drag.
+vi.mock(import("@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter"), async (original) => {
+  const actual = await original();
+  return { ...actual, monitorForElements: vi.fn(actual.monitorForElements) };
+});
 
 const drag = (o: Partial<DragData> = {}): DragData => ({
   type: "task",
@@ -123,5 +130,22 @@ describe("edgeSpeed", () => {
     expect(at(500 + EDGE)).toBe(EDGE_SPEED);
     expect(at(100 - EDGE - 1)).toBe(0);
     expect(at(500 + EDGE + 1)).toBe(0);
+  });
+});
+
+describe("watchDrags", () => {
+  it("reports a task drag's start and its drop, and nothing else's", () => {
+    const on = vi.fn();
+    const stop = watchDrags(on);
+    const monitor = vi.mocked(monitorForElements).mock.lastCall![0];
+    const source = (data: Record<string, unknown>) => ({ source: { data } }) as never;
+
+    expect(monitor.canMonitor?.(source(drag()))).toBe(true);
+    expect(monitor.canMonitor?.(source({ type: "file" }))).toBe(false);
+    monitor.onGenerateDragPreview?.(source(drag()));
+    expect(on.mock.calls).toEqual([[true]]);
+    monitor.onDrop?.(source(drag()));
+    expect(on.mock.calls).toEqual([[true], [false]]);
+    stop();
   });
 });

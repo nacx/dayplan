@@ -38,6 +38,7 @@
     today,
     rows,
     cap,
+    limit = null,
     month,
     expanded,
     wide,
@@ -76,6 +77,11 @@
     rows: Task[];
     /** The most rows shown before "+N more"; null for no cap (week). */
     cap: number | null;
+    /**
+     * The most rows rendered, with no "+N more" (a peek's week column, which shows for a slide
+     * only); the heading still counts every row. Null (the default) renders them all.
+     */
+    limit?: number | null;
     /** A month card (the day number, "Today", the cap) rather than a week column. */
     month: boolean;
     /** The cell's week is expanded: the cap is lifted, and "+N more" collapses it. */
@@ -133,7 +139,9 @@
   const weekday = $derived(day.toLocaleDateString(undefined, { weekday: "short" }));
   const isToday = $derived(isSameDay(day, today));
   /** The rows shown and the number past the cap ("+N more"), after show completed and the filter. */
-  const capped = $derived(capRows(rows, expanded ? null : cap));
+  const capped = $derived(
+    capRows(limit === null ? rows : rows.slice(0, limit), expanded ? null : cap),
+  );
   /** A long day renders its first rows in the first frame, so a view switch shows at once. */
   const reveal = new Reveal();
   onMount(() => reveal.start());

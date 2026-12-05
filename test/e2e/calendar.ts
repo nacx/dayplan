@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-// Shared helpers of the calendar-views specs (calendar-views, calendar-drag, calendar-perf).
+// Shared helpers of the calendar-views specs (calendar-views, calendar-drag, calendar-perf) and
+// of the paging specs (swipe, swipe-perf).
 //
 // What these specs rely on in the UI:
 // - the header's view selector is the tablist "View" with the tabs "List view", "Week view" and
@@ -33,9 +34,13 @@
 //   "Carried over", and the new-task line is the textbox "New task";
 // - the parts of the window that scroll carry `data-region`: the list's rows and the month's
 //   weeks are each in one, and each week column's rows are in their own inside the cell; the key
-//   hints are the one `footer`, and the month's weekday names carry the class `weekday`.
+//   hints are the one `footer`, and the month's weekday names carry the class `weekday`;
+// - the shown page (the list's rows, the week's columns, the month's weeks) is the element
+//   `[data-page="live"]`. While a page slides, its neighbour is rendered beside it (inert) with
+//   the same days and rows, so the helpers below that find cells, rows or regions look inside the
+//   live page only.
 import type { Locator, Page } from "@playwright/test";
-import { expect } from "./fixtures";
+import { expect, SEED } from "./fixtures";
 
 /** Days of the week containing NOW (Tuesday 1 December 2026), Monday to Sunday. */
 export const MON = "2026-11-30";
@@ -86,14 +91,21 @@ export function header(page: Page): Locator {
   return page.locator("header");
 }
 
+/** The shown page: the list's rows, the week's columns or the month's weeks (not a peek). */
+function live(page: Page): Locator {
+  return page.locator('[data-page="live"]');
+}
+
 /** The grid cell of `day`. */
 export function cell(page: Page, day: string): Locator {
-  return page.locator(`[data-day="${day}"]`);
+  return live(page).locator(`[data-day="${day}"]`);
 }
 
 /** The rows shown in `day`'s cell, in order. */
 export function cellRows(page: Page, day: string): Locator {
-  return page.getByRole("listbox", { name: longDay(day), exact: true }).getByRole("option");
+  return live(page)
+    .getByRole("listbox", { name: longDay(day), exact: true })
+    .getByRole("option");
 }
 
 /** The row titled `title` in `day`'s cell. */
@@ -108,7 +120,7 @@ export function listRows(page: Page): Locator {
 
 /** The list's or the month's content region: the one part of the window that scrolls. */
 export function region(page: Page): Locator {
-  return page.locator("[data-region]");
+  return live(page).locator("[data-region]");
 }
 
 /** The scroll region of `day`'s week column. */
@@ -116,9 +128,11 @@ export function columnRegion(page: Page, day: string): Locator {
   return cell(page, day).locator("[data-region]");
 }
 
-/** How far each scroll region on screen is scrolled down, in page order. */
+/** How far each scroll region of the shown page is scrolled down, in page order. */
 export function scrollTops(page: Page): Promise<number[]> {
-  return page.locator("[data-region]").evaluateAll((els) => els.map((e) => e.scrollTop));
+  return live(page)
+    .locator("[data-region]")
+    .evaluateAll((els) => els.map((e) => e.scrollTop));
 }
 
 /** The key hints below the view. */
@@ -126,16 +140,16 @@ export function hints(page: Page): Locator {
   return page.locator("footer");
 }
 
-/** The days of the cells on screen, in grid order. */
+/** The days of the shown page's cells, in grid order. */
 export function cellDays(page: Page): Promise<string[]> {
-  return page
+  return live(page)
     .locator("[data-day]")
     .evaluateAll((els) => els.map((e) => e.getAttribute("data-day")!));
 }
 
-/** The one selected row anywhere on screen. */
+/** The one selected row on the shown page. */
 export function selectedRow(page: Page): Locator {
-  return page.getByRole("option", { selected: true });
+  return live(page).getByRole("option", { selected: true });
 }
 
 /** The command bar (adds, and filters with "/"). */
@@ -171,4 +185,38 @@ export function inflight(page: Page, rpc: string): () => number {
   page.on("requestfinished", done);
   page.on("requestfailed", done);
   return () => n;
+}
+
+/** Tasks the perf specs seed: the size their budgets are stated for. */
+const BUSY_TASKS = 1000;
+/** Days those tasks are spread over, centred on today: inside the loaded ±42-day range. */
+const BUSY_SPAN = 70;
+
+/** A day on the wall clock, as "YYYY-MM-DD" in the browser's time zone. */
+export function localDay(d: Date): string {
+  const p = (v: number) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * Adds BUSY_TASKS tasks through the API, spread over BUSY_SPAN days around `today`, a few at a
+ * time. The ones before today carry over, so today's list holds about half of them (~500 rows):
+ * the worst single list.
+ */
+export async function seedBusy(page: Page, today: Date): Promise<void> {
+  const calls: Promise<void>[] = [];
+  for (let i = 0; i < BUSY_TASKS; i++) {
+    const d = new Date(today);
+    d.setDate(d.getDate() + (i % BUSY_SPAN) - BUSY_SPAN / 2);
+    const day = { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+    calls.push(
+      page.request
+        .post("/dayplan.v1.PlannerService/AddTask", {
+          data: { clientId: SEED, title: `Task ${String(i + 1).padStart(4, "0")}`, day },
+        })
+        .then((res) => expect(res.ok()).toBe(true)),
+    );
+    if (calls.length === 20) await Promise.all(calls.splice(0));
+  }
+  await Promise.all(calls);
 }

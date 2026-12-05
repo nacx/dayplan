@@ -30,6 +30,9 @@ export type ViewMode = "list" | "week" | "month";
 /** Every view, in the selector's order. */
 export const MODES: readonly ViewMode[] = ["list", "week", "month"];
 
+/** A page turn's direction: -1 = previous page, 1 = next page. */
+export type PageDir = -1 | 1;
+
 /** The preference key of the last view shown. */
 export const VIEW_PREF = "dayplan.view";
 
@@ -53,6 +56,12 @@ export function periodLabel(mode: ViewMode, d: Date): string {
   if (mode === "week") return weekLabel(d);
   if (mode === "month") return monthLabel(d);
   return short(d, { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** The days a view shows around `day`: the day (list), its week, or its month's grid. #period uses it. */
+export function periodOf(mode: ViewMode, day: Date): Period {
+  const days = mode === "week" ? weekDays(day) : mode === "month" ? monthGrid(day) : [day];
+  return { mode, from: days[0], to: days[days.length - 1], days, label: periodLabel(mode, day) };
 }
 
 /** How day `d`, `offset` days from today, reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
@@ -151,17 +160,7 @@ export class ViewState {
 
   #today: Today;
   #focused = $derived.by(() => addDays(this.#today.date, this.offset));
-  #period = $derived.by((): Period => {
-    const d = this.#focused;
-    const days = this.mode === "week" ? weekDays(d) : this.mode === "month" ? monthGrid(d) : [d];
-    return {
-      mode: this.mode,
-      from: days[0],
-      to: days[days.length - 1],
-      days,
-      label: periodLabel(this.mode, d),
-    };
-  });
+  #period = $derived.by((): Period => periodOf(this.mode, this.#focused));
 
   constructor(today: Today) {
     this.#today = today;
@@ -185,10 +184,18 @@ export class ViewState {
     savePrefChoice(VIEW_PREF, mode);
   }
 
+  /**
+   * The focused day one page away: ±1 day, ±7 days, or the same day of the next/previous month,
+   * clamped. step(dir) is focusDay(neighbour(dir)).
+   */
+  neighbour(dir: PageDir): Date {
+    if (this.mode === "month") return addMonths(this.#focused, dir);
+    return addDays(this.#focused, this.mode === "week" ? 7 * dir : dir);
+  }
+
   /** Moves the focused day one period: a day, a week, or a month (clamped to its last day). */
-  step(dir: -1 | 1): void {
-    if (this.mode === "month") this.focusDay(addMonths(this.#focused, dir));
-    else this.offset += this.mode === "week" ? 7 * dir : dir;
+  step(dir: PageDir): void {
+    this.focusDay(this.neighbour(dir));
   }
 
   /** Focuses `day` (Shift+arrows, a click on a day's header or cell). */

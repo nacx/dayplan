@@ -37,53 +37,16 @@ import {
   answers,
   expect,
   failNextWrites,
+  moveTo,
+  pointOf,
+  press,
   rpc,
   SEED,
   seedTask,
   setDelay,
-  settled,
+  type Spot,
   test,
 } from "./fixtures";
-
-/** Where a drag ends over its target: the top or bottom edge of a row, or a cell's empty area. */
-type Spot = { row: Locator; edge: "top" | "bottom" } | { empty: Locator };
-
-/** A point in the viewport. */
-type Point = { x: number; y: number };
-
-/** Where a drag aims for `to`: just inside a row's edge, or low in a cell's empty area. */
-async function pointOf(to: Spot): Promise<Point> {
-  if ("row" in to) {
-    const box = (await to.row.boundingBox())!;
-    return {
-      x: box.x + Math.min(44, box.width / 2),
-      y: to.edge === "top" ? box.y + 4 : box.y + box.height - 4,
-    };
-  }
-  const box = (await to.empty.boundingBox())!;
-  return { x: box.x + box.width / 2, y: box.y + box.height - 12 }; // below the cell's rows
-}
-
-/**
- * Presses on `row` and nudges the pointer, which starts WebKit's native drag of it. Returns the
- * point pressed.
- */
-async function press(page: Page, row: Locator): Promise<Point> {
-  await settled(page); // rows still sliding after the last move aren't where they'll be
-  const from = (await row.boundingBox())!;
-  const at = { x: from.x + Math.min(40, from.width / 2), y: from.y + from.height / 2 };
-  await page.mouse.move(at.x, at.y);
-  await page.mouse.down();
-  await page.mouse.move(at.x + 4, at.y - 6, { steps: 4 });
-  return at;
-}
-
-/** Moves a held drag, in steps, to `to`. */
-async function moveTo(page: Page, to: Point) {
-  await page.mouse.move(to.x, to.y, { steps: 12 });
-  // WebKit applies a drag's pointer moves one move late: one more lands the last one.
-  await page.mouse.move(to.x, to.y + 1);
-}
 
 /** Presses on `row` and moves the pointer, in steps, to `to`, without dropping. */
 async function dragTo(page: Page, row: Locator, to: Spot) {

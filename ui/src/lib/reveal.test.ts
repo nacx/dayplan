@@ -52,6 +52,19 @@ describe("Reveal", () => {
     expect(reveal.rows(rows)).toBe(rows);
   });
 
+  it("renders the first rows again when it starts over", () => {
+    const reveal = new Reveal();
+    reveal.start();
+    frame();
+    frame();
+    expect(reveal.rows(rows)).toBe(rows);
+    reveal.start(); // another day
+    expect(reveal.rows(rows)).toEqual(rows.slice(0, FIRST_ROWS));
+    frame();
+    frame();
+    expect(reveal.rows(rows)).toBe(rows);
+  });
+
   it("renders a short list whole at once", () => {
     const reveal = new Reveal();
     const few = rows.slice(0, FIRST_ROWS);

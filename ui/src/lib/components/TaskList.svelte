@@ -65,19 +65,22 @@
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
-  import { Reveal } from "../reveal.svelte";
-  import type { ViewState } from "../view.svelte";
+  import type { Pager } from "../pager.svelte";
+  import { FIRST_ROWS, Reveal } from "../reveal.svelte";
+  import { dayName as nameOfDay, type PageDir, type ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
   import CommandBar from "./CommandBar.svelte";
   import Hints from "./Hints.svelte";
   import LinkPopover from "./LinkPopover.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
+  import PageTrack from "./PageTrack.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
   import TaskRow from "./TaskRow.svelte";
 
   let {
     store,
     view,
+    pager,
     today,
     dayName,
     grace,
@@ -87,6 +90,8 @@
     store: TaskStore;
     /** The shown day (its focused day and offset from today) and the selection, shared by every view. */
     view: ViewState;
+    /** The page turn of ←/→ and ‹ ›, shared by every view. */
+    pager: Pager;
     /** The current day: only its view carries over unfinished tasks from earlier days. */
     today: Date;
     /** How the day reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
@@ -102,14 +107,34 @@
   /** The day shown. */
   const day = $derived(view.focused);
   const all = $derived(store.forDay(day, grace.leaving, today));
-  /** The day shown, as a key: rows from an earlier day are carried over. */
-  const dayShown = $derived(dayKey(toPbDate(day)));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
   const tasks = $derived(filter.query ? all.filter(filter.matches) : all);
-  /** A long day renders its first rows in the first frame, so a view switch shows at once. */
+  /** A peek row's callbacks: the peek is inert, its rows only show. */
+  const NOOP = () => {};
+  /**
+   * While a page turns, the neighbouring day beside the shown one (the peek) and its first rows:
+   * no more than can show in the slide.
+   */
+  const peekDay = $derived(pager.peek === null ? null : view.neighbour(pager.peek));
+  /** The peek's day as in a sentence, for its empty message. */
+  const peekName = $derived(
+    peekDay && pager.peek !== null ? nameOfDay(peekDay, view.offset + pager.peek) : "",
+  );
+  const peekTasks = $derived.by(() => {
+    if (!peekDay) return [];
+    const rows = store.forDay(peekDay, grace.leaving, today);
+    return (filter.query ? rows.filter(filter.matches) : rows).slice(0, FIRST_ROWS);
+  });
+  /**
+   * A long day renders its first rows in the first frame, so a view switch or a page turn shows at
+   * once: the reveal starts over with each day shown.
+   */
   const reveal = new Reveal();
-  onMount(() => reveal.start());
+  $effect.pre(() => {
+    void day;
+    return reveal.start();
+  });
   /** The task whose title is being edited, if any. */
   let editingId = $state<string | null>(null);
   /** The task whose notes are shown, if any. */
@@ -126,12 +151,13 @@
    * Any other key, a pointer press or a change of selection ends the run.
    */
   let run: { id: string; session: string } | null = null;
-  let list: HTMLUListElement;
+  /** The live page's pane: its list is the one whose rows slide. */
+  let live = $state<HTMLElement>();
   /**
    * Rows slide to their new places when the order changes, whatever changed it: a drop, a
    * keyboard move, undo or redo, or another client.
    */
-  const flip = createFlip(() => list);
+  const flip = createFlip(() => live?.querySelector<HTMLElement>(".list") ?? undefined);
   /** The rows' order, by ID, as last shown. */
   let shownIds: string[] = [];
   /** Whether the order changed and the rows' old places are recorded, to slide from. */
@@ -456,35 +482,67 @@
 
 {@render header({ open, doing })}
 
-<ScrollRegion>
-  <ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
-    {#each reveal.rows(tasks) as task, i (task.id)}
+<!--
+  The live page scrolls in its region and holds the selection, the edit, the open notes, the drop
+  indicator and the new-task lines; the peek (dir ±1) shows its first rows only, inert.
+-->
+{#snippet page(dir: PageDir | 0)}
+  {#if dir === 0}
+    <ScrollRegion>
+      {@render rows(reveal.rows(tasks), day, true)}
+      {#if tasks.length === 0}
+        {@render empty(dayName)}
+      {/if}
+    </ScrollRegion>
+  {:else if peekDay}
+    <div class="peek">
+      {@render rows(peekTasks, peekDay, false)}
+      {#if peekTasks.length === 0}
+        <!-- The empty day slides in as it will settle. -->
+        {@render empty(peekName)}
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- An empty day's message, `name` the day as in a sentence ("today", "Fri, Dec 4"). -->
+{#snippet empty(name: string)}
+  <p class="empty">
+    {#if filter.filtering}No matches.{:else if name === "today"}Nothing here yet. Type above to add
+      your first task.{:else}Nothing planned for {name}.{/if}
+  </p>
+{/snippet}
+
+{#snippet rows(list: Task[], shown: Date, isLive: boolean)}
+  {@const shownKey = dayKey(toPbDate(shown))}
+  <ul class="list" role="listbox" aria-label="Tasks">
+    {#each list as task, i (task.id)}
       <TaskRow
         {task}
         query={filter.query}
-        carried={dayKey(task.day) < dayShown}
-        drop={dropAt?.type === "row" && dropAt.id === task.id ? dropAt.edge : null}
-        selected={task.id === view.selectedId}
-        editing={task.id === editingId}
-        expanded={task.id === expandedId}
+        carried={dayKey(task.day) < shownKey}
+        drop={isLive && dropAt?.type === "row" && dropAt.id === task.id ? dropAt.edge : null}
+        selected={isLive && task.id === view.selectedId}
+        editing={isLive && task.id === editingId}
+        expanded={isLive && task.id === expandedId}
         leaving={grace.leaving.has(task.id) && !store.showCompleted}
         blocked={store.blocked(task.id)}
         linked={store.linksOf(task.id).length > 0}
         links={store.linksOf(task.id)}
         resolve={(id) => store.tasks.get(id)}
-        {day}
-        onselect={() => select(i)}
-        onedit={() => edit(task.id)}
-        oncommit={(title, then) => commit(task, title, then)}
-        oncancel={cancel}
-        ontoggle={() => actions.cycle(task)}
-        onnotes={(notes, session) => actions.saveNotes(task, notes, session)}
-        onexpand={() => expand(task.id)}
-        ondelete={() => remove(task)}
-        onunlink={(other) => store.unlink(task.id, other)}
-        onpriority={() => actions.cyclePriority(task, 1)}
+        day={shown}
+        onselect={isLive ? () => select(i) : NOOP}
+        onedit={isLive ? () => edit(task.id) : NOOP}
+        oncommit={isLive ? (title, then) => commit(task, title, then) : NOOP}
+        oncancel={isLive ? cancel : NOOP}
+        ontoggle={isLive ? () => actions.cycle(task) : NOOP}
+        onnotes={isLive ? (notes, session) => actions.saveNotes(task, notes, session) : NOOP}
+        onexpand={isLive ? () => expand(task.id) : NOOP}
+        ondelete={isLive ? () => remove(task) : NOOP}
+        onunlink={isLive ? (other) => store.unlink(task.id, other) : NOOP}
+        onpriority={isLive ? () => actions.cyclePriority(task, 1) : NOOP}
       />
-      {#if task.id === below}
+      {#if isLive && task.id === below}
         <NewTaskLine
           onsubmit={submitBelow}
           onkeydown={(e) => lineKeydown(e, i)}
@@ -493,13 +551,9 @@
       {/if}
     {/each}
   </ul>
-  {#if tasks.length === 0}
-    <p class="empty">
-      {#if filter.filtering}No matches.{:else if dayName === "today"}Nothing here yet. Type above to
-        add your first task.{:else}Nothing planned for {dayName}.{/if}
-    </p>
-  {/if}
-</ScrollRegion>
+{/snippet}
+
+<PageTrack {pager} bind:live {page} />
 {#if linking && linkTask}
   <LinkPopover
     {store}
@@ -517,6 +571,11 @@
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+  /* The peek's rows: cut at the live page's height, like a region scrolled to its top. */
+  .peek {
+    min-height: 0;
+    overflow: hidden;
   }
   .empty {
     margin: var(--space-4) 0;
