@@ -30,6 +30,9 @@ export type ViewMode = "list" | "week" | "month";
 /** Every view, in the selector's order. */
 export const MODES: readonly ViewMode[] = ["list", "week", "month"];
 
+/** A page turn's direction: -1 = previous page, 1 = next page. */
+export type PageDir = -1 | 1;
+
 /** The preference key of the last view shown. */
 export const VIEW_PREF = "dayplan.view";
 
@@ -53,6 +56,11 @@ export function periodLabel(mode: ViewMode, d: Date): string {
   if (mode === "week") return weekLabel(d);
   if (mode === "month") return monthLabel(d);
   return short(d, { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** The days a view shows around `day`: the day (list), its week, or its month's grid. #period uses it. */
+export function periodOf(_mode: ViewMode, _day: Date): Period {
+  throw new Error("not implemented");
 }
 
 /** How day `d`, `offset` days from today, reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
@@ -185,8 +193,16 @@ export class ViewState {
     savePrefChoice(VIEW_PREF, mode);
   }
 
+  /**
+   * The focused day one page away: ±1 day, ±7 days, or the same day of the next/previous month,
+   * clamped. step(dir) is focusDay(neighbour(dir)).
+   */
+  neighbour(_dir: PageDir): Date {
+    throw new Error("not implemented");
+  }
+
   /** Moves the focused day one period: a day, a week, or a month (clamped to its last day). */
-  step(dir: -1 | 1): void {
+  step(dir: PageDir): void {
     if (this.mode === "month") this.focusDay(addMonths(this.#focused, dir));
     else this.offset += this.mode === "week" ? 7 * dir : dir;
   }

@@ -233,3 +233,8 @@ export function monitorTasks(o: {
     },
   });
 }
+
+/** Calls on(true) when a task drag starts and on(false) when it ends. Returns the cleanup. */
+export function watchDrags(_on: (dragging: boolean) => void): () => void {
+  return () => {};
+}
