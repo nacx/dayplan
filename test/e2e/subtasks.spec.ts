@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-// AC-22..AC-27 and AC-32 of subtasks: the tree in the day list, the count that collapses it, a
-// parent's notes above its subtasks, Tab / Shift+Tab on a selected row with the nudge where they
-// can't act, and the same keys while typing, with Enter opening the next line at the row's level.
+// AC-22..AC-27, AC-29 and AC-32 of subtasks: the tree in the day list, the count that collapses
+// it, a parent's notes above its subtasks, Tab / Shift+Tab on a selected row with the nudge where
+// they can't act, the same keys while typing, with Enter opening the next line at the row's level,
+// and Alt+↑/↓ keeping a subtask within its parent.
 // Subtasks are seeded through the API (fixtures seedSubtask).
 //
 // Accessible names these specs rely on: rows are options named by title; a parent's count is the
@@ -582,6 +583,71 @@ test("Tab in the line below a collapsed parent nests it as its last subtask", as
     "Buy snacks",
   ]);
   expect(await checkLeft(row(page, "Load the bikes"))).toBeGreaterThan(await checkLeft(parent));
+});
+
+// AC-29: Alt+↑/↓ on a subtask reorders it among its siblings and nudges at the first and last one;
+// on a parent it moves the whole block past the next top-level task. Each run is one undo step.
+test("Alt+arrows keep a subtask in its parent and move a parent with its block", async ({
+  page,
+}) => {
+  await seedTree(page);
+  await seedTask(page, "Call the garage");
+  const moved = answers(page, "MoveTask");
+  const undone = answers(page, "Undo");
+  await page.goto("/");
+  const rows = page.getByRole("option");
+  const start = [/Pack the car/, "Fill the tank", "Check the oil", "Buy snacks", "Call the garage"];
+  await expect(rows).toHaveText(start);
+
+  const fill = row(page, "Fill the tank");
+  await fill.click();
+  await expect(fill).toHaveAttribute("aria-selected", "true");
+  let shook = shakes(fill);
+  await page.keyboard.press("Alt+ArrowUp"); // the first subtask: nothing moves
+  expect(await shook).toBe(true);
+  await expect(rows).toHaveText(start);
+
+  await page.keyboard.press("Alt+ArrowDown");
+  const swapped = [
+    /Pack the car/,
+    "Check the oil",
+    "Fill the tank",
+    "Buy snacks",
+    "Call the garage",
+  ];
+  await expect(rows).toHaveText(swapped);
+  await expect(fill).toHaveAttribute("aria-selected", "true");
+  await expect(fill).toBeFocused();
+  shook = shakes(fill);
+  await page.keyboard.press("Alt+ArrowDown"); // the last subtask: it doesn't leave its parent
+  expect(await shook).toBe(true);
+  await expect(rows).toHaveText(swapped);
+  await expect.poll(moved).toBe(1);
+
+  // A parent takes its subtasks along, past whole top-level tasks; a run is one step.
+  const pack = row(page, "Pack the car");
+  await pack.click();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(rows).toHaveText([
+    "Buy snacks",
+    /Pack the car/,
+    "Check the oil",
+    "Fill the tank",
+    "Call the garage",
+  ]);
+  await page.keyboard.press("Alt+ArrowDown");
+  const last = ["Buy snacks", "Call the garage", /Pack the car/, "Check the oil", "Fill the tank"];
+  await expect(rows).toHaveText(last);
+  await expect(pack).toHaveAttribute("aria-selected", "true");
+  await expect.poll(moved).toBe(3);
+
+  await page.keyboard.press("Meta+z");
+  await expect(rows).toHaveText(swapped);
+  await page.keyboard.press("Meta+z");
+  await expect(rows).toHaveText(start);
+  await expect.poll(undone).toBe(2);
+  await page.reload();
+  await expect(rows).toHaveText(start);
 });
 
 // `c` on a task without subtasks nudges it, and nothing changes.

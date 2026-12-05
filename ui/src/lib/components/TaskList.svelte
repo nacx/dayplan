@@ -298,25 +298,35 @@
       target.edge === "top"
         ? { above: top[i - 1]?.id, below: target.id }
         : { above: target.id, below: top[i + 1]?.id };
-    const move = planMove(store.dayOrder(day, today), source.id, drop, toPbDate(day), dayTasks);
+    const move = plan(source.id, drop);
     if (!move) return;
     landed = source.id;
     store.move(source.id, move);
     void tick().then(() => (landed = null));
   }
 
+  /** The landing of a drop in this view (planMove over the day's full order and subtasks). */
+  function plan(id: string, drop: Drop) {
+    const order = store.dayOrder(day, today);
+    return planMove(order, id, drop, toPbDate(day), dayTasks, (p) => store.childrenOf(p));
+  }
+
   /**
-   * Alt+↑/↓: moves the selected task past the visible row above or below it, by the landing rule;
-   * at an end of the list, or where it would not change the order, it does nothing.
+   * Alt+↑/↓: moves the selected task past the visible row above or below it, by the landing rule:
+   * a parent with its subtasks past the next top-level block, a subtask past its next visible
+   * sibling (AC-29). At an end of the list, or where it would not change the order, it does
+   * nothing; a subtask at its first or last sibling gets the nudge.
    */
   function moveSelected(dir: "up" | "down") {
-    const id = tasks[selected]?.id;
-    if (!id || rows[selected].depth !== 0) return;
-    // A parent moves past whole rows of top-level tasks; its subtasks go with it.
-    const top = rows.filter((r) => r.depth === 0).map((r) => r.task);
-    const drop = keyboardDrop(top, id, dir, toPbDate(day));
-    const move = drop && planMove(store.dayOrder(day, today), id, drop, toPbDate(day), dayTasks);
-    if (!move) return;
+    const row = rows[selected];
+    if (!row) return;
+    const id = row.task.id;
+    const drop = keyboardDrop(rows, id, dir, toPbDate(day));
+    const move = drop && plan(id, drop);
+    if (!move) {
+      if (row.depth === 1) nudge(id);
+      return;
+    }
     if (run?.id !== id) run = { id, session: crypto.randomUUID() };
     store.move(id, move, run.session);
   }

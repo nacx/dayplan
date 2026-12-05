@@ -1074,13 +1074,20 @@ describe("TaskStore.move", () => {
 
   /** Moves `id` by `drop` the way TaskList does: planMove over the full day order. */
   const moveBy = (store: TaskStore, id: string, drop: Drop, session?: string) => {
-    const target = planMove(store.dayOrder(new Date()), id, drop, today, (d) => store.dayTasks(d));
+    const target = planMove(
+      store.dayOrder(new Date()),
+      id,
+      drop,
+      today,
+      (d) => store.dayTasks(d),
+      (p) => store.childrenOf(p),
+    );
     if (target) store.move(id, target, session);
     return target;
   };
   /** One Alt+Arrow step over the visible rows. */
   const step = (store: TaskStore, id: string, dir: "up" | "down", session?: string) => {
-    const drop = keyboardDrop(store.forDay(new Date()), id, dir, today);
+    const drop = keyboardDrop(store.rows(today, new Set(), today, ""), id, dir, today);
     return drop && moveBy(store, id, drop, session);
   };
   const abcd = () => [task(A, "1", "A"), task(B, "2", "B"), task(C, "3", "C"), task(D, "4", "D")];
@@ -1144,7 +1151,9 @@ describe("TaskStore.move", () => {
     // AC-18: the filter shows only A and D; Alt+Up on D.
     const { core, handlers } = fakeCore(abcd());
     const { store } = await startedStore([...core.tasks.values()], handlers);
-    const visible = store.forDay(new Date()).filter((t) => t.id === A || t.id === D);
+    const visible = store
+      .rows(today, new Set(), today, "")
+      .filter((r) => r.task.id !== B && r.task.id !== C);
     const drop = keyboardDrop(visible, D, "up", today)!;
     moveBy(store, D, drop);
     expect(order(store)).toEqual(["D", "A", "B", "C"]);
@@ -1262,8 +1271,13 @@ describe("TaskStore.move", () => {
         return { revision: 2n };
       },
     });
-    const target = planMove(store.dayOrder(new Date()), C, { above: A, below: B }, today, (d) =>
-      store.dayTasks(d),
+    const target = planMove(
+      store.dayOrder(new Date()),
+      C,
+      { above: A, below: B },
+      today,
+      (d) => store.dayTasks(d),
+      (p) => store.childrenOf(p),
     );
     expect(target).not.toBeNull();
 
@@ -1564,6 +1578,54 @@ describe("TaskStore subtasks", () => {
     expect(onTomorrow("s2")).toBe(true);
     await matchesCore();
     expect(core.undo).toHaveLength(1);
+    store.stop();
+  });
+
+  it("make one undo step of a subtask's Alt+arrow run among its siblings", async () => {
+    // AC-29: the TaskList way (keyboardDrop over the rows, planMove with childrenOf).
+    const { store, sent, core, matchesCore } = await setup([
+      task("p", "1", "P"),
+      sub("s1", "p", "1", "S1"),
+      sub("s2", "p", "2", "S2"),
+      sub("s3", "p", "3", "S3"),
+      task("t", "2", "T"),
+    ]);
+    const step = (id: string, dir: "up" | "down") => {
+      const drop = keyboardDrop(store.rows(today, new Set(), today, ""), id, dir, today);
+      const target =
+        drop &&
+        planMove(
+          store.dayOrder(new Date()),
+          id,
+          drop,
+          today,
+          (d) => store.dayTasks(d),
+          (p) => store.childrenOf(p),
+        );
+      if (target) store.move(id, target, "run");
+      return target;
+    };
+    expect(step("s1", "up")).toBeNull();
+    expect(step("s1", "down")).not.toBeNull();
+    expect(step("s1", "down")).not.toBeNull();
+    expect(titles(store.childrenOf("p"))).toEqual(["S2", "S3", "S1"]);
+    expect(step("s1", "down")).toBeNull();
+    const coreOrder = () =>
+      [...core.tasks.values()]
+        .filter((t) => t.parentId === "p")
+        .sort((a, b) => (a.rank < b.rank ? -1 : 1))
+        .map((t) => t.title);
+    await vi.waitFor(() => expect(coreOrder()).toEqual(["S2", "S3", "S1"]));
+    expect(sent.moveTask?.map((r) => (r as { parentTaskId?: string }).parentTaskId)).toEqual([
+      undefined,
+      undefined,
+    ]);
+
+    store.undo();
+    expect(titles(store.childrenOf("p"))).toEqual(["S1", "S2", "S3"]);
+    await vi.waitFor(() => expect(coreOrder()).toEqual(["S1", "S2", "S3"]));
+    await matchesCore();
+    expect(core.undo).toHaveLength(0);
     store.stop();
   });
 

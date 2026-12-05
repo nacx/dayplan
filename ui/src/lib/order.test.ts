@@ -21,6 +21,7 @@ import type { Date as PbDate } from "../gen/google/type/date_pb";
 import { addDays, dayKey, toPbDate } from "./day";
 import { keyboardDrop, planMove, type Drop } from "./order";
 import { rankBetween } from "./rank";
+import { rows, type Row } from "./tree";
 
 const viewed = new Date(2026, 11, 2);
 const viewDay = toPbDate(viewed);
@@ -44,9 +45,24 @@ const sorted = (tasks: Task[]) =>
       (a.id < b.id ? -1 : 1),
   );
 
-/** DayTasks over `tasks`: each day's tasks, sorted. */
+/** A subtask of `parent`, on the parent's day (`offset`). */
+const sub = (id: string, rank: string, parent: string, offset = 0, done = false) =>
+  create(TaskSchema, { ...task(id, rank, offset, done), parentId: parent });
+
+/** childrenOf for a list with no subtasks. */
+const noKids = () => [];
+
+/** childrenOf over `tasks`: each parent's subtasks, sorted. */
+const kids = (tasks: readonly Task[]) => (id: string) =>
+  sorted(tasks.filter((t) => t.parentId === id));
+
+/** DayTasks over `tasks`: each day's top-level tasks, sorted. */
 const byDay = (tasks: readonly Task[]) => (day: PbDate) =>
-  sorted(tasks.filter((t) => dayKey(t.day) === dayKey(day)));
+  sorted(tasks.filter((t) => !t.parentId && dayKey(t.day) === dayKey(day)));
+
+/** Tasks as visible rows, as they are (a subtask at depth 1). */
+const asRows = (tasks: Task[]): Row[] =>
+  tasks.map((t) => ({ task: t, depth: t.parentId ? 1 : 0, context: false }));
 
 /**
  * The order after moving `id` by `drop`, as `id` or `id@offset` for tasks not on the viewed day;
@@ -54,7 +70,7 @@ const byDay = (tasks: readonly Task[]) => (day: PbDate) =>
  * (defaults to `order`), the source of each day's full order.
  */
 function land(order: Task[], id: string, drop: Drop, all: Task[] = order): string[] | null {
-  const target = planMove(order, id, drop, viewDay, byDay(all));
+  const target = planMove(order, id, drop, viewDay, byDay(all), noKids);
   if (!target) return null;
   const { after, before, rank, day } = target;
   // The neighbours are adjacent in the target day and the rank sorts between them.
@@ -76,24 +92,26 @@ describe("planMove", () => {
     expect(land([a, b, c], "A", { above: "C" })).toEqual(["B", "C", "A"]);
     // The rank is the core's: domain.RankBetween("1", "2").
     expect(
-      planMove([a, b, c], "C", { above: "A", below: "B" }, viewDay, byDay([a, b, c]))?.rank,
+      planMove([a, b, c], "C", { above: "A", below: "B" }, viewDay, byDay([a, b, c]), noKids)?.rank,
     ).toBe("1V");
   });
 
   it("returns null when the task stays where it is", () => {
     // AC-9
     expect(
-      planMove([a, b, c], "B", { above: "A", below: "C" }, viewDay, byDay([a, b, c])),
+      planMove([a, b, c], "B", { above: "A", below: "C" }, viewDay, byDay([a, b, c]), noKids),
     ).toBeNull();
-    expect(planMove([a, b, c], "A", { below: "B" }, viewDay, byDay([a, b, c]))).toBeNull();
-    expect(planMove([a, b, c], "C", { above: "B" }, viewDay, byDay([a, b, c]))).toBeNull();
+    expect(planMove([a, b, c], "A", { below: "B" }, viewDay, byDay([a, b, c]), noKids)).toBeNull();
+    expect(planMove([a, b, c], "C", { above: "B" }, viewDay, byDay([a, b, c]), noKids)).toBeNull();
   });
 
   it("returns null for an unknown task or row, or no row around the drop", () => {
-    expect(planMove([a, b], "gone", { above: "A" }, viewDay, byDay([a, b]))).toBeNull();
-    expect(planMove([a, b], "A", { above: "gone" }, viewDay, byDay([a, b]))).toBeNull();
-    expect(planMove([a, b], "A", { above: "B", below: "gone" }, viewDay, byDay([a, b]))).toBeNull();
-    expect(planMove([a, b], "A", {}, viewDay, byDay([a, b]))).toBeNull();
+    expect(planMove([a, b], "gone", { above: "A" }, viewDay, byDay([a, b]), noKids)).toBeNull();
+    expect(planMove([a, b], "A", { above: "gone" }, viewDay, byDay([a, b]), noKids)).toBeNull();
+    expect(
+      planMove([a, b], "A", { above: "B", below: "gone" }, viewDay, byDay([a, b]), noKids),
+    ).toBeNull();
+    expect(planMove([a, b], "A", {}, viewDay, byDay([a, b]), noKids)).toBeNull();
   });
 
   it("adopts the viewed day for a carried-over task dropped among its tasks", () => {
@@ -103,7 +121,14 @@ describe("planMove", () => {
     // A task of an earlier day completed on the viewed day follows the same rule.
     const done = task("Y", "5", -1, true);
     expect(land([done, a, b], "Y", { above: "B" })).toEqual(["A", "B", "Y"]);
-    const target = planMove([x, a, b], "X", { above: "A", below: "B" }, viewDay, byDay([x, a, b]));
+    const target = planMove(
+      [x, a, b],
+      "X",
+      { above: "A", below: "B" },
+      viewDay,
+      byDay([x, a, b]),
+      noKids,
+    );
     expect(target?.day).toEqual(viewDay);
     expect([target?.after?.id, target?.before?.id]).toEqual(["A", "B"]);
   });
@@ -117,6 +142,7 @@ describe("planMove", () => {
       { above: "X2", below: "A" },
       viewDay,
       byDay([x1, x2, a, b]),
+      noKids,
     );
     expect(target?.day).toEqual(viewDay);
     expect(target?.after).toBeUndefined();
@@ -144,7 +170,7 @@ describe("planMove", () => {
     const later = task("L", "0", 1, true);
     expect(land([a, b, later], "A", { above: "L" })).toEqual(["B", "A", "L@1"]);
     // Already first: nothing to do.
-    expect(planMove([x, a, b], "A", { below: "X" }, viewDay, byDay([x, a, b]))).toBeNull();
+    expect(planMove([x, a, b], "A", { below: "X" }, viewDay, byDay([x, a, b]), noKids)).toBeNull();
   });
 
   it("keeps a foreign task's day when it moves within its day's group", () => {
@@ -152,9 +178,9 @@ describe("planMove", () => {
     const x1 = task("X1", "1", -1);
     const x2 = task("X2", "2", -1);
     expect(land([x1, x2, a], "X2", { below: "X1" })).toEqual(["X2@-1", "X1@-1", "A"]);
-    expect(planMove([x1, x2, a], "X2", { below: "X1" }, viewDay, byDay([x1, x2, a]))?.day).toEqual(
-      on(-1),
-    );
+    expect(
+      planMove([x1, x2, a], "X2", { below: "X1" }, viewDay, byDay([x1, x2, a]), noKids)?.day,
+    ).toEqual(on(-1));
   });
 
   it("places a foreign task in its day's full order, past tasks the view doesn't hold", () => {
@@ -166,7 +192,7 @@ describe("planMove", () => {
     const x3 = task("X3", "4", -1);
     const all = [x1, x2, y, x3, a];
     const view = [x1, x2, x3, a];
-    const target = planMove(view, "X1", { above: "X2", below: "X3" }, viewDay, byDay(all));
+    const target = planMove(view, "X1", { above: "X2", below: "X3" }, viewDay, byDay(all), noKids);
     expect(target?.day).toEqual(on(-1));
     expect([target?.after?.id, target?.before?.id]).toEqual(["X2", "Y"]);
     expect(land(view, "X1", { above: "X2", below: "X3" }, all)).toEqual([
@@ -202,13 +228,17 @@ describe("planMove", () => {
       "X3@-1",
       "A",
     ]);
-    expect(planMove(view, "X1", { below: "X2" }, viewDay, byDay(ends))).toBeNull();
-    expect(planMove(view, "X3", { above: "X2" }, viewDay, byDay(all))?.before?.id).toBe("Y");
+    expect(planMove(view, "X1", { below: "X2" }, viewDay, byDay(ends), noKids)).toBeNull();
+    expect(planMove(view, "X3", { above: "X2" }, viewDay, byDay(all), noKids)?.before?.id).toBe(
+      "Y",
+    );
   });
 
   it("returns null for a task with no day", () => {
     const loose = create(TaskSchema, { id: "N", rank: "5", title: "N" });
-    expect(planMove([a, loose], "N", { below: "A" }, viewDay, byDay([a, loose]))).toBeNull();
+    expect(
+      planMove([a, loose], "N", { below: "A" }, viewDay, byDay([a, loose]), noKids),
+    ).toBeNull();
   });
 
   it("puts a foreign task dropped among another day's tasks at the nearest end of its day", () => {
@@ -228,7 +258,9 @@ describe("planMove", () => {
     // Into the earlier group above its own: first of its day.
     expect(land(order, "Y2", { below: "X1" })).toEqual(["X1@-2", "X2@-2", "Y2@-1", "Y1@-1", "A"]);
     // Already at that end: nothing to do.
-    expect(planMove(order, "X2", { above: "Y1", below: "Y2" }, viewDay, byDay(order))).toBeNull();
+    expect(
+      planMove(order, "X2", { above: "Y1", below: "Y2" }, viewDay, byDay(order), noKids),
+    ).toBeNull();
   });
 
   it("keeps hidden rows together, right after the visible row dropped below", () => {
@@ -252,7 +284,7 @@ describe("planMove", () => {
   it("returns the tied target, with no rank, when the neighbours' ranks tie", () => {
     const b1 = task("B", "1");
     const tied = [a, b1, c];
-    expect(planMove(tied, "C", { above: "A", below: "B" }, viewDay, byDay(tied))).toEqual({
+    expect(planMove(tied, "C", { above: "A", below: "B" }, viewDay, byDay(tied), noKids)).toEqual({
       day: viewDay,
       after: a,
       before: b1,
@@ -276,6 +308,7 @@ describe("planMove", () => {
         { above: `t${at}`, below: `t${at + 1}` },
         viewDay,
         byDay(order),
+        noKids,
       );
     }
     expect((performance.now() - start) / runs).toBeLessThan(2);
@@ -285,18 +318,24 @@ describe("planMove", () => {
 describe("keyboardDrop", () => {
   const [a, b, c] = [task("A", "1"), task("B", "2"), task("C", "3")];
   const step = (order: Task[], visible: Task[], id: string, dir: "up" | "down") => {
-    const drop = keyboardDrop(visible, id, dir, viewDay);
+    const drop = keyboardDrop(asRows(visible), id, dir, viewDay);
     return drop && land(order, id, drop);
   };
 
   it("passes the next visible row, and does nothing at a list end", () => {
     // AC-14
-    expect(keyboardDrop([a, b, c], "B", "up", viewDay)).toEqual({ above: undefined, below: "A" });
-    expect(keyboardDrop([a, b, c], "B", "down", viewDay)).toEqual({ above: "C", below: undefined });
+    expect(keyboardDrop(asRows([a, b, c]), "B", "up", viewDay)).toEqual({
+      above: undefined,
+      below: "A",
+    });
+    expect(keyboardDrop(asRows([a, b, c]), "B", "down", viewDay)).toEqual({
+      above: "C",
+      below: undefined,
+    });
     expect(step([a, b, c], [a, b, c], "B", "up")).toEqual(["B", "A", "C"]);
-    expect(keyboardDrop([a, b, c], "A", "up", viewDay)).toBeNull();
-    expect(keyboardDrop([a, b, c], "C", "down", viewDay)).toBeNull();
-    expect(keyboardDrop([a, b, c], "gone", "down", viewDay)).toBeNull();
+    expect(keyboardDrop(asRows([a, b, c]), "A", "up", viewDay)).toBeNull();
+    expect(keyboardDrop(asRows([a, b, c]), "C", "down", viewDay)).toBeNull();
+    expect(keyboardDrop(asRows([a, b, c]), "gone", "down", viewDay)).toBeNull();
   });
 
   it("steps over hidden rows", () => {
@@ -311,12 +350,12 @@ describe("keyboardDrop", () => {
     // AC-15
     const x0 = task("X0", "1", -1);
     const x = task("X", "2", -1);
-    expect(keyboardDrop([x0, x, a, b], "X", "down", viewDay)).toEqual({ below: "A" });
+    expect(keyboardDrop(asRows([x0, x, a, b]), "X", "down", viewDay)).toEqual({ below: "A" });
     expect(step([x0, x, a, b], [x0, x, a, b], "X", "down")).toEqual(["X0@-1", "X", "A", "B"]);
     // The first of the day's tasks under carried-over rows is already first: nothing changes.
     expect(step([x, a, b], [x, a, b], "A", "up")).toBeNull();
     expect(step([x, a], [x, a], "A", "up")).toBeNull();
-    expect(keyboardDrop([x, a, b], "A", "up", viewDay)).toEqual({ above: "X" });
+    expect(keyboardDrop(asRows([x, a, b]), "A", "up", viewDay)).toEqual({ above: "X" });
     // A carried-over task first in its group stays on its day, even right above the day's tasks.
     const y = task("Y", "1", -2);
     expect(step([y, x, a], [y, x, a], "X", "up")).toBeNull();
@@ -326,5 +365,236 @@ describe("keyboardDrop", () => {
   it("does nothing when the last task of the day passes a later-day row", () => {
     const later = task("L", "0", 1, true);
     expect(step([a, b, later], [a, b, later], "B", "down")).toBeNull();
+  });
+});
+
+/**
+ * The tree after moving `id` by `drop`: each top-level task (`id` or `id@offset` off the viewed
+ * day) followed by its subtasks as `>id`; null when planMove finds nothing to do. The view's
+ * order is the top-level tasks of `all`; a moved parent carries its subtasks to its new day.
+ */
+function landTree(all: Task[], id: string, drop: Drop): string[] | null {
+  const order = sorted(all.filter((t) => !t.parentId));
+  const target = planMove(order, id, drop, viewDay, byDay(all), kids(all));
+  if (!target) return null;
+  const { after, before, rank, day, parent } = target;
+  if (after) expect(rank > after.rank).toBe(true);
+  if (before) expect(rank < before.rank).toBe(true);
+  const moved = all.map((t) =>
+    t.id === id ? create(TaskSchema, { ...t, day, rank, parentId: parent }) : t,
+  );
+  const carried = moved.map((t) => (t.parentId === id ? create(TaskSchema, { ...t, day }) : t));
+  return tree(carried);
+}
+
+/** The tree of `all` as landTree shows it. */
+function tree(all: Task[]): string[] {
+  const label = (t: Task) => {
+    const offset = Math.round(
+      (new Date(t.day!.year, t.day!.month - 1, t.day!.day).getTime() - +viewed) / 864e5,
+    );
+    return offset === 0 ? t.id : `${t.id}@${offset}`;
+  };
+  return sorted(all.filter((t) => !t.parentId)).flatMap((t) => [
+    label(t),
+    ...kids(all)(t.id).map((c) => `>${label(c)}`),
+  ]);
+}
+
+describe("planMove under a parent", () => {
+  const p = task("P", "1");
+  const [s1, s2, s3] = [sub("S1", "1", "P"), sub("S2", "2", "P"), sub("S3", "3", "P")];
+  const q = task("Q", "2");
+  const all = [p, s1, s2, s3, q];
+
+  it.each<[string, string, Drop, string[] | null]>([
+    [
+      "down past a sibling",
+      "S1",
+      { above: "S2", below: "S3", parent: "P" },
+      ["P", ">S2", ">S1", ">S3", "Q"],
+    ],
+    [
+      "up past a sibling",
+      "S3",
+      { above: "S1", below: "S2", parent: "P" },
+      ["P", ">S1", ">S3", ">S2", "Q"],
+    ],
+    ["to the first sibling", "S2", { below: "S1", parent: "P" }, ["P", ">S2", ">S1", ">S3", "Q"]],
+    ["to the last sibling", "S1", { above: "S3", parent: "P" }, ["P", ">S2", ">S3", ">S1", "Q"]],
+    ["no row around it: last", "S1", { parent: "P" }, ["P", ">S2", ">S3", ">S1", "Q"]],
+    ["already there (above)", "S2", { above: "S1", below: "S3", parent: "P" }, null],
+    ["already there (below)", "S1", { below: "S2", parent: "P" }, null],
+    ["already last", "S3", { parent: "P" }, null],
+    ["an unknown parent", "S1", { above: "S2", parent: "gone" }, null],
+    ["an unknown sibling", "S1", { above: "gone", parent: "P" }, null],
+    ["a row of another parent", "S1", { above: "Q", parent: "P" }, null],
+    [
+      "a top-level task nests (drag)",
+      "Q",
+      { above: "S1", below: "S2", parent: "P" },
+      ["P", ">S1", ">Q", ">S2", ">S3"],
+    ],
+    [
+      "a subtask leaves its parent (drag)",
+      "S2",
+      { above: "P", below: "Q" },
+      ["P", ">S1", ">S3", "S2", "Q"],
+    ],
+  ])("%s", (_, id, drop, want) => {
+    expect(landTree(all, id, drop)).toEqual(want);
+  });
+
+  it("keeps hidden subtasks together, right after the visible row it passes", () => {
+    const h = sub("H", "15", "P", 0, true);
+    // S2 up past S1 with H (done, hidden) between them: H stays after S1.
+    expect(landTree([p, s1, h, s2, q], "S2", { below: "S1", parent: "P" })).toEqual([
+      "P",
+      ">S2",
+      ">S1",
+      ">H",
+      "Q",
+    ]);
+    // S1 down past S2: it lands right after S2.
+    expect(landTree([p, s1, h, s2, q], "S1", { above: "S2", parent: "P" })).toEqual([
+      "P",
+      ">H",
+      ">S2",
+      ">S1",
+      "Q",
+    ]);
+  });
+
+  it("keeps the day of a carried-over parent", () => {
+    const x = task("X", "1", -1);
+    const [x1, x2] = [sub("X1", "1", "X", -1), sub("X2", "2", "X", -1)];
+    const target = planMove(
+      [x, p],
+      "X1",
+      { above: "X2", parent: "X" },
+      viewDay,
+      byDay([x, x1, x2, p]),
+      kids([x, x1, x2, p]),
+    );
+    expect(target?.day).toEqual(on(-1));
+    expect(target?.parent).toBe("X");
+    expect(landTree([x, x1, x2, p], "X1", { above: "X2", parent: "X" })).toEqual([
+      "X@-1",
+      ">X2@-1",
+      ">X1@-1",
+      "P",
+    ]);
+  });
+
+  it("reorders under a done parent", () => {
+    // Settled: a reorder among the subtasks of a done parent is allowed.
+    const d = task("D", "1", 0, true);
+    const [d1, d2] = [sub("D1", "1", "D", 0, true), sub("D2", "2", "D", 0, true)];
+    expect(landTree([d, d1, d2], "D1", { above: "D2", parent: "D" })).toEqual(["D", ">D2", ">D1"]);
+  });
+
+  it("gives an empty rank between tied siblings", () => {
+    const [t1, t2, t3] = [sub("T1", "1", "P"), sub("T2", "1", "P"), sub("T3", "2", "P")];
+    const ts = [p, t1, t2, t3];
+    const target = planMove(
+      [p],
+      "T3",
+      { above: "T1", below: "T2", parent: "P" },
+      viewDay,
+      byDay(ts),
+      kids(ts),
+    );
+    expect(target?.rank).toBe("");
+    expect(target?.after?.id).toBe("T1");
+    expect(target?.before?.id).toBe("T2");
+  });
+});
+
+describe("keyboardDrop over a tree", () => {
+  const opts = { showCompleted: false, keep: new Set<string>(), query: "" };
+  /** The visible rows of `all` (tree.ts rows, completed tasks shown when `done`). */
+  const visible = (all: Task[], done = false) =>
+    rows(sorted(all.filter((t) => !t.parentId)), kids(all), { ...opts, showCompleted: done });
+  /** One Alt+arrow step of `id`: the tree after it, null where nothing moves. */
+  const step = (all: Task[], id: string, dir: "up" | "down", done = false) => {
+    const drop = keyboardDrop(visible(all, done), id, dir, viewDay);
+    return drop && landTree(all, id, drop);
+  };
+
+  const p = task("P", "1");
+  const [s1, s2] = [sub("S1", "1", "P"), sub("S2", "2", "P")];
+  const q = task("Q", "2");
+  const [q1] = [sub("Q1", "1", "Q")];
+  const r = task("R", "3");
+
+  it("reorders a subtask among its siblings and stops at the edges", () => {
+    // AC-29
+    const all = [p, s1, s2, q, r];
+    expect(keyboardDrop(visible(all), "S1", "up", viewDay)).toBeNull();
+    expect(keyboardDrop(visible(all), "S1", "down", viewDay)).toEqual({
+      above: "S2",
+      below: undefined,
+      parent: "P",
+    });
+    expect(step(all, "S1", "down")).toEqual(["P", ">S2", ">S1", "Q", "R"]);
+    expect(step(all, "S2", "up")).toEqual(["P", ">S2", ">S1", "Q", "R"]);
+    expect(keyboardDrop(visible(all), "S2", "down", viewDay)).toBeNull();
+  });
+
+  it("never moves a subtask into the next parent's block or the top level", () => {
+    const all = [p, s1, s2, q, q1, r];
+    expect(keyboardDrop(visible(all), "S2", "down", viewDay)).toBeNull();
+    expect(keyboardDrop(visible(all), "Q1", "up", viewDay)).toBeNull();
+    expect(keyboardDrop(visible(all), "Q1", "down", viewDay)).toBeNull();
+  });
+
+  it("steps a subtask over hidden siblings", () => {
+    const h = sub("H", "15", "P", 0, true);
+    const all = [p, s1, h, s2, q];
+    expect(step(all, "S2", "up")).toEqual(["P", ">S2", ">S1", ">H", "Q"]);
+    expect(step(all, "S1", "down")).toEqual(["P", ">H", ">S2", ">S1", "Q"]);
+    // Shown (show completed), H is a sibling row like any other.
+    expect(step(all, "S2", "up", true)).toEqual(["P", ">S1", ">S2", ">H", "Q"]);
+  });
+
+  it("does nothing for a subtask of a collapsed parent", () => {
+    const folded = create(TaskSchema, { ...p, collapsed: true });
+    expect(keyboardDrop(visible([folded, s1, s2, q]), "S1", "down", viewDay)).toBeNull();
+  });
+
+  it("reorders subtasks under a done parent", () => {
+    const d = task("D", "1", 0, true);
+    const [d1, d2] = [sub("D1", "1", "D", 0, true), sub("D2", "2", "D", 0, true)];
+    expect(step([d, d1, d2, q], "D1", "down", true)).toEqual(["D", ">D2", ">D1", "Q"]);
+  });
+
+  it("reorders the subtasks of a carried-over parent on its day", () => {
+    const x = task("X", "1", -1);
+    const [x1, x2] = [sub("X1", "1", "X", -1), sub("X2", "2", "X", -1)];
+    expect(step([x, x1, x2, p], "X2", "up")).toEqual(["X@-1", ">X2@-1", ">X1@-1", "P"]);
+  });
+
+  it("moves a parent with its subtasks past whole blocks", () => {
+    // AC-29
+    const all = [p, s1, s2, q, q1, r];
+    expect(keyboardDrop(visible(all), "P", "down", viewDay)).toEqual({ above: "Q", below: "R" });
+    expect(step(all, "P", "down")).toEqual(["Q", ">Q1", "P", ">S1", ">S2", "R"]);
+    expect(step(all, "Q", "up")).toEqual(["Q", ">Q1", "P", ">S1", ">S2", "R"]);
+    expect(step(all, "R", "up")).toEqual(["P", ">S1", ">S2", "R", "Q", ">Q1"]);
+    expect(step(all, "Q", "down")).toEqual(["P", ">S1", ">S2", "R", "Q", ">Q1"]);
+    expect(keyboardDrop(visible(all), "P", "up", viewDay)).toBeNull();
+    expect(keyboardDrop(visible(all), "R", "down", viewDay)).toBeNull();
+    // Collapsed, the block is one row as well.
+    const folded = create(TaskSchema, { ...p, collapsed: true });
+    expect(step([folded, s1, s2, q, r], "P", "down")).toEqual(["Q", "P", ">S1", ">S2", "R"]);
+  });
+
+  it("carries a carried-over parent's subtasks into the viewed day", () => {
+    // AC-15 with a block: the parent adopts the day, first, and its subtasks follow.
+    const x = task("X", "1", -1);
+    const [x1] = [sub("X1", "1", "X", -1)];
+    expect(step([x, x1, p, s1], "X", "down")).toEqual(["X", ">X1", "P", ">S1"]);
+    // The first block of the day under a carried-over block is already first.
+    expect(step([x, x1, p, s1], "P", "up")).toBeNull();
   });
 });

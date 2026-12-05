@@ -23,6 +23,7 @@ import type { Task } from "../gen/dayplan/v1/planner_pb";
 import type { Date as PbDate } from "../gen/google/type/date_pb";
 import { dayKey } from "./day";
 import { rankBetween } from "./rank";
+import type { Row } from "./tree";
 
 /** The visible rows around a drop point, by ID (the moved task excluded); undefined = list end. */
 export interface Drop {
@@ -52,10 +53,12 @@ export type DayTasks = (day: PbDate) => readonly Task[];
  * `order` is the view's full top-level order, hidden rows included (TaskStore.dayOrder): it holds
  * only part of an earlier day (its unfinished tasks and those completed on the viewed day), so the
  * neighbours, the no-op check and the rank come from the target day's full order, `dayTasks`, as
- * the core checks them. Returns null for a no-op, and for a drop it can't place: an unknown task,
- * one with no day, an unknown row, or no row around it. Neighbours whose ranks tie (nothing sorts
- * between them until ranks are rebalanced, ADR 0006 and 0017) still give the target, with an empty
- * rank: TaskStore.move answers it with the quiet notice.
+ * the core checks them. A drop under a parent (`drop.parent`) lands among that parent's subtasks
+ * (`childrenOf`, hidden ones included) on the parent's day; there no row around it means the last
+ * subtask. Returns null for a no-op, and for a drop it can't place: an unknown task or parent, one
+ * with no day, an unknown row, or no top-level row around it. Neighbours whose ranks tie (nothing
+ * sorts between them until ranks are rebalanced, ADR 0006 and 0017) still give the target, with an
+ * empty rank: TaskStore.move answers it with the quiet notice.
  */
 export function planMove(
   order: readonly Task[],
@@ -63,9 +66,11 @@ export function planMove(
   drop: Drop,
   viewDay: PbDate,
   dayTasks: DayTasks,
+  childrenOf: (id: string) => readonly Task[],
 ): MoveTarget | null {
-  const task = order.find((t) => t.id === id);
+  const task = order.find((t) => t.id === id) ?? subtask(order, id, childrenOf);
   if (!task?.day) return null;
+  if (drop.parent) return underParent(order, task, drop, drop.parent, childrenOf);
   const rest = order.filter((t) => t !== task);
   const above = rest.find((t) => t.id === drop.above);
   const below = rest.find((t) => t.id === drop.below);
@@ -114,42 +119,118 @@ export function planMove(
     const i = full.findIndex((t) => t.id === id);
     if (i >= 0 && full[i - 1]?.id === after?.id && full[i + 1]?.id === before?.id) return null;
   }
-  const tied = after !== undefined && before !== undefined && after.rank >= before.rank;
-  return {
-    day: target,
-    after,
-    before,
-    rank: tied ? "" : rankBetween(after?.rank ?? "", before?.rank ?? ""),
-    parent: "",
-  };
+  return between(target, after, before, "");
 }
 
 /**
- * The drop point one visible row up or down, with the group-boundary step; null at a list end.
- * Within a group the task passes the next row. When the next row belongs to another day's group,
- * the drop is the boundary on that side, naming only the row crossed into: planMove then adopts
- * the viewed day when that row is in its section, or keeps the task at the near end of its group.
- * (Naming the row on the other side too would let Alt+Up on a carried-over task right above the
- * day's section adopt the day, a move down.)
+ * The landing among the subtasks of `parent` (all of them, hidden ones included), on the parent's
+ * day: right after `drop.above`, else right before `drop.below`, else last. Null when the parent
+ * or a named row is unknown, or when the task already sits there.
+ */
+function underParent(
+  order: readonly Task[],
+  task: Task,
+  drop: Drop,
+  parent: string,
+  childrenOf: (id: string) => readonly Task[],
+): MoveTarget | null {
+  const p = order.find((t) => t.id === parent);
+  if (!p?.day) return null;
+  const all = childrenOf(parent);
+  const group = all.filter((t) => t.id !== task.id);
+  const index = (id: string | undefined) => group.findIndex((g) => g.id === id);
+  const above = index(drop.above);
+  const below = index(drop.below);
+  if ((drop.above !== undefined && above < 0) || (drop.below !== undefined && below < 0)) {
+    return null;
+  }
+  const at =
+    drop.above !== undefined ? above : drop.below !== undefined ? below - 1 : group.length - 1;
+  const after = group[at];
+  const before = group[at + 1];
+  if (task.parentId === parent) {
+    const i = all.findIndex((t) => t.id === task.id);
+    if (i >= 0 && all[i - 1]?.id === after?.id && all[i + 1]?.id === before?.id) return null;
+  }
+  return between(p.day, after, before, parent);
+}
+
+/** A MoveTarget between `after` and `before`; tied ranks give an empty rank (the store's notice). */
+function between(
+  day: PbDate,
+  after: Task | undefined,
+  before: Task | undefined,
+  parent: string,
+): MoveTarget {
+  const tied = after !== undefined && before !== undefined && after.rank >= before.rank;
+  return {
+    day,
+    after,
+    before,
+    rank: tied ? "" : rankBetween(after?.rank ?? "", before?.rank ?? ""),
+    parent,
+  };
+}
+
+/** The subtask `id` of a task in `order`, if any. */
+function subtask(
+  order: readonly Task[],
+  id: string,
+  childrenOf: (id: string) => readonly Task[],
+): Task | undefined {
+  for (const t of order) {
+    const found = childrenOf(t.id).find((c) => c.id === id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * The drop point of an Alt+↑/↓ step from `id` over the visible rows; null where nothing moves.
+ * A subtask passes the next visible sibling and stops at the first and last one (AC-29): it never
+ * leaves its parent. A top-level task steps over whole blocks (a parent and its subtasks count as
+ * one row) and passes the next top-level row, with the group-boundary step; null at a list end.
+ * When the next top-level row belongs to another day's group, the drop is the boundary on that
+ * side, naming only the row crossed into: planMove then adopts the viewed day when that row is in
+ * its section, or keeps the task at the near end of its group. (Naming the row on the other side
+ * too would let Alt+Up on a carried-over task right above the day's section adopt the day, a move
+ * down.)
  */
 export function keyboardDrop(
-  visible: readonly Task[],
+  visible: readonly Row[],
   id: string,
   dir: "up" | "down",
   viewDay: PbDate,
 ): Drop | null {
-  const i = visible.findIndex((t) => t.id === id);
-  if (i < 0) return null;
+  const row = visible.find((r) => r.task.id === id);
+  if (!row) return null;
+  if (row.depth === 1) return siblingDrop(visible, row.task, dir);
+  const top = visible.filter((r) => r.depth === 0).map((r) => r.task);
+  const i = top.indexOf(row.task);
   if (dir === "down") {
-    const next = visible[i + 1];
+    const next = top[i + 1];
     if (!next) return null;
-    if (groupOf(next) !== groupOf(visible[i])) return { below: next.id };
-    return { above: next.id, below: visible[i + 2]?.id };
+    if (groupOf(next) !== groupOf(top[i])) return { below: next.id };
+    return { above: next.id, below: top[i + 2]?.id };
   }
-  const prev = visible[i - 1];
+  const prev = top[i - 1];
   if (!prev) return null;
-  if (groupOf(prev) !== groupOf(visible[i])) return { above: prev.id };
-  return { above: visible[i - 2]?.id, below: prev.id };
+  if (groupOf(prev) !== groupOf(top[i])) return { above: prev.id };
+  return { above: top[i - 2]?.id, below: prev.id };
+}
+
+/** The drop point of a subtask one visible sibling up or down; null at the first/last sibling. */
+function siblingDrop(visible: readonly Row[], task: Task, dir: "up" | "down"): Drop | null {
+  const parent = task.parentId;
+  const siblings = visible.filter((r) => r.depth === 1 && r.task.parentId === parent);
+  const i = siblings.findIndex((r) => r.task === task);
+  const sib = (j: number) => siblings[j]?.task.id;
+  if (dir === "down") {
+    if (!sib(i + 1)) return null;
+    return { above: sib(i + 1), below: sib(i + 2), parent };
+  }
+  if (i === 0) return null;
+  return { above: sib(i - 2), below: sib(i - 1), parent };
 }
 
 /** The group a row belongs to: its own day (carried-over and completed rows group by day). */
