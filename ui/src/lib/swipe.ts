@@ -20,6 +20,8 @@
 // it and drives the Pager.
 
 import type { Attachment } from "svelte/attachments";
+import { watchDrags } from "./dnd";
+import { isTextField } from "./keys";
 import type { Pager } from "./pager.svelte";
 import type { PageDir } from "./view.svelte";
 
@@ -142,7 +144,15 @@ export function swipeable(o: SwipeTarget): Attachment<HTMLElement> {
       timer = undefined;
       if (gesture.idle().kind === "cancel") o.pager.settle();
     };
+    let dragging = false;
+    const unwatch = (o.drags ?? watchDrags)((d) => (dragging = d));
+    /** A drag, a popover or a focused field under the pointer keeps the wheel (AC-11–13). */
+    const ignored = (target: EventTarget | null) =>
+      dragging ||
+      (target instanceof Element && target.closest('[role="dialog"]') !== null) ||
+      (isTextField(target) && target === document.activeElement);
     const onwheel = (e: WheelEvent) => {
+      if (ignored(e.target)) return;
       const scale = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? element.clientWidth : 1;
       const signal = gesture.wheel(e.deltaX * scale, e.deltaY * scale, e.timeStamp);
       switch (signal.kind) {
@@ -156,12 +166,16 @@ export function swipeable(o: SwipeTarget): Attachment<HTMLElement> {
           clearTimeout(timer);
           timer = setTimeout(idle, pause);
           return;
-        case "commit":
+        case "commit": {
           e.preventDefault();
           clearTimeout(timer);
           timer = undefined;
+          // Ends an edit the way a click on › does: its blur commits it.
+          const active = document.activeElement;
+          if (active instanceof HTMLElement && isTextField(active)) active.blur();
           o.pager.go(signal.dir, signal.travel);
           return;
+        }
         case "consumed":
           e.preventDefault();
           return;
@@ -170,6 +184,7 @@ export function swipeable(o: SwipeTarget): Attachment<HTMLElement> {
     element.addEventListener("wheel", onwheel, { passive: false });
     return () => {
       clearTimeout(timer);
+      unwatch();
       element.removeEventListener("wheel", onwheel);
     };
   };

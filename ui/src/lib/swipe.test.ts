@@ -184,15 +184,18 @@ describe("swipeable", () => {
     document.body.replaceChildren();
   });
 
-  /** A <main> with swipeable attached to a pager spy. */
+  /** A <main> with swipeable attached to a pager spy, and `drag` to report a task drag. */
   function setup() {
     const main = document.createElement("main");
     document.body.append(main);
     Object.defineProperty(main, "clientWidth", { value: 400 });
     const pager = { follow: vi.fn(), go: vi.fn(), settle: vi.fn() };
-    const detach = swipeable({ pager })(main) as () => void;
-    /** Dispatches a stamped wheel event; returns whether its default was prevented. */
-    const wheel = (dx: number, dy: number, t: number, deltaMode = 0) => {
+    let drag: (dragging: boolean) => void = () => {};
+    const unwatch = vi.fn();
+    const drags = (on: (dragging: boolean) => void) => ((drag = on), unwatch);
+    const detach = swipeable({ pager, drags })(main) as () => void;
+    /** Dispatches a stamped wheel event on `on`; returns whether its default was prevented. */
+    const wheel = (dx: number, dy: number, t: number, deltaMode = 0, on: Element = main) => {
       const ev = new WheelEvent("wheel", {
         deltaX: dx,
         deltaY: dy,
@@ -201,9 +204,14 @@ describe("swipeable", () => {
         cancelable: true,
       });
       Object.defineProperty(ev, "timeStamp", { value: t });
-      return !main.dispatchEvent(ev);
+      return !on.dispatchEvent(ev);
     };
-    return { main, pager, detach, wheel };
+    return { main, pager, detach, wheel, drag: (d: boolean) => drag(d), unwatch };
+  }
+
+  /** Plays SWIPE_DXS on `on` from `t`; returns how many events had their default prevented. */
+  function swipe(w: ReturnType<typeof setup>["wheel"], on?: Element, t = 0) {
+    return burst(SWIPE_DXS, t).filter(([dx, dy, t]) => w(dx, dy, t, 0, on)).length;
   }
 
   it("prevents the default of a horizontal swipe and drives the pager", () => {
@@ -249,10 +257,69 @@ describe("swipeable", () => {
     expect(pager.follow).toHaveBeenCalledExactlyOnceWith(travel);
   });
 
+  it("ignores a swipe during a task drag, and pages again after the drop", () => {
+    const { pager, wheel, drag } = setup();
+    drag(true);
+    expect(swipe(wheel)).toBe(0);
+    expect(pager.follow).not.toHaveBeenCalled();
+    expect(pager.go).not.toHaveBeenCalled();
+    drag(false);
+    swipe(wheel, undefined, 1000);
+    expect(pager.go).toHaveBeenCalledOnce();
+  });
+
+  it("ignores a swipe over a popover", () => {
+    const { main, pager, wheel } = setup();
+    const dialog = main.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    const inner = dialog.appendChild(document.createElement("button"));
+    expect(swipe(wheel, inner)).toBe(0);
+    expect(pager.go).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "an input", make: () => document.createElement("input") },
+    { name: "a textarea", make: () => document.createElement("textarea") },
+  ])("ignores a swipe over $name only while it has the focus", ({ make }) => {
+    const { main, pager, wheel } = setup();
+    const field = main.appendChild(make());
+    field.focus();
+    expect(swipe(wheel, field)).toBe(0);
+    expect(pager.go).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field);
+
+    field.blur();
+    swipe(wheel, field, 1000);
+    expect(pager.go).toHaveBeenCalledOnce();
+  });
+
+  it("blurs a focused text field elsewhere before it pages", () => {
+    const { main, pager, wheel } = setup();
+    const field = main.appendChild(document.createElement("input"));
+    const header = main.appendChild(document.createElement("header"));
+    field.focus();
+    const blurred = vi.fn();
+    field.addEventListener("blur", () => blurred(pager.go.mock.calls.length));
+    swipe(wheel, header);
+    expect(blurred).toHaveBeenCalledExactlyOnceWith(0);
+    expect(pager.go).toHaveBeenCalledOnce();
+    expect(document.activeElement).not.toBe(field);
+  });
+
+  it("leaves a focused button alone when it pages", () => {
+    const { main, pager, wheel } = setup();
+    const button = main.appendChild(document.createElement("button"));
+    button.focus();
+    swipe(wheel);
+    expect(pager.go).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(button);
+  });
+
   it("stops listening when detached", async () => {
-    const { pager, wheel, detach } = setup();
+    const { pager, wheel, detach, unwatch } = setup();
     wheel(20, 0, 0);
     detach();
+    expect(unwatch).toHaveBeenCalledOnce();
     expect(wheel(100, 0, 8)).toBe(false);
     await vi.advanceTimersByTimeAsync(100);
     expect(pager.go).not.toHaveBeenCalled();

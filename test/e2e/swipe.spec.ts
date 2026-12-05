@@ -476,7 +476,7 @@ test("AC-10: a mostly horizontal swipe pages without scrolling", async ({ page }
 
 // AC-11: while a task is being dragged (list and week), a swipe doesn't change page and the drag
 // goes on to its drop.
-test.fixme("AC-11: a swipe during a drag in the list is ignored", async ({ page }) => {
+test("AC-11: a swipe during a drag in the list is ignored", async ({ page }) => {
   for (const t of ["A", "B", "C"]) await seedTask(page, t, TUE);
   await open(page);
   await expect(listRows(page)).toHaveText(["A", "B", "C"]);
@@ -498,7 +498,7 @@ test.fixme("AC-11: a swipe during a drag in the list is ignored", async ({ page 
 });
 
 // AC-11: the same in the week view: the held task still lands on the day it is dropped on.
-test.fixme("AC-11: a swipe during a drag in the week is ignored", async ({ page }) => {
+test("AC-11: a swipe during a drag in the week is ignored", async ({ page }) => {
   await seedTask(page, "Move me", MON);
   await seedTask(page, "Thursday", THU);
   await openWeek(page);
@@ -569,7 +569,7 @@ const FIELDS: Field[] = [
 for (const field of FIELDS) {
   // AC-12: with the pointer over a focused text field, a swipe doesn't change page: the field
   // keeps its text, its focus and its own sideways scrolling (the wheel's default).
-  test.fixme(`AC-12: a swipe over ${field.name} is the field's`, async ({ page }) => {
+  test(`AC-12: a swipe over ${field.name} is the field's`, async ({ page }) => {
     await seedTask(page, "Buy milk", TUE);
     await open(page);
     const input = await field.open(page);
@@ -597,7 +597,7 @@ test("AC-12: a swipe over an unfocused text field pages", async ({ page }) => {
 
 // AC-12 / Behavior: a swipe with a title edit in progress and the pointer elsewhere pages, and
 // does to the edit what a click on › does.
-test.fixme("AC-12: a swipe away from an edit treats it like a › click", async ({ page }) => {
+test("AC-12: a swipe away from an edit treats it like a › click", async ({ page }) => {
   await seedTask(page, "First", TUE);
   await seedTask(page, "Second", TUE);
   await open(page);
@@ -628,7 +628,7 @@ test.fixme("AC-12: a swipe away from an edit treats it like a › click", async 
 
 // AC-13: with the link popover open and the pointer over it, a swipe doesn't change page and the
 // popover stays open (the wheel's default is the popover's).
-test.fixme("AC-13: a swipe over an open popover is the popover's", async ({ page }) => {
+test("AC-13: a swipe over an open popover is the popover's", async ({ page }) => {
   await seedTask(page, "Buy paint", TUE);
   await seedTask(page, "Paint the wall", TUE);
   await open(page);

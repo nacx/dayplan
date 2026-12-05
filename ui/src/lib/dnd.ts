@@ -234,7 +234,15 @@ export function monitorTasks(o: {
   });
 }
 
-/** Calls on(true) when a task drag starts and on(false) when it ends. Returns the cleanup. */
-export function watchDrags(_on: (dragging: boolean) => void): () => void {
-  return () => {};
+/**
+ * Calls on(true) when a task drag starts and on(false) when it ends. Returns the cleanup.
+ * The start is heard at the native dragstart (onGenerateDragPreview): onDragStart comes a frame
+ * later, and a swipe in between would page under the held row.
+ */
+export function watchDrags(on: (dragging: boolean) => void): () => void {
+  return monitorForElements({
+    canMonitor: ({ source }) => isDrag(source.data),
+    onGenerateDragPreview: () => on(true),
+    onDrop: () => on(false),
+  });
 }
