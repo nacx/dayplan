@@ -205,6 +205,7 @@ describe("renderNotes links", () => {
   // AC-10: bare URLs, www. hosts and email addresses become links.
   const autolinks: { src: string; href: string }[] = [
     { src: "https://example.com", href: "https://example.com/" },
+    { src: "HTTP://example.com/a", href: "http://example.com/a" },
     { src: "www.example.com", href: "https://www.example.com/" },
     { src: "me@example.com", href: "mailto:me@example.com" },
   ];
@@ -213,6 +214,14 @@ describe("renderNotes links", () => {
       expect(render(`x ${tt.src} y`)).toBe(
         `<p>x <a href="${tt.href}" draggable="false">${tt.src}</a> y</p>`,
       );
+    });
+  }
+
+  // AC-10: as GFM, a host without a scheme links only with `www.`, so file names stay text.
+  const plain = ["README.md", "example.com", "notes.sh", "foo.io/bar", "//example.com"];
+  for (const src of [...plain, "ftp://example.com/f"]) {
+    it(`leaves ${src} as text`, () => {
+      expect(render(`x ${src} y`)).toBe(`<p>x ${src} y</p>`);
     });
   }
 

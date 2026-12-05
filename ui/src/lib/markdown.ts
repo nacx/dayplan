@@ -95,13 +95,34 @@ function parser(): MarkdownIt {
   md = new MarkdownIt({ html: false, linkify: true, typographer: false });
   // Every link is parsed; linkTarget decides at render whether it is clickable (one policy).
   md.validateLink = () => true;
+  // Both linkify entry points: the inline rule (a scheme found mid-text) and the core rule.
+  const { linkify } = md;
+  const match = linkify.match.bind(linkify);
+  const matchAtStart = linkify.matchAtStart.bind(linkify);
+  linkify.match = (text) => match(text)?.filter(gfmAutolink) ?? null;
+  linkify.matchAtStart = (text) => {
+    const m = matchAtStart(text);
+    return m && gfmAutolink(m) ? m : null;
+  };
   md.linkify.normalize = secureFuzzy;
   return md;
 }
 
+/** Schemes GFM autolinks in bare text (an email is linkify's `mailto:`). */
+const AUTOLINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
+
+/**
+ * GFM's autolinks: an http(s) URL, an email, or a host starting `www.`. linkify-it also links
+ * bare domains, which would turn `README.md` or `notes.sh` into links (`.md` is a TLD), plus
+ * `ftp://` and protocol-relative `//host` text.
+ */
+function gfmAutolink(match: LinkifyMatch): boolean {
+  return AUTOLINK_SCHEMES.has(match.schema.toLowerCase()) || /^www\./i.test(match.text);
+}
+
 type LinkifyMatch = Parameters<MarkdownIt["linkify"]["normalize"]>[0];
 
-/** linkify-it's normalizer, except that a scheme-less link (`www.…`) gets https, not http. */
+/** linkify-it's normalizer, except that a `www.` link (no scheme) gets https, not http. */
 function secureFuzzy(match: LinkifyMatch): void {
   if (!match.schema) match.url = `https://${match.url}`;
   if (match.schema === "mailto:" && !/^mailto:/i.test(match.url)) match.url = `mailto:${match.url}`;
