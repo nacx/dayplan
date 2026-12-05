@@ -30,6 +30,7 @@ import {
   echoes,
   MONTH_CAP,
   periodLabel,
+  periodOf,
   rowStep,
   VIEW_PREF,
   ViewState,
@@ -140,6 +141,69 @@ describe("ViewState", () => {
     expect(dayName(d, -1)).toBe("yesterday");
     expect(dayName(d, 3)).toBe("Tue, Dec 1");
   });
+
+  it.each([
+    ["list", 2026, 11, 1],
+    ["week", 2026, 11, 1],
+    ["month", 2026, 11, 1],
+    ["month", 2027, 0, 31],
+    ["month", 2026, 11, 31],
+    ["week", 2026, 11, 28],
+    ["list", 2028, 0, 31],
+  ] as const)("in the %s view from %d-%d-%d, neighbour is where step lands", (mode, y, m, d) => {
+    for (const dir of [1, -1] as const) {
+      const view = viewAt(new Date(y, m, d, 9));
+      view.switchTo(mode);
+      const want = key(view.neighbour(dir));
+      view.step(dir);
+      expect(key(view.focused)).toBe(want);
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["month", 1, new Date(2027, 0, 31, 9), "2027-02-28"],
+    ["month", 1, new Date(2028, 0, 31, 9), "2028-02-29"],
+    ["month", -1, new Date(2027, 2, 31, 9), "2027-02-28"],
+    ["month", 1, new Date(2026, 11, 15, 9), "2027-01-15"],
+    ["month", -1, new Date(2027, 0, 15, 9), "2026-12-15"],
+    ["week", 1, new Date(2026, 11, 28, 9), "2027-01-04"],
+    ["week", -1, new Date(2027, 0, 3, 9), "2026-12-27"],
+    ["list", 1, new Date(2026, 11, 31, 9), "2027-01-01"],
+    ["list", -1, new Date(2027, 0, 1, 9), "2026-12-31"],
+  ] as const)("in the %s view, neighbour(%d) from %s is %s", (mode, dir, now, want) => {
+    const view = viewAt(now);
+    view.switchTo(mode);
+    expect(key(view.neighbour(dir))).toBe(want);
+    expect(view.offset).toBe(0);
+  });
+
+  it.each([
+    ["list", "2026-12-01", "2026-12-01", 1, /^Tue, Dec 1$/],
+    ["week", "2026-11-30", "2026-12-06", 7, /^Nov 30\s*–\s*Dec 6, 2026$/],
+    ["month", "2026-11-30", "2027-01-03", 35, /^December\s*2026$/],
+  ] as const)("periodOf the %s view spans %s to %s", (mode, from, to, n, label) => {
+    const d = new Date(2026, 11, 1);
+    const p = periodOf(mode, d);
+    expect(p.mode).toBe(mode);
+    expect(key(p.from)).toBe(from);
+    expect(key(p.to)).toBe(to);
+    expect(p.days).toHaveLength(n);
+    expect(p.days.map(key)).toContain("2026-12-01");
+    expect(p.label).toMatch(label);
+  });
+
+  it.each(["list", "week", "month"] as const)(
+    "the %s view's period is periodOf its focused day",
+    (mode) => {
+      const view = viewAt(new Date(2026, 11, 1, 9));
+      view.switchTo(mode);
+      view.step(1);
+      const want = periodOf(mode, view.focused);
+      expect(view.period.days.map(key)).toEqual(want.days.map(key));
+      expect(view.period.label).toBe(want.label);
+    },
+  );
 });
 
 describe("echoes", () => {

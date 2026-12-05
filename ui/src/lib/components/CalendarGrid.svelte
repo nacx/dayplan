@@ -74,14 +74,15 @@
     header: Snippet;
   } = $props();
 
-  /** The cells shown, in grid order: each day, its key and its rows (forDay, filtered). */
-  const cells = $derived(
-    view.period.days.map((date) => ({
+  /** The cells of `days`, in grid order: each day, its key and its rows (forDay, filtered). */
+  const cellsOf = (days: Date[]) =>
+    days.map((date) => ({
       date,
       day: dayKey(toPbDate(date)),
       rows: store.forDay(date, grace.leaving, today).filter(filter.matches),
-    })),
-  );
+    }));
+  /** The cells shown, in grid order. */
+  const cells = $derived(cellsOf(view.period.days));
   /** The renderings that are a second one of a task shown in two cells. */
   const echoed = $derived(echoes(cells));
   /** The focused day, as a key: its cell holds the selection. */
