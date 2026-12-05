@@ -15,21 +15,7 @@
  */
 
 // AC-16: notes edited in place, below the title.
-import type { Page } from "@playwright/test";
-import { addTasks, expect, test } from "./fixtures";
-
-/** Resolves once the core has answered every UpdateTask sent so far (and at least one). */
-function notesSaved(page: Page): () => Promise<void> {
-  let sent = 0;
-  let answered = 0;
-  page.on("request", (r) => {
-    if (r.url().endsWith("/UpdateTask")) sent++;
-  });
-  page.on("response", (r) => {
-    if (r.url().endsWith("/UpdateTask") && r.ok()) answered++;
-  });
-  return () => expect.poll(() => sent > 0 && answered === sent).toBe(true);
-}
+import { addTasks, expect, notesSaved, test } from "./fixtures";
 
 // AC-16: Shift+Enter expands the notes, typing saves them, Esc collapses; they persist with the glyph.
 test("notes typed after Shift+Enter are saved and the row shows the notes glyph", async ({
@@ -41,7 +27,7 @@ test("notes typed after Shift+Enter are saved and the row shows the notes glyph"
   await page.getByRole("textbox", { name: "New task" }).blur();
   const rows = page.getByRole("option");
   const notes = page.getByRole("textbox", { name: "Notes" });
-  const glyph = rows.first().getByRole("img", { name: "Has notes" });
+  const glyph = rows.first().getByRole("button", { name: "Show notes" });
   await expect(glyph).toHaveCount(0);
 
   await page.keyboard.press("j");
@@ -60,8 +46,8 @@ test("notes typed after Shift+Enter are saved and the row shows the notes glyph"
 
   await page.reload();
   await expect(glyph).toBeVisible();
-  await expect(rows.nth(1).getByRole("img", { name: "Has notes" })).toHaveCount(0);
-  await rows.first().getByRole("button", { name: "Notes" }).click();
+  await expect(rows.nth(1).getByRole("button", { name: "Show notes" })).toHaveCount(0);
+  await rows.first().getByRole("button", { name: "Notes", exact: true }).click();
   await expect(notes).toHaveValue("Oat, not soy\nTwo litres");
 });
 
@@ -72,7 +58,7 @@ test("notes typed after clicking the disclosure are saved", async ({ page }) => 
   await addTasks(page, "Buy milk", "Call mum");
   const rows = page.getByRole("option");
   const row = rows.filter({ hasText: "Call mum" });
-  const disclosure = row.getByRole("button", { name: "Notes" });
+  const disclosure = row.getByRole("button", { name: "Notes", exact: true });
   const notes = page.getByRole("textbox", { name: "Notes" });
 
   await disclosure.click();
@@ -83,11 +69,11 @@ test("notes typed after clicking the disclosure are saved", async ({ page }) => 
 
   await disclosure.click();
   await expect(notes).toHaveCount(0);
-  await expect(row.getByRole("img", { name: "Has notes" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Show notes" })).toBeVisible();
   await saved();
 
   await page.reload();
-  await expect(row.getByRole("img", { name: "Has notes" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Show notes" })).toBeVisible();
   await disclosure.click();
   await expect(notes).toHaveValue("Ask about Sunday");
   await expect(rows).toHaveText(["Buy milk", "Call mum"]);

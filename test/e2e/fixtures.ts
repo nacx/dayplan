@@ -77,6 +77,22 @@ export function answers(page: Page, rpc: string): () => number {
 }
 
 /**
+ * Resolves once the core has answered every UpdateTask sent so far (and at least one), notes
+ * saves or not: callers use it after a notes edit, when those are the only updates in flight.
+ */
+export function notesSaved(page: Page): () => Promise<void> {
+  let sent = 0;
+  let answered = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/UpdateTask")) sent++;
+  });
+  page.on("response", (r) => {
+    if (r.url().endsWith("/UpdateTask") && r.ok()) answered++;
+  });
+  return () => expect.poll(() => sent > 0 && answered === sent).toBe(true);
+}
+
+/**
  * Waits until the rows' slides (and any other animation) have finished, so they sit in their
  * places: measure rows with this before pointing at them after a reorder.
  */
