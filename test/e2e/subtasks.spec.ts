@@ -28,7 +28,17 @@
 // editor is the textbox "Title"; the new-task line in the list is the last textbox "New task"
 // (the bar is the first), in an option with no text.
 import type { Locator, Page } from "@playwright/test";
-import { answers, expect, rpc, SEED, seedSubtask, seedTask, settled, test } from "./fixtures";
+import {
+  answers,
+  expect,
+  renderedNotes,
+  rpc,
+  SEED,
+  seedSubtask,
+  seedTask,
+  settled,
+  test,
+} from "./fixtures";
 
 /** The row of the task titled `title`. */
 const row = (page: Page, title: string) => page.getByRole("option", { name: title, exact: true });
@@ -214,8 +224,9 @@ test("a parent's notes open between it and its subtasks", async ({ page }) => {
 
   await page.keyboard.press("j");
   await page.keyboard.press("Shift+Enter");
-  const notes = page.getByRole("textbox", { name: "Notes" });
-  await expect(notes).toHaveValue("Jack and spare wheel");
+  // Notes with text show rendered (#39): the group "Notes", not the raw field.
+  const notes = renderedNotes(page);
+  await expect(notes).toHaveText("Jack and spare wheel");
   const parent = await row(page, "Pack the car")
     .getByRole("checkbox", { name: "Done" })
     .boundingBox();

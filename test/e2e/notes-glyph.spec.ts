@@ -17,36 +17,29 @@
 // Open notes by clicking the notes icon (notes-icon-opens AC-1..AC-7): the notes glyph of a row
 // with notes is the button "Show notes" and toggles the row like the disclosure "Notes" does, in
 // the list and in the week and month views. The disclosure's name is a substring of the glyph's,
-// so disclosure locators always match it exactly.
+// so disclosure locators always match it exactly. Like the disclosure, the glyph opens notes with
+// text rendered (the group "Notes") with the focus on them; Enter edits them in the field.
 import type { Locator, Page } from "@playwright/test";
 import { cell, cellRow, open, selectedRow, TUE } from "./calendar";
-import { expect, notesSaved, rpc, SEED, seedTask, test } from "./fixtures";
-
-/** Adds a task through the API (on `day`, or today) with `notes`, and returns its ID. */
-async function seedNotes(page: Page, title: string, notes: string, day?: string): Promise<string> {
-  const id = await seedTask(page, title, day);
-  await rpc(page, "UpdateTask", { clientId: SEED, task: { id, notes }, updateMask: "notes" });
-  return id;
-}
+import {
+  disclosure,
+  expect,
+  notesField,
+  notesSaved,
+  renderedNotes,
+  seedNotes,
+  seedTask,
+  test,
+} from "./fixtures";
 
 /** The notes glyph of `row`. */
 function glyph(row: Locator): Locator {
   return row.getByRole("button", { name: "Show notes" });
 }
 
-/** The notes disclosure (chevron) of `row`. */
-function disclosure(row: Locator): Locator {
-  return row.getByRole("button", { name: "Notes", exact: true });
-}
-
 /** The row titled `title` in the list view. */
 function listRow(page: Page, title: string): Locator {
   return page.getByRole("option").filter({ hasText: title });
-}
-
-/** The notes editor of the expanded row (only one row is expanded at a time). */
-function notesEditor(page: Page): Locator {
-  return page.getByRole("textbox", { name: "Notes" });
 }
 
 /** Counts the requests the UI sends that change a task. */
@@ -68,21 +61,21 @@ function writes(page: Page): () => number {
   return () => n;
 }
 
-// AC-1: a click on a collapsed row's notes glyph selects and expands the row, shows its notes and
-// puts the caret in them.
+// AC-1: a click on a collapsed row's notes glyph selects and expands the row and shows its notes,
+// rendered with the focus on them (markdown-notes).
 test("a click on the notes glyph opens the notes", async ({ page }) => {
   await seedTask(page, "Buy milk");
   await seedNotes(page, "Call mum", "Ask about Sunday");
   await open(page);
   const row = listRow(page, "Call mum");
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
   await expect(selectedRow(page)).toHaveCount(0);
 
   await glyph(row).click();
-  await expect(selectedRow(page)).toHaveText("Call mum");
+  await expect(selectedRow(page)).toHaveAccessibleName("Call mum");
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
-  await expect(row.getByRole("textbox", { name: "Notes" })).toHaveValue("Ask about Sunday");
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(renderedNotes(row)).toHaveText("Ask about Sunday");
+  await expect(renderedNotes(page)).toBeFocused();
 });
 
 // AC-2: a second click on the glyph collapses the row and saves the text typed in the notes,
@@ -94,23 +87,27 @@ test("a second click on the notes glyph closes and saves the notes", async ({ pa
   const row = listRow(page, "Call mum");
 
   await glyph(row).click();
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(renderedNotes(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(notesField(page)).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.type("\nAnd Monday");
 
   await glyph(row).click();
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(0);
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "false");
   await saved();
 
   await page.reload();
   await expect(glyph(row)).toBeVisible();
   await disclosure(row).click();
-  await expect(notesEditor(page)).toHaveValue("Ask about Sunday\nAnd Monday");
+  await page.keyboard.press("Enter");
+  await expect(notesField(page)).toHaveValue("Ask about Sunday\nAnd Monday");
 });
 
 // AC-3: with the first row expanded, a click on the second row's glyph expands the second row
-// with the caret in its notes and collapses the first.
+// with the focus on its rendered notes and collapses the first.
 test("a click on another row's notes glyph moves the expansion there", async ({ page }) => {
   await seedNotes(page, "Buy milk", "Oat, not soy");
   await seedNotes(page, "Call mum", "Ask about Sunday");
@@ -119,16 +116,16 @@ test("a click on another row's notes glyph moves the expansion there", async ({ 
   const second = listRow(page, "Call mum");
 
   await disclosure(first).click();
-  await expect(first.getByRole("textbox", { name: "Notes" })).toBeFocused();
+  await expect(renderedNotes(first)).toBeFocused();
 
   await glyph(second).click();
-  await expect(selectedRow(page)).toHaveText("Call mum");
+  await expect(selectedRow(page)).toHaveAccessibleName("Call mum");
   await expect(disclosure(second)).toHaveAttribute("aria-expanded", "true");
   await expect(disclosure(first)).toHaveAttribute("aria-expanded", "false");
-  await expect(notesEditor(page)).toHaveCount(1);
-  await expect(second.getByRole("textbox", { name: "Notes" })).toHaveValue("Ask about Sunday");
-  await expect(second.getByRole("textbox", { name: "Notes" })).toBeFocused();
-  await expect(first.getByRole("textbox", { name: "Notes" })).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(1);
+  await expect(renderedNotes(second)).toHaveText("Ask about Sunday");
+  await expect(renderedNotes(second)).toBeFocused();
+  await expect(renderedNotes(first)).toHaveCount(0);
 });
 
 // AC-4: a click on the glyph doesn't put the title in edit mode and changes none of the task's
@@ -140,10 +137,10 @@ test("a click on the notes glyph doesn't edit the task", async ({ page }) => {
   const row = listRow(page, "Call mum");
 
   await glyph(row).click();
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(renderedNotes(page)).toBeFocused();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
   await glyph(row).click();
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
   expect(sent()).toBe(0);
 
@@ -177,7 +174,7 @@ test("the notes glyph is a named button reporting its expanded state", async ({ 
 });
 
 // AC-6: in the week view's focused (wide) column and on a selected month row, a click on the glyph
-// expands the row with the caret in its notes, and a second click collapses it.
+// expands the row with the focus on its rendered notes, and a second click collapses it.
 test("the notes glyph toggles the notes in the week and month views", async ({ page }) => {
   await seedNotes(page, "Call mum", "Ask about Sunday", TUE);
   const saved = notesSaved(page);
@@ -189,12 +186,15 @@ test("the notes glyph toggles the notes in the week and month views", async ({ p
   const week = cellRow(page, TUE, "Call mum");
   await glyph(week).click();
   await expect(disclosure(week)).toHaveAttribute("aria-expanded", "true");
-  await expect(week.getByRole("textbox", { name: "Notes" })).toHaveValue("Ask about Sunday");
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(renderedNotes(week)).toHaveText("Ask about Sunday");
+  await expect(renderedNotes(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(notesField(page)).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.type(" and Monday");
   await glyph(week).click();
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(0);
   await expect(disclosure(week)).toHaveAttribute("aria-expanded", "false");
   await saved();
 
@@ -204,12 +204,10 @@ test("the notes glyph toggles the notes in the week and month views", async ({ p
   await expect(selectedRow(page)).toHaveText("Call mum");
   await glyph(month).click();
   await expect(disclosure(month)).toHaveAttribute("aria-expanded", "true");
-  await expect(month.getByRole("textbox", { name: "Notes" })).toHaveValue(
-    "Ask about Sunday and Monday",
-  );
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(renderedNotes(month)).toHaveText("Ask about Sunday and Monday");
+  await expect(renderedNotes(page)).toBeFocused();
   await glyph(month).click();
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(0);
   await expect(disclosure(month)).toHaveAttribute("aria-expanded", "false");
 });
 
@@ -221,18 +219,18 @@ test("the disclosure and Shift+Enter still open the notes", async ({ page }) => 
 
   await disclosure(row).click();
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
-  await expect(notesEditor(page)).toHaveValue("Ask about Sunday");
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(renderedNotes(page)).toHaveText("Ask about Sunday");
+  await expect(renderedNotes(page)).toBeFocused();
   await disclosure(row).click();
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(0);
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "false");
 
   await expect(selectedRow(page)).toHaveText("Call mum");
   await page.keyboard.press("Shift+Enter");
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(renderedNotes(page)).toBeFocused();
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(0);
   await expect(row).toBeFocused();
 });
 
@@ -256,10 +254,10 @@ test("a click on the notes glyph during a title edit commits it and opens the no
 
   await glyph(row).click();
   await expect(title).toHaveCount(0);
-  await expect(page.getByRole("option")).toHaveText(["Call mum tonight"]);
+  await expect(page.getByRole("option")).toHaveAccessibleName("Call mum tonight");
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
-  await expect(notesEditor(page)).toHaveValue("Ask about Sunday");
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(renderedNotes(page)).toHaveText("Ask about Sunday");
+  await expect(renderedNotes(page)).toBeFocused();
 
   await page.reload();
   await expect(page.getByRole("option")).toHaveText(["Call mum tonight"]);
@@ -275,7 +273,7 @@ test("a click on the notes glyph during a title edit of an expanded row commits 
   const row = page.getByRole("option").first();
 
   await glyph(row).click();
-  await expect(notesEditor(page)).toBeFocused();
+  await expect(renderedNotes(page)).toBeFocused();
   await row.getByText("Call mum").click();
   const title = page.getByRole("textbox", { name: "Title" });
   await expect(title).toBeFocused();
@@ -287,7 +285,7 @@ test("a click on the notes glyph during a title edit of an expanded row commits 
   await expect(title).toHaveCount(0);
   await expect(page.getByRole("option")).toHaveText(["Call mum tonight"]);
   await expect(disclosure(row)).toHaveAttribute("aria-expanded", "false");
-  await expect(notesEditor(page)).toHaveCount(0);
+  await expect(renderedNotes(page)).toHaveCount(0);
 
   await page.reload();
   await expect(page.getByRole("option")).toHaveText(["Call mum tonight"]);

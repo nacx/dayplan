@@ -35,6 +35,11 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 
 The rules in the last column are enforced by `depguard` in [`.golangci.yml`](../.golangci.yml).
 
+The UI uses the Wails runtime only for shell concerns: the window and opening URLs
+([ADR 0023](adr/0023-markdown-notes-and-external-links.md), amending ADR 0001). Runtime values
+are imported only by `App.svelte`, which hands them to the lib seams (`windowfit.ts`,
+`openurl.ts`); the seams import runtime types only.
+
 ## Seams
 
 Each seam has one implementation today; the interface exists because a second is plausible.
@@ -49,6 +54,7 @@ Each seam has one implementation today; the interface exists because a second is
 | App → OS icon badge | `dockbadge.Badge` | Wails' dock service, in `main.go` | a Linux implementation, fakes in tests |
 | Time | `core.Clock` | `core.SystemClock` | fakes in tests |
 | UI → transport | Connect `Transport` in `client.ts` | same-origin fetch to the asset server | HTTP to a remote server |
+| UI → OS URL handler | `UrlOpener` in `openurl.ts` | the Wails runtime's `Browser.OpenURL`, set by `App.svelte` | e.g. `window.open` in a web shell |
 
 ## Data flow
 

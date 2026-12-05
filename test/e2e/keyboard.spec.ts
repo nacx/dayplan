@@ -15,7 +15,7 @@
  */
 
 // AC-21: moving through the list and acting on tasks without the mouse.
-import { addTasks, expect, test } from "./fixtures";
+import { addTasks, expect, renderedNotes, test } from "./fixtures";
 
 // AC-21: ↓/↑ and j/k move the selection row by row, staying within the list; n and ↑ move between the add bar and the rows.
 test("arrows and j/k move the selection row by row", async ({ page }) => {
@@ -103,7 +103,8 @@ test("every action in the key table is reachable from the keyboard", async ({ pa
   await expect(rows).toHaveText(["One", "Three"]);
   await expect(page.getByRole("option", { selected: true })).toHaveText("Three");
 
-  // Shift+Enter expands the notes of the selected row; Esc saves them and collapses.
+  // Shift+Enter expands the notes of the selected row; Esc saves and renders them, and a second
+  // Esc collapses the row.
   const three = rows.filter({ hasText: "Three" });
   await page.keyboard.press("Shift+Enter");
   const notes = page.getByRole("textbox", { name: "Notes" });
@@ -111,7 +112,11 @@ test("every action in the key table is reachable from the keyboard", async ({ pa
   await page.keyboard.type("A note");
   await page.keyboard.press("Escape");
   await expect(notes).toHaveCount(0);
+  await expect(renderedNotes(page)).toBeFocused();
   await expect(three.getByRole("button", { name: "Show notes" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(renderedNotes(page)).toHaveCount(0);
+  await expect(three).toBeFocused();
 
   // x completes the selected row, which hides; h shows completed tasks and hides them again.
   await page.keyboard.press("x");

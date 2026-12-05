@@ -300,6 +300,41 @@ export async function seedSubtask(page: Page, title: string, parent: string): Pr
   return res.task.id;
 }
 
+/** Sets a task's notes through the API under the seed client (no UI undo history). */
+export async function setNotes(page: Page, id: string, notes: string): Promise<void> {
+  await rpc(page, "UpdateTask", { clientId: SEED, task: { id, notes }, updateMask: "notes" });
+}
+
+/** Adds a task (on `day`, or today) with `notes` through the API, and returns its ID. */
+export async function seedNotes(
+  page: Page,
+  title: string,
+  notes: string,
+  day?: string,
+): Promise<string> {
+  const id = await seedTask(page, title, day);
+  if (notes !== "") await setNotes(page, id, notes);
+  return id;
+}
+
+// Notes locators. The notes glyph is the button "Show notes", and role names match substrings
+// by default, so the disclosure "Notes" (and its neighbours) always match the name exactly.
+
+/** The rendered notes of the expanded row (inside `scope`: the page, a row or a cell). */
+export function renderedNotes(scope: Page | Locator): Locator {
+  return scope.getByRole("group", { name: "Notes", exact: true });
+}
+
+/** The raw-text notes field of the expanded row (inside `scope`: the page, a row or a cell). */
+export function notesField(scope: Page | Locator): Locator {
+  return scope.getByRole("textbox", { name: "Notes", exact: true });
+}
+
+/** The notes disclosure (chevron) of `row`. */
+export function disclosure(row: Locator): Locator {
+  return row.getByRole("button", { name: "Notes", exact: true });
+}
+
 /** A report the UI sent to the core's log (apphttp.Report). */
 export type Report = {
   kind: "error" | "warn" | "ready";

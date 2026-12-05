@@ -36,8 +36,11 @@ export interface RowActions {
   remove(t: Task): void;
   /** An edit of the title ended with `title` (a blank title deletes the task). */
   commit(t: Task, title: string): void;
-  /** The notes changed to `text` in the editing session `session`. */
-  saveNotes(t: Task, text: string, session: string): void;
+  /**
+   * The notes changed to `text` in the editing session `session` (edits of one session undo
+   * together); no session = its own undo step.
+   */
+  saveNotes(t: Task, text: string, session?: string): void;
 }
 
 type Status = "open" | "doing" | "done";
