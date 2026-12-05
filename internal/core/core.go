@@ -177,7 +177,8 @@ type Result struct {
 type AddTask struct {
 	Client ClientID
 	// ID is an optional client-chosen ID (a UUID); empty means one is generated. An ID that
-	// isn't a UUID is ErrInvalid; one that was ever used, even by a deleted task, ErrConflict.
+	// isn't a UUID is ErrInvalid; one that was ever used, even by a deleted task, ErrConflict
+	// (checked before Parent, so a retried add that went through always gets it).
 	ID    domain.ID
 	Title string
 	// Day to plan the task for; the zero Day means today.
@@ -190,7 +191,8 @@ type AddTask struct {
 	// must then be a subtask of Parent) or as its last subtask. Parent equal to ID or After is
 	// ErrInvalid; a Parent that is unknown, deleted, a subtask or done, a Day that differs from
 	// the parent's, or an After that isn't its subtask is ErrPrecondition. Empty: a top-level
-	// task, and an After that is a subtask is ErrPrecondition.
+	// task, and an After that is a subtask is ErrPrecondition. A collapsed parent stays
+	// collapsed (only NestTask expands).
 	Parent domain.ID
 }
 

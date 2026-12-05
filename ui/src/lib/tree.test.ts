@@ -18,7 +18,15 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "./day";
-import { blockEnd, lineNestTarget, nestTarget, progress, rows, type RowOpts } from "./tree";
+import {
+  blockEnd,
+  lineNestTarget,
+  mayNest,
+  nestTarget,
+  progress,
+  rows,
+  type RowOpts,
+} from "./tree";
 
 const today = toPbDate(new Date(2026, 11, 1));
 const yesterday = toPbDate(new Date(2026, 10, 30));
@@ -300,6 +308,28 @@ describe("nestTarget", () => {
     ["none for a task not shown", [task("A"), task("B")], "X", {}, null],
   ])("%s", (_, all, id, o, want) => {
     expect(target(all, id, o)).toBe(want);
+  });
+});
+
+describe("mayNest", () => {
+  const [p, d] = [task("P"), task("D", { done: true })];
+  it.each<[string, Task, Task | undefined, boolean, boolean]>([
+    ["a top-level task under an open parent", task("A"), p, false, true],
+    ["a task with subtasks", task("A"), p, true, false],
+    ["a top-level task under a done parent", task("A"), d, false, false],
+    ["a subtask reordered under its own open parent", task("S", { parentId: "P" }), p, false, true],
+    [
+      "a subtask reordered under its own done parent",
+      task("S", { parentId: "D", done: true }),
+      d,
+      false,
+      true,
+    ],
+    ["a subtask re-parented under a done parent", task("S", { parentId: "P" }), d, false, false],
+    ["a task under itself", p, p, false, false],
+    ["a task under an unknown parent", task("A"), undefined, false, false],
+  ])("%s", (_, source, parent, hasChildren, want) => {
+    expect(mayNest(source, parent, hasChildren)).toBe(want);
   });
 });
 

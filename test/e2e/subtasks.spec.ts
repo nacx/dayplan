@@ -29,8 +29,21 @@
 // (the bar is the first), in an option with no text.
 import type { Locator, Page } from "@playwright/test";
 import {
+  cell,
+  cellRow,
+  cellRows,
+  listRows,
+  open as openViews,
+  selectedRow,
+  TUE,
+  WED,
+} from "./calendar";
+import {
   answers,
   expect,
+  moveTo,
+  pointOf,
+  press,
   renderedNotes,
   rpc,
   SEED,
@@ -929,7 +942,7 @@ test("x on a subtask in its parent's grace period keeps the block", async ({ pag
   ).not.toBeChecked();
   await expect(parent.getByRole("checkbox", { name: "Done" })).not.toBeChecked();
 
-  await page.waitForTimeout(1000); // well past the grace period
+  await page.clock.runFor(1000); // well past the grace period
   await expect(rows).toHaveText([/Pack the car/, "Check the oil", "Buy snacks"]);
   await expect(parent.getByRole("button", { name: "1 of 2 subtasks done" })).toBeVisible();
   await expect(selected).toHaveText("Check the oil");
@@ -967,6 +980,41 @@ test("the filter shows a matching subtask under its dimmed parent", async ({ pag
   await page.keyboard.press("Escape"); // clears the filter
   await expect(rows).toHaveText([/Release/, "Tag", "Notes", "Buy snacks"]);
   expect(await titleColor(release, "Release")).toBe(plain);
+});
+
+// AC-9: week cells list top-level tasks only; a parent moved in a cell keeps its subtasks, and
+// dragged to another day's cell it carries them there.
+test("week cells show parents only, and a parent moved there carries its subtasks", async ({
+  page,
+}) => {
+  const moved = answers(page, "MoveTask");
+  await seedTree(page);
+  await openViews(page);
+  await page.keyboard.press("w");
+  await expect(cellRows(page, TUE)).toHaveText(["Pack the car", "Buy snacks"]);
+  await expect(selectedRow(page)).toHaveText("Pack the car");
+
+  // Alt+↓ in the cell moves the parent at the top level, past Buy snacks, with its block.
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(cellRows(page, TUE)).toHaveText(["Buy snacks", "Pack the car"]);
+  await expect.poll(moved).toBe(1);
+
+  // Dropped on Wednesday's empty area, it takes its subtasks to Wednesday.
+  await press(page, cellRow(page, TUE, "Pack the car"));
+  await moveTo(page, await pointOf({ empty: cell(page, WED) }));
+  await page.mouse.up();
+  await expect(cellRows(page, WED)).toHaveText(["Pack the car"]);
+  await expect(cellRows(page, TUE)).toHaveText(["Buy snacks"]);
+  await expect.poll(moved).toBe(2);
+
+  await page.keyboard.press("Shift+L");
+  await page.keyboard.press("ArrowRight"); // Wednesday
+  await expect(listRows(page)).toHaveText([/Pack the car/, "Fill the tank", "Check the oil"]);
+
+  await page.reload();
+  await expect(listRows(page)).toHaveText(["Buy snacks"]); // today, Tuesday
+  await page.keyboard.press("ArrowRight");
+  await expect(listRows(page)).toHaveText([/Pack the car/, "Fill the tank", "Check the oil"]);
 });
 
 test.describe("with reduced motion", () => {

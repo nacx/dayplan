@@ -147,8 +147,8 @@ export function canDrop(source: DragData, day: string): boolean {
 /**
  * Makes the element a drop target for task `id`, a row at `depth` shown in the cell (or list) of
  * `day`, resolving the closest edge: top or bottom. `accepts(source)` says whether the dragged
- * task `source` may become a subtask here (it has no subtasks of its own and the parent is not
- * done, ADR 0019). On a top-level row
+ * task `source` may land under this row's parent here (tree.ts mayNest: already its subtask, or
+ * it has no subtasks of its own and the parent is not done, ADR 0019). On a top-level row
  * it adds the make-child zone ("child": the row's last subtask); a subtask row's edges are gaps
  * between that parent's subtasks, so the row is no target at all for a task it doesn't accept.
  */

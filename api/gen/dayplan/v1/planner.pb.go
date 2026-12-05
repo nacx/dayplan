@@ -1569,7 +1569,9 @@ type MoveTaskRequest struct {
 	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	// Task to move (UUID): a top-level task or a subtask.
 	TaskId string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	// Target day; unset means the task's current day. An impossible date is INVALID_ARGUMENT.
+	// Target day. Unset means the parent's day when the task ends up under a parent, else the
+	// task's current day. Under a parent, a different day is FAILED_PRECONDITION. An impossible
+	// date is INVALID_ARGUMENT.
 	Day *date.Date `protobuf:"bytes,3,opt,name=day,proto3" json:"day,omitempty"`
 	// Optional sibling (UUID) that will come right before the moved task; empty means first.
 	AfterTaskId string `protobuf:"bytes,4,opt,name=after_task_id,json=afterTaskId,proto3" json:"after_task_id,omitempty"`

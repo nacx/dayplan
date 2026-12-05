@@ -29,7 +29,7 @@ import {
   type MoveTarget,
 } from "./order";
 import { rankBetween } from "./rank";
-import { rows, type Row } from "./tree";
+import { mayNest, rows, type Row } from "./tree";
 
 const viewed = new Date(2026, 11, 2);
 const viewDay = toPbDate(viewed);
@@ -634,11 +634,11 @@ describe("dragDrop over a tree", () => {
   const opts = { showCompleted: false, keep: new Set<string>(), query: "" };
   const visible = (all: Task[], done = false) =>
     rows(sorted(all.filter((t) => !t.parentId)), kids(all), { ...opts, showCompleted: done });
-  /** Whether `id` may nest under a parent in `all`: no subtasks, parent not done. */
-  const nestable = (all: Task[], id: string) => (parent: string) =>
-    parent !== id &&
-    !kids(all)(id).length &&
-    all.find((t) => t.id === parent)?.phase !== Phase.DONE;
+  /** Whether `id` may land under a parent in `all` (mayNest, as TaskList asks it). */
+  const nestable = (all: Task[], id: string) => (parent: string) => {
+    const find = (x: string) => all.find((t) => t.id === x);
+    return mayNest(find(id)!, find(parent), kids(all)(id).length > 0);
+  };
   /** The drop of `id` over `target`'s `edge`, the tree it lands in and its indicator. */
   const drag = (all: Task[], id: string, target: string, edge: "top" | "bottom" | "child") => {
     const point = dragDrop(visible(all), id, { type: "row", id: target, edge }, nestable(all, id));
@@ -735,6 +735,37 @@ describe("dragDrop over a tree", () => {
       drop: { above: "D", below: "Q", parent: "" },
       line: { id: "D1", edge: "after" },
     });
+  });
+
+  it("reorders a subtask among its siblings under a done parent", () => {
+    // settled [build]: the done-parent check applies only when a move changes the parent.
+    const d = task("D", "3", 0, true);
+    const [d1, d2] = [sub("D1", "1", "D", 0, true), sub("D2", "2", "D", 0, true)];
+    const all = [a, d, d1, d2, q];
+    const point = (id: string, target: string, edge: "top" | "bottom" | "child") => {
+      const at = dragDrop(
+        visible(all, true),
+        id,
+        { type: "row", id: target, edge },
+        nestable(all, id),
+      );
+      return at && { tree: landTree(all, id, at.drop), line: at.line };
+    };
+    expect(point("D2", "D1", "top")).toEqual({
+      tree: ["A", "D", ">D2", ">D1", "Q"],
+      line: { id: "D1", edge: "top" },
+    });
+    expect(point("D1", "D2", "bottom")?.tree).toEqual(["A", "D", ">D2", ">D1", "Q"]);
+    expect(point("D2", "D", "bottom")?.tree).toEqual(["A", "D", ">D2", ">D1", "Q"]);
+    expect(point("D1", "D", "child")?.tree).toEqual(["A", "D", ">D2", ">D1", "Q"]);
+    // Another task still can't nest there, nor a subtask of another parent.
+    const p1 = sub("P1", "1", "P");
+    const more = [...all, p, p1];
+    const nest = (id: string, target: string, edge: "top" | "bottom" | "child") =>
+      dragDrop(visible(more, true), id, { type: "row", id: target, edge }, nestable(more, id));
+    expect(nest("A", "D1", "bottom")).toBeNull();
+    expect(nest("P1", "D2", "top")).toBeNull();
+    expect(nest("P1", "D", "child")).toBeNull();
   });
 
   it("finds nothing over a row that isn't shown or the task itself", () => {

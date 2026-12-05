@@ -18,6 +18,7 @@
 // view switches and applies to every view (spec AC-27).
 
 import type { Task } from "../gen/dayplan/v1/planner_pb";
+import { matches } from "./tree";
 
 export class Filter {
   /** The bar's text: a new task, or the filter while filtering. */
@@ -37,12 +38,10 @@ export class Filter {
 
   /**
    * Whether task `t`'s title or notes contain the query; true when there is none. An arrow, so it
-   * can be passed as is (`rows.filter(filter.matches)`).
+   * can be passed as is (`rows.filter(filter.matches)`). The rule is tree.ts's `matches`, the
+   * one the list's rows use, so the list and the calendar agree on what matches.
    */
-  matches = (t: Task): boolean => {
-    const q = this.#query;
-    return !q || t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q);
-  };
+  matches = (t: Task): boolean => matches(t, this.#query);
 
   /** Starts filtering (`/`), with an empty filter. */
   open(): void {

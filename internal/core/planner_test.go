@@ -1294,6 +1294,48 @@ func TestAddSubtaskFails(t *testing.T) {
 	}
 }
 
+// TestAddSubtaskRetry checks that a retried add whose first attempt went through is a conflict
+// (ALREADY_EXISTS, the dedup signal) even when the parent checks would now fail.
+func TestAddSubtaskRetry(t *testing.T) {
+	ctx := context.Background()
+	const x domain.ID = "0193a5b0-0000-7000-8000-0000000000aa"
+	tests := []struct {
+		name    string
+		between func(t *testing.T, s *Service) // what happens between the two attempts
+	}{
+		{"parent completed", func(t *testing.T, s *Service) {
+			if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c2", ID: mvA}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"task un-nested and given subtasks", func(t *testing.T, s *Service) {
+			if _, err := s.UnnestTask(ctx, UnnestTask{Client: "c2", ID: x}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: mvB, Parent: x}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newService(t, newMemStore(nestSeed()...))
+			add := AddTask{Client: "c1", ID: x, Title: "new", Parent: mvA}
+			if _, err := s.AddTask(ctx, add); err != nil {
+				t.Fatal(err)
+			}
+			tt.between(t, s)
+			revision := s.revision
+			if _, err := s.AddTask(ctx, add); !errors.Is(err, ErrConflict) {
+				t.Errorf("retry err = %v, want ErrConflict", err)
+			}
+			if s.revision != revision {
+				t.Errorf("revision = %d, want %d", s.revision, revision)
+			}
+		})
+	}
+}
+
 // parentID is a MoveTask Parent: the task id, or "" for the top level.
 func parentID(id domain.ID) *domain.ID { return &id }
 

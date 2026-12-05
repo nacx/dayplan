@@ -168,6 +168,9 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 		if cmd.After == cmd.Parent {
 			return Result{}, fmt.Errorf("%w: task %q can't be both the parent and the previous task", ErrInvalid, cmd.Parent)
 		}
+		if cmd.ID == cmd.Parent {
+			return Result{}, fmt.Errorf("%w: task %q can't be its own parent", ErrInvalid, cmd.ID)
+		}
 	}
 	now := s.clock.Now()
 	day := cmd.Day
@@ -177,6 +180,14 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A retry of an add that went through is ALREADY_EXISTS whatever happened to its parent
+	// since, so the conflict comes before the parent checks.
+	id := cmd.ID
+	if id != "" {
+		if _, ok := s.tasks[id]; ok {
+			return Result{}, fmt.Errorf("%w: task %q", ErrConflict, id)
+		}
+	}
 	if cmd.Parent != "" {
 		p, err := s.checkParent(cmd.ID, cmd.Parent)
 		if err != nil {
@@ -186,12 +197,6 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 			return Result{}, fmt.Errorf("%w: day %s is not the day of parent %q", ErrPrecondition, cmd.Day, p.ID)
 		}
 		day = p.Day
-	}
-	id := cmd.ID
-	if id != "" {
-		if _, ok := s.tasks[id]; ok {
-			return Result{}, fmt.Errorf("%w: task %q", ErrConflict, id)
-		}
 	}
 	rank, err := s.newRank(day, cmd.Parent, cmd.After)
 	if err != nil {

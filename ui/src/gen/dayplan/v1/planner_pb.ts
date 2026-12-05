@@ -800,7 +800,9 @@ export type MoveTaskRequest = Message<"dayplan.v1.MoveTaskRequest"> & {
   taskId: string;
 
   /**
-   * Target day; unset means the task's current day. An impossible date is INVALID_ARGUMENT.
+   * Target day. Unset means the parent's day when the task ends up under a parent, else the
+   * task's current day. Under a parent, a different day is FAILED_PRECONDITION. An impossible
+   * date is INVALID_ARGUMENT.
    *
    * @generated from field: google.type.Date day = 3;
    */
@@ -1822,12 +1824,14 @@ export const PlannerService: GenService<{
    * AddTask creates a task right after after_task_id when given (first of the day if that task
    * is carried over from an earlier day), otherwise at the end of its day's list. With
    * parent_task_id it creates a subtask on the parent's day, after after_task_id or as the
-   * parent's last subtask.
+   * parent's last subtask. It doesn't change the parent's collapsed flag: a subtask added under a
+   * collapsed parent stays hidden until the client calls SetCollapsed (only NestTask expands).
    * Errors: INVALID_ARGUMENT (also parent_task_id equal to task_id or after_task_id),
-   * ALREADY_EXISTS for a task_id ever used (even by a deleted task), NOT_FOUND for an unknown or
-   * deleted after_task_id, FAILED_PRECONDITION when the parent is unknown, deleted, a subtask or
-   * done, day differs from the parent's, after_task_id is not a subtask of the parent, or
-   * after_task_id is a subtask and no parent is given.
+   * ALREADY_EXISTS for a task_id ever used (even by a deleted task; checked before the parent, so
+   * a retry of an add that went through gets it whatever happened to the parent since),
+   * NOT_FOUND for an unknown or deleted after_task_id, FAILED_PRECONDITION when the parent is
+   * unknown, deleted, a subtask or done, day differs from the parent's, after_task_id is not a
+   * subtask of the parent, or after_task_id is a subtask and no parent is given.
    *
    * @generated from rpc dayplan.v1.PlannerService.AddTask
    */
@@ -1923,7 +1927,9 @@ export const PlannerService: GenService<{
    * the day: the parent's day, and a different day is FAILED_PRECONDITION. A day other than the
    * task's own moves it to that day, keeping its creation and completion times, and its
    * subtasks move with it in the same undo step. Placing a task where it already is, under the
-   * same parent, is a no-op: no undo step, unchanged revision.
+   * same parent, is a no-op: no undo step, unchanged revision. It doesn't change the parent's
+   * collapsed flag: a task moved under a collapsed parent stays hidden until the client calls
+   * SetCollapsed (only NestTask expands).
    * Errors: INVALID_ARGUMENT for a malformed request (bad UUID or date, a neighbour or parent
    * equal to the task, equal neighbours, a neighbour equal to the parent); NOT_FOUND for an
    * unknown or deleted task; FAILED_PRECONDITION when the request no longer fits the stored

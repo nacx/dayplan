@@ -60,7 +60,7 @@
     { keys: ["⇧", "↵"], label: "notes" },
     { keys: ["⌥", "↑", "↓"], label: "move" },
     { keys: ["l"], label: "link" },
-    { keys: ["⇥"], label: "nest" },
+    { keys: ["⇥", "⇧⇥"], label: "nest" },
     { keys: ["c"], label: "subtasks" },
     { keys: ["←", "→"], label: "day" },
     { keys: ["L", "w", "m"], label: "view" },
@@ -83,7 +83,15 @@
   import { FIRST_ROWS, Reveal } from "../reveal.svelte";
   import { dayName as nameOfDay, type PageDir, type ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
-  import { blockEnd, lineNestTarget, matches, nestTarget, progress, type Row } from "../tree";
+  import {
+    blockEnd,
+    lineNestTarget,
+    matches,
+    mayNest,
+    nestTarget,
+    progress,
+    type Row,
+  } from "../tree";
   import CommandBar from "./CommandBar.svelte";
   import Hints from "./Hints.svelte";
   import LinkPopover from "./LinkPopover.svelte";
@@ -331,13 +339,14 @@
   }
 
   /**
-   * Whether dragged task `source` may become a subtask of `parent`: it has no subtasks of its own
-   * (hidden ones count) and `parent` is not done (ADR 0019).
+   * Whether dragged task `source` may land under `parent` (tree.ts mayNest): a reorder among its
+   * siblings, or a new parent that is not done while it has no subtasks (hidden ones count).
    */
   function nestable(source: string) {
     return (parent: string) => {
-      const p = store.tasks.get(parent);
-      return !!p && parent !== source && !isDone(p) && store.childrenOf(source).length === 0;
+      const s = store.tasks.get(source);
+      const kids = store.childrenOf(source).length > 0;
+      return !!s && mayNest(s, store.tasks.get(parent), kids);
     };
   }
 
