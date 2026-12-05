@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-// Shared helpers of the calendar-views specs (calendar-views, calendar-drag, calendar-perf).
+// Shared helpers of the calendar-views specs (calendar-views, calendar-drag, calendar-perf) and
+// of the paging specs (swipe, swipe-perf).
 //
 // What these specs rely on in the UI:
 // - the header's view selector is the tablist "View" with the tabs "List view", "Week view" and
@@ -39,7 +40,7 @@
 //   the same days and rows, so the helpers below that find cells, rows or regions look inside the
 //   live page only.
 import type { Locator, Page } from "@playwright/test";
-import { expect } from "./fixtures";
+import { expect, SEED } from "./fixtures";
 
 /** Days of the week containing NOW (Tuesday 1 December 2026), Monday to Sunday. */
 export const MON = "2026-11-30";
@@ -184,4 +185,38 @@ export function inflight(page: Page, rpc: string): () => number {
   page.on("requestfinished", done);
   page.on("requestfailed", done);
   return () => n;
+}
+
+/** Tasks the perf specs seed: the size their budgets are stated for. */
+const BUSY_TASKS = 1000;
+/** Days those tasks are spread over, centred on today: inside the loaded ±42-day range. */
+const BUSY_SPAN = 70;
+
+/** A day on the wall clock, as "YYYY-MM-DD" in the browser's time zone. */
+export function localDay(d: Date): string {
+  const p = (v: number) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * Adds BUSY_TASKS tasks through the API, spread over BUSY_SPAN days around `today`, a few at a
+ * time. The ones before today carry over, so today's list holds about half of them (~500 rows):
+ * the worst single list.
+ */
+export async function seedBusy(page: Page, today: Date): Promise<void> {
+  const calls: Promise<void>[] = [];
+  for (let i = 0; i < BUSY_TASKS; i++) {
+    const d = new Date(today);
+    d.setDate(d.getDate() + (i % BUSY_SPAN) - BUSY_SPAN / 2);
+    const day = { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+    calls.push(
+      page.request
+        .post("/dayplan.v1.PlannerService/AddTask", {
+          data: { clientId: SEED, title: `Task ${String(i + 1).padStart(4, "0")}`, day },
+        })
+        .then((res) => expect(res.ok()).toBe(true)),
+    );
+    if (calls.length === 20) await Promise.all(calls.splice(0));
+  }
+  await Promise.all(calls);
 }

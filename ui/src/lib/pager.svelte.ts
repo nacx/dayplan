@@ -48,6 +48,9 @@ export class Pager {
   #track: HTMLElement | null = null;
   /** The slide running on the track, if any. */
   #slide: Animation | null = null;
+  /** The frame that will show a followed peek, if one is pending, and its side. */
+  #peekFrame = 0;
+  #peekSide: PageDir | null = null;
 
   constructor(view: PagerView) {
     this.#view = view;
@@ -70,15 +73,15 @@ export class Pager {
   }
 
   /**
-   * The page follows the fingers: offset = -travel, peek = sign(travel). A no-op when
-   * cssMs("--motion") is 0.
+   * The page follows the fingers: offset = -travel now, and peek = sign(travel) from the next
+   * frame. A no-op when cssMs("--motion") is 0.
    */
   follow(travel: number): void {
     if (!this.#track || cssMs("--motion", MOTION_FALLBACK_MS) <= 0) return;
     // The fingers take the page from wherever a slide has it: the slide ends at once.
     if (this.#slide) this.#rest();
     this.offset = -travel;
-    this.peek = travel > 0 ? 1 : travel < 0 ? -1 : null;
+    this.#peekTo(travel > 0 ? 1 : travel < 0 ? -1 : null);
   }
 
   /**
@@ -127,13 +130,36 @@ export class Pager {
     };
   }
 
+  /**
+   * Shows the peek on `side` from the next frame (null drops it now). The first frame of a swipe
+   * only moves the page, so it stays within one frame; a busy neighbouring page (a full month)
+   * mounts in the frame after, while it is still only a few px into view (swipe-perf budget).
+   */
+  #peekTo(side: PageDir | null): void {
+    if (side === (this.#peekFrame ? this.#peekSide : this.peek)) return;
+    this.#unpeek();
+    if (side === null) return;
+    this.#peekSide = side;
+    this.#peekFrame = requestAnimationFrame(() => {
+      this.#peekFrame = 0;
+      this.peek = side;
+    });
+  }
+
+  /** Drops the peek now, and any that a frame was going to show. */
+  #unpeek(): void {
+    if (this.#peekFrame) cancelAnimationFrame(this.#peekFrame);
+    this.#peekFrame = 0;
+    this.peek = null;
+  }
+
   /** Ends a running slide at once and puts the page at rest: no offset, no peek. */
   #rest(): void {
     const slide = this.#slide;
     this.#slide = null;
     slide?.cancel();
     this.offset = 0;
-    this.peek = null;
+    this.#unpeek();
   }
 }
 

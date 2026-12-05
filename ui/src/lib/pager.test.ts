@@ -65,13 +65,30 @@ function track() {
 
 describe("Pager slides", () => {
   const root = document.documentElement;
+  /** The animation frame callbacks requested and not yet run, by ID. */
+  let frames: Map<number, FrameRequestCallback>;
+  let next: number;
+  /** Runs the callbacks requested before this frame, as the browser does. */
+  function frame() {
+    const due = [...frames];
+    frames.clear();
+    due.forEach(([, cb]) => cb(performance.now()));
+  }
   beforeEach(() => {
+    frames = new Map();
+    next = 1;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.set(next, cb);
+      return next++;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
     root.style.setProperty("--motion", "160ms");
     root.style.setProperty("--motion-fast", "120ms");
     root.style.setProperty("--ease", "cubic-bezier(0.2, 0, 0, 1)");
     root.style.setProperty("--space-1", "4px");
   });
   afterEach(() => {
+    vi.unstubAllGlobals();
     for (const t of ["--motion", "--motion-fast", "--ease", "--space-1"])
       root.style.removeProperty(t);
     document.body.replaceChildren();
@@ -169,7 +186,44 @@ describe("Pager slides", () => {
     pager.bind(track().el);
     pager.follow(travel);
     expect(pager.offset).toBe(-travel);
+    // The first frame only moves the page; its neighbour shows from the next one.
+    expect(pager.peek).toBeNull();
+    frame();
     expect(pager.peek).toBe(peek);
+    pager.follow(travel * 2);
+    expect(pager.offset).toBe(-travel * 2);
+    expect(pager.peek).toBe(peek);
+    expect(frames.size).toBe(0);
+  });
+
+  it("follow turning back drops the peek and shows the other side from the next frame", () => {
+    const pager = new Pager({ step: vi.fn() });
+    pager.bind(track().el);
+    pager.follow(20);
+    frame();
+    pager.follow(-6);
+    expect(pager.offset).toBe(6);
+    expect(pager.peek).toBeNull();
+    frame();
+    expect(pager.peek).toBe(-1);
+    pager.follow(0);
+    expect(pager.peek).toBeNull();
+    expect(frames.size).toBe(0);
+  });
+
+  it("a page change or an unbind before the peek shows cancels it", () => {
+    const pager = new Pager({ step: vi.fn() });
+    const t = track();
+    const unbind = pager.bind(t.el);
+    pager.follow(90);
+    pager.go(1, 90);
+    expect(pager.peek).toBe(-1);
+    expect(frames.size).toBe(0);
+    pager.follow(30); // the next swipe takes the page from the slide
+    unbind();
+    frame();
+    expect(pager.peek).toBeNull();
+    expect(pager.offset).toBe(0);
   });
 
   it("follow and settle do nothing with no bound track", () => {
@@ -186,6 +240,7 @@ describe("Pager slides", () => {
     const t = track();
     pager.bind(t.el);
     pager.follow(34);
+    frame();
 
     pager.settle();
 
@@ -221,6 +276,7 @@ describe("Pager slides", () => {
     pager.follow(20);
     expect(t.slides[0].a.cancel).toHaveBeenCalled();
     expect(pager.offset).toBe(-20);
+    frame();
     expect(pager.peek).toBe(1);
   });
 });

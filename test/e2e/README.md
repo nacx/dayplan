@@ -54,6 +54,10 @@ time of every `requestAnimationFrame` while it drives the UI and checks the gaps
 frame, and allows at most one dropped frame (a gap under 32 ms); the drop must be on screen in
 the next frame. [`calendar-perf.spec.ts`](calendar-perf.spec.ts) switches between the list, week
 and month with 1,000 tasks, and each switch must be on screen within 50 ms of the key press.
+[`swipe-perf.spec.ts`](swipe-perf.spec.ts) swipes to the next page and back in the list (today
+carries ~500 rows) and in a busy month, with the same tasks: a swipe's first events must do their
+work within 16 ms, with the page moved in the next frame, and the new page must be on screen
+within 50 ms of the event that crosses the threshold.
 These specs are tagged `@perf` and run locally with the rest (`make test-e2e`). CI skips them
 (`make test-e2e E2E_ARGS='--grep-invert @perf'`): its shared Linux runners render WebKit without a
 GPU and miss frames for reasons unrelated to the app (127 ms gaps where a Mac shows 24-29 ms).

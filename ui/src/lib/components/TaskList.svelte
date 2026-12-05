@@ -122,9 +122,15 @@
     const rows = store.forDay(peekDay, grace.leaving, today);
     return (filter.query ? rows.filter(filter.matches) : rows).slice(0, FIRST_ROWS);
   });
-  /** A long day renders its first rows in the first frame, so a view switch shows at once. */
+  /**
+   * A long day renders its first rows in the first frame, so a view switch or a page turn shows at
+   * once: the reveal starts over with each day shown.
+   */
   const reveal = new Reveal();
-  onMount(() => reveal.start());
+  $effect.pre(() => {
+    void day;
+    return reveal.start();
+  });
   /** The task whose title is being edited, if any. */
   let editingId = $state<string | null>(null);
   /** The task whose notes are shown, if any. */

@@ -22,7 +22,8 @@ components use tokens, never raw values.
   for medium, red for high (`--priority-*`); no priority shows a faint ring on hover and selection.
 - **Motion.** 120 ms for feedback, 160 ms for layout changes, `cubic-bezier(0.2, 0, 0, 1)`.
   Reorders and moves use FLIP, also across calendar cells; only `transform` and `opacity`
-  animate, except the week's focus column (below). Motion turns off under
+  animate, except the week's focus column (below). A page change (← / →, ‹ ›, a swipe) slides
+  the old page out and the new one in over 160 ms. Motion turns off under
   `prefers-reduced-motion`.
 - **Window.** Hidden title bar with translucent backdrop; the header is the drag region.
 - **Window fit.** Each view has its own window size, applied on launch and on every switch of
@@ -57,6 +58,12 @@ name the key ("List view (L)"). In a grid, the header shows the period instead o
 week's range ("Nov 30 – Dec 6, 2026") or, in the month, its title at 22 px / 600 with a muted
 year. ‹ › step a whole week or month, and "Today" comes back to it.
 
+- **Swipe paging.** A two-finger horizontal swipe turns one page (a day, a week or a month),
+  however long or fast it is. The page follows the fingers, with its neighbour beside it, and
+  snaps to the next page past 80 px, or springs back short of it. The next page needs a new
+  swipe. A mostly vertical swipe scrolls as before, and a swipe never pages during a drag, over a
+  focused text field or over a popover ([ADR 0021](adr/0021-swipe-paging.md)).
+
 - **Month: soft cards.** Each day is a rounded card (`--radius-row`, `--surface`,
   `--card-shadow`) on the background, with a `--grid-gap` (6 px) between them. Weeks start on
   Monday; a narrow first column shows the ISO week number (`W49`) and weekday names head the
@@ -84,15 +91,15 @@ year. ‹ › step a whole week or month, and "Today" comes back to it.
 
 Everywhere, outside a text field:
 
-| Key       | Action                             |
-| --------- | ---------------------------------- |
-| `Shift+L` | List view                          |
-| `w`       | Week view                          |
-| `m`       | Month view                         |
-| ← / →     | Previous / next day, week or month |
-| `t`       | Back to today                      |
-| `h`       | Show or hide completed tasks       |
-| ⌘Z / ⌘⇧Z  | Undo / redo                        |
+| Key                         | Action                             |
+| --------------------------- | ---------------------------------- |
+| `Shift+L`                   | List view                          |
+| `w`                         | Week view                          |
+| `m`                         | Month view                         |
+| ← / → or a two-finger swipe | Previous / next day, week or month |
+| `t`                         | Back to today                      |
+| `h`                         | Show or hide completed tasks       |
+| ⌘Z / ⌘⇧Z                    | Undo / redo                        |
 
 In the week and month grids, the row keys act on the focused day's cell, as the list's act on its
 rows (the list also has `l` to link tasks):
