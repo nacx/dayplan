@@ -252,8 +252,10 @@ type MoveTask struct {
 	// ErrInvalid: a non-canonical UUID, a neighbour or Parent equal to ID, a neighbour equal to
 	// Parent, or After == Before (both set). Checks against stored state are ErrPrecondition: a
 	// neighbour that is unknown, deleted, not a sibling under the target parent or not on Day,
-	// neighbours that are not adjacent ignoring ID, equal neighbour ranks, or a parent that is
-	// unknown, deleted, a subtask or done, or ID having subtasks while going under a parent.
+	// neighbours that are not adjacent ignoring ID, equal neighbour ranks, or a new parent that
+	// is unknown, deleted, a subtask or done, or ID having subtasks while going under a parent.
+	// Reordering a subtask among its siblings (the parent unchanged) is allowed under a done
+	// parent.
 	After  domain.ID
 	Before domain.ID
 	// Session, when non-empty, coalesces consecutive moves of the same task by the same client

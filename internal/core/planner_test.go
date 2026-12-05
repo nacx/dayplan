@@ -1304,25 +1304,29 @@ func TestMoveTaskWithParent(t *testing.T) {
 		name    string
 		cmd     MoveTask
 		flagged bool       // the moved task starts done with CompletedWithParent
+		done    bool       // A and its subtasks start done
 		parent  domain.ID  // the moved task's parent after
 		day     domain.Day // the moved task's day after
 		// order is the order after the move: the parent's subtasks, or day's top level.
 		order []domain.ID
 		carry []domain.ID // subtasks whose day follows the moved task
 	}{
-		{"reorder among siblings, parent unset", MoveTask{ID: nsS2, Before: mvSub}, false, mvA, today, []domain.ID{nsS2, mvSub}, nil},
-		{"reorder among siblings, parent given", MoveTask{ID: nsS2, Parent: parentID(mvA), Before: mvSub}, false, mvA, today, []domain.ID{nsS2, mvSub}, nil},
-		{"re-parent under a task without subtasks", MoveTask{ID: mvSub, Parent: parentID(mvB)}, false, mvB, today, []domain.ID{mvSub}, nil},
-		{"re-parent adopts a carried-over parent's day", MoveTask{ID: mvSub, Parent: parentID(mvX), After: nsXS}, false, mvX, today.AddDays(-2), []domain.ID{nsXS, mvSub}, nil},
-		{"re-parent with the parent's day given", MoveTask{ID: mvSub, Parent: parentID(mvX), Day: today.AddDays(-2), Before: nsXS}, false, mvX, today.AddDays(-2), []domain.ID{mvSub, nsXS}, nil},
-		{"re-parent clears CompletedWithParent", MoveTask{ID: nsXS, Parent: parentID(mvB)}, true, mvB, today, []domain.ID{nsXS}, nil},
-		{"top-level task between subtasks", MoveTask{ID: mvC, Parent: parentID(mvA), After: mvSub, Before: nsS2}, false, mvA, today, []domain.ID{mvSub, mvC, nsS2}, nil},
+		{"reorder among siblings, parent unset", MoveTask{ID: nsS2, Before: mvSub}, false, false, mvA, today, []domain.ID{nsS2, mvSub}, nil},
+		{"reorder among siblings, parent given", MoveTask{ID: nsS2, Parent: parentID(mvA), Before: mvSub}, false, false, mvA, today, []domain.ID{nsS2, mvSub}, nil},
+		{"re-parent under a task without subtasks", MoveTask{ID: mvSub, Parent: parentID(mvB)}, false, false, mvB, today, []domain.ID{mvSub}, nil},
+		{"re-parent adopts a carried-over parent's day", MoveTask{ID: mvSub, Parent: parentID(mvX), After: nsXS}, false, false, mvX, today.AddDays(-2), []domain.ID{nsXS, mvSub}, nil},
+		{"re-parent with the parent's day given", MoveTask{ID: mvSub, Parent: parentID(mvX), Day: today.AddDays(-2), Before: nsXS}, false, false, mvX, today.AddDays(-2), []domain.ID{mvSub, nsXS}, nil},
+		{"re-parent clears CompletedWithParent", MoveTask{ID: nsXS, Parent: parentID(mvB)}, true, false, mvB, today, []domain.ID{nsXS}, nil},
+		{"top-level task between subtasks", MoveTask{ID: mvC, Parent: parentID(mvA), After: mvSub, Before: nsS2}, false, false, mvA, today, []domain.ID{mvSub, mvC, nsS2}, nil},
 		// ARCH-6: by rank the subtask already sits between A and B, so only the parent makes
 		// this a move rather than a no-op.
-		{"un-nest where its rank already fits", MoveTask{ID: mvSub, Parent: parentID(""), After: mvA, Before: mvB}, false, "", today, []domain.ID{mvA, mvSub, mvB, mvC, mvD}, nil},
-		{"un-nest to another day", MoveTask{ID: mvSub, Parent: parentID(""), Day: later}, false, "", later, []domain.ID{mvSub}, nil},
-		{"top level kept explicitly", MoveTask{ID: mvC, Parent: parentID(""), Before: mvA}, false, "", today, []domain.ID{mvC, mvA, mvB, mvD}, nil},
-		{"parent to another day carries its subtasks", MoveTask{ID: mvA, Day: later}, false, "", later, []domain.ID{mvA}, []domain.ID{mvSub, nsS2}},
+		{"un-nest where its rank already fits", MoveTask{ID: mvSub, Parent: parentID(""), After: mvA, Before: mvB}, false, false, "", today, []domain.ID{mvA, mvSub, mvB, mvC, mvD}, nil},
+		{"un-nest to another day", MoveTask{ID: mvSub, Parent: parentID(""), Day: later}, false, false, "", later, []domain.ID{mvSub}, nil},
+		{"top level kept explicitly", MoveTask{ID: mvC, Parent: parentID(""), Before: mvA}, false, false, "", today, []domain.ID{mvC, mvA, mvB, mvD}, nil},
+		// A done parent refuses new subtasks, not a reorder among the ones it has.
+		{"reorder under a done parent, parent unset", MoveTask{ID: nsS2, Before: mvSub}, false, true, mvA, today, []domain.ID{nsS2, mvSub}, nil},
+		{"reorder under a done parent, parent given", MoveTask{ID: mvSub, Parent: parentID(mvA), After: nsS2}, false, true, mvA, today, []domain.ID{nsS2, mvSub}, nil},
+		{"parent to another day carries its subtasks", MoveTask{ID: mvA, Day: later}, false, false, "", later, []domain.ID{mvA}, []domain.ID{mvSub, nsS2}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1330,6 +1334,9 @@ func TestMoveTaskWithParent(t *testing.T) {
 			for i := range seed {
 				if seed[i].ID == tt.cmd.ID && tt.flagged {
 					seed[i].CompletedWithParent = true
+				}
+				if tt.done && (seed[i].ID == mvA || seed[i].ParentID == mvA) {
+					seed[i] = seed[i].Complete(seed[i].CreatedAt)
 				}
 			}
 			store := newMemStore(seed...)
@@ -1412,6 +1419,7 @@ func TestMoveTaskWithParentFails(t *testing.T) {
 		{"parent is a subtask", MoveTask{ID: mvB, Parent: parentID(nsS2)}, "", nil, ErrPrecondition, "is a subtask"},
 		{"subtask under a subtask", MoveTask{ID: mvSub, Parent: parentID(nsS2)}, "", nil, ErrPrecondition, "is a subtask"},
 		{"parent is done", MoveTask{ID: mvB, Parent: parentID(mvD)}, "", nil, ErrPrecondition, "is done"},
+		{"subtask re-parented under a done parent", MoveTask{ID: mvSub, Parent: parentID(mvD)}, "", nil, ErrPrecondition, "is done"},
 		{"a parent with subtasks into a subtask slot", MoveTask{ID: mvA, Parent: parentID(mvB)}, "", nil, ErrPrecondition, "has subtasks"},
 		{"day other than the parent's", MoveTask{ID: mvB, Parent: parentID(mvA), Day: today.AddDays(1), After: nsS2}, "", nil, ErrPrecondition, "not the day of parent"},
 		{"subtask to another day on its own", MoveTask{ID: mvSub, Day: today.AddDays(1)}, "", nil, ErrPrecondition, "not the day of parent"},

@@ -1929,9 +1929,10 @@ export const PlannerService: GenService<{
    * unknown or deleted task; FAILED_PRECONDITION when the request no longer fits the stored
    * order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
    * another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
-   * not fix until ranks are rebalanced), or a parent that is unknown, deleted, a subtask or done,
-   * or a task with subtasks placed under a parent. Otherwise a client seeing
-   * FAILED_PRECONDITION should refresh its view and retry.
+   * not fix until ranks are rebalanced), or a new parent that is unknown, deleted, a subtask or
+   * done, or a task with subtasks placed under a parent. Reordering a subtask among its
+   * siblings under its current parent is allowed even when that parent is done. Otherwise a
+   * client seeing FAILED_PRECONDITION should refresh its view and retry.
    *
    * @generated from rpc dayplan.v1.PlannerService.MoveTask
    */

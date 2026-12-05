@@ -476,7 +476,9 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 
 // moveTarget returns where cmd places old: the target parent (the zero Task for the top level)
 // and day. The parent is cmd.Parent when set, else old's current one; a parent fixes the day,
-// and a different cmd.Day is ErrPrecondition. Must be called with mu held.
+// and a different cmd.Day is ErrPrecondition. A new parent must pass checkParent; keeping the
+// current one (a reorder among siblings) is allowed under a done parent, since it adds no open
+// subtask to it (checkTree still guards the invariants). Must be called with mu held.
 func (s *Service) moveTarget(old domain.Task, cmd MoveTask) (domain.Task, domain.Day, error) {
 	id := old.ParentID
 	if cmd.Parent != nil {
@@ -488,9 +490,12 @@ func (s *Service) moveTarget(old domain.Task, cmd MoveTask) (domain.Task, domain
 		}
 		return domain.Task{}, cmd.Day, nil
 	}
-	p, err := s.checkParent(old.ID, id)
-	if err != nil {
-		return domain.Task{}, domain.Day{}, err
+	p, ok := s.tasks[id]
+	if id != old.ParentID || !ok {
+		var err error
+		if p, err = s.checkParent(old.ID, id); err != nil {
+			return domain.Task{}, domain.Day{}, err
+		}
 	}
 	if !cmd.Day.IsZero() && cmd.Day != p.Day {
 		return domain.Task{}, domain.Day{}, fmt.Errorf("%w: day %s is not the day of parent %q (%s)", ErrPrecondition, cmd.Day, p.ID, p.Day)
