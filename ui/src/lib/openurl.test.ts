@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-import { describe, expect, it } from "vitest";
-import { linkTarget } from "./openurl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { errors } from "./errors.svelte";
+import { linkTarget, openExternal, setOpener, type UrlOpener } from "./openurl";
 
 describe("linkTarget", () => {
   // AC-9: any absolute URL opens except javascript, vbscript, data, file and blob; relative and
@@ -60,5 +61,55 @@ describe("linkTarget", () => {
   it("keeps an allowed target as it is", () => {
     // A rendered href is checked again when opened: it must still pass, unchanged.
     for (const tt of tests) if (tt.want) expect(linkTarget(tt.want)).toBe(tt.want);
+  });
+});
+
+/** An opener that records the URLs it is handed, failing with `fail` when given. */
+class FakeOpener implements UrlOpener {
+  urls: string[] = [];
+  constructor(private fail?: Error) {}
+  OpenURL(url: string | URL): Promise<void> {
+    this.urls.push(String(url));
+    return this.fail ? Promise.reject(this.fail) : Promise.resolve();
+  }
+}
+
+describe("openExternal", () => {
+  afterEach(() => {
+    setOpener(null);
+    vi.restoreAllMocks();
+  });
+
+  it("hands the normalised URL to the opener (AC-8)", async () => {
+    const opener = new FakeOpener();
+    setOpener(opener);
+    await openExternal("HTTPS://Example.COM/a b");
+    await openExternal("slack://open");
+    expect(opener.urls).toEqual(["https://example.com/a%20b", "slack://open"]);
+  });
+
+  it("never hands a denied URL over (AC-9)", async () => {
+    const opener = new FakeOpener();
+    setOpener(opener);
+    for (const url of ["javascript:alert(1)", "data:text/html,x", "file:///etc/hosts", "./rel"]) {
+      await openExternal(url);
+    }
+    expect(opener.urls).toEqual([]);
+  });
+
+  it("does nothing without an opener", async () => {
+    const warn = vi.spyOn(errors, "warn").mockImplementation(() => {});
+    await expect(openExternal("https://example.com/a")).resolves.toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("logs a failure to open without showing it", async () => {
+    const warn = vi.spyOn(errors, "warn").mockImplementation(() => {});
+    const report = vi.spyOn(errors, "report").mockImplementation(() => {});
+    const err = new Error("no handler");
+    setOpener(new FakeOpener(err));
+    await expect(openExternal("slack://open")).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(err, "Couldn't open the link");
+    expect(report).not.toHaveBeenCalled();
   });
 });

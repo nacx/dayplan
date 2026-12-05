@@ -19,6 +19,7 @@
 // setOpener, so tests use a fake and never load the runtime.
 
 import type { Browser } from "@wailsio/runtime";
+import { errors } from "./errors.svelte";
 
 /** The runtime call used to open URLs (`Browser` from @wailsio/runtime, installed by App). */
 export type UrlOpener = Pick<typeof Browser, "OpenURL">;
@@ -51,7 +52,14 @@ export function setOpener(o: UrlOpener | null): void {
 }
 
 /** Opens an allowed URL in its default handler; failures are logged, never shown. No opener: no-op. */
-export function openExternal(_: string): Promise<void> {
-  if (!opener) return Promise.resolve();
-  return Promise.reject(new Error("not implemented"));
+export async function openExternal(url: string): Promise<void> {
+  // Rendered links are allowed already; whatever reaches here is checked again before it leaves.
+  const target = linkTarget(url);
+  if (!opener || target === null) return;
+  try {
+    await opener.OpenURL(target);
+  } catch (err) {
+    // No handler for the scheme, or a URL the shell refuses: nothing opens, nothing to show.
+    errors.warn(err, "Couldn't open the link");
+  }
 }

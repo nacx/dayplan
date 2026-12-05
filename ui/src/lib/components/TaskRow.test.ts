@@ -20,6 +20,7 @@ import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskSchema } from "../../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "../day";
+import { setOpener } from "../openurl";
 import TaskRow from "./TaskRow.svelte";
 
 const MON = new Date(2026, 10, 30);
@@ -234,6 +235,32 @@ describe("TaskRow notes", () => {
     await tick();
     expect(field()).toBeNull();
     expect(rendered()?.textContent).toBe("Text");
+  });
+
+  it("saves a ticked checkbox at once, as its own undo step, and stays rendered (AC-11)", async () => {
+    const { expand, onnotes } = notesRow("- [ ] buy milk\n- [x] call Ann");
+    await expand();
+    const ticks = () => [...rendered()!.querySelectorAll<HTMLInputElement>("input.tick")];
+    await fireEvent.click(ticks()[0]);
+    await tick();
+    expect(onnotes).toHaveBeenCalledExactlyOnceWith("- [x] buy milk\n- [x] call Ann", undefined);
+    expect(field()).toBeNull();
+    expect(ticks().map((b) => b.checked)).toEqual([true, true]);
+  });
+
+  it("opens a clicked link outside the app (AC-8)", async () => {
+    const OpenURL = vi.fn(() => Promise.resolve());
+    setOpener({ OpenURL });
+    try {
+      const { expand } = notesRow("See [site](https://example.com/a)");
+      await expand();
+      await fireEvent.click(screen.getByRole("link", { name: "site" }));
+      await tick();
+      expect(OpenURL).toHaveBeenCalledExactlyOnceWith("https://example.com/a");
+      expect(field()).toBeNull();
+    } finally {
+      setOpener(null);
+    }
   });
 });
 

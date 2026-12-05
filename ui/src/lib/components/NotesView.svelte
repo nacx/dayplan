@@ -74,11 +74,17 @@
     return !!sel && !sel.isCollapsed && root.contains(sel.anchorNode);
   }
 
+  /** The link the event happened in, if any. */
+  function linkOf(e: Event): HTMLAnchorElement | null {
+    const link = e.target instanceof Element ? e.target.closest("a") : null;
+    return link && root.contains(link) ? link : null;
+  }
+
   function click(e: MouseEvent) {
     const target = e.target instanceof Element ? e.target : null;
-    const link = target?.closest("a");
-    if (link && root.contains(link)) {
-      // The app's own window never navigates: links open outside it.
+    const link = linkOf(e);
+    if (link) {
+      // The app's own window never navigates (a modifier click neither): links open outside it.
       e.preventDefault();
       onopen(link.href);
     } else if (target instanceof HTMLInputElement && target.classList.contains("tick")) {
@@ -88,6 +94,14 @@
     } else if (!selecting()) {
       onstartedit();
     }
+  }
+
+  // A middle click opens a link outside too, rather than in a new window of the app.
+  function auxclick(e: MouseEvent) {
+    const link = linkOf(e);
+    if (!link) return;
+    e.preventDefault();
+    if (e.button === 1) onopen(link.href);
   }
 
   function keydown(e: KeyboardEvent) {
@@ -131,6 +145,7 @@
   aria-label="Notes"
   tabindex="-1"
   onclick={click}
+  onauxclick={auxclick}
   onkeydown={keydown}
   onpointerdown={pointerdown}
   {@attach render}

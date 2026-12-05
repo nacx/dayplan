@@ -16,12 +16,13 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Window } from "@wailsio/runtime";
+  import { Browser, Window } from "@wailsio/runtime";
   import { createPlannerClient } from "./lib/api/client";
   import { addDays, monthParts } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
   import { isTextField } from "./lib/keys";
+  import { setOpener } from "./lib/openurl";
   import { Pager } from "./lib/pager.svelte";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { swipeable } from "./lib/swipe";
@@ -36,6 +37,8 @@
   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
   import { errors } from "./lib/errors.svelte";
 
+  // Notes links open in the system's default handler, through the shell (ADR 0023).
+  setOpener(Browser);
   const store = new TaskStore(createPlannerClient());
   // The list follows the day: past midnight the heading and the list move to the new today,
   // while selection and editing, kept by task ID, stay as they were.

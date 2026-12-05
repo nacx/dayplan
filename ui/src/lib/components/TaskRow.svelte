@@ -37,7 +37,8 @@
   import { dayKey, toPbDate } from "../day";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
-  import { hasNotes } from "../markdown";
+  import { hasNotes, toggleTask } from "../markdown";
+  import { openExternal } from "../openurl";
   import { priorityLabel } from "../priority";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
   import NotesView from "./NotesView.svelte";
@@ -338,6 +339,15 @@
     notesEditing = true;
     notesFocus = true;
   }
+
+  /**
+   * A task-list checkbox of the rendered notes: flip its line and save at once, with no session,
+   * so the toggle is an undo step of its own. A line that is no longer a task changes nothing.
+   */
+  function tickNotes(line: number) {
+    const next = toggleTask(task.notes, line);
+    if (next !== task.notes) onnotes(next);
+  }
 </script>
 
 <!-- The keyboard equivalents of a click (select, Enter to edit, x, Space) are TaskList's keys. -->
@@ -549,8 +559,8 @@
           onfocused={() => (notesFocus = false)}
           onstartedit={editNotes}
           onclose={closeNotes}
-          ontick={() => {}}
-          onopen={() => {}}
+          ontick={tickNotes}
+          onopen={(url) => void openExternal(url)}
           onpointer={(down) => (notesPointer = down)}
         />
       {/if}

@@ -86,6 +86,28 @@ describe("NotesView", () => {
     expect(onstartedit).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["a Cmd+click", "click", { metaKey: true }],
+    ["a Shift+click", "click", { shiftKey: true }],
+    ["a middle click", "auxclick", { button: 1 }],
+  ])("opens a link on %s instead of navigating", async (_, type, init) => {
+    const { onstartedit, onopen } = show("See [site](https://example.com/a)");
+    const link = screen.getByRole("link", { name: "site" });
+    const e = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+    link.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(onopen).toHaveBeenCalledExactlyOnceWith("https://example.com/a");
+    expect(onstartedit).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing on another button's auxclick, and never navigates", async () => {
+    const { onopen } = show("See [site](https://example.com/a)");
+    const e = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 2 });
+    screen.getByRole("link", { name: "site" }).dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(onopen).not.toHaveBeenCalled();
+  });
+
   it("hands a clicked checkbox's line over and keeps it as rendered", async () => {
     const { onstartedit, ontick } = show("- [ ] one\n- [ ] two");
     const box = screen.getAllByRole("checkbox", { name: "Done" })[1] as HTMLInputElement;
