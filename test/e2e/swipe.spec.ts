@@ -841,7 +841,7 @@ for (const v of VIEWS) {
 
 // Layout regression (PageTrack): a selected row's tint keeps its full width inside the track:
 // everything that clips the list leaves the row --space-1 of room on each side for its tint.
-test.fixme("layout: a selected row keeps its full width in the list", async ({ page }) => {
+test("layout: a selected row keeps its full width in the list", async ({ page }) => {
   await seedTask(page, "Selected", TUE);
   await open(page);
   await page.keyboard.press("j");
@@ -863,7 +863,7 @@ test.fixme("layout: a selected row keeps its full width in the list", async ({ p
 
 // Layout regression (PageTrack): with Monday focused in the week, its wide column's raised-card
 // shadow isn't clipped: at least --space-1 of room on its left inside everything that clips it.
-test.fixme("layout: the focused Monday column's shadow isn't clipped", async ({ page }) => {
+test("layout: the focused Monday column's shadow isn't clipped", async ({ page }) => {
   await seedTask(page, "Monday", MON);
   await openWeek(page);
   await page.keyboard.press("Shift+ArrowLeft");
@@ -876,7 +876,7 @@ test.fixme("layout: the focused Monday column's shadow isn't clipped", async ({ 
 
 // Regression (live-only flip target): after a page step, Alt+↓ still slides the rows that change
 // place (FLIP, transform only).
-test.fixme("layout: Alt+↓ still slides the rows after a page step", async ({ page }) => {
+test("layout: Alt+↓ still slides the rows after a page step", async ({ page }) => {
   for (const t of ["A", "B", "C"]) await seedTask(page, t, WED);
   await open(page);
   await page.keyboard.press("ArrowRight");

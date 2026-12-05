@@ -22,6 +22,7 @@
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
   import { isTextField } from "./lib/keys";
+  import { Pager } from "./lib/pager.svelte";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { Today } from "./lib/today.svelte";
   import { dayName, ViewState } from "./lib/view.svelte";
@@ -46,6 +47,8 @@
   // move it by a period; kept as an offset, so the view of today follows a rollover at midnight)
   // and the selection, shared by every view.
   const view = new ViewState(today);
+  // The page turn (ADR 0021): ←/→ and ‹ › change the page through it, so they all slide the same.
+  const pager = new Pager(view);
   const day = $derived(view.focused);
   const offset = $derived(view.offset);
   const grid = $derived(view.mode !== "list");
@@ -106,8 +109,8 @@
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "h") store.showCompleted = !store.showCompleted;
-    else if (e.key === "ArrowLeft" && !e.shiftKey) view.step(-1);
-    else if (e.key === "ArrowRight" && !e.shiftKey) view.step(1);
+    else if (e.key === "ArrowLeft" && !e.shiftKey) pager.go(-1);
+    else if (e.key === "ArrowRight" && !e.shiftKey) pager.go(1);
     else if (e.key === "t") view.home();
     else if (e.key === "L") view.switchTo("list");
     else if (e.key === "w") view.switchTo("week");
@@ -148,13 +151,21 @@
   <ErrorPanel />
   {#if store.ready}
     {#if grid}
-      <CalendarGrid {store} {view} {grace} {filter} today={today.date}>
+      <CalendarGrid {store} {view} {pager} {grace} {filter} today={today.date}>
         {#snippet header()}
           {@render head(null)}
         {/snippet}
       </CalendarGrid>
     {:else}
-      <TaskList {store} {view} today={today.date} dayName={dayName(day, offset)} {grace} {filter}>
+      <TaskList
+        {store}
+        {view}
+        {pager}
+        today={today.date}
+        dayName={dayName(day, offset)}
+        {grace}
+        {filter}
+      >
         {#snippet header(counts: { open: number; doing: number })}
           {@render head(counts)}
         {/snippet}
@@ -173,7 +184,7 @@
         class="step"
         aria-label={`Previous ${unit}`}
         title={`Previous ${unit} (←)`}
-        onclick={() => view.step(-1)}
+        onclick={() => pager.go(-1)}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.8 5.8 8l4.2 4.2" /></svg>
       </button>
@@ -194,7 +205,7 @@
         class="step"
         aria-label={`Next ${unit}`}
         title={`Next ${unit} (→)`}
-        onclick={() => view.step(1)}
+        onclick={() => pager.go(1)}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.8 10.2 8 6 12.2" /></svg>
       </button>

@@ -26,8 +26,8 @@
   import type { PageDir } from "../view.svelte";
 
   let {
-    pager: _pager,
-    fill: _fill = false,
+    pager,
+    fill = false,
     live = $bindable(),
     page,
   }: {
@@ -42,6 +42,47 @@
   } = $props();
 </script>
 
-<div bind:this={live}>
-  {@render page(0)}
+<div class="track" class:fill>
+  <div class="slide" {@attach (el) => pager.bind(el)}>
+    <div class="pane" data-page="live" bind:this={live}>
+      {@render page(0)}
+    </div>
+  </div>
 </div>
+
+<style>
+  /*
+    The track takes the flex role of the region it wraps (AC-29): it shrinks to its content
+    (list, month), or with fill grows to the height left over (the week's columns). Every level is
+    a column that can shrink below its content (min-height 0), so the region inside still scrolls
+    and the week still fills the window.
+  */
+  .track,
+  .slide,
+  .pane {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  .fill,
+  .fill .slide,
+  .fill .pane {
+    flex: 1 1 auto;
+  }
+  /*
+    A moving page never adds a horizontal scroll: the track clips its sides. Like ScrollRegion, it
+    bleeds --space-1 past its parent on each side, so the rows' tints, drop lines and the week's
+    raised card keep their room and aren't cut at the clip edge. Only the sides clip: the wide
+    week card's shadow still falls below the track.
+  */
+  .track {
+    overflow-x: clip;
+    margin-inline: calc(-1 * var(--space-1));
+    padding-inline: var(--space-1);
+  }
+  /* The slide wrapper: it moves the live page and its neighbour together. */
+  .slide {
+    position: relative;
+  }
+</style>

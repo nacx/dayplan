@@ -33,7 +33,11 @@
 //   "Carried over", and the new-task line is the textbox "New task";
 // - the parts of the window that scroll carry `data-region`: the list's rows and the month's
 //   weeks are each in one, and each week column's rows are in their own inside the cell; the key
-//   hints are the one `footer`, and the month's weekday names carry the class `weekday`.
+//   hints are the one `footer`, and the month's weekday names carry the class `weekday`;
+// - the shown page (the list's rows, the week's columns, the month's weeks) is the element
+//   `[data-page="live"]`. While a page slides, its neighbour is rendered beside it (inert) with
+//   the same days and rows, so the helpers below that find cells, rows or regions look inside the
+//   live page only.
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "./fixtures";
 
@@ -86,14 +90,21 @@ export function header(page: Page): Locator {
   return page.locator("header");
 }
 
+/** The shown page: the list's rows, the week's columns or the month's weeks (not a peek). */
+function live(page: Page): Locator {
+  return page.locator('[data-page="live"]');
+}
+
 /** The grid cell of `day`. */
 export function cell(page: Page, day: string): Locator {
-  return page.locator(`[data-day="${day}"]`);
+  return live(page).locator(`[data-day="${day}"]`);
 }
 
 /** The rows shown in `day`'s cell, in order. */
 export function cellRows(page: Page, day: string): Locator {
-  return page.getByRole("listbox", { name: longDay(day), exact: true }).getByRole("option");
+  return live(page)
+    .getByRole("listbox", { name: longDay(day), exact: true })
+    .getByRole("option");
 }
 
 /** The row titled `title` in `day`'s cell. */
@@ -108,7 +119,7 @@ export function listRows(page: Page): Locator {
 
 /** The list's or the month's content region: the one part of the window that scrolls. */
 export function region(page: Page): Locator {
-  return page.locator("[data-region]");
+  return live(page).locator("[data-region]");
 }
 
 /** The scroll region of `day`'s week column. */
@@ -116,9 +127,11 @@ export function columnRegion(page: Page, day: string): Locator {
   return cell(page, day).locator("[data-region]");
 }
 
-/** How far each scroll region on screen is scrolled down, in page order. */
+/** How far each scroll region of the shown page is scrolled down, in page order. */
 export function scrollTops(page: Page): Promise<number[]> {
-  return page.locator("[data-region]").evaluateAll((els) => els.map((e) => e.scrollTop));
+  return live(page)
+    .locator("[data-region]")
+    .evaluateAll((els) => els.map((e) => e.scrollTop));
 }
 
 /** The key hints below the view. */
@@ -126,16 +139,16 @@ export function hints(page: Page): Locator {
   return page.locator("footer");
 }
 
-/** The days of the cells on screen, in grid order. */
+/** The days of the shown page's cells, in grid order. */
 export function cellDays(page: Page): Promise<string[]> {
-  return page
+  return live(page)
     .locator("[data-day]")
     .evaluateAll((els) => els.map((e) => e.getAttribute("data-day")!));
 }
 
-/** The one selected row anywhere on screen. */
+/** The one selected row on the shown page. */
 export function selectedRow(page: Page): Locator {
-  return page.getByRole("option", { selected: true });
+  return live(page).getByRole("option", { selected: true });
 }
 
 /** The command bar (adds, and filters with "/"). */

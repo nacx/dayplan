@@ -65,6 +65,7 @@
   import { keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
+  import type { Pager } from "../pager.svelte";
   import { Reveal } from "../reveal.svelte";
   import type { PageDir, ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
@@ -72,12 +73,14 @@
   import Hints from "./Hints.svelte";
   import LinkPopover from "./LinkPopover.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
+  import PageTrack from "./PageTrack.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
   import TaskRow from "./TaskRow.svelte";
 
   let {
     store,
     view,
+    pager,
     today,
     dayName,
     grace,
@@ -87,6 +90,8 @@
     store: TaskStore;
     /** The shown day (its focused day and offset from today) and the selection, shared by every view. */
     view: ViewState;
+    /** The page turn of ←/→ and ‹ ›, shared by every view. */
+    pager: Pager;
     /** The current day: only its view carries over unfinished tasks from earlier days. */
     today: Date;
     /** How the day reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
@@ -126,12 +131,13 @@
    * Any other key, a pointer press or a change of selection ends the run.
    */
   let run: { id: string; session: string } | null = null;
-  let list: HTMLUListElement;
+  /** The live page's pane: its list is the one whose rows slide. */
+  let live = $state<HTMLElement>();
   /**
    * Rows slide to their new places when the order changes, whatever changed it: a drop, a
    * keyboard move, undo or redo, or another client.
    */
-  const flip = createFlip(() => list);
+  const flip = createFlip(() => live?.querySelector<HTMLElement>(".list") ?? undefined);
   /** The rows' order, by ID, as last shown. */
   let shownIds: string[] = [];
   /** Whether the order changed and the rows' old places are recorded, to slide from. */
@@ -458,7 +464,7 @@
 
 {#snippet page(dir: PageDir | 0)}
   <ScrollRegion>
-    <ul bind:this={list} class="list" role="listbox" aria-label="Tasks">
+    <ul class="list" role="listbox" aria-label="Tasks">
       {#each reveal.rows(tasks) as task, i (task.id)}
         <TaskRow
           {task}
@@ -503,7 +509,7 @@
   </ScrollRegion>
 {/snippet}
 
-{@render page(0)}
+<PageTrack {pager} bind:live {page} />
 {#if linking && linkTask}
   <LinkPopover
     {store}

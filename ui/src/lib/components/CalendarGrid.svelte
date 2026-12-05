@@ -50,15 +50,18 @@
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
   import Hints, { type Hint } from "./Hints.svelte";
+  import PageTrack from "./PageTrack.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
+  import type { Pager } from "../pager.svelte";
   import type { PageDir, ViewState } from "../view.svelte";
 
   let {
     store,
     view,
+    pager,
     grace,
     filter,
     today,
@@ -66,6 +69,8 @@
   }: {
     store: TaskStore;
     view: ViewState;
+    /** The page turn of ←/→ and ‹ ›, shared by every view. */
+    pager: Pager;
     grace: Grace;
     filter: Filter;
     /** The current day. */
@@ -295,14 +300,14 @@
 
   /** Where a dragged task would land: a row's edge (the indicator) or a day's empty area. */
   let dropAt = $state<DropTarget | null>(null);
-  /** The grid, whose rows slide to their new places. */
-  let grid = $state<HTMLElement>();
+  /** The live page's pane: its grid is the one whose rows slide to their new places. */
+  let live = $state<HTMLElement>();
   /**
    * Rows slide to their new places when one changes place or day, whatever moved it: a drop, a
    * keyboard move, undo or redo, or another client. Echo renderings don't take part: each task
    * slides from and to its canonical rendering.
    */
-  const flip = createFlip(() => grid);
+  const flip = createFlip(() => live?.querySelector<HTMLElement>(".grid") ?? undefined);
   /** The canonical renderings, as "<dayKey>|<id>" in grid order, as last shown. */
   let shownKeys: string[] = [];
   /** Whether a row moved and the rows' old places are recorded, to slide from. */
@@ -580,7 +585,7 @@
   {#if view.mode === "month"}
     <!-- The weekday row's height: it sizes the row and keeps scrolled-to rows below it. -->
     <ScrollRegion --sticky-top="17px">
-      <div class="grid month" bind:this={grid}>
+      <div class="grid month">
         <span class="wk corner"></span>
         {#each weekdays as name, i (i)}
           <span class="weekday" aria-hidden="true">{name}</span>
@@ -594,7 +599,7 @@
       </div>
     </ScrollRegion>
   {:else}
-    <div class="grid week" bind:this={grid}>
+    <div class="grid week">
       {#each cells as c (c.day)}
         {@render dayCell(c, cells[0].day)}
       {/each}
@@ -602,7 +607,7 @@
   {/if}
 {/snippet}
 
-{@render page(0)}
+<PageTrack {pager} fill={view.mode === "week"} bind:live {page} />
 
 <Hints items={hints} />
 

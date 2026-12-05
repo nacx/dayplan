@@ -36,6 +36,8 @@ export class Pager {
   peek = $state<PageDir | null>(null);
 
   #view: PagerView;
+  /** The bound track's slide wrapper, if a view with a track is mounted. */
+  #track: HTMLElement | null = null;
 
   constructor(view: PagerView) {
     this.#view = view;
@@ -48,8 +50,14 @@ export class Pager {
    * stale peek). With no bound track (before the first mount, between views), go() only steps and
    * follow()/settle() do nothing.
    */
-  bind(_track: HTMLElement): () => void {
-    return () => {};
+  bind(track: HTMLElement): () => void {
+    this.#track = track;
+    return () => {
+      // A newer track (the next view's) may have bound already; it stays bound.
+      if (this.#track === track) this.#track = null;
+      this.offset = 0;
+      this.peek = null;
+    };
   }
 
   /**
