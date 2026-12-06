@@ -17,7 +17,6 @@ package core
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -313,8 +312,9 @@ func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, e
 
 // complete is the one completion rule, shared by CompleteTask and SetPhase(Done): the task is
 // completed as one undo step, and the next occurrence of its series is generated in that step.
-// Completing a done task changes nothing and returns the current revision. note is the status
-// note to set with the completion; nil keeps the task's.
+// Completing a done task changes nothing and returns the current revision, unless note differs
+// from its status note: then only the note changes, as one undo step. note is the status note to
+// set with the completion (already validated and trimmed); nil keeps the task's.
 func (s *Service) complete(ctx context.Context, client ClientID, id domain.ID, note *string) (Result, error) {
 	if err := validClient(client); err != nil {
 		return Result{}, err
@@ -325,17 +325,24 @@ func (s *Service) complete(ctx context.Context, client ClientID, id domain.ID, n
 	if err != nil {
 		return Result{}, err
 	}
-	if old.Done() {
+	if old.Done() && (note == nil || *note == old.StatusNote) {
 		return s.result(old, s.revision), nil
 	}
 	now := s.clock.Now()
-	t := old.Complete(now)
-	if note != nil {
-		t = t.WithStatusNote(*note, now)
-	}
-	st, err := s.generate(change(t.ID, &old, &t), old, now)
-	if err != nil {
-		return Result{}, err
+	var t domain.Task
+	var st step
+	if old.Done() {
+		// Already done: only the note changes, and the series already generated its next occurrence.
+		t = old.WithStatusNote(*note, now)
+		st = change(t.ID, &old, &t)
+	} else {
+		t = old.Complete(now)
+		if note != nil {
+			t = t.WithStatusNote(*note, now)
+		}
+		if st, err = s.generate(change(t.ID, &old, &t), old, now); err != nil {
+			return Result{}, err
+		}
 	}
 	ev, err := s.apply(ctx, client, st, true)
 	if err != nil {
@@ -414,17 +421,58 @@ func (s *Service) SetPhase(ctx context.Context, cmd SetPhase) (Result, error) {
 	if !cmd.Phase.Valid() {
 		return Result{}, fmt.Errorf("%w: unknown phase %d", ErrInvalid, cmd.Phase)
 	}
+	var note *string
+	if cmd.Note != nil {
+		n, err := validStatusNote(*cmd.Note)
+		if err != nil {
+			return Result{}, err
+		}
+		note = &n
+	}
 	if cmd.Phase == domain.PhaseDone {
 		// Completion is one rule: the next occurrence of a series is generated here too.
-		return s.complete(ctx, cmd.Client, cmd.ID, nil)
+		return s.complete(ctx, cmd.Client, cmd.ID, note)
 	}
-	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase != cmd.Phase },
-		func(t domain.Task, at time.Time) domain.Task { return t.WithPhase(cmd.Phase, at) })
+	// The phase and its note change as one undo step; setting the phase and note the task
+	// already has is a no-op (an unchanged phase keeps the note).
+	return s.setPhase(ctx, cmd.Client, cmd.ID,
+		func(t domain.Task) bool { return t.Phase != cmd.Phase || (note != nil && *note != t.StatusNote) },
+		func(t domain.Task, at time.Time) domain.Task {
+			if t.Phase != cmd.Phase {
+				t = t.WithPhase(cmd.Phase, at)
+			}
+			if note != nil {
+				t = t.WithStatusNote(*note, at)
+			}
+			return t
+		})
 }
 
-// SetStatusNote implements Planner.
-func (s *Service) SetStatusNote(_ context.Context, _ SetStatusNote) (Result, error) {
-	return Result{}, fmt.Errorf("set status note: %w", errors.New("not implemented"))
+// SetStatusNote implements Planner. Setting the note the task already has changes nothing and
+// returns the current revision; each change is its own undo step (it never coalesces).
+func (s *Service) SetStatusNote(ctx context.Context, cmd SetStatusNote) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	note, err := validStatusNote(cmd.Note)
+	if err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.StatusNote == note {
+		return s.result(old, s.revision), nil
+	}
+	t := old.WithStatusNote(note, s.clock.Now())
+	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist task: %w", err)
+	}
+	return s.applied(t, ev), nil
 }
 
 // setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise
@@ -1130,6 +1178,19 @@ func validTitle(title string) (string, error) {
 		return "", fmt.Errorf("%w: title must have 1..%d characters", ErrInvalid, domain.MaxTitleLen)
 	}
 	return title, nil
+}
+
+// validStatusNote checks note as sent, before trimming: at most domain.MaxStatusNoteLen
+// characters (code points) and no line break (\r \n \v \f U+0085 U+2028 U+2029, the API's
+// one-line rule). It returns the note trimmed; "" (also from whitespace only) clears it.
+func validStatusNote(note string) (string, error) {
+	if utf8.RuneCountInString(note) > domain.MaxStatusNoteLen {
+		return "", fmt.Errorf("%w: status note must have at most %d characters", ErrInvalid, domain.MaxStatusNoteLen)
+	}
+	if strings.ContainsAny(note, "\r\n\v\f\u0085\u2028\u2029") {
+		return "", fmt.Errorf("%w: status note must be a single line", ErrInvalid)
+	}
+	return strings.TrimSpace(note), nil
 }
 
 // validPair checks the issuing client and that a and b are two different task IDs in canonical
