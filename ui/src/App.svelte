@@ -24,6 +24,7 @@
   import { isTextField } from "./lib/keys";
   import { setOpener } from "./lib/openurl";
   import { Pager } from "./lib/pager.svelte";
+  import type { PriorityCounts } from "./lib/priority";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { swipeable } from "./lib/swipe";
   import { Today } from "./lib/today.svelte";
@@ -33,6 +34,7 @@
   import { REGION } from "./lib/components/ScrollRegion.svelte";
   import TaskList from "./lib/components/TaskList.svelte";
   import ViewTabs from "./lib/components/ViewTabs.svelte";
+  import PriorityCounter from "./lib/components/PriorityCounter.svelte";
   import Notice from "./lib/components/Notice.svelte";
   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
   import { errors } from "./lib/errors.svelte";
@@ -156,8 +158,8 @@
   {#if store.ready}
     {#if grid}
       <CalendarGrid {store} {view} {pager} {grace} {filter} today={today.date}>
-        {#snippet header()}
-          {@render head(null)}
+        {#snippet header(priorities: PriorityCounts)}
+          {@render head(null, priorities)}
         {/snippet}
       </CalendarGrid>
     {:else}
@@ -170,17 +172,17 @@
         {grace}
         {filter}
       >
-        {#snippet header(counts: { open: number; doing: number })}
-          {@render head(counts)}
+        {#snippet header(counts: { open: number; doing: number }, priorities: PriorityCounts)}
+          {@render head(counts, priorities)}
         {/snippet}
       </TaskList>
     {/if}
   {/if}
 </main>
 
-<!-- The header: ‹ the day or period ›, Today when away from it, the list's counts, the view
-     selector and show completed. -->
-{#snippet head(counts: { open: number; doing: number } | null)}
+<!-- The header: ‹ the day or period ›, Today when away from it, the list's counts, the open tasks
+     per priority, the view selector and show completed. -->
+{#snippet head(counts: { open: number; doing: number } | null, priorities: PriorityCounts)}
   <header class="head">
     <nav class="days" aria-label="Days">
       <button
@@ -226,6 +228,8 @@
           </span>{/if}
       </span>
     {/if}
+    <!-- After the list's counts, or right after the day nav in the grids. -->
+    <PriorityCounter counts={priorities} />
     <div class="views"><ViewTabs {view} /></div>
     <button
       type="button"

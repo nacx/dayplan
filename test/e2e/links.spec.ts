@@ -25,22 +25,7 @@
 // - the expanded row's links are groups named "Blocked by", "Blocks", "Depends on", "Needed by",
 //   each link with an "Unlink" button.
 import type { Locator, Page } from "@playwright/test";
-import { addTasks, expect, rpc, SEED, seedTask, test } from "./fixtures";
-
-/** Links `dependent` to `prereq` through the API: "dependent <kind> prereq". */
-async function seedLink(
-  page: Page,
-  dependent: string,
-  prereq: string,
-  kind: "LINK_KIND_BLOCKED_BY" | "LINK_KIND_DEPENDS_ON",
-): Promise<void> {
-  await rpc(page, "LinkTasks", {
-    clientId: SEED,
-    taskId: dependent,
-    prerequisiteTaskId: prereq,
-    kind,
-  });
-}
+import { addTasks, expect, seedLink, seedTask, test } from "./fixtures";
 
 /** Counts the requests the page sends to `method` (e.g. "LinkTasks"). */
 function requests(page: Page, method: string): () => number {

@@ -48,12 +48,17 @@ import {
   TUE,
   WED,
 } from "./calendar";
-import { expect, pbDate, rpc, SEED, seedTask, setDelay, setNow, test } from "./fixtures";
-
-/** Completes a task through the API, at the core's current time. */
-async function seedComplete(page: Page, id: string): Promise<void> {
-  await rpc(page, "CompleteTask", { clientId: SEED, taskId: id });
-}
+import {
+  expect,
+  pbDate,
+  rpc,
+  SEED,
+  seedComplete,
+  seedTask,
+  setDelay,
+  setNow,
+  test,
+} from "./fixtures";
 
 /**
  * Waits until no snapshot read is in flight (the initial load and any prefetch are done). A

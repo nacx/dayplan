@@ -133,11 +133,14 @@
     align-items: center;
     gap: var(--space-3);
   }
+  /* The plus sits under the rows' check, and the field starts where their titles do, after the
+     priority dot's column (TaskRow). */
   .plus {
     display: flex;
     flex: none;
     width: 17px;
     height: var(--glyph);
+    margin-right: calc(var(--glyph) + var(--space-3));
     color: var(--accent);
   }
   .new input {

@@ -32,12 +32,12 @@ function row(
   day: Date,
   slot: string,
   echo: boolean,
-  init: { compact?: boolean; selected?: boolean } = {},
+  init: { compact?: boolean; selected?: boolean; editing?: boolean } = {},
 ) {
   render(TaskRow, {
     task,
     selected: init.selected ?? false,
-    editing: false,
+    editing: init.editing ?? false,
     expanded: false,
     leaving: false,
     blocked: false,
@@ -94,6 +94,38 @@ describe("TaskRow compact", () => {
     cleanup();
     row(MON, "2026-11-30", false, { compact: false });
     expect(screen.getByRole("button", { name: "Notes" })).toBeDefined();
+  });
+});
+
+describe("TaskRow priority dot", () => {
+  afterEach(cleanup);
+
+  it("shows the empty ring on an unselected compact row without a priority", () => {
+    row(MON, "2026-11-30", false);
+    const ring = screen.getByRole("button", { name: "Priority: none" });
+    expect(ring.classList.contains("empty")).toBe(true);
+    expect(ring.classList.contains("quiet")).toBe(false);
+    expect(ring.dataset.priority).toBe("none");
+  });
+
+  it("sits right after the check, before the title", () => {
+    row(MON, "2026-11-30", false, { compact: false });
+    const line = screen.getByRole("checkbox", { name: "Done" }).parentElement!;
+    const [check, dot, title] = line.children;
+    expect(check.getAttribute("role")).toBe("checkbox");
+    expect(dot.classList.contains("priority")).toBe(true);
+    expect(title.classList.contains("title")).toBe(true);
+  });
+
+  it("holds its place with an inert slot while the title is edited", () => {
+    row(MON, "2026-11-30", false, { compact: false, selected: true, editing: true });
+    expect(screen.queryByRole("button", { name: /^Priority: / })).toBeNull();
+    const line = screen.getByRole("checkbox", { name: "Done" }).parentElement!;
+    const slot = line.children[1];
+    expect(slot.tagName).toBe("SPAN");
+    expect(slot.classList.contains("slot")).toBe(true);
+    expect(slot.getAttribute("aria-hidden")).toBe("true");
+    expect(line.children[2]).toBe(screen.getByRole("textbox", { name: "Title" }));
   });
 });
 

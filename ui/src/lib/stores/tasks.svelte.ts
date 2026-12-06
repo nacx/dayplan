@@ -44,6 +44,7 @@ import { loadPref, savePref } from "../prefs";
 import { errors } from "../errors.svelte";
 import { isBlocked, predictLink, predictUnlink } from "../links";
 import type { MoveTarget } from "../order";
+import { isDoing, isDone } from "../phase";
 import { rankBetween } from "../rank";
 import { cascade } from "../subtasks";
 import { rows, type Row } from "../tree";
@@ -1186,15 +1187,9 @@ function rankAfter(view: Map<string, Task>, day: PbDate, after: string, parent =
   return rankBetween(prev, next);
 }
 
-/** Whether the task is in progress. */
-export function isDoing(t: Task): boolean {
-  return t.phase === Phase.DOING;
-}
-
-/** Whether the task is completed. */
-export function isDone(t: Task): boolean {
-  return t.phase === Phase.DONE;
-}
+// The phase predicates live in phase.ts (pure helpers use them without the store); re-exported
+// so the store stays their entry point for components and actions.
+export { isDone, isDoing } from "../phase";
 
 /**
  * The view's top-level tasks grouped for the day projections, each group in the core's order:
