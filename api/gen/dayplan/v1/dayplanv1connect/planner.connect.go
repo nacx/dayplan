@@ -115,6 +115,12 @@ const (
 	// PlannerServiceWatchRemindersProcedure is the fully-qualified name of the PlannerService's
 	// WatchReminders RPC.
 	PlannerServiceWatchRemindersProcedure = "/dayplan.v1.PlannerService/WatchReminders"
+	// PlannerServiceSetRecurrenceProcedure is the fully-qualified name of the PlannerService's
+	// SetRecurrence RPC.
+	PlannerServiceSetRecurrenceProcedure = "/dayplan.v1.PlannerService/SetRecurrence"
+	// PlannerServiceStopRecurrenceProcedure is the fully-qualified name of the PlannerService's
+	// StopRecurrence RPC.
+	PlannerServiceStopRecurrenceProcedure = "/dayplan.v1.PlannerService/StopRecurrence"
 )
 
 // PlannerServiceClient is a client for the dayplan.v1.PlannerService service.
@@ -123,7 +129,8 @@ type PlannerServiceClient interface {
 	// unfinished tasks from earlier days (carried over), and tasks completed within the range
 	// whatever their day. Pages follow the order (day, rank, id). Every page carries the current
 	// revision; a client watches first, pages to the end, then applies the events newer than the
-	// first page's revision.
+	// first page's revision. Every page carries the repeating series of its tasks and related
+	// tasks.
 	// Errors: INVALID_ARGUMENT for a bad range or page token.
 	GetSnapshot(context.Context, *connect.Request[v1.GetSnapshotRequest]) (*connect.Response[v1.GetSnapshotResponse], error)
 	// AddTask creates a task right after after_task_id when given (first of the day if that task
@@ -148,7 +155,10 @@ type PlannerServiceClient interface {
 	// CompleteTask marks a task done now. Its day and creation time never change. Completing a
 	// done task is a no-op: it keeps its completed_at, records no undo step and returns the
 	// unchanged revision. Its dependents' blocked state changes are delivered through
-	// WatchChanges.
+	// WatchChanges. When the task is the open occurrence of a repeating series, the
+	// command also creates the next occurrence (with copies of its subtasks, reopened, and of the
+	// links it is blocked by or depends on) on the first cadence day after both today and the
+	// task's day; upserted carries it. Undo removes it.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
 	// UncompleteTask marks a done task as not done (PHASE_TODO). On a task that isn't done it is a no-op. Its
@@ -173,9 +183,10 @@ type PlannerServiceClient interface {
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
 	// SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
 	// (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
-	// subtask rules as CompleteTask and UncompleteTask. Setting the phase a task already has is a
-	// no-op: it records no undo step and returns the unchanged revision. Each change is its own undo
-	// step.
+	// subtask rules as CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a
+	// repeating series also creates the next occurrence, as CompleteTask does. Setting the phase a
+	// task already has is a no-op: it records no undo step and returns the unchanged revision. Each
+	// change is its own undo step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPhase(context.Context, *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error)
 	// MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
@@ -195,13 +206,17 @@ type PlannerServiceClient interface {
 	// order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
 	// another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
 	// not fix until ranks are rebalanced), or a new parent that is unknown, deleted, a subtask or
-	// done, or a task with subtasks placed under a parent. Reordering a subtask among its
+	// done, a task with subtasks placed under a parent, or a task of a repeating series placed
+	// under a parent. Reordering a subtask among its
 	// siblings under its current parent is allowed even when that parent is done. Otherwise a
 	// client seeing FAILED_PRECONDITION should refresh its view and retry.
 	MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error)
 	// DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
 	// unchanged, with their links. While a task is deleted its links are hidden and don't block;
-	// the changes to the linked tasks are delivered through WatchChanges.
+	// the changes to the linked tasks are delivered through WatchChanges. When the task is the open occurrence of a repeating series, the
+	// command also creates the next occurrence (with copies of its subtasks, reopened, and of the
+	// links it is blocked by or depends on) on the first cadence day after both today and the
+	// task's day; upserted carries it. Undo removes it.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
 	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
@@ -209,13 +224,17 @@ type PlannerServiceClient interface {
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
 	// reverted against the current state; FAILED_PRECONDITION when reverting it would create a
 	// cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
-	// parent since). A failed undo keeps the step.
+	// parent since), when the series' open occurrence is no longer a live top-level task, or when
+	// it would make a task of a repeating series a subtask (e.g. undoing a stop after another
+	// client deleted the open occurrence). A failed undo keeps the step.
 	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
 	// Redo re-applies the most recently undone command of client_id. Any new command of that
 	// client clears what can be redone.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
 	// re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
-	// a cycle of BLOCKED_BY links or break the subtask rules. A failed redo keeps the step.
+	// a cycle of BLOCKED_BY links or break the subtask rules, when the series' open occurrence is
+	// no longer a live top-level task, or when it would make a task of a repeating series a
+	// subtask. A failed redo keeps the step.
 	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a
@@ -251,14 +270,15 @@ type PlannerServiceClient interface {
 	// from any day, other than the task itself, whose title contains the query (case-insensitive),
 	// closest to the given day first. Leading and trailing whitespace in the query is ignored; a
 	// blank query returns the given day's tasks, carried-over ones included, in list order. Returns
-	// at most 20 tasks; it is a bounded type-ahead, not a list.
+	// at most 20 tasks; it is a bounded type-ahead, not a list. Unlike other responses, it carries
+	// no series: candidates don't show whether they repeat.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
 	// NestTask makes a top-level task the last subtask of another top-level task. The task takes
 	// its parent's day; a collapsed parent is expanded. Undoable as one step.
 	// Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
-	// unknown or deleted task; FAILED_PRECONDITION when the task is a subtask or has subtasks, or
-	// the parent is unknown, deleted, a subtask or done.
+	// unknown or deleted task; FAILED_PRECONDITION when the task is a subtask, has subtasks or
+	// belongs to a repeating series, or the parent is unknown, deleted, a subtask or done.
 	NestTask(context.Context, *connect.Request[v1.NestTaskRequest]) (*connect.Response[v1.NestTaskResponse], error)
 	// UnnestTask makes a subtask top-level, directly after its former parent, on the same day. Its
 	// sibling subtasks stay under the parent; a done subtask of an open parent stays done.
@@ -291,6 +311,22 @@ type PlannerServiceClient interface {
 	// they fit every watcher's 64-reminder buffer; a watcher that stays full while reminders wait
 	// is dropped with ABORTED, and misses those sent to other watchers until it watches again.
 	WatchReminders(context.Context, *connect.Request[v1.WatchRemindersRequest]) (*connect.ServerStreamForClient[v1.WatchRemindersResponse], error)
+	// SetRecurrence makes a top-level task repeat, or changes the rule of the series it belongs to.
+	// The task's day never changes. A new series is anchored on the task's day; a changed rule is
+	// anchored on the day of the series' open occurrence. Setting the current rule is a no-op: it
+	// records no undo step and returns the unchanged revision.
+	// The response carries the series; on a new series, also the task (its series_id changed).
+	// Errors: INVALID_ARGUMENT for a malformed client, task or series id, or an invalid rule;
+	// NOT_FOUND for an unknown or deleted task; ALREADY_EXISTS for a series_id that was ever used;
+	// FAILED_PRECONDITION for a subtask, or a completed task that is not in a repeating series.
+	SetRecurrence(context.Context, *connect.Request[v1.SetRecurrenceRequest]) (*connect.Response[v1.SetRecurrenceResponse], error)
+	// StopRecurrence ends the series the task belongs to: no more occurrences are generated and
+	// every task of the series becomes a plain task: the response and the change event list the
+	// series in removed_series_ids, and the tasks keep their series_id. A task that is not in a
+	// repeating series is a no-op: it records no undo step and returns the unchanged revision.
+	// Errors: INVALID_ARGUMENT for a malformed client or task id; NOT_FOUND for an unknown or
+	// deleted task.
+	StopRecurrence(context.Context, *connect.Request[v1.StopRecurrenceRequest]) (*connect.Response[v1.StopRecurrenceResponse], error)
 }
 
 // NewPlannerServiceClient constructs a client for the dayplan.v1.PlannerService service. By
@@ -457,6 +493,18 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("WatchReminders")),
 			connect.WithClientOptions(opts...),
 		),
+		setRecurrence: connect.NewClient[v1.SetRecurrenceRequest, v1.SetRecurrenceResponse](
+			httpClient,
+			baseURL+PlannerServiceSetRecurrenceProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("SetRecurrence")),
+			connect.WithClientOptions(opts...),
+		),
+		stopRecurrence: connect.NewClient[v1.StopRecurrenceRequest, v1.StopRecurrenceResponse](
+			httpClient,
+			baseURL+PlannerServiceStopRecurrenceProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("StopRecurrence")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -487,6 +535,8 @@ type plannerServiceClient struct {
 	setReminder          *connect.Client[v1.SetReminderRequest, v1.SetReminderResponse]
 	clearReminder        *connect.Client[v1.ClearReminderRequest, v1.ClearReminderResponse]
 	watchReminders       *connect.Client[v1.WatchRemindersRequest, v1.WatchRemindersResponse]
+	setRecurrence        *connect.Client[v1.SetRecurrenceRequest, v1.SetRecurrenceResponse]
+	stopRecurrence       *connect.Client[v1.StopRecurrenceRequest, v1.StopRecurrenceResponse]
 }
 
 // GetSnapshot calls dayplan.v1.PlannerService.GetSnapshot.
@@ -614,13 +664,24 @@ func (c *plannerServiceClient) WatchReminders(ctx context.Context, req *connect.
 	return c.watchReminders.CallServerStream(ctx, req)
 }
 
+// SetRecurrence calls dayplan.v1.PlannerService.SetRecurrence.
+func (c *plannerServiceClient) SetRecurrence(ctx context.Context, req *connect.Request[v1.SetRecurrenceRequest]) (*connect.Response[v1.SetRecurrenceResponse], error) {
+	return c.setRecurrence.CallUnary(ctx, req)
+}
+
+// StopRecurrence calls dayplan.v1.PlannerService.StopRecurrence.
+func (c *plannerServiceClient) StopRecurrence(ctx context.Context, req *connect.Request[v1.StopRecurrenceRequest]) (*connect.Response[v1.StopRecurrenceResponse], error) {
+	return c.stopRecurrence.CallUnary(ctx, req)
+}
+
 // PlannerServiceHandler is an implementation of the dayplan.v1.PlannerService service.
 type PlannerServiceHandler interface {
 	// GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
 	// unfinished tasks from earlier days (carried over), and tasks completed within the range
 	// whatever their day. Pages follow the order (day, rank, id). Every page carries the current
 	// revision; a client watches first, pages to the end, then applies the events newer than the
-	// first page's revision.
+	// first page's revision. Every page carries the repeating series of its tasks and related
+	// tasks.
 	// Errors: INVALID_ARGUMENT for a bad range or page token.
 	GetSnapshot(context.Context, *connect.Request[v1.GetSnapshotRequest]) (*connect.Response[v1.GetSnapshotResponse], error)
 	// AddTask creates a task right after after_task_id when given (first of the day if that task
@@ -645,7 +706,10 @@ type PlannerServiceHandler interface {
 	// CompleteTask marks a task done now. Its day and creation time never change. Completing a
 	// done task is a no-op: it keeps its completed_at, records no undo step and returns the
 	// unchanged revision. Its dependents' blocked state changes are delivered through
-	// WatchChanges.
+	// WatchChanges. When the task is the open occurrence of a repeating series, the
+	// command also creates the next occurrence (with copies of its subtasks, reopened, and of the
+	// links it is blocked by or depends on) on the first cadence day after both today and the
+	// task's day; upserted carries it. Undo removes it.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
 	// UncompleteTask marks a done task as not done (PHASE_TODO). On a task that isn't done it is a no-op. Its
@@ -670,9 +734,10 @@ type PlannerServiceHandler interface {
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
 	// SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
 	// (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
-	// subtask rules as CompleteTask and UncompleteTask. Setting the phase a task already has is a
-	// no-op: it records no undo step and returns the unchanged revision. Each change is its own undo
-	// step.
+	// subtask rules as CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a
+	// repeating series also creates the next occurrence, as CompleteTask does. Setting the phase a
+	// task already has is a no-op: it records no undo step and returns the unchanged revision. Each
+	// change is its own undo step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPhase(context.Context, *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error)
 	// MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
@@ -692,13 +757,17 @@ type PlannerServiceHandler interface {
 	// order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
 	// another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
 	// not fix until ranks are rebalanced), or a new parent that is unknown, deleted, a subtask or
-	// done, or a task with subtasks placed under a parent. Reordering a subtask among its
+	// done, a task with subtasks placed under a parent, or a task of a repeating series placed
+	// under a parent. Reordering a subtask among its
 	// siblings under its current parent is allowed even when that parent is done. Otherwise a
 	// client seeing FAILED_PRECONDITION should refresh its view and retry.
 	MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error)
 	// DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
 	// unchanged, with their links. While a task is deleted its links are hidden and don't block;
-	// the changes to the linked tasks are delivered through WatchChanges.
+	// the changes to the linked tasks are delivered through WatchChanges. When the task is the open occurrence of a repeating series, the
+	// command also creates the next occurrence (with copies of its subtasks, reopened, and of the
+	// links it is blocked by or depends on) on the first cadence day after both today and the
+	// task's day; upserted carries it. Undo removes it.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
 	DeleteTask(context.Context, *connect.Request[v1.DeleteTaskRequest]) (*connect.Response[v1.DeleteTaskResponse], error)
 	// Undo reverts the most recent undoable command of client_id. With nothing to undo it
@@ -706,13 +775,17 @@ type PlannerServiceHandler interface {
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
 	// reverted against the current state; FAILED_PRECONDITION when reverting it would create a
 	// cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
-	// parent since). A failed undo keeps the step.
+	// parent since), when the series' open occurrence is no longer a live top-level task, or when
+	// it would make a task of a repeating series a subtask (e.g. undoing a stop after another
+	// client deleted the open occurrence). A failed undo keeps the step.
 	Undo(context.Context, *connect.Request[v1.UndoRequest]) (*connect.Response[v1.UndoResponse], error)
 	// Redo re-applies the most recently undone command of client_id. Any new command of that
 	// client clears what can be redone.
 	// Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
 	// re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
-	// a cycle of BLOCKED_BY links or break the subtask rules. A failed redo keeps the step.
+	// a cycle of BLOCKED_BY links or break the subtask rules, when the series' open occurrence is
+	// no longer a live top-level task, or when it would make a task of a repeating series a
+	// subtask. A failed redo keeps the step.
 	Redo(context.Context, *connect.Request[v1.RedoRequest]) (*connect.Response[v1.RedoResponse], error)
 	// WatchChanges streams every change made after the call, by any client. The first message
 	// carries only the current revision and confirms the subscription is live; to never miss a
@@ -748,14 +821,15 @@ type PlannerServiceHandler interface {
 	// from any day, other than the task itself, whose title contains the query (case-insensitive),
 	// closest to the given day first. Leading and trailing whitespace in the query is ignored; a
 	// blank query returns the given day's tasks, carried-over ones included, in list order. Returns
-	// at most 20 tasks; it is a bounded type-ahead, not a list.
+	// at most 20 tasks; it is a bounded type-ahead, not a list. Unlike other responses, it carries
+	// no series: candidates don't show whether they repeat.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
 	// NestTask makes a top-level task the last subtask of another top-level task. The task takes
 	// its parent's day; a collapsed parent is expanded. Undoable as one step.
 	// Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
-	// unknown or deleted task; FAILED_PRECONDITION when the task is a subtask or has subtasks, or
-	// the parent is unknown, deleted, a subtask or done.
+	// unknown or deleted task; FAILED_PRECONDITION when the task is a subtask, has subtasks or
+	// belongs to a repeating series, or the parent is unknown, deleted, a subtask or done.
 	NestTask(context.Context, *connect.Request[v1.NestTaskRequest]) (*connect.Response[v1.NestTaskResponse], error)
 	// UnnestTask makes a subtask top-level, directly after its former parent, on the same day. Its
 	// sibling subtasks stay under the parent; a done subtask of an open parent stays done.
@@ -788,6 +862,22 @@ type PlannerServiceHandler interface {
 	// they fit every watcher's 64-reminder buffer; a watcher that stays full while reminders wait
 	// is dropped with ABORTED, and misses those sent to other watchers until it watches again.
 	WatchReminders(context.Context, *connect.Request[v1.WatchRemindersRequest], *connect.ServerStream[v1.WatchRemindersResponse]) error
+	// SetRecurrence makes a top-level task repeat, or changes the rule of the series it belongs to.
+	// The task's day never changes. A new series is anchored on the task's day; a changed rule is
+	// anchored on the day of the series' open occurrence. Setting the current rule is a no-op: it
+	// records no undo step and returns the unchanged revision.
+	// The response carries the series; on a new series, also the task (its series_id changed).
+	// Errors: INVALID_ARGUMENT for a malformed client, task or series id, or an invalid rule;
+	// NOT_FOUND for an unknown or deleted task; ALREADY_EXISTS for a series_id that was ever used;
+	// FAILED_PRECONDITION for a subtask, or a completed task that is not in a repeating series.
+	SetRecurrence(context.Context, *connect.Request[v1.SetRecurrenceRequest]) (*connect.Response[v1.SetRecurrenceResponse], error)
+	// StopRecurrence ends the series the task belongs to: no more occurrences are generated and
+	// every task of the series becomes a plain task: the response and the change event list the
+	// series in removed_series_ids, and the tasks keep their series_id. A task that is not in a
+	// repeating series is a no-op: it records no undo step and returns the unchanged revision.
+	// Errors: INVALID_ARGUMENT for a malformed client or task id; NOT_FOUND for an unknown or
+	// deleted task.
+	StopRecurrence(context.Context, *connect.Request[v1.StopRecurrenceRequest]) (*connect.Response[v1.StopRecurrenceResponse], error)
 }
 
 // NewPlannerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -950,6 +1040,18 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("WatchReminders")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceSetRecurrenceHandler := connect.NewUnaryHandler(
+		PlannerServiceSetRecurrenceProcedure,
+		svc.SetRecurrence,
+		connect.WithSchema(plannerServiceMethods.ByName("SetRecurrence")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceStopRecurrenceHandler := connect.NewUnaryHandler(
+		PlannerServiceStopRecurrenceProcedure,
+		svc.StopRecurrence,
+		connect.WithSchema(plannerServiceMethods.ByName("StopRecurrence")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/dayplan.v1.PlannerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PlannerServiceGetSnapshotProcedure:
@@ -1002,6 +1104,10 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceClearReminderHandler.ServeHTTP(w, r)
 		case PlannerServiceWatchRemindersProcedure:
 			plannerServiceWatchRemindersHandler.ServeHTTP(w, r)
+		case PlannerServiceSetRecurrenceProcedure:
+			plannerServiceSetRecurrenceHandler.ServeHTTP(w, r)
+		case PlannerServiceStopRecurrenceProcedure:
+			plannerServiceStopRecurrenceHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1109,4 +1215,12 @@ func (UnimplementedPlannerServiceHandler) ClearReminder(context.Context, *connec
 
 func (UnimplementedPlannerServiceHandler) WatchReminders(context.Context, *connect.Request[v1.WatchRemindersRequest], *connect.ServerStream[v1.WatchRemindersResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchReminders is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) SetRecurrence(context.Context, *connect.Request[v1.SetRecurrenceRequest]) (*connect.Response[v1.SetRecurrenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetRecurrence is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) StopRecurrence(context.Context, *connect.Request[v1.StopRecurrenceRequest]) (*connect.Response[v1.StopRecurrenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.StopRecurrence is not implemented"))
 }

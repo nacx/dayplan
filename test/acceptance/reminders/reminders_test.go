@@ -21,7 +21,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -251,29 +252,43 @@ func TestAC7_CarryOverKeepsTheReminder(t *testing.T) {
 	wantReminder(t, "carried over after midnight", got, when)
 }
 
-// AC-25: the day-level snoozed_until field is deprecated, still part of the contract (existing
-// clients build against it), never set, and ignored when a client sends it.
+// AC-25: the day-level snoozed_until field is retired: its number (9) and name are reserved, so
+// it can't come back with another meaning, and an old client that still sends it has it ignored
+// as an unknown field.
 func TestAC25_OldSnoozeRetired(t *testing.T) {
-	field := (&dayplanv1.Task{}).ProtoReflect().Descriptor().Fields().ByName("snoozed_until")
-	if field == nil || field.Number() != 9 {
-		t.Fatalf("Task.snoozed_until = 9 is gone from the contract: %v", field)
+	desc := (&dayplanv1.Task{}).ProtoReflect().Descriptor()
+	if f := desc.Fields().ByName("snoozed_until"); f != nil {
+		t.Fatalf("Task.snoozed_until is still in the contract: %v", f)
 	}
-	if opts, ok := field.Options().(*descriptorpb.FieldOptions); !ok || !opts.GetDeprecated() {
-		t.Error("Task.snoozed_until is not marked deprecated")
+	if f := desc.Fields().ByNumber(snoozedUntil); f != nil {
+		t.Fatalf("Task field %d is reused by %s", snoozedUntil, f.Name())
+	}
+	if !desc.ReservedRanges().Has(snoozedUntil) {
+		t.Errorf("Task field %d is not reserved", snoozedUntil)
+	}
+	if !desc.ReservedNames().Has("snoozed_until") {
+		t.Error(`Task name "snoozed_until" is not reserved`)
 	}
 
 	c := harness.NewClient(t)
 	w := harness.Watch(t, c)
 	added := harness.Add(t, c, clientA, "Plain task", nil)
 	set := harness.SetReminder(t, c, clientA, added.GetId(), at(0, 15, 0))
-	// A client that still sends the field: it is ignored, the task stays in today's list.
+	// An old client that still sends the field: it arrives as unknown field 9 (a google.type.Date
+	// three days ahead) and is ignored, so the task stays in today's list.
+	old := &dayplanv1.Task{Id: added.GetId(), Title: "Renamed"}
+	day, err := proto.Marshal(harness.DayOffset(3))
+	if err != nil {
+		t.Fatalf("marshal day: %v", err)
+	}
+	old.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, snoozedUntil, protowire.BytesType), day))
 	upd, err := c.UpdateTask(context.Background(), connect.NewRequest(&dayplanv1.UpdateTaskRequest{
 		ClientId:   clientA,
-		Task:       &dayplanv1.Task{Id: added.GetId(), Title: "Renamed", SnoozedUntil: harness.DayOffset(3)}, //nolint:staticcheck // AC-25: existing clients still set the deprecated field
+		Task:       old,
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
 	}))
 	if err != nil {
-		t.Fatalf("UpdateTask with snoozed_until: %v", err)
+		t.Fatalf("UpdateTask with field 9: %v", err)
 	}
 
 	reads := map[string]*dayplanv1.Task{
@@ -285,11 +300,14 @@ func TestAC25_OldSnoozeRetired(t *testing.T) {
 	}
 	for what, task := range reads {
 		if task == nil {
-			t.Errorf("%s: task missing (snoozed_until must not hide it)", what)
+			t.Errorf("%s: task missing (field 9 must not hide it)", what)
 			continue
 		}
-		if task.GetSnoozedUntil() != nil { //nolint:staticcheck // AC-25: existing clients still read the deprecated field
-			t.Errorf("%s: snoozed_until = %v, want unset", what, task.GetSnoozedUntil()) //nolint:staticcheck // AC-25: see above
+		if u := task.ProtoReflect().GetUnknown(); len(u) != 0 {
+			t.Errorf("%s: carries unknown fields %x, want none", what, u)
 		}
 	}
 }
+
+// snoozedUntil is the retired Task.snoozed_until field number.
+const snoozedUntil protowire.Number = 9

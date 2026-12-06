@@ -24,6 +24,7 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/genproto/googleapis/type/date"
+	"google.golang.org/genproto/googleapis/type/dayofweek"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -518,4 +519,55 @@ func WantCode(t testing.TB, what string, err error, want connect.Code) {
 	if got := connect.CodeOf(err); got != want {
 		t.Errorf("%s: code %s (%v), want %s", what, got, err, want)
 	}
+}
+
+// SetRecurrence makes task id repeat by r for client (or changes its series' rule), letting the
+// server choose any new series id.
+func SetRecurrence(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string, r *dayplanv1.Recurrence) *dayplanv1.SetRecurrenceResponse {
+	t.Helper()
+	res, err := c.SetRecurrence(context.Background(), connect.NewRequest(&dayplanv1.SetRecurrenceRequest{ClientId: client, TaskId: id, Recurrence: r}))
+	if err != nil {
+		t.Fatalf("SetRecurrence: %v", err)
+	}
+	return res.Msg
+}
+
+// StopRecurrence ends the series of task id for client.
+func StopRecurrence(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.StopRecurrenceResponse {
+	t.Helper()
+	res, err := c.StopRecurrence(context.Background(), connect.NewRequest(&dayplanv1.StopRecurrenceRequest{ClientId: client, TaskId: id}))
+	if err != nil {
+		t.Fatalf("StopRecurrence: %v", err)
+	}
+	return res.Msg
+}
+
+// Daily is the every-day cadence.
+func Daily() *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Daily_{Daily: &dayplanv1.Recurrence_Daily{}}}
+}
+
+// Weekdays is the Monday-to-Friday cadence.
+func Weekdays() *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Weekdays_{Weekdays: &dayplanv1.Recurrence_Weekdays{}}}
+}
+
+// Weekly is the cadence on the given days of the week (none builds an invalid rule).
+func Weekly(days ...dayofweek.DayOfWeek) *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Weekly_{Weekly: &dayplanv1.Recurrence_Weekly{Days: days}}}
+}
+
+// EveryNDays is the cadence of every n days, counted from the series' anchor.
+func EveryNDays(n int32) *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_EveryNDays_{EveryNDays: &dayplanv1.Recurrence_EveryNDays{N: n}}}
+}
+
+// EveryNWeeks is the cadence of every n weeks, on the anchor's day of the week.
+func EveryNWeeks(n int32) *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_EveryNWeeks_{EveryNWeeks: &dayplanv1.Recurrence_EveryNWeeks{N: n}}}
+}
+
+// Monthly is the cadence on day d of each month, clamped to the month's last day.
+func Monthly(d int32) *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Monthly_{Monthly: &dayplanv1.Recurrence_Monthly{DayOfMonth: d}}}
 }

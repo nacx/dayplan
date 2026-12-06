@@ -63,6 +63,7 @@ func (m *memStore) LoadLinks(context.Context) ([]domain.Link, error) {
 func (m *memStore) LoadReminders(context.Context) ([]domain.Reminder, error) {
 	return slices.Collect(maps.Values(m.reminders)), nil
 }
+func (m *memStore) LoadSeries(context.Context) ([]domain.Series, error) { return nil, nil }
 
 func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 	if m.err != nil {

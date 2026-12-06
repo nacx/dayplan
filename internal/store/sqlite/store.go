@@ -174,6 +174,9 @@ func (s *Store) LoadReminders(ctx context.Context) ([]domain.Reminder, error) {
 	return out, rows.Err()
 }
 
+// LoadSeries implements core.Store. Series are not stored yet, so it returns none.
+func (s *Store) LoadSeries(context.Context) ([]domain.Series, error) { return nil, nil }
+
 // linkKinds maps the task_links.kind column to domain link kinds.
 var linkKinds = map[string]domain.LinkKind{"blocks": domain.LinkBlocks, "depends_on": domain.LinkDependsOn}
 

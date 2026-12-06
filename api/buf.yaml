@@ -24,5 +24,10 @@ lint:
     - STANDARD
     - COMMENTS
 breaking:
+  # A deleted field must be reserved by number and name; FIELD_NO_DELETE rejects even that.
   use:
     - FILE
+    - FIELD_NO_DELETE_UNLESS_NUMBER_RESERVED
+    - FIELD_NO_DELETE_UNLESS_NAME_RESERVED
+  except:
+    - FIELD_NO_DELETE

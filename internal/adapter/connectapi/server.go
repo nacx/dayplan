@@ -472,6 +472,16 @@ func (s *Server) WatchReminders(ctx context.Context, _ *connect.Request[dayplanv
 	}
 }
 
+// SetRecurrence implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SetRecurrence(context.Context, *connect.Request[dayplanv1.SetRecurrenceRequest]) (*connect.Response[dayplanv1.SetRecurrenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SetRecurrence is not implemented"))
+}
+
+// StopRecurrence implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) StopRecurrence(context.Context, *connect.Request[dayplanv1.StopRecurrenceRequest]) (*connect.Response[dayplanv1.StopRecurrenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("StopRecurrence is not implemented"))
+}
+
 // toConnectError maps core errors to Connect codes; unknown errors are internal.
 func toConnectError(err error) error {
 	switch {

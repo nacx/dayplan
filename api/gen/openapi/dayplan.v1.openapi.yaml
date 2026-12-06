@@ -14,7 +14,9 @@ paths:
          client clears what can be redone.
          Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
          re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
-         a cycle of BLOCKED_BY links or break the subtask rules. A failed redo keeps the step.
+         a cycle of BLOCKED_BY links or break the subtask rules, when the series' open occurrence is
+         no longer a live top-level task, or when it would make a task of a repeating series a
+         subtask. A failed redo keeps the step.
       operationId: dayplan.v1.PlannerService.Redo
       requestBody:
         content:
@@ -46,7 +48,9 @@ paths:
          Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
          reverted against the current state; FAILED_PRECONDITION when reverting it would create a
          cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
-         parent since). A failed undo keeps the step.
+         parent since), when the series' open occurrence is no longer a live top-level task, or when
+         it would make a task of a repeating series a subtask (e.g. undoing a stop after another
+         client deleted the open occurrence). A failed undo keeps the step.
       operationId: dayplan.v1.PlannerService.Undo
       requestBody:
         content:
@@ -101,7 +105,8 @@ paths:
          unfinished tasks from earlier days (carried over), and tasks completed within the range
          whatever their day. Pages follow the order (day, rank, id). Every page carries the current
          revision; a client watches first, pages to the end, then applies the events newer than the
-         first page's revision.
+         first page's revision. Every page carries the repeating series of its tasks and related
+         tasks.
          Errors: INVALID_ARGUMENT for a bad range or page token.
       operationId: dayplan.v1.PlannerService.GetSnapshot
       parameters:
@@ -300,7 +305,10 @@ paths:
       description: |-
         DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
          unchanged, with their links. While a task is deleted its links are hidden and don't block;
-         the changes to the linked tasks are delivered through WatchChanges.
+         the changes to the linked tasks are delivered through WatchChanges. When the task is the open occurrence of a repeating series, the
+         command also creates the next occurrence (with copies of its subtasks, reopened, and of the
+         links it is blocked by or depends on) on the first cadence day after both today and the
+         task's day; upserted carries it. Undo removes it.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
       operationId: dayplan.v1.PlannerService.DeleteTask
       parameters:
@@ -343,7 +351,8 @@ paths:
          from any day, other than the task itself, whose title contains the query (case-insensitive),
          closest to the given day first. Leading and trailing whitespace in the query is ignored; a
          blank query returns the given day's tasks, carried-over ones included, in list order. Returns
-         at most 20 tasks; it is a bounded type-ahead, not a list.
+         at most 20 tasks; it is a bounded type-ahead, not a list. Unlike other responses, it carries
+         no series: candidates don't show whether they repeat.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
       operationId: dayplan.v1.PlannerService.SearchLinkCandidates
       parameters:
@@ -473,7 +482,10 @@ paths:
         CompleteTask marks a task done now. Its day and creation time never change. Completing a
          done task is a no-op: it keeps its completed_at, records no undo step and returns the
          unchanged revision. Its dependents' blocked state changes are delivered through
-         WatchChanges.
+         WatchChanges. When the task is the open occurrence of a repeating series, the
+         command also creates the next occurrence (with copies of its subtasks, reopened, and of the
+         links it is blocked by or depends on) on the first cadence day after both today and the
+         task's day; upserted carries it. Undo removes it.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
       operationId: dayplan.v1.PlannerService.CompleteTask
       parameters:
@@ -602,7 +614,8 @@ paths:
          order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
          another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
          not fix until ranks are rebalanced), or a new parent that is unknown, deleted, a subtask or
-         done, or a task with subtasks placed under a parent. Reordering a subtask among its
+         done, a task with subtasks placed under a parent, or a task of a repeating series placed
+         under a parent. Reordering a subtask among its
          siblings under its current parent is allowed even when that parent is done. Otherwise a
          client seeing FAILED_PRECONDITION should refresh its view and retry.
       operationId: dayplan.v1.PlannerService.MoveTask
@@ -694,8 +707,8 @@ paths:
         NestTask makes a top-level task the last subtask of another top-level task. The task takes
          its parent's day; a collapsed parent is expanded. Undoable as one step.
          Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
-         unknown or deleted task; FAILED_PRECONDITION when the task is a subtask or has subtasks, or
-         the parent is unknown, deleted, a subtask or done.
+         unknown or deleted task; FAILED_PRECONDITION when the task is a subtask, has subtasks or
+         belongs to a repeating series, or the parent is unknown, deleted, a subtask or done.
       operationId: dayplan.v1.PlannerService.NestTask
       parameters:
         - name: taskId
@@ -810,9 +823,10 @@ paths:
       description: |-
         SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
          (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
-         subtask rules as CompleteTask and UncompleteTask. Setting the phase a task already has is a
-         no-op: it records no undo step and returns the unchanged revision. Each change is its own undo
-         step.
+         subtask rules as CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a
+         repeating series also creates the next occurrence, as CompleteTask does. Setting the phase a
+         task already has is a no-op: it records no undo step and returns the unchanged revision. Each
+         change is its own undo step.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
       operationId: dayplan.v1.PlannerService.SetPhase
       parameters:
@@ -921,6 +935,74 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.SetPriorityResponse'
+  /v1/tasks/{taskId}:setRecurrence:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: SetRecurrence
+      description: |-
+        SetRecurrence makes a top-level task repeat, or changes the rule of the series it belongs to.
+         The task's day never changes. A new series is anchored on the task's day; a changed rule is
+         anchored on the day of the series' open occurrence. Setting the current rule is a no-op: it
+         records no undo step and returns the unchanged revision.
+         The response carries the series; on a new series, also the task (its series_id changed).
+         Errors: INVALID_ARGUMENT for a malformed client, task or series id, or an invalid rule;
+         NOT_FOUND for an unknown or deleted task; ALREADY_EXISTS for a series_id that was ever used;
+         FAILED_PRECONDITION for a subtask, or a completed task that is not in a repeating series.
+      operationId: dayplan.v1.PlannerService.SetRecurrence
+      parameters:
+        - name: taskId
+          in: path
+          description: Task to make repeat, or any task of the series to change.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command.
+                recurrence:
+                  title: recurrence
+                  description: Cadence to set.
+                  $ref: '#/components/schemas/dayplan.v1.Recurrence'
+                seriesId:
+                  type: string
+                  title: series_id
+                  format: uuid
+                  description: |-
+                    Optional client-chosen ID (UUID) for a series this call creates, so the client can refer to
+                     it before the response arrives. Empty means the server generates one. Ignored when the task's
+                     series already exists: the response's task.series_id names the series in effect, so a retry
+                     after success is a no-op. An ID that was ever used by another series is ALREADY_EXISTS.
+              title: SetRecurrenceRequest
+              required:
+                - recurrence
+              additionalProperties: false
+              description: SetRecurrenceRequest sets or changes the cadence of a task's series.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.SetRecurrenceResponse'
   /v1/tasks/{taskId}:setReminder:
     post:
       tags:
@@ -1076,6 +1158,57 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.StopTaskResponse'
+  /v1/tasks/{taskId}:stopRecurrence:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: StopRecurrence
+      description: |-
+        StopRecurrence ends the series the task belongs to: no more occurrences are generated and
+         every task of the series becomes a plain task: the response and the change event list the
+         series in removed_series_ids, and the tasks keep their series_id. A task that is not in a
+         repeating series is a no-op: it records no undo step and returns the unchanged revision.
+         Errors: INVALID_ARGUMENT for a malformed client or task id; NOT_FOUND for an unknown or
+         deleted task.
+      operationId: dayplan.v1.PlannerService.StopRecurrence
+      parameters:
+        - name: taskId
+          in: path
+          description: Any task of the series to stop.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command.
+              title: StopRecurrenceRequest
+              additionalProperties: false
+              description: StopRecurrenceRequest ends the series a task belongs to.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.StopRecurrenceResponse'
   /v1/tasks/{taskId}:uncomplete:
     post:
       tags:
@@ -1294,6 +1427,14 @@ components:
           title: revision
           format: int64
           description: Revision after the change.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: AddTaskResponse
       additionalProperties: false
       description: AddTaskResponse is the outcome of AddTask.
@@ -1326,6 +1467,12 @@ components:
           title: revision
           format: int64
           description: revision is the change's revision (the current one for a no-op).
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: series is the task's repeating series, if any.
       title: ClearReminderResponse
       additionalProperties: false
       description: ClearReminderResponse carries the task without a reminder and the revision of the change.
@@ -1365,9 +1512,18 @@ components:
           title: upserted
           description: |-
             Tasks the command changed: the task and every subtask or parent it changed with it, in
-             their new state, with their links and blocked state. It may also include tasks whose links
-             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
-             which WatchChanges delivers too. Empty when nothing changed.
+             their new state, with their links and blocked state, and the next occurrence it generated
+             (with its subtasks, and the prerequisites whose links now include it). It may also include
+             tasks whose links or blocked state changed as a consequence (e.g. the dependents of a
+             completed blocker), which WatchChanges delivers too. Empty when nothing changed.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: CompleteTaskResponse
       additionalProperties: false
       description: CompleteTaskResponse is the outcome of CompleteTask.
@@ -1402,6 +1558,21 @@ components:
             type: string
           title: removed_ids
           description: 'Tasks removed: the task and its subtasks.'
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks created or changed by the delete: the next occurrence when the deleted task was the open
+             occurrence of a repeating series, with its subtasks, and the tasks its copied links join.
+             Empty otherwise.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: Repeating series of the tasks in upserted, each once.
       title: DeleteTaskResponse
       additionalProperties: false
       description: DeleteTaskResponse is the outcome of DeleteTask.
@@ -1505,6 +1676,12 @@ components:
              most one entry per distinct task, so a client can show every link without extra reads. A
              task may appear in several pages. Bounded by the links of the page's tasks (not by
              page_size); BenchmarkSnapshot with links guards the budget.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: Repeating series of the tasks and related tasks in this page, each once.
       title: GetSnapshotResponse
       additionalProperties: false
       description: GetSnapshotResponse is one page of a snapshot.
@@ -1594,6 +1771,14 @@ components:
           title: revision
           format: int64
           description: Revision after the command; unchanged when the link already existed (no undo step).
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: LinkTasksResponse
       additionalProperties: false
       description: LinkTasksResponse is the outcome of LinkTasks.
@@ -1677,6 +1862,14 @@ components:
              their new state, with their links and blocked state. It may also include tasks whose links
              or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
              which WatchChanges delivers too. Empty when nothing changed.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: MoveTaskResponse
       additionalProperties: false
       description: MoveTaskResponse is the outcome of MoveTask.
@@ -1725,6 +1918,14 @@ components:
             Tasks the command changed: the nested task and, when it was collapsed, the parent, in their
              new state, with their links and blocked state. Tasks whose blocked state changed as a
              consequence arrive through WatchChanges.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: NestTaskResponse
       additionalProperties: false
       description: NestTaskResponse is the outcome of NestTask.
@@ -1751,6 +1952,149 @@ components:
         - PRIORITY_MEDIUM
         - PRIORITY_HIGH
       description: Priority of a task. Unspecified means no priority.
+    dayplan.v1.Recurrence:
+      type: object
+      not:
+        anyOf:
+          - allOf:
+              - anyOf:
+                  - required:
+                      - daily
+                  - required:
+                      - weekdays
+                  - required:
+                      - weekly
+                  - required:
+                      - everyNDays
+                  - required:
+                      - everyNWeeks
+                  - required:
+                      - monthly
+              - not:
+                  oneOf:
+                    - required:
+                        - daily
+                    - required:
+                        - weekdays
+                    - required:
+                        - weekly
+                    - required:
+                        - everyNDays
+                    - required:
+                        - everyNWeeks
+                    - required:
+                        - monthly
+          - not:
+              anyOf:
+                - required:
+                    - daily
+                - required:
+                    - weekdays
+                - required:
+                    - weekly
+                - required:
+                    - everyNDays
+                - required:
+                    - everyNWeeks
+                - required:
+                    - monthly
+      properties:
+        daily:
+          title: daily
+          description: Every day.
+          $ref: '#/components/schemas/dayplan.v1.Recurrence.Daily'
+        weekdays:
+          title: weekdays
+          description: Monday to Friday.
+          $ref: '#/components/schemas/dayplan.v1.Recurrence.Weekdays'
+        weekly:
+          title: weekly
+          description: On chosen days of the week.
+          $ref: '#/components/schemas/dayplan.v1.Recurrence.Weekly'
+        everyNDays:
+          title: every_n_days
+          description: Every n days.
+          $ref: '#/components/schemas/dayplan.v1.Recurrence.EveryNDays'
+        everyNWeeks:
+          title: every_n_weeks
+          description: Every n weeks.
+          $ref: '#/components/schemas/dayplan.v1.Recurrence.EveryNWeeks'
+        monthly:
+          title: monthly
+          description: On a day of the month.
+          $ref: '#/components/schemas/dayplan.v1.Recurrence.Monthly'
+      title: Recurrence
+      additionalProperties: false
+      description: |-
+        Recurrence is the cadence of a repeating series. Days are calendar days without a time zone.
+
+        Exactly one of `daily`, `weekdays`, `weekly`, `everyNDays`, `everyNWeeks`, `monthly` must be set.
+    dayplan.v1.Recurrence.Daily:
+      type: object
+      title: Daily
+      additionalProperties: false
+      description: Daily repeats every day.
+    dayplan.v1.Recurrence.EveryNDays:
+      type: object
+      properties:
+        n:
+          type: integer
+          title: n
+          maximum: 365
+          minimum: 1
+          format: int32
+          description: Days between occurrences, 1 to 365.
+      title: EveryNDays
+      additionalProperties: false
+      description: EveryNDays repeats every n days, counted from the anchor.
+    dayplan.v1.Recurrence.EveryNWeeks:
+      type: object
+      properties:
+        n:
+          type: integer
+          title: n
+          maximum: 52
+          minimum: 1
+          format: int32
+          description: Weeks between occurrences, 1 to 52.
+      title: EveryNWeeks
+      additionalProperties: false
+      description: EveryNWeeks repeats every n weeks on the anchor's day of the week.
+    dayplan.v1.Recurrence.Monthly:
+      type: object
+      properties:
+        dayOfMonth:
+          type: integer
+          title: day_of_month
+          maximum: 31
+          minimum: 1
+          format: int32
+          description: Day of the month, 1 to 31.
+      title: Monthly
+      additionalProperties: false
+      description: Monthly repeats on a day of the month; in a shorter month, on its last day.
+    dayplan.v1.Recurrence.Weekdays:
+      type: object
+      title: Weekdays
+      additionalProperties: false
+      description: Weekdays repeats Monday to Friday.
+    dayplan.v1.Recurrence.Weekly:
+      type: object
+      properties:
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/google.type.DayOfWeek'
+          title: days
+          maxItems: 7
+          minItems: 1
+          uniqueItems: true
+          description: |-
+            Days of the week, at least one, without repeats, in any order. Responses list them Monday
+             to Sunday.
+      title: Weekly
+      additionalProperties: false
+      description: Weekly repeats on the chosen days of the week.
     dayplan.v1.RedoRequest:
       type: object
       properties:
@@ -1785,6 +2129,20 @@ components:
           title: revision
           format: int64
           description: Revision after the redo; unchanged when there was nothing to redo.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
+        removedSeriesIds:
+          type: array
+          items:
+            type: string
+          title: removed_series_ids
+          description: Series stopped by this change; their tasks no longer repeat.
       title: RedoResponse
       additionalProperties: false
       description: RedoResponse is the change applied by Redo.
@@ -1834,6 +2192,26 @@ components:
       title: SearchLinkCandidatesResponse
       additionalProperties: false
       description: SearchLinkCandidatesResponse is the outcome of SearchLinkCandidates.
+    dayplan.v1.Series:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          description: Server- or client-assigned ID (UUID).
+        recurrence:
+          title: recurrence
+          description: Cadence of the series.
+          $ref: '#/components/schemas/dayplan.v1.Recurrence'
+        anchor:
+          title: anchor
+          description: |-
+            Day every-n rules count from: the task's day when the series was created, or the open
+             occurrence's day at the last rule change.
+          $ref: '#/components/schemas/google.type.Date'
+      title: Series
+      additionalProperties: false
+      description: 'Series is a repeating series: the tasks whose series_id is its id repeat by its cadence.'
     dayplan.v1.SetCollapsedRequest:
       type: object
       properties:
@@ -1873,6 +2251,14 @@ components:
           title: revision
           format: int64
           description: Revision after the command; unchanged when the task already had that value.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: SetCollapsedResponse
       additionalProperties: false
       description: SetCollapsedResponse is the outcome of SetCollapsed.
@@ -1919,9 +2305,18 @@ components:
           title: upserted
           description: |-
             Tasks the command changed: the task and every subtask or parent it changed with it, in
-             their new state, with their links and blocked state. It may also include tasks whose links
-             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
-             which WatchChanges delivers too. Empty when nothing changed.
+             their new state, with their links and blocked state, and the next occurrence a PHASE_DONE
+             generated (as in CompleteTaskResponse). It may also include tasks whose links or blocked
+             state changed as a consequence (e.g. the dependents of a completed blocker), which
+             WatchChanges delivers too. Empty when nothing changed.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: SetPhaseResponse
       additionalProperties: false
       description: SetPhaseResponse is the outcome of SetPhase.
@@ -1964,9 +2359,72 @@ components:
           title: revision
           format: int64
           description: Revision after the command; unchanged when the task already had that priority (no undo step).
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: SetPriorityResponse
       additionalProperties: false
       description: SetPriorityResponse is the outcome of SetPriority.
+    dayplan.v1.SetRecurrenceRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task to make repeat, or any task of the series to change.
+        recurrence:
+          title: recurrence
+          description: Cadence to set.
+          $ref: '#/components/schemas/dayplan.v1.Recurrence'
+        seriesId:
+          type: string
+          title: series_id
+          format: uuid
+          description: |-
+            Optional client-chosen ID (UUID) for a series this call creates, so the client can refer to
+             it before the response arrives. Empty means the server generates one. Ignored when the task's
+             series already exists: the response's task.series_id names the series in effect, so a retry
+             after success is a no-op. An ID that was ever used by another series is ALREADY_EXISTS.
+      title: SetRecurrenceRequest
+      required:
+        - recurrence
+      additionalProperties: false
+      description: SetRecurrenceRequest sets or changes the cadence of a task's series.
+    dayplan.v1.SetRecurrenceResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the cadence was already set (no undo step).
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the task in this message (and the series the command created or
+             changed), each once. Empty on a no-op.
+      title: SetRecurrenceResponse
+      additionalProperties: false
+      description: SetRecurrenceResponse is the task with its series' cadence.
     dayplan.v1.SetReminderRequest:
       type: object
       properties:
@@ -2005,6 +2463,12 @@ components:
           title: revision
           format: int64
           description: revision is the change's revision (the current one for a no-op).
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: series is the task's repeating series, if any.
       title: SetReminderResponse
       additionalProperties: false
       description: SetReminderResponse carries the task with its reminder and the revision of the change.
@@ -2047,9 +2511,55 @@ components:
              their new state, with their links and blocked state. It may also include tasks whose links
              or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
              which WatchChanges delivers too. Empty when nothing changed.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: StartTaskResponse
       additionalProperties: false
       description: StartTaskResponse is the outcome of StartTask.
+    dayplan.v1.StopRecurrenceRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Any task of the series to stop.
+      title: StopRecurrenceRequest
+      additionalProperties: false
+      description: StopRecurrenceRequest ends the series a task belongs to.
+    dayplan.v1.StopRecurrenceResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the task was not repeating (no undo step).
+        removedSeriesIds:
+          type: array
+          items:
+            type: string
+          title: removed_series_ids
+          description: Series stopped by this change; their tasks no longer repeat. Empty on a no-op.
+      title: StopRecurrenceResponse
+      additionalProperties: false
+      description: StopRecurrenceResponse is the task after its series stopped.
     dayplan.v1.StopTaskRequest:
       type: object
       properties:
@@ -2089,6 +2599,14 @@ components:
              their new state, with their links and blocked state. It may also include tasks whose links
              or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
              which WatchChanges delivers too. Empty when nothing changed.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: StopTaskResponse
       additionalProperties: false
       description: StopTaskResponse is the outcome of StopTask.
@@ -2129,11 +2647,6 @@ components:
           title: phase
           description: Status of the task; see Phase.
           $ref: '#/components/schemas/dayplan.v1.Phase'
-        snoozedUntil:
-          title: snoozed_until
-          description: snoozed_until is deprecated and never set.
-          deprecated: true
-          $ref: '#/components/schemas/google.type.Date'
         postponeCount:
           type: integer
           title: postpone_count
@@ -2185,6 +2698,15 @@ components:
             remind_at is the task's pending reminder, unset when it has none or is completed; removed
              once delivered (consumed). Output only; ignored in requests. Set it with SetReminder.
           $ref: '#/components/schemas/google.protobuf.Timestamp'
+        seriesId:
+          type: string
+          title: series_id
+          description: |-
+            Series the task was created in or added to; empty for a task that never repeated. The task
+             repeats while that series exists: every response (except link candidates), snapshot page and
+             change event that carries the task also carries its series in series, and a stopped series
+             is listed in removed_series_ids while its tasks keep this id. Output only; ignored in
+             requests.
       title: Task
       additionalProperties: false
       description: Task is a unit of work planned for a day.
@@ -2241,6 +2763,14 @@ components:
              their new state, with their links and blocked state. It may also include tasks whose links
              or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
              which WatchChanges delivers too. Empty when nothing changed.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: UncompleteTaskResponse
       additionalProperties: false
       description: UncompleteTaskResponse is the outcome of UncompleteTask.
@@ -2278,6 +2808,20 @@ components:
           title: revision
           format: int64
           description: Revision after the undo; unchanged when there was nothing to undo.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
+        removedSeriesIds:
+          type: array
+          items:
+            type: string
+          title: removed_series_ids
+          description: Series stopped by this change; their tasks no longer repeat.
       title: UndoResponse
       additionalProperties: false
       description: UndoResponse is the change applied by Undo.
@@ -2319,6 +2863,14 @@ components:
           title: revision
           format: int64
           description: Revision after the command; unchanged when there was no link (no undo step).
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: UnlinkTasksResponse
       additionalProperties: false
       description: UnlinkTasksResponse is the outcome of UnlinkTasks.
@@ -2359,6 +2911,14 @@ components:
           description: |-
             Tasks the command changed, in their new state, with their links and blocked state. Tasks
              whose blocked state changed as a consequence arrive through WatchChanges.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: UnnestTaskResponse
       additionalProperties: false
       description: UnnestTaskResponse is the outcome of UnnestTask.
@@ -2411,6 +2971,14 @@ components:
           title: revision
           format: int64
           description: Revision after the change.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
       title: UpdateTaskResponse
       additionalProperties: false
       description: UpdateTaskResponse is the outcome of UpdateTask.
@@ -2445,6 +3013,20 @@ components:
             type: string
           title: removed_ids
           description: Tasks removed by the change.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
+        removedSeriesIds:
+          type: array
+          items:
+            type: string
+          title: removed_series_ids
+          description: Series stopped by this change; their tasks no longer repeat.
       title: WatchChangesResponse
       additionalProperties: false
       description: WatchChangesResponse is one change, or the baseline message that opens the stream.
@@ -2559,6 +3141,19 @@ components:
          * [google.type.TimeOfDay][google.type.TimeOfDay]
          * [google.type.DateTime][google.type.DateTime]
          * [google.protobuf.Timestamp][google.protobuf.Timestamp]
+    google.type.DayOfWeek:
+      type: string
+      title: DayOfWeek
+      enum:
+        - DAY_OF_WEEK_UNSPECIFIED
+        - MONDAY
+        - TUESDAY
+        - WEDNESDAY
+        - THURSDAY
+        - FRIDAY
+        - SATURDAY
+        - SUNDAY
+      description: Represents a day of the week.
 security: []
 tags:
   - name: dayplan.v1.PlannerService
@@ -2575,8 +3170,12 @@ tags:
            command changed nothing and recorded no undo step.
          - Tasks whose links or blocked state change as a consequence of a command (e.g. dependents
            of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
-           command's response carries only its own tasks and the subtasks or parent it changed with
-           them.
+           command's response carries its own tasks, the subtasks or parent it changed with them and
+           a generated next occurrence, plus the repeating series of those tasks (series) and the
+           series it stopped (removed_series_ids). SearchLinkCandidates carries no series.
+         - A task repeats while its series is listed: clients keep series by id beside tasks, add or
+           replace the ones in series and drop the ones in removed_series_ids. A task keeps its
+           series_id after its series stops, and then reads as a plain task.
          - Reminders are instants (google.protobuf.Timestamp) kept to the minute; delivered ones are
            consumed.
          - Subtasks nest one level deep: a subtask's parent is a top-level task on the same day, and

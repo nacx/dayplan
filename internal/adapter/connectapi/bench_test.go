@@ -45,6 +45,7 @@ func (s nopStore) Load(context.Context) ([]domain.Task, error)            { retu
 func (nopStore) Apply(context.Context, core.Mutation) error               { return nil }
 func (nopStore) LoadLinks(context.Context) ([]domain.Link, error)         { return nil, nil }
 func (nopStore) LoadReminders(context.Context) ([]domain.Reminder, error) { return nil, nil }
+func (nopStore) LoadSeries(context.Context) ([]domain.Series, error)      { return nil, nil }
 
 // benchNow is the benchmarks' clock; benchHandler spreads its tasks around its day.
 var benchNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)

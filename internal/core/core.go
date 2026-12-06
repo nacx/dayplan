@@ -79,6 +79,15 @@ type Planner interface {
 	// and published but records no undo step and doesn't end a move or edit session run.
 	// Setting the current value changes nothing and returns the current revision.
 	SetCollapsed(ctx context.Context, cmd SetCollapsed) (Result, error)
+	// SetRecurrence makes a top-level task repeat by cmd.Rule, or changes the rule of the active
+	// series it belongs to (anchored on the day of the series' open occurrence). The task's day
+	// never changes. Setting the current rule changes nothing and records no undo step. A subtask,
+	// or a done task outside an active series, is ErrPrecondition.
+	SetRecurrence(ctx context.Context, cmd SetRecurrence) (Result, error)
+	// StopRecurrence ends the active series of a task: its row is removed and its tasks keep
+	// their SeriesID, reading as plain tasks. On a task without an active series it changes
+	// nothing and records no undo step.
+	StopRecurrence(ctx context.Context, cmd StopRecurrence) (Result, error)
 	// DeleteTask removes a task and its subtasks (a soft delete, so it can be undone). It
 	// returns the published event.
 	DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error)
@@ -188,6 +197,8 @@ type Snapshot struct {
 	// Relations are the derived per-task state (links, blocked, active reminder) of every task in
 	// Tasks and Related.
 	Relations map[domain.ID]Relations
+	// Series are the active series of every task in Tasks and Related, each once.
+	Series []domain.Series
 }
 
 // Result is the outcome of a command on one task: the task after it and the revision after
@@ -332,6 +343,24 @@ type SetCollapsed struct {
 	Collapsed bool
 }
 
+// SetRecurrence is the command to make a task repeat, or to change the rule of its series.
+type SetRecurrence struct {
+	Client ClientID
+	ID     domain.ID
+	// Rule is the cadence to set; a rule that isn't domain.Rule.Valid is ErrInvalid.
+	Rule domain.Rule
+	// SeriesID is an optional client-chosen ID (a UUID) for a series this call creates, as
+	// AddTask.ID; empty means one is generated. One that was ever used, by a series row or any
+	// task's SeriesID, is ErrConflict. Ignored when the task's series is already active.
+	SeriesID domain.ID
+}
+
+// StopRecurrence is the command to end the series a task belongs to.
+type StopRecurrence struct {
+	Client ClientID
+	ID     domain.ID
+}
+
 // DeleteTask is the command to remove a task.
 type DeleteTask struct {
 	Client ClientID
@@ -442,6 +471,11 @@ type ChangeEvent struct {
 	// Relations are the derived per-task state (links, blocked, active reminder) of every task in
 	// Upserted.
 	Relations map[domain.ID]Relations
+	// Series are the active series of every task in Upserted, plus every series the change
+	// created or changed, each once, as copies.
+	Series []domain.Series
+	// RemovedSeries are the series the change stopped.
+	RemovedSeries []domain.ID
 }
 
 // Store persists tasks. The core keeps the whole task graph in memory, so the store is only
@@ -455,6 +489,8 @@ type Store interface {
 	LoadLinks(ctx context.Context) ([]domain.Link, error)
 	// LoadReminders returns every stored reminder, including those of deleted tasks.
 	LoadReminders(ctx context.Context) ([]domain.Reminder, error)
+	// LoadSeries returns every stored series.
+	LoadSeries(ctx context.Context) ([]domain.Series, error)
 	// Apply persists a mutation atomically.
 	Apply(ctx context.Context, m Mutation) error
 }
@@ -476,6 +512,10 @@ type Mutation struct {
 	// ReminderRemove deletes the reminder of each task; an absent reminder is not an error.
 	// Removes are applied before upserts.
 	ReminderRemove []domain.ID
+	// SeriesUpsert stores series, each replacing the row with the same ID.
+	SeriesUpsert []domain.Series
+	// SeriesRemove deletes the series with each ID; an absent row is not an error.
+	SeriesRemove []domain.ID
 }
 
 // Clock tells the current time. Injected so day rules can be tested.
