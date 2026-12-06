@@ -308,12 +308,20 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 // CompleteTask implements Planner. Completing the open occurrence of an active series generates
 // the next one in the same step (generate).
 func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, error) {
-	if err := validClient(cmd.Client); err != nil {
+	return s.complete(ctx, cmd.Client, cmd.ID, nil)
+}
+
+// complete is the one completion rule, shared by CompleteTask and SetPhase(Done): the task is
+// completed as one undo step, and the next occurrence of its series is generated in that step.
+// Completing a done task changes nothing and returns the current revision. note is the status
+// note to set with the completion; nil keeps the task's.
+func (s *Service) complete(ctx context.Context, client ClientID, id domain.ID, note *string) (Result, error) {
+	if err := validClient(client); err != nil {
 		return Result{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	old, err := s.get(cmd.ID)
+	old, err := s.get(id)
 	if err != nil {
 		return Result{}, err
 	}
@@ -322,11 +330,14 @@ func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, e
 	}
 	now := s.clock.Now()
 	t := old.Complete(now)
+	if note != nil {
+		t = t.WithStatusNote(*note, now)
+	}
 	st, err := s.generate(change(t.ID, &old, &t), old, now)
 	if err != nil {
 		return Result{}, err
 	}
-	ev, err := s.apply(ctx, cmd.Client, st, true)
+	ev, err := s.apply(ctx, client, st, true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
@@ -404,7 +415,7 @@ func (s *Service) SetPhase(ctx context.Context, cmd SetPhase) (Result, error) {
 	}
 	if cmd.Phase == domain.PhaseDone {
 		// Completion is one rule: the next occurrence of a series is generated here too.
-		return s.CompleteTask(ctx, CompleteTask{Client: cmd.Client, ID: cmd.ID})
+		return s.complete(ctx, cmd.Client, cmd.ID, nil)
 	}
 	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase != cmd.Phase },
 		func(t domain.Task, at time.Time) domain.Task { return t.WithPhase(cmd.Phase, at) })

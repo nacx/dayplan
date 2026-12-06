@@ -55,7 +55,7 @@ import { loadPref, savePref } from "../prefs";
 import { errors } from "../errors.svelte";
 import { isBlocked, predictLink, predictUnlink } from "../links";
 import type { MoveTarget } from "../order";
-import { isDoing, isDone } from "../phase";
+import { completed, isDoing, isDone, reopened, withPhase } from "../phase";
 import { rankBetween } from "../rank";
 import { ruleFromProto, ruleToProto, type Rule } from "../recurrence";
 import { cascade } from "../subtasks";
@@ -1036,18 +1036,18 @@ export class TaskStore {
         next = { ...t, title: op.title ?? t.title, notes: op.notes ?? t.notes };
         break;
       case "complete":
-        next = { ...t, phase: Phase.DONE, completedAt: now, completedWithParent: false };
+        next = completed(t, now);
         break;
       case "uncomplete":
         if (!isDone(t)) return NONE;
-        next = { ...t, phase: Phase.TODO, completedAt: undefined, completedWithParent: false };
+        next = reopened(t);
         break;
       case "start":
-        next = { ...t, phase: Phase.DOING, completedAt: undefined, completedWithParent: false };
+        next = withPhase(t, Phase.DOING, now);
         break;
       case "stop":
         if (!isDoing(t)) return NONE;
-        next = { ...t, phase: Phase.TODO };
+        next = withPhase(t, Phase.TODO, now);
         break;
       case "setPriority":
         if (t.priority === op.priority) return NONE;
@@ -1064,14 +1064,9 @@ export class TaskStore {
         next = { ...t, remindAt: undefined };
         break;
       case "setPhase":
-        // domain.Task.WithPhase: Done completes it; any other phase reopens it (no completion).
+        // domain.Task.WithPhase (withPhase): Done completes it; any other phase reopens it.
         if (t.phase === op.phase) return NONE;
-        next = {
-          ...t,
-          phase: op.phase,
-          completedAt: op.phase === Phase.DONE ? now : undefined,
-          completedWithParent: false,
-        };
+        next = withPhase(t, op.phase, now);
         break;
       case "move":
         next = { ...t, day: op.day, rank: op.rank };
