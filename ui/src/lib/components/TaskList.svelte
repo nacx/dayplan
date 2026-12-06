@@ -22,27 +22,27 @@
   saves and opens the notes), Shift+Enter expands or collapses the notes, Space (like a click on
   the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
   starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
-  none and Shift+P backwards, `l` opens the link popover on the row, `r` opens the reminder picker
-  on the row (not on a completed task), Shift+S (like a right-click on the check, or a click on a
-  waiting tag) opens the status picker on the row, Esc steps back (closes the notes, then leaves the
-  row for the bar, then clears the bar) so a few presses always end at the empty bar, Cmd+Backspace
-  deletes, and Alt+↑/↓ move the selected task up or down past the next visible row (presses in a row
-  are one undo step), `c` hides or shows a parent's subtasks (on a subtask, its parent's, selecting
-  the parent), Tab nests the selected task as the last subtask of the top-level task above it and
-  Shift+Tab moves a subtask out, right after its parent. Where a key has nothing to act on (Tab on a
-  subtask, a parent, the first task or under a done one; Shift+Tab on a top-level task; `c` on a
-  task without subtasks) the row nudges: a short shake, nothing changes. Enter in a title editor
-  opens a new-task line below the row, at its level: a subtask's line adds the next subtask, a
-  top-level task's line (below its whole block) the next top-level task. Tab and Shift+Tab work the
-  same while typing, in a title or on a new-task line (on the line, they change where the task will
-  go; the bar's Tab moves the line under the last task). Subtasks show indented below their parent
-  (tree.ts); the header counts only top-level tasks. The filter shows a matching subtask under its
-  parent, dimmed as context when the parent itself doesn't match. The day's own keys (←/→, `t`) are
-  the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
-  (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
-  drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
-  Whenever the order changes, the rows slide to their new places, and a row nested or moved out in
-  place slides
+  none and Shift+P backwards, `l` (like a click on the link glyph, which a second time closes it)
+  opens the link popover on the row, `r` opens the reminder picker on the row (not on a completed
+  task), Shift+S (like a right-click on the check, or a click on a waiting tag) opens the status
+  picker on the row, Esc steps back (closes the notes, then leaves the row for the bar, then clears
+  the bar) so a few presses always end at the empty bar, Cmd+Backspace deletes, and Alt+↑/↓ move the
+  selected task up or down past the next visible row (presses in a row are one undo step), `c` hides
+  or shows a parent's subtasks (on a subtask, its parent's, selecting the parent), Tab nests the
+  selected task as the last subtask of the top-level task above it and Shift+Tab moves a subtask
+  out, right after its parent. Where a key has nothing to act on (Tab on a subtask, a parent, the
+  first task or under a done one; Shift+Tab on a top-level task; `c` on a task without subtasks) the
+  row nudges: a short shake, nothing changes. Enter in a title editor opens a new-task line below
+  the row, at its level: a subtask's line adds the next subtask, a top-level task's line (below its
+  whole block) the next top-level task. Tab and Shift+Tab work the same while typing, in a title or
+  on a new-task line (on the line, they change where the task will go; the bar's Tab moves the line
+  under the last task). Subtasks show indented below their parent (tree.ts); the header counts only
+  top-level tasks. The filter shows a matching subtask under its parent, dimmed as context when the
+  parent itself doesn't match. The day's own keys (←/→, `t`) are the app's. A task completed while
+  completed tasks are hidden stays, dimmed, for a grace period (`--grace`), so a mis-click is easy
+  to take back. Rows are dragged to a new place (dnd.ts): the drop reads the visible rows around it
+  and the landing rule (order.ts) turns it into a move. Whenever the order changes, the rows slide
+  to their new places, and a row nested or moved out in place slides
   sideways (flip.ts).
 -->
 <script lang="ts" module>
@@ -580,6 +580,14 @@
     if (restore) statusing = { id, anchor, restore };
   }
 
+  /** The row's link glyph: selects the task and opens the link popover on it, or closes it. */
+  function linkFromRow(id: string, anchor: HTMLElement) {
+    if (!known(id)) return;
+    closeBelow();
+    view.selectedId = id;
+    linking.toggle(id, anchor);
+  }
+
   // An empty day opens ready to type: the caret on the new-task line is the invitation. A switch
   // back from another view leaves the focus alone, so the app's keys (←/→, t) keep working.
   onMount(() => {
@@ -928,7 +936,7 @@
         onexpand={isLive ? () => expand(task.id) : NOOP}
         ondelete={isLive ? () => remove(task) : NOOP}
         onunlink={isLive ? (other) => store.unlink(task.id, other) : NOOP}
-        onlink={NOOP}
+        onlink={isLive ? (el) => linkFromRow(task.id, el) : NOOP}
         onpriority={isLive ? () => actions.cyclePriority(task, 1) : NOOP}
         onreminder={isLive ? () => openReminder(task.id) : NOOP}
         onclearreminder={isLive ? () => store.clearReminder(task.id) : NOOP}

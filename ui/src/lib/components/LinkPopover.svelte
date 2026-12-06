@@ -33,6 +33,7 @@
     type Task,
   } from "../../gen/dayplan/v1/planner_pb";
   import { otherDayLabel } from "../day";
+  import { isLinkToggle } from "../linking.svelte";
   import { roleLabel } from "../links";
   import type { TaskStore } from "../stores/tasks.svelte";
   import Popover from "./Popover.svelte";
@@ -166,7 +167,8 @@
   const keepFocus = (e: MouseEvent) => e.preventDefault();
 </script>
 
-<Popover {anchor} {onclose} label="Link {task.title}">
+<!-- A press on the row's own link glyph isn't outside: its click toggles the popover closed. -->
+<Popover {anchor} {onclose} label="Link {task.title}" inside={(t) => isLinkToggle(t, anchor)}>
   <div class="link">
     <div class="head">
       <div class="kinds" role="radiogroup" aria-label="Link kind">

@@ -22,7 +22,13 @@ import Popover from "./Popover.svelte";
 const content = createRawSnippet(() => ({ render: () => "<input aria-label='Inside' />" }));
 
 /** Renders a popover on a focusable anchor, with an input inside focused. */
-function show(extra: { role?: "dialog" | "menu"; restore?: HTMLElement } = {}) {
+function show(
+  extra: {
+    role?: "dialog" | "menu";
+    restore?: HTMLElement;
+    inside?: (target: Node) => boolean;
+  } = {},
+) {
   const anchor = document.createElement("button");
   anchor.textContent = "Anchor";
   document.body.append(anchor);
@@ -69,6 +75,18 @@ describe("Popover", () => {
     expect(onclose).not.toHaveBeenCalled();
     await fireEvent.pointerDown(outside);
     expect(onclose).toHaveBeenCalledOnce();
+  });
+
+  it("doesn't close on an outside press that `inside` claims, and closes on the others", async () => {
+    const claimed = document.createElement("span");
+    const { anchor, onclose, outside } = show({ inside: (t) => t === claimed });
+    anchor.append(claimed);
+    await fireEvent.pointerDown(claimed);
+    expect(onclose).not.toHaveBeenCalled();
+    await fireEvent.pointerDown(anchor);
+    expect(onclose).toHaveBeenCalledOnce();
+    await fireEvent.pointerDown(outside);
+    expect(onclose).toHaveBeenCalledTimes(2);
   });
 
   it("gives the focus back to the anchor when removed with the focus inside", () => {

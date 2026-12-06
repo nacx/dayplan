@@ -18,9 +18,10 @@
   The shared anchored popover (one look for every overlay: links, the status menu, and later the
   date popover). It floats below its anchor, or above it when there's no room below, and follows it
   on scroll, on resize and while a box around it changes size (a week column widening). Esc or a
-  press outside closes it (`onclose`); the focus goes back to `restore` (the anchor by default) if
-  it was inside. It is a dialog, or a menu whose items its content renders; it knows nothing else
-  about its content.
+  press outside closes it (`onclose`), unless `inside` claims the press (the anchor's own toggle,
+  whose click closes it instead); the focus goes back to `restore` (the anchor by default) if it was
+  inside. It is a dialog, or a menu whose items its content renders; it knows nothing else about its
+  content.
 -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
@@ -101,7 +102,8 @@
   }
 
   function pointerdown(e: PointerEvent) {
-    if (!el.contains(e.target as Node)) onclose();
+    const target = e.target as Node;
+    if (!el.contains(target) && !inside?.(target)) onclose();
   }
 
   onMount(() => {

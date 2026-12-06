@@ -28,6 +28,7 @@ import {
   type TaskLink,
 } from "../../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "../day";
+import { LINK_TOGGLE } from "../linking.svelte";
 import type { TaskStore } from "../stores/tasks.svelte";
 import LinkPopover from "./LinkPopover.svelte";
 
@@ -67,7 +68,7 @@ async function show(store: ReturnType<typeof fakeStore>, self: Task = task("self
   });
   const input = screen.getByRole("combobox");
   await vi.waitFor(() => expect(store.searchCandidates).toHaveBeenCalled());
-  return { input, onclose, view };
+  return { anchor, input, onclose, view };
 }
 
 const options = () => screen.getAllByRole("option");
@@ -207,6 +208,29 @@ describe("LinkPopover", () => {
   it("closes on Esc", async () => {
     const { input, onclose } = await show(fakeStore([]));
     await fireEvent.keyDown(input, { key: "Escape" });
+    expect(onclose).toHaveBeenCalledOnce();
+  });
+
+  /** A link glyph (with an SVG inside, as TaskRow draws it) appended to `row`. */
+  function glyph(row: HTMLElement) {
+    const button = document.createElement("button");
+    button.setAttribute(LINK_TOGGLE, "");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    button.append(svg);
+    row.append(button);
+    return { button, svg };
+  }
+
+  it("stays open on a press on its row's link glyph, and closes on another row's", async () => {
+    const { anchor, onclose } = await show(fakeStore([]));
+    const own = glyph(anchor);
+    const otherRow = document.createElement("li");
+    document.body.append(otherRow);
+    const other = glyph(otherRow);
+    await fireEvent.pointerDown(own.button);
+    await fireEvent.pointerDown(own.svg);
+    expect(onclose).not.toHaveBeenCalled();
+    await fireEvent.pointerDown(other.button);
     expect(onclose).toHaveBeenCalledOnce();
   });
 });
