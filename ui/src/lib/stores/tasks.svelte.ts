@@ -25,6 +25,10 @@
 // Undo and redo are ops too. The core keeps this client's undo history (ADR 0013); the store
 // mirrors it (`UndoMirror`) only to predict what an undo or redo will show. The core's answer
 // is the authority.
+//
+// Repeating series (ADR 0022) are kept by ID beside the tasks: a task repeats while its series is
+// in `series`. Every change that carries tasks carries their series too (`series` upserts,
+// `removedSeriesIds` deletes), so the store folds both the same way it folds tasks.
 import { create } from "@bufbuild/protobuf";
 import {
   timestampDate,
@@ -36,9 +40,11 @@ import type { Date as PbDate } from "../../gen/google/type/date_pb";
 import {
   Phase,
   type Priority,
+  SeriesSchema,
   TaskSchema,
   type LinkCandidate,
   type LinkKind,
+  type Series,
   type Task,
   type TaskLink,
   type WatchChangesResponse,
@@ -51,6 +57,7 @@ import { isBlocked, predictLink, predictUnlink } from "../links";
 import type { MoveTarget } from "../order";
 import { isDoing, isDone } from "../phase";
 import { rankBetween } from "../rank";
+import { ruleToProto, type Rule } from "../recurrence";
 import { cascade } from "../subtasks";
 import { rows, type Row } from "../tree";
 
@@ -84,10 +91,18 @@ const HISTORY_LIMIT = 100;
 /** The local preference key of `showCompleted`. */
 const SHOW_COMPLETED_PREF = "dayplan.showCompleted";
 
-type ChangeEvent = Pick<WatchChangesResponse, "revision" | "upserted" | "removedIds">;
+type ChangeEvent = Pick<
+  WatchChangesResponse,
+  "revision" | "upserted" | "removedIds" | "series" | "removedSeriesIds"
+>;
 
-/** The tasks an op is expected to upsert and remove in the view. */
-type Expected = { upserted: Task[]; removed: string[] };
+/** The tasks (and series) an op is expected to upsert and remove in the view. */
+type Expected = {
+  upserted: Task[];
+  removed: string[];
+  series?: Series[];
+  removedSeries?: string[];
+};
 
 /** An op expected to change nothing. */
 const NONE: Expected = { upserted: [], removed: [] };
@@ -116,7 +131,15 @@ type Op =
   | { kind: "nest"; id: string; parent: string }
   | { kind: "unnest"; id: string }
   | { kind: "setCollapsed"; id: string; collapsed: boolean } // never enters UndoMirror
-  | { kind: "undo" | "redo"; changes: Task[]; removed: string[] }; // predicted from the mirror
+  | { kind: "setRecurrence"; id: string; rule: Rule; seriesId: string } // used by a new series
+  | { kind: "stopRecurrence"; id: string }
+  | {
+      kind: "undo" | "redo";
+      changes: Task[];
+      removed: string[];
+      series: Series[];
+      removedSeries: string[];
+    }; // predicted from the mirror
 
 /**
  * An op in the overlay: predicted until the core answers, then the core's confirmed change.
@@ -132,6 +155,11 @@ export class TaskStore {
    * rendering a day reads each parent's subtasks without scanning every task.
    */
   #children = $derived(childIndex(this.tasks));
+  /**
+   * The view's active repeating series by ID: the confirmed base's with the pending ops applied.
+   * A task whose series is not here doesn't repeat (seriesOf).
+   */
+  series = $state<Map<string, Series>>(new Map());
   /** The revision of the confirmed base. */
   revision = 0n;
   ready = $state(false);
@@ -145,6 +173,8 @@ export class TaskStore {
   #buffered: ChangeEvent[] | null = null;
   /** The server-confirmed tasks, at `revision`. */
   #base = new Map<string, Task>();
+  /** The server-confirmed active series, at `revision`. */
+  #baseSeries = new Map<string, Series>();
   /** Ops not yet in the base, oldest first. */
   #pending: Pending[] = [];
   /** The send queue: each op is sent once the previous one is answered. */
@@ -333,17 +363,18 @@ export class TaskStore {
 
   /**
    * Pages a range's snapshot into the confirmed base, from `token` (the first page when undefined)
-   * to the last page, or `limit` pages. Each page brings its tasks and their related tasks (the
-   * other ends of their links). Each page is merged in and rendered as it arrives, unless the load
-   * is `fresh`: then the pages build a new base that replaces the current one, at the first page's
-   * revision, once they are all in (the caller renders it). Returns the next page token: "" after
-   * the last page.
+   * to the last page, or `limit` pages. Each page brings its tasks, their related tasks (the
+   * other ends of their links) and the series of both. Each page is merged in and rendered as it
+   * arrives, unless the load is `fresh`: then the pages build a new base that replaces the current
+   * one, at the first page's revision, once they are all in (the caller renders it). Returns the
+   * next page token: "" after the last page.
    */
   async #loadRange(
     range: { from: PbDate; to: PbDate },
     { token, fresh = false, limit = Infinity }: { token?: string; fresh?: boolean; limit?: number },
   ): Promise<string> {
     const base = fresh ? new Map<string, Task>() : undefined;
+    const baseSeries = fresh ? new Map<string, Series>() : undefined;
     let revision: bigint | undefined;
     for (let n = 0; token !== "" && n < limit; n++) {
       const page = await this.#client.getSnapshot(
@@ -352,16 +383,19 @@ export class TaskStore {
       );
       revision ??= page.revision;
       const tasks = [...page.tasks, ...page.related];
-      if (base) {
+      if (base && baseSeries) {
         for (const t of tasks) base.set(t.id, t);
+        for (const s of page.series) baseSeries.set(s.id, s);
       } else {
         this.#base = this.#applyChange(this.#base, tasks, []);
+        this.#baseSeries = applySeries(this.#baseSeries, page.series, []);
         this.#render();
       }
       token = page.nextPageToken;
     }
-    if (base) {
+    if (base && baseSeries) {
       this.#base = base;
+      this.#baseSeries = baseSeries;
       this.revision = revision ?? this.revision;
     }
     return token ?? "";
@@ -446,6 +480,7 @@ export class TaskStore {
     if (ev.revision <= this.revision) return;
     this.revision = ev.revision;
     this.#base = this.#applyChange(this.#base, ev.upserted, ev.removedIds);
+    this.#baseSeries = applySeries(this.#baseSeries, ev.series, ev.removedSeriesIds);
     this.#settle();
   }
 
@@ -631,6 +666,32 @@ export class TaskStore {
   }
 
   /**
+   * The repeating series of a task in the view, or undefined when the task doesn't repeat: it
+   * never did, its series was stopped (the task keeps its `seriesId`) or it is a subtask (only
+   * top-level tasks repeat; a former member nested while its series was stopped stays nested
+   * when another client's undo brings the series back).
+   */
+  seriesOf(t: Task): Series | undefined {
+    if (!t.seriesId || t.parentId) return undefined;
+    return this.series.get(t.seriesId);
+  }
+
+  /**
+   * Makes a top-level task repeat by `rule`, or changes the rule of the series it repeats in
+   * (the task's day never changes). A new series gets its ID here, so it shows at once under
+   * the ID the core keeps; when the core answers with another series (the task's series was
+   * already active there), its answer replaces the prediction. One undo step.
+   */
+  setRecurrence(id: string, rule: Rule): void {
+    this.#intent(id, { kind: "setRecurrence", id, rule, seriesId: crypto.randomUUID() });
+  }
+
+  /** Stops the series the task repeats in: its tasks become plain tasks. One undo step. */
+  stopRecurrence(id: string): void {
+    this.#intent(id, { kind: "stopRecurrence", id });
+  }
+
+  /**
    * The tasks `forId` can be linked to whose title matches `query` (the tasks of `near` when
    * empty), closest to `near` first. The latest search wins: a search superseded by a newer one,
    * or one that fails, resolves to null, so the caller keeps showing what it has. Aborting
@@ -673,23 +734,32 @@ export class TaskStore {
 
   /**
    * Pushes the op of a user intent on task `id` and records it as a step in the undo mirror,
-   * with every task it is expected to change (its subtask cascade included).
+   * with every task it is expected to change (its subtask cascade included) and every series.
    */
   #intent(id: string, op: Op, session?: string): void {
-    const { upserted, removed } = this.#expected(this.tasks, op);
-    this.#record(id, [id, ...upserted.map((t) => t.id), ...removed], op, session);
+    const e = this.#expected(this.tasks, this.series, op);
+    const ids = [id, ...e.upserted.map((t) => t.id), ...e.removed];
+    const series = [...(e.series ?? []).map((s) => s.id), ...(e.removedSeries ?? [])];
+    this.#record(id, ids, op, session, series);
   }
 
   /**
    * Pushes the op of a user intent that changes the tasks `ids` (`id`, the step's own task, among
-   * them) and records it as one step in the undo mirror.
+   * them) and the series `seriesIds`, and records it as one step in the undo mirror. The tasks
+   * and series the core's answer changes beyond these (a generated occurrence) join the step
+   * then.
    */
-  #record(id: string, ids: string[], op: Op, session?: string): void {
+  #record(id: string, ids: string[], op: Op, session?: string, seriesIds: string[] = []): void {
     const all = [...new Set(ids)];
+    const allSeries = [...new Set(seriesIds)];
+    const prior: View = { tasks: this.tasks, series: this.series };
     const before = new Map(all.map((i) => [i, this.tasks.get(i)]));
+    const seriesBefore = new Map(allSeries.map((i) => [i, this.series.get(i)]));
     const p = this.#push(op);
     const after = new Map(all.map((i) => [i, this.tasks.get(i)]));
-    p.recorded = this.#mirror.record({ id, kind: op.kind, before, after, session });
+    const seriesAfter = new Map(allSeries.map((i) => [i, this.series.get(i)]));
+    const step = { id, kind: op.kind, before, after, seriesBefore, seriesAfter, session };
+    p.recorded = this.#mirror.record(step, prior);
   }
 
   /** Applies the op to the view at once and queues it to be sent after the previous ones. */
@@ -735,11 +805,19 @@ export class TaskStore {
   async #call(op: Op): Promise<ChangeEvent> {
     const opts = { signal: this.#abort.signal };
     // The tasks the command changed: `upserted` when the response has it (the task and the
-    // subtasks or parent it changed with it), else the task.
-    const changed = (res: { task?: Task; revision: bigint; upserted?: Task[] }): ChangeEvent => ({
+    // subtasks or parent it changed with it, a generated next occurrence), else the task; and
+    // their series.
+    const changed = (res: {
+      task?: Task;
+      revision: bigint;
+      upserted?: Task[];
+      series?: Series[];
+    }): ChangeEvent => ({
       revision: res.revision,
       upserted: res.upserted?.length ? res.upserted : res.task ? [res.task] : [],
       removedIds: [],
+      series: res.series ?? [],
+      removedSeriesIds: [],
     });
     switch (op.kind) {
       case "add": {
@@ -791,7 +869,8 @@ export class TaskStore {
       case "delete": {
         const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
         const removedIds = res.removedIds.length ? res.removedIds : [op.id];
-        return { revision: res.revision, upserted: [], removedIds };
+        // `upserted`: the next occurrence when the task was a series' open one.
+        return { ...changed(res), removedIds };
       }
       case "link": {
         const req = {
@@ -800,13 +879,11 @@ export class TaskStore {
           prerequisiteTaskId: op.prereq,
           kind: op.linkKind,
         };
-        const res = await this.#client.linkTasks(req, opts);
-        return { revision: res.revision, upserted: res.upserted, removedIds: [] };
+        return changed(await this.#client.linkTasks(req, opts));
       }
       case "unlink": {
         const req = { clientId, taskId: op.a, otherTaskId: op.b };
-        const res = await this.#client.unlinkTasks(req, opts);
-        return { revision: res.revision, upserted: res.upserted, removedIds: [] };
+        return changed(await this.#client.unlinkTasks(req, opts));
       }
       case "undo":
         return await this.#client.undo({ clientId }, opts);
@@ -821,6 +898,19 @@ export class TaskStore {
       case "setCollapsed": {
         const req = { clientId, taskId: op.id, collapsed: op.collapsed };
         return changed(await this.#client.setCollapsed(req, opts));
+      }
+      case "setRecurrence": {
+        const req = {
+          clientId,
+          taskId: op.id,
+          recurrence: ruleToProto(op.rule),
+          seriesId: op.seriesId,
+        };
+        return changed(await this.#client.setRecurrence(req, opts));
+      }
+      case "stopRecurrence": {
+        const res = await this.#client.stopRecurrence({ clientId, taskId: op.id }, opts);
+        return { ...changed(res), removedSeriesIds: res.removedSeriesIds };
       }
       case "move": {
         const req = {
@@ -848,42 +938,77 @@ export class TaskStore {
   /** Recomputes the view: the base with every pending op applied, in order. */
   #render(): void {
     let view = this.#base;
+    let series = this.#baseSeries;
     for (const { op, confirmed } of this.#pending) {
-      view = confirmed
-        ? this.#applyChange(view, confirmed.upserted, confirmed.removedIds)
-        : this.#predict(view, op);
+      if (confirmed) {
+        view = this.#applyChange(view, confirmed.upserted, confirmed.removedIds);
+        series = applySeries(series, confirmed.series, confirmed.removedSeriesIds);
+      } else ({ tasks: view, series } = this.#predict(view, series, op));
     }
     this.tasks = view;
-  }
-
-  /** The view after an op, as the core is expected to apply it. Ops on absent tasks are no-ops. */
-  #predict(view: Map<string, Task>, op: Op): Map<string, Task> {
-    switch (op.kind) {
-      case "link":
-        return predictLink(view, op.dependent, op.prereq, op.linkKind);
-      case "unlink":
-        return predictUnlink(view, op.a, op.b);
-    }
-    const { upserted, removed } = this.#expected(view, op);
-    if (!upserted.length && !removed.length) return view;
-    return this.#applyChange(view, upserted, removed);
+    if (series !== this.series) this.series = series;
   }
 
   /**
-   * What an op is expected to change in `view`, as the core applies it: the task's own change
-   * widened by the subtask cascade (subtasks.ts, the mirror of Service.tree). Links are predicted
-   * by links.ts (#predict).
+   * The view (tasks and series) after an op, as the core is expected to apply it. Ops on absent
+   * tasks are no-ops.
    */
-  #expected(view: Map<string, Task>, op: Op): Expected {
+  #predict(view: Map<string, Task>, series: Map<string, Series>, op: Op): View {
+    switch (op.kind) {
+      case "link":
+        return { tasks: predictLink(view, op.dependent, op.prereq, op.linkKind), series };
+      case "unlink":
+        return { tasks: predictUnlink(view, op.a, op.b), series };
+    }
+    const e = this.#expected(view, series, op);
+    return {
+      tasks:
+        e.upserted.length || e.removed.length
+          ? this.#applyChange(view, e.upserted, e.removed)
+          : view,
+      series: applySeries(series, e.series ?? [], e.removedSeries ?? []),
+    };
+  }
+
+  /**
+   * What an op is expected to change in `view` and its `series`, as the core applies it: the
+   * task's own change widened by the subtask cascade (subtasks.ts, the mirror of Service.tree).
+   * Links are predicted by links.ts (#predict). The next occurrence a completion or deletion
+   * generates is not predicted: it shows with the core's answer.
+   */
+  #expected(view: Map<string, Task>, series: Map<string, Series>, op: Op): Expected {
     switch (op.kind) {
       case "add":
         return view.has(op.task.id) ? NONE : { upserted: [op.task], removed: [] };
       case "undo":
       case "redo":
-        return { upserted: op.changes, removed: op.removed };
+        return {
+          upserted: op.changes,
+          removed: op.removed,
+          series: op.series,
+          removedSeries: op.removedSeries,
+        };
       case "link":
       case "unlink":
         return NONE;
+      case "setRecurrence": {
+        // core SetRecurrence: a change of the active series' rule, else a new series anchored on
+        // the task's day. Its anchor on a change (the open occurrence's day) comes with the answer.
+        const t = view.get(op.id);
+        if (!t || t.parentId) return NONE;
+        const recurrence = ruleToProto(op.rule);
+        const cur = t.seriesId ? series.get(t.seriesId) : undefined;
+        if (cur) return { upserted: [], removed: [], series: [{ ...cur, recurrence }] };
+        if (isDone(t)) return NONE;
+        const s = create(SeriesSchema, { id: op.seriesId, recurrence, anchor: t.day });
+        return { upserted: [{ ...t, seriesId: s.id }], removed: [], series: [s] };
+      }
+      case "stopRecurrence": {
+        // core StopRecurrence: the series row goes; its tasks keep their seriesId.
+        const id = view.get(op.id)?.seriesId;
+        if (!id || !series.has(id)) return NONE;
+        return { upserted: [], removed: [], removedSeries: [id] };
+      }
     }
     const t = view.get(op.id);
     if (!t) return NONE;
@@ -991,10 +1116,16 @@ export class TaskStore {
 /** Each task's state at one end of a step; undefined when it is absent (not yet added, or deleted). */
 type States = Map<string, Task | undefined>;
 
+/** Each series' state at one end of a step; undefined when absent (not yet set, or stopped). */
+type SeriesStates = Map<string, Series | undefined>;
+
+/** The store's view: its tasks and active series. */
+type View = { tasks: Map<string, Task>; series: Map<string, Series> };
+
 /**
  * One step of this client's undo history (core step): the state of every task an intent changed
- * (the task it is on, and the subtasks, parent or linked task it changed with it) before and
- * after it.
+ * (the task it is on, and the subtasks, parent or linked task it changed with it, and a next
+ * occurrence it generated) and of every series it changed, before and after it.
  */
 type Step = {
   /** The intent's op kind: only steps of the same kind may merge. */
@@ -1003,6 +1134,8 @@ type Step = {
   id: string;
   before: States;
   after: States;
+  seriesBefore: SeriesStates;
+  seriesAfter: SeriesStates;
   /** The edit session of an update or the move session of a keyboard run: one session is one step. */
   session?: string;
 };
@@ -1020,9 +1153,12 @@ type Recorded = {
 /**
  * A mirror of this client's undo and redo stacks in the core (internal/core/undo.go), with the
  * same rules: a new step clears redo, and a step that `merges` with the newest one is merged
- * into it as the union of both (each task from its oldest before to its newest after). A
- * successful undo or redo seals the history, so the next step starts a new one. It only
- * predicts: when the core answers otherwise, the core's change is shown.
+ * into it as the union of both (each task and series from its oldest before to its newest
+ * after). A successful undo or redo seals the history, so the next step starts a new one. The
+ * tasks and series the core's answer to an intent changed beyond the prediction (a generated
+ * next occurrence, its subtask copies, the prerequisites its copied links join) join the step,
+ * so an undo takes them back too. It only predicts: when the core answers otherwise, the core's
+ * change is shown.
  */
 class UndoMirror {
   #undo: Step[] = [];
@@ -1032,8 +1168,8 @@ class UndoMirror {
   /** Counts the changes to the stacks, so a settled record knows whether one came after it. */
   #version = 0;
 
-  /** Records the step of a new intent. */
-  record(s: Step): Recorded {
+  /** Records the step of a new intent, made on the view `prior`. */
+  record(s: Step, prior: View): Recorded {
     const top = this.#undo.at(-1);
     const merge = !!top && this.#merges(top, s);
     // The core clears the seal only when it records a step, so an op that records nothing
@@ -1047,19 +1183,24 @@ class UndoMirror {
     if (top && merge) {
       // The union of both steps (core history.push): each task from its oldest before to its
       // newest after, in new maps, so the step's maps before the merge can be put back.
-      const prev = { before: top.before, after: top.after };
-      const before = new Map(top.before);
-      for (const [id, t] of s.before) if (!before.has(id)) before.set(id, t);
+      const prev = {
+        before: top.before,
+        after: top.after,
+        seriesBefore: top.seriesBefore,
+        seriesAfter: top.seriesAfter,
+      };
+      top.before = union(top.before, s.before);
+      top.seriesBefore = union(top.seriesBefore, s.seriesBefore);
       const after = new Map([...top.after, ...s.after]);
-      top.before = before;
       top.after = after;
+      top.seriesAfter = new Map([...top.seriesAfter, ...s.seriesAfter]);
       // Only while no later step of the run has replaced the maps.
       const back = () => {
         unseal();
         if (top.after === after) Object.assign(top, prev);
       };
       return {
-        confirmed: (c) => confirm(top.after, s.after, c),
+        confirmed: (c) => confirmIntent(top, s, c, prior),
         unchanged: back,
         failed: back,
       };
@@ -1076,9 +1217,9 @@ class UndoMirror {
       drop(this.#redo, s);
     };
     // A later step of the run merges into s, replacing s.after: its states stay its own.
-    const predicted = new Map(s.after);
+    const predicted = { ...s, after: new Map(s.after), seriesAfter: new Map(s.seriesAfter) };
     return {
-      confirmed: (c) => confirm(s.after, predicted, c),
+      confirmed: (c) => confirmIntent(s, predicted, c, prior),
       unchanged: back,
       failed: back,
     };
@@ -1112,7 +1253,10 @@ class UndoMirror {
     return {
       step,
       recorded: {
-        confirmed: (c) => confirm(step.before, step.before, c),
+        confirmed: (c) => {
+          confirm(step.before, step.before, c);
+          confirmSeries(step.seriesBefore, step.seriesBefore, c, step.seriesBefore);
+        },
         // The core had nothing to undo: the step was never in its history.
         unchanged: () => {
           drop(this.#undo, step);
@@ -1136,7 +1280,10 @@ class UndoMirror {
     return {
       step,
       recorded: {
-        confirmed: (c) => confirm(step.after, step.after, c),
+        confirmed: (c) => {
+          confirm(step.after, step.after, c);
+          confirmSeries(step.seriesAfter, step.seriesAfter, c, step.seriesAfter);
+        },
         unchanged: () => {
           drop(this.#undo, step);
           drop(this.#redo, step);
@@ -1150,11 +1297,11 @@ class UndoMirror {
 }
 
 /**
- * The change that puts each task of `step` in its `state` (undefined = absent), as seen from
- * `view`. A task in `view` keeps its current `collapsed`, as the core's undo and redo keep the
- * view state (keepView). Reminders aren't part of the core's task steps: a reminder step restores
- * only the reminder of each task still in the view, and any other step keeps the task's current
- * reminder.
+ * The change that puts each task and series of `step` in its `state` (undefined = absent), as
+ * seen from `view`. A task in `view` keeps its current `collapsed`, as the core's undo and redo
+ * keep the view state (keepView). Reminders aren't part of the core's task steps: a reminder step
+ * restores only the reminder of each task still in the view, and any other step keeps the task's
+ * current reminder.
  */
 function restore(step: Step | undefined, state: "before" | "after", view: Map<string, Task>) {
   const changes: Task[] = [];
@@ -1172,7 +1319,43 @@ function restore(step: Step | undefined, state: "before" | "after", view: Map<st
       });
     } else removed.push(id);
   }
-  return { changes, removed };
+  const series: Series[] = [];
+  const removedSeries: string[] = [];
+  const seriesStates = state === "before" ? step?.seriesBefore : step?.seriesAfter;
+  for (const [id, s] of seriesStates ?? []) {
+    if (s) series.push(s);
+    else removedSeries.push(id);
+  }
+  return { changes, removed, series, removedSeries };
+}
+
+/** `older` with the entries of `newer` it lacks, in a new map: each key's oldest state. */
+function union<T>(older: Map<string, T>, newer: Map<string, T>): Map<string, T> {
+  const out = new Map(older);
+  for (const [id, v] of newer) if (!out.has(id)) out.set(id, v);
+  return out;
+}
+
+/**
+ * Settles the step `s` of an intent with the core's change `c`: the states the op `predicted`
+ * take the core's (confirm, confirmSeries), and the tasks and series `c` upserted that the step
+ * doesn't hold (a generated next occurrence and its subtask copies, the prerequisites its copied
+ * links join, their series) join it, from their state in the view `prior` the intent was made on:
+ * absent for a new task, so an undo removes it and a redo brings it back.
+ */
+function confirmIntent(s: Step, predicted: Step, c: ChangeEvent, prior: View): void {
+  confirm(s.after, predicted.after, c);
+  confirmSeries(s.seriesAfter, predicted.seriesAfter, c, s.seriesBefore);
+  for (const t of c.upserted) {
+    if (s.after.has(t.id)) continue;
+    s.before.set(t.id, prior.tasks.get(t.id));
+    s.after.set(t.id, t);
+  }
+  for (const r of c.series) {
+    if (s.seriesAfter.has(r.id)) continue;
+    s.seriesBefore.set(r.id, prior.series.get(r.id));
+    s.seriesAfter.set(r.id, r);
+  }
 }
 
 /** Whether two reminder instants are the same (both unset counts). */
@@ -1188,6 +1371,25 @@ function confirm(states: States, predicted: States, c: ChangeEvent): void {
   for (const [id, t] of predicted) if (states.get(id) === t) states.set(id, stateIn(c, id, t));
 }
 
+/**
+ * confirm for series. The core lists every series a change set, changed or stopped, so a
+ * predicted series `c` doesn't list was left as it was: it takes its state in `untouched` (a new
+ * series predicted under the client's ID when the core changed the task's existing series
+ * instead, which `c` lists and confirmIntent adds).
+ */
+function confirmSeries(
+  states: SeriesStates,
+  predicted: SeriesStates,
+  c: ChangeEvent,
+  untouched: SeriesStates,
+): void {
+  for (const [id, s] of predicted) {
+    if (states.get(id) !== s) continue;
+    const listed = c.series.find((r) => r.id === id);
+    states.set(id, listed ?? (c.removedSeriesIds.includes(id) ? undefined : untouched.get(id)));
+  }
+}
+
 /** Task `id`'s state after a change: upserted, removed (undefined) or untouched (`fallback`). */
 function stateIn(c: ChangeEvent, id: string, fallback: Task | undefined): Task | undefined {
   const t = c.upserted.find((u) => u.id === id);
@@ -1200,6 +1402,19 @@ function drop(steps: Step[], s: Step): boolean {
   const i = steps.indexOf(s);
   if (i >= 0) steps.splice(i, 1);
   return i >= 0;
+}
+
+/** `base` with `upserted` set and `removed` deleted: a copy, or `base` when both are empty. */
+function applySeries(
+  base: Map<string, Series>,
+  upserted: Series[],
+  removed: string[],
+): Map<string, Series> {
+  if (!upserted.length && !removed.length) return base;
+  const next = new Map(base);
+  for (const s of upserted) next.set(s.id, s);
+  for (const id of removed) next.delete(id);
+  return next;
 }
 
 /** Resolves after `ms` milliseconds, or at once when `signal` is aborted. */
