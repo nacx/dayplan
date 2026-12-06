@@ -26,6 +26,15 @@ components use tokens, never raw values.
   hovers, so setting and changing a reminder are the same click. Completed tasks show neither.
   The expanded row adds a line with the full date and time and Change / Remove, or "Add
   reminder".
+- **Status.** A task is To do, In progress, Waiting for feedback, Waiting for review, Needs
+  follow-up or Done, one at a time. The check shows it: empty for To do, a half fill for In
+  progress, a tick for Done, and for the three waiting statuses their own glyph (a speech bubble,
+  an eye, a return arrow) in a dashed muted check. In progress and the waiting statuses also show
+  a short quiet tag after the title ("In progress", "Feedback", "Review", "Follow-up"). A click on
+  the check cycles To do → In progress → Done → To do (from a waiting status it starts the task);
+  the waiting statuses are set from the status picker: Shift+S, a right-click (or Ctrl+click) on
+  the check, or a click on a waiting tag. The picker lists the six statuses with their number
+  keys and a tick on the current one: 1–6 choose at once, ↑/↓ and Enter choose, Esc closes.
 - **Priority.** A small dot after the title, the same size at every level: grey for low, amber
   for medium, red for high (`--priority-*`); no priority shows a faint ring on hover and selection.
 - **Motion.** 120 ms for feedback, 160 ms for layout changes, `cubic-bezier(0.2, 0, 0, 1)`.
@@ -121,6 +130,7 @@ priority dot, a button that hides or shows its subtasks; a completed subtask hid
 completed task but still counts. A key that can't act (Tab with nothing to nest under, `c` on a
 task without subtasks) nudges the row: a short shake, or a still focus ring under reduced motion.
 Week and month cells show top-level tasks only.
+
 ## Reminders
 
 `r` on the selected task, or a click on its reminder chip or bell, opens the reminder picker
@@ -179,6 +189,7 @@ The list also has:
 | Key                 | Action                                                                                                                                                  |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `l`                 | Link the task to another                                                                                                                                |
+| `Shift+S`           | Open the status picker (also a right-click or Ctrl+click on the check, or a click on a waiting tag)                                                     |
 | `Tab` / `Shift+Tab` | Nest the task under the top-level task above it / make a subtask top-level again; both also work while typing in the new-task line and the title editor |
 | `c`                 | Collapse or expand the subtasks of the parent (on a subtask, of its parent)                                                                             |
 

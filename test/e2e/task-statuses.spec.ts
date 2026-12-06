@@ -14,9 +14,20 @@
  * limitations under the License.
  */
 
-// Task statuses: the waiting glyphs, tags and descriptions on rows, and the keys on a waiting task.
+// Task statuses: the waiting glyphs, tags and descriptions on rows, the keys on a waiting task, and
+// the status picker in the day list.
 import type { Locator, Page } from "@playwright/test";
-import { expect, type PhaseName, seedTask, setPhase, test } from "./fixtures";
+import {
+  expect,
+  failNextWrites,
+  type PhaseName,
+  seedTask,
+  setDelay,
+  setPhase,
+  statusItem,
+  statusMenu,
+  test,
+} from "./fixtures";
 
 /** The row titled `title`. */
 function row(page: Page, title: string): Locator {
@@ -137,4 +148,181 @@ test("Space, s and x on a waiting task", async ({ page }) => {
 
   await page.reload();
   await expect(check(page, "Chase legal")).toHaveAccessibleDescription("To do");
+});
+
+/** Opens the list on the seeded tasks, with no row selected and the focus out of the bar. */
+async function open(page: Page): Promise<void> {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "New task" }).blur();
+}
+
+// AC-12: Shift+S opens the picker at the selected task's check, listing the six statuses in order
+// with the current one marked; 4 applies Waiting for review at once, closes the picker and leaves
+// the task selected with the focus in the list.
+test("Shift+S opens the picker and a number chooses", async ({ page }) => {
+  await seedTask(page, "Book flights");
+  await open(page);
+  await page.keyboard.press("j");
+  await page.keyboard.press("Shift+S");
+
+  const menu = statusMenu(page);
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveAccessibleName("Status of Book flights");
+  await expect(menu.getByRole("menuitemradio")).toHaveText([
+    /To do/,
+    /In progress/,
+    /Waiting for feedback/,
+    /Waiting for review/,
+    /Needs follow-up/,
+    /Done/,
+  ]);
+  await expect(statusItem(page, "To do")).toHaveAttribute("aria-checked", "true");
+  await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
+  // Hung from the check: right below it (or above, with no room below), starting at its left.
+  const c = await check(page, "Book flights").boundingBox();
+  const m = await menu.boundingBox();
+  expect(c && m).toBeTruthy();
+  if (c && m) {
+    expect(Math.abs(m.y - (c.y + c.height)) < 12 || Math.abs(m.y + m.height - c.y) < 12).toBe(true);
+    expect(Math.abs(m.x - c.x)).toBeLessThan(12);
+  }
+
+  await page.keyboard.press("4");
+  await expect(check(page, "Book flights")).toHaveAccessibleDescription("Waiting for review");
+  await expect(row(page, "Book flights").getByRole("button", { name: "Review" })).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("option", { selected: true })).toHaveText(/Book flights/);
+  await expect(row(page, "Book flights")).toBeFocused();
+});
+
+// AC-13: ↓ twice and Enter from To do choose Waiting for feedback; Esc closes the picker and the
+// status stays.
+test("arrows and Enter choose, Esc closes", async ({ page }) => {
+  await seedTask(page, "Book flights");
+  await open(page);
+  const c = check(page, "Book flights");
+  await page.keyboard.press("j");
+
+  await page.keyboard.press("Shift+S");
+  await expect(statusMenu(page)).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(c).toHaveAccessibleDescription("Waiting for feedback");
+
+  await page.keyboard.press("Shift+S");
+  await expect(statusMenu(page)).toBeVisible();
+  await expect(statusItem(page, "Waiting for feedback")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(c).toHaveAccessibleDescription("Waiting for feedback");
+  await expect(row(page, "Book flights")).toBeFocused();
+});
+
+// AC-14: a right-click on the check selects the task and opens the picker, a click on a waiting
+// tag opens it (and a second click closes it), a click on an item applies that status, and a
+// plain click on the check still cycles.
+test("the mouse opens the picker", async ({ page }) => {
+  await seedTask(page, "Book flights");
+  await seedTask(page, "Chase legal");
+  await open(page);
+  const c = check(page, "Chase legal");
+
+  await c.click({ button: "right" });
+  await expect(statusMenu(page)).toHaveAccessibleName("Status of Chase legal");
+  await expect(page.getByRole("option", { selected: true })).toHaveText(/Chase legal/);
+  await statusItem(page, "Needs follow-up").click();
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(c).toHaveAccessibleDescription("Needs follow-up");
+
+  const tag = row(page, "Chase legal").getByRole("button", { name: "Follow-up" });
+  await tag.click();
+  await expect(statusMenu(page)).toHaveAccessibleName("Status of Chase legal");
+  await expect(statusItem(page, "Needs follow-up")).toHaveAttribute("aria-checked", "true");
+  await tag.click(); // the same tag again closes it
+  await expect(statusMenu(page)).toHaveCount(0);
+
+  await tag.click();
+  await statusItem(page, "Waiting for review").click();
+  await expect(c).toHaveAccessibleDescription("Waiting for review");
+
+  // A right-click on another task's check moves the picker there.
+  await c.click({ button: "right" });
+  await expect(statusMenu(page)).toHaveAccessibleName("Status of Chase legal");
+  await check(page, "Book flights").click({ button: "right" });
+  await expect(statusMenu(page)).toHaveAccessibleName("Status of Book flights");
+  await expect(page.getByRole("option", { selected: true })).toHaveText(/Book flights/);
+  await page.keyboard.press("Escape");
+  await expect(statusMenu(page)).toHaveCount(0);
+
+  await c.click();
+  await expect(c).toHaveAccessibleDescription("In progress");
+  await expect(statusMenu(page)).toHaveCount(0);
+});
+
+// AC-16: Cmd+Z after a picker choice shows the earlier status, Cmd+Shift+Z the chosen one again.
+test("Cmd+Z and Cmd+Shift+Z after a picker choice", async ({ page }) => {
+  await seedTask(page, "Book flights");
+  await open(page);
+  const c = check(page, "Book flights");
+  await page.keyboard.press("j");
+  await page.keyboard.press("Shift+S");
+  await page.keyboard.press("4");
+  await expect(c).toHaveAccessibleDescription("Waiting for review");
+
+  await page.keyboard.press("Meta+z");
+  await expect(c).toHaveAccessibleDescription("To do");
+  await page.keyboard.press("Meta+Shift+z");
+  await expect(c).toHaveAccessibleDescription("Waiting for review");
+  await page.reload();
+  await expect(check(page, "Book flights")).toHaveAccessibleDescription("Waiting for review");
+});
+
+// AC-19: a status the core rejects shows at once, then reverts with the quiet notice.
+test("a failed picker choice is rolled back with the quiet notice", async ({ page }) => {
+  await seedTask(page, "Book flights");
+  await open(page);
+  const c = check(page, "Book flights");
+  await setDelay(page, 500);
+  await failNextWrites(page, 1);
+  await page.keyboard.press("j");
+  await page.keyboard.press("Shift+S");
+  await page.keyboard.press("3");
+  await expect(c).toHaveAccessibleDescription("Waiting for feedback"); // before the core answers
+  await expect(page.getByRole("status")).toHaveText("Couldn't save — change reverted");
+  await expect(c).toHaveAccessibleDescription("To do");
+});
+
+// AC-20: the day list's key hints list Shift+S for the status picker.
+test("the day list's hints list Shift+S", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("footer.hints")).toContainText("⇧S status");
+});
+
+// AC-21: Shift+S opens no picker with no task selected, nor while typing, where it types an "S".
+test("Shift+S with nothing selected or while typing", async ({ page }) => {
+  await seedTask(page, "Book flights");
+  await open(page);
+  await expect(page.getByRole("option", { selected: true })).toHaveCount(0);
+  await page.keyboard.press("Shift+S");
+  await expect(statusMenu(page)).toHaveCount(0);
+
+  const bar = page.getByRole("textbox", { name: "New task" });
+  await bar.focus();
+  await page.keyboard.press("Shift+S");
+  await expect(bar).toHaveValue("S");
+  await expect(statusMenu(page)).toHaveCount(0);
+
+  await bar.fill("");
+  await bar.blur();
+  await page.keyboard.press("j");
+  await page.keyboard.press("Enter");
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+S");
+  await expect(title).toHaveValue("Book flightsS");
+  await expect(statusMenu(page)).toHaveCount(0);
 });

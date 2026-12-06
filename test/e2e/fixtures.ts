@@ -333,6 +333,16 @@ export async function setPhase(page: Page, id: string, phase: PhaseName): Promis
   await rpc(page, "SetPhase", { clientId: SEED, taskId: id, phase });
 }
 
+/** The open status picker, named after its task ("Status of …"). */
+export function statusMenu(page: Page): Locator {
+  return page.getByRole("menu", { name: /^Status of/ });
+}
+
+/** The status picker's item for the status named `name` (e.g. "Waiting for review"). */
+export function statusItem(page: Page, name: string): Locator {
+  return page.getByRole("menuitemradio", { name, exact: true });
+}
+
 /** Sets a task's notes through the API under the seed client (no UI undo history). */
 export async function setNotes(page: Page, id: string, notes: string): Promise<void> {
   await rpc(page, "UpdateTask", { clientId: SEED, task: { id, notes }, updateMask: "notes" });

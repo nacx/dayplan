@@ -15,10 +15,11 @@
 -->
 
 <!--
-  One task in a list: the check (a waiting status draws its own glyph in a dashed check), its
-  priority dot right after it (a click cycles it; with no priority, a faint empty ring; an inert
-  slot of the same size while the title is edited, so the title never moves), the title (edited
-  in place, matches of a filter marked), a carried-over glyph when it is from an earlier day, a
+  One task in a list: the check (a waiting status draws its own glyph in a dashed check; a
+  right-click or Ctrl+click asks for the status picker), its priority dot right after it (a click
+  cycles it; with no priority, a faint empty ring; an inert slot of the same size while the title
+  is edited, so the title never moves), the title (edited in place, matches of a filter marked),
+  a carried-over glyph when it is from an earlier day, a
   blocked or link glyph when it is linked, a quiet tag naming the status when in progress or
   waiting (a waiting tag is a button that asks for the status picker), a notes glyph when it has
   notes (a button, named "Show notes", that expands or collapses the row like the disclosure and
@@ -206,7 +207,10 @@
     onindent?: () => void;
     /** Shift+Tab in the title editor: move the subtask out (the edit goes on). */
     onoutdent?: () => void;
-    /** The waiting tag was clicked: open the status picker at `anchor` (the check). */
+    /**
+     * The check was right-clicked (or Ctrl+clicked), or the waiting tag was clicked: open the
+     * status picker at `anchor` (the check).
+     */
     onstatus?: (anchor: HTMLElement) => void;
   } = $props();
 
@@ -561,7 +565,13 @@
       tabindex="-1"
       onclick={(e) => {
         e.stopPropagation();
+        // Ctrl+click is the Mac's right-click: it opens the picker (contextmenu), not a cycle.
+        if (e.ctrlKey) return;
         ontoggle();
+      }}
+      oncontextmenu={(e) => {
+        e.preventDefault();
+        onstatus?.(checkEl);
       }}
     >
       <StatusGlyph status={status.key} />
