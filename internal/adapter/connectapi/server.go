@@ -220,6 +220,11 @@ func (s *Server) SetPhase(ctx context.Context, req *connect.Request[dayplanv1.Se
 	}), nil
 }
 
+// SetStatusNote implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SetStatusNote(_ context.Context, _ *connect.Request[dayplanv1.SetStatusNoteRequest]) (*connect.Response[dayplanv1.SetStatusNoteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SetStatusNote is not implemented yet"))
+}
+
 // MoveTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) MoveTask(ctx context.Context, req *connect.Request[dayplanv1.MoveTaskRequest]) (*connect.Response[dayplanv1.MoveTaskResponse], error) {
 	day, err := dayFromProtoStrict(req.Msg.GetDay())

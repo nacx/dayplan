@@ -96,6 +96,7 @@ var phaseToProto = map[domain.Phase]dayplanv1.Phase{
 	domain.PhaseWaitingFeedback: dayplanv1.Phase_PHASE_WAITING_FOR_FEEDBACK,
 	domain.PhaseWaitingReview:   dayplanv1.Phase_PHASE_WAITING_FOR_REVIEW,
 	domain.PhaseFollowUp:        dayplanv1.Phase_PHASE_NEEDS_FOLLOW_UP,
+	domain.PhaseBlocked:         dayplanv1.Phase_PHASE_BLOCKED,
 }
 
 // phaseFromProto is the inverse of phaseToProto. UNSPECIFIED or an unmapped value is

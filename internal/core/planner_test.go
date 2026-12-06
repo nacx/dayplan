@@ -659,7 +659,7 @@ func TestSetPhaseFails(t *testing.T) {
 		want error
 	}{
 		{"below the range", SetPhase{Client: "c1", ID: "t1", Phase: -1}, ErrInvalid},
-		{"above the range", SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseFollowUp + 1}, ErrInvalid},
+		{"above the range", SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseBlocked + 1}, ErrInvalid},
 		{"no client", SetPhase{ID: "t1", Phase: domain.PhaseDoing}, ErrInvalid},
 		{"unknown task", SetPhase{Client: "c1", ID: "nope", Phase: domain.PhaseDoing}, ErrNotFound},
 	}

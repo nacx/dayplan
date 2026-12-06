@@ -17,6 +17,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -407,6 +408,11 @@ func (s *Service) SetPhase(ctx context.Context, cmd SetPhase) (Result, error) {
 	}
 	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase != cmd.Phase },
 		func(t domain.Task, at time.Time) domain.Task { return t.WithPhase(cmd.Phase, at) })
+}
+
+// SetStatusNote implements Planner.
+func (s *Service) SetStatusNote(_ context.Context, _ SetStatusNote) (Result, error) {
+	return Result{}, fmt.Errorf("set status note: %w", errors.New("not implemented"))
 }
 
 // setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise

@@ -39,7 +39,7 @@ func TestAC4_InvalidRequests(t *testing.T) {
 		want connect.Code
 	}{
 		{"unspecified phase", &dayplanv1.SetPhaseRequest{ClientId: client, TaskId: live.GetId(), Phase: dayplanv1.Phase_PHASE_UNSPECIFIED}, connect.CodeInvalidArgument},
-		{"phase outside the enum", &dayplanv1.SetPhaseRequest{ClientId: client, TaskId: live.GetId(), Phase: dayplanv1.Phase(7)}, connect.CodeInvalidArgument},
+		{"phase outside the enum", &dayplanv1.SetPhaseRequest{ClientId: client, TaskId: live.GetId(), Phase: dayplanv1.Phase(8)}, connect.CodeInvalidArgument},
 		{"negative phase", &dayplanv1.SetPhaseRequest{ClientId: client, TaskId: live.GetId(), Phase: dayplanv1.Phase(-1)}, connect.CodeInvalidArgument},
 		{"empty client_id", &dayplanv1.SetPhaseRequest{TaskId: live.GetId(), Phase: review}, connect.CodeInvalidArgument},
 		{"over-long client_id", &dayplanv1.SetPhaseRequest{ClientId: strings.Repeat("c", 65), TaskId: live.GetId(), Phase: review}, connect.CodeInvalidArgument},

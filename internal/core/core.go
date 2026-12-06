@@ -70,6 +70,9 @@ type Planner interface {
 	// it already has is a no-op (no undo step, no event, unchanged revision). Errors: ErrInvalid
 	// (client, undefined phase), ErrNotFound.
 	SetPhase(ctx context.Context, cmd SetPhase) (Result, error)
+	// SetStatusNote sets or clears the task's status note. Setting the note it already has is a
+	// no-op (no undo step, unchanged revision). Errors: ErrInvalid, ErrNotFound.
+	SetStatusNote(ctx context.Context, cmd SetStatusNote) (Result, error)
 	// MoveTask places a task between two adjacent siblings under a parent on Day (see
 	// MoveTask). Placing a task where it already is changes nothing: no undo step, and the
 	// revision stays the same. Placing a task of an active series under a parent is
@@ -301,11 +304,23 @@ type SetPriority struct {
 	Priority domain.Priority
 }
 
-// SetPhase is the command to set a task's phase (status) to any defined value.
+// SetPhase is the command to set a task's phase (status) to any defined value, optionally with
+// the note for that status.
 type SetPhase struct {
 	Client ClientID
 	ID     domain.ID
 	Phase  domain.Phase
+	// Note, when set, becomes the task's status note after the phase change (trimmed; "" clears
+	// it). Nil applies the default rule: a phase change clears the note; completing keeps it.
+	Note *string
+}
+
+// SetStatusNote is the command to set or clear (empty Note) a task's status note without
+// changing its status.
+type SetStatusNote struct {
+	Client ClientID
+	ID     domain.ID
+	Note   string
 }
 
 // MoveTask is the command to place a task at a position among its siblings under a parent on

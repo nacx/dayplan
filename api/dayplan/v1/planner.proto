@@ -48,6 +48,9 @@ import "google/type/dayofweek.proto";
 //     day carries its subtasks, completing it completes its open subtasks, reopening it reopens
 //     the subtasks its completion closed, reopening a subtask of a done parent reopens the
 //     parent, and deleting a parent deletes its subtasks, each as one undo step.
+//   - Reopening a done task, directly or through a parent or subtask, restores the phase it had
+//     when it was completed (Task.reopen_phase) and keeps its status note; an explicit status
+//     change clears the note.
 service PlannerService {
   // GetSnapshot returns one page of the tasks in [from, to]: tasks whose day is in the range,
   // unfinished tasks from earlier days (carried over), and tasks completed within the range
@@ -107,8 +110,10 @@ service PlannerService {
     };
   }
 
-  // UncompleteTask marks a done task as not done (PHASE_TODO). On a task that isn't done it is a no-op. Its
-  // dependents' blocked state changes are delivered through WatchChanges.
+  // UncompleteTask marks a done task as not done: it restores the phase the task had when it was
+  // completed (reopen_phase; PHASE_TODO when none was recorded) and keeps the status note. On a
+  // task that isn't done it is a no-op. Its dependents' blocked state changes are delivered
+  // through WatchChanges.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
   rpc UncompleteTask(UncompleteTaskRequest) returns (UncompleteTaskResponse) {
     option (google.api.http) = {
@@ -117,9 +122,9 @@ service PlannerService {
     };
   }
 
-  // StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
-  // cleared. Starting a task in progress is a no-op: it records no undo step and returns the
-  // unchanged revision.
+  // StartTask marks a task in progress (PHASE_DOING). It is an explicit status: it clears the
+  // status note. A done task is reopened: completed_at is cleared. Starting a task in progress is
+  // a no-op: it records no undo step and returns the unchanged revision.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
   rpc StartTask(StartTaskRequest) returns (StartTaskResponse) {
     option (google.api.http) = {
@@ -128,8 +133,8 @@ service PlannerService {
     };
   }
 
-  // StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
-  // progress it is a no-op; a task in a waiting status is left unchanged.
+  // StopTask marks a task in progress as not started (PHASE_TODO) and clears the status note. On
+  // a task that isn't in progress (any other status) it is a no-op.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
   rpc StopTask(StopTaskRequest) returns (StopTaskResponse) {
     option (google.api.http) = {
@@ -151,16 +156,29 @@ service PlannerService {
     };
   }
 
-  // SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
-  // (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
-  // subtask rules as CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a
-  // repeating series also creates the next occurrence, as CompleteTask does. Setting the phase a
-  // task already has is a no-op: it records no undo step and returns the unchanged revision. Each
-  // change is its own undo step.
+  // SetPhase sets the phase (status) of a task to any defined value, optionally with the note for
+  // the new status (note). PHASE_DONE completes it (completed_at set) as CompleteTask does and
+  // leaving PHASE_DONE reopens it (completed_at cleared), with the same subtask rules as
+  // CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a repeating series also
+  // creates the next occurrence, as CompleteTask does. A phase change clears the status note
+  // unless note is set; completing keeps it. Setting the phase and note a task already has is a
+  // no-op: it records no undo step and returns the unchanged revision. Each change, the phase
+  // and its note together, is one undo step.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
   rpc SetPhase(SetPhaseRequest) returns (SetPhaseResponse) {
     option (google.api.http) = {
       post: "/v1/tasks/{task_id}:setPhase"
+      body: "*"
+    };
+  }
+
+  // SetStatusNote sets the one-line note on a task's status without changing the status; an empty
+  // note clears it. The note is trimmed. Setting the note a task already has is a no-op: it
+  // records no undo step and returns the unchanged revision. Each change is its own undo step.
+  // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+  rpc SetStatusNote(SetStatusNoteRequest) returns (SetStatusNoteResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:setStatusNote"
       body: "*"
     };
   }
@@ -404,9 +422,10 @@ enum Priority {
 }
 
 // Phase is the status of a task. Every value except PHASE_DONE is open (unfinished): it carries
-// over to later days, counts as pending and keeps blocking its dependents.
+// over to later days, counts as pending and keeps blocking the tasks linked to it as blocked by
+// it (LINK_KIND_BLOCKED_BY).
 enum Phase {
-  // Unknown phase; never sent by the server.
+  // Unknown phase; never sent in Task.phase. Task.reopen_phase uses it while the task is open.
   PHASE_UNSPECIFIED = 0;
   // Not started.
   PHASE_TODO = 1;
@@ -420,6 +439,9 @@ enum Phase {
   PHASE_WAITING_FOR_REVIEW = 5;
   // Needs a follow-up by the user. Open (not done).
   PHASE_NEEDS_FOLLOW_UP = 6;
+  // Blocked by something outside the app (status_note says what). Open (not done); counts as
+  // blocked (Task.blocked) but doesn't block other tasks.
+  PHASE_BLOCKED = 7;
 }
 
 // LinkKind is the kind of a link, read from the dependent task (task_id): "task_id <kind>
@@ -489,8 +511,8 @@ message Task {
   // The other task may be outside the requested range, and links of related tasks may name
   // tasks not in the snapshot. No fixed bound per task. Output only; ignored in requests.
   repeated TaskLink links = 14;
-  // Whether any task that blocks this one is unfinished. Derived by the server. Output only;
-  // ignored in requests.
+  // Whether the task's phase is PHASE_BLOCKED or any task that blocks this one is unfinished.
+  // Derived by the server. Output only; ignored in requests.
   bool blocked = 15;
   // Whether views hide the task's subtasks. A view preference, changed only by SetCollapsed
   // and by NestTask (which expands the new parent); undo never changes it. Output only; ignored
@@ -508,6 +530,14 @@ message Task {
   // in series, and a stopped series is listed in removed_series_ids while its tasks keep this
   // id. Output only; ignored in requests.
   string series_id = 19;
+  // One-line note on the task's status (at most 200 characters); empty when there is none. A
+  // phase change clears it; completing and reopening keep it. Output only; ignored in requests.
+  // Set it with SetPhase or SetStatusNote.
+  string status_note = 20;
+  // While the task is done, the phase UncompleteTask restores (PHASE_TODO when none was
+  // recorded; never PHASE_DONE); PHASE_UNSPECIFIED while it is open. Output only; ignored in
+  // requests.
+  Phase reopen_phase = 21;
 }
 
 // Recurrence is the cadence of a repeating series. Days are calendar days without a time zone.
@@ -878,13 +908,25 @@ message SetPhaseRequest {
     defined_only: true
     not_in: [0]
   }];
+  // Note for the new status: unset applies the default (a phase change clears the note,
+  // completing keeps it); empty clears it; otherwise it becomes the note, trimmed. At most 200
+  // characters as sent (before trimming), one line.
+  optional string note = 4 [
+    (buf.validate.field).string.max_len = 200,
+    (buf.validate.field).cel = {
+      id: "set_phase.note.one_line"
+      message: "note must be a single line"
+      expression: "!this.matches('[\\r\\n\\v\\f\\u0085\\u2028\\u2029]')"
+    }
+  ];
 }
 
 // SetPhaseResponse is the outcome of SetPhase.
 message SetPhaseResponse {
   // The task after the command.
   Task task = 1;
-  // Revision after the command; unchanged when the phase was already the requested one.
+  // Revision after the command; unchanged when the task already had that phase and note (no
+  // undo step).
   uint64 revision = 2;
   // Tasks the command changed: the task and every subtask or parent it changed with it, in
   // their new state, with their links and blocked state, and the next occurrence a PHASE_DONE
@@ -895,6 +937,39 @@ message SetPhaseResponse {
   // Repeating series of the tasks in this message (and the series the command created or
   // changed), each once.
   repeated Series series = 4;
+}
+
+// SetStatusNoteRequest sets or clears the status note of a task.
+message SetStatusNoteRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task whose status note changes.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+  // New note, required; empty clears it. At most 200 characters as sent (before trimming), one
+  // line; the server trims it. Omitting the field is INVALID_ARGUMENT.
+  optional string note = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 200,
+    (buf.validate.field).cel = {
+      id: "set_status_note.note.one_line"
+      message: "note must be a single line"
+      expression: "!this.matches('[\\r\\n\\v\\f\\u0085\\u2028\\u2029]')"
+    }
+  ];
+}
+
+// SetStatusNoteResponse is the outcome of SetStatusNote.
+message SetStatusNoteResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task already had that note (no undo step).
+  uint64 revision = 2;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 3;
 }
 
 // MoveTaskRequest places a task in a day's order.

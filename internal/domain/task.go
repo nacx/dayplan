@@ -45,16 +45,20 @@ const (
 	PhaseWaitingFeedback // waiting for feedback
 	PhaseWaitingReview   // waiting for review
 	PhaseFollowUp        // needs follow-up
+	PhaseBlocked         // blocked by something outside the app; open (not done)
 )
 
 // Valid reports whether p is one of the defined phases.
-func (p Phase) Valid() bool { return p >= PhaseTodo && p <= PhaseFollowUp }
+func (p Phase) Valid() bool { return p >= PhaseTodo && p <= PhaseBlocked }
 
 // MaxTitleLen is the maximum length of a task title, in characters (Unicode code points).
 const MaxTitleLen = 1000
 
 // MaxNotesLen is the maximum length of a task's notes, in characters (Unicode code points).
 const MaxNotesLen = 100_000
+
+// MaxStatusNoteLen is the maximum length of a status note, in characters (Unicode code points).
+const MaxStatusNoteLen = 200
 
 // Task is a unit of work planned for a day. It is a plain value: consumers get copies and
 // change tasks only through commands.
@@ -83,6 +87,13 @@ type Task struct {
 	// SeriesID is the series the task is an occurrence of; "" for none. Kept after the series
 	// stops (its row is gone, so the task reads as plain).
 	SeriesID ID
+	// StatusNote is a one-line note on the task's status (at most MaxStatusNoteLen characters,
+	// trimmed, no line breaks); empty when there is none. An explicit status change clears it;
+	// completing and reopening keep it.
+	StatusNote string
+	// ReopenPhase is the phase a reopen restores: the phase the task had when it was completed.
+	// It is PhaseTodo (the zero value, "none recorded") whenever the task isn't done.
+	ReopenPhase Phase
 }
 
 // Done reports whether the task is completed.
@@ -153,6 +164,14 @@ func (t Task) WithPhase(p Phase, at time.Time) Task {
 	t.CompletedAt = time.Time{}
 	t.CompletedWithParent = false
 	t.UpdatedAt = at
+	return t
+}
+
+// WithStatusNote returns t with the status note set to note (already validated and trimmed),
+// updated at the given instant. Nothing else changes.
+//
+// It is a stub until the status note lands: it returns t unchanged.
+func (t Task) WithStatusNote(_ string, _ time.Time) Task {
 	return t
 }
 

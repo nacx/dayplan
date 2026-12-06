@@ -1,0 +1,100 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package connectapi_test
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
+	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
+	"github.com/nacx/dayplan/internal/adapter/connectapi"
+	"github.com/nacx/dayplan/internal/core"
+	"github.com/nacx/dayplan/internal/testutil"
+)
+
+// TestStatusNoteValidation checks the proto constraints on the status note fields against the
+// pinned protovalidate runtime: max_len counts code points as sent, the one-line CEL rule
+// rejects every line break, and SetStatusNoteRequest.note is required. A request that passes
+// validation reaches the handler, so it fails with any code but INVALID_ARGUMENT here (the
+// task doesn't exist).
+func TestStatusNoteValidation(t *testing.T) {
+	p, err := core.New(context.Background(), nopStore{}, testutil.Fixed(benchNow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, h := connectapi.NewHandler(p)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	client := dayplanv1connect.NewPlannerServiceClient(srv.Client(), srv.URL)
+	id := string(benchID(1))
+
+	str := func(s string) *string { return &s }
+	tests := []struct {
+		name    string
+		note    *string
+		invalid bool
+	}{
+		{"unset", nil, false},
+		{"empty", str(""), false},
+		{"plain", str("waiting on the vendor"), false},
+		{"tab and spaces", str("\tpadded  "), false},
+		{"200 code points", str(strings.Repeat("a", 200)), false},
+		{"200 astral code points", str(strings.Repeat("😀", 200)), false},
+		{"201 code points", str(strings.Repeat("a", 201)), true},
+		{"201 astral code points", str(strings.Repeat("😀", 201)), true},
+		{"201 before trimming", str(" " + strings.Repeat("a", 200)), true},
+		{"carriage return", str("a\rb"), true},
+		{"line feed", str("a\nb"), true},
+		{"vertical tab", str("a\vb"), true},
+		{"form feed", str("a\fb"), true},
+		{"next line U+0085", str("a\u0085b"), true},
+		{"line separator U+2028", str("a b"), true},
+		{"paragraph separator U+2029", str("a b"), true},
+	}
+	for _, tt := range tests {
+		t.Run("SetPhase/"+tt.name, func(t *testing.T) {
+			_, err := client.SetPhase(context.Background(), connect.NewRequest(&dayplanv1.SetPhaseRequest{
+				ClientId: "c", TaskId: id, Phase: dayplanv1.Phase_PHASE_BLOCKED, Note: tt.note,
+			}))
+			checkInvalid(t, err, tt.invalid)
+		})
+		t.Run("SetStatusNote/"+tt.name, func(t *testing.T) {
+			_, err := client.SetStatusNote(context.Background(), connect.NewRequest(&dayplanv1.SetStatusNoteRequest{
+				ClientId: "c", TaskId: id, Note: tt.note,
+			}))
+			// The note is required on SetStatusNote: omitting it is INVALID_ARGUMENT.
+			checkInvalid(t, err, tt.invalid || tt.note == nil)
+		})
+	}
+}
+
+// checkInvalid fails unless err is INVALID_ARGUMENT exactly when invalid is set. A valid request
+// still fails further on (unknown task, or a handler not implemented yet).
+func checkInvalid(t *testing.T, err error, invalid bool) {
+	t.Helper()
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
+		t.Fatalf("got %v, want a Connect error", err)
+	}
+	if got := ce.Code() == connect.CodeInvalidArgument; got != invalid {
+		t.Errorf("got %v, want INVALID_ARGUMENT %v", ce, invalid)
+	}
+}

@@ -184,7 +184,8 @@ func TestPhaseValid(t *testing.T) {
 		{PhaseWaitingFeedback, true},
 		{PhaseWaitingReview, true},
 		{PhaseFollowUp, true},
-		{6, false},
+		{PhaseBlocked, true},
+		{7, false},
 	}
 	for _, tt := range tests {
 		if got := tt.p.Valid(); got != tt.want {
