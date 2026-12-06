@@ -19,6 +19,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
 import { addDays, dayKey, toPbDate } from "./day";
+import { completed, reopened, withPhase } from "./phase";
 import { cascade } from "./subtasks";
 
 const today = toPbDate(new Date(2026, 11, 5));
@@ -53,20 +54,10 @@ const doneTreeSeed = () =>
 const staleFlag = () =>
   treeSeed().map((t) => (t.id === "S2" ? { ...t, completedWithParent: true } : t));
 
-// The direct changes of the core commands, as the store predicts them (domain.Task).
-const completeNow = (t: Task): Task => ({
-  ...t,
-  phase: Phase.DONE,
-  completedAt: now,
-  completedWithParent: false,
-});
-const reopenNow = (t: Task): Task => ({
-  ...t,
-  phase: Phase.TODO,
-  completedAt: undefined,
-  completedWithParent: false,
-});
-const startNow = (t: Task): Task => ({ ...reopenNow(t), phase: Phase.DOING });
+// The direct changes of the core commands, as the store predicts them (phase.ts, domain.Task).
+const completeNow = (t: Task): Task => completed(t, now);
+const reopenNow = reopened;
+const startNow = (t: Task): Task => withPhase(t, Phase.DOING, now);
 
 /** A task's state as TestTreeComplete checks it: phase, flag, and a completion time iff done. */
 const state = (t: Task) => {
@@ -192,6 +183,28 @@ describe("cascade", () => {
       expect(view.get("R")).toBe(tt.seed.find((t) => t.id === "R"));
     });
   }
+
+  it("reopen a parent restores each subtask it closed to its status and note", () => {
+    // TestTreeReopenRestores: complete P (S1 Blocked with a note), then reopen it.
+    const seed = treeSeed().map((t) =>
+      t.id === "S1" ? { ...t, phase: Phase.BLOCKED, statusNote: "Legal sign-off" } : t,
+    );
+    const done = run(seed, "P", completeNow).view;
+    expect(done.get("S1")).toMatchObject({
+      phase: Phase.DONE,
+      reopenPhase: Phase.BLOCKED,
+      statusNote: "Legal sign-off",
+      completedWithParent: true,
+    });
+    const { view } = run([...done.values()], "P", reopenNow);
+    expect(view.get("S1")).toMatchObject({
+      phase: Phase.BLOCKED,
+      reopenPhase: Phase.UNSPECIFIED,
+      statusNote: "Legal sign-off",
+      completedWithParent: false,
+    });
+    expect(view.get("P")?.phase).toBe(Phase.TODO);
+  });
 
   it("removes a deleted parent's subtree, and only the subtask when one is deleted", () => {
     // TestTreeDelete

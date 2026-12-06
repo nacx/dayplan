@@ -15,10 +15,10 @@
 -->
 
 <!--
-  The status picker: a menu of the six statuses, hung from a task's check. Each item shows its
+  The status picker: a menu of the seven statuses, hung from a task's check. Each item shows its
   number key, the status's check and name, and a tick on the task's current status. The focus
   roves over the items, starting on the current one, and the focused item is the highlighted one.
-  1–6 choose at once; ↑/↓ (no wrap), Home and End move; Enter or a click chooses; Esc or a press
+  1–7 choose at once; ↑/↓ (no wrap), Home and End move; Enter or a click chooses; Esc or a press
   outside closes it (Popover). While it is open, no key but Esc reaches the rest of the app, not
   even a modified one (⌘⌫ must not delete the task behind it); only the keys it uses are
   prevented. Choosing the current status only closes it; any other is handed to the owner, which
@@ -97,7 +97,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="items" onkeydown={keydown} onmousedown={(e) => e.preventDefault()}>
     {#each STATUSES as s, i (s.key)}
-      <!-- The keyboard equivalents of a click are the menu's keys (Enter, 1–6). -->
+      <!-- The keyboard equivalents of a click are the menu's keys (Enter, 1–7). -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div
         bind:this={items[i]}
@@ -147,7 +147,8 @@
     text-align: right;
   }
   /*
-    The row check's looks, inert: To do, In progress, waiting (dashed, its glyph) and Done. A copy
+    The row check's looks, inert: To do, In progress, waiting (dashed, its glyph), Blocked (dashed
+    rose, the circle-slash) and Done. A copy
     of TaskRow's `.check` rules (the row's button keeps its own border, which AC-17 reads): change
     both together.
   */
@@ -184,6 +185,11 @@
     border-style: dashed;
     border-color: var(--text-muted);
     color: var(--text-muted);
+  }
+  .check[data-status="blocked"] {
+    border-style: dashed;
+    border-color: var(--link-blocked);
+    color: var(--link-blocked);
   }
   .name {
     flex: 1;

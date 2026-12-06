@@ -609,6 +609,7 @@ describe("TaskRow status", () => {
       "mixed",
       "Needs follow-up · click to start · right-click for status",
     ],
+    [Phase.BLOCKED, "Blocked", "mixed", "Blocked · click to start · right-click for status"],
     [Phase.DONE, "Done", "true", "Done · click to reopen"],
   ])("names status %i in the check's description and tooltip", (phase, name, checked, tip) => {
     const { check } = statusRow(phase);
@@ -630,10 +631,24 @@ describe("TaskRow status", () => {
     expect(button.tabIndex).toBe(-1);
   });
 
-  it("shows no waiting tag for the other statuses", () => {
+  it("shows Blocked's own glyph in its check and a tag that asks for the picker", async () => {
+    const { check, onstatus, ontoggle, onselect } = statusRow(Phase.BLOCKED);
+    expect(check.dataset.status).toBe("blocked");
+    expect(check.querySelector("svg.blocked")).not.toBeNull();
+    const button = screen.getByRole("button", { name: /^Blocked$/ });
+    expect(button.title).toBe("Blocked · click to change");
+    expect(button.tabIndex).toBe(-1);
+    expect(button.classList.contains("blocked")).toBe(true);
+    await fireEvent.click(button);
+    expect(onstatus).toHaveBeenCalledExactlyOnceWith(check);
+    expect(ontoggle).not.toHaveBeenCalled();
+    expect(onselect).not.toHaveBeenCalled();
+  });
+
+  it("shows no waiting or Blocked tag for the other statuses", () => {
     for (const phase of [Phase.TODO, Phase.DOING, Phase.DONE]) {
       statusRow(phase);
-      for (const tag of ["Feedback", "Review", "Follow-up"]) {
+      for (const tag of ["Feedback", "Review", "Follow-up", "Blocked"]) {
         expect(screen.queryByRole("button", { name: tag })).toBeNull();
       }
       cleanup();

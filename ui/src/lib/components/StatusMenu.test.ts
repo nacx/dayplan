@@ -26,6 +26,7 @@ const NAMES = [
   "Waiting for feedback",
   "Waiting for review",
   "Needs follow-up",
+  "Blocked",
   "Done",
 ];
 
@@ -64,7 +65,7 @@ describe("StatusMenu", () => {
     document.body.replaceChildren();
   });
 
-  it("is a menu named after the task, owning six radio items in order", () => {
+  it("is a menu named after the task, owning seven radio items in order", () => {
     show();
     const menu = screen.getByRole("menu", { name: "Status of Send proposal" });
     const items = screen.getAllByRole("menuitemradio");
@@ -89,7 +90,8 @@ describe("StatusMenu", () => {
     ["3", Phase.WAITING_FOR_FEEDBACK],
     ["4", Phase.WAITING_FOR_REVIEW],
     ["5", Phase.NEEDS_FOLLOW_UP],
-    ["6", Phase.DONE],
+    ["6", Phase.BLOCKED],
+    ["7", Phase.DONE],
   ])("chooses with the number key %s (from In progress)", async (key, phase) => {
     const { onchoose, onclose } = show(Phase.DOING);
     await press(key);
@@ -99,6 +101,16 @@ describe("StatusMenu", () => {
     } else {
       expect(onchoose).toHaveBeenCalledExactlyOnceWith(phase);
       expect(onclose).not.toHaveBeenCalled();
+    }
+  });
+
+  it("draws each status's check, Blocked with its own circle-slash glyph", () => {
+    show();
+    const check = (name: string) => item(name).querySelector(".check");
+    expect(check("Blocked")?.getAttribute("data-status")).toBe("blocked");
+    expect(check("Blocked")?.querySelector("svg.blocked")).not.toBeNull();
+    for (const name of NAMES.filter((n) => n !== "Blocked")) {
+      expect(check(name)?.querySelector("svg.blocked")).toBeNull();
     }
   });
 

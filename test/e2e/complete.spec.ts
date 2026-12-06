@@ -16,7 +16,7 @@
 
 // AC-17: completing a task, with a grace period before it hides.
 import type { Locator, Page } from "@playwright/test";
-import { addTasks, expect, test } from "./fixtures";
+import { addTasks, expect, expectTitles, test } from "./fixtures";
 
 /** Whether the element's text is greyed out (drawn in another colour than body text). */
 function greyed(el: Locator): Promise<boolean> {
@@ -98,19 +98,22 @@ test("clicking the check twice completes a task: first in progress, then done", 
 
   await check("Two").click(); // in progress
   await check("Two").click(); // done
-  await check("Two").click(); // a mis-click, taken back within the grace period: open again
+  // A mis-click, taken back within the grace period: open again, back in the status it was
+  // completed from (blocker-reason AC-10: reopening restores it, here In progress).
+  await check("Two").click();
   await page.waitForTimeout(1000);
-  await expect(rows).toHaveText(["One", "Two"]);
-  await expect(check("Two")).toHaveAttribute("aria-checked", "false");
+  await expectTitles(rows, ["One", "Two"]);
+  await expect(check("Two")).toHaveAttribute("aria-checked", "mixed");
+  await expect(check("Two")).toHaveAccessibleDescription("In progress");
 
   await check("One").click();
   await expect(check("One")).toHaveAttribute("aria-checked", "mixed");
   await check("One").click();
   await expect(check("One")).toBeChecked();
   await expect.poll(() => greyed(rows.getByText("One"))).toBe(true);
-  await expect(rows).toHaveText(["Two"]);
+  await expectTitles(rows, ["Two"]);
 
   await expect.poll(completed).toBe(2);
   await page.reload();
-  await expect(rows).toHaveText(["Two"]);
+  await expectTitles(rows, ["Two"]);
 });

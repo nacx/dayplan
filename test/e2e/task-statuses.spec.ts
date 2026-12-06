@@ -110,7 +110,7 @@ test("each status has its description, tooltip and tag", async ({ page }) => {
     for (const other of waiting.filter((o) => o !== s)) {
       await expect(r.getByRole("button", { name: other.tag, exact: true })).toHaveCount(0);
     }
-    await expect(r.getByRole("button", { name: "Blocked" })).toHaveCount(0);
+    await expect(r.getByRole("button", { name: /^Blocked by/ })).toHaveCount(0);
     // Its own glyph, in a dashed outline.
     await expect(check(page, s.title)).toHaveCSS("border-top-style", "dashed");
   }
@@ -119,7 +119,7 @@ test("each status has its description, tooltip and tag", async ({ page }) => {
 });
 
 // AC-15: on a task in Needs follow-up, Space and `s` start it, `x` completes it, and `x` again
-// reopens it to To do, not to its earlier waiting status.
+// reopens it to its earlier waiting status (amended by blocker-reason AC-10: reopen restores).
 test("Space, s and x on a waiting task", async ({ page }) => {
   const id = await seedTask(page, "Chase legal");
   await setPhase(page, id, "PHASE_NEEDS_FOLLOW_UP");
@@ -144,11 +144,11 @@ test("Space, s and x on a waiting task", async ({ page }) => {
   await expect(c).toHaveAccessibleDescription("Done");
   await expect(c).toBeChecked();
   await page.keyboard.press("x"); // within the grace period: the row is still there
-  await expect(c).toHaveAccessibleDescription("To do");
-  await expect(c).toHaveAttribute("aria-checked", "false");
+  await expect(c).toHaveAccessibleDescription("Needs follow-up");
+  await expect(c).toHaveAttribute("aria-checked", "mixed");
 
   await page.reload();
-  await expect(check(page, "Chase legal")).toHaveAccessibleDescription("To do");
+  await expect(check(page, "Chase legal")).toHaveAccessibleDescription("Needs follow-up");
 });
 
 /** Opens the list on the seeded tasks, with no row selected and the focus out of the bar. */
@@ -157,7 +157,7 @@ async function open(page: Page): Promise<void> {
   await page.getByRole("textbox", { name: "New task" }).blur();
 }
 
-// AC-12: Shift+S opens the picker at the selected task's check, listing the six statuses in order
+// AC-12: Shift+S opens the picker at the selected task's check, listing the seven statuses in order
 // with the current one marked; 4 applies Waiting for review at once, closes the picker and leaves
 // the task selected with the focus in the list.
 test("Shift+S opens the picker and a number chooses", async ({ page }) => {
@@ -175,6 +175,7 @@ test("Shift+S opens the picker and a number chooses", async ({ page }) => {
     /Waiting for feedback/,
     /Waiting for review/,
     /Needs follow-up/,
+    /Blocked/,
     /Done/,
   ]);
   await expect(statusItem(page, "To do")).toHaveAttribute("aria-checked", "true");

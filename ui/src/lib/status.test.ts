@@ -19,24 +19,26 @@ import { Phase } from "../gen/dayplan/v1/planner_pb";
 import { isWaiting, STATUSES, statusInfo } from "./status";
 
 describe("STATUSES", () => {
-  it("lists the six statuses in picker order (index + 1 is the number key)", () => {
+  it("lists the seven statuses in picker order (index + 1 is the number key)", () => {
     expect(STATUSES.map((s) => s.phase)).toEqual([
       Phase.TODO,
       Phase.DOING,
       Phase.WAITING_FOR_FEEDBACK,
       Phase.WAITING_FOR_REVIEW,
       Phase.NEEDS_FOLLOW_UP,
+      Phase.BLOCKED,
       Phase.DONE,
     ]);
   });
 
-  it("names each status, with a short tag for in progress and the waiting ones", () => {
+  it("names each status, with a short tag for in progress, the waiting ones and Blocked", () => {
     expect(STATUSES.map((s) => [s.key, s.name, s.tag])).toEqual([
       ["todo", "To do", ""],
       ["doing", "In progress", "In progress"],
       ["feedback", "Waiting for feedback", "Feedback"],
       ["review", "Waiting for review", "Review"],
       ["followup", "Needs follow-up", "Follow-up"],
+      ["blocked", "Blocked", "Blocked"],
       ["done", "Done", ""],
     ]);
   });

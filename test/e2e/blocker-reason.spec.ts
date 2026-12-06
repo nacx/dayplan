@@ -1,0 +1,290 @@
+/**
+ * Copyright 2026 Ignasi Barrera
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Blocked status and status notes (#28): the Blocked check and tag on a row, the seven statuses in
+// the picker, reopening that restores the earlier status and note, the keys on a Blocked task, a
+// Blocked task that is edited, moved, nested and linked like any other, and the rollback of a
+// status change the core rejects. The note is seeded through the API (fixtures setStatusNote) and
+// read back from the core where the row doesn't show it yet.
+//
+// Accessible names these specs rely on: rows are options named by title; the check is the
+// checkbox "Done", described by its status's name; a Blocked task's tag is the button "Blocked"
+// (the link glyph is "Blocked by N task(s)", so tags match exactly); the picker is the menu
+// "Status of <title>" with one menuitemradio per status.
+import type { Locator, Page } from "@playwright/test";
+import {
+  expect,
+  failNextWrites,
+  glyphs,
+  NOW,
+  pbDate,
+  rpc,
+  seedTask,
+  selectRow,
+  setDelay,
+  setPhase,
+  setStatusNote,
+  statusItem,
+  statusMenu,
+  test,
+} from "./fixtures";
+
+/** The day list's row titled `title`. */
+function row(page: Page, title: string): Locator {
+  return page.getByRole("listbox", { name: "Tasks" }).getByRole("option").filter({
+    hasText: title,
+  });
+}
+
+/** The check of the row titled `title`. */
+function check(page: Page, title: string): Locator {
+  return row(page, title).getByRole("checkbox", { name: "Done" });
+}
+
+/** The Blocked status tag of `r` (exact: the link glyph's name starts with "Blocked" too). */
+function blockedTag(r: Locator): Locator {
+  return r.getByRole("button", { name: "Blocked", exact: true });
+}
+
+/** Task `id`'s status and note as the core has it today: `PHASE_…:note`. */
+async function coreStatus(page: Page, id: string): Promise<string> {
+  const day = pbDate(NOW.slice(0, 10));
+  const res = await rpc<{ tasks?: { id: string; phase?: string; statusNote?: string }[] }>(
+    page,
+    "GetSnapshot",
+    { from: day, to: day },
+  );
+  const t = res.tasks?.find((t) => t.id === id);
+  return `${t?.phase ?? ""}:${t?.statusNote ?? ""}`;
+}
+
+/** Whether `el`'s top border is drawn in --link-blocked (computed through a probe element). */
+function isLinkBlocked(el: Element): boolean {
+  const probe = document.createElement("span");
+  probe.style.color = "var(--link-blocked)";
+  el.append(probe);
+  const want = getComputedStyle(probe).color;
+  probe.remove();
+  return getComputedStyle(el).borderTopColor === want;
+}
+
+/** Seeds a task in Blocked with `note` (under the seed client) and returns its ID. */
+async function seedBlocked(page: Page, title: string, note: string): Promise<string> {
+  const id = await seedTask(page, title);
+  await setPhase(page, id, "PHASE_BLOCKED");
+  if (note) await setStatusNote(page, id, note);
+  return id;
+}
+
+/** Opens the list on the seeded tasks, with the focus out of the bar and `title` selected. */
+async function open(page: Page, title: string): Promise<void> {
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "New task" }).blur();
+  await selectRow(page, title);
+}
+
+// AC-16: the picker lists the seven statuses with keys 1–7, Blocked before Done with its own
+// glyph, and marks the current one. The row shows a Blocked task's own check and tag, and a click
+// on the tag opens the picker on it.
+test("the picker lists seven statuses and a Blocked row shows its check and tag", async ({
+  page,
+}) => {
+  await seedTask(page, "Book flights");
+  await seedBlocked(page, "Sign the order form", "");
+  await open(page, "Book flights");
+
+  await page.keyboard.press("Shift+S");
+  const menu = statusMenu(page);
+  await expect(menu.getByRole("menuitemradio")).toHaveText([
+    /^\s*1\s*To do/,
+    /^\s*2\s*In progress/,
+    /^\s*3\s*Waiting for feedback/,
+    /^\s*4\s*Waiting for review/,
+    /^\s*5\s*Needs follow-up/,
+    /^\s*6\s*Blocked/,
+    /^\s*7\s*Done/,
+  ]);
+  await expect(statusItem(page, "To do")).toHaveAttribute("aria-checked", "true");
+  const glyph = statusItem(page, "Blocked").locator(".check");
+  await expect(glyph).toHaveAttribute("data-status", "blocked");
+  await expect(glyph).toHaveCSS("border-top-style", "dashed");
+  await expect(glyph.locator("svg circle")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  const c = check(page, "Sign the order form");
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await expect(c).toHaveAttribute("aria-checked", "mixed");
+  await expect(c).toHaveAttribute("title", "Blocked · click to start · right-click for status");
+  await expect(c).toHaveCSS("border-top-style", "dashed");
+  // The rose of the link blocker (--link-blocked), not the waiting statuses' muted outline.
+  await expect.poll(() => c.evaluate(isLinkBlocked)).toBe(true);
+  const tag = blockedTag(row(page, "Sign the order form"));
+  await expect(tag).toBeVisible();
+  await expect(tag).toHaveAttribute("title", "Blocked · click to change");
+  await expect(glyphs(page, "Sign the order form").blocked).toHaveCount(0);
+
+  await tag.click();
+  await expect(menu).toHaveAccessibleName("Status of Sign the order form");
+  await expect(statusItem(page, "Blocked")).toHaveAttribute("aria-checked", "true");
+  await expect(statusItem(page, "Blocked")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+});
+
+// AC-10: a task completed from Blocked with the note "Legal sign-off" reopens Blocked with that
+// note, with `x`, Space or a click on the check; a task completed from In progress reopens In
+// progress.
+test("reopening restores the status and the note", async ({ page }) => {
+  const id = await seedBlocked(page, "Sign the order form", "Legal sign-off");
+  const doing = await seedTask(page, "Draft roadmap");
+  await setPhase(page, doing, "PHASE_DOING");
+  await open(page, "Sign the order form");
+  const c = check(page, "Sign the order form");
+
+  await page.keyboard.press("x");
+  await expect(c).toHaveAccessibleDescription("Done");
+  await page.keyboard.press("x"); // within the grace period: the row is still there
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await expect(blockedTag(row(page, "Sign the order form"))).toBeVisible();
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off");
+
+  await page.keyboard.press("x");
+  await expect(c).toHaveAccessibleDescription("Done");
+  await page.keyboard.press("Space");
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off");
+
+  await page.keyboard.press("x");
+  await expect(c).toHaveAccessibleDescription("Done");
+  await c.click();
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off");
+
+  await selectRow(page, "Draft roadmap");
+  const d = check(page, "Draft roadmap");
+  await page.keyboard.press("x");
+  await expect(d).toHaveAccessibleDescription("Done");
+  await page.keyboard.press("x");
+  await expect(d).toHaveAccessibleDescription("In progress");
+
+  await page.reload();
+  await expect(check(page, "Sign the order form")).toHaveAccessibleDescription("Blocked");
+  await expect(check(page, "Draft roadmap")).toHaveAccessibleDescription("In progress");
+});
+
+// AC-14: on a Blocked task with a note, Space and `s` make it In progress with no note; `x` makes
+// it Done with the note kept.
+test("Space, s and x on a Blocked task", async ({ page }) => {
+  const id = await seedBlocked(page, "Sign the order form", "Legal sign-off");
+  await open(page, "Sign the order form");
+  const c = check(page, "Sign the order form");
+
+  await page.keyboard.press("Space");
+  await expect(c).toHaveAccessibleDescription("In progress");
+  await expect(blockedTag(row(page, "Sign the order form"))).toHaveCount(0);
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_DOING:");
+
+  await setPhase(page, id, "PHASE_BLOCKED");
+  await setStatusNote(page, id, "Legal sign-off");
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await page.keyboard.press("s");
+  await expect(c).toHaveAccessibleDescription("In progress");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_DOING:");
+
+  await setPhase(page, id, "PHASE_BLOCKED");
+  await setStatusNote(page, id, "Legal sign-off");
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await page.keyboard.press("x");
+  await expect(c).toHaveAccessibleDescription("Done");
+  await expect(c).toBeChecked();
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_DONE:Legal sign-off");
+});
+
+// AC-18: a Blocked task's title can be edited, it can be moved, nested and linked, and completed,
+// as any other task; it stays Blocked with its note throughout.
+test("a Blocked task is not locked", async ({ page }) => {
+  await seedTask(page, "Buy paint");
+  await seedTask(page, "Plan the week");
+  const id = await seedBlocked(page, "Sign the order form", "Legal sign-off");
+  await open(page, "Sign the order form");
+  const rows = page.getByRole("listbox", { name: "Tasks" }).getByRole("option");
+
+  // Edit the title.
+  await page.keyboard.press("Enter");
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" now");
+  await page.keyboard.press("Enter"); // the last row: commits and focuses the bar
+  await expect(title).toHaveCount(0);
+  await expect(row(page, "Sign the order form now")).toHaveCount(1);
+  const c = check(page, "Sign the order form now");
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await page.getByRole("textbox", { name: "New task" }).blur();
+  await selectRow(page, "Sign the order form now");
+
+  // Move it up within the day.
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(rows.nth(1)).toHaveAccessibleName("Sign the order form now");
+
+  // Nest it under the task above, and back.
+  await page.keyboard.press("Tab");
+  await expect(row(page, "Buy paint").getByRole("button", { name: /subtasks done/ })).toHaveCount(
+    1,
+  );
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await page.keyboard.press("Shift+Tab");
+  await expect(row(page, "Buy paint").getByRole("button", { name: /subtasks done/ })).toHaveCount(
+    0,
+  );
+
+  // Link it: blocked by Buy paint.
+  await page.keyboard.press("l");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("combobox")).toBeFocused();
+  await page.keyboard.type("paint");
+  await expect(dialog.getByRole("option").filter({ hasText: "Buy paint" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(glyphs(page, "Sign the order form now").blocked).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off");
+
+  // Complete it.
+  await page.keyboard.press("x");
+  await expect(c).toHaveAccessibleDescription("Done");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_DONE:Legal sign-off");
+});
+
+// AC-24: a status change on a Blocked task shows at once; when the core rejects it, the row goes
+// back to Blocked (its note untouched) and the quiet notice shows.
+test("a rejected status change is rolled back with the notice", async ({ page }) => {
+  const id = await seedBlocked(page, "Sign the order form", "Legal sign-off");
+  await open(page, "Sign the order form");
+  const c = check(page, "Sign the order form");
+  await setDelay(page, 500);
+  await failNextWrites(page, 1);
+
+  await page.keyboard.press("Space");
+  await expect(c).toHaveAccessibleDescription("In progress"); // before the core answers
+  await expect(page.getByRole("status")).toHaveText("Couldn't save — change reverted");
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await expect(blockedTag(row(page, "Sign the order form"))).toBeVisible();
+  await setDelay(page, 0);
+  expect(await coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off");
+});

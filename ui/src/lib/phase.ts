@@ -30,24 +30,52 @@ export function isDone(t: Task): boolean {
   return t.phase === Phase.DONE;
 }
 
+/** Whether `p` is Blocked: open, and counts as blocked (Task.blocked) without blocking others. */
+export const isBlockedStatus = (p: Phase): boolean => p === Phase.BLOCKED;
+
 /**
  * domain.Task.Complete: done at `at`, completedWithParent cleared (a parent's completion sets it
- * afterwards).
+ * afterwards). It records the phase it leaves in reopenPhase (unless it is done already, which
+ * keeps the recorded one) and keeps the status note.
  */
 export function completed(t: Task, at: Timestamp): Task {
-  return { ...t, phase: Phase.DONE, completedAt: at, completedWithParent: false };
-}
-
-/** domain.Task.Reopen: to do, no completion time, completedWithParent cleared. */
-export function reopened(t: Task): Task {
-  return { ...t, phase: Phase.TODO, completedAt: undefined, completedWithParent: false };
+  const reopenPhase = isDone(t) ? t.reopenPhase : t.phase;
+  return { ...t, phase: Phase.DONE, reopenPhase, completedAt: at, completedWithParent: false };
 }
 
 /**
- * domain.Task.WithPhase: DONE is completed(t, at); any other phase reopens it (no completion
- * time, completedWithParent cleared). The caller handles p === t.phase (a no-op).
+ * domain.Task.Reopen: back to the phase recorded at completion (To do when none was, or when
+ * it reads UNSPECIFIED), no completion time, completedWithParent cleared, the status note kept.
+ * reopenPhase reads UNSPECIFIED again, as the core sends it for an open task.
+ */
+export function reopened(t: Task): Task {
+  return {
+    ...t,
+    phase: t.reopenPhase || Phase.TODO,
+    reopenPhase: Phase.UNSPECIFIED,
+    completedAt: undefined,
+    completedWithParent: false,
+  };
+}
+
+/**
+ * domain.Task.WithPhase (an explicit status): DONE is completed(t, at); any other phase reopens it
+ * (no completion time, completedWithParent cleared), clears the status note and resets
+ * reopenPhase. The caller handles p === t.phase (a no-op, which keeps the note).
  */
 export function withPhase(t: Task, p: Phase, at: Timestamp): Task {
   if (p === Phase.DONE) return completed(t, at);
-  return { ...t, phase: p, completedAt: undefined, completedWithParent: false };
+  return {
+    ...t,
+    phase: p,
+    statusNote: "",
+    reopenPhase: Phase.UNSPECIFIED,
+    completedAt: undefined,
+    completedWithParent: false,
+  };
+}
+
+/** domain.Task.WithStatusNote: the status note set to `note` (already trimmed); nothing else. */
+export function withStatusNote(t: Task, note: string): Task {
+  return { ...t, statusNote: note };
 }

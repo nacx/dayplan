@@ -27,7 +27,13 @@ const today = toPbDate(new Date());
 const task = (
   id: string,
   rank: string,
-  init: { phase?: Phase; priority?: Priority; parentId?: string } = {},
+  init: {
+    phase?: Phase;
+    priority?: Priority;
+    parentId?: string;
+    statusNote?: string;
+    reopenPhase?: Phase;
+  } = {},
 ) => create(TaskSchema, { id, rank, title: id, day: today, ...init });
 
 /** An answer that never comes: the store keeps its prediction, which is what the tests read. */
@@ -57,6 +63,7 @@ async function setup(...initial: ReturnType<typeof task>[]) {
       stopTask: pending("stop"),
       setPriority: pending("priority"),
       setPhase: pending("phase"),
+      setStatusNote: pending("note"),
       deleteTask: pending("delete"),
     });
   });
@@ -80,14 +87,14 @@ afterEach(() => {
 });
 
 describe("rowActions status", () => {
-  it("cycle moves open → in progress → done → open", async () => {
+  it("cycle moves open → in progress → done → back to in progress (reopen restores)", async () => {
     const { actions, get } = await setup(task("a", "1"));
     const phases = [];
     for (let i = 0; i < 3; i++) {
       actions.cycle(get("a"));
       phases.push(get("a").phase);
     }
-    expect(phases).toEqual([Phase.DOING, Phase.DONE, Phase.TODO]);
+    expect(phases).toEqual([Phase.DOING, Phase.DONE, Phase.DOING]);
   });
 
   it.each([
@@ -100,6 +107,9 @@ describe("rowActions status", () => {
     ["cycle", Phase.WAITING_FOR_FEEDBACK, Phase.DOING, "start"],
     ["toggleDoing", Phase.WAITING_FOR_REVIEW, Phase.DOING, "start"],
     ["toggleDone", Phase.NEEDS_FOLLOW_UP, Phase.DONE, "complete"],
+    ["cycle", Phase.BLOCKED, Phase.DOING, "start"],
+    ["toggleDoing", Phase.BLOCKED, Phase.DOING, "start"],
+    ["toggleDone", Phase.BLOCKED, Phase.DONE, "complete"],
   ] as const)("%s from phase %d goes to %d (%s)", async (action, from, to, rpc) => {
     const { actions, get, sent } = await setup(task("a", "1", { phase: from }));
     actions[action](get("a"));
@@ -117,12 +127,56 @@ describe("rowActions status", () => {
     await vi.waitFor(() => expect(sent).toEqual(["phase"]));
   });
 
+  // AC-14: Space and s clear a Blocked task's note on the way to In progress; x keeps it.
+  it.each([
+    ["cycle", Phase.DOING, ""],
+    ["toggleDoing", Phase.DOING, ""],
+    ["toggleDone", Phase.DONE, "Legal sign-off"],
+  ] as const)("%s from Blocked: %d with note %j", async (action, phase, note) => {
+    const init = { phase: Phase.BLOCKED, statusNote: "Legal sign-off" };
+    const { actions, get } = await setup(task("a", "1", init));
+    actions[action](get("a"));
+    expect(get("a").phase).toBe(phase);
+    expect(get("a").statusNote).toBe(note);
+  });
+
+  // AC-10: x or Space on a task completed from Blocked restores Blocked and its note.
+  it.each(["toggleDone", "cycle"] as const)("%s reopens to the recorded status", async (action) => {
+    const init = { phase: Phase.DONE, statusNote: "Legal sign-off", reopenPhase: Phase.BLOCKED };
+    const { actions, get, sent } = await setup(task("a", "1", init));
+    actions[action](get("a"));
+    expect(get("a").phase).toBe(Phase.BLOCKED);
+    expect(get("a").statusNote).toBe("Legal sign-off");
+    await vi.waitFor(() => expect(sent).toEqual(["uncomplete"]));
+  });
+
+  it("setPhase with a note sends one SetPhase, and on the current status edits the note", async () => {
+    const { actions, get, sent } = await setup(task("a", "1", { phase: Phase.DOING }));
+    actions.setPhase(get("a"), Phase.BLOCKED, " Legal sign-off ");
+    expect(get("a").phase).toBe(Phase.BLOCKED);
+    expect(get("a").statusNote).toBe("Legal sign-off");
+    actions.setPhase(get("a"), Phase.BLOCKED, "Ana");
+    expect(get("a").statusNote).toBe("Ana");
+    // The note edit queues behind the first answer, which never comes here.
+    await vi.waitFor(() => expect(sent).toEqual(["phase"]));
+  });
+
+  it("saveStatusNote sets the note and keeps the status", async () => {
+    const { actions, get, sent } = await setup(task("a", "1", { phase: Phase.WAITING_FOR_REVIEW }));
+    actions.saveStatusNote(get("a"), "Ana's review");
+    expect(get("a").phase).toBe(Phase.WAITING_FOR_REVIEW);
+    expect(get("a").statusNote).toBe("Ana's review");
+    await vi.waitFor(() => expect(sent).toEqual(["note"]));
+  });
+
   it("does nothing for a task that is gone", async () => {
     const { actions, sent } = await setup(task("a", "1"));
     const gone = task("b", "2");
     actions.cycle(gone);
     actions.toggleDone(gone);
     actions.setPhase(gone, Phase.DONE);
+    actions.setPhase(gone, Phase.BLOCKED, "n");
+    actions.saveStatusNote(gone, "n");
     actions.cyclePriority(gone, 1);
     actions.commit(gone, "B");
     actions.saveNotes(gone, "n", "s");

@@ -15,14 +15,15 @@
 -->
 
 <!--
-  One task in a list: the check (a waiting status draws its own glyph in a dashed check; a right-
-  click or Ctrl+click asks for the status picker), its priority dot right after it (a click cycles
-  it; with no priority, a faint empty ring; an inert slot of the same size while the title is
-  edited, so the title never moves), the title (edited in place, matches of a filter marked), a
-  carried-over glyph when it is from an earlier day, a link glyph (a button, rose when blocked, blue
-  when linked, and faint on the row the user is on when it has no links, that opens or closes the
-  link popover on the row), a quiet tag naming the status when in progress or waiting (a waiting tag
-  is a button that asks for the status picker), a notes glyph when it has notes (a button, named
+  One task in a list: the check (a waiting status draws its own glyph in a dashed check, Blocked
+  the circle-slash in a dashed rose one; a right-click or Ctrl+click asks for the status picker),
+  its priority dot right after it (a click cycles it; with no priority, a faint empty ring; an
+  inert slot of the same size while the title is edited, so the title never moves), the title
+  (edited in place, matches of a filter marked), a carried-over glyph when it is from an earlier
+  day, a link glyph (a button, rose when blocked, blue when linked, and faint on the row the user
+  is on when it has no links, that opens or closes the link popover on the row), a quiet tag
+  naming the status when in progress, waiting or Blocked (a waiting or Blocked tag is a button
+  that asks for the status picker), a notes glyph when it has notes (a button, named
   "Show notes", that expands or collapses the row like the disclosure and reports whether it is
   expanded), its reminder as a chip with the time at the right edge (in the accent within the next
   hour; with no reminder, a quiet bell in the same spot on the row the user is on or hovers), and,
@@ -62,7 +63,13 @@
   import { priorityLabel } from "../priority";
   import { cadenceText, type Rule } from "../recurrence";
   import { isWaiting, statusInfo } from "../status";
-  import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
+  import {
+    isBlockedStatus,
+    isDoing,
+    isDone,
+    MAX_NOTES_LEN,
+    MAX_TITLE_LEN,
+  } from "../stores/tasks.svelte";
   import { isSoon, reminderLabel, reminderWhen } from "../time";
   import NotesView from "./NotesView.svelte";
   import StatusGlyph from "./StatusGlyph.svelte";
@@ -245,6 +252,8 @@
   const status = $derived(statusInfo(task.phase));
   /** Waiting for feedback, for review or needing follow-up: open, with its own glyph and tag. */
   const waiting = $derived(isWaiting(task.phase));
+  /** Blocked by something outside the app: open, with its own glyph and rose tag. */
+  const blockedStatus = $derived(isBlockedStatus(task.phase));
   /**
    * The row shows its affordances: always in a list, only while selected in a calendar cell. A
    * compact row doesn't render the ones it hides, so a month of cells stays light (AC-6).
@@ -594,7 +603,7 @@
       type="button"
       class="check"
       role="checkbox"
-      aria-checked={done ? "true" : doing || waiting ? "mixed" : "false"}
+      aria-checked={done ? "true" : doing || waiting || blockedStatus ? "mixed" : "false"}
       aria-label="Done"
       aria-description={status.name}
       title={checkTip}
@@ -672,10 +681,12 @@
     {/if}
     {#if doing && !editing && full}
       <span class="tag">In progress</span>
-    {:else if waiting && !editing && full}
+    {:else if (waiting || blockedStatus) && !editing && full}
       <button
         type="button"
-        class="tag waiting"
+        class="tag"
+        class:waiting
+        class:blocked={blockedStatus}
         title="{status.name} · click to change"
         tabindex="-1"
         onclick={(e) => {
@@ -1116,6 +1127,20 @@
     :global(svg) {
     display: block;
   }
+  /* Blocked: the waiting statuses' dashed outline in the rose of the link blocker, its glyph. */
+  .check[data-status="blocked"] {
+    border: var(--glyph-stroke) dashed var(--link-blocked);
+    color: var(--link-blocked);
+  }
+  .check[data-status="blocked"]:hover {
+    border-color: var(--accent);
+  }
+  .check[data-status="blocked"]::after {
+    content: none;
+  }
+  .check[data-status="blocked"] :global(svg) {
+    display: block;
+  }
   /* A parent's done/total, which also shows or hides its subtasks. */
   .count {
     display: inline-flex;
@@ -1165,7 +1190,11 @@
   .tag.waiting {
     color: var(--text-muted);
   }
-  .tag.waiting:hover {
+  /* Blocked's tag: the rose of the link blocker; a click asks for the picker too. */
+  .tag.blocked {
+    color: var(--link-blocked);
+  }
+  .tag:is(.waiting, .blocked):hover {
     text-decoration: underline;
     text-underline-offset: 2px;
   }

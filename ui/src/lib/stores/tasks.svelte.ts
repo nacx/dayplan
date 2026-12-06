@@ -55,7 +55,7 @@ import { loadPref, savePref } from "../prefs";
 import { errors } from "../errors.svelte";
 import { isBlocked, predictLink, predictUnlink } from "../links";
 import type { MoveTarget } from "../order";
-import { completed, isDoing, isDone, reopened, withPhase } from "../phase";
+import { completed, isDoing, isDone, reopened, withPhase, withStatusNote } from "../phase";
 import { rankBetween } from "../rank";
 import { ruleFromProto, ruleToProto, type Rule } from "../recurrence";
 import { cascade } from "../subtasks";
@@ -84,6 +84,12 @@ export const MAX_TITLE_LEN = 1000;
 
 /** The longest notes the core accepts (domain.MaxNotesLen); inputs stop at it. */
 export const MAX_NOTES_LEN = 100_000;
+
+/**
+ * The longest status note the core accepts (domain.MaxStatusNoteLen), in code points. Inputs stop
+ * at it with `maxlength`, which counts UTF-16 units: stricter for astral characters.
+ */
+export const MAX_STATUS_NOTE_LEN = 200;
 
 /** Steps the undo mirror keeps, as the core's history (core.historyLimit). */
 const HISTORY_LIMIT = 100;
@@ -115,7 +121,8 @@ type Op =
   | { kind: "setPriority"; id: string; priority: Priority }
   | { kind: "setReminder"; id: string; at: Date }
   | { kind: "clearReminder"; id: string }
-  | { kind: "setPhase"; id: string; phase: Phase }
+  | { kind: "setPhase"; id: string; phase: Phase; note?: string }
+  | { kind: "setStatusNote"; id: string; note: string }
   | {
       kind: "move";
       id: string;
@@ -592,11 +599,21 @@ export class TaskStore {
   }
 
   /**
-   * Sets a task's phase (status) to any value. Done completes it and leaving Done reopens it,
-   * with the subtask cascade. Setting the phase it already has is a no-op. One undo step.
+   * Sets a task's phase (status) to any value, with the subtask cascade. Done completes it and
+   * keeps its status note; any other phase reopens it and clears the note. `note`, when given,
+   * becomes the note after the change (trimmed; empty clears it), in the same undo step. Setting
+   * the phase and note it already has is a no-op. One undo step.
    */
-  setPhase(id: string, phase: Phase): void {
-    this.#intent(id, { kind: "setPhase", id, phase });
+  setPhase(id: string, phase: Phase, note?: string): void {
+    this.#intent(id, { kind: "setPhase", id, phase, note: note?.trim() });
+  }
+
+  /**
+   * Sets the task's status note (trimmed; empty clears it) without changing its status. Setting
+   * the note it already has is a no-op. One undo step.
+   */
+  setStatusNote(id: string, note: string): void {
+    this.#intent(id, { kind: "setStatusNote", id, note: note.trim() });
   }
 
   /**
@@ -877,8 +894,12 @@ export class TaskStore {
       case "clearReminder":
         return changed(await this.#client.clearReminder({ clientId, taskId: op.id }, opts));
       case "setPhase": {
-        const req = { clientId, taskId: op.id, phase: op.phase };
+        const req = { clientId, taskId: op.id, phase: op.phase, note: op.note };
         return changed(await this.#client.setPhase(req, opts));
+      }
+      case "setStatusNote": {
+        const req = { clientId, taskId: op.id, note: op.note };
+        return changed(await this.#client.setStatusNote(req, opts));
       }
       case "delete": {
         const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
@@ -1063,10 +1084,19 @@ export class TaskStore {
         if (!t.remindAt) return NONE;
         next = { ...t, remindAt: undefined };
         break;
-      case "setPhase":
-        // domain.Task.WithPhase (withPhase): Done completes it; any other phase reopens it.
-        if (t.phase === op.phase) return NONE;
-        next = withPhase(t, op.phase, now);
+      case "setPhase": {
+        // core SetPhase: domain.Task.WithPhase (withPhase) when the phase changes (Done completes
+        // it and keeps the note; any other phase reopens it and clears the note), then the note
+        // when one is sent. The phase and note it already has are a no-op.
+        const newNote = op.note !== undefined && op.note !== t.statusNote;
+        if (t.phase === op.phase && !newNote) return NONE;
+        next = t.phase === op.phase ? t : withPhase(t, op.phase, now);
+        if (op.note !== undefined) next = withStatusNote(next, op.note);
+        break;
+      }
+      case "setStatusNote":
+        if (t.statusNote === op.note) return NONE;
+        next = withStatusNote(t, op.note);
         break;
       case "move":
         next = { ...t, day: op.day, rank: op.rank };
@@ -1506,7 +1536,7 @@ function rankAfter(view: Map<string, Task>, day: PbDate, after: string, parent =
 
 // The phase predicates live in phase.ts (pure helpers use them without the store); re-exported
 // so the store stays their entry point for components and actions.
-export { isDone, isDoing } from "../phase";
+export { isBlockedStatus, isDone, isDoing } from "../phase";
 
 /**
  * Whether the task's series is in `series` (active), wherever the task sits: the core's test for
