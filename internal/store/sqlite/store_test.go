@@ -16,9 +16,13 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,8 +47,8 @@ func TestRoundTrip(t *testing.T) {
 	ts := time.UnixMilli(time.Now().UnixMilli())
 	parent := domain.Task{
 		ID: "p", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "parent", Notes: "n",
-		Priority: domain.PriorityHigh, Phase: domain.PhaseDone,
-		PostponeCount: 2, CreatedAt: ts, UpdatedAt: ts, CompletedAt: ts,
+		Priority: domain.PriorityHigh, Phase: domain.PhaseDone, PostponeCount: 2,
+		CreatedAt: ts, UpdatedAt: ts, CompletedAt: ts, SeriesID: "s",
 	}
 	child := domain.Task{
 		ID: "c", ParentID: "p", Day: parent.Day, Rank: "V", Title: "child", Phase: domain.PhaseDone,
@@ -58,9 +62,9 @@ func TestRoundTrip(t *testing.T) {
 	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"g"}}); err != nil {
 		t.Fatal(err)
 	}
-	// The upsert of an existing row updates both flags too.
-	child.Title, child.CompletedWithParent = "renamed", true
-	parent.Collapsed = true
+	// The upsert of an existing row updates both flags and the series id too.
+	child.Title, child.CompletedWithParent, child.SeriesID = "renamed", true, "s2"
+	parent.Collapsed, parent.SeriesID = true, ""
 	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{parent, child}}); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +192,7 @@ func TestDeleteThenUpsertRoundTrip(t *testing.T) {
 	ts := time.UnixMilli(time.Now().UnixMilli())
 	tk := domain.Task{
 		ID: "x", ParentID: "", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "x", Notes: "notes",
-		Priority: domain.PriorityMedium, Phase: domain.PhaseDone,
+		Priority: domain.PriorityMedium, Phase: domain.PhaseDone, SeriesID: "s",
 		PostponeCount: 3, CreatedAt: ts.Add(-time.Hour), UpdatedAt: ts, CompletedAt: ts,
 	}
 	for _, m := range []core.Mutation{{Insert: []domain.Task{tk}}, {Remove: []domain.ID{"x"}}, {Upsert: []domain.Task{tk}}} {
@@ -415,32 +419,245 @@ func TestReminderRollsBackWithMutation(t *testing.T) {
 	}
 }
 
-func TestSnoozedUntilDayIgnored(t *testing.T) {
-	ctx := context.Background()
-	s, _ := openTemp(t)
-	seedTasks(t, s, "a")
-	// A value written by an older version is neither read nor cleared by an upsert.
-	if _, err := s.db.ExecContext(ctx, "UPDATE tasks SET snoozed_until_day = '2026-12-03' WHERE id = 'a'"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Load(ctx)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("Load = %v, %v; want the task", got, err)
-	}
-	got[0].Title = "renamed"
-	if err := s.Apply(ctx, core.Mutation{Upsert: got}); err != nil {
-		t.Fatal(err)
-	}
-	var day string
-	if err := s.db.QueryRowContext(ctx, "SELECT snoozed_until_day FROM tasks WHERE id = 'a'").Scan(&day); err != nil || day != "2026-12-03" {
-		t.Errorf("snoozed_until_day = %q, %v; want it left alone", day, err)
-	}
-}
-
 func equalTask(a, b domain.Task) bool {
 	return a.ID == b.ID && a.ParentID == b.ParentID && a.Day == b.Day && a.Rank == b.Rank &&
 		a.Title == b.Title && a.Notes == b.Notes && a.Priority == b.Priority && a.Phase == b.Phase &&
-		a.PostponeCount == b.PostponeCount &&
+		a.PostponeCount == b.PostponeCount && a.SeriesID == b.SeriesID &&
 		a.CreatedAt.Equal(b.CreatedAt) && a.UpdatedAt.Equal(b.UpdatedAt) && a.CompletedAt.Equal(b.CompletedAt) &&
 		a.Collapsed == b.Collapsed && a.CompletedWithParent == b.CompletedWithParent
+}
+
+// openAtVersion creates a database at path with the migrations up to version applied, the way
+// a build of that schema left it.
+func openAtVersion(t *testing.T, path string, version int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	files, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(files)
+	for _, f := range files[:version] {
+		body, err := migrations.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(body)); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+	}
+	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// AC-17: a database at the previous schema (0004, with reminders), with a snoozed task, a postpone
+// count and a reminder, keeps every task, its other fields and its reminder through migration
+// 0005; the snooze column is gone.
+func TestMigrationDropsSnooze(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "dayplan.db")
+	openAtVersion(t, path, 4)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, parent_id, day, rank, title, notes, priority, phase,
+		snoozed_until_day, postpone_count, created_at, updated_at, completed_at, deleted_at, collapsed, completed_with_parent)
+		VALUES
+		('p', NULL, '2026-12-01', 'V', 'snoozed', 'n', 3, 1, '2026-12-03', 2, 1000, 2000, NULL, NULL, 1, 0),
+		('c', 'p', '2026-12-01', 'V', 'child', '', 0, 2, NULL, 0, 1000, 3000, 3000, NULL, 0, 1),
+		('g', NULL, '2026-12-02', 'l', 'gone', '', 0, 0, NULL, 0, 1000, 1000, NULL, 4000, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO reminders (task_id, remind_at) VALUES ('p', 5000)"); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	got, err := s.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[domain.ID]domain.Task{
+		"p": {
+			ID: "p", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "snoozed", Notes: "n",
+			Priority: domain.PriorityHigh, Phase: domain.PhaseDoing, PostponeCount: 2,
+			CreatedAt: time.UnixMilli(1000), UpdatedAt: time.UnixMilli(2000), Collapsed: true,
+		},
+		"c": {
+			ID: "c", ParentID: "p", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "child",
+			Phase: domain.PhaseDone, CreatedAt: time.UnixMilli(1000), UpdatedAt: time.UnixMilli(3000),
+			CompletedAt: time.UnixMilli(3000), CompletedWithParent: true,
+		},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("loaded %d tasks, want %d: %+v", len(got), len(want), got)
+	}
+	for _, tk := range got {
+		if !equalTask(tk, want[tk.ID]) {
+			t.Errorf("task %s = %+v, want %+v", tk.ID, tk, want[tk.ID])
+		}
+	}
+	// The soft-deleted task is still stored.
+	var deleted int
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM tasks WHERE id = 'g' AND deleted_at = 4000").Scan(&deleted); err != nil || deleted != 1 {
+		t.Errorf("soft-deleted task: count = %d, %v; want 1", deleted, err)
+	}
+	var snooze int
+	if err := s.db.QueryRowContext(ctx,
+		"SELECT count(*) FROM pragma_table_info('tasks') WHERE name = 'snoozed_until_day'").Scan(&snooze); err != nil || snooze != 0 {
+		t.Errorf("snoozed_until_day columns = %d, %v; want 0", snooze, err)
+	}
+	if series, err := s.LoadSeries(ctx); err != nil || len(series) != 0 {
+		t.Errorf("LoadSeries = %+v, %v; want none", series, err)
+	}
+	if got := loadReminders(t, s); len(got) != 1 || !got["p"].Equal(time.UnixMilli(5000)) {
+		t.Errorf("LoadReminders = %v, want p at 5000 ms", got)
+	}
+}
+
+// loadSeries returns the stored series keyed by ID.
+func loadSeries(t *testing.T, s *Store) map[domain.ID]domain.Series {
+	t.Helper()
+	series, err := s.LoadSeries(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[domain.ID]domain.Series{}
+	for _, sr := range series {
+		out[sr.ID] = sr
+	}
+	return out
+}
+
+func TestSeriesRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s, path := openTemp(t)
+	anchor := domain.NewDay(2026, 12, 1)
+	want := []domain.Series{
+		{ID: "daily", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Anchor: anchor, Open: "a"},
+		{ID: "weekdays", Rule: domain.Rule{Cadence: domain.CadenceWeekdays}, Anchor: anchor, Open: "b"},
+		{ID: "weekly", Rule: domain.Rule{Cadence: domain.CadenceWeekly, Weekdays: 1<<time.Sunday | 1<<time.Saturday}, Anchor: anchor, Open: "c"},
+		{ID: "days", Rule: domain.Rule{Cadence: domain.CadenceEveryNDays, N: 365}, Anchor: anchor, Open: "d"},
+		{ID: "weeks", Rule: domain.Rule{Cadence: domain.CadenceEveryNWeeks, N: 52}, Anchor: anchor, Open: "e"},
+		{ID: "monthly", Rule: domain.Rule{Cadence: domain.CadenceMonthly, DayOfMonth: 31}, Anchor: domain.NewDay(2027, 1, 31), Open: "f"},
+	}
+	if err := s.Apply(ctx, core.Mutation{SeriesUpsert: want}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+
+	s2, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s2.Close() }()
+	got := loadSeries(t, s2)
+	if len(got) != len(want) {
+		t.Fatalf("LoadSeries = %+v, want %+v", got, want)
+	}
+	for _, sr := range want {
+		if got[sr.ID] != sr {
+			t.Errorf("series %s = %+v, want %+v", sr.ID, got[sr.ID], sr)
+		}
+	}
+}
+
+func TestSeriesUpsertReplacesAndRemove(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	first := domain.Series{ID: "s", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Anchor: domain.NewDay(2026, 12, 1), Open: "a"}
+	other := domain.Series{ID: "o", Rule: domain.Rule{Cadence: domain.CadenceWeekdays}, Anchor: domain.NewDay(2026, 12, 1), Open: "o"}
+	if err := s.Apply(ctx, core.Mutation{SeriesUpsert: []domain.Series{first, other}}); err != nil {
+		t.Fatal(err)
+	}
+	changed := domain.Series{ID: "s", Rule: domain.Rule{Cadence: domain.CadenceEveryNWeeks, N: 2}, Anchor: domain.NewDay(2026, 12, 8), Open: "b"}
+	if err := s.Apply(ctx, core.Mutation{SeriesUpsert: []domain.Series{changed}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadSeries(t, s); len(got) != 2 || got["s"] != changed || got["o"] != other {
+		t.Errorf("after upsert: LoadSeries = %+v, want %+v and %+v", got, changed, other)
+	}
+
+	// Removing an absent row is not an error.
+	if err := s.Apply(ctx, core.Mutation{SeriesRemove: []domain.ID{"s", "absent"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadSeries(t, s); len(got) != 1 || got["o"] != other {
+		t.Errorf("after remove: LoadSeries = %+v, want only %+v", got, other)
+	}
+
+	// Removes run before upserts, so a mutation can remove and recreate the same row.
+	if err := s.Apply(ctx, core.Mutation{SeriesRemove: []domain.ID{"s"}, SeriesUpsert: []domain.Series{first}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadSeries(t, s); len(got) != 2 || got["s"] != first {
+		t.Errorf("after remove+upsert: LoadSeries = %+v, want %+v", got, first)
+	}
+}
+
+func TestSeriesWriteRollsBack(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	ok := domain.Series{ID: "ok", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Anchor: domain.NewDay(2026, 12, 1), Open: "a"}
+	bad := domain.Series{ID: "bad", Rule: domain.Rule{Cadence: domain.CadenceEveryNDays, N: 366}, Anchor: domain.NewDay(2026, 12, 1), Open: "b"}
+	tk := domain.Task{ID: "a", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "a", SeriesID: "ok", CreatedAt: time.UnixMilli(1), UpdatedAt: time.UnixMilli(1)}
+	if err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{tk}, SeriesUpsert: []domain.Series{ok, bad}}); err == nil {
+		t.Fatal("Apply with an out-of-range series succeeded")
+	}
+	if got := loadSeries(t, s); len(got) != 0 {
+		t.Errorf("LoadSeries = %+v, want none", got)
+	}
+	if got, err := s.Load(ctx); err != nil || len(got) != 0 {
+		t.Errorf("Load = %+v, %v; want none", got, err)
+	}
+}
+
+func TestLoadSeriesOutOfRange(t *testing.T) {
+	ctx := context.Background()
+	// Bypass the CHECK constraints to simulate rows a newer version (or a bad write) left.
+	for _, row := range []string{
+		"(0, 0, 0, 0)", "(7, 0, 0, 0)", "(259, 0, 0, 0)", // 259 wraps to Daily as an int8
+		"(3, 128, 0, 0)", "(3, -1, 0, 0)", "(4, 0, 366, 0)", "(4, 0, -1, 0)",
+		"(6, 0, 0, 32)", "(6, 0, 0, -1)", "(6, 0, 0, 4294967297)",
+	} {
+		s, _ := openTemp(t)
+		if _, err := s.db.ExecContext(ctx, "PRAGMA ignore_check_constraints = ON"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, "INSERT INTO series (id, anchor_day, open_id, cadence, weekdays, n, day_of_month) "+
+			"VALUES ('s', '2026-12-01', 'a', "+strings.Trim(row, "()")+")"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.LoadSeries(ctx); err == nil {
+			t.Errorf("LoadSeries with %s = %+v, want an error", row, got)
+		}
+	}
+}
+
+// A child whose id sorts before its parent's is inserted in the same mutation as the parent
+// (the core puts parents first).
+func TestInsertChildSortingBeforeParent(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	ts := time.UnixMilli(1)
+	parent := domain.Task{ID: "z", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "parent", SeriesID: "s", CreatedAt: ts, UpdatedAt: ts}
+	child := domain.Task{ID: "a", ParentID: "z", Day: parent.Day, Rank: "V", Title: "child", CreatedAt: ts, UpdatedAt: ts}
+	if err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{parent, child}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load(ctx)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("Load = %+v, %v; want both tasks", got, err)
+	}
 }
