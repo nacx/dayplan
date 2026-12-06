@@ -468,7 +468,7 @@ for (const view of [
     await page.keyboard.press("Shift+S");
     await page.keyboard.press("Tab");
     await expect(noteLine(page)).toHaveValue("Legal sign-off");
-    await page.keyboard.press("Meta+a");
+    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("Budget");
     await page.keyboard.press("Enter");
     await expect(statusMenu(page)).toHaveCount(0);
@@ -498,7 +498,7 @@ test("the row's note and the expanded status line", async ({ page }) => {
 
   // Enter saves and gives the row the focus.
   await line.click();
-  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("Budget");
   await page.keyboard.press("Enter");
   await expect(r).toBeFocused();
@@ -523,7 +523,7 @@ test("the row's note and the expanded status line", async ({ page }) => {
 
   // AC-6: saved empty in place, the note is gone.
   await line.click();
-  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Enter");
   await expect(noteOf(r)).toHaveCount(0);
@@ -538,7 +538,7 @@ test("the row's note and the expanded status line", async ({ page }) => {
   await expect(statusMenu(page)).toHaveAccessibleName("Status of Sign the order form");
   await expect(noteLine(page)).toBeFocused();
   await expect(noteLine(page)).toHaveValue("Legal sign-off");
-  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("   ");
   await page.keyboard.press("Enter");
   await expect(statusMenu(page)).toHaveCount(0);
@@ -644,7 +644,7 @@ for (const view of [
     // The expanded row's status line.
     await page.keyboard.press("Shift+Enter");
     await statusLine(r).click();
-    await page.keyboard.press("Meta+a");
+    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("Budget");
     await page.keyboard.press("Enter");
     await expect(noteOf(r)).toHaveAccessibleName("Note: Budget");
