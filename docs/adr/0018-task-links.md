@@ -17,7 +17,7 @@
 # 18. Task links: live-derived relations on reads
 
 **Status:** accepted (2026-12-02), refines [0011](0011-api-pagination-and-intent-rpcs.md) and
-[0013](0013-undo-steps.md)
+[0013](0013-undo-steps.md); amended by [0025](0025-status-notes-and-reopen-restore.md): a task whose status is Blocked is blocked too
 
 **Context.** Tasks can wait on other tasks: a hard "blocked by" link or a soft "depends on" link.
 Blocked is derived, a hard link must never close a cycle, and a deleted task's links must be
@@ -43,7 +43,8 @@ at most 20 results and nobody pages through them.
 - **Derived relations on reads.** Blocked (any live blocks prerequisite unfinished) and each
   task's live links are derived by the core, never stored, and carried on every `Task` the API
   returns. `apply` widens each change event with the live neighbours whose relations changed, so
-  a completed blocker streams its dependents.
+  a completed blocker streams its dependents. *(Amended by ADR 0025: a task is also blocked while
+  its own status is Blocked; that status never blocks its dependents.)*
 - **Related tasks.** Each `GetSnapshot` page carries `related`: the live tasks at the other end of
   the page's links that aren't in the page. It is bounded by the page's links, not by
   `page_size`.

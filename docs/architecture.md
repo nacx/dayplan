@@ -98,8 +98,8 @@ Each seam has one implementation today; the interface exists because a second is
 ## Domain model
 
 `tasks`: `id`, `parent_id` (subtasks), `day` (subtasks carry their parent's), `rank`, `title`,
-`notes`, `priority`, `phase`, `completed_at`, `postpone_count`, `series_id`, timestamps,
-`deleted_at`. `reminders`: `task_id`, `remind_at` (Unix ms); at most one per task, kept when the
+`notes`, `priority`, `phase`, `status_note`, `reopen_phase` (the phase to restore while done),
+`completed_at`, `postpone_count`, `series_id`, timestamps, `deleted_at`. `reminders`: `task_id`, `remind_at` (Unix ms); at most one per task, kept when the
 task is deleted (ADR 0024). `task_links`: `from_id` (the prerequisite), `to_id` (the dependent), `kind`
 (`blocks` hard, `depends_on` soft); at most one link per unordered pair of tasks (ADR 0018).
 `series`: `id`, the rule (`cadence`, `weekdays`, `n`, `day_of_month`), `anchor_day` and `open_id`
@@ -110,7 +110,15 @@ Rules (in `domain` and `core`, unit-tested):
 - **Complete / reopen.** Completing sets `phase = done` and `completed_at`; it never changes `day`
   or `created_at` (ADR 0015). A range includes the tasks completed within it, whatever their day,
   so views place done tasks by completion date where needed. Completed tasks hide unless
-  "show completed" is on.
+  "show completed" is on. There is one completion path, `Service.complete`, shared by
+  `CompleteTask` and `SetPhase` to Done. Completing an open task records its phase in
+  `reopen_phase`, and reopening (`UncompleteTask`, and every subtask cascade) restores it, To do
+  when none was recorded (ADR 0025).
+- **Status and note** (ADR 0025). A task is in one phase: To do, In progress, a waiting status
+  (feedback, review, follow-up), Blocked, or Done. Any phase can carry one status note (one line,
+  at most 200 code points, trimmed; empty is none). An explicit status (`SetPhase`, `StartTask`,
+  `StopTask`) clears the note, in the same step as the status; completing and reopening keep it.
+  `SetPhase` can set the status and its note together, and `SetStatusNote` changes only the note.
 - **Schedule / postpone / drag to a day** set `day`; postpone also bumps `postpone_count`.
 - **Reminders.** A reminder is an instant on top of the task's day, kept to the minute and set
   only in the future, on an unfinished task. It is active while its task is live and unfinished:
@@ -120,12 +128,13 @@ Rules (in `domain` and `core`, unit-tested):
   old day-level snooze is gone, and the API's `snoozed_until` is removed with its number and name
   reserved (ADR 0022).
 - **Recurrence** (ADR 0022). A series has one open occurrence. Completing it (`CompleteTask`, or
-  `SetPhase` to Done; the waiting statuses are open and never generate) or deleting it generates
+  `SetPhase` to Done; the waiting statuses and Blocked are open and never generate) or deleting it generates
   the next one in the same intent and undo step, on the first cadence day after both
   today and its day, copying its title, notes, priority, subtasks (reopened) and outgoing links;
   undo and redo replay, never generate. Unfinished occurrences carry over like any task. No task
   of an active series can be a subtask.
-- **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished. Cycles
+- **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished or its
+  own status is Blocked (ADR 0025); the Blocked status never blocks its dependents. Cycles
   are rejected. `depends_on` is informational. A link is live while both its tasks are live, so
   a deleted task's links are hidden and come back when the delete is undone (ADR 0018).
 - **Order** within `(day, parent)` uses fractional ranks: a move rewrites only the moved task, and

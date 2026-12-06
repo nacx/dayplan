@@ -20,7 +20,8 @@
   kept by task ID, so they survive changes to the list. Keys (spec "Selection and keys"): ↑/↓
   and k/j move, `n` goes to the bar and `/` starts a filter, Enter edits (Shift+Enter in an edit
   saves and opens the notes), Shift+Enter expands or collapses the notes, Space (like a click on
-  the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
+  the check) moves the status open → in progress → done, and from done back to the status it was
+  completed from, `x` completes or reopens (restoring that status and its note), `s`
   starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
   none and Shift+P backwards, `l` (like a click on the link glyph, which a second time closes it)
   opens the link popover on the row, `r` opens the reminder picker on the row (not on a completed

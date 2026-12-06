@@ -17,7 +17,8 @@
 # 19. Subtasks: one level, cascades in the core
 
 **Status:** accepted (2026-12-02), refines [0017](0017-explicit-neighbour-moves.md) and amends
-[0013](0013-undo-steps.md)
+[0013](0013-undo-steps.md); amended by [0025](0025-status-notes-and-reopen-restore.md): a reopen cascade restores each task's earlier
+status
 
 **Context.** Tasks can be broken into subtasks. The data model already had a parent and a rank
 scoped to (day, parent), but no command set a parent and the UI hid subtasks. A subtask lives on
@@ -46,7 +47,8 @@ restarts, but it is not a change they expect to undo.
   `completed_with_parent`; reopening it reopens exactly those; deleting it deletes its subtasks;
   reopening a subtask of a done parent reopens the parent. Each is one undo step. Finishing the
   last subtask does not complete the parent. Commands describe only their direct change; future
-  commands (scheduling) get the cascades by going through `apply`.
+  commands (scheduling) get the cascades by going through `apply`. *(Amended by ADR 0025: every
+  task a cascade reopens gets back the status it was completed from, with its note, not To do.)*
 - **Invariants on every write.** `apply` runs `checkTree` for commands, undo and redo alike, next
   to the link cycle check (ADR 0018). An undo or redo whose result would break the tree (another
   client nested under the moved parent, completed or deleted it) is `FAILED_PRECONDITION` and keeps

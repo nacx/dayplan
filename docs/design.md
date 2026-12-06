@@ -30,14 +30,27 @@ components use tokens, never raw values.
   The expanded row adds a line with the full date and time and Change / Remove, or "Add
   reminder".
 - **Status.** A task is To do, In progress, Waiting for feedback, Waiting for review, Needs
-  follow-up or Done, one at a time. The check shows it: empty for To do, a half fill for In
-  progress, a tick for Done, and for the three waiting statuses their own glyph (a speech bubble,
-  an eye, a return arrow) in a dashed muted check. In progress and the waiting statuses also show
-  a short quiet tag after the title ("In progress", "Feedback", "Review", "Follow-up"). A click on
-  the check cycles To do → In progress → Done → To do (from a waiting status it starts the task);
-  the waiting statuses are set from the status picker: Shift+S, a right-click (or Ctrl+click) on
-  the check, or a click on a waiting tag. The picker lists the six statuses with their number
-  keys and a tick on the current one: 1–6 choose at once, ↑/↓ and Enter choose, Esc closes.
+  follow-up, Blocked or Done, one at a time ([ADR 0025](adr/0025-status-notes-and-reopen-restore.md)).
+  The check shows it: empty for To do, a half fill for In progress, a tick for Done, for the three
+  waiting statuses their own glyph (a speech bubble, an eye, a return arrow) in a dashed muted
+  check, and for Blocked the link blocker's circle-slash in a dashed rose check
+  (`--link-blocked`). In progress, the waiting statuses and Blocked also show a short quiet tag
+  after the title ("In progress", "Feedback", "Review", "Follow-up", and "Blocked" in rose). A
+  click on the check cycles To do → In progress → Done, and from Done back to the status the task
+  was completed from (from a waiting status or Blocked it starts the task); the other statuses are
+  set from the status picker: Shift+S, a right-click (or Ctrl+click) on the check, or a click on a
+  waiting or Blocked tag. The picker lists the seven statuses with their number keys and a tick
+  on the current one: 1–7 choose at once, ↑/↓ and Enter choose, Esc closes. Choosing Blocked
+  doesn't close it: it focuses the picker's note line ("What is it blocked on?"), where Enter sets
+  Blocked with the note and Esc or a press outside sets it with none.
+- **Status note.** Any status can carry one short line of note, e.g. "Review · Ana's review".
+  It shows muted after the tag ("· " between them), or alone for To do and Done, truncated at
+  about 34 characters; its full text is the tag's and the note's tooltip and the tag's
+  accessible description, and a done row dims it with the row. Tab in the picker reaches the note
+  line for the current status (below a separator), and a click on the note opens the picker
+  there; Enter saves, and an empty line clears it. Changing the status clears the note (one undo
+  brings both back); completing keeps it, and reopening restores the status with its note. The
+  `/` filter doesn't match notes. Compact rows show the tag and note only when selected.
 - **Priority.** A small dot after the title, the same size at every level: grey for low, amber
   for medium, red for high (`--priority-*`); no priority shows a faint ring on hover and selection.
 - **Motion.** 120 ms for feedback, 160 ms for layout changes, `cubic-bezier(0.2, 0, 0, 1)`.
@@ -110,6 +123,11 @@ year. ‹ › step a whole week or month, and "Today" comes back to it.
   its own day slides when tasks move.
 
 ## Notes
+
+An expanded row starts with its status line: the status glyph and name (rose for Blocked) and the
+status note as a quiet field ("What is it blocked on?" for Blocked, else "Add a note"), edited in
+place like the title: Enter or leaving the field saves, Esc puts the note back. It never takes
+the focus by itself; the notes below keep it.
 
 A task's notes are Markdown ([ADR 0023](adr/0023-markdown-notes-and-external-links.md)). An
 expanded row shows them rendered, in place, below the title; a click on the text or Enter edits
@@ -201,7 +219,7 @@ rows (the list has a few more, below):
 | `Enter` (in notes)    | Edit the rendered notes as raw text                                                                               |
 | `n`                   | New task at the end of the day                                                                                    |
 | `x` / `s` / `Space`   | Done / in progress / cycle the status                                                                             |
-| `Shift+S`             | Open the status picker (also a right-click or Ctrl+click on the check, or a click on a waiting tag)               |
+| `Shift+S`             | Open the status picker (also a right-click or Ctrl+click on the check, a click on a waiting or Blocked tag, or on the status note) |
 | `p` / `Shift+P`       | Next / previous priority                                                                                          |
 | `r`                   | Set, change or remove the task's reminder                                                                         |
 | `l`                   | Link the task to another                                                                                          |

@@ -25,7 +25,8 @@
   (as a click on the cell's empty area does) and `/` starts a filter; every row key works as in
   the list (Enter, Shift+Enter, Space, x, s, Shift+S, p/P, r, l, Cmd+Backspace, Alt+↑/↓), and
   Shift+R opens the repeat popover on the selected row (as its cadence or repeat glyph button
-  does), closed when the selection or the focused day changes. Esc collapses an expanded week
+  does), closed when the selection or the focused day changes. The status picker is the list's,
+  with its note line (a selected row's status note opens it there). Esc collapses an expanded week
   first, then steps back as in the list. ←/→ and `t` are the app's. Rows are dragged within a day
   or to another one (dnd.ts): a drop between rows lands there by the cell's landing rule, a drop on
   a cell's empty area at the end of the day (order.ts). Whenever a row changes place or day, the
