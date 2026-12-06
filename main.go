@@ -186,9 +186,11 @@ func run() error {
 		}
 	})
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		// Off the main thread: setting the badge dispatches to it synchronously.
-		go dockbadge.Run(badgeCtx, planner.WatchPendingCount(badgeCtx), wailsBadge{dock.New()}, logger)
-		go notify.Run(notifyCtx, planner, wailsNotifier{n: notes, status: bridge.status}, clock, logger)
+		// Off the main thread: setting the badge dispatches to it synchronously. The badge asks
+		// for the notification permission at launch: macOS draws it only for an allowed app.
+		notifier := wailsNotifier{n: notes, status: bridge.status}
+		go dockbadge.Run(badgeCtx, planner.WatchPendingCount(badgeCtx), wailsBadge{dock.New()}, notifier, logger)
+		go notify.Run(notifyCtx, planner, notifier, clock, logger)
 	})
 	// A backstop: if the UI never shows the window (it failed early), show it anyway, so the
 	// user sees the error panel instead of nothing. Showing a visible window does nothing, and a
