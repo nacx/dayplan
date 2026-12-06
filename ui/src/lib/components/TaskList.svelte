@@ -71,12 +71,13 @@
     { keys: ["←", "→"], label: "day" },
     { keys: ["L", "w", "m"], label: "view" },
     { keys: ["/"], label: "filter" },
+    { keys: ["3", "2", "1", "0"], label: "filter priority" },
   ];
 </script>
 
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
-  import type { Task } from "../../gen/dayplan/v1/planner_pb";
+  import { Priority, type Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
   import { dayKey, fromDayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
@@ -87,6 +88,7 @@
   import { priorityCounts, type PriorityCounts } from "../priority";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
+  import type { PriorityFilter } from "../priority-filter.svelte";
   import type { Pager } from "../pager.svelte";
   import { FIRST_ROWS, Reveal } from "../reveal.svelte";
   import type { ShellBridge } from "../shell";
@@ -121,6 +123,8 @@
     dayName,
     grace,
     filter,
+    prio,
+    prioGrace,
     shell,
     header,
   }: {
@@ -139,6 +143,10 @@
     grace: Grace;
     /** The bar's `/` filter, shared by every view. */
     filter: Filter;
+    /** The counter's priority filter, shared by every view. */
+    prio: PriorityFilter;
+    /** The re-prioritise grace periods of the priority filter, shared by every view. */
+    prioGrace: Grace;
     /** The desktop shell: the reminder picker asks it whether notifications are on. */
     shell: ShellBridge;
     /**
@@ -154,18 +162,28 @@
   const all = $derived(store.forDay(day, grace.leaving, today));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
-  /** The visible rows: each top-level task followed by its visible subtasks, filtered. */
-  const rows = $derived(store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query));
+  /**
+   * Whether a task passes the priority filter: its level, or leaving it in its re-prioritise grace.
+   */
+  const prioHit = (t: Task) => prio.matches(t, prioGrace.leaving);
+  /**
+   * The visible rows: each top-level task followed by its visible subtasks, filtered by `/` and
+   * by priority.
+   */
+  const rows = $derived(
+    store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, prioHit),
+  );
   const tasks = $derived(rows.map((r) => r.task));
   /**
-   * The open top-level tasks shown per priority (after the filter), for the header's counter,
-   * like the open count: no subtasks, nor a parent shown only as context for its matches.
+   * The open top-level tasks per priority after the `/` filter, for the header's counter, like
+   * the open count: no subtasks, nor a parent shown only as context for its matches. The priority
+   * filter doesn't apply, so each level counts what selecting it would show.
    */
-  const priorities = $derived(
-    priorityCounts(rows.filter((r) => r.depth === 0 && !r.context).map((r) => r.task)),
-  );
-  /** How many shown tasks the filter matched (not their context, nor a match's subtasks). */
-  const matching = $derived(tasks.filter((t) => matches(t, filter.query)).length);
+  const priorities = $derived(priorityCounts(all.filter(filter.matches)));
+  /** Whether a shown task matches both filters (a context row, or a match's subtask, doesn't). */
+  const hit = (t: Task) => matches(t, filter.query) && prioHit(t);
+  /** How many shown tasks the filters matched (not their context, nor a match's subtasks). */
+  const matching = $derived(tasks.filter(hit).length);
   /** A peek row's callbacks: the peek is inert, its rows only show. */
   const NOOP = () => {};
   /** A peek row takes no subtask. */
@@ -182,7 +200,7 @@
   const peekRows = $derived(
     peekDay
       ? store
-          .rows(toPbDate(peekDay), grace.leaving, toPbDate(today), filter.query)
+          .rows(toPbDate(peekDay), grace.leaving, toPbDate(today), filter.query, prioHit)
           .slice(0, FIRST_ROWS)
       : [],
   );
@@ -359,12 +377,31 @@
    * block), the selection moves to the next row still shown, else the previous one.
    */
   function hide(id: string) {
-    const selectedId = view.selectedId;
-    if (!selectedId) return;
     const keep = new Set(grace.leaving);
     keep.delete(id);
-    const after = store.rows(toPbDate(day), keep, toPbDate(today), filter.query);
-    const still = new Set(after.map((r) => r.task.id));
+    moveOff(() => store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit));
+  }
+
+  /**
+   * A row's re-prioritise grace ends (the priority filter): like hide, with the row out of
+   * prioGrace's keep only. prioGrace.leaving is never forDay's keep, which un-hides done tasks.
+   */
+  function hidePrio(id: string) {
+    const keep = new Set(prioGrace.leaving);
+    keep.delete(id);
+    const also = (t: Task) => prio.matches(t, keep);
+    moveOff(() => store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, also));
+  }
+
+  /**
+   * If the selected row is not in `after()` (the rows once a grace period ends), the selection
+   * moves to the next row still shown, else the previous one. With no row selected the rows are
+   * never built.
+   */
+  function moveOff(after: () => Row[]) {
+    const selectedId = view.selectedId;
+    if (!selectedId) return;
+    const still = new Set(after().map((r) => r.task.id));
     if (still.has(selectedId)) return;
     const i = tasks.findIndex((t) => t.id === selectedId);
     if (i < 0) return;
@@ -382,7 +419,9 @@
     return leaving.has(task.id) || (task.completedWithParent && leaving.has(task.parentId));
   }
 
-  const actions = $derived(rowActions(store, grace, hide));
+  const actions = $derived(
+    rowActions(store, grace, hide, { filter: prio, grace: prioGrace, onhide: hidePrio }),
+  );
 
   /** A day's full order, for planMove: another day's block shows only part of it. */
   const dayTasks: DayTasks = (d) => store.dayTasks(d);
@@ -508,8 +547,9 @@
   /**
    * Reveals task `id` (ViewState.reveal, a notification click) once the store has it: shows the
    * day that shows it (its own day, or today when it is carried over) and selects its row in
-   * view, clearing a `/` filter that hides it and showing the subtasks of a collapsed parent. A task that is done, or still missing once the
-   * loads are in (deleted), shows today with nothing selected.
+   * view, clearing a `/` filter or a priority filter that hides it and showing the subtasks of a
+   * collapsed parent. A task that is done, or still missing once the loads are in (deleted),
+   * shows today with nothing selected.
    */
   function revealTask(id: string) {
     const task = store.tasks.get(id);
@@ -536,6 +576,10 @@
     const parent = task.parentId ? store.tasks.get(task.parentId) : undefined;
     if (parent?.collapsed) store.setCollapsed(parent.id, false);
     if (!filter.matches(task)) filter.clear();
+    // The priority filter clears only when it hides the row: a subtask shown under a matching
+    // parent keeps it (AC-18).
+    const rows = store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, prioHit);
+    if (!rows.some((r) => r.task.id === id)) prio.clear();
     const active = document.activeElement;
     if (isTextField(active)) (active as HTMLElement).blur();
     view.selectedId = id;
@@ -720,7 +764,7 @@
    */
   function add(title: string, after?: string, parent?: string): string | undefined {
     const trimmed = title.trim();
-    if (trimmed) return store.add(trimmed, day, after, parent);
+    if (trimmed) return store.add(trimmed, day, after, parent, prio.level ?? Priority.UNSPECIFIED);
   }
 
   /**
@@ -805,12 +849,9 @@
     if (to !== null) select(to);
   }
 
-  /** The first row the filter matched (a context row is not a match); the first row otherwise. */
+  /** The first row the filters matched (a context row is not a match); the first row otherwise. */
   function firstMatch(): number {
-    return Math.max(
-      tasks.findIndex((t) => matches(t, filter.query)),
-      0,
-    );
+    return Math.max(tasks.findIndex(hit), 0);
   }
 
   /** Keys that only modify others (e.g. Alt pressed again between moves) don't end a run. */
@@ -904,9 +945,13 @@
           expandedId = null;
           break;
         }
-        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filter
-        // stays while a row is selected, so Esc from a match returns to the filter.
-        if (selected < 0) filter.clear();
+        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filters
+        // stay while a row is selected, so Esc from a match returns to the filter; with no row
+        // selected Esc clears both the `/` and the priority filter.
+        if (selected < 0) {
+          filter.clear();
+          prio.clear();
+        }
         focusNew();
         break;
       default:
@@ -936,6 +981,7 @@
     closeBelow();
   }}
   onleave={(to) => select(to === "first" ? firstMatch() : tasks.length - 1)}
+  onclear={() => prio.clear()}
 />
 
 {@render header({ open, doing }, priorities)}
@@ -966,8 +1012,8 @@
 <!-- An empty day's message, `name` the day as in a sentence ("today", "Fri, Dec 4"). -->
 {#snippet empty(name: string)}
   <p class="empty">
-    {#if filter.filtering}No matches.{:else if name === "today"}Nothing here yet. Type above to add
-      your first task.{:else}Nothing planned for {name}.{/if}
+    {#if filter.filtering || prio.level !== null}No matches.{:else if name === "today"}Nothing here
+      yet. Type above to add your first task.{:else}Nothing planned for {name}.{/if}
   </p>
 {/snippet}
 

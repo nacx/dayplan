@@ -21,10 +21,11 @@
   import { addDays, monthParts } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
+  import { PriorityFilter } from "./lib/priority-filter.svelte";
   import { isTextField } from "./lib/keys";
   import { setOpener } from "./lib/openurl";
   import { Pager } from "./lib/pager.svelte";
-  import type { PriorityCounts } from "./lib/priority";
+  import { PRIORITY_KEYS, type PriorityCounts } from "./lib/priority";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { Minute } from "./lib/minute.svelte";
   import { wailsShell } from "./lib/shell";
@@ -53,6 +54,10 @@
   // switch of view.
   const grace = new Grace();
   const filter = new Filter();
+  // The counter's priority filter, with its own grace periods: a row re-prioritised out of the
+  // active level stays a moment. A level change ends them.
+  const prioGrace = new Grace();
+  const prio = new PriorityFilter(() => prioGrace.clear());
   // The desktop shell's events (a notification click, the notification permission), behind a
   // seam the views get.
   const shell = wailsShell(Events);
@@ -109,9 +114,10 @@
   });
 
   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
-  // `h` toggles show completed, ←/→ (without Shift, which selects days in a grid) step to the
-  // previous or next day, week or month, `t` back to today, `L`/`w`/`m` show the list, week or
-  // month, Cmd+Z undoes and Cmd+Shift+Z redoes.
+  // `h` toggles show completed, `3`/`2`/`1`/`0` select (or clear) the high, medium, low or no
+  // priority filter like a click on the counter, ←/→ (without Shift, which selects days in a
+  // grid) step to the previous or next day, week or month, `t` back to today, `L`/`w`/`m` show
+  // the list, week or month, Cmd+Z undoes and Cmd+Shift+Z redoes.
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
     if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z") {
@@ -122,6 +128,7 @@
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "h") store.showCompleted = !store.showCompleted;
+    else if (Object.hasOwn(PRIORITY_KEYS, e.key)) prio.toggle(PRIORITY_KEYS[e.key]);
     else if (e.key === "ArrowLeft" && !e.shiftKey) pager.go(-1);
     else if (e.key === "ArrowRight" && !e.shiftKey) pager.go(1);
     else if (e.key === "t") view.home();
@@ -160,6 +167,7 @@
       minute.stop();
       store.stop();
       grace.dispose();
+      prioGrace.dispose();
     };
   });
 </script>
@@ -178,6 +186,8 @@
         {pager}
         {grace}
         {filter}
+        {prio}
+        {prioGrace}
         {shell}
         today={today.date}
         now={minute.date}
@@ -196,6 +206,8 @@
         dayName={dayName(day, offset)}
         {grace}
         {filter}
+        {prio}
+        {prioGrace}
         {shell}
       >
         {#snippet header(counts: { open: number; doing: number }, priorities: PriorityCounts)}
@@ -207,7 +219,7 @@
 </main>
 
 <!-- The header: ‹ the day or period ›, Today when away from it, the list's counts, the open tasks
-     per priority, the view selector and show completed. -->
+     per priority (the priority filter), the view selector and show completed. -->
 {#snippet head(counts: { open: number; doing: number } | null, priorities: PriorityCounts)}
   <header class="head">
     <nav class="days" aria-label="Days">
@@ -254,8 +266,8 @@
           </span>{/if}
       </span>
     {/if}
-    <!-- After the list's counts, or right after the day nav in the grids. -->
-    <PriorityCounter counts={priorities} />
+    <!-- After the list's counts, or right after the day nav in the grids: the priority filter. -->
+    <PriorityCounter counts={priorities} active={prio.level} ontoggle={(p) => prio.toggle(p)} />
     <div class="views"><ViewTabs {view} /></div>
     <button
       type="button"

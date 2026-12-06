@@ -20,6 +20,7 @@
 import { Phase, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Grace } from "./grace.svelte";
 import { nextPriority } from "./priority";
+import type { PriorityFilter } from "./priority-filter.svelte";
 import { isDoing, isDone, type TaskStore } from "./stores/tasks.svelte";
 
 /** What a row can do to its task. */
@@ -51,13 +52,15 @@ const statusOf = (t: Task): Status => (isDone(t) ? "done" : isDoing(t) ? "doing"
 const NEXT: Record<Status, Status> = { open: "doing", doing: "done", done: "open" };
 
 /**
- * onhide runs when a completed row's grace ends, so the view can move its selection. Each action
- * reads the task's current state from the store, and does nothing if it is gone.
+ * onhide runs when a completed row's grace ends, so the view can move its selection. `prio` is
+ * the priority filter with its re-prioritise grace and the hide that ends it. Each action reads
+ * the task's current state from the store, and does nothing if it is gone.
  */
 export function rowActions(
   store: TaskStore,
   grace: Grace,
   onhide: (id: string) => void,
+  prio: { filter: PriorityFilter; grace: Grace; onhide: (id: string) => void },
 ): RowActions {
   /**
    * Sends one status change of `task` (`send`), `nextIsDone` when it leaves the task done. With
@@ -109,7 +112,15 @@ export function rowActions(
     },
     cyclePriority(t, dir) {
       const task = store.tasks.get(t.id);
-      if (task) store.setPriority(t.id, nextPriority(task.priority, dir));
+      if (!task) return;
+      const next = nextPriority(task.priority, dir);
+      store.setPriority(t.id, next);
+      // Only a row shown as a match keeps showing for the grace: a context parent (its priority
+      // never matched) would otherwise briefly show its non-matching subtasks.
+      const { level } = prio.filter;
+      const shown = task.priority === level || prio.grace.leaving.has(t.id);
+      if (shown && level !== null && next !== level) prio.grace.start(t.id, prio.onhide);
+      else prio.grace.cancel(t.id);
     },
     remove,
     commit(t, title) {

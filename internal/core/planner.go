@@ -195,6 +195,9 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 			return Result{}, fmt.Errorf("%w: task id %q is not a UUID", ErrInvalid, cmd.ID)
 		}
 	}
+	if !cmd.Priority.Valid() {
+		return Result{}, fmt.Errorf("%w: unknown priority %d", ErrInvalid, cmd.Priority)
+	}
 	if cmd.Parent != "" {
 		if !canonicalUUID(cmd.Parent) {
 			return Result{}, fmt.Errorf("%w: parent id %q is not a canonical UUID", ErrInvalid, cmd.Parent)
@@ -246,6 +249,7 @@ func (s *Service) AddTask(ctx context.Context, cmd AddTask) (Result, error) {
 		Day:       day,
 		Rank:      rank,
 		Title:     title,
+		Priority:  cmd.Priority,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
