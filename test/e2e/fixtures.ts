@@ -319,6 +319,20 @@ export async function remindAt(
   return res.tasks?.find((t) => t.id === id)?.remindAt ?? null;
 }
 
+/** A task status as the API's Phase JSON name. */
+export type PhaseName =
+  | "PHASE_TODO"
+  | "PHASE_DOING"
+  | "PHASE_WAITING_FOR_FEEDBACK"
+  | "PHASE_WAITING_FOR_REVIEW"
+  | "PHASE_NEEDS_FOLLOW_UP"
+  | "PHASE_DONE";
+
+/** Sets a task's status through the API under the seed client (no UI undo history). */
+export async function setPhase(page: Page, id: string, phase: PhaseName): Promise<void> {
+  await rpc(page, "SetPhase", { clientId: SEED, taskId: id, phase });
+}
+
 /** Sets a task's notes through the API under the seed client (no UI undo history). */
 export async function setNotes(page: Page, id: string, notes: string): Promise<void> {
   await rpc(page, "UpdateTask", { clientId: SEED, task: { id, notes }, updateMask: "notes" });

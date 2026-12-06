@@ -530,3 +530,114 @@ describe("TaskRow reminder", () => {
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 });
+
+describe("TaskRow status", () => {
+  afterEach(cleanup);
+
+  /** Renders a row of a task in `phase`: a list row, or a compact cell row maybe selected. */
+  function statusRow(phase: Phase, init: { compact?: boolean; selected?: boolean } = {}) {
+    const onstatus = vi.fn();
+    const ontoggle = vi.fn();
+    const onselect = vi.fn();
+    render(TaskRow, {
+      task: create(TaskSchema, { id: "s", title: "Chase", day: toPbDate(MON), phase }),
+      selected: init.selected ?? false,
+      editing: false,
+      expanded: false,
+      leaving: false,
+      blocked: false,
+      linked: false,
+      links: [],
+      resolve: () => undefined,
+      day: MON,
+      now: MON,
+      compact: init.compact ?? false,
+      slot: "2026-11-30",
+      echo: false,
+      onselect,
+      onedit: vi.fn(),
+      oncommit: vi.fn(),
+      oncancel: vi.fn(),
+      ontoggle,
+      onnotes: vi.fn(),
+      onexpand: vi.fn(),
+      ondelete: vi.fn(),
+      onunlink: vi.fn(),
+      onpriority: vi.fn(),
+      onreminder: vi.fn(),
+      onclearreminder: vi.fn(),
+      onstatus,
+    });
+    const check = screen.getByRole("checkbox", { name: "Done" });
+    return { check, onstatus, ontoggle, onselect };
+  }
+
+  it.each([
+    [Phase.TODO, "To do", "false", "Click to start · right-click for status"],
+    [Phase.DOING, "In progress", "mixed", "In progress · click to complete"],
+    [
+      Phase.WAITING_FOR_FEEDBACK,
+      "Waiting for feedback",
+      "mixed",
+      "Waiting for feedback · click to start · right-click for status",
+    ],
+    [
+      Phase.WAITING_FOR_REVIEW,
+      "Waiting for review",
+      "mixed",
+      "Waiting for review · click to start · right-click for status",
+    ],
+    [
+      Phase.NEEDS_FOLLOW_UP,
+      "Needs follow-up",
+      "mixed",
+      "Needs follow-up · click to start · right-click for status",
+    ],
+    [Phase.DONE, "Done", "true", "Done · click to reopen"],
+  ])("names status %i in the check's description and tooltip", (phase, name, checked, tip) => {
+    const { check } = statusRow(phase);
+    expect(check.getAttribute("aria-description")).toBe(name);
+    expect(check.getAttribute("aria-checked")).toBe(checked);
+    expect(check.title).toBe(tip);
+  });
+
+  it.each([
+    [Phase.WAITING_FOR_FEEDBACK, "Feedback", "Waiting for feedback", "feedback"],
+    [Phase.WAITING_FOR_REVIEW, "Review", "Waiting for review", "review"],
+    [Phase.NEEDS_FOLLOW_UP, "Follow-up", "Needs follow-up", "followup"],
+  ])("shows waiting status %i's glyph and tag", (phase, tag, name, key) => {
+    const { check } = statusRow(phase);
+    expect(check.dataset.status).toBe(key);
+    expect(check.querySelector("svg")).not.toBeNull();
+    const button = screen.getByRole("button", { name: tag });
+    expect(button.title).toBe(`${name} · click to change`);
+    expect(button.tabIndex).toBe(-1);
+  });
+
+  it("shows no waiting tag for the other statuses", () => {
+    for (const phase of [Phase.TODO, Phase.DOING, Phase.DONE]) {
+      statusRow(phase);
+      for (const tag of ["Feedback", "Review", "Follow-up"]) {
+        expect(screen.queryByRole("button", { name: tag })).toBeNull();
+      }
+      cleanup();
+    }
+  });
+
+  it("asks for the picker at the check on a tag click, without selecting or toggling", async () => {
+    const { check, onstatus, ontoggle, onselect } = statusRow(Phase.WAITING_FOR_REVIEW);
+    await fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(onstatus).toHaveBeenCalledExactlyOnceWith(check);
+    expect(ontoggle).not.toHaveBeenCalled();
+    expect(onselect).not.toHaveBeenCalled();
+  });
+
+  it("shows a compact row's glyph always and its tag only once selected", () => {
+    const { check } = statusRow(Phase.NEEDS_FOLLOW_UP, { compact: true });
+    expect(check.dataset.status).toBe("followup");
+    expect(screen.queryByRole("button", { name: "Follow-up" })).toBeNull();
+    cleanup();
+    statusRow(Phase.NEEDS_FOLLOW_UP, { compact: true, selected: true });
+    expect(screen.getByRole("button", { name: "Follow-up" })).toBeDefined();
+  });
+});

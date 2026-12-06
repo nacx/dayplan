@@ -15,16 +15,18 @@
 -->
 
 <!--
-  One task in a list: the check, its priority dot right after it (a click cycles it; with no
-  priority, a faint empty ring; an inert slot of the same size while the title is edited, so the
-  title never moves), the title (edited in place, matches of a filter marked), a carried-over
-  glyph when it is from an earlier day, a blocked or link glyph when it is linked, a notes glyph
-  when it has notes (a button, named "Show notes", that expands or collapses the row like the
-  disclosure and reports whether it is expanded), its reminder as a chip with the time at the
-  right edge (in the accent within the next hour; with no reminder, a quiet bell in the same spot
-  on the row the user is on or hovers), and, on the row the user is on, a disclosure that expands
-  the notes (and the task's links and reminder) below the title and a delete button. A parent
-  shows how many of its subtasks are done (`1/2`) with a chevron, one control that shows
+  One task in a list: the check (a waiting status draws its own glyph in a dashed check), its
+  priority dot right after it (a click cycles it; with no priority, a faint empty ring; an inert
+  slot of the same size while the title is edited, so the title never moves), the title (edited
+  in place, matches of a filter marked), a carried-over glyph when it is from an earlier day, a
+  blocked or link glyph when it is linked, a quiet tag naming the status when in progress or
+  waiting (a waiting tag is a button that asks for the status picker), a notes glyph when it has
+  notes (a button, named "Show notes", that expands or collapses the row like the disclosure and
+  reports whether it is expanded), its reminder as a chip with the time at the right edge (in the
+  accent within the next hour; with no reminder, a quiet bell in the same spot on the row the
+  user is on or hovers), and, on the row the user is on, a disclosure that expands the notes (and
+  the task's links and reminder) below the title and a delete button. A parent shows how many of
+  its subtasks are done (`1/2`) with a chevron, one control that shows
   or hides them; a subtask is indented one check width, on a hairline under its parent's check
   (ADR 0019); a parent the filter shows only for its matching subtasks has a dimmed title, as
   their context. A key that can't act on the row (Tab with nowhere to nest) nudges it: a short
@@ -51,6 +53,7 @@
   import { shake } from "../motion";
   import { openExternal } from "../openurl";
   import { priorityLabel } from "../priority";
+  import { isWaiting, statusInfo } from "../status";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
   import { isSoon, reminderLabel, reminderWhen } from "../time";
   import NotesView from "./NotesView.svelte";
@@ -100,6 +103,7 @@
     oncollapse,
     onindent,
     onoutdent,
+    onstatus,
   }: {
     task: Task;
     selected: boolean;
@@ -201,6 +205,8 @@
     onindent?: () => void;
     /** Shift+Tab in the title editor: move the subtask out (the edit goes on). */
     onoutdent?: () => void;
+    /** The waiting tag was clicked: open the status picker at `anchor` (the check). */
+    onstatus?: (anchor: HTMLElement) => void;
   } = $props();
 
   /** The task's ID: the drag attachments are set up again only when it changes. */
@@ -211,6 +217,10 @@
   /** The DOM ID suffix: an echo's IDs carry its cell's day, so they stay unique. */
   const suffix = $derived(echo ? `-${cell}` : "");
   const doing = $derived(isDoing(task));
+  /** The task's status: its names, and the key that picks its look. */
+  const status = $derived(statusInfo(task.phase));
+  /** Waiting for feedback, for review or needing follow-up: open, with its own glyph and tag. */
+  const waiting = $derived(isWaiting(task.phase));
   /**
    * The row shows its affordances: always in a list, only while selected in a calendar cell. A
    * compact row doesn't render the ones it hides, so a month of cells stays light (AC-6).
@@ -229,7 +239,9 @@
       ? "Done · click to reopen"
       : doing
         ? "In progress · click to complete"
-        : "Click to start · click again to complete",
+        : waiting
+          ? `${status.name} · click to start · right-click for status`
+          : "Click to start · right-click for status",
   );
   /** The blocked glyph's tooltip: how many unfinished tasks block this one. */
   const blockedTip = $derived.by(() => {
@@ -249,6 +261,7 @@
   });
 
   let row: HTMLLIElement;
+  let checkEl: HTMLButtonElement;
   let titleEl: HTMLSpanElement | undefined = $state();
   let input: HTMLInputElement | undefined = $state();
   let notesEl: HTMLTextAreaElement | undefined = $state();
@@ -534,20 +547,40 @@
     <span class="guide" aria-hidden="true"></span>
   {/if}
   <div class="line">
+    <!-- aria-description is global in ARIA 1.3; Svelte's role table predates it. -->
+    <!-- svelte-ignore a11y_role_supports_aria_props -->
     <button
+      bind:this={checkEl}
       type="button"
       class="check"
       role="checkbox"
-      aria-checked={done ? "true" : doing ? "mixed" : "false"}
+      aria-checked={done ? "true" : doing || waiting ? "mixed" : "false"}
       aria-label="Done"
+      aria-description={status.name}
       title={checkTip}
+      data-status={status.key}
       tabindex="-1"
       onclick={(e) => {
         e.stopPropagation();
         ontoggle();
       }}
     >
-      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 7.2 6 9.5l4.5-5" /></svg>
+      {#if status.key === "feedback"}
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M2.5 3.5h9v6h-5l-2.5 2v-2h-1.5z" />
+        </svg>
+      {:else if status.key === "review"}
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M1.5 7s2-3.5 5.5-3.5S12.5 7 12.5 7 10.5 10.5 7 10.5 1.5 7 1.5 7z" />
+          <circle cx="7" cy="7" r="1.4" />
+        </svg>
+      {:else if status.key === "followup"}
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M5 3.5 2.5 6 5 8.5" /><path d="M2.5 6H9a2.5 2.5 0 0 1 0 5H7" />
+        </svg>
+      {:else}
+        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 7.2 6 9.5l4.5-5" /></svg>
+      {/if}
     </button>
     <!-- The dot is a fixed column on every row, compact too, so dots and titles line up. -->
     {#if editing}
@@ -608,6 +641,19 @@
     {/if}
     {#if doing && !editing && full}
       <span class="tag">In progress</span>
+    {:else if waiting && !editing && full}
+      <button
+        type="button"
+        class="tag waiting"
+        title="{status.name} · click to change"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onstatus?.(checkEl);
+        }}
+      >
+        {status.tag}
+      </button>
     {/if}
     {#if carried && full}
       <span class="glyph" role="img" aria-label="Carried over">
@@ -956,6 +1002,21 @@
   .check[aria-checked="mixed"] svg {
     display: none;
   }
+  /* Waiting: a dashed, muted outline around the status's own glyph (no new color). */
+  .check:is([data-status="feedback"], [data-status="review"], [data-status="followup"]) {
+    border: var(--glyph-stroke) dashed var(--text-muted);
+    color: var(--text-muted);
+  }
+  .check:is([data-status="feedback"], [data-status="review"], [data-status="followup"]):hover {
+    border-color: var(--accent);
+  }
+  .check:is([data-status="feedback"], [data-status="review"], [data-status="followup"])::after {
+    content: none;
+  }
+  .check:is([data-status="feedback"], [data-status="review"], [data-status="followup"]) svg {
+    display: block;
+    stroke-width: 1.6px;
+  }
   /* A parent's done/total, which also shows or hides its subtasks. */
   .count {
     display: inline-flex;
@@ -1000,6 +1061,14 @@
     font-weight: 550;
     color: var(--accent);
     white-space: nowrap;
+  }
+  /* A waiting status's tag: muted, where "In progress" shows; a click asks for the picker. */
+  .tag.waiting {
+    color: var(--text-muted);
+  }
+  .tag.waiting:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .check svg {
     width: 11px;
