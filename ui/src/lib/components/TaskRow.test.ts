@@ -573,7 +573,7 @@ describe("TaskRow status", () => {
   }
 
   it.each([
-    [Phase.TODO, "To do", "false", "Click to start · right-click for status"],
+    [Phase.TODO, "To do", "false", "To do · click to start · right-click for status"],
     [Phase.DOING, "In progress", "mixed", "In progress · click to complete"],
     [
       Phase.WAITING_FOR_FEEDBACK,

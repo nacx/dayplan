@@ -57,6 +57,7 @@
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
   import { isSoon, reminderLabel, reminderWhen } from "../time";
   import NotesView from "./NotesView.svelte";
+  import StatusGlyph from "./StatusGlyph.svelte";
   import TaskLinks from "./TaskLinks.svelte";
 
   /** How long typing in the notes pauses before they are saved, in milliseconds. */
@@ -239,9 +240,7 @@
       ? "Done · click to reopen"
       : doing
         ? "In progress · click to complete"
-        : waiting
-          ? `${status.name} · click to start · right-click for status`
-          : "Click to start · right-click for status",
+        : `${status.name} · click to start · right-click for status`,
   );
   /** The blocked glyph's tooltip: how many unfinished tasks block this one. */
   const blockedTip = $derived.by(() => {
@@ -565,22 +564,7 @@
         ontoggle();
       }}
     >
-      {#if status.key === "feedback"}
-        <svg viewBox="0 0 14 14" aria-hidden="true">
-          <path d="M2.5 3.5h9v6h-5l-2.5 2v-2h-1.5z" />
-        </svg>
-      {:else if status.key === "review"}
-        <svg viewBox="0 0 14 14" aria-hidden="true">
-          <path d="M1.5 7s2-3.5 5.5-3.5S12.5 7 12.5 7 10.5 10.5 7 10.5 1.5 7 1.5 7z" />
-          <circle cx="7" cy="7" r="1.4" />
-        </svg>
-      {:else if status.key === "followup"}
-        <svg viewBox="0 0 14 14" aria-hidden="true">
-          <path d="M5 3.5 2.5 6 5 8.5" /><path d="M2.5 6H9a2.5 2.5 0 0 1 0 5H7" />
-        </svg>
-      {:else}
-        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 7.2 6 9.5l4.5-5" /></svg>
-      {/if}
+      <StatusGlyph status={status.key} />
     </button>
     <!-- The dot is a fixed column on every row, compact too, so dots and titles line up. -->
     {#if editing}
@@ -999,7 +983,7 @@
     border-radius: 2px;
     background: var(--accent);
   }
-  .check[aria-checked="mixed"] svg {
+  .check[aria-checked="mixed"] :global(svg) {
     display: none;
   }
   /* Waiting: a dashed, muted outline around the status's own glyph (no new color). */
@@ -1013,9 +997,9 @@
   .check:is([data-status="feedback"], [data-status="review"], [data-status="followup"])::after {
     content: none;
   }
-  .check:is([data-status="feedback"], [data-status="review"], [data-status="followup"]) svg {
+  .check:is([data-status="feedback"], [data-status="review"], [data-status="followup"])
+    :global(svg) {
     display: block;
-    stroke-width: 1.6px;
   }
   /* A parent's done/total, which also shows or hides its subtasks. */
   .count {
@@ -1069,15 +1053,6 @@
   .tag.waiting:hover {
     text-decoration: underline;
     text-underline-offset: 2px;
-  }
-  .check svg {
-    width: 11px;
-    height: 11px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2px;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   /* The title takes its own width, so the tag and notes glyph sit right after it. */
   .title {

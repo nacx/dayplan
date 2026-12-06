@@ -34,7 +34,7 @@ const STATUSES: { title: string; phase: PhaseName; name: string; tip: string; ta
     title: "Book flights",
     phase: "PHASE_TODO",
     name: "To do",
-    tip: "Click to start · right-click for status",
+    tip: "To do · click to start · right-click for status",
   },
   {
     title: "Draft roadmap",
@@ -82,7 +82,7 @@ test("each status has its description, tooltip and tag", async ({ page }) => {
     const c = check(page, s.title);
     await expect(c).toHaveAccessibleDescription(s.name);
     await expect(c).toHaveAttribute("title", s.tip);
-    if (s.phase !== "PHASE_TODO") expect(s.tip).toContain(s.name);
+    expect(s.tip).toContain(s.name);
   }
   await expect(check(page, "Book flights")).toHaveAttribute("aria-checked", "false");
   await expect(check(page, "Draft roadmap")).toHaveAttribute("aria-checked", "mixed");

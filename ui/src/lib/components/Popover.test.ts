@@ -22,14 +22,16 @@ import Popover from "./Popover.svelte";
 const content = createRawSnippet(() => ({ render: () => "<input aria-label='Inside' />" }));
 
 /** Renders a popover on a focusable anchor, with an input inside focused. */
-function show() {
+function show(extra: { role?: "dialog" | "menu"; restore?: HTMLElement } = {}) {
   const anchor = document.createElement("button");
   anchor.textContent = "Anchor";
   document.body.append(anchor);
   const outside = document.createElement("p");
   document.body.append(outside);
   const onclose = vi.fn();
-  const r = render(Popover, { props: { anchor, onclose, label: "Pick", children: content } });
+  const r = render(Popover, {
+    props: { anchor, onclose, label: "Pick", children: content, ...extra },
+  });
   screen.getByRole("textbox", { name: "Inside" }).focus();
   return { anchor, outside, onclose, ...r };
 }
@@ -43,6 +45,12 @@ describe("Popover", () => {
   it("is a dialog named by its label", () => {
     show();
     expect(screen.getByRole("dialog", { name: "Pick" })).toBeTruthy();
+  });
+
+  it("is a menu named by its label when asked", () => {
+    show({ role: "menu" });
+    expect(screen.getByRole("menu", { name: "Pick" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("closes on Esc, and keeps the key from the rest of the app", async () => {
@@ -67,6 +75,16 @@ describe("Popover", () => {
     const { anchor, unmount } = show();
     unmount();
     expect(document.activeElement).toBe(anchor);
+  });
+
+  it("gives the focus back to `restore` instead of the anchor when set", () => {
+    const row = document.createElement("li");
+    row.tabIndex = -1;
+    document.body.append(row);
+    const { anchor, unmount } = show({ restore: row });
+    unmount();
+    expect(document.activeElement).toBe(row);
+    expect(document.activeElement).not.toBe(anchor);
   });
 
   it("leaves the focus alone when it has moved elsewhere", () => {
