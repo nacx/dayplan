@@ -119,6 +119,46 @@ func TestTaskCompleteAndReopen(t *testing.T) {
 			got:  Task{ID: "t1", Phase: PhaseDone, CompletedAt: at, CompletedWithParent: true}.Start(later),
 			want: Task{ID: "t1", Phase: PhaseDoing, UpdatedAt: later},
 		},
+		{
+			name: "complete records the phase it leaves and keeps the note",
+			got:  Task{ID: "t1", Phase: PhaseBlocked, StatusNote: "legal"}.Complete(at),
+			want: Task{ID: "t1", Phase: PhaseDone, ReopenPhase: PhaseBlocked, StatusNote: "legal", UpdatedAt: at, CompletedAt: at},
+		},
+		{
+			name: "complete a done task keeps the recorded phase",
+			got:  Task{ID: "t1", Phase: PhaseDone, ReopenPhase: PhaseWaitingReview, CompletedAt: at}.Complete(later),
+			want: Task{ID: "t1", Phase: PhaseDone, ReopenPhase: PhaseWaitingReview, UpdatedAt: later, CompletedAt: later},
+		},
+		{
+			name: "reopen restores the recorded phase and keeps the note",
+			got:  Task{ID: "t1", Phase: PhaseBlocked, StatusNote: "legal"}.Complete(at).Reopen(later),
+			want: Task{ID: "t1", Phase: PhaseBlocked, StatusNote: "legal", UpdatedAt: later},
+		},
+		{
+			name: "reopen restores in progress",
+			got:  Task{ID: "t1", Phase: PhaseDoing}.Complete(at).Reopen(later),
+			want: Task{ID: "t1", Phase: PhaseDoing, UpdatedAt: later},
+		},
+		{
+			name: "reopen with no recorded phase is todo and keeps the note",
+			got:  Task{ID: "t1", Phase: PhaseDone, StatusNote: "old", CompletedAt: at}.Reopen(later),
+			want: Task{ID: "t1", Phase: PhaseTodo, StatusNote: "old", UpdatedAt: later},
+		},
+		{
+			name: "start a done task is explicit: no restore, note cleared",
+			got:  Task{ID: "t1", Phase: PhaseBlocked, StatusNote: "legal"}.Complete(at).Start(later),
+			want: Task{ID: "t1", Phase: PhaseDoing, UpdatedAt: later},
+		},
+		{
+			name: "start an open task clears the note",
+			got:  Task{ID: "t1", Phase: PhaseWaitingReview, StatusNote: "Ana"}.Start(later),
+			want: Task{ID: "t1", Phase: PhaseDoing, UpdatedAt: later},
+		},
+		{
+			name: "with status note changes only the note",
+			got:  Task{ID: "t1", Phase: PhaseDone, ReopenPhase: PhaseDoing, CompletedAt: at}.WithStatusNote("x", later),
+			want: Task{ID: "t1", Phase: PhaseDone, ReopenPhase: PhaseDoing, StatusNote: "x", UpdatedAt: later, CompletedAt: at},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -184,7 +224,8 @@ func TestPhaseValid(t *testing.T) {
 		{PhaseWaitingFeedback, true},
 		{PhaseWaitingReview, true},
 		{PhaseFollowUp, true},
-		{6, false},
+		{PhaseBlocked, true},
+		{7, false},
 	}
 	for _, tt := range tests {
 		if got := tt.p.Valid(); got != tt.want {
@@ -199,31 +240,41 @@ func TestTaskWithPhase(t *testing.T) {
 	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
 	base := Task{
 		ID: "t1", ParentID: "p1", Day: DayOf(created), Rank: "V", Title: "file taxes", Notes: "receipts",
-		Priority: PriorityLow, PostponeCount: 2, CreatedAt: created, UpdatedAt: created,
+		Priority: PriorityLow, PostponeCount: 2, CreatedAt: created, UpdatedAt: created, StatusNote: "a note",
 	}
 	from := map[string]Task{}
-	for name, p := range map[string]Phase{"todo": PhaseTodo, "doing": PhaseDoing, "waiting": PhaseWaitingReview} {
+	for name, p := range map[string]Phase{"todo": PhaseTodo, "doing": PhaseDoing, "waiting": PhaseWaitingReview, "blocked": PhaseBlocked} {
 		task := base
 		task.Phase = p
 		from[name] = task
 	}
 	doneTask := base
 	doneTask.Phase, doneTask.CompletedAt, doneTask.CompletedWithParent = PhaseDone, done, true
+	doneTask.ReopenPhase = PhaseBlocked
 	from["done"] = doneTask
 
-	targets := []Phase{PhaseTodo, PhaseDoing, PhaseDone, PhaseWaitingFeedback, PhaseWaitingReview, PhaseFollowUp}
+	targets := []Phase{PhaseTodo, PhaseDoing, PhaseDone, PhaseWaitingFeedback, PhaseWaitingReview, PhaseFollowUp, PhaseBlocked}
 	for name, task := range from {
 		for _, p := range targets {
 			t.Run(fmt.Sprintf("%s to %d", name, p), func(t *testing.T) {
 				got := task.WithPhase(p, at)
 
+				// An explicit status clears the note and the recorded phase; completing keeps the
+				// note and records the phase it leaves (a done task keeps the recorded one).
 				want := task
 				want.Phase = p
 				want.UpdatedAt = at
 				want.CompletedWithParent = false
 				want.CompletedAt = time.Time{}
+				want.StatusNote = ""
+				want.ReopenPhase = PhaseTodo
 				if p == PhaseDone {
 					want.CompletedAt = at
+					want.StatusNote = task.StatusNote
+					want.ReopenPhase = task.Phase
+					if task.Done() {
+						want.ReopenPhase = task.ReopenPhase
+					}
 				}
 				if got != want {
 					t.Errorf("got  %+v\nwant %+v", got, want)
@@ -317,7 +368,7 @@ func TestOccurrence(t *testing.T) {
 	template := Task{
 		ID: "t1", ParentID: "p0", Day: DayOf(created), Rank: "l", Title: "standup notes",
 		Notes: "- agenda", Priority: PriorityHigh, PostponeCount: 3, CreatedAt: created,
-		Collapsed: true, SeriesID: "s1",
+		Collapsed: true, SeriesID: "s1", Phase: PhaseBlocked, StatusNote: "legal sign-off",
 	}.Complete(done)
 	template.CompletedWithParent = true
 	next := NewDay(2026, 12, 2)
@@ -335,7 +386,7 @@ func TestOccurrence(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// New identity, place and history; title, notes and priority copied, and the series on
-			// a top-level occurrence only.
+			// a top-level occurrence only. The status note and the reopen phase are not copied.
 			want := Task{
 				ID: "new", ParentID: tt.parent, Day: next, Rank: "x", Title: tt.task.Title,
 				Notes: tt.task.Notes, Priority: tt.task.Priority, CreatedAt: now, UpdatedAt: now,

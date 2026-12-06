@@ -370,11 +370,17 @@ export type PhaseName =
   | "PHASE_WAITING_FOR_FEEDBACK"
   | "PHASE_WAITING_FOR_REVIEW"
   | "PHASE_NEEDS_FOLLOW_UP"
+  | "PHASE_BLOCKED"
   | "PHASE_DONE";
 
 /** Sets a task's status through the API under the seed client (no UI undo history). */
 export async function setPhase(page: Page, id: string, phase: PhaseName): Promise<void> {
   await rpc(page, "SetPhase", { clientId: SEED, taskId: id, phase });
+}
+
+/** Sets a task's status note through the API under the seed client (no UI undo history). */
+export async function setStatusNote(page: Page, id: string, note: string): Promise<void> {
+  await rpc(page, "SetStatusNote", { clientId: SEED, taskId: id, note });
 }
 
 /** The open status picker, named after its task ("Status of …"). */
@@ -406,14 +412,17 @@ export async function seedNotes(
 
 // Link helpers (links.spec.ts and link-click.spec.ts; seedLink is below).
 
-/** The blocked and link glyphs of the day list's row titled `title`. */
+/**
+ * The blocked and link glyphs of the day list's row titled `title`. The blocked glyph is named
+ * "Blocked by N task(s)", apart from a Blocked status's tag button, "Blocked".
+ */
 export function glyphs(page: Page, title: string): { blocked: Locator; linked: Locator } {
   const r = page
     .getByRole("listbox", { name: "Tasks" })
     .getByRole("option")
     .filter({ hasText: title });
   return {
-    blocked: r.getByRole("button", { name: "Blocked" }),
+    blocked: r.getByRole("button", { name: /^Blocked by/ }),
     linked: r.getByRole("button", { name: "Linked" }),
   };
 }

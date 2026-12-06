@@ -45,16 +45,20 @@ const (
 	PhaseWaitingFeedback // waiting for feedback
 	PhaseWaitingReview   // waiting for review
 	PhaseFollowUp        // needs follow-up
+	PhaseBlocked         // blocked by something outside the app; open (not done)
 )
 
 // Valid reports whether p is one of the defined phases.
-func (p Phase) Valid() bool { return p >= PhaseTodo && p <= PhaseFollowUp }
+func (p Phase) Valid() bool { return p >= PhaseTodo && p <= PhaseBlocked }
 
 // MaxTitleLen is the maximum length of a task title, in characters (Unicode code points).
 const MaxTitleLen = 1000
 
 // MaxNotesLen is the maximum length of a task's notes, in characters (Unicode code points).
 const MaxNotesLen = 100_000
+
+// MaxStatusNoteLen is the maximum length of a status note, in characters (Unicode code points).
+const MaxStatusNoteLen = 200
 
 // Task is a unit of work planned for a day. It is a plain value: consumers get copies and
 // change tasks only through commands.
@@ -83,6 +87,13 @@ type Task struct {
 	// SeriesID is the series the task is an occurrence of; "" for none. Kept after the series
 	// stops (its row is gone, so the task reads as plain).
 	SeriesID ID
+	// StatusNote is a one-line note on the task's status (at most MaxStatusNoteLen characters,
+	// trimmed, no line breaks); empty when there is none. An explicit status change clears it;
+	// completing and reopening keep it.
+	StatusNote string
+	// ReopenPhase is the phase a reopen restores: the phase the task had when it was completed.
+	// It is PhaseTodo (the zero value, "none recorded") whenever the task isn't done.
+	ReopenPhase Phase
 }
 
 // Done reports whether the task is completed.
@@ -112,8 +123,13 @@ func (t Task) InRange(from, to Day) bool {
 }
 
 // Complete returns t marked done at the given instant, CompletedWithParent cleared (a parent's
-// completion sets it afterwards). Its Day and CreatedAt never change.
+// completion sets it afterwards). ReopenPhase records the phase it leaves (unless t is already
+// done, which keeps the recorded one), so a reopen restores it; StatusNote is kept. Its Day and
+// CreatedAt never change.
 func (t Task) Complete(at time.Time) Task {
+	if !t.Done() {
+		t.ReopenPhase = t.Phase
+	}
 	t.Phase = PhaseDone
 	t.CompletedAt = at
 	t.CompletedWithParent = false
@@ -121,37 +137,47 @@ func (t Task) Complete(at time.Time) Task {
 	return t
 }
 
-// Start returns t marked in progress (PhaseDoing), updated at the given instant. A done task
-// is reopened first (no CompletedAt, CompletedWithParent cleared). Its Day and CreatedAt never
-// change.
+// Start returns t marked in progress, updated at the given instant: WithPhase(PhaseDoing, at).
+// It is an explicit status, so a done task is reopened as in progress (not restored) and the
+// status note is cleared.
 func (t Task) Start(at time.Time) Task {
-	t.Phase = PhaseDoing
-	t.CompletedAt = time.Time{}
-	t.CompletedWithParent = false
-	t.UpdatedAt = at
-	return t
+	return t.WithPhase(PhaseDoing, at)
 }
 
-// Reopen returns t marked not done (PhaseTodo, no CompletedAt, CompletedWithParent cleared),
-// updated at the given instant. Its Day and CreatedAt never change.
+// Reopen returns t marked not done, updated at the given instant: its phase is ReopenPhase (the
+// phase it had when completed; PhaseTodo when none was recorded), ReopenPhase is reset, there is
+// no CompletedAt and CompletedWithParent is cleared. StatusNote is kept. Used by UncompleteTask
+// and by the reopen cascades. Its Day and CreatedAt never change.
 func (t Task) Reopen(at time.Time) Task {
-	t.Phase = PhaseTodo
+	t.Phase = t.ReopenPhase
+	t.ReopenPhase = PhaseTodo
 	t.CompletedAt = time.Time{}
 	t.CompletedWithParent = false
 	t.UpdatedAt = at
 	return t
 }
 
-// WithPhase returns t set to phase p at the given instant. PhaseDone is Complete(at). Any other
-// phase clears CompletedAt (reopening a done task) and CompletedWithParent. Day and CreatedAt
-// never change. The caller rejects !p.Valid() and handles p == t.Phase (a no-op).
+// WithPhase returns t set to phase p (an explicit status) at the given instant. PhaseDone is
+// Complete(at). Any other phase clears CompletedAt (reopening a done task without restoring),
+// CompletedWithParent and StatusNote, and resets ReopenPhase. Day and CreatedAt never change.
+// The caller rejects !p.Valid() and handles p == t.Phase (a no-op, which keeps the note).
 func (t Task) WithPhase(p Phase, at time.Time) Task {
 	if p == PhaseDone {
 		return t.Complete(at)
 	}
 	t.Phase = p
+	t.ReopenPhase = PhaseTodo
+	t.StatusNote = ""
 	t.CompletedAt = time.Time{}
 	t.CompletedWithParent = false
+	t.UpdatedAt = at
+	return t
+}
+
+// WithStatusNote returns t with the status note set to note (already validated and trimmed),
+// updated at the given instant. Nothing else changes.
+func (t Task) WithStatusNote(note string, at time.Time) Task {
+	t.StatusNote = note
 	t.UpdatedAt = at
 	return t
 }

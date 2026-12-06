@@ -15,7 +15,7 @@
  */
 
 // The row intents shared by the list and the calendar cells, so every row action works the same
-// in every view (ADR 0008): status, priority, delete, title and notes.
+// in every view (ADR 0008): status and its note, priority, delete, title and notes.
 
 import { Phase, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Grace } from "./grace.svelte";
@@ -25,14 +25,19 @@ import { isDoing, isDone, type TaskStore } from "./stores/tasks.svelte";
 
 /** What a row can do to its task. */
 export interface RowActions {
-  /** `x`: completes or reopens. */
+  /** `x`: completes (keeping the status note) or reopens (restoring the earlier status). */
   toggleDone(t: Task): void;
   /** `s`: starts or stops. */
   toggleDoing(t: Task): void;
-  /** Space or a click on the check: open → in progress → done → open. */
+  /** Space or a click on the check: open → in progress → done → reopened. */
   cycle(t: Task): void;
-  /** The status picker: sets any status; the current one changes nothing. */
-  setPhase(t: Task, phase: Phase): void;
+  /**
+   * The status picker: sets any status, with `note` as its status note when given (one undo
+   * step); the current status with no note changes nothing.
+   */
+  setPhase(t: Task, phase: Phase, note?: string): void;
+  /** The status note changed to `note` (empty clears it); the status stays. */
+  saveStatusNote(t: Task, note: string): void;
   /** `p` / Shift+P or a click on the dot: the next or previous priority. */
   cyclePriority(t: Task, dir: 1 | -1): void;
   /** Cmd+Backspace or the delete button. */
@@ -46,9 +51,10 @@ export interface RowActions {
   saveNotes(t: Task, text: string, session?: string): void;
 }
 
+/** How the keys read a status: waiting and Blocked are "open", like To do. */
 type Status = "open" | "doing" | "done";
 const statusOf = (t: Task): Status => (isDone(t) ? "done" : isDoing(t) ? "doing" : "open");
-/** A click on the check and Space: open → in progress → done → open. */
+/** A click on the check and Space: open → in progress → done → open (reopen restores). */
 const NEXT: Record<Status, Status> = { open: "doing", doing: "done", done: "open" };
 
 /**
@@ -78,7 +84,10 @@ export function rowActions(
     grace.start(task.id, onhide);
   }
 
-  /** Moves the task to `to`, from the status it reads as (a waiting task reads as open). */
+  /**
+   * Moves the task to `to`, from the status it reads as (a waiting or Blocked task reads as open).
+   * Reopening restores the status the task was completed from.
+   */
   function setStatus(id: string, to: (from: Status) => Status) {
     const task = store.tasks.get(id);
     if (!task) return;
@@ -105,10 +114,18 @@ export function rowActions(
     toggleDone: (t) => setStatus(t.id, (from) => (from === "done" ? "open" : "done")),
     toggleDoing: (t) => setStatus(t.id, (from) => (from === "doing" ? "open" : "doing")),
     cycle: (t) => setStatus(t.id, (from) => NEXT[from]),
-    setPhase(t, phase) {
+    setPhase(t, phase, note) {
       const task = store.tasks.get(t.id);
-      if (!task || task.phase === phase) return;
-      transition(task, () => store.setPhase(t.id, phase), phase === Phase.DONE);
+      if (!task) return;
+      // The current status with a note edits only the note: no transition, no grace period.
+      if (task.phase === phase) {
+        if (note !== undefined) store.setPhase(t.id, phase, note);
+        return;
+      }
+      transition(task, () => store.setPhase(t.id, phase, note), phase === Phase.DONE);
+    },
+    saveStatusNote(t, note) {
+      if (store.tasks.has(t.id)) store.setStatusNote(t.id, note);
     },
     cyclePriority(t, dir) {
       const task = store.tasks.get(t.id);

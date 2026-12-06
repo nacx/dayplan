@@ -21,7 +21,8 @@ import (
 	"github.com/nacx/dayplan/test/acceptance/harness"
 )
 
-// In progress: a task goes todo → doing → done → todo, each step saved and undoable.
+// In progress: a task goes todo → doing → done → doing (reopening restores the phase it had when
+// completed), each step saved and undoable.
 func TestInProgressCycle(t *testing.T) {
 	c := harness.NewClient(t)
 	task := harness.Add(t, c, clientA, "Write report", nil)
@@ -42,8 +43,8 @@ func TestInProgressCycle(t *testing.T) {
 	if done.GetPhase() != dayplanv1.Phase_PHASE_DONE || done.GetCompletedAt() == nil {
 		t.Fatalf("complete from doing = %v / %v, want done with completed_at", done.GetPhase(), done.GetCompletedAt())
 	}
-	if got := harness.Uncomplete(t, c, clientA, task.GetId()).GetTask(); got.GetPhase() != dayplanv1.Phase_PHASE_TODO {
-		t.Fatalf("phase after uncomplete = %v, want todo", got.GetPhase())
+	if got := harness.Uncomplete(t, c, clientA, task.GetId()).GetTask(); got.GetPhase() != dayplanv1.Phase_PHASE_DOING {
+		t.Fatalf("phase after uncomplete = %v, want doing", got.GetPhase())
 	}
 }
 

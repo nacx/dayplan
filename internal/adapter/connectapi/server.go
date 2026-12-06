@@ -205,15 +205,11 @@ func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1
 
 // SetPhase implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) SetPhase(ctx context.Context, req *connect.Request[dayplanv1.SetPhaseRequest]) (*connect.Response[dayplanv1.SetPhaseResponse], error) {
-	p, err := phaseFromProto(req.Msg.GetPhase())
+	cmd, err := setPhaseFromProto(req.Msg)
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	res, err := s.planner.SetPhase(ctx, core.SetPhase{
-		Client: core.ClientID(req.Msg.GetClientId()),
-		ID:     domain.ID(req.Msg.GetTaskId()),
-		Phase:  p,
-	})
+	res, err := s.planner.SetPhase(ctx, cmd)
 	if err != nil {
 		return nil, toConnectError(err)
 	}
@@ -221,6 +217,23 @@ func (s *Server) SetPhase(ctx context.Context, req *connect.Request[dayplanv1.Se
 		Task:     taskToProto(res.Task, res.Relations),
 		Revision: res.Revision,
 		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
+	}), nil
+}
+
+// SetStatusNote implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SetStatusNote(ctx context.Context, req *connect.Request[dayplanv1.SetStatusNoteRequest]) (*connect.Response[dayplanv1.SetStatusNoteResponse], error) {
+	cmd, err := statusNoteFromProto(req.Msg)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.SetStatusNote(ctx, cmd)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SetStatusNoteResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
 		Series:   seriesToProto(res.Series),
 	}), nil
 }

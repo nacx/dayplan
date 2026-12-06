@@ -45,7 +45,7 @@ import { DayOfWeek } from "../../gen/google/type/dayofweek_pb";
 import { rankBetween } from "../rank";
 import { cadenceText, ruleFromProto, ruleToProto } from "../recurrence";
 import { statusInfo } from "../status";
-import { ROLLBACK_NOTICE, TaskStore } from "./tasks.svelte";
+import { isBlockedStatus, ROLLBACK_NOTICE, TaskStore } from "./tasks.svelte";
 
 const today = toPbDate(new Date());
 const task = (id: string, rank: string, title = id) =>
@@ -554,7 +554,11 @@ const pairOf = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
  * done parent fails with FailedPrecondition, SetCollapsed records nothing and undo and redo keep
  * the current collapsed state. Reminders are kept by task beside the tasks, like the core's: a task
  * reads with its reminder while it is unfinished, a reminder step holds only reminders (never
- * merging), and setting a reminder on a completed task fails with FailedPrecondition.
+ * merging), and setting a reminder on a completed task fails with FailedPrecondition. Statuses
+ * follow domain.Task's transitions: completing records the phase it leaves (reopenPhase) and keeps
+ * the status note, reopening (UncompleteTask and the cascades) restores both, an explicit status
+ * (SetPhase, StartTask, StopTask) clears the note, SetPhase's note and SetStatusNote set it
+ * trimmed (the phase and note a task has are a no-op), and a Blocked task reads as blocked.
  */
 function fakeCore(initial: Task[]) {
   const tasks = new Map(initial.map((t) => [t.id, t]));
@@ -605,9 +609,9 @@ function fakeCore(initial: Task[]) {
       own.push(create(TaskLinkSchema, { taskId: other, role }));
     }
     own.sort((a, b) => a.role - b.role || (a.taskId < b.taskId ? -1 : 1));
-    const blocked = own.some(
-      (l) => l.role === LinkRole.BLOCKED_BY && tasks.get(l.taskId)!.phase !== Phase.DONE,
-    );
+    const blocked =
+      t.phase === Phase.BLOCKED ||
+      own.some((l) => l.role === LinkRole.BLOCKED_BY && tasks.get(l.taskId)!.phase !== Phase.DONE);
     const remindAt = t.phase === Phase.DONE ? undefined : reminders.get(id);
     return { ...t, links: own, blocked, remindAt };
   };
@@ -669,7 +673,6 @@ function fakeCore(initial: Task[]) {
     const before = tasks.get(id);
     const out: FakeChange[] = [{ id, before, after }];
     const done = (t?: Task) => t?.phase === Phase.DONE;
-    const reopen = (t: Task) => ({ ...t, phase: Phase.TODO, completedWithParent: false });
     if (before && !before.parentId) {
       for (const c of children(id)) {
         let t: Task | undefined = c;
@@ -677,7 +680,7 @@ function fakeCore(initial: Task[]) {
         else {
           if (dayKey(after.day) !== dayKey(c.day)) t = { ...t, day: after.day };
           if (!done(before) && done(after) && !done(c)) {
-            t = { ...t, phase: Phase.DONE, completedWithParent: true };
+            t = { ...complete(t), completedWithParent: true };
           } else if (done(before) && !done(after) && c.completedWithParent) t = reopen(t);
         }
         if (t !== c) out.push({ id: c.id, before: c, after: t });
@@ -689,6 +692,31 @@ function fakeCore(initial: Task[]) {
     }
     return out;
   };
+  /** domain.Task.Complete: done, the phase it leaves recorded (unless done), the note kept. */
+  const complete = (t: Task): Task => ({
+    ...t,
+    phase: Phase.DONE,
+    reopenPhase: t.phase === Phase.DONE ? t.reopenPhase : t.phase,
+    completedWithParent: false,
+  });
+  /** domain.Task.Reopen: the recorded phase (To do when none), the note kept. */
+  const reopen = (t: Task): Task => ({
+    ...t,
+    phase: t.reopenPhase || Phase.TODO,
+    reopenPhase: Phase.UNSPECIFIED,
+    completedWithParent: false,
+  });
+  /** domain.Task.WithPhase: Done completes; any other phase reopens and clears the note. */
+  const explicit = (t: Task, phase: Phase): Task =>
+    phase === Phase.DONE
+      ? complete(t)
+      : {
+          ...t,
+          phase,
+          statusNote: "",
+          reopenPhase: Phase.UNSPECIFIED,
+          completedWithParent: false,
+        };
   /** The task a step changes, for merging: its first task ("" for a link step). */
   const taskOf = (s: FakeStep) => s.tasks[0]?.id ?? "";
   const merges = (top: FakeStep, s: FakeStep) => {
@@ -805,22 +833,22 @@ function fakeCore(initial: Task[]) {
     completeTask: (req) => {
       const t = tasks.get(req.taskId)!;
       if (t.phase === Phase.DONE) return same(t.id);
-      return change(t.id, { ...t, phase: Phase.DONE, completedWithParent: false });
+      return change(t.id, complete(t));
     },
     uncompleteTask: (req) => {
       const t = tasks.get(req.taskId)!;
       if (t.phase !== Phase.DONE) return same(t.id);
-      return change(t.id, { ...t, phase: Phase.TODO, completedWithParent: false });
+      return change(t.id, reopen(t));
     },
     startTask: (req) => {
       const t = tasks.get(req.taskId)!;
       if (t.phase === Phase.DOING) return same(t.id);
-      return change(t.id, { ...t, phase: Phase.DOING, completedWithParent: false });
+      return change(t.id, explicit(t, Phase.DOING));
     },
     stopTask: (req) => {
       const t = tasks.get(req.taskId)!;
       if (t.phase !== Phase.DOING) return same(t.id);
-      return change(t.id, { ...t, phase: Phase.TODO });
+      return change(t.id, explicit(t, Phase.TODO));
     },
     nestTask: (req) => {
       const t = tasks.get(req.taskId)!;
@@ -867,8 +895,19 @@ function fakeCore(initial: Task[]) {
     setPhase: (req) => {
       fail();
       const t = tasks.get(req.taskId)!;
-      if (t.phase === req.phase) return same(t.id);
-      return change(t.id, { ...t, phase: req.phase, completedWithParent: false });
+      const note = req.note?.trim();
+      if (t.phase === req.phase && (note === undefined || note === t.statusNote)) {
+        return same(t.id);
+      }
+      const next = t.phase === req.phase ? t : explicit(t, req.phase);
+      return change(t.id, note === undefined ? next : { ...next, statusNote: note });
+    },
+    setStatusNote: (req) => {
+      fail();
+      const t = tasks.get(req.taskId)!;
+      const note = req.note!.trim();
+      if (note === t.statusNote) return same(t.id);
+      return change(t.id, { ...t, statusNote: note });
     },
     deleteTask: (req) => {
       const removedIds = widen(req.taskId, undefined).map((c) => c.id);
@@ -1333,6 +1372,118 @@ describe("TaskStore.setPhase", () => {
   });
 });
 
+describe("TaskStore status notes", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const status = (t?: Task) => t && `${statusInfo(t.phase).key}:${t.statusNote}`;
+
+  it("set a status with its note in one step, and undo and redo it exactly", async () => {
+    const init = { ...task("a", "1"), phase: Phase.WAITING_FOR_REVIEW, statusNote: "Ana's review" };
+    const { core, handlers } = fakeCore([init]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    const matchesCore = () =>
+      vi.waitFor(() => expect(status(store.tasks.get("a"))).toBe(status(core.tasks.get("a"))));
+
+    store.setPhase("a", Phase.BLOCKED, "  Legal sign-off ");
+    expect(status(store.tasks.get("a"))).toBe("blocked:Legal sign-off"); // at once, trimmed
+    await matchesCore();
+    expect(core.undo).toHaveLength(1);
+
+    store.undo();
+    expect(status(store.tasks.get("a"))).toBe("review:Ana's review");
+    await matchesCore();
+    store.redo();
+    expect(status(store.tasks.get("a"))).toBe("blocked:Legal sign-off");
+    await matchesCore();
+    store.stop();
+  });
+
+  it("change the status and clear the note in one step, and complete keeping it", async () => {
+    const init = { ...task("a", "1"), phase: Phase.BLOCKED, statusNote: "Legal sign-off" };
+    const { core, handlers } = fakeCore([init]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    const matchesCore = () =>
+      vi.waitFor(() => expect(store.tasks.get("a")).toEqual(core.read()[0]));
+
+    store.startTask("a");
+    expect(status(store.tasks.get("a"))).toBe("doing:");
+    await matchesCore();
+    store.undo();
+    expect(status(store.tasks.get("a"))).toBe("blocked:Legal sign-off");
+    await matchesCore();
+
+    store.complete("a");
+    expect(status(store.tasks.get("a"))).toBe("done:Legal sign-off");
+    expect(store.tasks.get("a")?.reopenPhase).toBe(Phase.BLOCKED);
+    await matchesCore();
+    store.uncomplete("a");
+    expect(status(store.tasks.get("a"))).toBe("blocked:Legal sign-off");
+    expect(store.tasks.get("a")?.reopenPhase).toBe(Phase.UNSPECIFIED);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("an explicit status on a done task clears the note, and the same status edits only it", async () => {
+    const init = { ...task("a", "1"), phase: Phase.TODO, statusNote: "n" };
+    const { core, handlers } = fakeCore([init]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    const matchesCore = () =>
+      vi.waitFor(() => expect(store.tasks.get("a")).toEqual(core.read()[0]));
+
+    store.complete("a");
+    store.setPhase("a", Phase.DONE, "Shipped");
+    expect(status(store.tasks.get("a"))).toBe("done:Shipped");
+    await matchesCore();
+    store.setPhase("a", Phase.WAITING_FOR_FEEDBACK);
+    expect(status(store.tasks.get("a"))).toBe("feedback:");
+    await matchesCore();
+    expect(core.undo).toHaveLength(3);
+    store.stop();
+  });
+
+  it("set the note alone, one step each, and predict no change for the note it has", async () => {
+    const init = { ...task("a", "1"), phase: Phase.DONE, statusNote: "" };
+    const { core, handlers } = fakeCore([init]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+
+    store.setStatusNote("a", " First ");
+    store.setStatusNote("a", "Second");
+    expect(status(store.tasks.get("a"))).toBe("done:Second");
+    const before = store.tasks.get("a");
+    store.setStatusNote("a", "Second ");
+    expect(store.tasks.get("a")).toEqual(before);
+    await vi.waitFor(() => expect(core.tasks.get("a")?.statusNote).toBe("Second"));
+    await vi.waitFor(() => expect(core.revision).toBe(3n)); // two notes; the same one is a no-op
+    expect(core.undo).toHaveLength(2);
+
+    store.undo();
+    expect(status(store.tasks.get("a"))).toBe("done:First");
+    store.setStatusNote("a", "");
+    expect(status(store.tasks.get("a"))).toBe("done:");
+    await vi.waitFor(() => expect(core.tasks.get("a")?.statusNote).toBe(""));
+    store.stop();
+  });
+
+  it("shows a note at once and rolls back with a notice when the core fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const init = { ...task("a", "1"), phase: Phase.DOING };
+    const { core, handlers } = fakeCore([init]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+
+    core.failNext = true;
+    store.setStatusNote("a", "Ana");
+    expect(status(store.tasks.get("a"))).toBe("doing:Ana");
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
+    expect(status(store.tasks.get("a"))).toBe("doing:");
+
+    core.failNext = true;
+    store.setPhase("a", Phase.BLOCKED, "Legal");
+    expect(status(store.tasks.get("a"))).toBe("blocked:Legal");
+    await vi.waitFor(() => expect(status(store.tasks.get("a"))).toBe("doing:"));
+    expect(core.undo).toHaveLength(0);
+    store.stop();
+  });
+});
+
 describe("TaskStore.move", () => {
   // UUIDs, as the core requires of neighbours.
   const [A, B, C, D, H, X] = ["a", "b", "c", "d", "e", "f"].map(
@@ -1714,11 +1865,11 @@ describe("TaskStore subtasks", () => {
     expect(tree(store.tasks)).toEqual(completed); // at once
     await matchesCore();
 
-    // Leaving Done reopens what it closed to To do; S1's waiting status is not restored.
+    // Leaving Done reopens what it closed: S1 gets its waiting status back (domain.Task.Reopen).
     store.setPhase("p", Phase.NEEDS_FOLLOW_UP);
     expect(tree(store.tasks)).toEqual([
       `p /followup/${dayKey(today)}`,
-      `s1 p/todo/${dayKey(today)}`,
+      `s1 p/review/${dayKey(today)}`,
       `s2 p/done/${dayKey(today)}`,
       `t /todo/${dayKey(today)}`,
     ]);
@@ -2131,10 +2282,32 @@ describe("TaskStore links", () => {
       const view = new Map(core.read().map((t) => [t.id, t]));
       return relations(view, (id) => view.get(id)!.blocked);
     };
-    const shown = () => relations(store.tasks, (id) => store.blocked(id));
+    // The core's blocked also counts the Blocked phase; store.blocked is the link term only.
+    const shown = () =>
+      relations(
+        store.tasks,
+        (id) => store.blocked(id) || isBlockedStatus(store.tasks.get(id)!.phase),
+      );
     const matchesCore = () => vi.waitFor(() => expect(shown()).toEqual(coreRelations()));
     return { core, store, shown, matchesCore };
   }
+
+  it("read a Blocked task as blocked like the core, with or without a blocker link", async () => {
+    const { store, shown, matchesCore } = await linkedStore(["b", "a", LinkKind.BLOCKED_BY]);
+
+    store.setPhase("c", Phase.BLOCKED);
+    expect(shown()).toEqual(["a BLOCKS:b", "b blocked BLOCKED_BY:a", "c blocked"]);
+    expect(store.blocked("c")).toBe(false); // the link glyph stays link-only
+    await matchesCore();
+    store.setPhase("b", Phase.BLOCKED);
+    store.complete("a");
+    expect(shown()).toEqual(["a BLOCKS:b", "b blocked BLOCKED_BY:a", "c blocked"]);
+    await matchesCore();
+    store.setPhase("c", Phase.DOING);
+    expect(shown()).toEqual(["a BLOCKS:b", "b blocked BLOCKED_BY:a", "c"]);
+    await matchesCore();
+    store.stop();
+  });
 
   it("show a link at once and undo and redo it as one step of both tasks", async () => {
     const { core, store, shown, matchesCore } = await linkedStore();

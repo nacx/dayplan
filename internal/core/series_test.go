@@ -608,6 +608,23 @@ func TestSetPhaseGeneratesOnlyOnDone(t *testing.T) {
 	}
 }
 
+// One completion rule: SetPhase(Done) with a note still generates the next occurrence, which
+// doesn't copy the note.
+func TestSetPhaseDoneWithNoteGenerates(t *testing.T) {
+	ctx := context.Background()
+	s, store := generateFixture(t)
+	note := "watered"
+
+	res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: srOpen, Phase: domain.PhaseDone, Note: &note})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Task.Done() || res.Task.StatusNote != note {
+		t.Errorf("result = %+v, want the done task with its note", res.Task)
+	}
+	wantGenerated(t, s, store)
+}
+
 func TestDeleteGeneratesNextOccurrence(t *testing.T) {
 	ctx := context.Background()
 	s, store := generateFixture(t)

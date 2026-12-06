@@ -130,10 +130,11 @@
     /** The row's delete button was clicked. */
     ondelete: (t: Task) => void;
     /**
-     * A right-click on task `id`'s check or a click on its waiting tag: open the status picker at
-     * `anchor`. None in an inert peek.
+     * A right-click on task `id`'s check or a click on its waiting or Blocked tag: open the status
+     * picker at `anchor`; a click on its note: open it with the note line focused (`note`). None
+     * in an inert peek.
      */
-    onstatus?: (id: string, anchor: HTMLElement) => void;
+    onstatus?: (id: string, anchor: HTMLElement, note?: boolean) => void;
     /** The row's link glyph was clicked: open or close the link popover on task `id`. */
     onlink: (id: string, anchor: HTMLElement) => void;
     /** "+N more" was clicked: expand or collapse the cell's week. */
@@ -263,7 +264,8 @@
         onpriority={() => actions.cyclePriority(task, 1)}
         onreminder={() => onreminder(task.id)}
         onclearreminder={() => store.clearReminder(task.id)}
-        onstatus={onstatus && ((anchor) => onstatus(task.id, anchor))}
+        onstatus={onstatus && ((anchor, note) => onstatus(task.id, anchor, note))}
+        onnote={(note) => actions.saveStatusNote(task, note)}
         repeat={store.ruleOf(task)}
         onrepeat={store.mayRepeat(task) ? () => onrepeat(task.id) : undefined}
       />

@@ -16,7 +16,7 @@
 
 // AC-18: the show-completed toggle brings back the tasks completed today, greyed and in place.
 import type { Locator, Page } from "@playwright/test";
-import { addTasks, expect, NOW, setNow, test } from "./fixtures";
+import { addTasks, expect, expectTitles, NOW, setNow, test } from "./fixtures";
 
 /** Whether the element's text is greyed out (drawn in another colour than body text). */
 function greyed(el: Locator): Promise<boolean> {
@@ -72,15 +72,17 @@ test("h shows the tasks completed today and is kept after a reload", async ({ pa
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(rows).toHaveText(["Carried over", "Done today", "Still open"]);
 
-  // Uncompleting one restores it to normal, in place.
+  // Uncompleting one restores it to normal, in place, in the status it was completed from
+  // (blocker-reason AC-10: In progress, so its row shows the tag).
   await page.keyboard.press("j");
   await page.keyboard.press("x");
   await expect(rows.first().getByRole("checkbox")).not.toBeChecked();
+  await expect(rows.first().getByRole("checkbox")).toHaveAccessibleDescription("In progress");
   await expect.poll(() => greyed(rows.getByText("Carried over"))).toBe(false);
 
   await page.keyboard.press("h");
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect(rows).toHaveText(["Carried over", "Still open"]);
+  await expectTitles(rows, ["Carried over", "Still open"]);
 });
 
 // AC-18: the quiet header control toggles show completed with the mouse, and is kept after a reload.

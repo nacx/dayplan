@@ -108,7 +108,8 @@ func (s *Store) migrate(ctx context.Context) error {
 
 // taskColumns are the tasks columns the store reads and writes.
 const taskColumns = `id, parent_id, day, rank, title, notes, priority, phase, postpone_count,
-	created_at, updated_at, completed_at, collapsed, completed_with_parent, series_id`
+	created_at, updated_at, completed_at, collapsed, completed_with_parent, series_id, status_note,
+	reopen_phase`
 
 // Load implements core.Store.
 func (s *Store) Load(ctx context.Context) ([]domain.Task, error) {
@@ -215,7 +216,7 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		for _, t := range m.Insert {
 			// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
 			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
 			); err != nil {
 				if isPrimaryKeyViolation(err) {
 					return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
@@ -225,14 +226,15 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		}
 		for _, t := range m.Upsert {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
 				ON CONFLICT (id) DO UPDATE SET
 					parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
 					title = excluded.title, notes = excluded.notes, priority = excluded.priority,
 					phase = excluded.phase, postpone_count = excluded.postpone_count,
 					updated_at = excluded.updated_at, completed_at = excluded.completed_at,
 					collapsed = excluded.collapsed, completed_with_parent = excluded.completed_with_parent,
-					series_id = excluded.series_id, deleted_at = NULL`, taskArgs(t)...,
+					series_id = excluded.series_id, status_note = excluded.status_note,
+					reopen_phase = excluded.reopen_phase, deleted_at = NULL`, taskArgs(t)...,
 			); err != nil {
 				return fmt.Errorf("upsert task %s: %w", t.ID, err)
 			}
@@ -313,7 +315,8 @@ func taskArgs(t domain.Task) []any {
 		string(t.ID), nullString(string(t.ParentID)), t.Day.String(), t.Rank, t.Title, t.Notes,
 		int(t.Priority), int(t.Phase), t.PostponeCount,
 		t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli(), nullTime(t.CompletedAt),
-		t.Collapsed, t.CompletedWithParent, nullString(string(t.SeriesID)),
+		t.Collapsed, t.CompletedWithParent, nullString(string(t.SeriesID)), t.StatusNote,
+		int(t.ReopenPhase),
 	}
 }
 
@@ -325,15 +328,16 @@ func isPrimaryKeyViolation(err error) bool {
 
 func scanTask(rows *sql.Rows) (domain.Task, error) {
 	var (
-		t                    domain.Task
-		id, day              string
-		parent, series       sql.NullString
-		created, updated     int64
-		completed            sql.NullInt64
-		priority, phase, ppc int
+		t                            domain.Task
+		id, day                      string
+		parent, series               sql.NullString
+		created, updated             int64
+		completed                    sql.NullInt64
+		priority, phase, reopen, ppc int
 	)
 	if err := rows.Scan(&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
-		&ppc, &created, &updated, &completed, &t.Collapsed, &t.CompletedWithParent, &series); err != nil {
+		&ppc, &created, &updated, &completed, &t.Collapsed, &t.CompletedWithParent, &series,
+		&t.StatusNote, &reopen); err != nil {
 		return domain.Task{}, fmt.Errorf("scan task: %w", err)
 	}
 	var err error
@@ -341,11 +345,15 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
 		return domain.Task{}, fmt.Errorf("task %s: %w", id, err)
 	}
 	if priority < int(domain.PriorityNone) || priority > int(domain.PriorityHigh) ||
-		phase < int(domain.PhaseTodo) || phase > int(domain.PhaseFollowUp) {
+		phase < int(domain.PhaseTodo) || phase > int(domain.PhaseBlocked) {
 		return domain.Task{}, fmt.Errorf("task %s: invalid priority %d or phase %d", id, priority, phase)
+	}
+	if reopen < int(domain.PhaseTodo) || reopen > int(domain.PhaseBlocked) || reopen == int(domain.PhaseDone) {
+		return domain.Task{}, fmt.Errorf("task %s: invalid reopen phase %d", id, reopen)
 	}
 	t.ID, t.ParentID, t.SeriesID = domain.ID(id), domain.ID(parent.String), domain.ID(series.String)
 	t.Priority, t.Phase, t.PostponeCount = domain.Priority(priority), domain.Phase(phase), ppc //nolint:gosec // range checked above
+	t.ReopenPhase = domain.Phase(reopen)                                                       //nolint:gosec // range checked above
 	t.CreatedAt, t.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
 	if completed.Valid {
 		t.CompletedAt = time.UnixMilli(completed.Int64)

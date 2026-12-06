@@ -71,6 +71,9 @@ const (
 	PlannerServiceSetPriorityProcedure = "/dayplan.v1.PlannerService/SetPriority"
 	// PlannerServiceSetPhaseProcedure is the fully-qualified name of the PlannerService's SetPhase RPC.
 	PlannerServiceSetPhaseProcedure = "/dayplan.v1.PlannerService/SetPhase"
+	// PlannerServiceSetStatusNoteProcedure is the fully-qualified name of the PlannerService's
+	// SetStatusNote RPC.
+	PlannerServiceSetStatusNoteProcedure = "/dayplan.v1.PlannerService/SetStatusNote"
 	// PlannerServiceMoveTaskProcedure is the fully-qualified name of the PlannerService's MoveTask RPC.
 	PlannerServiceMoveTaskProcedure = "/dayplan.v1.PlannerService/MoveTask"
 	// PlannerServiceDeleteTaskProcedure is the fully-qualified name of the PlannerService's DeleteTask
@@ -161,17 +164,19 @@ type PlannerServiceClient interface {
 	// task's day; upserted carries it. Undo removes it.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
-	// UncompleteTask marks a done task as not done (PHASE_TODO). On a task that isn't done it is a no-op. Its
-	// dependents' blocked state changes are delivered through WatchChanges.
+	// UncompleteTask marks a done task as not done: it restores the phase the task had when it was
+	// completed (reopen_phase; PHASE_TODO when none was recorded) and keeps the status note. On a
+	// task that isn't done it is a no-op. Its dependents' blocked state changes are delivered
+	// through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
-	// StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
-	// cleared. Starting a task in progress is a no-op: it records no undo step and returns the
-	// unchanged revision.
+	// StartTask marks a task in progress (PHASE_DOING). It is an explicit status: it clears the
+	// status note. A done task is reopened: completed_at is cleared. Starting a task in progress is
+	// a no-op: it records no undo step and returns the unchanged revision.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error)
-	// StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
-	// progress it is a no-op; a task in a waiting status is left unchanged.
+	// StopTask marks a task in progress as not started (PHASE_TODO) and clears the status note. On
+	// a task that isn't in progress (any other status) it is a no-op.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
 	// SetPriority sets the priority of a task; PRIORITY_UNSPECIFIED clears it (no priority).
@@ -181,14 +186,21 @@ type PlannerServiceClient interface {
 	// don't break the run), are undone as one step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
-	// SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
-	// (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
-	// subtask rules as CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a
-	// repeating series also creates the next occurrence, as CompleteTask does. Setting the phase a
-	// task already has is a no-op: it records no undo step and returns the unchanged revision. Each
-	// change is its own undo step.
+	// SetPhase sets the phase (status) of a task to any defined value, optionally with the note for
+	// the new status (note). PHASE_DONE completes it (completed_at set) as CompleteTask does and
+	// leaving PHASE_DONE reopens it (completed_at cleared), with the same subtask rules as
+	// CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a repeating series also
+	// creates the next occurrence, as CompleteTask does. A phase change clears the status note
+	// unless note is set; completing keeps it. Setting the phase and note a task already has is a
+	// no-op: it records no undo step and returns the unchanged revision. Each change, the phase
+	// and its note together, is one undo step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPhase(context.Context, *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error)
+	// SetStatusNote sets the one-line note on a task's status without changing the status; an empty
+	// note clears it. The note is trimmed. Setting the note a task already has is a no-op: it
+	// records no undo step and returns the unchanged revision. Each change is its own undo step.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	SetStatusNote(context.Context, *connect.Request[v1.SetStatusNoteRequest]) (*connect.Response[v1.SetStatusNoteResponse], error)
 	// MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
 	// task's current parent, empty means the top level) on a day: right after after_task_id
 	// (empty: it becomes first) and right before before_task_id (empty: it becomes last). The two
@@ -396,6 +408,12 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("SetPhase")),
 			connect.WithClientOptions(opts...),
 		),
+		setStatusNote: connect.NewClient[v1.SetStatusNoteRequest, v1.SetStatusNoteResponse](
+			httpClient,
+			baseURL+PlannerServiceSetStatusNoteProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("SetStatusNote")),
+			connect.WithClientOptions(opts...),
+		),
 		moveTask: connect.NewClient[v1.MoveTaskRequest, v1.MoveTaskResponse](
 			httpClient,
 			baseURL+PlannerServiceMoveTaskProcedure,
@@ -520,6 +538,7 @@ type plannerServiceClient struct {
 	stopTask             *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
 	setPriority          *connect.Client[v1.SetPriorityRequest, v1.SetPriorityResponse]
 	setPhase             *connect.Client[v1.SetPhaseRequest, v1.SetPhaseResponse]
+	setStatusNote        *connect.Client[v1.SetStatusNoteRequest, v1.SetStatusNoteResponse]
 	moveTask             *connect.Client[v1.MoveTaskRequest, v1.MoveTaskResponse]
 	deleteTask           *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
 	undo                 *connect.Client[v1.UndoRequest, v1.UndoResponse]
@@ -583,6 +602,11 @@ func (c *plannerServiceClient) SetPriority(ctx context.Context, req *connect.Req
 // SetPhase calls dayplan.v1.PlannerService.SetPhase.
 func (c *plannerServiceClient) SetPhase(ctx context.Context, req *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error) {
 	return c.setPhase.CallUnary(ctx, req)
+}
+
+// SetStatusNote calls dayplan.v1.PlannerService.SetStatusNote.
+func (c *plannerServiceClient) SetStatusNote(ctx context.Context, req *connect.Request[v1.SetStatusNoteRequest]) (*connect.Response[v1.SetStatusNoteResponse], error) {
+	return c.setStatusNote.CallUnary(ctx, req)
 }
 
 // MoveTask calls dayplan.v1.PlannerService.MoveTask.
@@ -713,17 +737,19 @@ type PlannerServiceHandler interface {
 	// task's day; upserted carries it. Undo removes it.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
-	// UncompleteTask marks a done task as not done (PHASE_TODO). On a task that isn't done it is a no-op. Its
-	// dependents' blocked state changes are delivered through WatchChanges.
+	// UncompleteTask marks a done task as not done: it restores the phase the task had when it was
+	// completed (reopen_phase; PHASE_TODO when none was recorded) and keeps the status note. On a
+	// task that isn't done it is a no-op. Its dependents' blocked state changes are delivered
+	// through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
-	// StartTask marks a task in progress (PHASE_DOING). A done task is reopened: completed_at is
-	// cleared. Starting a task in progress is a no-op: it records no undo step and returns the
-	// unchanged revision.
+	// StartTask marks a task in progress (PHASE_DOING). It is an explicit status: it clears the
+	// status note. A done task is reopened: completed_at is cleared. Starting a task in progress is
+	// a no-op: it records no undo step and returns the unchanged revision.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error)
-	// StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
-	// progress it is a no-op; a task in a waiting status is left unchanged.
+	// StopTask marks a task in progress as not started (PHASE_TODO) and clears the status note. On
+	// a task that isn't in progress (any other status) it is a no-op.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
 	// SetPriority sets the priority of a task; PRIORITY_UNSPECIFIED clears it (no priority).
@@ -733,14 +759,21 @@ type PlannerServiceHandler interface {
 	// don't break the run), are undone as one step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
-	// SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
-	// (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
-	// subtask rules as CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a
-	// repeating series also creates the next occurrence, as CompleteTask does. Setting the phase a
-	// task already has is a no-op: it records no undo step and returns the unchanged revision. Each
-	// change is its own undo step.
+	// SetPhase sets the phase (status) of a task to any defined value, optionally with the note for
+	// the new status (note). PHASE_DONE completes it (completed_at set) as CompleteTask does and
+	// leaving PHASE_DONE reopens it (completed_at cleared), with the same subtask rules as
+	// CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a repeating series also
+	// creates the next occurrence, as CompleteTask does. A phase change clears the status note
+	// unless note is set; completing keeps it. Setting the phase and note a task already has is a
+	// no-op: it records no undo step and returns the unchanged revision. Each change, the phase
+	// and its note together, is one undo step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPhase(context.Context, *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error)
+	// SetStatusNote sets the one-line note on a task's status without changing the status; an empty
+	// note clears it. The note is trimmed. Setting the note a task already has is a no-op: it
+	// records no undo step and returns the unchanged revision. Each change is its own undo step.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	SetStatusNote(context.Context, *connect.Request[v1.SetStatusNoteRequest]) (*connect.Response[v1.SetStatusNoteResponse], error)
 	// MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
 	// task's current parent, empty means the top level) on a day: right after after_task_id
 	// (empty: it becomes first) and right before before_task_id (empty: it becomes last). The two
@@ -944,6 +977,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("SetPhase")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceSetStatusNoteHandler := connect.NewUnaryHandler(
+		PlannerServiceSetStatusNoteProcedure,
+		svc.SetStatusNote,
+		connect.WithSchema(plannerServiceMethods.ByName("SetStatusNote")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceMoveTaskHandler := connect.NewUnaryHandler(
 		PlannerServiceMoveTaskProcedure,
 		svc.MoveTask,
@@ -1074,6 +1113,8 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceSetPriorityHandler.ServeHTTP(w, r)
 		case PlannerServiceSetPhaseProcedure:
 			plannerServiceSetPhaseHandler.ServeHTTP(w, r)
+		case PlannerServiceSetStatusNoteProcedure:
+			plannerServiceSetStatusNoteHandler.ServeHTTP(w, r)
 		case PlannerServiceMoveTaskProcedure:
 			plannerServiceMoveTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceDeleteTaskProcedure:
@@ -1153,6 +1194,10 @@ func (UnimplementedPlannerServiceHandler) SetPriority(context.Context, *connect.
 
 func (UnimplementedPlannerServiceHandler) SetPhase(context.Context, *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetPhase is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) SetStatusNote(context.Context, *connect.Request[v1.SetStatusNoteRequest]) (*connect.Response[v1.SetStatusNoteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetStatusNote is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error) {

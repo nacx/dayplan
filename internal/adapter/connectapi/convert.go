@@ -96,6 +96,7 @@ var phaseToProto = map[domain.Phase]dayplanv1.Phase{
 	domain.PhaseWaitingFeedback: dayplanv1.Phase_PHASE_WAITING_FOR_FEEDBACK,
 	domain.PhaseWaitingReview:   dayplanv1.Phase_PHASE_WAITING_FOR_REVIEW,
 	domain.PhaseFollowUp:        dayplanv1.Phase_PHASE_NEEDS_FOLLOW_UP,
+	domain.PhaseBlocked:         dayplanv1.Phase_PHASE_BLOCKED,
 }
 
 // phaseFromProto is the inverse of phaseToProto. UNSPECIFIED or an unmapped value is
@@ -139,6 +140,11 @@ func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 			links[i] = &dayplanv1.TaskLink{TaskId: string(l.Other), Role: linkRoleToProto[l.Role]}
 		}
 	}
+	// reopen_phase is meaningful only while the task is done: UNSPECIFIED while it is open.
+	reopen := dayplanv1.Phase_PHASE_UNSPECIFIED
+	if t.Done() {
+		reopen = phaseToProto[t.ReopenPhase]
+	}
 	return &dayplanv1.Task{
 		Id:            string(t.ID),
 		ParentId:      string(t.ParentID),
@@ -159,6 +165,8 @@ func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 		Collapsed:           t.Collapsed,
 		CompletedWithParent: t.CompletedWithParent,
 		SeriesId:            string(t.SeriesID),
+		StatusNote:          t.StatusNote,
+		ReopenPhase:         reopen,
 	}
 }
 
@@ -328,4 +336,37 @@ func updateFromProto(req *dayplanv1.UpdateTaskRequest) (core.UpdateTask, error) 
 		}
 	}
 	return cmd, nil
+}
+
+// setPhaseFromProto turns a SetPhaseRequest into a core.SetPhase. The note keeps its presence:
+// unset is nil (the default rule), while "" is a note that clears it.
+func setPhaseFromProto(req *dayplanv1.SetPhaseRequest) (core.SetPhase, error) {
+	p, err := phaseFromProto(req.GetPhase())
+	if err != nil {
+		return core.SetPhase{}, err
+	}
+	cmd := core.SetPhase{
+		Client: core.ClientID(req.GetClientId()),
+		ID:     domain.ID(req.GetTaskId()),
+		Phase:  p,
+	}
+	if req.Note != nil {
+		note := req.GetNote()
+		cmd.Note = &note
+	}
+	return cmd, nil
+}
+
+// statusNoteFromProto turns a SetStatusNoteRequest into a core.SetStatusNote. GetNote reads an
+// omitted note as "", which would clear it: an omitted note is rejected here too, not only in
+// the validator.
+func statusNoteFromProto(req *dayplanv1.SetStatusNoteRequest) (core.SetStatusNote, error) {
+	if req.Note == nil {
+		return core.SetStatusNote{}, fmt.Errorf("%w: note is required", core.ErrInvalid)
+	}
+	return core.SetStatusNote{
+		Client: core.ClientID(req.GetClientId()),
+		ID:     domain.ID(req.GetTaskId()),
+		Note:   req.GetNote(),
+	}, nil
 }

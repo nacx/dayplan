@@ -16,7 +16,8 @@
 
 <!--
   The glyph inside a status check, shared by the task row and the status picker: a waiting
-  status draws its own (a speech bubble, an eye, a return arrow), every other status the tick.
+  status draws its own (a speech bubble, an eye, a return arrow), Blocked the circle-slash of the
+  link blocker, every other status the tick.
   It is decorative and takes the check's color; the check around it decides whether it shows.
 -->
 <script lang="ts">
@@ -38,6 +39,10 @@
   <svg class="waiting" viewBox="0 0 14 14" aria-hidden="true">
     <path d="M5 3.5 2.5 6 5 8.5" /><path d="M2.5 6H9a2.5 2.5 0 0 1 0 5H7" />
   </svg>
+{:else if status === "blocked"}
+  <svg class="blocked" viewBox="0 0 14 14" aria-hidden="true">
+    <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
+  </svg>
 {:else}
   <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 7.2 6 9.5l4.5-5" /></svg>
 {/if}
@@ -52,8 +57,9 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* The waiting glyphs are finer than the tick. */
-  svg.waiting {
+  /* The waiting and Blocked glyphs are finer than the tick. */
+  svg.waiting,
+  svg.blocked {
     stroke-width: 1.6px;
   }
 </style>

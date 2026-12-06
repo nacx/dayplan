@@ -116,10 +116,10 @@ func (s *Service) isLive(id domain.ID) bool {
 }
 
 // relations returns the derived per-task state of task id: its live links, sorted by role then
-// other task, whether an unfinished task blocks it, and its active reminder. Must be called with
-// mu held.
+// other task, whether it is blocked (its phase is Blocked, or an unfinished task blocks it), and
+// its active reminder. Must be called with mu held.
 func (s *Service) relations(id domain.ID) Relations {
-	rel := Relations{Reminder: s.reminderOf(id)}
+	rel := Relations{Reminder: s.reminderOf(id), Blocked: s.tasks[id].Phase == domain.PhaseBlocked}
 	links := s.links.live(id, s.isLive)
 	if len(links) == 0 {
 		return rel
@@ -134,7 +134,7 @@ func (s *Service) relations(id domain.ID) Relations {
 		return cmp.Or(cmp.Compare(a.Role, b.Role), cmp.Compare(a.Other, b.Other))
 	})
 	rel.Links = refs
-	rel.Blocked = domain.Blocked(id, links, func(p domain.ID) bool { return s.tasks[p].Done() })
+	rel.Blocked = rel.Blocked || domain.Blocked(id, links, func(p domain.ID) bool { return s.tasks[p].Done() })
 	return rel
 }
 

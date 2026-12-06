@@ -227,7 +227,7 @@ test("AC-1: dots align in the day list", async ({ page }) => {
   const row = (t: string) => rows.filter({ hasText: t });
   await expect(row("Prepare the quarterly")).toContainText("In progress");
   await expect(row("Old errand").getByRole("img", { name: "Carried over" })).toBeVisible();
-  await expect(row("Paint the wall").getByRole("button", { name: "Blocked" })).toBeVisible();
+  await expect(row("Paint the wall").getByRole("button", { name: /^Blocked by/ })).toBeVisible();
   await expect(row("Call mum today").getByRole("button", { name: "Show notes" })).toBeVisible();
   const everything = row("Everything at once");
   await expect(everything).toContainText("In progress");

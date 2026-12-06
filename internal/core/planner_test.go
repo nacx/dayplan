@@ -723,7 +723,7 @@ func TestSetPhaseFails(t *testing.T) {
 		want error
 	}{
 		{"below the range", SetPhase{Client: "c1", ID: "t1", Phase: -1}, ErrInvalid},
-		{"above the range", SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseFollowUp + 1}, ErrInvalid},
+		{"above the range", SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseBlocked + 1}, ErrInvalid},
 		{"no client", SetPhase{ID: "t1", Phase: domain.PhaseDoing}, ErrInvalid},
 		{"unknown task", SetPhase{Client: "c1", ID: "nope", Phase: domain.PhaseDoing}, ErrNotFound},
 	}
@@ -737,6 +737,283 @@ func TestSetPhaseFails(t *testing.T) {
 	assertNoEvent(t, events)
 	if got := s.tasks["t1"]; got.Phase != domain.PhaseTodo {
 		t.Errorf("task = %+v, want it unchanged", got)
+	}
+}
+
+// StopTask is an explicit status (to do): it clears the note instead of reopening, and it is a
+// no-op on a task that isn't in progress, a done one included (so it never restores).
+func TestStopTaskIsExplicit(t *testing.T) {
+	ctx := context.Background()
+	created := now.Add(-time.Hour)
+	doing := domain.Task{ID: "t1", Day: today, Rank: "V", Phase: domain.PhaseDoing, StatusNote: "pairing", CreatedAt: created, UpdatedAt: created}
+	done := domain.Task{ID: "t2", Day: today, Rank: "l", Phase: domain.PhaseDone, ReopenPhase: domain.PhaseDoing, StatusNote: "kept", CreatedAt: created, UpdatedAt: created, CompletedAt: created}
+	s := newService(t, newMemStore(doing, done))
+
+	res, err := s.StopTask(ctx, StopTask{Client: "c1", ID: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := doing
+	want.Phase, want.StatusNote, want.UpdatedAt = domain.PhaseTodo, "", now
+	if res.Task != want {
+		t.Errorf("stopped = %+v, want %+v", res.Task, want)
+	}
+	if res, err := s.StopTask(ctx, StopTask{Client: "c1", ID: "t2"}); err != nil || res.Task != done {
+		t.Errorf("stop a done task = %+v, %v; want it unchanged", res.Task, err)
+	}
+}
+
+func TestValidStatusNote(t *testing.T) {
+	const emoji = "\U0001F600" // one code point, four UTF-8 bytes
+	tests := []struct {
+		name, note, want string
+		err              error
+	}{
+		{"empty clears", "", "", nil},
+		{"whitespace only clears", " \t ", "", nil},
+		{"trimmed", "  Legal sign-off\t", "Legal sign-off", nil},
+		{"200 ASCII code points", strings.Repeat("a", 200), strings.Repeat("a", 200), nil},
+		{"200 astral code points", strings.Repeat(emoji, 200), strings.Repeat(emoji, 200), nil},
+		{"201 ASCII code points", strings.Repeat("a", 201), "", ErrInvalid},
+		{"201 astral code points", strings.Repeat(emoji, 201), "", ErrInvalid},
+		{"201 code points as sent, 200 once trimmed", strings.Repeat("a", 200) + " ", "", ErrInvalid},
+		{"carriage return", "a\rb", "", ErrInvalid},
+		{"line feed", "a\nb", "", ErrInvalid},
+		{"trailing line feed", "ab\n", "", ErrInvalid},
+		{"vertical tab", "a\vb", "", ErrInvalid},
+		{"form feed", "a\fb", "", ErrInvalid},
+		{"next line", "a\u0085b", "", ErrInvalid},
+		{"line separator", "a\u2028b", "", ErrInvalid},
+		{"paragraph separator", "a\u2029b", "", ErrInvalid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := validStatusNote(tt.note)
+			if !errors.Is(err, tt.err) || got != tt.want {
+				t.Errorf("validStatusNote(%q) = %q, %v; want %q, %v", tt.note, got, err, tt.want, tt.err)
+			}
+		})
+	}
+}
+
+// SetPhase with a note sets the phase and the note as one undo step; the note alone on the
+// current phase is a change too, and the same phase and note is a no-op.
+func TestSetPhaseWithNote(t *testing.T) {
+	ctx := context.Background()
+	created := now.Add(-time.Hour)
+	orig := domain.Task{ID: "t1", Day: today, Rank: "V", Phase: domain.PhaseDoing, StatusNote: "pairing", CreatedAt: created, UpdatedAt: created}
+	store := newMemStore(orig)
+	s := newService(t, store)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+	str := func(v string) *string { return &v }
+
+	res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseBlocked, Note: str("  Legal sign-off ")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := orig
+	blocked.Phase, blocked.StatusNote, blocked.UpdatedAt = domain.PhaseBlocked, "Legal sign-off", now
+	if res.Task != blocked || res.Revision != 1 || store.tasks["t1"] != blocked {
+		t.Errorf("result = %+v (stored %+v), want %+v at revision 1", res, store.tasks["t1"], blocked)
+	}
+	<-events
+
+	// The same phase and note (as trimmed) is a no-op.
+	if res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseBlocked, Note: str("Legal sign-off ")}); err != nil || res.Task != blocked || res.Revision != 1 {
+		t.Errorf("same phase and note = %+v, %v; want unchanged at revision 1", res, err)
+	}
+	// So is the same phase with no note: it keeps the note.
+	if res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseBlocked}); err != nil || res.Task != blocked || res.Revision != 1 {
+		t.Errorf("same phase, no note = %+v, %v; want unchanged at revision 1", res, err)
+	}
+	assertNoEvent(t, events)
+
+	// The current phase with another note changes only the note; "" clears it.
+	res, err = s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseBlocked, Note: str("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared := blocked
+	cleared.StatusNote = ""
+	if res.Task != cleared || res.Revision != 2 {
+		t.Errorf("clear on the same phase = %+v, want %+v at revision 2", res, cleared)
+	}
+	<-events
+
+	// Each call is one undo step: back to Blocked with its note, then to In progress with its own.
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if store.tasks["t1"] != blocked {
+		t.Errorf("after undo = %+v, want %+v", store.tasks["t1"], blocked)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if store.tasks["t1"] != orig {
+		t.Errorf("after second undo = %+v, want %+v", store.tasks["t1"], orig)
+	}
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if store.tasks["t1"] != blocked {
+		t.Errorf("after redo = %+v, want %+v", store.tasks["t1"], blocked)
+	}
+}
+
+// SetPhase(Done) with a note completes and sets the note in one step; on a task that is already
+// done a different note is one more step (the note only), and the same note is a no-op.
+func TestSetPhaseDoneWithNote(t *testing.T) {
+	ctx := context.Background()
+	created := now.Add(-time.Hour)
+	orig := domain.Task{ID: "t1", Day: today, Rank: "V", Phase: domain.PhaseBlocked, StatusNote: "legal", CreatedAt: created, UpdatedAt: created}
+	store := newMemStore(orig)
+	s := newService(t, store)
+	str := func(v string) *string { return &v }
+
+	res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseDone, Note: str("signed ")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := orig
+	done.Phase, done.ReopenPhase, done.StatusNote, done.CompletedAt, done.UpdatedAt = domain.PhaseDone, domain.PhaseBlocked, "signed", now, now
+	if res.Task != done || res.Revision != 1 || store.tasks["t1"] != done {
+		t.Errorf("complete with a note = %+v (stored %+v), want %+v at revision 1", res.Task, store.tasks["t1"], done)
+	}
+
+	if res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseDone, Note: str("signed")}); err != nil || res.Task != done || res.Revision != 1 {
+		t.Errorf("done with the same note = %+v, %v; want unchanged at revision 1", res, err)
+	}
+	if res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseDone}); err != nil || res.Task != done || res.Revision != 1 {
+		t.Errorf("done with no note = %+v, %v; want unchanged at revision 1", res, err)
+	}
+
+	res, err = s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseDone, Note: str("countersigned")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	renoted := done
+	renoted.StatusNote = "countersigned"
+	if res.Task != renoted || res.Revision != 2 {
+		t.Errorf("done with another note = %+v, want %+v at revision 2", res, renoted)
+	}
+
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if store.tasks["t1"] != done {
+		t.Errorf("after undo = %+v, want %+v", store.tasks["t1"], done)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if store.tasks["t1"] != orig {
+		t.Errorf("after second undo = %+v, want %+v", store.tasks["t1"], orig)
+	}
+}
+
+func TestSetPhaseNoteFails(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(domain.Task{ID: "t1", Day: today, Rank: "V", StatusNote: "kept"}))
+	events := s.Subscribe(ctx)
+	<-events // baseline
+	for _, p := range []domain.Phase{domain.PhaseBlocked, domain.PhaseTodo, domain.PhaseDone} {
+		for _, note := range []string{strings.Repeat("a", domain.MaxStatusNoteLen+1), "two\nlines"} {
+			if _, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: p, Note: &note}); !errors.Is(err, ErrInvalid) {
+				t.Errorf("phase %d, note %.12q: err = %v, want %v", p, note, err, ErrInvalid)
+			}
+		}
+	}
+	assertNoEvent(t, events)
+	if got := s.tasks["t1"]; got.Phase != domain.PhaseTodo || got.StatusNote != "kept" {
+		t.Errorf("task = %+v, want it unchanged", got)
+	}
+}
+
+func TestSetStatusNote(t *testing.T) {
+	ctx := context.Background()
+	created := now.Add(-time.Hour)
+	done := domain.Task{ID: "t1", Day: today, Rank: "V", Phase: domain.PhaseDone, ReopenPhase: domain.PhaseBlocked, CreatedAt: created, UpdatedAt: created, CompletedAt: created}
+	store := newMemStore(done)
+	s := newService(t, store)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.SetStatusNote(ctx, SetStatusNote{Client: "c1", ID: "t1", Note: " signed "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := done
+	want.StatusNote, want.UpdatedAt = "signed", now
+	if res.Task != want || res.Revision != 1 || store.tasks["t1"] != want {
+		t.Errorf("result = %+v (stored %+v), want %+v at revision 1 (status and completion unchanged)", res.Task, store.tasks["t1"], want)
+	}
+	if ev := <-events; ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != want {
+		t.Errorf("event = %+v, want the noted task at revision 1", ev)
+	}
+
+	// Setting the note it already has (as trimmed) is a no-op.
+	if res, err := s.SetStatusNote(ctx, SetStatusNote{Client: "c2", ID: "t1", Note: "signed"}); err != nil || res.Task != want || res.Revision != 1 {
+		t.Errorf("same note = %+v, %v; want unchanged at revision 1", res, err)
+	}
+	assertNoEvent(t, events)
+
+	// Consecutive edits never coalesce: each is its own undo step.
+	if _, err := s.SetStatusNote(ctx, SetStatusNote{Client: "c1", ID: "t1", Note: ""}); err != nil {
+		t.Fatal(err)
+	}
+	<-events
+	if got := store.tasks["t1"].StatusNote; got != "" {
+		t.Errorf("cleared note = %q, want none", got)
+	}
+	if _, err := s.Undo(ctx, "c2"); err != nil {
+		t.Fatal(err)
+	}
+	assertNoEvent(t, events)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if store.tasks["t1"] != want {
+		t.Errorf("after undo = %+v, want %+v", store.tasks["t1"], want)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if store.tasks["t1"] != done {
+		t.Errorf("after second undo = %+v, want %+v", store.tasks["t1"], done)
+	}
+}
+
+func TestSetStatusNoteFails(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(domain.Task{ID: "t1", Day: today, Rank: "V"}, domain.Task{ID: "t2", Day: today, Rank: "l", StatusNote: "kept"}))
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "t1"}); err != nil {
+		t.Fatal(err)
+	}
+	events := s.Subscribe(ctx)
+	<-events // baseline
+	tests := []struct {
+		name string
+		cmd  SetStatusNote
+		want error
+	}{
+		{"no client", SetStatusNote{ID: "t2", Note: "x"}, ErrInvalid},
+		{"over-long", SetStatusNote{Client: "c1", ID: "t2", Note: strings.Repeat("ś", domain.MaxStatusNoteLen+1)}, ErrInvalid},
+		{"line break", SetStatusNote{Client: "c1", ID: "t2", Note: "a\u2028b"}, ErrInvalid},
+		{"unknown task", SetStatusNote{Client: "c1", ID: "nope", Note: "x"}, ErrNotFound},
+		{"deleted task", SetStatusNote{Client: "c1", ID: "t1", Note: "x"}, ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := s.SetStatusNote(ctx, tt.cmd); !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+		})
+	}
+	assertNoEvent(t, events)
+	if got := s.tasks["t2"].StatusNote; got != "kept" {
+		t.Errorf("note = %q, want it unchanged", got)
 	}
 }
 

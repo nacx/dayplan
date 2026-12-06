@@ -20,13 +20,15 @@
   kept by task ID, so they survive changes to the list. Keys (spec "Selection and keys"): ↑/↓
   and k/j move, `n` goes to the bar and `/` starts a filter, Enter edits (Shift+Enter in an edit
   saves and opens the notes), Shift+Enter expands or collapses the notes, Space (like a click on
-  the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
+  the check) moves the status open → in progress → done, and from done back to the status it was
+  completed from, `x` completes or reopens (restoring that status and its note), `s`
   starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
   none and Shift+P backwards, `l` (like a click on the link glyph, which a second time closes it)
   opens the link popover on the row, `r` opens the reminder picker on the row (not on a completed
   task), Shift+R the repeat popover (on a top-level task, not a completed one outside a repeating
-  series), Shift+S (like a right-click on the check, or a click on a waiting tag) opens the status
-  picker on the row, Esc steps back (closes the notes, then leaves the row for the bar, then clears
+  series), Shift+S (like a right-click on the check, or a click on a waiting or Blocked tag; a
+  click on the status note opens it on its note line) opens the status picker on the row, Esc
+  steps back (closes the notes, then leaves the row for the bar, then clears
   the bar) so a few presses always end at the empty bar, Cmd+Backspace deletes, and Alt+↑/↓ move the
   selected task up or down past the next visible row (presses in a row are one undo step), `c` hides
   or shows a parent's subtasks (on a subtask, its parent's, selecting the parent), Tab nests the
@@ -235,8 +237,16 @@
   const linking = new Linking();
   /** The task the reminder picker is open on, if any, and its row. */
   let reminding = $state<{ id: string; anchor: HTMLElement } | null>(null);
-  /** The task the status picker is open on, if any, its check and its row. */
-  let statusing = $state<{ id: string; anchor: HTMLElement; restore: HTMLElement } | null>(null);
+  /**
+   * The task the status picker is open on, if any, its check and its row, and whether it opened
+   * from the row's note (its note line focused).
+   */
+  let statusing = $state<{
+    id: string;
+    anchor: HTMLElement;
+    restore: HTMLElement;
+    note?: boolean;
+  } | null>(null);
   /**
    * The task the picker was open on when the pointer last went down: that press closes the menu
    * (Popover), so its click on the same task's tag or check must not open it again.
@@ -675,10 +685,11 @@
   }
 
   /**
-   * A right-click on row `i`'s check or a click on its tag: selects the task and opens the picker
-   * at `anchor`, unless the same press just closed the picker on it (a second click closes).
+   * A right-click on row `i`'s check or a click on its tag or its note (`note`: the note line
+   * focused): selects the task and opens the picker at `anchor`, unless the same press just
+   * closed the picker on it (a second click closes).
    */
-  function statusAt(i: number, anchor: HTMLElement) {
+  function statusAt(i: number, anchor: HTMLElement, note = false) {
     const id = tasks[i]?.id;
     if (!id || pressedOn === id) return;
     select(i);
@@ -687,7 +698,7 @@
     repeating = null;
     reminding = null;
     linking.close();
-    statusing = { id, anchor, restore };
+    statusing = { id, anchor, restore, note };
   }
 
   /** The row's link glyph: selects the task and opens the link popover on it, or closes it. */
@@ -1060,7 +1071,8 @@
         onpriority={isLive ? () => actions.cyclePriority(task, 1) : NOOP}
         onreminder={isLive ? () => openReminder(task.id) : NOOP}
         onclearreminder={isLive ? () => store.clearReminder(task.id) : NOOP}
-        onstatus={isLive ? (anchor) => statusAt(i, anchor) : NOOP}
+        onstatus={isLive ? (anchor, note) => statusAt(i, anchor, note) : NOOP}
+        onnote={isLive ? (note) => actions.saveStatusNote(task, note) : NOOP}
         oncollapse={isLive ? () => collapse(task.id) : NOOP}
         nudging={isLive && nudged.id === task.id ? nudged.n : 0}
         onindent={isLive ? () => indent(task.id) : NOOP}
@@ -1120,8 +1132,13 @@
     task={statusTask}
     anchor={statusing.anchor}
     restore={statusing.restore}
-    onchoose={(phase) => {
-      actions.setPhase(statusTask, phase);
+    note={statusing.note}
+    onchoose={(phase, note) => {
+      actions.setPhase(statusTask, phase, note);
+      statusing = null;
+    }}
+    onnote={(note) => {
+      actions.saveStatusNote(statusTask, note);
       statusing = null;
     }}
     onclose={() => (statusing = null)}

@@ -609,6 +609,7 @@ describe("TaskRow status", () => {
       "mixed",
       "Needs follow-up · click to start · right-click for status",
     ],
+    [Phase.BLOCKED, "Blocked", "mixed", "Blocked · click to start · right-click for status"],
     [Phase.DONE, "Done", "true", "Done · click to reopen"],
   ])("names status %i in the check's description and tooltip", (phase, name, checked, tip) => {
     const { check } = statusRow(phase);
@@ -630,10 +631,24 @@ describe("TaskRow status", () => {
     expect(button.tabIndex).toBe(-1);
   });
 
-  it("shows no waiting tag for the other statuses", () => {
+  it("shows Blocked's own glyph in its check and a tag that asks for the picker", async () => {
+    const { check, onstatus, ontoggle, onselect } = statusRow(Phase.BLOCKED);
+    expect(check.dataset.status).toBe("blocked");
+    expect(check.querySelector("svg.blocked")).not.toBeNull();
+    const button = screen.getByRole("button", { name: /^Blocked$/ });
+    expect(button.title).toBe("Blocked · click to change");
+    expect(button.tabIndex).toBe(-1);
+    expect(button.classList.contains("blocked")).toBe(true);
+    await fireEvent.click(button);
+    expect(onstatus).toHaveBeenCalledExactlyOnceWith(check);
+    expect(ontoggle).not.toHaveBeenCalled();
+    expect(onselect).not.toHaveBeenCalled();
+  });
+
+  it("shows no waiting or Blocked tag for the other statuses", () => {
     for (const phase of [Phase.TODO, Phase.DOING, Phase.DONE]) {
       statusRow(phase);
-      for (const tag of ["Feedback", "Review", "Follow-up"]) {
+      for (const tag of ["Feedback", "Review", "Follow-up", "Blocked"]) {
         expect(screen.queryByRole("button", { name: tag })).toBeNull();
       }
       cleanup();
@@ -925,5 +940,187 @@ describe("TaskRow repeat", () => {
     cleanup();
     repeatRow({ compact: true, selected: true });
     expect(glyph()).not.toBeNull();
+  });
+});
+
+describe("TaskRow status note", () => {
+  afterEach(cleanup);
+
+  /**
+   * Renders a row of a task in `phase` with `statusNote`: a list row, or a compact cell row maybe
+   * selected, maybe expanded.
+   */
+  function noteRow(
+    phase: Phase,
+    statusNote: string,
+    init: { compact?: boolean; selected?: boolean; expanded?: boolean } = {},
+  ) {
+    const onstatus = vi.fn();
+    const onnote = vi.fn();
+    const onselect = vi.fn();
+    const task = create(TaskSchema, {
+      id: "s",
+      title: "Sign the order form",
+      day: toPbDate(MON),
+      phase,
+      statusNote,
+    });
+    const r = render(TaskRow, {
+      task,
+      selected: init.selected ?? true,
+      editing: false,
+      expanded: init.expanded ?? false,
+      leaving: false,
+      blocked: false,
+      linked: false,
+      links: [],
+      resolve: () => undefined,
+      day: MON,
+      now: MON,
+      compact: init.compact ?? false,
+      slot: "2026-11-30",
+      echo: false,
+      onselect,
+      onedit: vi.fn(),
+      oncommit: vi.fn(),
+      oncancel: vi.fn(),
+      ontoggle: vi.fn(),
+      onnotes: vi.fn(),
+      onexpand: vi.fn(),
+      ondelete: vi.fn(),
+      onunlink: vi.fn(),
+      onlink: vi.fn(),
+      onpriority: vi.fn(),
+      onreminder: vi.fn(),
+      onclearreminder: vi.fn(),
+      onstatus,
+      onnote,
+    });
+    const check = screen.getByRole("checkbox", { name: "Done" });
+    const row = screen.getByRole("option");
+    return { r, task, check, row, onstatus, onnote, onselect };
+  }
+
+  const note = () => screen.queryByRole("button", { name: /^Note: / });
+  const stline = () => screen.queryByRole("textbox", { name: "Status note" }) as HTMLInputElement;
+
+  it.each([
+    [Phase.DOING, "In progress", true],
+    [Phase.WAITING_FOR_REVIEW, "Waiting for review", true],
+    [Phase.BLOCKED, "Blocked", true],
+    [Phase.TODO, "To do", false],
+    [Phase.DONE, "Done", false],
+  ])("shows status %i's note after its tag, or alone", (phase, name, tagged) => {
+    noteRow(phase, "Legal sign-off");
+    const n = note()!;
+    expect(n.getAttribute("aria-label")).toBe("Note: Legal sign-off");
+    expect(n.textContent?.trim()).toBe("Legal sign-off");
+    expect(n.title).toBe(`${name}: Legal sign-off · click to change`);
+    expect(n.tabIndex).toBe(-1);
+    expect(n.classList.contains("tagged")).toBe(tagged);
+    if (tagged) expect(n.previousElementSibling?.classList.contains("tag")).toBe(true);
+  });
+
+  it("shows no note button without a note", () => {
+    for (const phase of [Phase.TODO, Phase.BLOCKED, Phase.DONE]) {
+      noteRow(phase, "");
+      expect(note()).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("gives the tag the full note as its tooltip and description (AC-17)", () => {
+    const long = "Waiting on their legal team's redlines of the DPA before anyone signs";
+    noteRow(Phase.BLOCKED, long);
+    const tag = screen.getByRole("button", { name: "Blocked" });
+    expect(tag.title).toBe(`Blocked: ${long} · click to change`);
+    expect(tag.getAttribute("aria-description")).toBe(long);
+    cleanup();
+    noteRow(Phase.DOING, long);
+    const doing = screen.getByText("In progress");
+    expect(doing.title).toBe(`In progress: ${long}`);
+    expect(doing.getAttribute("aria-description")).toBe(long);
+    cleanup();
+    noteRow(Phase.BLOCKED, "");
+    const bare = screen.getByRole("button", { name: "Blocked" });
+    expect(bare.title).toBe("Blocked · click to change");
+    expect(bare.hasAttribute("aria-description")).toBe(false);
+  });
+
+  it("asks for the picker with its note line on a click of the note, alone", async () => {
+    const { check, onstatus, onselect } = noteRow(Phase.WAITING_FOR_REVIEW, "Ana's review");
+    await fireEvent.click(note()!);
+    expect(onstatus).toHaveBeenCalledExactlyOnceWith(check, true);
+    expect(onselect).not.toHaveBeenCalled();
+  });
+
+  it("shows a compact row's note only once selected", () => {
+    noteRow(Phase.BLOCKED, "Legal sign-off", { compact: true, selected: false });
+    expect(note()).toBeNull();
+    cleanup();
+    noteRow(Phase.BLOCKED, "Legal sign-off", { compact: true, selected: true });
+    expect(note()).not.toBeNull();
+  });
+
+  it("heads the expanded row with the status and its note, never focused by itself", async () => {
+    noteRow(Phase.BLOCKED, "Legal sign-off", { expanded: true });
+    await tick();
+    const input = stline();
+    expect(input.value).toBe("Legal sign-off");
+    expect(input.placeholder).toBe("What is it blocked on?");
+    expect(input.maxLength).toBe(200);
+    expect(input.closest(".stline")?.textContent).toContain("Blocked");
+    expect(document.activeElement).not.toBe(input);
+    cleanup();
+    noteRow(Phase.TODO, "", { expanded: true });
+    expect(stline().placeholder).toBe("Add a note");
+    cleanup();
+    noteRow(Phase.TODO, "");
+    expect(stline()).toBeNull();
+  });
+
+  it("saves the status line on Enter and gives the row the focus", async () => {
+    const { row, onnote, onselect } = noteRow(Phase.BLOCKED, "Legal sign-off", {
+      expanded: true,
+    });
+    const input = stline();
+    input.focus();
+    await fireEvent.click(input);
+    await fireEvent.input(input, { target: { value: "Budget" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onnote).toHaveBeenCalledExactlyOnceWith("Budget");
+    expect(document.activeElement).toBe(row);
+    expect(onselect).not.toHaveBeenCalled();
+  });
+
+  it("saves the status line on leaving it, and not when unchanged", async () => {
+    const { onnote } = noteRow(Phase.TODO, "after budget OK", { expanded: true });
+    const input = stline();
+    input.focus();
+    await fireEvent.input(input, { target: { value: " after budget OK " } });
+    input.blur();
+    expect(onnote).not.toHaveBeenCalled();
+    input.focus();
+    await fireEvent.input(input, { target: { value: "" } });
+    input.blur();
+    expect(onnote).toHaveBeenCalledExactlyOnceWith("");
+  });
+
+  it("puts the note back on Esc, with no save", async () => {
+    const { row, onnote } = noteRow(Phase.BLOCKED, "Legal sign-off", { expanded: true });
+    const input = stline();
+    input.focus();
+    await fireEvent.input(input, { target: { value: "Bud" } });
+    await fireEvent.keyDown(input, { key: "Escape" });
+    await tick();
+    expect(input.value).toBe("Legal sign-off");
+    expect(document.activeElement).toBe(row);
+    expect(onnote).not.toHaveBeenCalled();
+  });
+
+  it("shows another client's note change in the status line while not edited", async () => {
+    const { r, task } = noteRow(Phase.BLOCKED, "Legal sign-off", { expanded: true });
+    await r.rerender({ task: create(TaskSchema, { ...task, statusNote: "Budget" }) });
+    expect(stline().value).toBe("Budget");
   });
 });

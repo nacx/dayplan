@@ -49,6 +49,7 @@ func TestRoundTrip(t *testing.T) {
 		ID: "p", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "parent", Notes: "n",
 		Priority: domain.PriorityHigh, Phase: domain.PhaseDone, PostponeCount: 2,
 		CreatedAt: ts, UpdatedAt: ts, CompletedAt: ts, SeriesID: "s",
+		StatusNote: "legal sign-off", ReopenPhase: domain.PhaseBlocked,
 	}
 	child := domain.Task{
 		ID: "c", ParentID: "p", Day: parent.Day, Rank: "V", Title: "child", Phase: domain.PhaseDone,
@@ -62,9 +63,11 @@ func TestRoundTrip(t *testing.T) {
 	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"g"}}); err != nil {
 		t.Fatal(err)
 	}
-	// The upsert of an existing row updates both flags and the series id too.
+	// The upsert of an existing row updates both flags, the series id, the status note and the
+	// reopen phase too.
 	child.Title, child.CompletedWithParent, child.SeriesID = "renamed", true, "s2"
-	parent.Collapsed, parent.SeriesID = true, ""
+	child.StatusNote, child.ReopenPhase = "Ana's review", domain.PhaseWaitingReview
+	parent.Collapsed, parent.SeriesID, parent.StatusNote = true, "", ""
 	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{parent, child}}); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +101,7 @@ func TestPhaseRoundTrip(t *testing.T) {
 	ts := time.UnixMilli(1)
 	want := map[domain.ID]domain.Phase{
 		"todo": domain.PhaseTodo, "doing": domain.PhaseDoing, "feedback": domain.PhaseWaitingFeedback,
-		"review": domain.PhaseWaitingReview, "follow-up": domain.PhaseFollowUp,
+		"review": domain.PhaseWaitingReview, "follow-up": domain.PhaseFollowUp, "blocked": domain.PhaseBlocked,
 	}
 	var tasks []domain.Task
 	for id, p := range want {
@@ -122,7 +125,7 @@ func TestPhaseRoundTrip(t *testing.T) {
 }
 
 func TestLoadRejectsUnknownPhase(t *testing.T) {
-	for _, phase := range []int{-1, int(domain.PhaseFollowUp) + 1} {
+	for _, phase := range []int{-1, int(domain.PhaseBlocked) + 1} {
 		t.Run(fmt.Sprint(phase), func(t *testing.T) {
 			ctx := context.Background()
 			s, _ := openTemp(t)
@@ -133,6 +136,23 @@ func TestLoadRejectsUnknownPhase(t *testing.T) {
 			}
 			if _, err := s.Load(ctx); err == nil {
 				t.Errorf("Load with phase %d succeeded", phase)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsInvalidReopenPhase(t *testing.T) {
+	for _, phase := range []int{-1, int(domain.PhaseDone), int(domain.PhaseBlocked) + 1} {
+		t.Run(fmt.Sprint(phase), func(t *testing.T) {
+			ctx := context.Background()
+			s, _ := openTemp(t)
+			seedTasks(t, s, "a")
+			// A reopen phase is never done, and never outside the enum.
+			if _, err := s.db.ExecContext(ctx, "UPDATE tasks SET reopen_phase = ? WHERE id = 'a'", phase); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Load(ctx); err == nil {
+				t.Errorf("Load with reopen phase %d succeeded", phase)
 			}
 		})
 	}
@@ -424,7 +444,8 @@ func equalTask(a, b domain.Task) bool {
 		a.Title == b.Title && a.Notes == b.Notes && a.Priority == b.Priority && a.Phase == b.Phase &&
 		a.PostponeCount == b.PostponeCount && a.SeriesID == b.SeriesID &&
 		a.CreatedAt.Equal(b.CreatedAt) && a.UpdatedAt.Equal(b.UpdatedAt) && a.CompletedAt.Equal(b.CompletedAt) &&
-		a.Collapsed == b.Collapsed && a.CompletedWithParent == b.CompletedWithParent
+		a.Collapsed == b.Collapsed && a.CompletedWithParent == b.CompletedWithParent &&
+		a.StatusNote == b.StatusNote && a.ReopenPhase == b.ReopenPhase
 }
 
 // openAtVersion creates a database at path with the migrations up to version applied, the way
@@ -523,6 +544,59 @@ func TestMigrationDropsSnooze(t *testing.T) {
 	}
 	if got := loadReminders(t, s); len(got) != 1 || !got["p"].Equal(time.UnixMilli(5000)) {
 		t.Errorf("LoadReminders = %v, want p at 5000 ms", got)
+	}
+}
+
+// AC-11: a database at the previous schema (0005), with a done task and an open one, opens with
+// no status note and no recorded reopen phase, so the done task reopens to do.
+func TestMigrationStatusNoteDefaults(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "dayplan.db")
+	openAtVersion(t, path, 5)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, parent_id, day, rank, title, notes, priority, phase,
+		postpone_count, created_at, updated_at, completed_at, deleted_at, collapsed, completed_with_parent, series_id)
+		VALUES
+		('d', NULL, '2026-12-01', 'V', 'done', '', 0, 2, 0, 1000, 2000, 2000, NULL, 0, 0, NULL),
+		('o', NULL, '2026-12-01', 'l', 'open', '', 0, 5, 0, 1000, 1000, NULL, NULL, 0, 0, NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	got, err := s.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[domain.ID]domain.Task{
+		"d": {
+			ID: "d", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "done", Phase: domain.PhaseDone,
+			CreatedAt: time.UnixMilli(1000), UpdatedAt: time.UnixMilli(2000), CompletedAt: time.UnixMilli(2000),
+		},
+		"o": {
+			ID: "o", Day: domain.NewDay(2026, 12, 1), Rank: "l", Title: "open", Phase: domain.PhaseFollowUp,
+			CreatedAt: time.UnixMilli(1000), UpdatedAt: time.UnixMilli(1000),
+		},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("loaded %d tasks, want %d: %+v", len(got), len(want), got)
+	}
+	for _, tk := range got {
+		if !equalTask(tk, want[tk.ID]) {
+			t.Errorf("task %s = %+v, want %+v", tk.ID, tk, want[tk.ID])
+		}
+		if tk.Done() {
+			if p := tk.Reopen(time.UnixMilli(3000)).Phase; p != domain.PhaseTodo {
+				t.Errorf("migrated done task %s reopens to phase %d, want to do", tk.ID, p)
+			}
+		}
 	}
 }
 

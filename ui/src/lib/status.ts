@@ -14,14 +14,18 @@
  * limitations under the License.
  */
 
-// The six task statuses (phases), shared by the task row, the status picker and the key table.
+// The seven task statuses (phases), shared by the task row, the status picker and the key table:
+// display data only (the phase rules live in phase.ts).
 import { Phase } from "../gen/dayplan/v1/planner_pb";
+
+/** A status's key: drives `data-status` and the glyph. */
+export type StatusKey = "todo" | "doing" | "feedback" | "review" | "followup" | "blocked" | "done";
 
 /** One status: its phase, a key for CSS and glyphs, and its names. */
 export type StatusInfo = {
   phase: Phase;
   /** Drives `data-status` and the glyph. */
-  key: "todo" | "doing" | "feedback" | "review" | "followup" | "done";
+  key: StatusKey;
   /** Full name: accessible description, tooltip and picker label. */
   name: string;
   /** Short quiet tag shown on the row; empty when the row shows none. */
@@ -40,6 +44,7 @@ export const STATUSES: readonly StatusInfo[] = [
   },
   { phase: Phase.WAITING_FOR_REVIEW, key: "review", name: "Waiting for review", tag: "Review" },
   { phase: Phase.NEEDS_FOLLOW_UP, key: "followup", name: "Needs follow-up", tag: "Follow-up" },
+  { phase: Phase.BLOCKED, key: "blocked", name: "Blocked", tag: "Blocked" },
   { phase: Phase.DONE, key: "done", name: "Done", tag: "" },
 ];
 

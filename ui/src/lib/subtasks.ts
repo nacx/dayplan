@@ -18,8 +18,9 @@
 // 0019): which subtasks or parent a change of one task changes with it, so the view shows the
 // whole step at once. The core is the authority: its `upserted` answer replaces the prediction.
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { Phase, type Task } from "../gen/dayplan/v1/planner_pb";
+import type { Task } from "../gen/dayplan/v1/planner_pb";
 import { dayKey } from "./day";
+import { completed, isDone, reopened } from "./phase";
 
 /**
  * The tasks a change of one task changes with it, in their predicted new state, as the core's
@@ -44,8 +45,8 @@ export function cascade(
   if (!before) return []; // new: no subtasks yet
   const out: Task[] = [];
   if (!before.parentId) {
-    const completed = !!after && !done(before) && done(after);
-    const reopened = !!after && done(before) && !done(after);
+    const completing = !!after && !isDone(before) && isDone(after);
+    const reopening = !!after && isDone(before) && !isDone(after);
     for (const c of childrenOf(before.id)) {
       if (!after) {
         out.push(c);
@@ -53,28 +54,19 @@ export function cascade(
       }
       let t = c;
       if (!after.parentId && dayKey(after.day) !== dayKey(t.day)) t = { ...t, day: after.day };
-      if (completed && !done(t)) {
-        t = { ...t, phase: Phase.DONE, completedAt: now, completedWithParent: true };
-      } else if (completed && t.completedWithParent) {
+      if (completing && !isDone(t)) {
+        t = { ...completed(t, now), completedWithParent: true };
+      } else if (completing && t.completedWithParent) {
         t = { ...t, completedWithParent: false }; // done before the parent: its reopen keeps it
-      } else if (reopened && done(t) && t.completedWithParent) {
-        t = reopen(t);
+      } else if (reopening && isDone(t) && t.completedWithParent) {
+        t = reopened(t);
       }
       if (t !== c) out.push(t);
     }
   }
-  if (after?.parentId && done(before) && !done(after)) {
+  if (after?.parentId && isDone(before) && !isDone(after)) {
     const p = get(after.parentId);
-    if (p && done(p)) out.push(reopen(p));
+    if (p && isDone(p)) out.push(reopened(p));
   }
   return out;
-}
-
-/** domain.Task.Reopen: not started, no completion time, completedWithParent cleared. */
-function reopen(t: Task): Task {
-  return { ...t, phase: Phase.TODO, completedAt: undefined, completedWithParent: false };
-}
-
-function done(t: Task): boolean {
-  return t.phase === Phase.DONE;
 }
