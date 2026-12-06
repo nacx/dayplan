@@ -17,10 +17,11 @@ components use tokens, never raw values.
   accent bar. No focus rings on the bar, rows, title edits or notes: the caret is the cue.
   Completed tasks get a toned-down orange check and a grey (still readable) title.
 - **Glyphs.** Priority, phase, blocked, carried-over and links are small, quiet glyphs beside the
-  title, never badges with text. The row's actions are glyphs too: a chevron for the notes
-  disclosure and a trash can for delete. Link glyphs are colored: rose for blocked
-  (`--link-blocked`) and blue for linked (`--link-linked`); a task with no links shows a faint
-  link glyph on hover and selection. The link glyph opens the link popover, like `l`.
+  title, never badges with text (the repeat cadence, below, is the one short label). The row's
+  actions are glyphs too: a chevron for the notes disclosure and a trash can for delete. Link
+  glyphs are colored: rose for blocked (`--link-blocked`) and blue for linked (`--link-linked`); a
+  task with no links shows a faint link glyph on hover and selection. The link glyph opens the link
+  popover, like `l`. The repeat glyph stays quiet (`--text-muted`), like the other row glyphs.
 - **Reminder.** A task's reminder is a small chip at the row's right edge, before the
   disclosure: the time on a faint `--chip` fill ("09:00"; the weekday within the next six days,
   "Tue 09:00", else the date, "Dec 15, 09:00"), in the accent within the next hour. With no
@@ -101,9 +102,9 @@ year. ‹ › step a whole week or month, and "Today" comes back to it.
   asks for, and the one exception to "only `transform` and `opacity` animate". It snaps under
   reduced motion.
 - **Compact rows.** Calendar cells (all of the month, the week's narrow columns) use one smaller
-  line: the check, the title with an ellipsis, the priority dot when it is set and the reminder
-  chip when there is one. The other glyphs and the quiet actions show once the row is selected
-  (the bell also while the row is hovered).
+  line: the check, the title with an ellipsis, the priority dot when it is set, a ↻ glyph (no
+  label) on a repeating task and the reminder chip when there is one. The other glyphs and the
+  quiet actions show once the row is selected (the bell also while the row is hovered).
 - **Twins.** A task carried over from an earlier day shows in its own day's cell and in today's
   (with the carried glyph); a task completed on a later day shows in both too. Only the one in
   its own day slides when tasks move.
@@ -152,6 +153,27 @@ the front on the list, on the day showing the task, with the task selected. Its 
 Snooze 10 minutes, 1 hour or Until tomorrow (09:00). Completing or deleting the task withdraws
 it. dayplan asks for permission the first time a reminder is set, never at launch.
 
+## Repeat
+
+A repeating task ([ADR 0022](adr/0022-recurring-series.md)) shows its cadence right after the
+title (and after the In progress tag) like that tag: a 12 px ↻ stroke glyph and a short label
+(`↻ daily`, `↻ weekdays`, `↻ Mon Thu`, `↻ every 3d`, `↻ every 2w`, `↻ monthly 15`) in
+`--text-muted`, always visible on full rows, done ones included. The label is a button that opens
+the repeat popover. A non-repeating top-level task has a quiet ↻ glyph button among the row's
+hover and selection controls instead; subtasks have neither, since only top-level tasks repeat.
+Unselected compact rows show the ↻ glyph alone (the title ellipsizes first).
+
+The repeat popover (`Shift+R`, or the row's ↻) is a narrow single column under the row: a header with
+the current cadence ("↻ daily" or "Not repeating"), then the six kinds as a radio group (Daily,
+Weekdays, Weekly on…, Every N days, Every N weeks, Monthly on day). Daily and Weekdays apply at
+once; the others unfold a one-line editor under the kind (weekday toggles M T W T F S S, an N
+stepper with − / +, a day-of-month field) with a **Set ↵** button, prefilled with the task's
+current values (or its weekday, its day of month, N = 2). **Stop repeating** shows only on a
+repeating task. Inside it: `1` Daily and `2` Weekdays apply, `3`–`6` open the other kinds' editors,
+`↵` sets, `s` stops repeating, ↑ / ↓ move through the kinds, Tab cycles, and Esc closes with the
+focus back on the row. The next occurrence appears when the current one is completed or deleted,
+on its next cadence day, and undo removes it.
+
 ## Keys
 
 Everywhere, outside a text field:
@@ -184,6 +206,7 @@ rows (the list has a few more, below):
 | `r`                   | Set, change or remove the task's reminder                                                                         |
 | `l`                   | Link the task to another                                                                                          |
 | `Alt+↑` / `Alt+↓`     | Move the task up / down within the day                                                                            |
+| `Shift+R`             | Repeat the task: open the repeat popover (top-level tasks)                                                        |
 | ⌘⌫                    | Delete the task                                                                                                   |
 | `/`                   | Filter, across every view                                                                                         |
 | `Esc`                 | Collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar |
