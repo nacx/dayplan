@@ -1410,6 +1410,12 @@ components:
             Optional parent task (UUID): the new task is created as its subtask, on the parent's day
              (day must be unset or equal), after after_task_id or as the parent's last subtask. Empty
              means a top-level task. The parent must be a live, top-level task that isn't done.
+        priority:
+          title: priority
+          description: |-
+            Optional priority of the new task. Omitted or PRIORITY_UNSPECIFIED means no priority (as
+             before this field existed); an undefined value is INVALID_ARGUMENT.
+          $ref: '#/components/schemas/dayplan.v1.Priority'
       title: AddTaskRequest
       additionalProperties: false
       description: |

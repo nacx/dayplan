@@ -21,6 +21,7 @@ import { Phase, PlannerService, Priority, TaskSchema } from "../gen/dayplan/v1/p
 import { rowActions } from "./actions";
 import { toPbDate } from "./day";
 import { Grace } from "./grace.svelte";
+import { PriorityFilter } from "./priority-filter.svelte";
 import { TaskStore } from "./stores/tasks.svelte";
 
 const today = toPbDate(new Date());
@@ -65,7 +66,9 @@ async function setup(...initial: ReturnType<typeof task>[]) {
   stores.push(store);
   const grace = new Grace();
   const onhide = vi.fn();
-  const actions = rowActions(store, grace, onhide);
+  const prioGrace = new Grace();
+  const prio = { filter: new PriorityFilter(), grace: prioGrace, onhide: vi.fn() };
+  const actions = rowActions(store, grace, onhide, prio);
   const get = (id: string) => store.tasks.get(id)!;
   return { store, grace, onhide, actions, get, sent };
 }

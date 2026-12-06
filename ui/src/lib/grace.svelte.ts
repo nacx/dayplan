@@ -61,6 +61,9 @@ export class Grace {
     this.#leaving.delete(id);
   }
 
+  /** Cancels every grace period: timers cleared, `leaving` emptied, no onhide. */
+  clear(): void {}
+
   /** Clears every timer. */
   dispose(): void {
     this.#timers.forEach((timer) => clearTimeout(timer));

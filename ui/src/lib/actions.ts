@@ -20,6 +20,7 @@
 import { Phase, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Grace } from "./grace.svelte";
 import { nextPriority } from "./priority";
+import type { PriorityFilter } from "./priority-filter.svelte";
 import { isDoing, isDone, type TaskStore } from "./stores/tasks.svelte";
 
 /** What a row can do to its task. */
@@ -51,13 +52,15 @@ const statusOf = (t: Task): Status => (isDone(t) ? "done" : isDoing(t) ? "doing"
 const NEXT: Record<Status, Status> = { open: "doing", doing: "done", done: "open" };
 
 /**
- * onhide runs when a completed row's grace ends, so the view can move its selection. Each action
- * reads the task's current state from the store, and does nothing if it is gone.
+ * onhide runs when a completed row's grace ends, so the view can move its selection. `prio` is
+ * the priority filter with its re-prioritise grace and the hide that ends it. Each action reads
+ * the task's current state from the store, and does nothing if it is gone.
  */
 export function rowActions(
   store: TaskStore,
   grace: Grace,
   onhide: (id: string) => void,
+  _prio: { filter: PriorityFilter; grace: Grace; onhide: (id: string) => void },
 ): RowActions {
   /**
    * Sends one status change of `task` (`send`), `nextIsDone` when it leaves the task done. With

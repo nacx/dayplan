@@ -25,12 +25,12 @@ describe("PriorityCounter", () => {
   const level = (l: string) => document.querySelector<HTMLElement>(`.level[data-priority="${l}"]`)!;
 
   it("renders nothing when every level is 0", () => {
-    render(PriorityCounter, { counts: { high: 0, medium: 0, low: 0 } });
+    render(PriorityCounter, { counts: { high: 0, medium: 0, low: 0, none: 0 } });
     expect(group()).toBeNull();
   });
 
   it("shows all three levels in order, zeros included, beside a non-zero one", () => {
-    render(PriorityCounter, { counts: { high: 2, medium: 0, low: 0 } });
+    render(PriorityCounter, { counts: { high: 2, medium: 0, low: 0, none: 0 } });
     expect(group()).not.toBeNull();
     const levels = [...group()!.querySelectorAll<HTMLElement>(".level")];
     expect(levels.map((l) => l.dataset.priority)).toEqual(["high", "medium", "low"]);
@@ -38,7 +38,7 @@ describe("PriorityCounter", () => {
   });
 
   it("names each level, singular for 1", () => {
-    render(PriorityCounter, { counts: { high: 2, medium: 1, low: 0 } });
+    render(PriorityCounter, { counts: { high: 2, medium: 1, low: 0, none: 0 } });
     const g = group()!;
     expect(within(g).getByRole("img", { name: "2 high priority open tasks" })).toBe(level("high"));
     expect(within(g).getByRole("img", { name: "1 medium priority open task" })).toBe(
@@ -49,7 +49,7 @@ describe("PriorityCounter", () => {
   });
 
   it("has nothing focusable", () => {
-    render(PriorityCounter, { counts: { high: 1, medium: 1, low: 1 } });
+    render(PriorityCounter, { counts: { high: 1, medium: 1, low: 1, none: 0 } });
     const focusable = group()!.querySelectorAll(
       "button, a[href], input, select, textarea, [tabindex]",
     );

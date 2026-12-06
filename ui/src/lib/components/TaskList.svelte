@@ -87,6 +87,7 @@
   import { priorityCounts, type PriorityCounts } from "../priority";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
+  import type { PriorityFilter } from "../priority-filter.svelte";
   import type { Pager } from "../pager.svelte";
   import { FIRST_ROWS, Reveal } from "../reveal.svelte";
   import type { ShellBridge } from "../shell";
@@ -121,6 +122,8 @@
     dayName,
     grace,
     filter,
+    prio,
+    prioGrace,
     shell,
     header,
   }: {
@@ -139,6 +142,10 @@
     grace: Grace;
     /** The bar's `/` filter, shared by every view. */
     filter: Filter;
+    /** The counter's priority filter, shared by every view. */
+    prio: PriorityFilter;
+    /** The re-prioritise grace periods of the priority filter, shared by every view. */
+    prioGrace: Grace;
     /** The desktop shell: the reminder picker asks it whether notifications are on. */
     shell: ShellBridge;
     /**
@@ -382,7 +389,12 @@
     return leaving.has(task.id) || (task.completedWithParent && leaving.has(task.parentId));
   }
 
-  const actions = $derived(rowActions(store, grace, hide));
+  /** A row's re-prioritise grace ends (the priority filter). */
+  function hidePrio(_id: string) {}
+
+  const actions = $derived(
+    rowActions(store, grace, hide, { filter: prio, grace: prioGrace, onhide: hidePrio }),
+  );
 
   /** A day's full order, for planMove: another day's block shows only part of it. */
   const dayTasks: DayTasks = (d) => store.dayTasks(d);

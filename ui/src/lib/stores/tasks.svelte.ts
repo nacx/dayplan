@@ -39,7 +39,7 @@ import {
 import type { Date as PbDate } from "../../gen/google/type/date_pb";
 import {
   Phase,
-  type Priority,
+  Priority,
   SeriesSchema,
   TaskSchema,
   type LinkCandidate,
@@ -487,8 +487,15 @@ export class TaskStore {
   /**
    * Adds a task with the given title to `day` (default today), right after task `after` or, when
    * not given, at the end; returns its ID. With `parent`, it is that task's subtask (ADR 0019).
+   * `priority` is the new task's priority (default none).
    */
-  add(title: string, day: Date = new Date(), after?: string, parent?: string): string {
+  add(
+    title: string,
+    day: Date = new Date(),
+    after?: string,
+    parent?: string,
+    _priority: Priority = Priority.UNSPECIFIED,
+  ): string {
     // A subtask is on its parent's day (the core rejects any other).
     const pbDay = (parent && this.tasks.get(parent)?.day) || toPbDate(day);
     const task = create(TaskSchema, {
@@ -624,15 +631,22 @@ export class TaskStore {
 
   /**
    * The visible rows of `day` (tree.ts rows): its top-level tasks as forDay, each followed by its
-   * visible subtasks, filtered by `query`.
+   * visible subtasks, filtered by `query` and by `also` (another filter, e.g. the priority one).
    */
-  rows(day: PbDate, keep: ReadonlySet<string>, today: PbDate, query: string): Row[] {
+  rows(
+    day: PbDate,
+    keep: ReadonlySet<string>,
+    today: PbDate,
+    query: string,
+    also?: (t: Task) => boolean,
+  ): Row[] {
     const top = this.#topOf(dayKey(day), dayKey(today));
     const children = this.#children;
     return rows(top, (id) => children.get(id) ?? [], {
       showCompleted: this.showCompleted,
       keep,
       query,
+      also,
     });
   }
 

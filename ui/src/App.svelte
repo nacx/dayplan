@@ -21,6 +21,7 @@
   import { addDays, monthParts } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
+  import { PriorityFilter } from "./lib/priority-filter.svelte";
   import { isTextField } from "./lib/keys";
   import { setOpener } from "./lib/openurl";
   import { Pager } from "./lib/pager.svelte";
@@ -53,6 +54,10 @@
   // switch of view.
   const grace = new Grace();
   const filter = new Filter();
+  // The counter's priority filter, with its own grace periods: a row re-prioritised out of the
+  // active level stays a moment. A level change ends them.
+  const prioGrace = new Grace();
+  const prio = new PriorityFilter(() => prioGrace.clear());
   // The desktop shell's events (a notification click, the notification permission), behind a
   // seam the views get.
   const shell = wailsShell(Events);
@@ -160,6 +165,7 @@
       minute.stop();
       store.stop();
       grace.dispose();
+      prioGrace.dispose();
     };
   });
 </script>
@@ -178,6 +184,8 @@
         {pager}
         {grace}
         {filter}
+        {prio}
+        {prioGrace}
         {shell}
         today={today.date}
         now={minute.date}
@@ -196,6 +204,8 @@
         dayName={dayName(day, offset)}
         {grace}
         {filter}
+        {prio}
+        {prioGrace}
         {shell}
       >
         {#snippet header(counts: { open: number; doing: number }, priorities: PriorityCounts)}

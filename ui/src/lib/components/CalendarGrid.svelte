@@ -63,6 +63,7 @@
   import StatusMenu from "./StatusMenu.svelte";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
+  import type { PriorityFilter } from "../priority-filter.svelte";
   import type { ShellBridge } from "../shell";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import type { Pager } from "../pager.svelte";
@@ -74,6 +75,8 @@
     pager,
     grace,
     filter,
+    prio,
+    prioGrace,
     today,
     now,
     shell,
@@ -85,6 +88,10 @@
     pager: Pager;
     grace: Grace;
     filter: Filter;
+    /** The counter's priority filter, shared by every view. */
+    prio: PriorityFilter;
+    /** The re-prioritise grace periods of the priority filter, shared by every view. */
+    prioGrace: Grace;
     /** The current day. */
     today: Date;
     /** The current minute: reminder chips read it. */
@@ -494,7 +501,12 @@
     if (task && isDone(task) && !store.showCompleted) leave(id);
   }
 
-  const actions = $derived(rowActions(store, grace, hide));
+  /** A row's re-prioritise grace ends (the priority filter). */
+  function hidePrio(_id: string) {}
+
+  const actions = $derived(
+    rowActions(store, grace, hide, { filter: prio, grace: prioGrace, onhide: hidePrio }),
+  );
 
   /** A day's full order, for planMove: another day's block shows only part of it. */
   const dayTasks: DayTasks = (d) => store.dayTasks(d);

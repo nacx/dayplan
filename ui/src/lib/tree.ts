@@ -26,7 +26,13 @@ export type Row = { task: Task; depth: 0 | 1; context: boolean };
  * What a view shows: completed tasks (`showCompleted`, or their ID in `keep`, e.g. in their grace
  * period) and the `/` filter's query ("" shows everything).
  */
-export type RowOpts = { showCompleted: boolean; keep: ReadonlySet<string>; query: string };
+export type RowOpts = {
+  showCompleted: boolean;
+  keep: ReadonlySet<string>;
+  query: string;
+  /** Another filter a row must also pass (the priority filter); absent = none. */
+  also?: (t: Task) => boolean;
+};
 
 /**
  * The visible rows of a day in display order: each shown top-level task of `top` (in order)
