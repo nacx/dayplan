@@ -465,7 +465,11 @@ func (s *Server) SetReminder(ctx context.Context, req *connect.Request[dayplanv1
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.SetReminderResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.SetReminderResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Series:   seriesToProto(res.Series),
+	}), nil
 }
 
 // ClearReminder implements dayplanv1connect.PlannerServiceHandler.
@@ -477,7 +481,11 @@ func (s *Server) ClearReminder(ctx context.Context, req *connect.Request[dayplan
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.ClearReminderResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.ClearReminderResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Series:   seriesToProto(res.Series),
+	}), nil
 }
 
 // WatchReminders implements dayplanv1connect.PlannerServiceHandler.

@@ -691,3 +691,171 @@ func TestGenerateInsertsParentFirst(t *testing.T) {
 		t.Errorf("inserts = %v, want %v", store.inserts, want)
 	}
 }
+
+// The next occurrence copies the live links the open occurrence is blocked by or depends on; the
+// links where it is the prerequisite, its subtasks' links and links to deleted tasks stay. Undo
+// removes the copies and redo brings them back.
+func TestGenerateCopiesOutgoingLinks(t *testing.T) {
+	ctx := context.Background()
+	_, store := generateFixture(t)
+	links := []domain.Link{
+		{Prereq: srPlain, Dependent: srOpen, Kind: domain.LinkBlocks},    // copied
+		{Prereq: "later", Dependent: srOpen, Kind: domain.LinkDependsOn}, // copied
+		{Prereq: srOpen, Dependent: srDone, Kind: domain.LinkBlocks},     // srOpen is the prerequisite
+		{Prereq: "later", Dependent: "k1", Kind: domain.LinkBlocks},      // a subtask's link
+		{Prereq: "gone", Dependent: srOpen, Kind: domain.LinkBlocks},     // not live
+	}
+	for _, l := range links {
+		store.links[l.Pair()] = l
+	}
+	s := newService(t, store)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	copied := append(slices.Clone(links),
+		domain.Link{Prereq: srPlain, Dependent: "t001", Kind: domain.LinkBlocks},
+		domain.Link{Prereq: "later", Dependent: "t001", Kind: domain.LinkDependsOn},
+	)
+	assertLinks(t, s, store, copied...)
+	ev := <-events
+	if got := ids(ev.Upserted); !slices.Contains(got, srPlain) || !slices.Contains(got, "later") {
+		t.Errorf("event upserted = %v, want the copied links' prerequisites", got)
+	}
+	want := Relations{Links: []LinkRef{{Other: srPlain, Role: domain.RoleBlockedBy}, {Other: "later", Role: domain.RoleDependsOn}}, Blocked: true}
+	if got := ev.Relations["t001"]; !equalRelations(got, want) {
+		t.Errorf("next occurrence relations = %+v, want %+v", got, want)
+	}
+
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertLinks(t, s, store, links...)
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertLinks(t, s, store, copied...)
+}
+
+// nestFixture returns a service over a plain parent uid(1), the open occurrence uid(2) and a past
+// occurrence uid(3) of the active series "s9", and uid(4), a task of a stopped series.
+func nestFixture(t *testing.T) (*Service, *memStore) {
+	t.Helper()
+	store := newMemStore(
+		domain.Task{ID: uid(1), Day: today, Rank: "V"},
+		domain.Task{ID: uid(2), Day: today, Rank: "l", SeriesID: "s9"},
+		domain.Task{ID: uid(3), Day: today, Rank: "a", SeriesID: "s9", Phase: domain.PhaseDone, CompletedAt: now},
+		domain.Task{ID: uid(4), Day: today, Rank: "q", SeriesID: "stopped"},
+	)
+	store.series["s9"] = domain.Series{ID: "s9", Rule: daily, Anchor: today, Open: uid(2)}
+	return newService(t, store), store
+}
+
+func TestSeriesTasksCannotBeNested(t *testing.T) {
+	ctx := context.Background()
+	s, store := nestFixture(t)
+	parent := uid(1)
+	tests := []struct {
+		name string
+		do   func() error
+	}{
+		{"nest the open occurrence", func() error {
+			_, err := s.NestTask(ctx, NestTask{Client: "c1", ID: uid(2), Parent: parent})
+			return err
+		}},
+		{"nest a past occurrence", func() error {
+			_, err := s.NestTask(ctx, NestTask{Client: "c1", ID: uid(3), Parent: parent})
+			return err
+		}},
+		{"move the open occurrence under a parent", func() error {
+			_, err := s.MoveTask(ctx, MoveTask{Client: "c1", ID: uid(2), Parent: &parent})
+			return err
+		}},
+		{"move a past occurrence under a parent", func() error {
+			_, err := s.MoveTask(ctx, MoveTask{Client: "c1", ID: uid(3), Parent: &parent})
+			return err
+		}},
+	}
+	tasks := maps.Clone(store.tasks)
+	for _, tt := range tests {
+		if err := tt.do(); !errors.Is(err, ErrPrecondition) || !strings.Contains(err.Error(), "repeating series") {
+			t.Errorf("%s: err = %v, want ErrPrecondition about the repeating series", tt.name, err)
+		}
+	}
+	assertTasks(t, s, store, tasks)
+	if s.revision != 0 {
+		t.Errorf("revision = %d, want 0", s.revision)
+	}
+	// A task of a stopped series is a plain task.
+	if _, err := s.NestTask(ctx, NestTask{Client: "c1", ID: uid(4), Parent: parent}); err != nil {
+		t.Errorf("nest a task of a stopped series: %v", err)
+	}
+}
+
+// Undo and redo fail, keeping the step, when they would leave a series' open occurrence nested
+// or deleted, or nest a task of an active series, after another client's change.
+func TestUndoRedoChecksSeries(t *testing.T) {
+	ctx := context.Background()
+	parent, open, past := uid(1), uid(2), uid(3)
+	wantFail := func(t *testing.T, what string, err error, cause string) {
+		t.Helper()
+		if !errors.Is(err, ErrPrecondition) || !strings.Contains(err.Error(), cause) {
+			t.Errorf("%s: err = %v, want ErrPrecondition mentioning %q", what, err, cause)
+		}
+	}
+	stop := func(t *testing.T, s *Service) {
+		t.Helper()
+		if _, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: open}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("undo a stop after the open occurrence was nested", func(t *testing.T) {
+		s, _ := nestFixture(t)
+		stop(t, s)
+		if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: open, Parent: parent}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Undo(ctx, "c1")
+		wantFail(t, "undo", err, "subtask")
+		if _, err := s.Undo(ctx, "c2"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(ctx, "c1"); err != nil { // the step was kept
+			t.Errorf("undo after the unnest: %v", err)
+		}
+	})
+
+	t.Run("undo a stop after the open occurrence was deleted", func(t *testing.T) {
+		s, _ := nestFixture(t)
+		stop(t, s)
+		if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c2", ID: open}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Undo(ctx, "c1")
+		wantFail(t, "undo", err, "deleted")
+		if _, ok := s.series.active("s9"); ok {
+			t.Error("the failed undo brought the series back")
+		}
+	})
+
+	t.Run("redo a nest after the series came back", func(t *testing.T) {
+		s, store := nestFixture(t)
+		stop(t, s)
+		if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: past, Parent: parent}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(ctx, "c2"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		tasks := maps.Clone(store.tasks)
+		_, err := s.Redo(ctx, "c2")
+		wantFail(t, "redo", err, "repeating series")
+		assertTasks(t, s, store, tasks)
+	})
+}

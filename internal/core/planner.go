@@ -873,16 +873,18 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 
 // apply is the one write path for every command, undo and redo. For a command (record set) it first
 // widens st with the subtasks and parents its change carries along (tree); then it checks that st
-// leaves the subtask tree whole (checkTree) and no cycle of live Blocks links (checkCycles), both
-// ErrPrecondition, persists st, updates the in-memory graph, reminders and series, kicks the
-// reminder scheduler, records st in client's undo history if record is set, and publishes the
-// change on behalf of client. The event upserts, sorted by ID and with their relations, the live
-// tasks st touches (the tasks it changes, both ends of the links it writes and the tasks whose
-// reminders it writes) and their live neighbours whose relations change; see
-// docs/adr/0018-task-links.md and docs/adr/0019-subtasks.md. It also carries the active series of
-// those tasks plus every series st creates or whose rule or anchor it changes, and the series st
-// removes (seriesDiff); it is never widened to a series' members. If a check or the store fails
-// nothing changes, nothing is recorded and nothing is published. Must be called with mu held.
+// leaves the subtask tree whole (checkTree), no cycle of live Blocks links (checkCycles) and every
+// task of an active series it changes top-level, with a live top-level open occurrence for every
+// series it writes (checkSeries), all ErrPrecondition, persists st, updates the in-memory graph,
+// reminders and series, kicks the reminder scheduler, records st in client's undo history if
+// record is set, and publishes the change on behalf of client. The event upserts, sorted by ID and
+// with their relations, the live tasks st touches (the tasks it changes, both ends of the links it
+// writes and the tasks whose reminders it writes) and their live neighbours whose relations
+// change; see docs/adr/0018-task-links.md and docs/adr/0019-subtasks.md. It also carries the
+// active series of those tasks plus every series st creates or whose rule or anchor it changes,
+// and the series st removes (seriesDiff); it is never widened to a series' members. If a check or
+// the store fails nothing changes, nothing is recorded and nothing is published. Must be called
+// with mu held.
 func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
 	if record {
 		st = s.tree(st, s.clock.Now())
@@ -891,6 +893,9 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 		return ChangeEvent{}, err
 	}
 	if err := s.checkCycles(st); err != nil {
+		return ChangeEvent{}, err
+	}
+	if err := s.checkSeries(st); err != nil {
 		return ChangeEvent{}, err
 	}
 	touched := st.touched()

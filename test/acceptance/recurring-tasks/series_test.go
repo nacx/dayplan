@@ -17,6 +17,7 @@ package recurringtasks_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"google.golang.org/genproto/googleapis/type/dayofweek"
 
@@ -56,6 +57,19 @@ func TestAC1_SetACadence(t *testing.T) {
 	}
 	wantDay(t, "snapshot", get(t, s, task.GetId()), harness.Today)
 	wantSeries(t, "snapshot", s, sid, rule, harness.Today)
+}
+
+// AC-1: the reminder commands' responses carry the task's series too, like every other response
+// that carries a task.
+func TestAC1_ReminderResponsesCarryTheSeries(t *testing.T) {
+	c := harness.NewClient(t)
+	task := repeatTask(t, c, "Water the plants", harness.Today, harness.Daily())
+	sid := task.GetSeriesId()
+
+	set := harness.SetReminder(t, c, client, task.GetId(), harness.Now.Add(time.Hour))
+	wantSeries(t, "SetReminder response", set, sid, harness.Daily(), harness.Today)
+	cleared := harness.ClearReminder(t, c, client, task.GetId())
+	wantSeries(t, "ClearReminder response", cleared, sid, harness.Daily(), harness.Today)
 }
 
 // AC-11: changing a daily series to "every 3 days" keeps the open occurrence on its day, anchors

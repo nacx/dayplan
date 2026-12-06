@@ -198,8 +198,10 @@ func (s *Service) StopRecurrence(ctx context.Context, cmd StopRecurrence) (Resul
 // step), with the next occurrence of t's series added when t is the top-level open occurrence of
 // an active series: a copy of t (Task.Occurrence) last on the series' next cadence day after both
 // t's day and today, with copies of t's live subtasks (reopened, same ranks), each new (before
-// nil, so apply inserts it, undo soft-deletes it and redo brings it back with the same id); and
-// the series' open pointer moved to it, with both rows recorded so keepOpen restores them as they
+// nil, so apply inserts it, undo soft-deletes it and redo brings it back with the same id); copies
+// of t's live outgoing links (the ones t is blocked by or depends on; its subtasks' links and the
+// links where t is the prerequisite stay where they are), new as well; and the series' open
+// pointer moved to it, with both rows recorded so keepOpen restores them as they
 // are. Any other task leaves st as it is. Undo and Redo never call it: they replay the step. Must
 // be called with mu held.
 func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) {
@@ -217,6 +219,17 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) 
 	for _, c := range s.children(t) {
 		copied := c.Occurrence(s.newID(), next.ID, day, c.Rank, now)
 		st.before[copied.ID], st.after[copied.ID] = nil, &copied
+	}
+	for _, l := range s.links.live(t.ID, s.isLive) {
+		if l.Dependent != t.ID {
+			continue // t is the prerequisite: the link stays on t
+		}
+		if st.linksBefore == nil {
+			st.linksBefore = make(map[domain.Pair]*domain.Link)
+			st.linksAfter = make(map[domain.Pair]*domain.Link)
+		}
+		copied := domain.Link{Prereq: l.Prereq, Dependent: next.ID, Kind: l.Kind}
+		st.linksBefore[copied.Pair()], st.linksAfter[copied.Pair()] = nil, &copied
 	}
 	moved := ser
 	moved.Open = next.ID
@@ -282,4 +295,44 @@ func (s *Service) seriesOf(tasks []domain.Task, extra ...domain.Series) []domain
 	}
 	slices.SortFunc(out, func(a, b domain.Series) int { return cmp.Compare(a.ID, b.ID) })
 	return slices.CompactFunc(out, func(a, b domain.Series) bool { return a.ID == b.ID })
+}
+
+// checkSeries fails with ErrPrecondition if applying st would make a task of an active series a
+// subtask, or leave the open occurrence of a series st writes a deleted task or a subtask. A
+// series is active after st when st writes its row, or else when it is active now. Only the tasks
+// st changes are checked (each carries its SeriesID; no member scan), which covers NestTask,
+// MoveTask with a parent, and an undo or redo across another client's change. It reads the state
+// after st virtually, changing nothing. Must be called with mu held.
+func (s *Service) checkSeries(st step) error {
+	active := func(id domain.ID) bool {
+		if ser, ok := st.seriesAfter[id]; ok {
+			return ser != nil
+		}
+		_, ok := s.series.active(id)
+		return ok
+	}
+	for id, t := range st.after {
+		if t != nil && t.ParentID != "" && t.SeriesID != "" && active(t.SeriesID) {
+			return fmt.Errorf("%w: task %q of a repeating series can't be a subtask", ErrPrecondition, id)
+		}
+	}
+	for id, ser := range st.seriesAfter {
+		if ser == nil {
+			continue
+		}
+		open, live := s.tasks[ser.Open]
+		if t, ok := st.after[ser.Open]; ok {
+			live = t != nil
+			if live {
+				open = *t
+			}
+		}
+		switch {
+		case !live:
+			return fmt.Errorf("%w: the open occurrence %q of series %q is deleted", ErrPrecondition, ser.Open, id)
+		case open.ParentID != "":
+			return fmt.Errorf("%w: the open occurrence %q of series %q is a subtask", ErrPrecondition, ser.Open, id)
+		}
+	}
+	return nil
 }

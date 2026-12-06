@@ -49,7 +49,8 @@ type Planner interface {
 	// CompleteTask marks a task done now, keeping its day and creation time. Completing a done
 	// task changes nothing: no undo step, and the revision stays the same. Completing the open
 	// occurrence of an active series also creates the next occurrence (with copies of its
-	// subtasks) in the same undo step; see Service.generate.
+	// subtasks and of the links it is blocked by or depends on) in the same undo step; see
+	// Service.generate.
 	CompleteTask(ctx context.Context, cmd CompleteTask) (Result, error)
 	// UncompleteTask marks a done task as not done. On a task that isn't done it changes
 	// nothing.
@@ -69,10 +70,12 @@ type Planner interface {
 	SetPhase(ctx context.Context, cmd SetPhase) (Result, error)
 	// MoveTask places a task between two adjacent siblings under a parent on Day (see
 	// MoveTask). Placing a task where it already is changes nothing: no undo step, and the
-	// revision stays the same.
+	// revision stays the same. Placing a task of an active series under a parent is
+	// ErrPrecondition.
 	MoveTask(ctx context.Context, cmd MoveTask) (Result, error)
 	// NestTask makes a top-level task without subtasks the last subtask of another top-level
 	// task that isn't done, on the parent's day, and expands a collapsed parent. One undo step.
+	// A task of an active series is ErrPrecondition.
 	NestTask(ctx context.Context, cmd NestTask) (Result, error)
 	// UnnestTask makes a subtask top-level, directly after its former parent, on the same day.
 	// One undo step.
@@ -95,10 +98,14 @@ type Planner interface {
 	// does. It returns the published event, whose Upserted carries that occurrence.
 	DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error)
 	// Undo reverts the most recent undoable command of client. With nothing to undo it returns
-	// ChangeEvent{Revision: <current>} and publishes nothing.
+	// ChangeEvent{Revision: <current>} and publishes nothing. Reverting a step that no longer
+	// fits the current state (a link cycle, a broken subtask tree, a task of an active series
+	// made a subtask, or a series whose open occurrence is deleted or a subtask) is
+	// ErrPrecondition and keeps the step.
 	Undo(ctx context.Context, client ClientID) (ChangeEvent, error)
 	// Redo re-applies the most recently undone command of client. With nothing to redo it
-	// returns ChangeEvent{Revision: <current>} and publishes nothing.
+	// returns ChangeEvent{Revision: <current>} and publishes nothing. It fails like Undo when the
+	// step no longer fits.
 	Redo(ctx context.Context, client ClientID) (ChangeEvent, error)
 	// Subscribe streams every change made after the call. The first event is a baseline with
 	// only the current revision: once it arrives, no later change can be missed, so a client
@@ -313,7 +320,8 @@ type MoveTask struct {
 	// Parent, or After == Before (both set). Checks against stored state are ErrPrecondition: a
 	// neighbour that is unknown, deleted, not a sibling under the target parent or not on Day,
 	// neighbours that are not adjacent ignoring ID, equal neighbour ranks, or a new parent that
-	// is unknown, deleted, a subtask or done, or ID having subtasks while going under a parent.
+	// is unknown, deleted, a subtask or done, ID having subtasks or belonging to an active series
+	// while going under a parent.
 	// Reordering a subtask among its siblings (the parent unchanged) is allowed under a done
 	// parent.
 	After  domain.ID
@@ -330,7 +338,7 @@ type MoveTask struct {
 // NestTask is the command to make a top-level task the last subtask of another.
 type NestTask struct {
 	Client ClientID
-	// ID is the task to nest: a top-level task without subtasks.
+	// ID is the task to nest: a top-level task without subtasks, not in an active series.
 	ID domain.ID
 	// Parent is the new parent: a live top-level task that isn't done, other than ID.
 	Parent domain.ID
