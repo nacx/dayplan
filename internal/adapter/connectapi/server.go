@@ -69,13 +69,18 @@ func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1
 
 // AddTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.AddTaskRequest]) (*connect.Response[dayplanv1.AddTaskResponse], error) {
+	p, err := priorityFromProto(req.Msg.GetPriority())
+	if err != nil {
+		return nil, toConnectError(err)
+	}
 	res, err := s.planner.AddTask(ctx, core.AddTask{
-		Client: core.ClientID(req.Msg.GetClientId()),
-		ID:     domain.ID(req.Msg.GetTaskId()),
-		Title:  req.Msg.GetTitle(),
-		Day:    dayFromProto(req.Msg.GetDay()),
-		After:  domain.ID(req.Msg.GetAfterTaskId()),
-		Parent: domain.ID(req.Msg.GetParentTaskId()),
+		Client:   core.ClientID(req.Msg.GetClientId()),
+		ID:       domain.ID(req.Msg.GetTaskId()),
+		Title:    req.Msg.GetTitle(),
+		Day:      dayFromProto(req.Msg.GetDay()),
+		After:    domain.ID(req.Msg.GetAfterTaskId()),
+		Parent:   domain.ID(req.Msg.GetParentTaskId()),
+		Priority: p,
 	})
 	if err != nil {
 		return nil, toConnectError(err)

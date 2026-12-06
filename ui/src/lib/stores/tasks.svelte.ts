@@ -494,7 +494,7 @@ export class TaskStore {
     day: Date = new Date(),
     after?: string,
     parent?: string,
-    _priority: Priority = Priority.UNSPECIFIED,
+    priority: Priority = Priority.UNSPECIFIED,
   ): string {
     // A subtask is on its parent's day (the core rejects any other).
     const pbDay = (parent && this.tasks.get(parent)?.day) || toPbDate(day);
@@ -507,6 +507,7 @@ export class TaskStore {
         ? rankAfter(this.tasks, pbDay, after, parent)
         : rankAfterLast(this.tasks, pbDay, parent),
       phase: Phase.TODO,
+      priority,
     });
     this.#intent(task.id, { kind: "add", task, after, parent });
     return task.id;
@@ -849,7 +850,7 @@ export class TaskStore {
     });
     switch (op.kind) {
       case "add": {
-        const { id, title, day } = op.task;
+        const { id, title, day, priority } = op.task;
         const req = {
           clientId,
           taskId: id,
@@ -857,6 +858,7 @@ export class TaskStore {
           day,
           afterTaskId: op.after,
           parentTaskId: op.parent,
+          priority,
         };
         return changed(await this.#client.addTask(req, opts));
       }

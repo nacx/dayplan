@@ -180,6 +180,70 @@ func TestAddTaskInvalid(t *testing.T) {
 	assertUnchanged(t, s, 0)
 }
 
+func TestAddTaskWithPriority(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name     string
+		cmd      AddTask
+		priority domain.Priority
+	}{
+		{"none", AddTask{}, domain.PriorityNone},
+		{"low", AddTask{Priority: domain.PriorityLow}, domain.PriorityLow},
+		{"medium", AddTask{Priority: domain.PriorityMedium}, domain.PriorityMedium},
+		{"high", AddTask{Priority: domain.PriorityHigh}, domain.PriorityHigh},
+		{"subtask", AddTask{Parent: mvA, Priority: domain.PriorityHigh}, domain.PriorityHigh},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMemStore(nestSeed()...)
+			s := newService(t, store)
+			before := maps.Clone(store.tasks)
+			events := s.Subscribe(ctx)
+			<-events // baseline
+
+			tt.cmd.Client, tt.cmd.Title = "c1", "new"
+			res, err := s.AddTask(ctx, tt.cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Task.Priority != tt.priority || res.Task.ParentID != tt.cmd.Parent {
+				t.Errorf("task = %+v, want priority %d under %q", res.Task, tt.priority, tt.cmd.Parent)
+			}
+			if store.tasks[res.Task.ID] != res.Task {
+				t.Errorf("stored = %+v, want %+v", store.tasks[res.Task.ID], res.Task)
+			}
+			if ev := <-events; len(ev.Upserted) != 1 || ev.Upserted[0] != res.Task {
+				t.Errorf("event = %+v, want the added task", ev)
+			}
+			if tt.cmd.Parent != "" && store.tasks[tt.cmd.Parent] != before[tt.cmd.Parent] {
+				t.Errorf("parent = %+v, want unchanged %+v", store.tasks[tt.cmd.Parent], before[tt.cmd.Parent])
+			}
+
+			// One undo removes it: the priority is part of the add, not a second step.
+			if _, err := s.Undo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(store.tasks, before) {
+				t.Errorf("after undo tasks = %v, want %v", slices.Collect(maps.Keys(store.tasks)), slices.Collect(maps.Keys(before)))
+			}
+			if ev, err := s.Undo(ctx, "c1"); err != nil || len(ev.Upserted) != 0 || len(ev.Removed) != 0 {
+				t.Errorf("second undo = %+v, %v, want nothing left to undo", ev, err)
+			}
+		})
+	}
+}
+
+func TestAddTaskInvalidPriority(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore())
+	for _, p := range []domain.Priority{domain.PriorityHigh + 1, -1} {
+		if _, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "x", Priority: p}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("AddTask(priority %d) err = %v, want ErrInvalid", p, err)
+		}
+	}
+	assertUnchanged(t, s, 0)
+}
+
 func TestAddTaskCountsCharacters(t *testing.T) {
 	// Limits count characters (code points), like the API and the UI, not UTF-8 bytes.
 	ctx := context.Background()
