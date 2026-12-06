@@ -566,6 +566,48 @@ func TestCompleteGeneratesNextOccurrence(t *testing.T) {
 	assertSeries(t, s, store, moved)
 }
 
+// The status picker's Done is a completion: SetPhase(PhaseDone) on the open occurrence generates
+// the next one like CompleteTask, while a waiting status is open and generates nothing.
+func TestSetPhaseGeneratesOnlyOnDone(t *testing.T) {
+	ctx := context.Background()
+	s, store := generateFixture(t)
+	for _, p := range []domain.Phase{domain.PhaseWaitingFeedback, domain.PhaseWaitingReview, domain.PhaseFollowUp, domain.PhaseDoing} {
+		res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: srOpen, Phase: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Task.Done() || len(res.Change.Upserted) != 1 {
+			t.Errorf("phase %d: result = %+v, want only the open task changed", p, res)
+		}
+		if _, ok := s.tasks["t001"]; ok {
+			t.Fatalf("phase %d generated an occurrence", p)
+		}
+		assertSeries(t, s, store, srSeries)
+	}
+
+	res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: srOpen, Phase: domain.PhaseDone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Task.Done() {
+		t.Errorf("result = %+v, want the done task", res)
+	}
+	wantGenerated(t, s, store)
+	moved := srSeries
+	moved.Open = "t001"
+	if !slices.Equal(res.Series, []domain.Series{moved}) || !slices.Contains(ids(res.Change.Upserted), "t001") {
+		t.Errorf("result series = %+v, change = %v, want s1 and t001", res.Series, ids(res.Change.Upserted))
+	}
+
+	// Leaving Done is a reopen: nothing more is generated.
+	if _, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: srOpen, Phase: domain.PhaseWaitingReview}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.tasks["t004"]; ok {
+		t.Error("reopening generated another occurrence")
+	}
+}
+
 func TestDeleteGeneratesNextOccurrence(t *testing.T) {
 	ctx := context.Background()
 	s, store := generateFixture(t)

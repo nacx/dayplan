@@ -401,6 +401,10 @@ func (s *Service) SetPhase(ctx context.Context, cmd SetPhase) (Result, error) {
 	if !cmd.Phase.Valid() {
 		return Result{}, fmt.Errorf("%w: unknown phase %d", ErrInvalid, cmd.Phase)
 	}
+	if cmd.Phase == domain.PhaseDone {
+		// Completion is one rule: the next occurrence of a series is generated here too.
+		return s.CompleteTask(ctx, CompleteTask{Client: cmd.Client, ID: cmd.ID})
+	}
 	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase != cmd.Phase },
 		func(t domain.Task, at time.Time) domain.Task { return t.WithPhase(cmd.Phase, at) })
 }

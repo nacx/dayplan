@@ -119,8 +119,9 @@ Rules (in `domain` and `core`, unit-tested):
   **Snooze** means setting a delivered reminder again (10 minutes, 1 hour, tomorrow 09:00); the
   old day-level snooze is gone, and the API's `snoozed_until` is removed with its number and name
   reserved (ADR 0022).
-- **Recurrence** (ADR 0022). A series has one open occurrence. Completing or deleting it
-  generates the next one in the same intent and undo step, on the first cadence day after both
+- **Recurrence** (ADR 0022). A series has one open occurrence. Completing it (`CompleteTask`, or
+  `SetPhase` to Done; the waiting statuses are open and never generate) or deleting it generates
+  the next one in the same intent and undo step, on the first cadence day after both
   today and its day, copying its title, notes, priority, subtasks (reopened) and outgoing links;
   undo and redo replay, never generate. Unfinished occurrences carry over like any task. No task
   of an active series can be a subtask.

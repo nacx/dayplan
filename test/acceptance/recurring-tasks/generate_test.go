@@ -80,6 +80,27 @@ func TestAC2_CompletingTheOpenOccurrenceGeneratesTheNextOne(t *testing.T) {
 	complete("second completion", b, bSubs, harness.DayOffset(2))
 }
 
+// AC-2: setting a waiting status on the open occurrence (task statuses, #43) generates nothing;
+// setting Done through SetPhase completes it like CompleteTask, so the response carries the next
+// occurrence on today + 1 and the series.
+func TestAC2_SetPhaseDoneGeneratesTheNextOne(t *testing.T) {
+	c := harness.NewClient(t)
+	a := repeatTask(t, c, "Stand-up notes", harness.Today, harness.Daily())
+	sid := a.GetSeriesId()
+
+	waiting := harness.SetPhase(t, c, client, a.GetId(), dayplanv1.Phase_PHASE_WAITING_FOR_FEEDBACK)
+	noNext(t, "waiting for feedback", waiting, a)
+	if got := members(all(t, c), sid); len(got) != 1 {
+		t.Errorf("after a waiting status: series %s has tasks %v, want only %s", sid, got, a.GetId())
+	}
+
+	done := harness.SetPhase(t, c, client, a.GetId(), dayplanv1.Phase_PHASE_DONE)
+	n := next(t, "done (response)", done, a)
+	harness.WantDay(t, "done: next occurrence", n, harness.DayOffset(1))
+	harness.WantPhase(t, "done: next occurrence", n, dayplanv1.Phase_PHASE_TODO)
+	wantSeries(t, "done: response", done, sid, harness.Daily(), nil)
+}
+
 // AC-3: completing today an open occurrence carried over from an earlier day puts the next one on
 // the first cadence day after today, and no occurrence exists for the cadence days that passed.
 func TestAC3_TheNextOccurrenceSkipsAheadPastToday(t *testing.T) {

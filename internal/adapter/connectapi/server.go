@@ -216,6 +216,7 @@ func (s *Server) SetPhase(ctx context.Context, req *connect.Request[dayplanv1.Se
 		Task:     taskToProto(res.Task, res.Relations),
 		Revision: res.Revision,
 		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
 	}), nil
 }
 
