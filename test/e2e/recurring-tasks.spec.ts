@@ -358,9 +358,12 @@ test("compact week rows show the repeat glyph only, and the label when selected"
   await expect(label(selectedRow(page), "daily")).toBeVisible();
 });
 
-// The grid's `r` (slice 8): in the week and month views it opens the popover at the selected row
-// of the focused day, its rendering there for a carried-over task, and Esc gives the focus back.
-test("r in the week and month views opens the popover at the selected row", async ({ page }) => {
+// The grid's `Shift+R` (slice 8): in the week and month views it opens the popover at the selected
+// row of the focused day, its rendering there for a carried-over task, and Esc gives the focus
+// back.
+test("Shift+R in the week and month views opens the popover at the selected row", async ({
+  page,
+}) => {
   await seedTask(page, "Call mum", TUE);
   await seedTask(page, "Book dentist", MON);
   await seedRepeat(page, "Gym", { daily: {} }, THU);
@@ -370,7 +373,7 @@ test("r in the week and month views opens the popover at the selected row", asyn
   // Today's column, its first row selected: "Book dentist" is carried over, shown in Monday's
   // column too.
   await expect(selectedRow(page)).toContainText("Book dentist");
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+R");
   const dentist = popover(page, "Book dentist");
   await expect(dentist).toBeVisible();
   await expectAnchored(dentist, cellRow(page, TUE, "Book dentist"));
@@ -380,7 +383,7 @@ test("r in the week and month views opens the popover at the selected row", asyn
 
   await page.keyboard.press("j");
   await expect(selectedRow(page)).toContainText("Call mum");
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+R");
   await expect(popover(page, "Call mum")).toBeVisible();
   await page.keyboard.press("1");
   await expect(anyPopover(page)).toHaveCount(0);
@@ -393,7 +396,7 @@ test("r in the week and month views opens the popover at the selected row", asyn
   await page.keyboard.press("j");
   const gym = cellRow(page, THU, "Gym");
   await expect(gym).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+R");
   const dialog = popover(page, "Gym");
   await expect(dialog).toBeVisible();
   await expectAnchored(dialog, gym);
