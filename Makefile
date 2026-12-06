@@ -142,7 +142,7 @@ lint: ui-deps ui-dist e2e-deps plist-check ## Lint Go (incl. import boundaries),
 # Reminders are alerts that stay on screen until dismissed: both bundles must ask for that style.
 plist-check:
 	@for p in build/darwin/Info.plist build/darwin/Info.dev.plist; do \
-		style=$$(plutil -extract NSUserNotificationAlertStyle raw "$$p" 2>/dev/null); \
+		style=$$(awk '/<key>NSUserNotificationAlertStyle<\/key>/ { getline; gsub(/^[ \t]*<string>|<\/string>[ \t]*$$/, ""); print; exit }' "$$p"); \
 		if [ "$$style" != alert ]; then \
 			echo "$$p: NSUserNotificationAlertStyle is '$$style', want 'alert'"; exit 1; \
 		fi; \

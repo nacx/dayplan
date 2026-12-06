@@ -34,7 +34,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/mac"
 	"github.com/wailsapp/wails/v3/pkg/services/dock"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
@@ -398,7 +397,7 @@ const notificationSettingsURL = "x-apple.systempreferences:com.apple.Notificatio
 
 // openNotificationSettings opens dayplan's pane of System Settings → Notifications.
 func openNotificationSettings(log *slog.Logger) {
-	url := notificationSettingsURL + mac.GetBundleID()
+	url := notificationSettingsURL + bundleID()
 	if err := exec.Command("/usr/bin/open", url).Run(); err != nil { //nolint:gosec // a fixed URL and our own bundle id
 		log.Warn("open notification settings", "error", err)
 	}
