@@ -16,21 +16,25 @@
 
 // Blocked status and status notes (#28): the Blocked check and tag on a row, the seven statuses in
 // the picker and its note line (Blocked with a note, and the note of any status, in the day list
-// and the week and month views), reopening that restores the earlier status and note, the keys on a Blocked task, a
-// Blocked task that is edited, moved, nested and linked like any other, and the rollback of a
-// status change the core rejects. The note is seeded through the API (fixtures setStatusNote) and
-// read back from the core where the row doesn't show it yet.
+// and the week and month views), the note in the row (after the tag, its full text on hover and in
+// the tag's description, dimmed when done, a click that opens the picker on its note line) and in
+// the expanded row's status line, reopening that restores the earlier status and note, the keys on
+// a Blocked task, a Blocked task that is edited, moved, nested and linked like any other, the
+// filter that ignores notes, and the rollback of a status change the core rejects. The note is
+// seeded through the API (fixtures setStatusNote) and read back from the core as well as the row.
 //
 // Accessible names these specs rely on: rows are options named by title; the check is the
 // checkbox "Done", described by its status's name; a Blocked task's tag is the button "Blocked"
-// (the link glyph is "Blocked by N task(s)", so tags match exactly); the picker is the menu
-// "Status of <title>" with one menuitemradio per status and the textbox "Status note".
+// (the link glyph is "Blocked by N task(s)", so tags match exactly); the row's note is the button
+// "Note: <note>"; the picker is the menu "Status of <title>" with one menuitemradio per status and
+// the textbox "Status note", and the expanded row's status line is the textbox "Status note" too.
 import type { Locator, Page } from "@playwright/test";
-import { cellRow, open as openCalendar, tab, TUE } from "./calendar";
+import { cellRow, open as openCalendar, tab, THU, TUE } from "./calendar";
 import {
   expect,
   failNextWrites,
   glyphs,
+  notesField,
   NOW,
   pbDate,
   rpc,
@@ -62,9 +66,9 @@ function blockedTag(r: Locator): Locator {
   return r.getByRole("button", { name: "Blocked", exact: true });
 }
 
-/** Task `id`'s status and note as the core has it today: `PHASE_…:note`. */
-async function coreStatus(page: Page, id: string): Promise<string> {
-  const day = pbDate(NOW.slice(0, 10));
+/** Task `id`'s status and note as the core has it on `on` (today): `PHASE_…:note`. */
+async function coreStatus(page: Page, id: string, on = NOW.slice(0, 10)): Promise<string> {
+  const day = pbDate(on);
   const res = await rpc<{ tasks?: { id: string; phase?: string; statusNote?: string }[] }>(
     page,
     "GetSnapshot",
@@ -72,6 +76,16 @@ async function coreStatus(page: Page, id: string): Promise<string> {
   );
   const t = res.tasks?.find((t) => t.id === id);
   return `${t?.phase ?? ""}:${t?.statusNote ?? ""}`;
+}
+
+/** The status note button of row `r` (any note). */
+function noteOf(r: Locator): Locator {
+  return r.getByRole("button", { name: /^Note: / });
+}
+
+/** The expanded row `r`'s status line. */
+function statusLine(r: Locator): Locator {
+  return r.getByRole("textbox", { name: "Status note" });
 }
 
 /** The picker's note line. */
@@ -462,3 +476,202 @@ for (const view of [
     await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Budget");
   });
 }
+
+// AC-5, AC-6: the row shows the note after the tag; the expanded row's status line edits it in
+// place (Enter or leaving it saves, Esc puts it back) and never takes the focus by itself; saving
+// it empty in place, or whitespace in the picker, removes the note. A click on the note opens the
+// picker on its note line.
+test("the row's note and the expanded status line", async ({ page }) => {
+  const id = await seedBlocked(page, "Sign the order form", "Legal sign-off");
+  await open(page, "Sign the order form");
+  const r = row(page, "Sign the order form");
+  await expect(noteOf(r)).toHaveAccessibleName("Note: Legal sign-off");
+  await expect(noteOf(r)).toHaveText("Legal sign-off");
+  await expect(blockedTag(r)).toBeVisible();
+
+  await page.keyboard.press("Shift+Enter");
+  const line = statusLine(r);
+  await expect(line).toHaveValue("Legal sign-off");
+  await expect(line).toHaveAttribute("placeholder", "What is it blocked on?");
+  await expect(notesField(r)).toBeFocused(); // blank notes keep the focus, not the status line
+  await expect(line).not.toBeFocused();
+
+  // Enter saves and gives the row the focus.
+  await line.click();
+  await page.keyboard.press("Meta+a");
+  await page.keyboard.type("Budget");
+  await page.keyboard.press("Enter");
+  await expect(r).toBeFocused();
+  await expect(noteOf(r)).toHaveAccessibleName("Note: Budget");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Budget");
+
+  // Esc puts the note back, with no change.
+  await line.click();
+  await page.keyboard.type(" typo");
+  await page.keyboard.press("Escape");
+  await expect(line).toHaveValue("Budget");
+  await expect(r).toBeFocused();
+  await expect(statusLine(r)).toHaveCount(1); // still expanded
+
+  // Leaving the field saves.
+  await line.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" and legal");
+  await notesField(r).click();
+  await expect(noteOf(r)).toHaveAccessibleName("Note: Budget and legal");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Budget and legal");
+
+  // AC-6: saved empty in place, the note is gone.
+  await line.click();
+  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Enter");
+  await expect(noteOf(r)).toHaveCount(0);
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:");
+  await page.keyboard.press("Shift+Enter"); // collapses
+  await expect(statusLine(r)).toHaveCount(0);
+
+  // A click on the note opens the picker on its note line; whitespace there removes the note.
+  await setStatusNote(page, id, "Legal sign-off");
+  await expect(noteOf(r)).toHaveAccessibleName("Note: Legal sign-off");
+  await noteOf(r).click();
+  await expect(statusMenu(page)).toHaveAccessibleName("Status of Sign the order form");
+  await expect(noteLine(page)).toBeFocused();
+  await expect(noteLine(page)).toHaveValue("Legal sign-off");
+  await page.keyboard.press("Meta+a");
+  await page.keyboard.type("   ");
+  await page.keyboard.press("Enter");
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(noteOf(r)).toHaveCount(0);
+  await expect(check(page, "Sign the order form")).toHaveAccessibleDescription("Blocked");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:");
+});
+
+// AC-8: Space on a task Waiting for review with the note "Ana's review" makes it In progress and
+// the note is gone from the row; one undo brings back both.
+test("a status change clears the note, and one undo restores both", async ({ page }) => {
+  const id = await seedTask(page, "Merge the retry budget");
+  await setPhase(page, id, "PHASE_WAITING_FOR_REVIEW");
+  await setStatusNote(page, id, "Ana's review");
+  await open(page, "Merge the retry budget");
+  const r = row(page, "Merge the retry budget");
+  const c = check(page, "Merge the retry budget");
+  await expect(noteOf(r)).toHaveAccessibleName("Note: Ana's review");
+
+  await page.keyboard.press("Space");
+  await expect(c).toHaveAccessibleDescription("In progress");
+  await expect(noteOf(r)).toHaveCount(0);
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_DOING:");
+
+  await page.keyboard.press("Meta+z");
+  await expect(c).toHaveAccessibleDescription("Waiting for review");
+  await expect(noteOf(r)).toHaveAccessibleName("Note: Ana's review");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_WAITING_FOR_REVIEW:Ana's review");
+});
+
+// AC-9: completing a Blocked task keeps its note, and the done row shows it alone, dimmed.
+test("the done row shows the note, dimmed", async ({ page }) => {
+  const id = await seedBlocked(page, "Sign the order form", "Legal sign-off");
+  await open(page, "Sign the order form");
+  await page.keyboard.press("h"); // shows completed tasks, so the row stays after the grace
+  const r = row(page, "Sign the order form");
+
+  await page.keyboard.press("x");
+  await expect(check(page, "Sign the order form")).toBeChecked();
+  await expect(blockedTag(r)).toHaveCount(0);
+  await expect(noteOf(r)).toHaveAccessibleName("Note: Legal sign-off");
+  await expect(noteOf(r)).toHaveCSS("opacity", "0.6");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_DONE:Legal sign-off");
+  await page.reload();
+  await expect(noteOf(row(page, "Sign the order form"))).toHaveAccessibleName(
+    "Note: Legal sign-off",
+  );
+});
+
+// AC-17: a long note is cut in the row; hovering the tag or the note shows the full note (the
+// tooltip), and the tag's accessible description is the note.
+test("the full note on hover and in the tag's description", async ({ page }) => {
+  const long =
+    "Waiting on their legal team's redlines of the DPA before anyone at Acme can sign it";
+  await seedBlocked(page, "Sign the order form", long);
+  await open(page, "Sign the order form");
+  const r = row(page, "Sign the order form");
+  const note = noteOf(r);
+  const tag = blockedTag(r);
+
+  await expect(note).toHaveAccessibleName(`Note: ${long}`);
+  expect(await note.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true); // truncated
+  await tag.hover();
+  await expect(tag).toHaveAttribute("title", `Blocked: ${long} · click to change`);
+  await note.hover();
+  await expect(note).toHaveAttribute("title", `Blocked: ${long} · click to change`);
+  await expect(tag).toHaveAccessibleDescription(long);
+  await expect(r).toBeFocused(); // the selected row holds the focus, its tag described
+});
+
+// AC-19: compact rows show the tag and note only when selected, in week and month; the selected
+// row's note opens the picker on its note line, and the expanded row's status line edits it.
+for (const view of [
+  { key: "w", name: "Week view" },
+  { key: "m", name: "Month view" },
+] as const) {
+  test(`the row's note in the ${view.name.toLowerCase()}`, async ({ page }) => {
+    const id = await seedBlocked(page, "Sign the order form", "Legal sign-off");
+    const other = await seedTask(page, "Chase legal", THU);
+    await setPhase(page, other, "PHASE_WAITING_FOR_REVIEW");
+    await setStatusNote(page, other, "Ana's review");
+    await openCalendar(page);
+    await page.keyboard.press(view.key);
+    await expect(tab(page, view.name)).toHaveAttribute("aria-selected", "true");
+    const r = cellRow(page, TUE, "Sign the order form");
+    const o = cellRow(page, THU, "Chase legal");
+    await expect(r).toHaveAttribute("aria-selected", "true");
+    await expect(noteOf(r)).toHaveAccessibleName("Note: Legal sign-off");
+    await expect(noteOf(o)).toHaveCount(0); // compact and not selected
+    await expect(o.getByRole("button", { name: "Review", exact: true })).toHaveCount(0);
+
+    // The selected row's note: the picker on its note line.
+    await noteOf(r).click();
+    await expect(statusMenu(page)).toHaveAccessibleName("Status of Sign the order form");
+    await expect(noteLine(page)).toBeFocused();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" and budget");
+    await page.keyboard.press("Enter");
+    await expect(statusMenu(page)).toHaveCount(0);
+    await expect(noteOf(r)).toHaveAccessibleName("Note: Legal sign-off and budget");
+    await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off and budget");
+
+    // The expanded row's status line.
+    await page.keyboard.press("Shift+Enter");
+    await statusLine(r).click();
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.type("Budget");
+    await page.keyboard.press("Enter");
+    await expect(noteOf(r)).toHaveAccessibleName("Note: Budget");
+    await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Budget");
+    await page.keyboard.press("Shift+Enter");
+
+    // Selected, the other row shows its tag and note.
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect(o).toHaveAttribute("aria-selected", "true");
+    await expect(o.getByRole("button", { name: "Review", exact: true })).toBeVisible();
+    await expect(noteOf(o)).toHaveAccessibleName("Note: Ana's review");
+    await expect(noteOf(r)).toHaveCount(0); // Tuesday's row: now compact and not selected
+  });
+}
+
+// AC-23: a task whose note says "legal" but whose title and notes don't is not matched by
+// "/legal".
+test("the filter ignores notes", async ({ page }) => {
+  await seedBlocked(page, "Sign the order form", "Legal sign-off");
+  await seedTask(page, "Order a legal pad");
+  await open(page, "Sign the order form");
+
+  await page.keyboard.press("/");
+  await expect(page.getByRole("textbox", { name: "New task" })).toBeFocused();
+  await page.keyboard.type("legal");
+  await expect(page.getByRole("listbox", { name: "Tasks" }).getByRole("option")).toHaveText([
+    "Order a legal pad",
+  ]);
+});

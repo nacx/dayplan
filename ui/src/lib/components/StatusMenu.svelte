@@ -27,8 +27,9 @@
   note line (prefilled with the note when the task is already Blocked); Enter there hands Blocked
   and the note over together, and closing the menu (Esc, a press outside) hands Blocked over with
   no note: the pick was made. Reached with Tab, the note line edits the current status's note,
-  and Enter hands it over (`onnote`). The note line keeps every key it gets from the app; Esc
-  closes, Enter commits and Tab goes back to the items.
+  and Enter hands it over (`onnote`); opened from the row's note, the menu starts there. The note
+  line keeps every key it gets from the app; Esc closes, Enter commits and Tab goes back to the
+  items.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -42,6 +43,7 @@
     task,
     anchor,
     restore,
+    note = false,
     onchoose,
     onnote,
     onclose,
@@ -52,6 +54,8 @@
     anchor: HTMLElement;
     /** Where the focus goes back to when the menu is removed (the task's row). */
     restore: HTMLElement;
+    /** Opened from the row's note: the note line takes the focus instead of the current status. */
+    note?: boolean;
     /**
      * A status other than the current one was chosen, or Blocked was: the owner applies it, with
      * `note` (set only from the note line, untrimmed) as its note, and removes the menu.
@@ -84,7 +88,8 @@
   onMount(() => {
     hi = current;
     draft = task.statusNote;
-    items[hi]?.focus();
+    if (note) toLine();
+    else items[hi]?.focus();
   });
 
   /** Highlights item `i` (clamped to the menu) and moves the focus to it. */

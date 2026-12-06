@@ -32,9 +32,9 @@ const NAMES = [
 
 /**
  * Renders the menu for a task in `phase` with `statusNote`, hung from a check inside a focusable
- * row.
+ * row; `note` opens it as the row's note does.
  */
-function show(phase: Phase = Phase.TODO, statusNote = "") {
+function show(phase: Phase = Phase.TODO, statusNote = "", note = false) {
   const restore = document.createElement("li");
   restore.tabIndex = -1;
   const anchor = document.createElement("button");
@@ -44,7 +44,9 @@ function show(phase: Phase = Phase.TODO, statusNote = "") {
   const onnote = vi.fn();
   const onclose = vi.fn();
   const task = create(TaskSchema, { id: "t1", title: "Send proposal", phase, statusNote });
-  const r = render(StatusMenu, { props: { task, anchor, restore, onchoose, onnote, onclose } });
+  const r = render(StatusMenu, {
+    props: { task, anchor, restore, note, onchoose, onnote, onclose },
+  });
   return { anchor, restore, onchoose, onnote, onclose, ...r };
 }
 
@@ -306,6 +308,17 @@ describe("StatusMenu", () => {
     expect(onnote).toHaveBeenCalledExactlyOnceWith("New note");
     expect(onchoose).not.toHaveBeenCalled();
     expect(onclose).not.toHaveBeenCalled();
+  });
+
+  it("starts on the note line when opened from the row's note", async () => {
+    const { onchoose, onnote } = show(Phase.WAITING_FOR_REVIEW, "Ana's review", true);
+    expect(document.activeElement).toBe(line());
+    expect(line().value).toBe("Ana's review");
+    expect(line().selectionStart).toBe("Ana's review".length);
+    await type(" and Bo's");
+    await press("Enter");
+    expect(onnote).toHaveBeenCalledExactlyOnceWith("Ana's review and Bo's");
+    expect(onchoose).not.toHaveBeenCalled();
   });
 
   it("closes with no change on Esc at the note of the current status", async () => {

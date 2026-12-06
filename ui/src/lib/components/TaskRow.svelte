@@ -23,12 +23,14 @@
   day, a link glyph (a button, rose when blocked, blue when linked, and faint on the row the user
   is on when it has no links, that opens or closes the link popover on the row), a quiet tag
   naming the status when in progress, waiting or Blocked (a waiting or Blocked tag is a button
-  that asks for the status picker), a notes glyph when it has notes (a button, named
+  that asks for the status picker), the status's note after it (alone for To do and Done; muted,
+  truncated, dimmed on a completed task, its full text on hover and in the tag's description; a
+  button that asks for the picker with its note line), a notes glyph when it has notes (a button, named
   "Show notes", that expands or collapses the row like the disclosure and reports whether it is
   expanded), its reminder as a chip with the time at the right edge (in the accent within the next
   hour; with no reminder, a quiet bell in the same spot on the row the user is on or hovers), and,
-  on the row the user is on, a disclosure that expands the notes (and the task's links and reminder)
-  below the title and a delete button. A task of a repeating series shows its cadence after the
+  on the row the user is on, a disclosure that expands the notes (and the task's status line, links
+  and reminder) below the title and a delete button. A task of a repeating series shows its cadence after the
   title and status tag (`↻ daily`), a button that opens the repeat popover; a top-level task that
   doesn't repeat has a quiet repeat glyph button for it instead, before the reminder, with the
   controls of the row the user is on (none on subtasks, nor on completed tasks). An unselected
@@ -43,7 +45,9 @@
   expanded state, by task ID. Expanded notes show rendered (NotesView) until a click or Enter
   edits them as raw text in place; Esc or leaving the field renders them again, and blank notes
   are always the field. Notes save as the user types; each focus of the notes field is one
-  editing session. The row can be dragged to another place in the list (dnd.ts), except while it
+  editing session. The expanded row's status line, above the notes, edits the status's note in
+  place like the title: Enter or leaving the field saves it, Esc puts it back; it never takes the
+  focus by itself. The row can be dragged to another place in the list (dnd.ts), except while it
   is edited, a text field has the focus or the pointer is down in the notes, so text selection
   keeps working; the parent shows where it would land. A parent is dragged with its shown
   subtasks (the preview is the whole block), and a task dropped on the right part of a top-level
@@ -68,6 +72,7 @@
     isDoing,
     isDone,
     MAX_NOTES_LEN,
+    MAX_STATUS_NOTE_LEN,
     MAX_TITLE_LEN,
   } from "../stores/tasks.svelte";
   import { isSoon, reminderLabel, reminderWhen } from "../time";
@@ -122,6 +127,7 @@
     onindent,
     onoutdent,
     onstatus,
+    onnote,
     onrepeat,
   }: {
     task: Task;
@@ -229,10 +235,13 @@
     /** Shift+Tab in the title editor: move the subtask out (the edit goes on). */
     onoutdent?: () => void;
     /**
-     * The check was right-clicked (or Ctrl+clicked), or the waiting tag was clicked: open the
-     * status picker at `anchor` (the check).
+     * The check was right-clicked (or Ctrl+clicked), or the waiting or Blocked tag was clicked:
+     * open the status picker at `anchor` (the check). The status note was clicked: open it with
+     * its note line focused (`note`).
      */
-    onstatus?: (anchor: HTMLElement) => void;
+    onstatus?: (anchor: HTMLElement, note?: boolean) => void;
+    /** The expanded row's status line was saved with `note` (untrimmed): set the status's note. */
+    onnote?: (note: string) => void;
     /**
      * The cadence label or the repeat glyph button was clicked: open the repeat popover. Set only
      * when the task may repeat (TaskStore.mayRepeat); unset, the row offers no repeat control.
@@ -279,6 +288,10 @@
         ? "In progress · click to complete"
         : `${status.name} · click to start · right-click for status`,
   );
+  /** The row shows a status tag (in progress, waiting or Blocked), which the note follows. */
+  const tagged = $derived(doing || waiting || blockedStatus);
+  /** The status tag's and the note's tooltip: the status, its full note, and the click. */
+  const noteTip = $derived(`${status.name}: ${task.statusNote} · click to change`);
   /** The blocked glyph's tooltip: how many unfinished tasks block this one. */
   const blockedTip = $derived.by(() => {
     const n = links.filter((l) => {
@@ -312,6 +325,10 @@
   let draft = $state("");
   /** Set once the current edit has been committed or cancelled, so a later blur is ignored. */
   let ended = false;
+  /** The status line's text while it is edited; outside an edit the line shows the task's note. */
+  let noteDraft = $state("");
+  /** The status line is being edited: from its focus until Enter, Esc or leaving it. */
+  let noteEditing = $state(false);
   /**
    * Set while Tab or Shift+Tab nests or un-nests the row being edited: a row moved in the list
    * can lose the focus, which is not the end of the edit.
@@ -469,6 +486,28 @@
     if (ended) return;
     ended = true;
     oncommit(draft, then);
+  }
+
+  /** Each edit of the status line starts from the task's note at that moment. */
+  function startNote() {
+    noteDraft = task.statusNote;
+    noteEditing = true;
+  }
+
+  /** Enter or leaving the status line: saves the note if it changed (the store trims it). */
+  function endNote() {
+    if (!noteEditing) return;
+    noteEditing = false;
+    if (noteDraft.trim() !== task.statusNote) onnote?.(noteDraft);
+  }
+
+  /** Enter saves the status line, Esc puts the task's note back; either gives the row the focus. */
+  function noteKeydown(e: KeyboardEvent) {
+    if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+    e.preventDefault();
+    if (e.key === "Enter") endNote();
+    else noteEditing = false;
+    row.focus();
   }
 
   /**
@@ -679,15 +718,25 @@
         </span>
       </button>
     {/if}
+    <!-- aria-description is global in ARIA 1.3; Svelte's role table predates it. -->
     {#if doing && !editing && full}
-      <span class="tag">In progress</span>
+      <!-- svelte-ignore a11y_role_supports_aria_props -->
+      <span
+        class="tag"
+        title={task.statusNote ? `${status.name}: ${task.statusNote}` : undefined}
+        aria-description={task.statusNote || undefined}
+      >
+        In progress
+      </span>
     {:else if (waiting || blockedStatus) && !editing && full}
+      <!-- svelte-ignore a11y_role_supports_aria_props_implicit -->
       <button
         type="button"
         class="tag"
         class:waiting
         class:blocked={blockedStatus}
-        title="{status.name} · click to change"
+        title={task.statusNote ? noteTip : `${status.name} · click to change`}
+        aria-description={task.statusNote || undefined}
         tabindex="-1"
         onclick={(e) => {
           e.stopPropagation();
@@ -695,6 +744,22 @@
         }}
       >
         {status.tag}
+      </button>
+    {/if}
+    {#if task.statusNote && !editing && full}
+      <button
+        type="button"
+        class="note"
+        class:tagged
+        aria-label="Note: {task.statusNote}"
+        title={noteTip}
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onstatus?.(checkEl, true);
+        }}
+      >
+        {task.statusNote}
       </button>
     {/if}
     {#if repeat && !editing && full}
@@ -886,6 +951,32 @@
     {/if}
   </div>
   {#if expanded}
+    <div class="stline" class:blocked={blockedStatus} data-status={status.key}>
+      <span class="stglyph" aria-hidden="true">
+        {#if status.key === "todo"}
+          <svg viewBox="0 0 14 14"><rect x="2.5" y="2.5" width="9" height="9" rx="2.5" /></svg>
+        {:else if status.key === "doing"}
+          <svg viewBox="0 0 14 14"><rect x="4" y="4" width="6" height="6" rx="1.5" /></svg>
+        {:else}
+          <StatusGlyph status={status.key} />
+        {/if}
+      </span>
+      <span class="name">{status.name}</span>
+      <!-- maxlength counts UTF-16 units: stricter than the core's code points (MAX_STATUS_NOTE_LEN). -->
+      <input
+        value={noteEditing ? noteDraft : task.statusNote}
+        aria-label="Status note"
+        maxlength={MAX_STATUS_NOTE_LEN}
+        placeholder={blockedStatus ? "What is it blocked on?" : "Add a note"}
+        spellcheck="false"
+        autocomplete="off"
+        onclick={(e) => e.stopPropagation()}
+        onfocus={startNote}
+        oninput={(e) => (noteDraft = e.currentTarget.value)}
+        onkeydown={noteKeydown}
+        onblur={endNote}
+      />
+    </div>
     <div bind:this={notesBox} class="notes" class:editing={showField}>
       {#if showField}
         <textarea
@@ -1194,9 +1285,32 @@
   .tag.blocked {
     color: var(--link-blocked);
   }
-  .tag:is(.waiting, .blocked):hover {
+  .tag:is(.waiting, .blocked):hover,
+  .note:hover {
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+  /*
+    The status's note: quiet text after the tag (after a middle dot) or alone, cut with an
+    ellipsis; its tooltip has the whole note.
+  */
+  .note {
+    flex: 0 1 auto;
+    min-width: 2em;
+    max-width: 34ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+  .note.tagged::before {
+    content: "· ";
+    color: var(--text-faint);
+  }
+  /* A completed task's note is dimmed like its dot and link glyph. */
+  .row.done .note {
+    opacity: 0.6;
   }
   /* The cadence of a repeating task: reads like the tag, quieter, and opens the repeat popover. */
   .cadence {
@@ -1462,6 +1576,58 @@
   }
   .field::placeholder {
     color: var(--text-faint);
+  }
+  /* The expanded row's status line, above the notes: the status and its note, edited in place. */
+  .stline {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+    padding-left: calc(17px + var(--space-3));
+    min-width: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .stglyph {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--glyph);
+    height: var(--glyph);
+  }
+  .stglyph > svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--glyph-stroke);
+    stroke-linejoin: round;
+  }
+  .stline[data-status="doing"] .stglyph {
+    color: var(--accent);
+  }
+  .stline .name {
+    flex: none;
+    color: var(--text);
+  }
+  .stline.blocked :is(.stglyph, .name) {
+    color: var(--link-blocked);
+  }
+  /* No focus ring: a tint while hovered or edited, like the picker's note line. */
+  .stline input {
+    all: unset;
+    flex: 1;
+    min-width: 0;
+    padding: 2px 6px;
+    margin: -2px 0;
+    border-radius: 4px;
+    color: var(--text);
+  }
+  .stline input::placeholder {
+    color: var(--text-faint);
+  }
+  .stline input:is(:hover, :focus) {
+    background: var(--surface-hover);
   }
   /* The expanded row's reminder line, under the notes and links. */
   .remline {

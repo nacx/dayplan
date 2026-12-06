@@ -139,13 +139,14 @@
   let reminding = $state<{ id: string; day: string; anchor: HTMLElement } | null>(null);
   /**
    * The task the status picker is open on, if any: its day's key (always the focused day's), its
-   * check and its row.
+   * check and its row, and whether it opened from the row's note (its note line focused).
    */
   let statusing = $state<{
     id: string;
     day: string;
     anchor: HTMLElement;
     restore: HTMLElement;
+    note?: boolean;
   } | null>(null);
   /**
    * The task the picker was open on when the pointer last went down: that press closes the menu
@@ -344,11 +345,11 @@
   }
 
   /**
-   * A right-click on task `id`'s check in `day`'s cell or a click on its tag: selects the task and
-   * opens the picker at `anchor`, unless the same press just closed the picker on it (a second
-   * click closes).
+   * A right-click on task `id`'s check in `day`'s cell or a click on its tag or its note (`note`:
+   * the note line focused): selects the task and opens the picker at `anchor`, unless the same
+   * press just closed the picker on it (a second click closes).
    */
-  function statusAt(day: Date, id: string, anchor: HTMLElement) {
+  function statusAt(day: Date, id: string, anchor: HTMLElement, note = false) {
     if (pressedOn === id) return;
     select(day, id);
     const key = dayKey(toPbDate(day));
@@ -357,7 +358,7 @@
     repeating = null;
     reminding = null;
     linking.close();
-    statusing = { id, day: key, anchor, restore };
+    statusing = { id, day: key, anchor, restore, note };
   }
 
   function edit(day: Date, id: string) {
@@ -810,7 +811,7 @@
     onexpand={(id) => expand(c.date, id)}
     onreminder={(id) => openReminder(c.date, id)}
     ondelete={remove}
-    onstatus={(id, anchor) => statusAt(c.date, id, anchor)}
+    onstatus={(id, anchor, note) => statusAt(c.date, id, anchor, note)}
     onlink={(id, el) => linkFromRow(c.date, id, el)}
     onexpandweek={() => toggleWeek(week)}
     onaddopen={() => openLineIn(c.date)}
@@ -930,6 +931,7 @@
     task={statusTask}
     anchor={statusing.anchor}
     restore={statusing.restore}
+    note={statusing.note}
     onchoose={(phase, note) => {
       actions.setPhase(statusTask, phase, note);
       statusing = null;
