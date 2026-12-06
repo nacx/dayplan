@@ -15,8 +15,9 @@
  */
 
 // Task statuses: the waiting glyphs, tags and descriptions on rows, the keys on a waiting task, and
-// the status picker in the day list.
+// the status picker in the day list and in the week and month views.
 import type { Locator, Page } from "@playwright/test";
+import { cell, cellRow, hints, open as openCalendar, tab, THU, TUE } from "./calendar";
 import {
   expect,
   failNextWrites,
@@ -325,4 +326,81 @@ test("Shift+S with nothing selected or while typing", async ({ page }) => {
   await page.keyboard.press("Shift+S");
   await expect(title).toHaveValue("Book flightsS");
   await expect(statusMenu(page)).toHaveCount(0);
+});
+
+// AC-18: in the week view, Shift+S and 5 on the selected task show it as Needs follow-up in its
+// cell; a right-click on the check of a task in another column selects it and opens the picker
+// there.
+test("the picker in the week view", async ({ page }) => {
+  await seedTask(page, "Book flights", TUE);
+  await seedTask(page, "Chase legal", THU);
+  await openCalendar(page);
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+
+  await expect(cell(page, TUE)).toHaveClass(/\bselected\b/);
+  await expect(cellRow(page, TUE, "Book flights")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Shift+S");
+  await expect(statusMenu(page)).toHaveAccessibleName("Status of Book flights");
+  await page.keyboard.press("5");
+  await expect(statusMenu(page)).toHaveCount(0);
+  const c = cellRow(page, TUE, "Book flights").getByRole("checkbox", { name: "Done" });
+  await expect(c).toHaveAccessibleDescription("Needs follow-up");
+  await expect(c).toHaveAttribute("data-status", "followup");
+  await expect(cellRow(page, TUE, "Book flights")).toBeFocused();
+
+  const other = cellRow(page, THU, "Chase legal").getByRole("checkbox", { name: "Done" });
+  await other.click({ button: "right" });
+  await expect(statusMenu(page)).toHaveAccessibleName("Status of Chase legal");
+  await expect(cell(page, THU)).toHaveClass(/\bselected\b/);
+  await expect(cellRow(page, THU, "Chase legal")).toHaveAttribute("aria-selected", "true");
+  // Hung from the check, once the column has widened to its focused width.
+  await expect
+    .poll(async () => {
+      const box = await other.boundingBox();
+      const menu = await statusMenu(page).boundingBox();
+      return box && menu ? Math.abs(menu.x - box.x) : Infinity;
+    })
+    .toBeLessThan(12);
+  await statusItem(page, "Waiting for review").click();
+  await expect(other).toHaveAccessibleDescription("Waiting for review");
+  await expect(statusMenu(page)).toHaveCount(0);
+});
+
+// AC-18: in the month view, Shift+S and 5 work on the selected task as in the week, and a
+// right-click on a cell task's check opens the picker there.
+test("the picker in the month view", async ({ page }) => {
+  await seedTask(page, "Book flights", TUE);
+  await seedTask(page, "Chase legal", THU);
+  await openCalendar(page);
+  await page.keyboard.press("m");
+  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+
+  await expect(cellRow(page, TUE, "Book flights")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Shift+S");
+  await expect(statusMenu(page)).toHaveAccessibleName("Status of Book flights");
+  await page.keyboard.press("5");
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(
+    cellRow(page, TUE, "Book flights").getByRole("checkbox", { name: "Done" }),
+  ).toHaveAccessibleDescription("Needs follow-up");
+
+  const c = cellRow(page, THU, "Chase legal").getByRole("checkbox", { name: "Done" });
+  await c.click({ button: "right" });
+  await expect(statusMenu(page)).toHaveAccessibleName("Status of Chase legal");
+  await expect(cell(page, THU)).toHaveClass(/\bselected\b/);
+  await expect(cellRow(page, THU, "Chase legal")).toHaveAttribute("aria-selected", "true");
+  await statusItem(page, "Waiting for feedback").click();
+  await expect(c).toHaveAccessibleDescription("Waiting for feedback");
+  await expect(statusMenu(page)).toHaveCount(0);
+});
+
+// AC-20: the week and month views' key hints list Shift+S for the status picker.
+test("the week and month hints list Shift+S", async ({ page }) => {
+  await openCalendar(page);
+  await page.keyboard.press("w");
+  await expect(hints(page)).toContainText("⇧S status");
+  await page.keyboard.press("m");
+  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+  await expect(hints(page)).toContainText("⇧S status");
 });

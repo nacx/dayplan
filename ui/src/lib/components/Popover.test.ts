@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { createRawSnippet } from "svelte";
+import { createRawSnippet, flushSync } from "svelte";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Popover from "./Popover.svelte";
@@ -85,6 +85,46 @@ describe("Popover", () => {
     unmount();
     expect(document.activeElement).toBe(row);
     expect(document.activeElement).not.toBe(anchor);
+  });
+
+  it("follows the anchor while a box around it transitions, and only then", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    /** Runs the next animation frame and the updates it made. */
+    const frame = () => {
+      vi.advanceTimersToNextFrame();
+      flushSync();
+    };
+    const column = document.createElement("section");
+    const anchor = document.createElement("button");
+    column.append(anchor);
+    document.body.append(column);
+    let left = 40;
+    anchor.getBoundingClientRect = () => ({ top: 100, bottom: 130, left }) as DOMRect;
+    render(Popover, { props: { anchor, onclose: vi.fn(), label: "Pick", children: content } });
+    const popover = screen.getByRole("dialog");
+    expect(popover.style.left).toBe("40px");
+
+    // A transition elsewhere (a hover) doesn't move the anchor: no following.
+    document.body.append(document.createElement("p"));
+    document.body.lastElementChild?.dispatchEvent(new Event("transitionrun", { bubbles: true }));
+    left = 60;
+    frame();
+    expect(popover.style.left).toBe("40px");
+
+    column.dispatchEvent(new Event("transitionrun", { bubbles: true }));
+    left = 200;
+    frame();
+    expect(popover.style.left).toBe("200px");
+    left = 300;
+    frame();
+    expect(popover.style.left).toBe("300px");
+
+    column.dispatchEvent(new Event("transitionend", { bubbles: true }));
+    frame(); // the last frame places it once more, then stops
+    left = 400;
+    frame();
+    expect(popover.style.left).toBe("300px");
+    vi.useRealTimers();
   });
 
   it("leaves the focus alone when it has moved elsewhere", () => {

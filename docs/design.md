@@ -177,6 +177,7 @@ rows (the list has a few more, below):
 | `Enter` (in notes)    | Edit the rendered notes as raw text                                                                               |
 | `n`                   | New task at the end of the day                                                                                    |
 | `x` / `s` / `Space`   | Done / in progress / cycle the status                                                                             |
+| `Shift+S`             | Open the status picker (also a right-click or Ctrl+click on the check, or a click on a waiting tag)               |
 | `p` / `Shift+P`       | Next / previous priority                                                                                          |
 | `r`                   | Set, change or remove the task's reminder                                                                         |
 | `Alt+↑` / `Alt+↓`     | Move the task up / down within the day                                                                            |
@@ -189,7 +190,6 @@ The list also has:
 | Key                 | Action                                                                                                                                                  |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `l`                 | Link the task to another                                                                                                                                |
-| `Shift+S`           | Open the status picker (also a right-click or Ctrl+click on the check, or a click on a waiting tag)                                                     |
 | `Tab` / `Shift+Tab` | Nest the task under the top-level task above it / make a subtask top-level again; both also work while typing in the new-task line and the title editor |
 | `c`                 | Collapse or expand the subtasks of the parent (on a subtask, of its parent)                                                                             |
 
