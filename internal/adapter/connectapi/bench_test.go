@@ -229,3 +229,35 @@ func BenchmarkMoveParentRPC(b *testing.B) {
 		moved = !moved
 	}
 }
+
+// BenchmarkCompleteGeneratesRPC: one round trip completing the open occurrence of a daily series
+// with 3 subtasks, so every call also generates the next occurrence with copies of the subtasks;
+// alternated with an undo, which removes it again and reopens the completed one.
+func BenchmarkCompleteGeneratesRPC(b *testing.B) {
+	ts := benchTasks(10_000)
+	parent := ts[0]
+	for i := range 3 {
+		ts = append(ts, domain.Task{
+			ID: benchID(10_000 + i), ParentID: parent.ID, Day: parent.Day,
+			Rank: fmt.Sprintf("V%05dV", i), Title: fmt.Sprintf("subtask number %d", i),
+			CreatedAt: benchNow, UpdatedAt: benchNow,
+		})
+	}
+	prefix, h := benchHandlerWith(b, ts)
+	id := string(parent.ID)
+	call(b, h, prefix+"SetRecurrence", marshal(b, &dayplanv1.SetRecurrenceRequest{
+		ClientId: "c", TaskId: id,
+		Recurrence: &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Daily_{Daily: &dayplanv1.Recurrence_Daily{}}},
+	}))
+	complete := marshal(b, &dayplanv1.CompleteTaskRequest{ClientId: "c", TaskId: id})
+	undo := marshal(b, &dayplanv1.UndoRequest{ClientId: "c"})
+	done := false
+	for b.Loop() {
+		if done {
+			call(b, h, prefix+"Undo", undo)
+		} else {
+			call(b, h, prefix+"CompleteTask", complete)
+		}
+		done = !done
+	}
+}

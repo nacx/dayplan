@@ -268,16 +268,17 @@ func sortByDistance(ts []domain.Task, near domain.Day) {
 	}
 }
 
-// result returns the Result of a command that leaves t at revision, with t's relations. Must
-// be called with mu held.
+// result returns the Result of a command that leaves t at revision, with t's relations and
+// active series. Must be called with mu held.
 func (s *Service) result(t domain.Task, revision uint64) Result {
-	return Result{Task: t, Revision: revision, Relations: s.relations(t.ID)}
+	return Result{Task: t, Revision: revision, Relations: s.relations(t.ID), Series: s.seriesOf([]domain.Task{t})}
 }
 
 // applied returns the Result of a command that left t by applying ev: t with its relations, at
-// ev's revision, with ev as its Change. Must be called with mu held.
+// ev's revision, with ev as its Change and ev's series plus t's. Must be called with mu held.
 func (s *Service) applied(t domain.Task, ev ChangeEvent) Result {
 	res := s.result(t, ev.Revision)
+	res.Series = s.seriesOf([]domain.Task{t}, ev.Series...)
 	res.Change = ev
 	return res
 }

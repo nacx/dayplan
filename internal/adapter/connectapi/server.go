@@ -80,7 +80,11 @@ func (s *Server) AddTask(ctx context.Context, req *connect.Request[dayplanv1.Add
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.AddTaskResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.AddTaskResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Series:   seriesToProto(res.Series),
+	}), nil
 }
 
 // UpdateTask implements dayplanv1connect.PlannerServiceHandler.
@@ -93,7 +97,11 @@ func (s *Server) UpdateTask(ctx context.Context, req *connect.Request[dayplanv1.
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.UpdateTaskResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.UpdateTaskResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Series:   seriesToProto(res.Series),
+	}), nil
 }
 
 // CompleteTask implements dayplanv1connect.PlannerServiceHandler.
@@ -109,6 +117,7 @@ func (s *Server) CompleteTask(ctx context.Context, req *connect.Request[dayplanv
 		Task:     taskToProto(res.Task, res.Relations),
 		Revision: res.Revision,
 		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
 	}), nil
 }
 
@@ -125,6 +134,7 @@ func (s *Server) UncompleteTask(ctx context.Context, req *connect.Request[daypla
 		Task:     taskToProto(res.Task, res.Relations),
 		Revision: res.Revision,
 		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
 	}), nil
 }
 
@@ -141,6 +151,7 @@ func (s *Server) StartTask(ctx context.Context, req *connect.Request[dayplanv1.S
 		Task:     taskToProto(res.Task, res.Relations),
 		Revision: res.Revision,
 		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
 	}), nil
 }
 
@@ -157,6 +168,7 @@ func (s *Server) StopTask(ctx context.Context, req *connect.Request[dayplanv1.St
 		Task:     taskToProto(res.Task, res.Relations),
 		Revision: res.Revision,
 		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
 	}), nil
 }
 
@@ -179,7 +191,11 @@ func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.SetPriorityResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.SetPriorityResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Series:   seriesToProto(res.Series),
+	}), nil
 }
 
 // SetPhase implements dayplanv1connect.PlannerServiceHandler.
@@ -225,6 +241,7 @@ func (s *Server) MoveTask(ctx context.Context, req *connect.Request[dayplanv1.Mo
 		Task:     taskToProto(res.Task, res.Relations),
 		Revision: res.Revision,
 		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
 	}), nil
 }
 
@@ -237,7 +254,12 @@ func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.DeleteTaskResponse{Revision: ev.Revision, RemovedIds: idsToProto(ev.Removed)}), nil
+	return connect.NewResponse(&dayplanv1.DeleteTaskResponse{
+		Revision:   ev.Revision,
+		RemovedIds: idsToProto(ev.Removed),
+		Upserted:   tasksToProto(ev.Upserted, ev.Relations),
+		Series:     seriesToProto(ev.Series),
+	}), nil
 }
 
 // Undo implements dayplanv1connect.PlannerServiceHandler.
@@ -305,6 +327,7 @@ func (s *Server) LinkTasks(ctx context.Context, req *connect.Request[dayplanv1.L
 	return connect.NewResponse(&dayplanv1.LinkTasksResponse{
 		Upserted: tasksToProto(ev.Upserted, ev.Relations),
 		Revision: ev.Revision,
+		Series:   seriesToProto(ev.Series),
 	}), nil
 }
 
@@ -321,6 +344,7 @@ func (s *Server) UnlinkTasks(ctx context.Context, req *connect.Request[dayplanv1
 	return connect.NewResponse(&dayplanv1.UnlinkTasksResponse{
 		Upserted: tasksToProto(ev.Upserted, ev.Relations),
 		Revision: ev.Revision,
+		Series:   seriesToProto(ev.Series),
 	}), nil
 }
 
@@ -388,6 +412,7 @@ func (s *Server) NestTask(ctx context.Context, req *connect.Request[dayplanv1.Ne
 		Task:     taskToProto(res.Task, res.Relations),
 		Revision: res.Revision,
 		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
 	}), nil
 }
 
@@ -404,6 +429,7 @@ func (s *Server) UnnestTask(ctx context.Context, req *connect.Request[dayplanv1.
 		Task:     taskToProto(res.Task, res.Relations),
 		Revision: res.Revision,
 		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
 	}), nil
 }
 
@@ -422,7 +448,11 @@ func (s *Server) SetCollapsed(ctx context.Context, req *connect.Request[dayplanv
 	if err != nil {
 		return nil, toConnectError(err)
 	}
-	return connect.NewResponse(&dayplanv1.SetCollapsedResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
+	return connect.NewResponse(&dayplanv1.SetCollapsedResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Series:   seriesToProto(res.Series),
+	}), nil
 }
 
 // SetReminder implements dayplanv1connect.PlannerServiceHandler.

@@ -304,7 +304,8 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 	return s.applied(t, ev), nil
 }
 
-// CompleteTask implements Planner.
+// CompleteTask implements Planner. Completing the open occurrence of an active series generates
+// the next one in the same step (generate).
 func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, error) {
 	if err := validClient(cmd.Client); err != nil {
 		return Result{}, err
@@ -318,8 +319,13 @@ func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, e
 	if old.Done() {
 		return s.result(old, s.revision), nil
 	}
-	t := old.Complete(s.clock.Now())
-	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	now := s.clock.Now()
+	t := old.Complete(now)
+	st, err := s.generate(change(t.ID, &old, &t), old, now)
+	if err != nil {
+		return Result{}, err
+	}
+	ev, err := s.apply(ctx, cmd.Client, st, true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
@@ -671,7 +677,8 @@ func (s *Service) SetCollapsed(ctx context.Context, cmd SetCollapsed) (Result, e
 	return s.applied(t, ev), nil
 }
 
-// DeleteTask implements Planner.
+// DeleteTask implements Planner. Deleting the open occurrence of an active series generates the
+// next one in the same step (generate).
 func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error) {
 	if err := validClient(cmd.Client); err != nil {
 		return ChangeEvent{}, err
@@ -682,7 +689,11 @@ func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, 
 	if err != nil {
 		return ChangeEvent{}, err
 	}
-	ev, err := s.apply(ctx, cmd.Client, change(cmd.ID, &old, nil), true)
+	st, err := s.generate(change(cmd.ID, &old, nil), old, s.clock.Now())
+	if err != nil {
+		return ChangeEvent{}, err
+	}
+	ev, err := s.apply(ctx, cmd.Client, st, true)
 	if err != nil {
 		return ChangeEvent{}, fmt.Errorf("delete task: %w", err)
 	}

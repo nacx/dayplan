@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
 )
@@ -191,6 +192,37 @@ func (s *Service) StopRecurrence(ctx context.Context, cmd StopRecurrence) (Resul
 		return Result{}, fmt.Errorf("persist series: %w", err)
 	}
 	return s.applied(old, ev), nil
+}
+
+// generate returns st, a CompleteTask or DeleteTask step of the task t (its state before the
+// step), with the next occurrence of t's series added when t is the top-level open occurrence of
+// an active series: a copy of t (Task.Occurrence) last on the series' next cadence day after both
+// t's day and today, with copies of t's live subtasks (reopened, same ranks), each new (before
+// nil, so apply inserts it, undo soft-deletes it and redo brings it back with the same id); and
+// the series' open pointer moved to it, with both rows recorded so keepOpen restores them as they
+// are. Any other task leaves st as it is. Undo and Redo never call it: they replay the step. Must
+// be called with mu held.
+func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) {
+	ser, ok := s.series.active(t.SeriesID)
+	if !ok || ser.Open != t.ID || t.ParentID != "" {
+		return st, nil
+	}
+	day := ser.Next(t.Day, domain.DayOf(now))
+	rank, err := domain.RankBetween(s.lastRank(day, ""), "")
+	if err != nil {
+		return step{}, fmt.Errorf("%w: rank the next occurrence last on %s: %w", ErrPrecondition, day, err)
+	}
+	next := t.Occurrence(s.newID(), "", day, rank, now)
+	st.before[next.ID], st.after[next.ID] = nil, &next
+	for _, c := range s.children(t) {
+		copied := c.Occurrence(s.newID(), next.ID, day, c.Rank, now)
+		st.before[copied.ID], st.after[copied.ID] = nil, &copied
+	}
+	moved := ser
+	moved.Open = next.ID
+	st.seriesBefore = map[domain.ID]*domain.Series{ser.ID: &ser}
+	st.seriesAfter = map[domain.ID]*domain.Series{ser.ID: &moved}
+	return st, nil
 }
 
 // keepOpen returns st with the current open occurrence of each series copied onto its after

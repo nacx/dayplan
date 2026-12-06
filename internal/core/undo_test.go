@@ -139,6 +139,24 @@ func TestSeriesStepMutationAndInverse(t *testing.T) {
 	}
 }
 
+// A present task whose parent is present too comes after the others, whatever the IDs, so a new
+// parent is written before its new children; the others stay sorted by ID.
+func TestStepMutationOrdersParentsFirst(t *testing.T) {
+	parent := &domain.Task{ID: "p"}
+	st := change(parent.ID, nil, parent)
+	for _, task := range []*domain.Task{{ID: "b", ParentID: "p"}, {ID: "a", ParentID: "p"}, {ID: "z"}, {ID: "c", ParentID: "gone"}} {
+		st.before[task.ID], st.after[task.ID] = nil, task
+	}
+	st.after["gone"] = nil
+	m := st.mutation()
+	if got, want := ids(m.Upsert), []domain.ID{"c", "p", "z", "a", "b"}; !slices.Equal(got, want) {
+		t.Errorf("upsert order = %v, want %v", got, want)
+	}
+	if !slices.Equal(m.Remove, []domain.ID{"gone"}) {
+		t.Errorf("remove = %v, want [gone]", m.Remove)
+	}
+}
+
 func TestHistoryPush(t *testing.T) {
 	var h history
 	h.push(change("a", nil, titled("a", "x")))

@@ -467,3 +467,227 @@ func TestNewLoadsSeries(t *testing.T) {
 		}
 	}
 }
+
+// generateFixture returns a service over the series fixture where srOpen has two subtasks (k1,
+// then the done k2) and a plain task sits on the next occurrence's day (today + 2), and its store.
+func generateFixture(t *testing.T) (*Service, *memStore) {
+	t.Helper()
+	_, store := seriesFixture(t) // a fresh service below loads the added tasks
+	for _, task := range []domain.Task{
+		{ID: "k1", ParentID: srOpen, Day: today.AddDays(1), Rank: "V", Title: "first", Notes: "n", Priority: domain.PriorityHigh},
+		{ID: "k2", ParentID: srOpen, Day: today.AddDays(1), Rank: "l", Title: "second", Phase: domain.PhaseDone, CompletedAt: now},
+		{ID: "later", Day: today.AddDays(2), Rank: "V"},
+	} {
+		store.tasks[task.ID] = task
+	}
+	open := store.tasks[srOpen]
+	open.Title, open.Notes, open.Priority, open.PostponeCount = "water plants", "balcony", domain.PriorityLow, 2
+	store.tasks[srOpen] = open
+	return newService(t, store), store
+}
+
+// wantGenerated checks that the next occurrence of srOpen (t001, with copies t002 of k1 and t003
+// of k2) exists on today + 2, last on its day, as a reopened copy, and that series s1 points at it.
+func wantGenerated(t *testing.T, s *Service, store *memStore) {
+	t.Helper()
+	day := today.AddDays(2)
+	want := map[domain.ID]domain.Task{
+		"t001": {ID: "t001", Day: day, Title: "water plants", Notes: "balcony", Priority: domain.PriorityLow, SeriesID: "s1", CreatedAt: now, UpdatedAt: now},
+		"t002": {ID: "t002", ParentID: "t001", Day: day, Rank: "V", Title: "first", Notes: "n", Priority: domain.PriorityHigh, CreatedAt: now, UpdatedAt: now},
+		"t003": {ID: "t003", ParentID: "t001", Day: day, Rank: "l", Title: "second", CreatedAt: now, UpdatedAt: now},
+	}
+	for id, w := range want {
+		got := s.tasks[id]
+		if id == "t001" {
+			if got.Rank <= s.tasks["later"].Rank {
+				t.Errorf("next occurrence rank %q is not after %q (last on its day)", got.Rank, s.tasks["later"].Rank)
+			}
+			w.Rank = got.Rank
+		}
+		if got != w || store.tasks[id] != w {
+			t.Errorf("task %s = %+v (stored %+v), want %+v", id, got, store.tasks[id], w)
+		}
+	}
+	moved := srSeries
+	moved.Open = "t001"
+	assertSeries(t, s, store, moved)
+}
+
+func TestCompleteGeneratesNextOccurrence(t *testing.T) {
+	ctx := context.Background()
+	s, store := generateFixture(t)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Task.Done() || res.Revision != 1 {
+		t.Errorf("result = %+v, want the done task at revision 1", res)
+	}
+	wantGenerated(t, s, store)
+	moved := srSeries
+	moved.Open = "t001"
+	ev := <-events
+	wantIDs := []domain.ID{"k1", srOpen, "t001", "t002", "t003"} // k2 was done already: unchanged
+	if !slices.Equal(ids(ev.Upserted), wantIDs) || !slices.Equal(ev.Series, []domain.Series{moved}) || len(ev.Removed) != 0 {
+		t.Errorf("event = %+v, want %v and series s1", ev, wantIDs)
+	}
+	if !slices.Equal(res.Series, []domain.Series{moved}) || !slices.Equal(ids(res.Change.Upserted), wantIDs) {
+		t.Errorf("result series = %+v, change = %v, want s1 and %v", res.Series, ids(res.Change.Upserted), wantIDs)
+	}
+
+	// Undo removes the occurrence and its subtasks and restores the open pointer; redo brings them
+	// back with the same ids.
+	before := maps.Clone(store.tasks)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []domain.ID{"t001", "t002", "t003"} {
+		if _, ok := s.tasks[id]; ok {
+			t.Errorf("after undo: %s is still live", id)
+		}
+	}
+	if s.tasks[srOpen].Done() {
+		t.Error("after undo: the open occurrence is still done")
+	}
+	assertSeries(t, s, store, srSeries)
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, before)
+	assertSeries(t, s, store, moved)
+}
+
+func TestDeleteGeneratesNextOccurrence(t *testing.T) {
+	ctx := context.Background()
+	s, store := generateFixture(t)
+	before := maps.Clone(store.tasks)
+
+	ev, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: srOpen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGenerated(t, s, store)
+	moved := srSeries
+	moved.Open = "t001"
+	if !slices.Equal(ev.Removed, []domain.ID{"k1", "k2", srOpen}) || !slices.Equal(ids(ev.Upserted), []domain.ID{"t001", "t002", "t003"}) ||
+		!slices.Equal(ev.Series, []domain.Series{moved}) {
+		t.Errorf("event = %+v, want the occurrence and its subtasks removed, the next one upserted with s1", ev)
+	}
+
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, before)
+	assertSeries(t, s, store, srSeries)
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	wantGenerated(t, s, store)
+}
+
+// Only the top-level open occurrence of an active series generates; undo and redo replay the
+// recorded step and never generate.
+func TestGenerateOnlyFromTheOpenOccurrence(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	count := func() int {
+		n := 0
+		for _, task := range s.tasks {
+			if task.SeriesID == "s1" {
+				n++
+			}
+		}
+		return n
+	}
+
+	// A no-op complete still reports the task's series.
+	res, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srDone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Revision != 0 || !slices.Equal(res.Series, []domain.Series{srSeries}) {
+		t.Errorf("no-op complete = %+v, want revision 0 with series s1", res)
+	}
+
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	if count() != 3 {
+		t.Fatalf("after completing the open occurrence: %d tasks in s1, want 3", count())
+	}
+	for range 2 {
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Redo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count() != 3 {
+		t.Errorf("after undo and redo: %d tasks in s1, want 3 (no generation)", count())
+	}
+
+	// srOpen is no longer the open occurrence: uncompleting it leaves t001, and completing or
+	// deleting it, or deleting srDone, generates nothing.
+	for _, do := range []func() error{
+		func() error { _, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: srOpen}); return err },
+		func() error { _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); return err },
+		func() error { _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: srDone}); return err },
+		func() error { _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srPlain}); return err },
+	} {
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := s.tasks["t001"]; !ok || count() != 2 {
+		t.Errorf("t001 live = %v, %d live tasks in s1, want t001 and srOpen only", ok, count())
+	}
+	moved := srSeries
+	moved.Open = "t001"
+	assertSeries(t, s, store, moved)
+
+	// A stopped series generates nothing.
+	if _, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: "t001"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "t001"}); err != nil {
+		t.Fatal(err)
+	}
+	if count() != 2 {
+		t.Errorf("after completing in a stopped series: %d tasks in s1, want 2", count())
+	}
+}
+
+// insertLog is a memStore that records the order of each Apply's inserts.
+type insertLog struct {
+	*memStore
+	inserts [][]domain.ID
+}
+
+func (l *insertLog) Apply(ctx context.Context, m Mutation) error {
+	l.inserts = append(l.inserts, ids(m.Insert))
+	return l.memStore.Apply(ctx, m)
+}
+
+// A generated occurrence is inserted before its copied subtasks even when their ids sort first
+// (parent_id is a foreign key in the SQLite store).
+func TestGenerateInsertsParentFirst(t *testing.T) {
+	ctx := context.Background()
+	_, mem := generateFixture(t)
+	store := &insertLog{memStore: mem}
+	s, err := New(ctx, store, testutil.Fixed(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := []domain.ID{"z9", "a2", "a1"}
+	s.newID = func() domain.ID { id := next[0]; next = next[1:]; return id }
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]domain.ID{{"z9", "a1", "a2"}}; !slices.EqualFunc(store.inserts, want, slices.Equal) {
+		t.Errorf("inserts = %v, want %v", store.inserts, want)
+	}
+}

@@ -15,6 +15,7 @@
 package core
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -95,10 +96,20 @@ func (s step) inverse() step {
 // mutation returns the Mutation that takes the store from s.before to s.after: present tasks
 // are upserted (which also undeletes them) and absent ones removed, then present links are
 // upserted and absent ones removed, and likewise reminders and series rows. Tasks, reminders and
-// series are sorted by ID and links by pair.
+// series are sorted by ID and links by pair, except that a present task whose parent is present
+// too comes after every task that isn't such a child: parent_id is a foreign key, so a new parent
+// (a generated occurrence) must be written before its new children, whatever their IDs.
 func (s step) mutation() Mutation {
 	var m Mutation
-	for _, id := range slices.Sorted(maps.Keys(s.after)) {
+	ids := slices.Sorted(maps.Keys(s.after))
+	child := func(id domain.ID) int {
+		if t := s.after[id]; t != nil && t.ParentID != "" && s.after[t.ParentID] != nil {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(ids, func(a, b domain.ID) int { return cmp.Compare(child(a), child(b)) })
+	for _, id := range ids {
 		if t := s.after[id]; t != nil {
 			m.Upsert = append(m.Upsert, *t)
 		} else {

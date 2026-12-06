@@ -47,7 +47,9 @@ type Planner interface {
 	// UpdateTask changes the title and/or notes of a task.
 	UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error)
 	// CompleteTask marks a task done now, keeping its day and creation time. Completing a done
-	// task changes nothing: no undo step, and the revision stays the same.
+	// task changes nothing: no undo step, and the revision stays the same. Completing the open
+	// occurrence of an active series also creates the next occurrence (with copies of its
+	// subtasks) in the same undo step; see Service.generate.
 	CompleteTask(ctx context.Context, cmd CompleteTask) (Result, error)
 	// UncompleteTask marks a done task as not done. On a task that isn't done it changes
 	// nothing.
@@ -88,8 +90,9 @@ type Planner interface {
 	// their SeriesID, reading as plain tasks. On a task without an active series it changes
 	// nothing and records no undo step.
 	StopRecurrence(ctx context.Context, cmd StopRecurrence) (Result, error)
-	// DeleteTask removes a task and its subtasks (a soft delete, so it can be undone). It
-	// returns the published event.
+	// DeleteTask removes a task and its subtasks (a soft delete, so it can be undone). Deleting
+	// the open occurrence of an active series also creates the next occurrence, as CompleteTask
+	// does. It returns the published event, whose Upserted carries that occurrence.
 	DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error)
 	// Undo reverts the most recent undoable command of client. With nothing to undo it returns
 	// ChangeEvent{Revision: <current>} and publishes nothing.
@@ -208,6 +211,10 @@ type Result struct {
 	Revision uint64
 	// Relations are the derived per-task state (links, blocked, active reminder) of Task.
 	Relations Relations
+	// Series are the active series of Task and of every task in Change.Upserted, plus every
+	// series the command created or changed, each once (Change.Series with Task's added, so a
+	// no-op still carries the series of its task).
+	Series []domain.Series
 	// Change is the event the command applied: Upserted holds Task plus every subtask or parent
 	// the command changed with it, with their Relations. Zero on a no-op. It reuses ChangeEvent
 	// so the changed tasks are never copied into a second shape.
