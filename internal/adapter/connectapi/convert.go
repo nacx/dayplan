@@ -130,8 +130,7 @@ func linkKindFromProto(k dayplanv1.LinkKind) domain.LinkKind {
 }
 
 // taskToProto maps a task and its derived state (links, blocked, active reminder). Taking rel
-// makes every call site say where the task's relations come from. The deprecated snoozed_until
-// is never set.
+// makes every call site say where the task's relations come from.
 func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 	var links []*dayplanv1.TaskLink
 	if len(rel.Links) > 0 {

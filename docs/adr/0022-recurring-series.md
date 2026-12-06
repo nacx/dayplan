@@ -38,8 +38,9 @@ in the same change, which needs the API's breaking check to accept a reserved fi
 - **Undo steps (refines 0013).** A step also records the before and after state of each series row
   it touched. Undo and redo of a rule change or a stop keep the series' current open pointer
   instead of an old one, since another client may have completed occurrences since.
-- **Generation in the intent.** `CompleteTask` and `DeleteTask` on the open occurrence of an active
-  series add the next occurrence to the command's own step, on the first cadence day after both
+- **Generation in the intent.** `CompleteTask` and `DeleteTask` (and `SetPhase` to Done, which
+  delegates to `CompleteTask`; the waiting statuses never generate) on the open occurrence of an
+  active series add the next occurrence to the command's own step, on the first cadence day after both
   today and the occurrence's day, and move the series' open pointer to it. Only the open occurrence
   generates, so completing an older one, reopening it or deleting it generates nothing. Generation
   is never in `apply` and never on day arrival: undo and redo replay the recorded step (undo removes
