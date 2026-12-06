@@ -1086,7 +1086,7 @@
   }
   /* The title takes what the icons leave, and gives way to them down to a few letters. */
   .compact .title {
-    flex: 1 1 auto;
+    flex: 1 1000 auto;
     min-width: 3em;
     overflow: hidden;
     white-space: nowrap;
@@ -1181,13 +1181,14 @@
   }
   /*
     The icons after the title and status text: one line that never overflows. It shrinks only
-    once the title has given way (to at least a few letters), and icons that no longer fit wrap
+    once the title and the note have given way (their shrink factor is far larger: a factor
+    under 1 here would leave the overflow undistributed), and icons that no longer fit wrap
     onto a second line the box clips, so they drop whole from the end. It grows on a full row so
     the reminder and the controls reach the right edge; the padding keeps hover and focus rings
     inside the clip.
   */
   .icons {
-    flex: 1 0.001 auto;
+    flex: 1 1 auto;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1361,7 +1362,7 @@
     ellipsis; its tooltip has the whole note.
   */
   .note {
-    flex: 0 1 auto;
+    flex: 0 1000 auto;
     min-width: 2em;
     max-width: 34ch;
     overflow: hidden;
@@ -1404,11 +1405,16 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* The title takes its own width, so the tag and notes glyph sit right after it. */
+  /*
+    The title takes its own width, so the tag and notes glyph sit right after it. In a narrow
+    week column it wraps between words and never gets narrower than its longest one (the note
+    and the icons give way instead), up to the line's width, past which a word breaks.
+  */
   .title {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
+    flex: 0 1000 auto;
+    min-width: auto;
+    max-width: calc(100% - 31px - 2 * var(--gap));
+    overflow-wrap: break-word;
     cursor: text;
   }
   mark {

@@ -19,7 +19,7 @@
 // the hover-only icons drop, before any always-visible one.
 import type { Locator, Page } from "@playwright/test";
 import { cellRow, listRow, MON, open, tab, TUE } from "./calendar";
-import { expect, seedNotes, seedReminder, test } from "./fixtures";
+import { expect, seedNotes, seedReminder, setPhase, setStatusNote, test } from "./fixtures";
 
 /** The icons of `row` in visual order: name, left and right edge, quiet, and whether shown. */
 type Icon = { name: string; left: number; right: number; quiet: boolean; shown: boolean };
@@ -90,9 +90,17 @@ async function expectFits(row: Locator, compact: boolean): Promise<void> {
   // The always-visible icons stay as long as any hover-only one does.
   const droppedVisible = all.some((i) => !i.shown && !i.quiet);
   if (droppedVisible) expect(shown.filter((i) => i.quiet)).toEqual([]);
+  // The title never collapses into a column of letters: it wraps between words at most.
+  const title = row.locator(".title");
+  const { lines, words } = await title.evaluate((t) => ({
+    lines: Math.round(
+      t.getBoundingClientRect().height / parseFloat(getComputedStyle(t).lineHeight),
+    ),
+    words: t.textContent!.trim().split(/\s+/).length,
+  }));
+  expect(lines).toBeLessThanOrEqual(words);
   // In a compact row, nothing drops while the title still has room to give.
   if (compact && shown.length < all.length) {
-    const title = row.locator(".title");
     expect(await title.evaluate((t) => t.scrollWidth > t.clientWidth)).toBe(true);
   }
 }
@@ -106,6 +114,9 @@ for (const view of [
   }) => {
     const id = await seedNotes(page, "Review the quarterly budget with finance", "Q4 numbers");
     await seedReminder(page, id, "2026-12-01T16:30:00+01:00");
+    // A status tag and note take room from the title too.
+    await setPhase(page, id, "PHASE_NEEDS_FOLLOW_UP");
+    await setStatusNote(page, id, "Waiting on the finance team");
     await open(page);
     await page.keyboard.press(view.key);
     await expect(tab(page, view.name)).toHaveAttribute("aria-selected", "true");
