@@ -17,7 +17,7 @@
 // The row intents shared by the list and the calendar cells, so every row action works the same
 // in every view (ADR 0008): status, priority, delete, title and notes.
 
-import type { Task } from "../gen/dayplan/v1/planner_pb";
+import { Phase, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Grace } from "./grace.svelte";
 import { nextPriority } from "./priority";
 import { isDoing, isDone, type TaskStore } from "./stores/tasks.svelte";
@@ -30,6 +30,8 @@ export interface RowActions {
   toggleDoing(t: Task): void;
   /** Space or a click on the check: open → in progress → done → open. */
   cycle(t: Task): void;
+  /** The status picker: sets any status; the current one changes nothing. */
+  setPhase(t: Task, phase: Phase): void;
   /** `p` / Shift+P or a click on the dot: the next or previous priority. */
   cyclePriority(t: Task, dir: 1 | -1): void;
   /** Cmd+Backspace or the delete button. */
@@ -58,26 +60,38 @@ export function rowActions(
   onhide: (id: string) => void,
 ): RowActions {
   /**
-   * Moves the task to `to`. With completed tasks hidden, a task that reaches done stays for the
-   * grace period, then hides; changing it again meanwhile keeps it. A parent's grace period keeps
-   * the subtasks completed with it, so its block leaves together; reopening a subtask reopens its
-   * done parent (ADR 0019), which then stays.
+   * Sends one status change of `task` (`send`), `nextIsDone` when it leaves the task done. With
+   * completed tasks hidden, a task that reaches done stays for the grace period, then hides;
+   * changing it again meanwhile keeps it. A parent's grace period keeps the subtasks completed
+   * with it, so its block leaves together; reopening a subtask reopens its done parent (ADR 0019),
+   * which then stays.
    */
+  function transition(task: Task, send: () => void, nextIsDone: boolean) {
+    grace.cancel(task.id);
+    send();
+    const parent = task.parentId && store.tasks.get(task.parentId);
+    if (parent && !isDone(parent)) grace.cancel(parent.id);
+    if (!nextIsDone || store.showCompleted) return;
+    grace.start(task.id, onhide);
+  }
+
+  /** Moves the task to `to`, from the status it reads as (a waiting task reads as open). */
   function setStatus(id: string, to: (from: Status) => Status) {
     const task = store.tasks.get(id);
     if (!task) return;
     const from = statusOf(task);
     const next = to(from);
     if (from === next) return;
-    grace.cancel(id);
-    if (next === "done") store.complete(id);
-    else if (next === "doing") store.startTask(id);
-    else if (from === "done") store.uncomplete(id);
-    else store.stopTask(id);
-    const parent = task.parentId && store.tasks.get(task.parentId);
-    if (parent && !isDone(parent)) grace.cancel(parent.id);
-    if (next !== "done" || store.showCompleted) return;
-    grace.start(id, onhide);
+    transition(
+      task,
+      () => {
+        if (next === "done") store.complete(id);
+        else if (next === "doing") store.startTask(id);
+        else if (from === "done") store.uncomplete(id);
+        else store.stopTask(id);
+      },
+      next === "done",
+    );
   }
 
   function remove(t: Task) {
@@ -88,6 +102,11 @@ export function rowActions(
     toggleDone: (t) => setStatus(t.id, (from) => (from === "done" ? "open" : "done")),
     toggleDoing: (t) => setStatus(t.id, (from) => (from === "doing" ? "open" : "doing")),
     cycle: (t) => setStatus(t.id, (from) => NEXT[from]),
+    setPhase(t, phase) {
+      const task = store.tasks.get(t.id);
+      if (!task || task.phase === phase) return;
+      transition(task, () => store.setPhase(t.id, phase), phase === Phase.DONE);
+    },
     cyclePriority(t, dir) {
       const task = store.tasks.get(t.id);
       if (task) store.setPriority(t.id, nextPriority(task.priority, dir));

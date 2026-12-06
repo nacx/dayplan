@@ -40,6 +40,7 @@ import {
 import { addDays, dayKey, toPbDate } from "../day";
 import { keyboardDrop, planMove, type Drop } from "../order";
 import { rankBetween } from "../rank";
+import { statusInfo } from "../status";
 import { ROLLBACK_NOTICE, TaskStore } from "./tasks.svelte";
 
 const today = toPbDate(new Date());
@@ -539,7 +540,7 @@ const pairOf = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
  * and the seal, a successful undo or redo seals, and an empty undo or redo, completing a done task,
  * setting the priority a task has or a move to where the task is keeps the revision. Moves place
  * the task with domain.RankBetween of its neighbours under the target parent. `failNext` fails
- * the next undo, redo, priority change or move. Links are kept by pair like the core's: a link is
+ * the next undo, redo, priority or phase change or move. Links are kept by pair like the core's: a link is
  * live while both its tasks are, tasks are read with their live links and blocked state, a
  * BLOCKED_BY link that would close a cycle fails with FailedPrecondition, and a link step changes
  * both its tasks and their linked neighbours. Subtasks follow ADR 0019: each command's step is
@@ -858,6 +859,12 @@ function fakeCore(initial: Task[]) {
       const t = tasks.get(req.taskId)!;
       if (t.priority === req.priority) return { task: read(t.id), revision: core.revision };
       return change(t.id, { ...t, priority: req.priority! }, "priority");
+    },
+    setPhase: (req) => {
+      fail();
+      const t = tasks.get(req.taskId)!;
+      if (t.phase === req.phase) return same(t.id);
+      return change(t.id, { ...t, phase: req.phase, completedWithParent: false });
     },
     deleteTask: (req) => {
       const removedIds = widen(req.taskId, undefined).map((c) => c.id);
@@ -1255,6 +1262,73 @@ describe("TaskStore reminders", () => {
   });
 });
 
+describe("TaskStore.setPhase", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows at once and rolls back with a notice when the core fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { core, handlers } = fakeCore([{ ...task("a", "1"), phase: Phase.DOING }]);
+    const answer = deferred();
+    const { store } = await startedStore([...core.tasks.values()], {
+      ...handlers,
+      async setPhase(req, ctx) {
+        await answer.promise;
+        return handlers.setPhase!(req, ctx);
+      },
+    });
+
+    core.failNext = true;
+    store.setPhase("a", Phase.WAITING_FOR_FEEDBACK);
+    expect(store.tasks.get("a")?.phase).toBe(Phase.WAITING_FOR_FEEDBACK); // before any answer
+
+    answer.resolve();
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
+    expect(store.tasks.get("a")?.phase).toBe(Phase.DOING);
+    store.stop();
+  });
+
+  it("completes and reopens like the core, and lands on the core's answer", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+
+    store.setPhase("a", Phase.DONE);
+    expect(store.tasks.get("a")?.completedAt).toBeDefined();
+    store.setPhase("a", Phase.NEEDS_FOLLOW_UP);
+    expect(store.tasks.get("a")?.phase).toBe(Phase.NEEDS_FOLLOW_UP);
+    expect(store.tasks.get("a")?.completedAt).toBeUndefined();
+    await vi.waitFor(() => expect(core.tasks.get("a")?.phase).toBe(Phase.NEEDS_FOLLOW_UP));
+    await vi.waitFor(() => expect(store.tasks.get("a")).toEqual(core.read()[0]));
+    store.stop();
+  });
+
+  it("predicts no change when the task already has that phase", async () => {
+    const answer = deferred<{ task: Task; revision: bigint }>();
+    const a = { ...task("a", "1"), phase: Phase.WAITING_FOR_REVIEW };
+    const { store } = await startedStore([a], { setPhase: () => answer.promise });
+
+    const before = store.tasks.get("a");
+    store.setPhase("a", Phase.WAITING_FOR_REVIEW);
+    expect(store.tasks.get("a")).toBe(before);
+    answer.resolve({ task: a, revision: 1n });
+    store.stop();
+  });
+
+  it("makes each change its own undo step", async () => {
+    const { core, handlers } = fakeCore([{ ...task("a", "1"), phase: Phase.TODO }]);
+    const { store } = await startedStore([...core.tasks.values()], handlers);
+    store.setPhase("a", Phase.WAITING_FOR_FEEDBACK);
+    store.setPhase("a", Phase.WAITING_FOR_REVIEW);
+    store.undo();
+    expect(store.tasks.get("a")?.phase).toBe(Phase.WAITING_FOR_FEEDBACK);
+    await vi.waitFor(() => expect(core.revision).toBe(4n)); // 2 sets, undo
+    expect(core.undo).toHaveLength(1);
+    store.undo();
+    expect(store.tasks.get("a")?.phase).toBe(Phase.TODO);
+    await vi.waitFor(() => expect(core.tasks.get("a")?.phase).toBe(Phase.TODO));
+    store.stop();
+  });
+});
+
 describe("TaskStore.move", () => {
   // UUIDs, as the core requires of neighbours.
   const [A, B, C, D, H, X] = ["a", "b", "c", "d", "e", "f"].map(
@@ -1510,7 +1584,7 @@ describe("TaskStore subtasks", () => {
     [...tasks.values()]
       .sort((a, b) => (a.id < b.id ? -1 : 1))
       .map((t) => {
-        const phase = t.phase === Phase.DONE ? "done" : t.phase === Phase.DOING ? "doing" : "todo";
+        const phase = statusInfo(t.phase).key;
         const flags = (t.completedWithParent ? "+with" : "") + (t.collapsed ? " collapsed" : "");
         return `${t.id} ${t.parentId}/${phase}${flags}/${dayKey(t.day)}`;
       });
@@ -1615,6 +1689,42 @@ describe("TaskStore subtasks", () => {
       `s1 p/todo/${dayKey(today)}`,
       `s2 p/done/${dayKey(today)}`,
     ]);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("set a parent to Done with a waiting subtask, and back, one step each", async () => {
+    // TestTreeComplete: the SetPhase cases with waitingTreeSeed (S1 waiting for review).
+    const waiting = seed().map((t) =>
+      t.id === "s1" ? { ...t, phase: Phase.WAITING_FOR_REVIEW } : t,
+    );
+    const { store, matchesCore } = await setup(waiting);
+    const initial = tree(store.tasks);
+    store.setPhase("p", Phase.DONE);
+    const completed = [
+      `p /done/${dayKey(today)}`,
+      `s1 p/done+with/${dayKey(today)}`,
+      `s2 p/done/${dayKey(today)}`,
+      `t /todo/${dayKey(today)}`,
+    ];
+    expect(tree(store.tasks)).toEqual(completed); // at once
+    await matchesCore();
+
+    // Leaving Done reopens what it closed to To do; S1's waiting status is not restored.
+    store.setPhase("p", Phase.NEEDS_FOLLOW_UP);
+    expect(tree(store.tasks)).toEqual([
+      `p /followup/${dayKey(today)}`,
+      `s1 p/todo/${dayKey(today)}`,
+      `s2 p/done/${dayKey(today)}`,
+      `t /todo/${dayKey(today)}`,
+    ]);
+    await matchesCore();
+
+    store.undo();
+    expect(tree(store.tasks)).toEqual(completed);
+    await matchesCore();
+    store.undo();
+    expect(tree(store.tasks)).toEqual(initial);
     await matchesCore();
     store.stop();
   });
