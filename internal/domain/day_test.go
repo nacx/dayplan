@@ -66,3 +66,40 @@ func TestDaysUntil(t *testing.T) {
 		}
 	}
 }
+
+func TestWeekday(t *testing.T) {
+	for _, tc := range []struct {
+		day  Day
+		want time.Weekday
+	}{
+		{NewDay(2026, time.December, 1), time.Tuesday},
+		{NewDay(2026, time.December, 6), time.Sunday},
+		{NewDay(2026, time.December, 5), time.Saturday},
+		{NewDay(2028, time.February, 29), time.Tuesday},
+		{NewDay(1900, time.January, 1), time.Monday},
+	} {
+		if got := tc.day.Weekday(); got != tc.want {
+			t.Errorf("%s.Weekday() = %s, want %s", tc.day, got, tc.want)
+		}
+	}
+}
+
+func TestMonthEnd(t *testing.T) {
+	for _, tc := range []struct {
+		year  int
+		month time.Month
+		want  Day
+	}{
+		{2027, time.January, NewDay(2027, time.January, 31)},
+		{2027, time.February, NewDay(2027, time.February, 28)},
+		{2028, time.February, NewDay(2028, time.February, 29)},
+		{2100, time.February, NewDay(2100, time.February, 28)},
+		{2000, time.February, NewDay(2000, time.February, 29)},
+		{2027, time.April, NewDay(2027, time.April, 30)},
+		{2026, time.December, NewDay(2026, time.December, 31)},
+	} {
+		if got := MonthEnd(tc.year, tc.month); got != tc.want {
+			t.Errorf("MonthEnd(%d, %s) = %s, want %s", tc.year, tc.month, got, tc.want)
+		}
+	}
+}
