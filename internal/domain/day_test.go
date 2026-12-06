@@ -41,3 +41,28 @@ func TestDay(t *testing.T) {
 		t.Error("IsZero is wrong")
 	}
 }
+
+func TestDaysUntil(t *testing.T) {
+	for _, tc := range []struct {
+		from, to Day
+		want     int
+	}{
+		{NewDay(2026, time.December, 6), NewDay(2026, time.December, 6), 0},
+		{NewDay(2026, time.December, 6), NewDay(2026, time.December, 7), 1},
+		{NewDay(2026, time.December, 7), NewDay(2026, time.December, 6), -1},
+		{NewDay(2026, time.December, 31), NewDay(2027, time.January, 1), 1},
+		{NewDay(2028, time.February, 28), NewDay(2028, time.March, 1), 2},
+		{NewDay(2027, time.February, 28), NewDay(2027, time.March, 1), 1},
+		{NewDay(2026, time.January, 1), NewDay(2027, time.January, 1), 365},
+		{NewDay(2028, time.January, 1), NewDay(2029, time.January, 1), 366},
+		{NewDay(1969, time.December, 31), NewDay(1970, time.January, 2), 2},
+		{NewDay(2027, time.January, 1), NewDay(2026, time.January, 1), -365},
+	} {
+		if got := tc.from.DaysUntil(tc.to); got != tc.want {
+			t.Errorf("%s.DaysUntil(%s) = %d, want %d", tc.from, tc.to, got, tc.want)
+		}
+		if got := tc.from.AddDays(tc.want); got != tc.to {
+			t.Errorf("%s.AddDays(%d) = %s, want %s", tc.from, tc.want, got, tc.to)
+		}
+	}
+}

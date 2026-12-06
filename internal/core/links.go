@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
 )
@@ -251,14 +250,13 @@ func (s *Service) wouldCycle(dependent, prereq domain.ID) bool {
 
 // sortByDistance orders tasks by how many days they are from near, then like sortTasks.
 func sortByDistance(ts []domain.Task, near domain.Day) {
-	origin := dayNumber(near)
 	type match struct {
-		dist int64
+		dist int
 		t    domain.Task
 	}
 	ms := make([]match, len(ts))
 	for i, t := range ts {
-		d := dayNumber(t.Day) - origin
+		d := near.DaysUntil(t.Day)
 		ms[i] = match{dist: max(d, -d), t: t}
 	}
 	slices.SortFunc(ms, func(a, b match) int {
@@ -268,11 +266,6 @@ func sortByDistance(ts []domain.Task, near domain.Day) {
 	for i, m := range ms {
 		ts[i] = m.t
 	}
-}
-
-// dayNumber returns the number of days from the Unix epoch to d.
-func dayNumber(d domain.Day) int64 {
-	return time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Unix() / (24 * 60 * 60)
 }
 
 // result returns the Result of a command that leaves t at revision, with t's relations. Must

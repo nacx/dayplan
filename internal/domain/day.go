@@ -74,6 +74,14 @@ func (d Day) After(o Day) bool { return d.Compare(o) > 0 }
 // AddDays returns the day n days after d (n may be negative).
 func (d Day) AddDays(n int) Day { return NewDay(d.Year, d.Month, d.Day+n) }
 
+// DaysUntil returns the number of days from d to o: negative when o is before d.
+func (d Day) DaysUntil(o Day) int { return int((o.unix() - d.unix()) / secondsPerDay) }
+
+const secondsPerDay = 24 * 60 * 60
+
+// unix returns the Unix time of d's midnight in UTC.
+func (d Day) unix() int64 { return time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Unix() }
+
 func cmpInt(a, b int) int {
 	switch {
 	case a < b:
