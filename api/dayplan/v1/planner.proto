@@ -98,7 +98,7 @@ service PlannerService {
     };
   }
 
-  // UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op. Its
+  // UncompleteTask marks a done task as not done (PHASE_TODO). On a task that isn't done it is a no-op. Its
   // dependents' blocked state changes are delivered through WatchChanges.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
   rpc UncompleteTask(UncompleteTaskRequest) returns (UncompleteTaskResponse) {
@@ -120,7 +120,7 @@ service PlannerService {
   }
 
   // StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
-  // progress it is a no-op.
+  // progress it is a no-op; a task in a waiting status is left unchanged.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
   rpc StopTask(StopTaskRequest) returns (StopTaskResponse) {
     option (google.api.http) = {
@@ -138,6 +138,19 @@ service PlannerService {
   rpc SetPriority(SetPriorityRequest) returns (SetPriorityResponse) {
     option (google.api.http) = {
       post: "/v1/tasks/{task_id}:setPriority"
+      body: "*"
+    };
+  }
+
+  // SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
+  // (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
+  // subtask rules as CompleteTask and UncompleteTask. Setting the phase a task already has is a
+  // no-op: it records no undo step and returns the unchanged revision. Each change is its own undo
+  // step.
+  // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+  rpc SetPhase(SetPhaseRequest) returns (SetPhaseResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:setPhase"
       body: "*"
     };
   }
@@ -342,7 +355,8 @@ enum Priority {
   PRIORITY_HIGH = 3;
 }
 
-// Phase is the progress state of a task.
+// Phase is the status of a task. Every value except PHASE_DONE is open (unfinished): it carries
+// over to later days, counts as pending and keeps blocking its dependents.
 enum Phase {
   // Unknown phase; never sent by the server.
   PHASE_UNSPECIFIED = 0;
@@ -352,6 +366,12 @@ enum Phase {
   PHASE_DOING = 2;
   // Completed; completed_at tells when.
   PHASE_DONE = 3;
+  // Waiting for someone's feedback. Open (not done).
+  PHASE_WAITING_FOR_FEEDBACK = 4;
+  // Waiting for a review. Open (not done).
+  PHASE_WAITING_FOR_REVIEW = 5;
+  // Needs a follow-up by the user. Open (not done).
+  PHASE_NEEDS_FOLLOW_UP = 6;
 }
 
 // LinkKind is the kind of a link, read from the dependent task (task_id): "task_id <kind>
@@ -404,7 +424,7 @@ message Task {
   string notes = 6;
   // Priority of the task; unspecified means no priority.
   Priority priority = 7;
-  // Progress state of the task.
+  // Status of the task; see Phase.
   Phase phase = 8;
   // snoozed_until is deprecated and never set.
   google.type.Date snoozed_until = 9 [deprecated = true];
@@ -688,6 +708,35 @@ message SetPriorityResponse {
   Task task = 1;
   // Revision after the command; unchanged when the task already had that priority (no undo step).
   uint64 revision = 2;
+}
+
+// SetPhaseRequest sets the phase of a task.
+message SetPhaseRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task whose phase changes.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+  // New phase; PHASE_UNSPECIFIED and undefined values are INVALID_ARGUMENT.
+  Phase phase = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+}
+
+// SetPhaseResponse is the outcome of SetPhase.
+message SetPhaseResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the phase was already the requested one.
+  uint64 revision = 2;
+  // Tasks the command changed: the task and every subtask or parent it changed with it, in
+  // their new state, with their links and blocked state. It may also include tasks whose links
+  // or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+  // which WatchChanges delivers too. Empty when nothing changed.
+  repeated Task upserted = 3;
 }
 
 // MoveTaskRequest places a task in a day's order.

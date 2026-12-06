@@ -64,6 +64,7 @@
     onexpand,
     onreminder,
     ondelete,
+    onstatus,
     onexpandweek,
     onaddopen,
     onadd,
@@ -126,6 +127,11 @@
     onreminder: (id: string) => void;
     /** The row's delete button was clicked. */
     ondelete: (t: Task) => void;
+    /**
+     * A right-click on task `id`'s check or a click on its waiting tag: open the status picker at
+     * `anchor`. None in an inert peek.
+     */
+    onstatus?: (id: string, anchor: HTMLElement) => void;
     /** "+N more" was clicked: expand or collapse the cell's week. */
     onexpandweek: () => void;
     /** The cell's empty area was clicked: open its new-task line. */
@@ -250,6 +256,7 @@
         onpriority={() => actions.cyclePriority(task, 1)}
         onreminder={() => onreminder(task.id)}
         onclearreminder={() => store.clearReminder(task.id)}
+        onstatus={onstatus && ((anchor) => onstatus(task.id, anchor))}
       />
       {#if adding && task.id === lineAfter}
         {@render line()}

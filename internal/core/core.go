@@ -62,6 +62,9 @@ type Planner interface {
 	// records no undo step and returns the current revision. Consecutive priority changes to the
 	// same task by the same client, with no other step, undo or redo in between, are one undo step.
 	SetPriority(ctx context.Context, cmd SetPriority) (Result, error)
+	// SetPhase sets the task's phase. Setting the phase it already has is a no-op (no undo step,
+	// no event, unchanged revision). Errors: ErrInvalid (client, undefined phase), ErrNotFound.
+	SetPhase(ctx context.Context, cmd SetPhase) (Result, error)
 	// MoveTask places a task between two adjacent siblings under a parent on Day (see
 	// MoveTask). Placing a task where it already is changes nothing: no undo step, and the
 	// revision stays the same.
@@ -269,6 +272,13 @@ type SetPriority struct {
 	Client   ClientID
 	ID       domain.ID
 	Priority domain.Priority
+}
+
+// SetPhase is the command to set a task's phase (status) to any defined value.
+type SetPhase struct {
+	Client ClientID
+	ID     domain.ID
+	Phase  domain.Phase
 }
 
 // MoveTask is the command to place a task at a position among its siblings under a parent on

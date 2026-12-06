@@ -100,6 +100,7 @@ type Op =
   | { kind: "setPriority"; id: string; priority: Priority }
   | { kind: "setReminder"; id: string; at: Date }
   | { kind: "clearReminder"; id: string }
+  | { kind: "setPhase"; id: string; phase: Phase }
   | {
       kind: "move";
       id: string;
@@ -556,6 +557,14 @@ export class TaskStore {
   }
 
   /**
+   * Sets a task's phase (status) to any value. Done completes it and leaving Done reopens it,
+   * with the subtask cascade. Setting the phase it already has is a no-op. One undo step.
+   */
+  setPhase(id: string, phase: Phase): void {
+    this.#intent(id, { kind: "setPhase", id, phase });
+  }
+
+  /**
    * Links task `dependent` to `prereq` with `kind` (blocked by or depends on), replacing any link
    * between the two. One undo step.
    */
@@ -775,6 +784,10 @@ export class TaskStore {
       }
       case "clearReminder":
         return changed(await this.#client.clearReminder({ clientId, taskId: op.id }, opts));
+      case "setPhase": {
+        const req = { clientId, taskId: op.id, phase: op.phase };
+        return changed(await this.#client.setPhase(req, opts));
+      }
       case "delete": {
         const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
         const removedIds = res.removedIds.length ? res.removedIds : [op.id];
@@ -911,6 +924,16 @@ export class TaskStore {
       case "clearReminder":
         if (!t.remindAt) return NONE;
         next = { ...t, remindAt: undefined };
+        break;
+      case "setPhase":
+        // domain.Task.WithPhase: Done completes it; any other phase reopens it (no completion).
+        if (t.phase === op.phase) return NONE;
+        next = {
+          ...t,
+          phase: op.phase,
+          completedAt: op.phase === Phase.DONE ? now : undefined,
+          completedWithParent: false,
+        };
         break;
       case "move":
         next = { ...t, day: op.day, rank: op.rank };

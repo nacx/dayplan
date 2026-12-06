@@ -97,7 +97,8 @@ func (Priority) EnumDescriptor() ([]byte, []int) {
 	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{0}
 }
 
-// Phase is the progress state of a task.
+// Phase is the status of a task. Every value except PHASE_DONE is open (unfinished): it carries
+// over to later days, counts as pending and keeps blocking its dependents.
 type Phase int32
 
 const (
@@ -109,6 +110,12 @@ const (
 	Phase_PHASE_DOING Phase = 2
 	// Completed; completed_at tells when.
 	Phase_PHASE_DONE Phase = 3
+	// Waiting for someone's feedback. Open (not done).
+	Phase_PHASE_WAITING_FOR_FEEDBACK Phase = 4
+	// Waiting for a review. Open (not done).
+	Phase_PHASE_WAITING_FOR_REVIEW Phase = 5
+	// Needs a follow-up by the user. Open (not done).
+	Phase_PHASE_NEEDS_FOLLOW_UP Phase = 6
 )
 
 // Enum value maps for Phase.
@@ -118,12 +125,18 @@ var (
 		1: "PHASE_TODO",
 		2: "PHASE_DOING",
 		3: "PHASE_DONE",
+		4: "PHASE_WAITING_FOR_FEEDBACK",
+		5: "PHASE_WAITING_FOR_REVIEW",
+		6: "PHASE_NEEDS_FOLLOW_UP",
 	}
 	Phase_value = map[string]int32{
-		"PHASE_UNSPECIFIED": 0,
-		"PHASE_TODO":        1,
-		"PHASE_DOING":       2,
-		"PHASE_DONE":        3,
+		"PHASE_UNSPECIFIED":          0,
+		"PHASE_TODO":                 1,
+		"PHASE_DOING":                2,
+		"PHASE_DONE":                 3,
+		"PHASE_WAITING_FOR_FEEDBACK": 4,
+		"PHASE_WAITING_FOR_REVIEW":   5,
+		"PHASE_NEEDS_FOLLOW_UP":      6,
 	}
 )
 
@@ -342,7 +355,7 @@ type Task struct {
 	Notes string `protobuf:"bytes,6,opt,name=notes,proto3" json:"notes,omitempty"`
 	// Priority of the task; unspecified means no priority.
 	Priority Priority `protobuf:"varint,7,opt,name=priority,proto3,enum=dayplan.v1.Priority" json:"priority,omitempty"`
-	// Progress state of the task.
+	// Status of the task; see Phase.
 	Phase Phase `protobuf:"varint,8,opt,name=phase,proto3,enum=dayplan.v1.Phase" json:"phase,omitempty"`
 	// snoozed_until is deprecated and never set.
 	//
@@ -1575,6 +1588,137 @@ func (x *SetPriorityResponse) GetRevision() uint64 {
 	return 0
 }
 
+// SetPhaseRequest sets the phase of a task.
+type SetPhaseRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client issuing the command.
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Task whose phase changes.
+	TaskId string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// New phase; PHASE_UNSPECIFIED and undefined values are INVALID_ARGUMENT.
+	Phase         Phase `protobuf:"varint,3,opt,name=phase,proto3,enum=dayplan.v1.Phase" json:"phase,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetPhaseRequest) Reset() {
+	*x = SetPhaseRequest{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetPhaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetPhaseRequest) ProtoMessage() {}
+
+func (x *SetPhaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetPhaseRequest.ProtoReflect.Descriptor instead.
+func (*SetPhaseRequest) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SetPhaseRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *SetPhaseRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *SetPhaseRequest) GetPhase() Phase {
+	if x != nil {
+		return x.Phase
+	}
+	return Phase_PHASE_UNSPECIFIED
+}
+
+// SetPhaseResponse is the outcome of SetPhase.
+type SetPhaseResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The task after the command.
+	Task *Task `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	// Revision after the command; unchanged when the phase was already the requested one.
+	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	// Tasks the command changed: the task and every subtask or parent it changed with it, in
+	// their new state, with their links and blocked state. It may also include tasks whose links
+	// or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+	// which WatchChanges delivers too. Empty when nothing changed.
+	Upserted      []*Task `protobuf:"bytes,3,rep,name=upserted,proto3" json:"upserted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetPhaseResponse) Reset() {
+	*x = SetPhaseResponse{}
+	mi := &file_dayplan_v1_planner_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetPhaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetPhaseResponse) ProtoMessage() {}
+
+func (x *SetPhaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dayplan_v1_planner_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetPhaseResponse.ProtoReflect.Descriptor instead.
+func (*SetPhaseResponse) Descriptor() ([]byte, []int) {
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SetPhaseResponse) GetTask() *Task {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *SetPhaseResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *SetPhaseResponse) GetUpserted() []*Task {
+	if x != nil {
+		return x.Upserted
+	}
+	return nil
+}
+
 // MoveTaskRequest places a task in a day's order.
 type MoveTaskRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1604,7 +1748,7 @@ type MoveTaskRequest struct {
 
 func (x *MoveTaskRequest) Reset() {
 	*x = MoveTaskRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[18]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1616,7 +1760,7 @@ func (x *MoveTaskRequest) String() string {
 func (*MoveTaskRequest) ProtoMessage() {}
 
 func (x *MoveTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[18]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1629,7 +1773,7 @@ func (x *MoveTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveTaskRequest.ProtoReflect.Descriptor instead.
 func (*MoveTaskRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{18}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *MoveTaskRequest) GetClientId() string {
@@ -1699,7 +1843,7 @@ type MoveTaskResponse struct {
 
 func (x *MoveTaskResponse) Reset() {
 	*x = MoveTaskResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[19]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1711,7 +1855,7 @@ func (x *MoveTaskResponse) String() string {
 func (*MoveTaskResponse) ProtoMessage() {}
 
 func (x *MoveTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[19]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1724,7 +1868,7 @@ func (x *MoveTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveTaskResponse.ProtoReflect.Descriptor instead.
 func (*MoveTaskResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{19}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *MoveTaskResponse) GetTask() *Task {
@@ -1761,7 +1905,7 @@ type DeleteTaskRequest struct {
 
 func (x *DeleteTaskRequest) Reset() {
 	*x = DeleteTaskRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[20]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1773,7 +1917,7 @@ func (x *DeleteTaskRequest) String() string {
 func (*DeleteTaskRequest) ProtoMessage() {}
 
 func (x *DeleteTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[20]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1786,7 +1930,7 @@ func (x *DeleteTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteTaskRequest.ProtoReflect.Descriptor instead.
 func (*DeleteTaskRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{20}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *DeleteTaskRequest) GetClientId() string {
@@ -1816,7 +1960,7 @@ type DeleteTaskResponse struct {
 
 func (x *DeleteTaskResponse) Reset() {
 	*x = DeleteTaskResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[21]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1828,7 +1972,7 @@ func (x *DeleteTaskResponse) String() string {
 func (*DeleteTaskResponse) ProtoMessage() {}
 
 func (x *DeleteTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[21]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1841,7 +1985,7 @@ func (x *DeleteTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteTaskResponse.ProtoReflect.Descriptor instead.
 func (*DeleteTaskResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{21}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *DeleteTaskResponse) GetRevision() uint64 {
@@ -1869,7 +2013,7 @@ type UndoRequest struct {
 
 func (x *UndoRequest) Reset() {
 	*x = UndoRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[22]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1881,7 +2025,7 @@ func (x *UndoRequest) String() string {
 func (*UndoRequest) ProtoMessage() {}
 
 func (x *UndoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[22]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1894,7 +2038,7 @@ func (x *UndoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoRequest.ProtoReflect.Descriptor instead.
 func (*UndoRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{22}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UndoRequest) GetClientId() string {
@@ -1920,7 +2064,7 @@ type UndoResponse struct {
 
 func (x *UndoResponse) Reset() {
 	*x = UndoResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[23]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1932,7 +2076,7 @@ func (x *UndoResponse) String() string {
 func (*UndoResponse) ProtoMessage() {}
 
 func (x *UndoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[23]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1945,7 +2089,7 @@ func (x *UndoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoResponse.ProtoReflect.Descriptor instead.
 func (*UndoResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{23}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UndoResponse) GetUpserted() []*Task {
@@ -1980,7 +2124,7 @@ type RedoRequest struct {
 
 func (x *RedoRequest) Reset() {
 	*x = RedoRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[24]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1992,7 +2136,7 @@ func (x *RedoRequest) String() string {
 func (*RedoRequest) ProtoMessage() {}
 
 func (x *RedoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[24]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2005,7 +2149,7 @@ func (x *RedoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RedoRequest.ProtoReflect.Descriptor instead.
 func (*RedoRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{24}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RedoRequest) GetClientId() string {
@@ -2031,7 +2175,7 @@ type RedoResponse struct {
 
 func (x *RedoResponse) Reset() {
 	*x = RedoResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[25]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2043,7 +2187,7 @@ func (x *RedoResponse) String() string {
 func (*RedoResponse) ProtoMessage() {}
 
 func (x *RedoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[25]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2056,7 +2200,7 @@ func (x *RedoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RedoResponse.ProtoReflect.Descriptor instead.
 func (*RedoResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{25}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RedoResponse) GetUpserted() []*Task {
@@ -2089,7 +2233,7 @@ type WatchChangesRequest struct {
 
 func (x *WatchChangesRequest) Reset() {
 	*x = WatchChangesRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[26]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2101,7 +2245,7 @@ func (x *WatchChangesRequest) String() string {
 func (*WatchChangesRequest) ProtoMessage() {}
 
 func (x *WatchChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[26]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2114,7 +2258,7 @@ func (x *WatchChangesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchChangesRequest.ProtoReflect.Descriptor instead.
 func (*WatchChangesRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{26}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{28}
 }
 
 // WatchChangesResponse is one change, or the baseline message that opens the stream.
@@ -2135,7 +2279,7 @@ type WatchChangesResponse struct {
 
 func (x *WatchChangesResponse) Reset() {
 	*x = WatchChangesResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[27]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2147,7 +2291,7 @@ func (x *WatchChangesResponse) String() string {
 func (*WatchChangesResponse) ProtoMessage() {}
 
 func (x *WatchChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[27]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2160,7 +2304,7 @@ func (x *WatchChangesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchChangesResponse.ProtoReflect.Descriptor instead.
 func (*WatchChangesResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{27}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *WatchChangesResponse) GetRevision() uint64 {
@@ -2200,7 +2344,7 @@ type GetPendingCountRequest struct {
 
 func (x *GetPendingCountRequest) Reset() {
 	*x = GetPendingCountRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[28]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2212,7 +2356,7 @@ func (x *GetPendingCountRequest) String() string {
 func (*GetPendingCountRequest) ProtoMessage() {}
 
 func (x *GetPendingCountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[28]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2225,7 +2369,7 @@ func (x *GetPendingCountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPendingCountRequest.ProtoReflect.Descriptor instead.
 func (*GetPendingCountRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{28}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{30}
 }
 
 // GetPendingCountResponse carries the pending count.
@@ -2239,7 +2383,7 @@ type GetPendingCountResponse struct {
 
 func (x *GetPendingCountResponse) Reset() {
 	*x = GetPendingCountResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[29]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2251,7 +2395,7 @@ func (x *GetPendingCountResponse) String() string {
 func (*GetPendingCountResponse) ProtoMessage() {}
 
 func (x *GetPendingCountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[29]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2264,7 +2408,7 @@ func (x *GetPendingCountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPendingCountResponse.ProtoReflect.Descriptor instead.
 func (*GetPendingCountResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{29}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *GetPendingCountResponse) GetCount() int32 {
@@ -2283,7 +2427,7 @@ type WatchPendingCountRequest struct {
 
 func (x *WatchPendingCountRequest) Reset() {
 	*x = WatchPendingCountRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[30]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2295,7 +2439,7 @@ func (x *WatchPendingCountRequest) String() string {
 func (*WatchPendingCountRequest) ProtoMessage() {}
 
 func (x *WatchPendingCountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[30]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2308,7 +2452,7 @@ func (x *WatchPendingCountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchPendingCountRequest.ProtoReflect.Descriptor instead.
 func (*WatchPendingCountRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{30}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{32}
 }
 
 // WatchPendingCountResponse is one value of the pending count.
@@ -2322,7 +2466,7 @@ type WatchPendingCountResponse struct {
 
 func (x *WatchPendingCountResponse) Reset() {
 	*x = WatchPendingCountResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[31]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2334,7 +2478,7 @@ func (x *WatchPendingCountResponse) String() string {
 func (*WatchPendingCountResponse) ProtoMessage() {}
 
 func (x *WatchPendingCountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[31]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2347,7 +2491,7 @@ func (x *WatchPendingCountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchPendingCountResponse.ProtoReflect.Descriptor instead.
 func (*WatchPendingCountResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{31}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *WatchPendingCountResponse) GetCount() int32 {
@@ -2374,7 +2518,7 @@ type LinkTasksRequest struct {
 
 func (x *LinkTasksRequest) Reset() {
 	*x = LinkTasksRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[32]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2386,7 +2530,7 @@ func (x *LinkTasksRequest) String() string {
 func (*LinkTasksRequest) ProtoMessage() {}
 
 func (x *LinkTasksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[32]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2399,7 +2543,7 @@ func (x *LinkTasksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkTasksRequest.ProtoReflect.Descriptor instead.
 func (*LinkTasksRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{32}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *LinkTasksRequest) GetClientId() string {
@@ -2444,7 +2588,7 @@ type LinkTasksResponse struct {
 
 func (x *LinkTasksResponse) Reset() {
 	*x = LinkTasksResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[33]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2456,7 +2600,7 @@ func (x *LinkTasksResponse) String() string {
 func (*LinkTasksResponse) ProtoMessage() {}
 
 func (x *LinkTasksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[33]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2469,7 +2613,7 @@ func (x *LinkTasksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkTasksResponse.ProtoReflect.Descriptor instead.
 func (*LinkTasksResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{33}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *LinkTasksResponse) GetUpserted() []*Task {
@@ -2501,7 +2645,7 @@ type UnlinkTasksRequest struct {
 
 func (x *UnlinkTasksRequest) Reset() {
 	*x = UnlinkTasksRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[34]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2513,7 +2657,7 @@ func (x *UnlinkTasksRequest) String() string {
 func (*UnlinkTasksRequest) ProtoMessage() {}
 
 func (x *UnlinkTasksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[34]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2526,7 +2670,7 @@ func (x *UnlinkTasksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlinkTasksRequest.ProtoReflect.Descriptor instead.
 func (*UnlinkTasksRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{34}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *UnlinkTasksRequest) GetClientId() string {
@@ -2563,7 +2707,7 @@ type UnlinkTasksResponse struct {
 
 func (x *UnlinkTasksResponse) Reset() {
 	*x = UnlinkTasksResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[35]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2575,7 +2719,7 @@ func (x *UnlinkTasksResponse) String() string {
 func (*UnlinkTasksResponse) ProtoMessage() {}
 
 func (x *UnlinkTasksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[35]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2588,7 +2732,7 @@ func (x *UnlinkTasksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlinkTasksResponse.ProtoReflect.Descriptor instead.
 func (*UnlinkTasksResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{35}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *UnlinkTasksResponse) GetUpserted() []*Task {
@@ -2624,7 +2768,7 @@ type SearchLinkCandidatesRequest struct {
 
 func (x *SearchLinkCandidatesRequest) Reset() {
 	*x = SearchLinkCandidatesRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[36]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2636,7 +2780,7 @@ func (x *SearchLinkCandidatesRequest) String() string {
 func (*SearchLinkCandidatesRequest) ProtoMessage() {}
 
 func (x *SearchLinkCandidatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[36]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2649,7 +2793,7 @@ func (x *SearchLinkCandidatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchLinkCandidatesRequest.ProtoReflect.Descriptor instead.
 func (*SearchLinkCandidatesRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{36}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SearchLinkCandidatesRequest) GetTaskId() string {
@@ -2696,7 +2840,7 @@ type LinkCandidate struct {
 
 func (x *LinkCandidate) Reset() {
 	*x = LinkCandidate{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[37]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2708,7 +2852,7 @@ func (x *LinkCandidate) String() string {
 func (*LinkCandidate) ProtoMessage() {}
 
 func (x *LinkCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[37]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2721,7 +2865,7 @@ func (x *LinkCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkCandidate.ProtoReflect.Descriptor instead.
 func (*LinkCandidate) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{37}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *LinkCandidate) GetTask() *Task {
@@ -2749,7 +2893,7 @@ type SearchLinkCandidatesResponse struct {
 
 func (x *SearchLinkCandidatesResponse) Reset() {
 	*x = SearchLinkCandidatesResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[38]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2761,7 +2905,7 @@ func (x *SearchLinkCandidatesResponse) String() string {
 func (*SearchLinkCandidatesResponse) ProtoMessage() {}
 
 func (x *SearchLinkCandidatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[38]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2774,7 +2918,7 @@ func (x *SearchLinkCandidatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchLinkCandidatesResponse.ProtoReflect.Descriptor instead.
 func (*SearchLinkCandidatesResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{38}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *SearchLinkCandidatesResponse) GetCandidates() []*LinkCandidate {
@@ -2799,7 +2943,7 @@ type NestTaskRequest struct {
 
 func (x *NestTaskRequest) Reset() {
 	*x = NestTaskRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[39]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2811,7 +2955,7 @@ func (x *NestTaskRequest) String() string {
 func (*NestTaskRequest) ProtoMessage() {}
 
 func (x *NestTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[39]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2824,7 +2968,7 @@ func (x *NestTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NestTaskRequest.ProtoReflect.Descriptor instead.
 func (*NestTaskRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{39}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *NestTaskRequest) GetClientId() string {
@@ -2865,7 +3009,7 @@ type NestTaskResponse struct {
 
 func (x *NestTaskResponse) Reset() {
 	*x = NestTaskResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[40]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2877,7 +3021,7 @@ func (x *NestTaskResponse) String() string {
 func (*NestTaskResponse) ProtoMessage() {}
 
 func (x *NestTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[40]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2890,7 +3034,7 @@ func (x *NestTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NestTaskResponse.ProtoReflect.Descriptor instead.
 func (*NestTaskResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{40}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *NestTaskResponse) GetTask() *Task {
@@ -2927,7 +3071,7 @@ type UnnestTaskRequest struct {
 
 func (x *UnnestTaskRequest) Reset() {
 	*x = UnnestTaskRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[41]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2939,7 +3083,7 @@ func (x *UnnestTaskRequest) String() string {
 func (*UnnestTaskRequest) ProtoMessage() {}
 
 func (x *UnnestTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[41]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2952,7 +3096,7 @@ func (x *UnnestTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnnestTaskRequest.ProtoReflect.Descriptor instead.
 func (*UnnestTaskRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{41}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *UnnestTaskRequest) GetClientId() string {
@@ -2985,7 +3129,7 @@ type UnnestTaskResponse struct {
 
 func (x *UnnestTaskResponse) Reset() {
 	*x = UnnestTaskResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[42]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2997,7 +3141,7 @@ func (x *UnnestTaskResponse) String() string {
 func (*UnnestTaskResponse) ProtoMessage() {}
 
 func (x *UnnestTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[42]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3010,7 +3154,7 @@ func (x *UnnestTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnnestTaskResponse.ProtoReflect.Descriptor instead.
 func (*UnnestTaskResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{42}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *UnnestTaskResponse) GetTask() *Task {
@@ -3050,7 +3194,7 @@ type SetCollapsedRequest struct {
 
 func (x *SetCollapsedRequest) Reset() {
 	*x = SetCollapsedRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[43]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3062,7 +3206,7 @@ func (x *SetCollapsedRequest) String() string {
 func (*SetCollapsedRequest) ProtoMessage() {}
 
 func (x *SetCollapsedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[43]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3075,7 +3219,7 @@ func (x *SetCollapsedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetCollapsedRequest.ProtoReflect.Descriptor instead.
 func (*SetCollapsedRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{43}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *SetCollapsedRequest) GetClientId() string {
@@ -3112,7 +3256,7 @@ type SetCollapsedResponse struct {
 
 func (x *SetCollapsedResponse) Reset() {
 	*x = SetCollapsedResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[44]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3124,7 +3268,7 @@ func (x *SetCollapsedResponse) String() string {
 func (*SetCollapsedResponse) ProtoMessage() {}
 
 func (x *SetCollapsedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[44]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3137,7 +3281,7 @@ func (x *SetCollapsedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetCollapsedResponse.ProtoReflect.Descriptor instead.
 func (*SetCollapsedResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{44}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *SetCollapsedResponse) GetTask() *Task {
@@ -3170,7 +3314,7 @@ type SetReminderRequest struct {
 
 func (x *SetReminderRequest) Reset() {
 	*x = SetReminderRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[45]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3182,7 +3326,7 @@ func (x *SetReminderRequest) String() string {
 func (*SetReminderRequest) ProtoMessage() {}
 
 func (x *SetReminderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[45]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3195,7 +3339,7 @@ func (x *SetReminderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReminderRequest.ProtoReflect.Descriptor instead.
 func (*SetReminderRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{45}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *SetReminderRequest) GetClientId() string {
@@ -3232,7 +3376,7 @@ type SetReminderResponse struct {
 
 func (x *SetReminderResponse) Reset() {
 	*x = SetReminderResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[46]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3244,7 +3388,7 @@ func (x *SetReminderResponse) String() string {
 func (*SetReminderResponse) ProtoMessage() {}
 
 func (x *SetReminderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[46]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3257,7 +3401,7 @@ func (x *SetReminderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReminderResponse.ProtoReflect.Descriptor instead.
 func (*SetReminderResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{46}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *SetReminderResponse) GetTask() *Task {
@@ -3287,7 +3431,7 @@ type ClearReminderRequest struct {
 
 func (x *ClearReminderRequest) Reset() {
 	*x = ClearReminderRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[47]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3299,7 +3443,7 @@ func (x *ClearReminderRequest) String() string {
 func (*ClearReminderRequest) ProtoMessage() {}
 
 func (x *ClearReminderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[47]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3312,7 +3456,7 @@ func (x *ClearReminderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearReminderRequest.ProtoReflect.Descriptor instead.
 func (*ClearReminderRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{47}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ClearReminderRequest) GetClientId() string {
@@ -3342,7 +3486,7 @@ type ClearReminderResponse struct {
 
 func (x *ClearReminderResponse) Reset() {
 	*x = ClearReminderResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[48]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3354,7 +3498,7 @@ func (x *ClearReminderResponse) String() string {
 func (*ClearReminderResponse) ProtoMessage() {}
 
 func (x *ClearReminderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[48]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3367,7 +3511,7 @@ func (x *ClearReminderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearReminderResponse.ProtoReflect.Descriptor instead.
 func (*ClearReminderResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{48}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ClearReminderResponse) GetTask() *Task {
@@ -3393,7 +3537,7 @@ type WatchRemindersRequest struct {
 
 func (x *WatchRemindersRequest) Reset() {
 	*x = WatchRemindersRequest{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[49]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3405,7 +3549,7 @@ func (x *WatchRemindersRequest) String() string {
 func (*WatchRemindersRequest) ProtoMessage() {}
 
 func (x *WatchRemindersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[49]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3418,7 +3562,7 @@ func (x *WatchRemindersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRemindersRequest.ProtoReflect.Descriptor instead.
 func (*WatchRemindersRequest) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{49}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{51}
 }
 
 // WatchRemindersResponse is one message of the WatchReminders stream.
@@ -3433,7 +3577,7 @@ type WatchRemindersResponse struct {
 
 func (x *WatchRemindersResponse) Reset() {
 	*x = WatchRemindersResponse{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[50]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3445,7 +3589,7 @@ func (x *WatchRemindersResponse) String() string {
 func (*WatchRemindersResponse) ProtoMessage() {}
 
 func (x *WatchRemindersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[50]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3458,7 +3602,7 @@ func (x *WatchRemindersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRemindersResponse.ProtoReflect.Descriptor instead.
 func (*WatchRemindersResponse) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{50}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *WatchRemindersResponse) GetReminder() *DueReminder {
@@ -3487,7 +3631,7 @@ type DueReminder struct {
 
 func (x *DueReminder) Reset() {
 	*x = DueReminder{}
-	mi := &file_dayplan_v1_planner_proto_msgTypes[51]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3499,7 +3643,7 @@ func (x *DueReminder) String() string {
 func (*DueReminder) ProtoMessage() {}
 
 func (x *DueReminder) ProtoReflect() protoreflect.Message {
-	mi := &file_dayplan_v1_planner_proto_msgTypes[51]
+	mi := &file_dayplan_v1_planner_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3512,7 +3656,7 @@ func (x *DueReminder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DueReminder.ProtoReflect.Descriptor instead.
 func (*DueReminder) Descriptor() ([]byte, []int) {
-	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{51}
+	return file_dayplan_v1_planner_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DueReminder) GetTaskId() string {
@@ -3653,7 +3797,16 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\t_priority\"W\n" +
 	"\x13SetPriorityResponse\x12$\n" +
 	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\x12\x1a\n" +
-	"\brevision\x18\x02 \x01(\x04R\brevision\"\xf8\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\"\x91\x01\n" +
+	"\x0fSetPhaseRequest\x12&\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12!\n" +
+	"\atask_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06taskId\x123\n" +
+	"\x05phase\x18\x03 \x01(\x0e2\x11.dayplan.v1.PhaseB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x05phase\"\x82\x01\n" +
+	"\x10SetPhaseResponse\x12$\n" +
+	"\x04task\x18\x01 \x01(\v2\x10.dayplan.v1.TaskR\x04task\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\x12,\n" +
+	"\bupserted\x18\x03 \x03(\v2\x10.dayplan.v1.TaskR\bupserted\"\xf8\n" +
 	"\n" +
 	"\x0fMoveTaskRequest\x12&\n" +
 	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12!\n" +
@@ -3790,14 +3943,17 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\x14PRIORITY_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fPRIORITY_LOW\x10\x01\x12\x13\n" +
 	"\x0fPRIORITY_MEDIUM\x10\x02\x12\x11\n" +
-	"\rPRIORITY_HIGH\x10\x03*O\n" +
+	"\rPRIORITY_HIGH\x10\x03*\xa8\x01\n" +
 	"\x05Phase\x12\x15\n" +
 	"\x11PHASE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
 	"PHASE_TODO\x10\x01\x12\x0f\n" +
 	"\vPHASE_DOING\x10\x02\x12\x0e\n" +
 	"\n" +
-	"PHASE_DONE\x10\x03*Y\n" +
+	"PHASE_DONE\x10\x03\x12\x1e\n" +
+	"\x1aPHASE_WAITING_FOR_FEEDBACK\x10\x04\x12\x1c\n" +
+	"\x18PHASE_WAITING_FOR_REVIEW\x10\x05\x12\x19\n" +
+	"\x15PHASE_NEEDS_FOLLOW_UP\x10\x06*Y\n" +
 	"\bLinkKind\x12\x19\n" +
 	"\x15LINK_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LINK_KIND_BLOCKED_BY\x10\x01\x12\x18\n" +
@@ -3807,7 +3963,7 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\x14LINK_ROLE_BLOCKED_BY\x10\x01\x12\x14\n" +
 	"\x10LINK_ROLE_BLOCKS\x10\x02\x12\x18\n" +
 	"\x14LINK_ROLE_DEPENDS_ON\x10\x03\x12\x17\n" +
-	"\x13LINK_ROLE_NEEDED_BY\x10\x042\x91\x15\n" +
+	"\x13LINK_ROLE_NEEDED_BY\x10\x042\x81\x16\n" +
 	"\x0ePlannerService\x12g\n" +
 	"\vGetSnapshot\x12\x1e.dayplan.v1.GetSnapshotRequest\x1a\x1f.dayplan.v1.GetSnapshotResponse\"\x17\x82\xd3\xe4\x93\x02\x0e\x12\f/v1/snapshot\x90\x02\x01\x12X\n" +
 	"\aAddTask\x12\x1a.dayplan.v1.AddTaskRequest\x1a\x1b.dayplan.v1.AddTaskResponse\"\x14\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v1/tasks\x12n\n" +
@@ -3817,7 +3973,8 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\x0eUncompleteTask\x12!.dayplan.v1.UncompleteTaskRequest\x1a\".dayplan.v1.UncompleteTaskResponse\")\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/v1/tasks/{task_id}:uncomplete\x12n\n" +
 	"\tStartTask\x12\x1c.dayplan.v1.StartTaskRequest\x1a\x1d.dayplan.v1.StartTaskResponse\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/v1/tasks/{task_id}:start\x12j\n" +
 	"\bStopTask\x12\x1b.dayplan.v1.StopTaskRequest\x1a\x1c.dayplan.v1.StopTaskResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/tasks/{task_id}:stop\x12z\n" +
-	"\vSetPriority\x12\x1e.dayplan.v1.SetPriorityRequest\x1a\x1f.dayplan.v1.SetPriorityResponse\"*\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/tasks/{task_id}:setPriority\x12j\n" +
+	"\vSetPriority\x12\x1e.dayplan.v1.SetPriorityRequest\x1a\x1f.dayplan.v1.SetPriorityResponse\"*\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/tasks/{task_id}:setPriority\x12n\n" +
+	"\bSetPhase\x12\x1b.dayplan.v1.SetPhaseRequest\x1a\x1c.dayplan.v1.SetPhaseResponse\"'\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/v1/tasks/{task_id}:setPhase\x12j\n" +
 	"\bMoveTask\x12\x1b.dayplan.v1.MoveTaskRequest\x1a\x1c.dayplan.v1.MoveTaskResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/tasks/{task_id}:move\x12h\n" +
 	"\n" +
 	"DeleteTask\x12\x1d.dayplan.v1.DeleteTaskRequest\x1a\x1e.dayplan.v1.DeleteTaskResponse\"\x1b\x82\xd3\xe4\x93\x02\x15*\x13/v1/tasks/{task_id}\x12V\n" +
@@ -3853,7 +4010,7 @@ func file_dayplan_v1_planner_proto_rawDescGZIP() []byte {
 }
 
 var file_dayplan_v1_planner_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_dayplan_v1_planner_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
+var file_dayplan_v1_planner_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
 var file_dayplan_v1_planner_proto_goTypes = []any{
 	(Priority)(0),                        // 0: dayplan.v1.Priority
 	(Phase)(0),                           // 1: dayplan.v1.Phase
@@ -3877,63 +4034,65 @@ var file_dayplan_v1_planner_proto_goTypes = []any{
 	(*StopTaskResponse)(nil),             // 19: dayplan.v1.StopTaskResponse
 	(*SetPriorityRequest)(nil),           // 20: dayplan.v1.SetPriorityRequest
 	(*SetPriorityResponse)(nil),          // 21: dayplan.v1.SetPriorityResponse
-	(*MoveTaskRequest)(nil),              // 22: dayplan.v1.MoveTaskRequest
-	(*MoveTaskResponse)(nil),             // 23: dayplan.v1.MoveTaskResponse
-	(*DeleteTaskRequest)(nil),            // 24: dayplan.v1.DeleteTaskRequest
-	(*DeleteTaskResponse)(nil),           // 25: dayplan.v1.DeleteTaskResponse
-	(*UndoRequest)(nil),                  // 26: dayplan.v1.UndoRequest
-	(*UndoResponse)(nil),                 // 27: dayplan.v1.UndoResponse
-	(*RedoRequest)(nil),                  // 28: dayplan.v1.RedoRequest
-	(*RedoResponse)(nil),                 // 29: dayplan.v1.RedoResponse
-	(*WatchChangesRequest)(nil),          // 30: dayplan.v1.WatchChangesRequest
-	(*WatchChangesResponse)(nil),         // 31: dayplan.v1.WatchChangesResponse
-	(*GetPendingCountRequest)(nil),       // 32: dayplan.v1.GetPendingCountRequest
-	(*GetPendingCountResponse)(nil),      // 33: dayplan.v1.GetPendingCountResponse
-	(*WatchPendingCountRequest)(nil),     // 34: dayplan.v1.WatchPendingCountRequest
-	(*WatchPendingCountResponse)(nil),    // 35: dayplan.v1.WatchPendingCountResponse
-	(*LinkTasksRequest)(nil),             // 36: dayplan.v1.LinkTasksRequest
-	(*LinkTasksResponse)(nil),            // 37: dayplan.v1.LinkTasksResponse
-	(*UnlinkTasksRequest)(nil),           // 38: dayplan.v1.UnlinkTasksRequest
-	(*UnlinkTasksResponse)(nil),          // 39: dayplan.v1.UnlinkTasksResponse
-	(*SearchLinkCandidatesRequest)(nil),  // 40: dayplan.v1.SearchLinkCandidatesRequest
-	(*LinkCandidate)(nil),                // 41: dayplan.v1.LinkCandidate
-	(*SearchLinkCandidatesResponse)(nil), // 42: dayplan.v1.SearchLinkCandidatesResponse
-	(*NestTaskRequest)(nil),              // 43: dayplan.v1.NestTaskRequest
-	(*NestTaskResponse)(nil),             // 44: dayplan.v1.NestTaskResponse
-	(*UnnestTaskRequest)(nil),            // 45: dayplan.v1.UnnestTaskRequest
-	(*UnnestTaskResponse)(nil),           // 46: dayplan.v1.UnnestTaskResponse
-	(*SetCollapsedRequest)(nil),          // 47: dayplan.v1.SetCollapsedRequest
-	(*SetCollapsedResponse)(nil),         // 48: dayplan.v1.SetCollapsedResponse
-	(*SetReminderRequest)(nil),           // 49: dayplan.v1.SetReminderRequest
-	(*SetReminderResponse)(nil),          // 50: dayplan.v1.SetReminderResponse
-	(*ClearReminderRequest)(nil),         // 51: dayplan.v1.ClearReminderRequest
-	(*ClearReminderResponse)(nil),        // 52: dayplan.v1.ClearReminderResponse
-	(*WatchRemindersRequest)(nil),        // 53: dayplan.v1.WatchRemindersRequest
-	(*WatchRemindersResponse)(nil),       // 54: dayplan.v1.WatchRemindersResponse
-	(*DueReminder)(nil),                  // 55: dayplan.v1.DueReminder
-	(*date.Date)(nil),                    // 56: google.type.Date
-	(*timestamppb.Timestamp)(nil),        // 57: google.protobuf.Timestamp
-	(*fieldmaskpb.FieldMask)(nil),        // 58: google.protobuf.FieldMask
+	(*SetPhaseRequest)(nil),              // 22: dayplan.v1.SetPhaseRequest
+	(*SetPhaseResponse)(nil),             // 23: dayplan.v1.SetPhaseResponse
+	(*MoveTaskRequest)(nil),              // 24: dayplan.v1.MoveTaskRequest
+	(*MoveTaskResponse)(nil),             // 25: dayplan.v1.MoveTaskResponse
+	(*DeleteTaskRequest)(nil),            // 26: dayplan.v1.DeleteTaskRequest
+	(*DeleteTaskResponse)(nil),           // 27: dayplan.v1.DeleteTaskResponse
+	(*UndoRequest)(nil),                  // 28: dayplan.v1.UndoRequest
+	(*UndoResponse)(nil),                 // 29: dayplan.v1.UndoResponse
+	(*RedoRequest)(nil),                  // 30: dayplan.v1.RedoRequest
+	(*RedoResponse)(nil),                 // 31: dayplan.v1.RedoResponse
+	(*WatchChangesRequest)(nil),          // 32: dayplan.v1.WatchChangesRequest
+	(*WatchChangesResponse)(nil),         // 33: dayplan.v1.WatchChangesResponse
+	(*GetPendingCountRequest)(nil),       // 34: dayplan.v1.GetPendingCountRequest
+	(*GetPendingCountResponse)(nil),      // 35: dayplan.v1.GetPendingCountResponse
+	(*WatchPendingCountRequest)(nil),     // 36: dayplan.v1.WatchPendingCountRequest
+	(*WatchPendingCountResponse)(nil),    // 37: dayplan.v1.WatchPendingCountResponse
+	(*LinkTasksRequest)(nil),             // 38: dayplan.v1.LinkTasksRequest
+	(*LinkTasksResponse)(nil),            // 39: dayplan.v1.LinkTasksResponse
+	(*UnlinkTasksRequest)(nil),           // 40: dayplan.v1.UnlinkTasksRequest
+	(*UnlinkTasksResponse)(nil),          // 41: dayplan.v1.UnlinkTasksResponse
+	(*SearchLinkCandidatesRequest)(nil),  // 42: dayplan.v1.SearchLinkCandidatesRequest
+	(*LinkCandidate)(nil),                // 43: dayplan.v1.LinkCandidate
+	(*SearchLinkCandidatesResponse)(nil), // 44: dayplan.v1.SearchLinkCandidatesResponse
+	(*NestTaskRequest)(nil),              // 45: dayplan.v1.NestTaskRequest
+	(*NestTaskResponse)(nil),             // 46: dayplan.v1.NestTaskResponse
+	(*UnnestTaskRequest)(nil),            // 47: dayplan.v1.UnnestTaskRequest
+	(*UnnestTaskResponse)(nil),           // 48: dayplan.v1.UnnestTaskResponse
+	(*SetCollapsedRequest)(nil),          // 49: dayplan.v1.SetCollapsedRequest
+	(*SetCollapsedResponse)(nil),         // 50: dayplan.v1.SetCollapsedResponse
+	(*SetReminderRequest)(nil),           // 51: dayplan.v1.SetReminderRequest
+	(*SetReminderResponse)(nil),          // 52: dayplan.v1.SetReminderResponse
+	(*ClearReminderRequest)(nil),         // 53: dayplan.v1.ClearReminderRequest
+	(*ClearReminderResponse)(nil),        // 54: dayplan.v1.ClearReminderResponse
+	(*WatchRemindersRequest)(nil),        // 55: dayplan.v1.WatchRemindersRequest
+	(*WatchRemindersResponse)(nil),       // 56: dayplan.v1.WatchRemindersResponse
+	(*DueReminder)(nil),                  // 57: dayplan.v1.DueReminder
+	(*date.Date)(nil),                    // 58: google.type.Date
+	(*timestamppb.Timestamp)(nil),        // 59: google.protobuf.Timestamp
+	(*fieldmaskpb.FieldMask)(nil),        // 60: google.protobuf.FieldMask
 }
 var file_dayplan_v1_planner_proto_depIdxs = []int32{
 	3,  // 0: dayplan.v1.TaskLink.role:type_name -> dayplan.v1.LinkRole
-	56, // 1: dayplan.v1.Task.day:type_name -> google.type.Date
+	58, // 1: dayplan.v1.Task.day:type_name -> google.type.Date
 	0,  // 2: dayplan.v1.Task.priority:type_name -> dayplan.v1.Priority
 	1,  // 3: dayplan.v1.Task.phase:type_name -> dayplan.v1.Phase
-	56, // 4: dayplan.v1.Task.snoozed_until:type_name -> google.type.Date
-	57, // 5: dayplan.v1.Task.created_at:type_name -> google.protobuf.Timestamp
-	57, // 6: dayplan.v1.Task.updated_at:type_name -> google.protobuf.Timestamp
-	57, // 7: dayplan.v1.Task.completed_at:type_name -> google.protobuf.Timestamp
+	58, // 4: dayplan.v1.Task.snoozed_until:type_name -> google.type.Date
+	59, // 5: dayplan.v1.Task.created_at:type_name -> google.protobuf.Timestamp
+	59, // 6: dayplan.v1.Task.updated_at:type_name -> google.protobuf.Timestamp
+	59, // 7: dayplan.v1.Task.completed_at:type_name -> google.protobuf.Timestamp
 	4,  // 8: dayplan.v1.Task.links:type_name -> dayplan.v1.TaskLink
-	57, // 9: dayplan.v1.Task.remind_at:type_name -> google.protobuf.Timestamp
-	56, // 10: dayplan.v1.GetSnapshotRequest.from:type_name -> google.type.Date
-	56, // 11: dayplan.v1.GetSnapshotRequest.to:type_name -> google.type.Date
+	59, // 9: dayplan.v1.Task.remind_at:type_name -> google.protobuf.Timestamp
+	58, // 10: dayplan.v1.GetSnapshotRequest.from:type_name -> google.type.Date
+	58, // 11: dayplan.v1.GetSnapshotRequest.to:type_name -> google.type.Date
 	5,  // 12: dayplan.v1.GetSnapshotResponse.tasks:type_name -> dayplan.v1.Task
 	5,  // 13: dayplan.v1.GetSnapshotResponse.related:type_name -> dayplan.v1.Task
-	56, // 14: dayplan.v1.AddTaskRequest.day:type_name -> google.type.Date
+	58, // 14: dayplan.v1.AddTaskRequest.day:type_name -> google.type.Date
 	5,  // 15: dayplan.v1.AddTaskResponse.task:type_name -> dayplan.v1.Task
 	5,  // 16: dayplan.v1.UpdateTaskRequest.task:type_name -> dayplan.v1.Task
-	58, // 17: dayplan.v1.UpdateTaskRequest.update_mask:type_name -> google.protobuf.FieldMask
+	60, // 17: dayplan.v1.UpdateTaskRequest.update_mask:type_name -> google.protobuf.FieldMask
 	5,  // 18: dayplan.v1.UpdateTaskResponse.task:type_name -> dayplan.v1.Task
 	5,  // 19: dayplan.v1.CompleteTaskResponse.task:type_name -> dayplan.v1.Task
 	5,  // 20: dayplan.v1.CompleteTaskResponse.upserted:type_name -> dayplan.v1.Task
@@ -3945,82 +4104,87 @@ var file_dayplan_v1_planner_proto_depIdxs = []int32{
 	5,  // 26: dayplan.v1.StopTaskResponse.upserted:type_name -> dayplan.v1.Task
 	0,  // 27: dayplan.v1.SetPriorityRequest.priority:type_name -> dayplan.v1.Priority
 	5,  // 28: dayplan.v1.SetPriorityResponse.task:type_name -> dayplan.v1.Task
-	56, // 29: dayplan.v1.MoveTaskRequest.day:type_name -> google.type.Date
-	5,  // 30: dayplan.v1.MoveTaskResponse.task:type_name -> dayplan.v1.Task
-	5,  // 31: dayplan.v1.MoveTaskResponse.upserted:type_name -> dayplan.v1.Task
-	5,  // 32: dayplan.v1.UndoResponse.upserted:type_name -> dayplan.v1.Task
-	5,  // 33: dayplan.v1.RedoResponse.upserted:type_name -> dayplan.v1.Task
-	5,  // 34: dayplan.v1.WatchChangesResponse.upserted:type_name -> dayplan.v1.Task
-	2,  // 35: dayplan.v1.LinkTasksRequest.kind:type_name -> dayplan.v1.LinkKind
-	5,  // 36: dayplan.v1.LinkTasksResponse.upserted:type_name -> dayplan.v1.Task
-	5,  // 37: dayplan.v1.UnlinkTasksResponse.upserted:type_name -> dayplan.v1.Task
-	56, // 38: dayplan.v1.SearchLinkCandidatesRequest.day:type_name -> google.type.Date
-	5,  // 39: dayplan.v1.LinkCandidate.task:type_name -> dayplan.v1.Task
-	41, // 40: dayplan.v1.SearchLinkCandidatesResponse.candidates:type_name -> dayplan.v1.LinkCandidate
-	5,  // 41: dayplan.v1.NestTaskResponse.task:type_name -> dayplan.v1.Task
-	5,  // 42: dayplan.v1.NestTaskResponse.upserted:type_name -> dayplan.v1.Task
-	5,  // 43: dayplan.v1.UnnestTaskResponse.task:type_name -> dayplan.v1.Task
-	5,  // 44: dayplan.v1.UnnestTaskResponse.upserted:type_name -> dayplan.v1.Task
-	5,  // 45: dayplan.v1.SetCollapsedResponse.task:type_name -> dayplan.v1.Task
-	57, // 46: dayplan.v1.SetReminderRequest.remind_at:type_name -> google.protobuf.Timestamp
-	5,  // 47: dayplan.v1.SetReminderResponse.task:type_name -> dayplan.v1.Task
-	5,  // 48: dayplan.v1.ClearReminderResponse.task:type_name -> dayplan.v1.Task
-	55, // 49: dayplan.v1.WatchRemindersResponse.reminder:type_name -> dayplan.v1.DueReminder
-	56, // 50: dayplan.v1.DueReminder.day:type_name -> google.type.Date
-	57, // 51: dayplan.v1.DueReminder.remind_at:type_name -> google.protobuf.Timestamp
-	6,  // 52: dayplan.v1.PlannerService.GetSnapshot:input_type -> dayplan.v1.GetSnapshotRequest
-	8,  // 53: dayplan.v1.PlannerService.AddTask:input_type -> dayplan.v1.AddTaskRequest
-	10, // 54: dayplan.v1.PlannerService.UpdateTask:input_type -> dayplan.v1.UpdateTaskRequest
-	12, // 55: dayplan.v1.PlannerService.CompleteTask:input_type -> dayplan.v1.CompleteTaskRequest
-	14, // 56: dayplan.v1.PlannerService.UncompleteTask:input_type -> dayplan.v1.UncompleteTaskRequest
-	16, // 57: dayplan.v1.PlannerService.StartTask:input_type -> dayplan.v1.StartTaskRequest
-	18, // 58: dayplan.v1.PlannerService.StopTask:input_type -> dayplan.v1.StopTaskRequest
-	20, // 59: dayplan.v1.PlannerService.SetPriority:input_type -> dayplan.v1.SetPriorityRequest
-	22, // 60: dayplan.v1.PlannerService.MoveTask:input_type -> dayplan.v1.MoveTaskRequest
-	24, // 61: dayplan.v1.PlannerService.DeleteTask:input_type -> dayplan.v1.DeleteTaskRequest
-	26, // 62: dayplan.v1.PlannerService.Undo:input_type -> dayplan.v1.UndoRequest
-	28, // 63: dayplan.v1.PlannerService.Redo:input_type -> dayplan.v1.RedoRequest
-	30, // 64: dayplan.v1.PlannerService.WatchChanges:input_type -> dayplan.v1.WatchChangesRequest
-	32, // 65: dayplan.v1.PlannerService.GetPendingCount:input_type -> dayplan.v1.GetPendingCountRequest
-	34, // 66: dayplan.v1.PlannerService.WatchPendingCount:input_type -> dayplan.v1.WatchPendingCountRequest
-	36, // 67: dayplan.v1.PlannerService.LinkTasks:input_type -> dayplan.v1.LinkTasksRequest
-	38, // 68: dayplan.v1.PlannerService.UnlinkTasks:input_type -> dayplan.v1.UnlinkTasksRequest
-	40, // 69: dayplan.v1.PlannerService.SearchLinkCandidates:input_type -> dayplan.v1.SearchLinkCandidatesRequest
-	43, // 70: dayplan.v1.PlannerService.NestTask:input_type -> dayplan.v1.NestTaskRequest
-	45, // 71: dayplan.v1.PlannerService.UnnestTask:input_type -> dayplan.v1.UnnestTaskRequest
-	47, // 72: dayplan.v1.PlannerService.SetCollapsed:input_type -> dayplan.v1.SetCollapsedRequest
-	49, // 73: dayplan.v1.PlannerService.SetReminder:input_type -> dayplan.v1.SetReminderRequest
-	51, // 74: dayplan.v1.PlannerService.ClearReminder:input_type -> dayplan.v1.ClearReminderRequest
-	53, // 75: dayplan.v1.PlannerService.WatchReminders:input_type -> dayplan.v1.WatchRemindersRequest
-	7,  // 76: dayplan.v1.PlannerService.GetSnapshot:output_type -> dayplan.v1.GetSnapshotResponse
-	9,  // 77: dayplan.v1.PlannerService.AddTask:output_type -> dayplan.v1.AddTaskResponse
-	11, // 78: dayplan.v1.PlannerService.UpdateTask:output_type -> dayplan.v1.UpdateTaskResponse
-	13, // 79: dayplan.v1.PlannerService.CompleteTask:output_type -> dayplan.v1.CompleteTaskResponse
-	15, // 80: dayplan.v1.PlannerService.UncompleteTask:output_type -> dayplan.v1.UncompleteTaskResponse
-	17, // 81: dayplan.v1.PlannerService.StartTask:output_type -> dayplan.v1.StartTaskResponse
-	19, // 82: dayplan.v1.PlannerService.StopTask:output_type -> dayplan.v1.StopTaskResponse
-	21, // 83: dayplan.v1.PlannerService.SetPriority:output_type -> dayplan.v1.SetPriorityResponse
-	23, // 84: dayplan.v1.PlannerService.MoveTask:output_type -> dayplan.v1.MoveTaskResponse
-	25, // 85: dayplan.v1.PlannerService.DeleteTask:output_type -> dayplan.v1.DeleteTaskResponse
-	27, // 86: dayplan.v1.PlannerService.Undo:output_type -> dayplan.v1.UndoResponse
-	29, // 87: dayplan.v1.PlannerService.Redo:output_type -> dayplan.v1.RedoResponse
-	31, // 88: dayplan.v1.PlannerService.WatchChanges:output_type -> dayplan.v1.WatchChangesResponse
-	33, // 89: dayplan.v1.PlannerService.GetPendingCount:output_type -> dayplan.v1.GetPendingCountResponse
-	35, // 90: dayplan.v1.PlannerService.WatchPendingCount:output_type -> dayplan.v1.WatchPendingCountResponse
-	37, // 91: dayplan.v1.PlannerService.LinkTasks:output_type -> dayplan.v1.LinkTasksResponse
-	39, // 92: dayplan.v1.PlannerService.UnlinkTasks:output_type -> dayplan.v1.UnlinkTasksResponse
-	42, // 93: dayplan.v1.PlannerService.SearchLinkCandidates:output_type -> dayplan.v1.SearchLinkCandidatesResponse
-	44, // 94: dayplan.v1.PlannerService.NestTask:output_type -> dayplan.v1.NestTaskResponse
-	46, // 95: dayplan.v1.PlannerService.UnnestTask:output_type -> dayplan.v1.UnnestTaskResponse
-	48, // 96: dayplan.v1.PlannerService.SetCollapsed:output_type -> dayplan.v1.SetCollapsedResponse
-	50, // 97: dayplan.v1.PlannerService.SetReminder:output_type -> dayplan.v1.SetReminderResponse
-	52, // 98: dayplan.v1.PlannerService.ClearReminder:output_type -> dayplan.v1.ClearReminderResponse
-	54, // 99: dayplan.v1.PlannerService.WatchReminders:output_type -> dayplan.v1.WatchRemindersResponse
-	76, // [76:100] is the sub-list for method output_type
-	52, // [52:76] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	1,  // 29: dayplan.v1.SetPhaseRequest.phase:type_name -> dayplan.v1.Phase
+	5,  // 30: dayplan.v1.SetPhaseResponse.task:type_name -> dayplan.v1.Task
+	5,  // 31: dayplan.v1.SetPhaseResponse.upserted:type_name -> dayplan.v1.Task
+	58, // 32: dayplan.v1.MoveTaskRequest.day:type_name -> google.type.Date
+	5,  // 33: dayplan.v1.MoveTaskResponse.task:type_name -> dayplan.v1.Task
+	5,  // 34: dayplan.v1.MoveTaskResponse.upserted:type_name -> dayplan.v1.Task
+	5,  // 35: dayplan.v1.UndoResponse.upserted:type_name -> dayplan.v1.Task
+	5,  // 36: dayplan.v1.RedoResponse.upserted:type_name -> dayplan.v1.Task
+	5,  // 37: dayplan.v1.WatchChangesResponse.upserted:type_name -> dayplan.v1.Task
+	2,  // 38: dayplan.v1.LinkTasksRequest.kind:type_name -> dayplan.v1.LinkKind
+	5,  // 39: dayplan.v1.LinkTasksResponse.upserted:type_name -> dayplan.v1.Task
+	5,  // 40: dayplan.v1.UnlinkTasksResponse.upserted:type_name -> dayplan.v1.Task
+	58, // 41: dayplan.v1.SearchLinkCandidatesRequest.day:type_name -> google.type.Date
+	5,  // 42: dayplan.v1.LinkCandidate.task:type_name -> dayplan.v1.Task
+	43, // 43: dayplan.v1.SearchLinkCandidatesResponse.candidates:type_name -> dayplan.v1.LinkCandidate
+	5,  // 44: dayplan.v1.NestTaskResponse.task:type_name -> dayplan.v1.Task
+	5,  // 45: dayplan.v1.NestTaskResponse.upserted:type_name -> dayplan.v1.Task
+	5,  // 46: dayplan.v1.UnnestTaskResponse.task:type_name -> dayplan.v1.Task
+	5,  // 47: dayplan.v1.UnnestTaskResponse.upserted:type_name -> dayplan.v1.Task
+	5,  // 48: dayplan.v1.SetCollapsedResponse.task:type_name -> dayplan.v1.Task
+	59, // 49: dayplan.v1.SetReminderRequest.remind_at:type_name -> google.protobuf.Timestamp
+	5,  // 50: dayplan.v1.SetReminderResponse.task:type_name -> dayplan.v1.Task
+	5,  // 51: dayplan.v1.ClearReminderResponse.task:type_name -> dayplan.v1.Task
+	57, // 52: dayplan.v1.WatchRemindersResponse.reminder:type_name -> dayplan.v1.DueReminder
+	58, // 53: dayplan.v1.DueReminder.day:type_name -> google.type.Date
+	59, // 54: dayplan.v1.DueReminder.remind_at:type_name -> google.protobuf.Timestamp
+	6,  // 55: dayplan.v1.PlannerService.GetSnapshot:input_type -> dayplan.v1.GetSnapshotRequest
+	8,  // 56: dayplan.v1.PlannerService.AddTask:input_type -> dayplan.v1.AddTaskRequest
+	10, // 57: dayplan.v1.PlannerService.UpdateTask:input_type -> dayplan.v1.UpdateTaskRequest
+	12, // 58: dayplan.v1.PlannerService.CompleteTask:input_type -> dayplan.v1.CompleteTaskRequest
+	14, // 59: dayplan.v1.PlannerService.UncompleteTask:input_type -> dayplan.v1.UncompleteTaskRequest
+	16, // 60: dayplan.v1.PlannerService.StartTask:input_type -> dayplan.v1.StartTaskRequest
+	18, // 61: dayplan.v1.PlannerService.StopTask:input_type -> dayplan.v1.StopTaskRequest
+	20, // 62: dayplan.v1.PlannerService.SetPriority:input_type -> dayplan.v1.SetPriorityRequest
+	22, // 63: dayplan.v1.PlannerService.SetPhase:input_type -> dayplan.v1.SetPhaseRequest
+	24, // 64: dayplan.v1.PlannerService.MoveTask:input_type -> dayplan.v1.MoveTaskRequest
+	26, // 65: dayplan.v1.PlannerService.DeleteTask:input_type -> dayplan.v1.DeleteTaskRequest
+	28, // 66: dayplan.v1.PlannerService.Undo:input_type -> dayplan.v1.UndoRequest
+	30, // 67: dayplan.v1.PlannerService.Redo:input_type -> dayplan.v1.RedoRequest
+	32, // 68: dayplan.v1.PlannerService.WatchChanges:input_type -> dayplan.v1.WatchChangesRequest
+	34, // 69: dayplan.v1.PlannerService.GetPendingCount:input_type -> dayplan.v1.GetPendingCountRequest
+	36, // 70: dayplan.v1.PlannerService.WatchPendingCount:input_type -> dayplan.v1.WatchPendingCountRequest
+	38, // 71: dayplan.v1.PlannerService.LinkTasks:input_type -> dayplan.v1.LinkTasksRequest
+	40, // 72: dayplan.v1.PlannerService.UnlinkTasks:input_type -> dayplan.v1.UnlinkTasksRequest
+	42, // 73: dayplan.v1.PlannerService.SearchLinkCandidates:input_type -> dayplan.v1.SearchLinkCandidatesRequest
+	45, // 74: dayplan.v1.PlannerService.NestTask:input_type -> dayplan.v1.NestTaskRequest
+	47, // 75: dayplan.v1.PlannerService.UnnestTask:input_type -> dayplan.v1.UnnestTaskRequest
+	49, // 76: dayplan.v1.PlannerService.SetCollapsed:input_type -> dayplan.v1.SetCollapsedRequest
+	51, // 77: dayplan.v1.PlannerService.SetReminder:input_type -> dayplan.v1.SetReminderRequest
+	53, // 78: dayplan.v1.PlannerService.ClearReminder:input_type -> dayplan.v1.ClearReminderRequest
+	55, // 79: dayplan.v1.PlannerService.WatchReminders:input_type -> dayplan.v1.WatchRemindersRequest
+	7,  // 80: dayplan.v1.PlannerService.GetSnapshot:output_type -> dayplan.v1.GetSnapshotResponse
+	9,  // 81: dayplan.v1.PlannerService.AddTask:output_type -> dayplan.v1.AddTaskResponse
+	11, // 82: dayplan.v1.PlannerService.UpdateTask:output_type -> dayplan.v1.UpdateTaskResponse
+	13, // 83: dayplan.v1.PlannerService.CompleteTask:output_type -> dayplan.v1.CompleteTaskResponse
+	15, // 84: dayplan.v1.PlannerService.UncompleteTask:output_type -> dayplan.v1.UncompleteTaskResponse
+	17, // 85: dayplan.v1.PlannerService.StartTask:output_type -> dayplan.v1.StartTaskResponse
+	19, // 86: dayplan.v1.PlannerService.StopTask:output_type -> dayplan.v1.StopTaskResponse
+	21, // 87: dayplan.v1.PlannerService.SetPriority:output_type -> dayplan.v1.SetPriorityResponse
+	23, // 88: dayplan.v1.PlannerService.SetPhase:output_type -> dayplan.v1.SetPhaseResponse
+	25, // 89: dayplan.v1.PlannerService.MoveTask:output_type -> dayplan.v1.MoveTaskResponse
+	27, // 90: dayplan.v1.PlannerService.DeleteTask:output_type -> dayplan.v1.DeleteTaskResponse
+	29, // 91: dayplan.v1.PlannerService.Undo:output_type -> dayplan.v1.UndoResponse
+	31, // 92: dayplan.v1.PlannerService.Redo:output_type -> dayplan.v1.RedoResponse
+	33, // 93: dayplan.v1.PlannerService.WatchChanges:output_type -> dayplan.v1.WatchChangesResponse
+	35, // 94: dayplan.v1.PlannerService.GetPendingCount:output_type -> dayplan.v1.GetPendingCountResponse
+	37, // 95: dayplan.v1.PlannerService.WatchPendingCount:output_type -> dayplan.v1.WatchPendingCountResponse
+	39, // 96: dayplan.v1.PlannerService.LinkTasks:output_type -> dayplan.v1.LinkTasksResponse
+	41, // 97: dayplan.v1.PlannerService.UnlinkTasks:output_type -> dayplan.v1.UnlinkTasksResponse
+	44, // 98: dayplan.v1.PlannerService.SearchLinkCandidates:output_type -> dayplan.v1.SearchLinkCandidatesResponse
+	46, // 99: dayplan.v1.PlannerService.NestTask:output_type -> dayplan.v1.NestTaskResponse
+	48, // 100: dayplan.v1.PlannerService.UnnestTask:output_type -> dayplan.v1.UnnestTaskResponse
+	50, // 101: dayplan.v1.PlannerService.SetCollapsed:output_type -> dayplan.v1.SetCollapsedResponse
+	52, // 102: dayplan.v1.PlannerService.SetReminder:output_type -> dayplan.v1.SetReminderResponse
+	54, // 103: dayplan.v1.PlannerService.ClearReminder:output_type -> dayplan.v1.ClearReminderResponse
+	56, // 104: dayplan.v1.PlannerService.WatchReminders:output_type -> dayplan.v1.WatchRemindersResponse
+	80, // [80:105] is the sub-list for method output_type
+	55, // [55:80] is the sub-list for method input_type
+	55, // [55:55] is the sub-list for extension type_name
+	55, // [55:55] is the sub-list for extension extendee
+	0,  // [0:55] is the sub-list for field type_name
 }
 
 func init() { file_dayplan_v1_planner_proto_init() }
@@ -4029,15 +4193,15 @@ func file_dayplan_v1_planner_proto_init() {
 		return
 	}
 	file_dayplan_v1_planner_proto_msgTypes[16].OneofWrappers = []any{}
-	file_dayplan_v1_planner_proto_msgTypes[18].OneofWrappers = []any{}
-	file_dayplan_v1_planner_proto_msgTypes[43].OneofWrappers = []any{}
+	file_dayplan_v1_planner_proto_msgTypes[20].OneofWrappers = []any{}
+	file_dayplan_v1_planner_proto_msgTypes[45].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dayplan_v1_planner_proto_rawDesc), len(file_dayplan_v1_planner_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   52,
+			NumMessages:   54,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -89,9 +89,23 @@ func priorityFromProto(p dayplanv1.Priority) (domain.Priority, error) {
 }
 
 var phaseToProto = map[domain.Phase]dayplanv1.Phase{
-	domain.PhaseTodo:  dayplanv1.Phase_PHASE_TODO,
-	domain.PhaseDoing: dayplanv1.Phase_PHASE_DOING,
-	domain.PhaseDone:  dayplanv1.Phase_PHASE_DONE,
+	domain.PhaseTodo:            dayplanv1.Phase_PHASE_TODO,
+	domain.PhaseDoing:           dayplanv1.Phase_PHASE_DOING,
+	domain.PhaseDone:            dayplanv1.Phase_PHASE_DONE,
+	domain.PhaseWaitingFeedback: dayplanv1.Phase_PHASE_WAITING_FOR_FEEDBACK,
+	domain.PhaseWaitingReview:   dayplanv1.Phase_PHASE_WAITING_FOR_REVIEW,
+	domain.PhaseFollowUp:        dayplanv1.Phase_PHASE_NEEDS_FOLLOW_UP,
+}
+
+// phaseFromProto is the inverse of phaseToProto. UNSPECIFIED or an unmapped value is
+// core.ErrInvalid (the core never trusts the validator alone).
+func phaseFromProto(p dayplanv1.Phase) (domain.Phase, error) {
+	for d, v := range phaseToProto {
+		if v == p {
+			return d, nil
+		}
+	}
+	return domain.PhaseTodo, fmt.Errorf("%w: unknown phase %d", core.ErrInvalid, p)
 }
 
 var linkRoleToProto = map[domain.LinkRole]dayplanv1.LinkRole{

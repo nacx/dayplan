@@ -17,6 +17,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -84,6 +85,52 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if !equalTask(byID["p"], parent) || !equalTask(byID["c"], child) {
 		t.Errorf("round trip mismatch:\n got %+v\n     %+v\nwant %+v\n     %+v", byID["p"], byID["c"], parent, child)
+	}
+}
+
+func TestPhaseRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	ts := time.UnixMilli(1)
+	want := map[domain.ID]domain.Phase{
+		"todo": domain.PhaseTodo, "doing": domain.PhaseDoing, "feedback": domain.PhaseWaitingFeedback,
+		"review": domain.PhaseWaitingReview, "follow-up": domain.PhaseFollowUp,
+	}
+	var tasks []domain.Task
+	for id, p := range want {
+		tasks = append(tasks, domain.Task{ID: id, Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: string(id), Phase: p, CreatedAt: ts, UpdatedAt: ts})
+	}
+	if err := s.Apply(ctx, core.Mutation{Insert: tasks}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("loaded %d tasks, want %d", len(got), len(want))
+	}
+	for _, tk := range got {
+		if tk.Phase != want[tk.ID] {
+			t.Errorf("%s: phase = %d, want %d", tk.ID, tk.Phase, want[tk.ID])
+		}
+	}
+}
+
+func TestLoadRejectsUnknownPhase(t *testing.T) {
+	for _, phase := range []int{-1, int(domain.PhaseFollowUp) + 1} {
+		t.Run(fmt.Sprint(phase), func(t *testing.T) {
+			ctx := context.Background()
+			s, _ := openTemp(t)
+			seedTasks(t, s, "a")
+			// Simulate a phase written by a newer version, or a corrupt row.
+			if _, err := s.db.ExecContext(ctx, "UPDATE tasks SET phase = ? WHERE id = 'a'", phase); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Load(ctx); err == nil {
+				t.Errorf("Load with phase %d succeeded", phase)
+			}
+		})
 	}
 }
 

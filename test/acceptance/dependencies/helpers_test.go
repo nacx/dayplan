@@ -50,27 +50,6 @@ const (
 // noLinks is the expected link set of a task without live links.
 var noLinks = map[string]dayplanv1.LinkRole{}
 
-// linkErr links dependent to prereq with kind for client and returns the call's outcome.
-func linkErr(c dayplanv1connect.PlannerServiceClient, client, dependent, prereq string, kind dayplanv1.LinkKind) (*dayplanv1.LinkTasksResponse, error) {
-	res, err := c.LinkTasks(context.Background(), connect.NewRequest(&dayplanv1.LinkTasksRequest{
-		ClientId: client, TaskId: dependent, PrerequisiteTaskId: prereq, Kind: kind,
-	}))
-	if err != nil {
-		return nil, err
-	}
-	return res.Msg, nil
-}
-
-// link links dependent to prereq with kind for client ("dependent <kind> prereq").
-func link(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, dependent, prereq string, kind dayplanv1.LinkKind) *dayplanv1.LinkTasksResponse {
-	t.Helper()
-	res, err := linkErr(c, client, dependent, prereq, kind)
-	if err != nil {
-		t.Fatalf("LinkTasks(%s %s %s): %v", dependent, kind, prereq, err)
-	}
-	return res
-}
-
 // unlink removes the link between a and b for client.
 func unlink(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, a, b string) *dayplanv1.UnlinkTasksResponse {
 	t.Helper()
@@ -161,14 +140,6 @@ func wantLinks(t *testing.T, what string, task *dayplanv1.Task, want map[string]
 	}
 }
 
-// wantBlocked checks the derived blocked state of task.
-func wantBlocked(t *testing.T, what string, task *dayplanv1.Task, want bool) {
-	t.Helper()
-	if task.GetBlocked() != want {
-		t.Errorf("%s: %q blocked = %v, want %v", what, task.GetTitle(), task.GetBlocked(), want)
-	}
-}
-
 // describe renders a link map deterministically for failure messages.
 func describe(links map[string]dayplanv1.LinkRole) []string {
 	out := make([]string, 0, len(links))
@@ -187,16 +158,4 @@ func mustUpserted(t *testing.T, what string, ev interface{ GetUpserted() []*dayp
 		t.Fatalf("%s: task %s not among the upserted tasks", what, id)
 	}
 	return task
-}
-
-// wantCode checks that err is a Connect error with the given code.
-func wantCode(t *testing.T, what string, err error, want connect.Code) {
-	t.Helper()
-	if err == nil {
-		t.Errorf("%s: succeeded, want %s", what, want)
-		return
-	}
-	if got := connect.CodeOf(err); got != want {
-		t.Errorf("%s: code %s (%v), want %s", what, got, err, want)
-	}
 }

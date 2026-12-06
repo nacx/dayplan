@@ -60,6 +60,13 @@ func doneTreeSeed() []domain.Task {
 	return ts
 }
 
+// waitingTreeSeed is treeSeed with S1 waiting for review.
+func waitingTreeSeed() []domain.Task {
+	ts := treeSeed()
+	ts[1].Phase = domain.PhaseWaitingReview
+	return ts
+}
+
 // applyStep applies st as a command of client (recorded, widened by tree), as the commands
 // that set a parent do: it seeds structural changes that have no command yet.
 func applyStep(t *testing.T, s *Service, client ClientID, st step) {
@@ -332,6 +339,38 @@ func TestTreeComplete(t *testing.T) {
 		{
 			"start an open subtask leaves the parent", treeSeed(),
 			func(s *Service) (Result, error) { return s.StartTask(ctx, StartTask{Client: "c1", ID: trS1}) },
+			map[domain.ID]state{trP: todo, trS1: doing, trS2: done},
+			[]domain.ID{trS1},
+		},
+		{
+			"set a parent to done closes a waiting subtask", waitingTreeSeed(),
+			func(s *Service) (Result, error) {
+				return s.SetPhase(ctx, SetPhase{Client: "c1", ID: trP, Phase: domain.PhaseDone})
+			},
+			map[domain.ID]state{trP: done, trS1: doneWith, trS2: done},
+			[]domain.ID{trP, trS1},
+		},
+		{
+			"set a done parent to waiting reopens what it closed", doneTreeSeed(),
+			func(s *Service) (Result, error) {
+				return s.SetPhase(ctx, SetPhase{Client: "c1", ID: trP, Phase: domain.PhaseWaitingFeedback})
+			},
+			map[domain.ID]state{trP: {phase: domain.PhaseWaitingFeedback}, trS1: todo, trS2: done},
+			[]domain.ID{trP, trS1},
+		},
+		{
+			"set a done subtask to waiting reopens its parent", doneTreeSeed(),
+			func(s *Service) (Result, error) {
+				return s.SetPhase(ctx, SetPhase{Client: "c1", ID: trS2, Phase: domain.PhaseFollowUp})
+			},
+			map[domain.ID]state{trP: todo, trS1: doneWith, trS2: {phase: domain.PhaseFollowUp}},
+			[]domain.ID{trP, trS2},
+		},
+		{
+			"set a waiting subtask leaves the parent", waitingTreeSeed(),
+			func(s *Service) (Result, error) {
+				return s.SetPhase(ctx, SetPhase{Client: "c1", ID: trS1, Phase: domain.PhaseDoing})
+			},
 			map[domain.ID]state{trP: todo, trS1: doing, trS2: done},
 			[]domain.ID{trS1},
 		},

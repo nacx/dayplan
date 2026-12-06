@@ -380,6 +380,18 @@ func (s *Service) SetPriority(ctx context.Context, cmd SetPriority) (Result, err
 	return s.applied(t, ev), nil
 }
 
+// SetPhase implements Planner.
+func (s *Service) SetPhase(ctx context.Context, cmd SetPhase) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if !cmd.Phase.Valid() {
+		return Result{}, fmt.Errorf("%w: unknown phase %d", ErrInvalid, cmd.Phase)
+	}
+	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase != cmd.Phase },
+		func(t domain.Task, at time.Time) domain.Task { return t.WithPhase(cmd.Phase, at) })
+}
+
 // setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise
 // it changes nothing and returns the current revision.
 func (s *Service) setPhase(ctx context.Context, client ClientID, id domain.ID,

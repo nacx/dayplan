@@ -22,26 +22,27 @@
   saves and opens the notes), Shift+Enter expands or collapses the notes, Space (like a click on
   the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
   starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
-  none and Shift+P backwards, `l` opens the link popover on the row, `r` opens the reminder
-  picker on the row (not on a completed task), Esc steps back (closes the
-  notes, then leaves the row for the bar, then clears the bar) so a few presses always end at the
-  empty bar, Cmd+Backspace deletes, and Alt+↑/↓ move the selected task up or down past the next
-  visible row (presses in a row are one undo step), `c` hides or shows a parent's subtasks
-  (on a subtask, its parent's, selecting the parent), Tab nests the selected task as the last
-  subtask of the top-level task above it and Shift+Tab moves a subtask out, right after its
-  parent. Where a key has nothing to act on (Tab on a subtask, a parent, the first task or under
-  a done one; Shift+Tab on a top-level task; `c` on a task without subtasks) the row nudges: a
-  short shake, nothing changes. Enter in a title editor opens a new-task line below the row, at
-  its level: a subtask's line adds the next subtask, a top-level task's line (below its whole
-  block) the next top-level task. Tab and Shift+Tab work the same while typing, in a title or on
-  a new-task line (on the line, they change where the task will go; the bar's Tab moves the line
-  under the last task). Subtasks show indented below their parent (tree.ts); the header counts
-  only top-level tasks. The filter shows a matching subtask under its parent, dimmed as context
-  when the parent itself doesn't match. The day's own keys (←/→, `t`) are the app's. A task
-  completed while completed tasks are hidden stays, dimmed, for a grace period (`--grace`), so a
-  mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the drop reads the
-  visible rows around it and the landing rule (order.ts) turns it into a move. Whenever the order
-  changes, the rows slide to their new places, and a row nested or moved out in place slides
+  none and Shift+P backwards, `l` opens the link popover on the row, `r` opens the reminder picker
+  on the row (not on a completed task), Shift+S (like a right-click on the check, or a click on a
+  waiting tag) opens the status picker on the row, Esc steps back (closes the notes, then leaves the
+  row for the bar, then clears the bar) so a few presses always end at the empty bar, Cmd+Backspace
+  deletes, and Alt+↑/↓ move the selected task up or down past the next visible row (presses in a row
+  are one undo step), `c` hides or shows a parent's subtasks (on a subtask, its parent's, selecting
+  the parent), Tab nests the selected task as the last subtask of the top-level task above it and
+  Shift+Tab moves a subtask out, right after its parent. Where a key has nothing to act on (Tab on a
+  subtask, a parent, the first task or under a done one; Shift+Tab on a top-level task; `c` on a
+  task without subtasks) the row nudges: a short shake, nothing changes. Enter in a title editor
+  opens a new-task line below the row, at its level: a subtask's line adds the next subtask, a
+  top-level task's line (below its whole block) the next top-level task. Tab and Shift+Tab work the
+  same while typing, in a title or on a new-task line (on the line, they change where the task will
+  go; the bar's Tab moves the line under the last task). Subtasks show indented below their parent
+  (tree.ts); the header counts only top-level tasks. The filter shows a matching subtask under its
+  parent, dimmed as context when the parent itself doesn't match. The day's own keys (←/→, `t`) are
+  the app's. A task completed while completed tasks are hidden stays, dimmed, for a grace period
+  (`--grace`), so a mis-click is easy to take back. Rows are dragged to a new place (dnd.ts): the
+  drop reads the visible rows around it and the landing rule (order.ts) turns it into a move.
+  Whenever the order changes, the rows slide to their new places, and a row nested or moved out in
+  place slides
   sideways (flip.ts).
 -->
 <script lang="ts" module>
@@ -57,6 +58,7 @@
     { keys: ["␣"], label: "status" },
     { keys: ["x"], label: "done" },
     { keys: ["s"], label: "start" },
+    { keys: ["⇧", "S"], label: "status" },
     { keys: ["p"], label: "priority" },
     { keys: ["⇧", "↵"], label: "notes" },
     { keys: ["⌥", "↑", "↓"], label: "move" },
@@ -103,6 +105,7 @@
   import PageTrack from "./PageTrack.svelte";
   import ReminderPopover from "./ReminderPopover.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
+  import StatusMenu from "./StatusMenu.svelte";
   import TaskRow from "./TaskRow.svelte";
 
   let {
@@ -206,6 +209,13 @@
   let linking = $state<{ id: string; anchor: HTMLElement } | null>(null);
   /** The task the reminder picker is open on, if any, and its row. */
   let reminding = $state<{ id: string; anchor: HTMLElement } | null>(null);
+  /** The task the status picker is open on, if any, its check and its row. */
+  let statusing = $state<{ id: string; anchor: HTMLElement; restore: HTMLElement } | null>(null);
+  /**
+   * The task the picker was open on when the pointer last went down: that press closes the menu
+   * (Popover), so its click on the same task's tag or check must not open it again.
+   */
+  let pressedOn: string | null = null;
   let bar: CommandBar;
   /** The task being dragged, if any. */
   let dragId = $state<string | null>(null);
@@ -243,6 +253,12 @@
   /** The task the link popover is on, while it is the selected row. */
   const linkTask = $derived(
     linking && linking.id === view.selectedId ? tasks.find((t) => t.id === linking?.id) : undefined,
+  );
+  /** The task the status picker is on, while it is the selected row. */
+  const statusTask = $derived(
+    statusing && statusing.id === view.selectedId
+      ? tasks.find((t) => t.id === statusing?.id)
+      : undefined,
   );
   /**
    * The row the new-task line shows below: the row it adds after, or below the whole block of a
@@ -451,6 +467,7 @@
         expandedId = null;
         linking = null;
         reminding = null;
+        statusing = null;
         closeBelow();
       }
     }
@@ -504,10 +521,13 @@
     view.selectedId = null;
   }
 
-  // The popover belongs to its row: selecting another one, or the row going away, closes it.
+  // The popovers belong to their row: selecting another one, or the row going away, closes them.
   $effect.pre(() => {
     if (linking && !linkTask) linking = null;
     if (reminding && !remindTask) reminding = null;
+  });
+  $effect.pre(() => {
+    if (statusing && !statusTask) statusing = null;
   });
 
   /** `l`: opens the link popover on the task's row. */
@@ -527,6 +547,25 @@
     view.selectedId = id;
     const anchor = document.getElementById(`task-${id}`);
     if (anchor) reminding = { id, anchor };
+  }
+
+  /** Shift+S: opens the status picker on the task's check; the focus goes back to its row. */
+  function openStatus(id: string) {
+    const restore = document.getElementById(`task-${id}`);
+    const anchor = restore?.querySelector<HTMLElement>(".check");
+    if (restore && anchor) statusing = { id, anchor, restore };
+  }
+
+  /**
+   * A right-click on row `i`'s check or a click on its tag: selects the task and opens the picker
+   * at `anchor`, unless the same press just closed the picker on it (a second click closes).
+   */
+  function statusAt(i: number, anchor: HTMLElement) {
+    const id = tasks[i]?.id;
+    if (!id || pressedOn === id) return;
+    select(i);
+    const restore = document.getElementById(`task-${id}`);
+    if (restore) statusing = { id, anchor, restore };
   }
 
   // An empty day opens ready to type: the caret on the new-task line is the invitation. A switch
@@ -749,6 +788,10 @@
         if (selected < 0) return;
         actions.cycle(tasks[selected]);
         break;
+      case "S":
+        if (selected < 0 || !e.shiftKey) return;
+        openStatus(tasks[selected].id);
+        break;
       case "l":
         if (selected < 0) return;
         openLink(tasks[selected].id);
@@ -783,7 +826,12 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} onpointerdown={() => (run = null)} />
+<!-- The capture runs before the picker's own (it mounts later), while the picker is still open. -->
+<svelte:window
+  onkeydown={keydown}
+  onpointerdown={() => (run = null)}
+  onpointerdowncapture={() => (pressedOn = statusing?.id ?? null)}
+/>
 
 <CommandBar
   bind:this={bar}
@@ -871,6 +919,7 @@
         onpriority={isLive ? () => actions.cyclePriority(task, 1) : NOOP}
         onreminder={isLive ? () => openReminder(task.id) : NOOP}
         onclearreminder={isLive ? () => store.clearReminder(task.id) : NOOP}
+        onstatus={isLive ? (anchor) => statusAt(i, anchor) : NOOP}
         oncollapse={isLive ? () => collapse(task.id) : NOOP}
         nudging={isLive && nudged.id === task.id ? nudged.n : 0}
         onindent={isLive ? () => indent(task.id) : NOOP}
@@ -908,6 +957,19 @@
     {shell}
     {now}
     onclose={() => (reminding = null)}
+  />
+{/if}
+
+{#if statusing && statusTask}
+  <StatusMenu
+    task={statusTask}
+    anchor={statusing.anchor}
+    restore={statusing.restore}
+    onchoose={(phase) => {
+      actions.setPhase(statusTask, phase);
+      statusing = null;
+    }}
+    onclose={() => (statusing = null)}
   />
 {/if}
 

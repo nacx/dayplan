@@ -56,6 +56,7 @@ async function setup(...initial: ReturnType<typeof task>[]) {
       startTask: pending("start"),
       stopTask: pending("stop"),
       setPriority: pending("priority"),
+      setPhase: pending("phase"),
       deleteTask: pending("delete"),
     });
   });
@@ -96,6 +97,9 @@ describe("rowActions status", () => {
     ["toggleDoing", Phase.TODO, Phase.DOING, "start"],
     ["toggleDoing", Phase.DONE, Phase.DOING, "start"],
     ["toggleDoing", Phase.DOING, Phase.TODO, "stop"],
+    ["cycle", Phase.WAITING_FOR_FEEDBACK, Phase.DOING, "start"],
+    ["toggleDoing", Phase.WAITING_FOR_REVIEW, Phase.DOING, "start"],
+    ["toggleDone", Phase.NEEDS_FOLLOW_UP, Phase.DONE, "complete"],
   ] as const)("%s from phase %d goes to %d (%s)", async (action, from, to, rpc) => {
     const { actions, get, sent } = await setup(task("a", "1", { phase: from }));
     actions[action](get("a"));
@@ -103,11 +107,22 @@ describe("rowActions status", () => {
     await vi.waitFor(() => expect(sent).toEqual([rpc]));
   });
 
+  it("setPhase sets any status, and the current one sends nothing", async () => {
+    const { actions, get, sent } = await setup(task("a", "1", { phase: Phase.DOING }));
+    actions.setPhase(get("a"), Phase.DOING);
+    await settle();
+    expect(sent).toEqual([]);
+    actions.setPhase(get("a"), Phase.WAITING_FOR_REVIEW);
+    expect(get("a").phase).toBe(Phase.WAITING_FOR_REVIEW);
+    await vi.waitFor(() => expect(sent).toEqual(["phase"]));
+  });
+
   it("does nothing for a task that is gone", async () => {
     const { actions, sent } = await setup(task("a", "1"));
     const gone = task("b", "2");
     actions.cycle(gone);
     actions.toggleDone(gone);
+    actions.setPhase(gone, Phase.DONE);
     actions.cyclePriority(gone, 1);
     actions.commit(gone, "B");
     actions.saveNotes(gone, "n", "s");
@@ -152,6 +167,34 @@ describe("rowActions grace period", () => {
     expect(grace.leaving.has("p")).toBe(false);
     await vi.advanceTimersByTimeAsync(600);
     expect(onhide).not.toHaveBeenCalled();
+  });
+
+  it("keeps a task set to Done from the picker for the grace period", async () => {
+    const { actions, get, grace, onhide } = await setup(
+      task("a", "1", { phase: Phase.WAITING_FOR_FEEDBACK }),
+    );
+    actions.setPhase(get("a"), Phase.DONE);
+    expect(get("a").phase).toBe(Phase.DONE);
+    expect(grace.leaving.has("a")).toBe(true);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(onhide).toHaveBeenCalledExactlyOnceWith("a");
+  });
+
+  it("cancels the grace period when the picker reopens the task", async () => {
+    const { actions, get, grace, onhide } = await setup(task("a", "1"));
+    actions.toggleDone(get("a"));
+    actions.setPhase(get("a"), Phase.NEEDS_FOLLOW_UP);
+    expect(grace.leaving.has("a")).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(onhide).not.toHaveBeenCalled();
+  });
+
+  it("ends a parent's grace period when the picker reopens its subtask", async () => {
+    const { actions, get, grace } = await setup(task("p", "1"), task("s", "1", { parentId: "p" }));
+    actions.toggleDone(get("p"));
+    actions.setPhase(get("s"), Phase.WAITING_FOR_REVIEW);
+    expect(get("p").phase).toBe(Phase.TODO);
+    expect(grace.leaving.has("p")).toBe(false);
   });
 
   it("starts no grace period with completed tasks shown", async () => {

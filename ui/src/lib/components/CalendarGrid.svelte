@@ -23,11 +23,11 @@
   the stop after a capped cell's last row), Shift+←/→ select the previous or next day and
   Shift+↑/↓ a week back or ahead (month only), `n` opens a new-task line at the end of the day
   (as a click on the cell's empty area does) and `/` starts a filter; every row key works as in
-  the list (Enter, Shift+Enter, Space, x, s, p/P, r, Cmd+Backspace, Alt+↑/↓). Esc collapses an
-  expanded week first, then steps back as in the list. ←/→ and `t` are the app's. Rows are
-  dragged within a day or to another one (dnd.ts): a drop between rows lands there by the cell's
-  landing rule, a drop on a cell's empty area at the end of the day (order.ts). Whenever a row
-  changes place or day, the rows slide to their new places (flip.ts).
+  the list (Enter, Shift+Enter, Space, x, s, Shift+S, p/P, r, Cmd+Backspace, Alt+↑/↓). Esc
+  collapses an expanded week first, then steps back as in the list. ←/→ and `t` are the app's.
+  Rows are dragged within a day or to another one (dnd.ts): a drop between rows lands there by the
+  cell's landing rule, a drop on a cell's empty area at the end of the day (order.ts). Whenever a
+  row changes place or day, the rows slide to their new places (flip.ts).
 -->
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from "svelte";
@@ -55,6 +55,7 @@
   import ReminderPopover from "./ReminderPopover.svelte";
   import PageTrack from "./PageTrack.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
+  import StatusMenu from "./StatusMenu.svelte";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import type { ShellBridge } from "../shell";
@@ -131,7 +132,23 @@
    * always the focused day's).
    */
   let reminding = $state<{ id: string; day: string; anchor: HTMLElement } | null>(null);
-  // A step to another period (or a switch of view) collapses the expanded week.
+  /**
+   * The task the status picker is open on, if any: its day's key (always the focused day's), its
+   * check and its row.
+   */
+  let statusing = $state<{
+    id: string;
+    day: string;
+    anchor: HTMLElement;
+    restore: HTMLElement;
+  } | null>(null);
+  /**
+   * The task the picker was open on when the pointer last went down: that press closes the menu
+   * (Popover), so its click on the same task's tag or check must not open it again.
+   */
+  let pressedOn: string | null = null;
+  // A step to another period (or a switch of view) collapses the expanded week and closes the
+  // pickers.
   let shownPeriod: string | undefined;
   $effect.pre(() => {
     const key = `${view.mode}|${dayKey(toPbDate(view.period.from))}`;
@@ -139,6 +156,7 @@
     shownPeriod = key;
     expandedWeek = null;
     reminding = null;
+    statusing = null;
   });
   /** The week of `day`, by its Monday (the key of its month row). */
   const weekOf = (day: Date) => dayKey(toPbDate(startOfWeek(day)));
@@ -167,6 +185,7 @@
     { keys: ["↵"], label: "edit" },
     { keys: ["␣"], label: "status" },
     { keys: ["x"], label: "done" },
+    { keys: ["⇧", "S"], label: "status" },
     { keys: ["p"], label: "priority" },
     { keys: ["r"], label: "reminder" },
     { keys: ["n"], label: "new" },
@@ -206,6 +225,12 @@
       ? shownRows.find((t) => t.id === reminding?.id)
       : undefined,
   );
+  /** The task the status picker is on, while it is the selected row on screen. */
+  const statusTask = $derived(
+    statusing && statusing.id === view.selectedId
+      ? shownRows.find((t) => t.id === statusing?.id)
+      : undefined,
+  );
   let bar: CommandBar;
   /**
    * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
@@ -232,6 +257,7 @@
     untrack(() => {
       onMore = false;
       if (adding?.day !== key) adding = null;
+      if (statusing?.day !== key) statusing = null;
       if (adding) view.selectedId = null;
       else if (!focusedRows.some((t) => t.id === view.selectedId)) {
         view.selectedId = focusedRows[0]?.id ?? null;
@@ -245,6 +271,7 @@
   // The picker belongs to its row: selecting another one, or the row going away, closes it.
   $effect.pre(() => {
     if (reminding && !remindTask) reminding = null;
+    if (statusing && !statusTask) statusing = null;
   });
 
   /** Focuses `day`: its cell takes the selection. */
@@ -260,6 +287,31 @@
     if (!store.tasks.has(id)) return;
     view.focusDay(day);
     view.selectedId = id;
+  }
+
+  /** Task `id`'s row in the cell of `day` (a key): its echo there, else its canonical row. */
+  function rowIn(id: string, day: string) {
+    return document.getElementById(`task-${id}-${day}`) ?? document.getElementById(`task-${id}`);
+  }
+
+  /** Shift+S: opens the status picker on the task's check; the focus goes back to its row. */
+  function openStatus(id: string) {
+    const restore = rowIn(id, focusedKey);
+    const anchor = restore?.querySelector<HTMLElement>(".check");
+    if (restore && anchor) statusing = { id, day: focusedKey, anchor, restore };
+  }
+
+  /**
+   * A right-click on task `id`'s check in `day`'s cell or a click on its tag: selects the task and
+   * opens the picker at `anchor`, unless the same press just closed the picker on it (a second
+   * click closes).
+   */
+  function statusAt(day: Date, id: string, anchor: HTMLElement) {
+    if (pressedOn === id) return;
+    select(day, id);
+    const key = dayKey(toPbDate(day));
+    const restore = rowIn(id, key);
+    if (restore) statusing = { id, day: key, anchor, restore };
   }
 
   function edit(day: Date, id: string) {
@@ -569,6 +621,10 @@
         if (!task) return;
         actions.cycle(task);
         break;
+      case "S":
+        if (!task || !e.shiftKey) return;
+        openStatus(task.id);
+        break;
       case "Escape":
         // An expanded week collapses first.
         if (expandedWeek !== null) {
@@ -606,7 +662,12 @@
     (view.selectedId = (to === "first" ? shownRows[0] : shownRows.at(-1))?.id ?? null)}
 />
 
-<svelte:window onkeydown={keydown} onpointerdown={() => (run = null)} />
+<!-- The capture runs before the picker's own (it mounts later), while the picker is still open. -->
+<svelte:window
+  onkeydown={keydown}
+  onpointerdown={() => (run = null)}
+  onpointerdowncapture={() => (pressedOn = statusing?.id ?? null)}
+/>
 
 {@render header(priorities)}
 
@@ -643,6 +704,7 @@
     onexpand={(id) => expand(c.date, id)}
     onreminder={(id) => openReminder(c.date, id)}
     ondelete={remove}
+    onstatus={(id, anchor) => statusAt(c.date, id, anchor)}
     onexpandweek={() => toggleWeek(week)}
     onaddopen={() => openLineIn(c.date)}
     onadd={(title) => submitLine(c.date, title)}
@@ -753,6 +815,18 @@
 {/snippet}
 
 <PageTrack {pager} fill={view.mode === "week"} bind:live {page} />
+{#if statusing && statusTask}
+  <StatusMenu
+    task={statusTask}
+    anchor={statusing.anchor}
+    restore={statusing.restore}
+    onchoose={(phase) => {
+      actions.setPhase(statusTask, phase);
+      statusing = null;
+    }}
+    onclose={() => (statusing = null)}
+  />
+{/if}
 
 {#if reminding && remindTask}
   <ReminderPopover

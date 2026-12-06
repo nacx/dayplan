@@ -802,6 +802,64 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.SetCollapsedResponse'
+  /v1/tasks/{taskId}:setPhase:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: SetPhase
+      description: |-
+        SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
+         (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
+         subtask rules as CompleteTask and UncompleteTask. Setting the phase a task already has is a
+         no-op: it records no undo step and returns the unchanged revision. Each change is its own undo
+         step.
+         Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+      operationId: dayplan.v1.PlannerService.SetPhase
+      parameters:
+        - name: taskId
+          in: path
+          description: Task whose phase changes.
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command.
+                phase:
+                  not:
+                    enum:
+                      - PHASE_UNSPECIFIED
+                  title: phase
+                  description: New phase; PHASE_UNSPECIFIED and undefined values are INVALID_ARGUMENT.
+                  $ref: '#/components/schemas/dayplan.v1.Phase'
+              title: SetPhaseRequest
+              additionalProperties: false
+              description: SetPhaseRequest sets the phase of a task.
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.SetPhaseResponse'
   /v1/tasks/{taskId}:setPriority:
     post:
       tags:
@@ -977,7 +1035,7 @@ paths:
       summary: StopTask
       description: |-
         StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
-         progress it is a no-op.
+         progress it is a no-op; a task in a waiting status is left unchanged.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
       operationId: dayplan.v1.PlannerService.StopTask
       parameters:
@@ -1024,7 +1082,7 @@ paths:
         - dayplan.v1.PlannerService
       summary: UncompleteTask
       description: |-
-        UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op. Its
+        UncompleteTask marks a done task as not done (PHASE_TODO). On a task that isn't done it is a no-op. Its
          dependents' blocked state changes are delivered through WatchChanges.
          Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
       operationId: dayplan.v1.PlannerService.UncompleteTask
@@ -1678,7 +1736,12 @@ components:
         - PHASE_TODO
         - PHASE_DOING
         - PHASE_DONE
-      description: Phase is the progress state of a task.
+        - PHASE_WAITING_FOR_FEEDBACK
+        - PHASE_WAITING_FOR_REVIEW
+        - PHASE_NEEDS_FOLLOW_UP
+      description: |-
+        Phase is the status of a task. Every value except PHASE_DONE is open (unfinished): it carries
+         over to later days, counts as pending and keeps blocking its dependents.
     dayplan.v1.Priority:
       type: string
       title: Priority
@@ -1813,6 +1876,55 @@ components:
       title: SetCollapsedResponse
       additionalProperties: false
       description: SetCollapsedResponse is the outcome of SetCollapsed.
+    dayplan.v1.SetPhaseRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: Task whose phase changes.
+        phase:
+          not:
+            enum:
+              - PHASE_UNSPECIFIED
+          title: phase
+          description: New phase; PHASE_UNSPECIFIED and undefined values are INVALID_ARGUMENT.
+          $ref: '#/components/schemas/dayplan.v1.Phase'
+      title: SetPhaseRequest
+      additionalProperties: false
+      description: SetPhaseRequest sets the phase of a task.
+    dayplan.v1.SetPhaseResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the phase was already the requested one.
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks the command changed: the task and every subtask or parent it changed with it, in
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
+             which WatchChanges delivers too. Empty when nothing changed.
+      title: SetPhaseResponse
+      additionalProperties: false
+      description: SetPhaseResponse is the outcome of SetPhase.
     dayplan.v1.SetPriorityRequest:
       type: object
       properties:
@@ -2015,7 +2127,7 @@ components:
           $ref: '#/components/schemas/dayplan.v1.Priority'
         phase:
           title: phase
-          description: Progress state of the task.
+          description: Status of the task; see Phase.
           $ref: '#/components/schemas/dayplan.v1.Phase'
         snoozedUntil:
           title: snoozed_until

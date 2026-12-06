@@ -181,6 +181,27 @@ func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1
 	return connect.NewResponse(&dayplanv1.SetPriorityResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
+// SetPhase implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SetPhase(ctx context.Context, req *connect.Request[dayplanv1.SetPhaseRequest]) (*connect.Response[dayplanv1.SetPhaseResponse], error) {
+	p, err := phaseFromProto(req.Msg.GetPhase())
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.SetPhase(ctx, core.SetPhase{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+		Phase:  p,
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SetPhaseResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+	}), nil
+}
+
 // MoveTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) MoveTask(ctx context.Context, req *connect.Request[dayplanv1.MoveTaskRequest]) (*connect.Response[dayplanv1.MoveTaskResponse], error) {
 	day, err := dayFromProtoStrict(req.Msg.GetDay())

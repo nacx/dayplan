@@ -15,10 +15,12 @@
 -->
 
 <!--
-  The shared anchored popover (one look for every overlay: links, and later the date popover). It
-  floats below its anchor, or above it when there's no room below, and follows it on scroll and
-  resize. Esc or a press outside closes it (`onclose`); the focus goes back to the anchor if it
-  was inside. It knows nothing about its content.
+  The shared anchored popover (one look for every overlay: links, the status menu, and later the
+  date popover). It floats below its anchor, or above it when there's no room below, and follows it
+  on scroll, on resize and while a box around it changes size (a week column widening). Esc or a
+  press outside closes it (`onclose`); the focus goes back to `restore` (the anchor by default) if
+  it was inside. It is a dialog, or a menu whose items its content renders; it knows nothing else
+  about its content.
 -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
@@ -28,14 +30,23 @@
     anchor,
     onclose,
     label,
+    role = "dialog",
+    restore,
     children,
   }: {
-    /** The element the popover hangs from; it gets the focus back on close. */
+    /**
+     * The element the popover hangs from; it gets the focus back on close unless `restore` is
+     * set.
+     */
     anchor: HTMLElement;
     /** Esc was pressed or the user pressed outside: the owner removes the popover. */
     onclose: () => void;
-    /** The dialog's accessible name. */
+    /** The popover's accessible name. */
     label: string;
+    /** A dialog, or a menu (a scale-in, rounder look) whose items are the content's. */
+    role?: "dialog" | "menu";
+    /** Where the focus goes back to on close, when it isn't the anchor (e.g. the anchor's row). */
+    restore?: HTMLElement;
     children: Snippet;
   } = $props();
 
@@ -53,6 +64,30 @@
     );
     top = p.top;
     left = p.left;
+  }
+
+  /**
+   * The transitions running on the anchor's ancestors (a week column widening as its day takes
+   * the focus): the anchor moves with them, so the popover follows it frame by frame until they
+   * end. A transition elsewhere (a hover, the popover's own items) doesn't move the anchor.
+   */
+  let moving = 0;
+  let frame = 0;
+  const moves = (e: TransitionEvent) => e.target instanceof Node && e.target.contains(anchor);
+
+  function follow() {
+    place();
+    frame = moving > 0 ? requestAnimationFrame(follow) : 0;
+  }
+
+  function transitionrun(e: TransitionEvent) {
+    if (!moves(e)) return;
+    moving++;
+    if (!frame) frame = requestAnimationFrame(follow);
+  }
+
+  function transitionend(e: TransitionEvent) {
+    if (moves(e)) moving = Math.max(0, moving - 1);
   }
 
   function keydown(e: KeyboardEvent) {
@@ -73,20 +108,29 @@
     resized?.observe(el);
     return () => {
       resized?.disconnect();
+      cancelAnimationFrame(frame);
       // Removed with the focus inside: give it back to where it came from, unless it has
       // already moved on.
       const lost = !document.activeElement || document.activeElement === document.body;
-      if (focused && lost && anchor.isConnected) anchor.focus();
+      const back = restore ?? anchor;
+      if (focused && lost && back.isConnected) back.focus();
     };
   });
 </script>
 
-<svelte:window onresize={place} onscrollcapture={place} onpointerdowncapture={pointerdown} />
+<svelte:window
+  onresize={place}
+  onscrollcapture={place}
+  onpointerdowncapture={pointerdown}
+  ontransitionruncapture={transitionrun}
+  ontransitionendcapture={transitionend}
+  ontransitioncancelcapture={transitionend}
+/>
 
 <div
   bind:this={el}
   class="popover"
-  role="dialog"
+  {role}
   aria-label={label}
   tabindex="-1"
   style:top="{top}px"
@@ -115,6 +159,18 @@
   @keyframes appear {
     from {
       opacity: 0;
+    }
+  }
+  /* A menu scales in from its corner (no motion at reduced motion: --motion-fast is 0). */
+  .popover[role="menu"] {
+    border-radius: 10px;
+    transform-origin: top left;
+    animation-name: menu-in;
+  }
+  @keyframes menu-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97) translateY(-2px);
     }
   }
 </style>

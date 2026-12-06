@@ -33,15 +33,22 @@ const (
 // Valid reports whether p is one of the defined priorities.
 func (p Priority) Valid() bool { return p >= PriorityNone && p <= PriorityHigh }
 
-// Phase is the progress state of a task. The zero value is PhaseTodo.
+// Phase is the status of a task. The zero value is PhaseTodo. Every phase except PhaseDone is
+// open (unfinished).
 type Phase int8
 
-// Phases.
+// Phases. New values are appended: the store keeps the integer.
 const (
 	PhaseTodo Phase = iota
 	PhaseDoing
 	PhaseDone
+	PhaseWaitingFeedback // waiting for feedback
+	PhaseWaitingReview   // waiting for review
+	PhaseFollowUp        // needs follow-up
 )
+
+// Valid reports whether p is one of the defined phases.
+func (p Phase) Valid() bool { return p >= PhaseTodo && p <= PhaseFollowUp }
 
 // MaxTitleLen is the maximum length of a task title, in characters (Unicode code points).
 const MaxTitleLen = 1000
@@ -126,6 +133,20 @@ func (t Task) Start(at time.Time) Task {
 // updated at the given instant. Its Day and CreatedAt never change.
 func (t Task) Reopen(at time.Time) Task {
 	t.Phase = PhaseTodo
+	t.CompletedAt = time.Time{}
+	t.CompletedWithParent = false
+	t.UpdatedAt = at
+	return t
+}
+
+// WithPhase returns t set to phase p at the given instant. PhaseDone is Complete(at). Any other
+// phase clears CompletedAt (reopening a done task) and CompletedWithParent. Day and CreatedAt
+// never change. The caller rejects !p.Valid() and handles p == t.Phase (a no-op).
+func (t Task) WithPhase(p Phase, at time.Time) Task {
+	if p == PhaseDone {
+		return t.Complete(at)
+	}
+	t.Phase = p
 	t.CompletedAt = time.Time{}
 	t.CompletedWithParent = false
 	t.UpdatedAt = at
