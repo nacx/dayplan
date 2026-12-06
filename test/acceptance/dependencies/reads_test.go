@@ -32,7 +32,7 @@ func TestAC2_CompletingTheBlockerUnblocks(t *testing.T) {
 	b := harness.Add(t, c, clientA, "Choose supplier", nil)
 	harness.Link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 	harness.Link(t, c, clientA, b.GetId(), cc.GetId(), blockedBy)
-	harness.WantBlocked(t, "blocked by A and C", all(t, c).task(t, b.GetId()), true)
+	harness.WantBlocked(t, "blocked by A and C", all(t, c).Task(t, b.GetId()), true)
 
 	steps := []struct {
 		name    string
@@ -47,7 +47,7 @@ func TestAC2_CompletingTheBlockerUnblocks(t *testing.T) {
 	}
 	for _, step := range steps {
 		step.do()
-		got := all(t, c).task(t, b.GetId())
+		got := all(t, c).Task(t, b.GetId())
 		harness.WantBlocked(t, step.name, got, step.blocked)
 		// Completed blockers keep their links.
 		wantLinks(t, step.name, got, map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy, cc.GetId(): roleBlockedBy})
@@ -67,7 +67,7 @@ func TestAC12_CrossDayLinks(t *testing.T) {
 	if s.Find(a.GetId()) != nil {
 		t.Fatal("today's read lists A, which is planned in 5 days")
 	}
-	got := s.task(t, b.GetId())
+	got := s.Task(t, b.GetId())
 	harness.WantBlocked(t, "today's read", got, true)
 	wantLinks(t, "today's read", got, map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
 
@@ -129,7 +129,7 @@ func TestAC15_BlockedTasksStillPendingAndActionable(t *testing.T) {
 	a := harness.Add(t, c, clientA, "Receive invoice", nil)
 	b := harness.Add(t, c, clientA, "Pay invoice", nil)
 	harness.Link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
-	harness.WantBlocked(t, "linked", all(t, c).task(t, b.GetId()), true)
+	harness.WantBlocked(t, "linked", all(t, c).Task(t, b.GetId()), true)
 
 	if got, want := harness.PendingCount(t, c), int32(2); got != want {
 		t.Errorf("pending count = %d, want %d (A and the blocked B)", got, want)
@@ -143,7 +143,7 @@ func TestAC15_BlockedTasksStillPendingAndActionable(t *testing.T) {
 	if edited.GetTitle() != "Pay the invoice" {
 		t.Errorf("edit blocked B: title %q, want %q", edited.GetTitle(), "Pay the invoice")
 	}
-	got := all(t, c).task(t, b.GetId())
+	got := all(t, c).Task(t, b.GetId())
 	harness.WantBlocked(t, "started and edited", got, true) // A is still unfinished
 	wantLinks(t, "started and edited", got, map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
 

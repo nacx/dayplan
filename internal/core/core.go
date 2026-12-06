@@ -47,7 +47,10 @@ type Planner interface {
 	// UpdateTask changes the title and/or notes of a task.
 	UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error)
 	// CompleteTask marks a task done now, keeping its day and creation time. Completing a done
-	// task changes nothing: no undo step, and the revision stays the same.
+	// task changes nothing: no undo step, and the revision stays the same. Completing the open
+	// occurrence of an active series also creates the next occurrence (with copies of its
+	// subtasks and of the links it is blocked by or depends on) in the same undo step; see
+	// Service.generate.
 	CompleteTask(ctx context.Context, cmd CompleteTask) (Result, error)
 	// UncompleteTask marks a done task as not done. On a task that isn't done it changes
 	// nothing.
@@ -62,15 +65,19 @@ type Planner interface {
 	// records no undo step and returns the current revision. Consecutive priority changes to the
 	// same task by the same client, with no other step, undo or redo in between, are one undo step.
 	SetPriority(ctx context.Context, cmd SetPriority) (Result, error)
-	// SetPhase sets the task's phase. Setting the phase it already has is a no-op (no undo step,
-	// no event, unchanged revision). Errors: ErrInvalid (client, undefined phase), ErrNotFound.
+	// SetPhase sets the task's phase. PhaseDone completes the task as CompleteTask does (a series'
+	// open occurrence generates the next one); any other phase never generates. Setting the phase
+	// it already has is a no-op (no undo step, no event, unchanged revision). Errors: ErrInvalid
+	// (client, undefined phase), ErrNotFound.
 	SetPhase(ctx context.Context, cmd SetPhase) (Result, error)
 	// MoveTask places a task between two adjacent siblings under a parent on Day (see
 	// MoveTask). Placing a task where it already is changes nothing: no undo step, and the
-	// revision stays the same.
+	// revision stays the same. Placing a task of an active series under a parent is
+	// ErrPrecondition.
 	MoveTask(ctx context.Context, cmd MoveTask) (Result, error)
 	// NestTask makes a top-level task without subtasks the last subtask of another top-level
 	// task that isn't done, on the parent's day, and expands a collapsed parent. One undo step.
+	// A task of an active series is ErrPrecondition.
 	NestTask(ctx context.Context, cmd NestTask) (Result, error)
 	// UnnestTask makes a subtask top-level, directly after its former parent, on the same day.
 	// One undo step.
@@ -79,14 +86,28 @@ type Planner interface {
 	// and published but records no undo step and doesn't end a move or edit session run.
 	// Setting the current value changes nothing and returns the current revision.
 	SetCollapsed(ctx context.Context, cmd SetCollapsed) (Result, error)
-	// DeleteTask removes a task and its subtasks (a soft delete, so it can be undone). It
-	// returns the published event.
+	// SetRecurrence makes a top-level task repeat by cmd.Rule, or changes the rule of the active
+	// series it belongs to (anchored on the day of the series' open occurrence). The task's day
+	// never changes. Setting the current rule changes nothing and records no undo step. A subtask,
+	// or a done task outside an active series, is ErrPrecondition.
+	SetRecurrence(ctx context.Context, cmd SetRecurrence) (Result, error)
+	// StopRecurrence ends the active series of a task: its row is removed and its tasks keep
+	// their SeriesID, reading as plain tasks. On a task without an active series it changes
+	// nothing and records no undo step.
+	StopRecurrence(ctx context.Context, cmd StopRecurrence) (Result, error)
+	// DeleteTask removes a task and its subtasks (a soft delete, so it can be undone). Deleting
+	// the open occurrence of an active series also creates the next occurrence, as CompleteTask
+	// does. It returns the published event, whose Upserted carries that occurrence.
 	DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error)
 	// Undo reverts the most recent undoable command of client. With nothing to undo it returns
-	// ChangeEvent{Revision: <current>} and publishes nothing.
+	// ChangeEvent{Revision: <current>} and publishes nothing. Reverting a step that no longer
+	// fits the current state (a link cycle, a broken subtask tree, a task of an active series
+	// made a subtask, a series brought back while one of its tasks is a subtask, or a series
+	// whose open occurrence is deleted or a subtask) is ErrPrecondition and keeps the step.
 	Undo(ctx context.Context, client ClientID) (ChangeEvent, error)
 	// Redo re-applies the most recently undone command of client. With nothing to redo it
-	// returns ChangeEvent{Revision: <current>} and publishes nothing.
+	// returns ChangeEvent{Revision: <current>} and publishes nothing. It fails like Undo when the
+	// step no longer fits.
 	Redo(ctx context.Context, client ClientID) (ChangeEvent, error)
 	// Subscribe streams every change made after the call. The first event is a baseline with
 	// only the current revision: once it arrives, no later change can be missed, so a client
@@ -188,6 +209,8 @@ type Snapshot struct {
 	// Relations are the derived per-task state (links, blocked, active reminder) of every task in
 	// Tasks and Related.
 	Relations map[domain.ID]Relations
+	// Series are the active series of every task in Tasks and Related, each once.
+	Series []domain.Series
 }
 
 // Result is the outcome of a command on one task: the task after it and the revision after
@@ -197,6 +220,10 @@ type Result struct {
 	Revision uint64
 	// Relations are the derived per-task state (links, blocked, active reminder) of Task.
 	Relations Relations
+	// Series are the active series of Task and of every task in Change.Upserted, plus every
+	// series the command created or changed, each once (Change.Series with Task's added, so a
+	// no-op still carries the series of its task).
+	Series []domain.Series
 	// Change is the event the command applied: Upserted holds Task plus every subtask or parent
 	// the command changed with it, with their Relations. Zero on a no-op. It reuses ChangeEvent
 	// so the changed tasks are never copied into a second shape.
@@ -295,7 +322,8 @@ type MoveTask struct {
 	// Parent, or After == Before (both set). Checks against stored state are ErrPrecondition: a
 	// neighbour that is unknown, deleted, not a sibling under the target parent or not on Day,
 	// neighbours that are not adjacent ignoring ID, equal neighbour ranks, or a new parent that
-	// is unknown, deleted, a subtask or done, or ID having subtasks while going under a parent.
+	// is unknown, deleted, a subtask or done, ID having subtasks or belonging to an active series
+	// while going under a parent.
 	// Reordering a subtask among its siblings (the parent unchanged) is allowed under a done
 	// parent.
 	After  domain.ID
@@ -312,7 +340,7 @@ type MoveTask struct {
 // NestTask is the command to make a top-level task the last subtask of another.
 type NestTask struct {
 	Client ClientID
-	// ID is the task to nest: a top-level task without subtasks.
+	// ID is the task to nest: a top-level task without subtasks, not in an active series.
 	ID domain.ID
 	// Parent is the new parent: a live top-level task that isn't done, other than ID.
 	Parent domain.ID
@@ -330,6 +358,24 @@ type SetCollapsed struct {
 	Client    ClientID
 	ID        domain.ID
 	Collapsed bool
+}
+
+// SetRecurrence is the command to make a task repeat, or to change the rule of its series.
+type SetRecurrence struct {
+	Client ClientID
+	ID     domain.ID
+	// Rule is the cadence to set; a rule that isn't domain.Rule.Valid is ErrInvalid.
+	Rule domain.Rule
+	// SeriesID is an optional client-chosen ID (a UUID) for a series this call creates, as
+	// AddTask.ID; empty means one is generated. One that was ever used, by a series row or any
+	// task's SeriesID, is ErrConflict. Ignored when the task's series is already active.
+	SeriesID domain.ID
+}
+
+// StopRecurrence is the command to end the series a task belongs to.
+type StopRecurrence struct {
+	Client ClientID
+	ID     domain.ID
 }
 
 // DeleteTask is the command to remove a task.
@@ -442,6 +488,11 @@ type ChangeEvent struct {
 	// Relations are the derived per-task state (links, blocked, active reminder) of every task in
 	// Upserted.
 	Relations map[domain.ID]Relations
+	// Series are the active series of every task in Upserted, plus every series the change
+	// created or changed, each once, as copies.
+	Series []domain.Series
+	// RemovedSeries are the series the change stopped.
+	RemovedSeries []domain.ID
 }
 
 // Store persists tasks. The core keeps the whole task graph in memory, so the store is only
@@ -455,6 +506,8 @@ type Store interface {
 	LoadLinks(ctx context.Context) ([]domain.Link, error)
 	// LoadReminders returns every stored reminder, including those of deleted tasks.
 	LoadReminders(ctx context.Context) ([]domain.Reminder, error)
+	// LoadSeries returns every stored series.
+	LoadSeries(ctx context.Context) ([]domain.Series, error)
 	// Apply persists a mutation atomically.
 	Apply(ctx context.Context, m Mutation) error
 }
@@ -476,6 +529,10 @@ type Mutation struct {
 	// ReminderRemove deletes the reminder of each task; an absent reminder is not an error.
 	// Removes are applied before upserts.
 	ReminderRemove []domain.ID
+	// SeriesUpsert stores series, each replacing the row with the same ID.
+	SeriesUpsert []domain.Series
+	// SeriesRemove deletes the series with each ID; an absent row is not an error.
+	SeriesRemove []domain.ID
 }
 
 // Clock tells the current time. Injected so day rules can be tested.

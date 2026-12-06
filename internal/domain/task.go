@@ -80,6 +80,9 @@ type Task struct {
 	// CompletedWithParent is set on a subtask that its parent's completion completed, so
 	// reopening the parent reopens exactly those. Any other phase change clears it.
 	CompletedWithParent bool
+	// SeriesID is the series the task is an occurrence of; "" for none. Kept after the series
+	// stops (its row is gone, so the task reads as plain).
+	SeriesID ID
 }
 
 // Done reports whether the task is completed.
@@ -189,4 +192,27 @@ func (t Task) Unnest(rank string, at time.Time) Task {
 	t.CompletedWithParent = false
 	t.UpdatedAt = at
 	return t
+}
+
+// Occurrence returns the next occurrence from template t: new id, parent, day and rank; title,
+// notes and priority copied, and the series for a top-level occurrence (a subtask copy, parent
+// set, carries none: only top-level tasks repeat); phase todo, postpone count 0, created and
+// updated at now, no completion. Used for the top-level occurrence and for each copied subtask.
+func (t Task) Occurrence(id, parent ID, day Day, rank string, now time.Time) Task {
+	series := t.SeriesID
+	if parent != "" {
+		series = ""
+	}
+	return Task{
+		ID:        id,
+		ParentID:  parent,
+		Day:       day,
+		Rank:      rank,
+		Title:     t.Title,
+		Notes:     t.Notes,
+		Priority:  t.Priority,
+		SeriesID:  series,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
 }

@@ -309,3 +309,43 @@ func TestUnnest(t *testing.T) {
 		})
 	}
 }
+
+func TestOccurrence(t *testing.T) {
+	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	done := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	template := Task{
+		ID: "t1", ParentID: "p0", Day: DayOf(created), Rank: "l", Title: "standup notes",
+		Notes: "- agenda", Priority: PriorityHigh, PostponeCount: 3, CreatedAt: created,
+		Collapsed: true, SeriesID: "s1",
+	}.Complete(done)
+	template.CompletedWithParent = true
+	next := NewDay(2026, 12, 2)
+	tests := []struct {
+		name   string
+		task   Task
+		parent ID
+	}{
+		{"done top-level occurrence", template, ""},
+		{"open template", template.Reopen(done), ""},
+		{"subtask copy", Task{ID: "c1", ParentID: "t1", Rank: "V", Title: "sub", Phase: PhaseDoing, CreatedAt: created}, "t2"},
+		// A former member nested while its series was stopped keeps its series id; its copies don't.
+		{"subtask copy of a former member", Task{ID: "c2", ParentID: "t1", Rank: "W", Title: "old", SeriesID: "s0", CreatedAt: created}, "t2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// New identity, place and history; title, notes and priority copied, and the series on
+			// a top-level occurrence only.
+			want := Task{
+				ID: "new", ParentID: tt.parent, Day: next, Rank: "x", Title: tt.task.Title,
+				Notes: tt.task.Notes, Priority: tt.task.Priority, CreatedAt: now, UpdatedAt: now,
+			}
+			if tt.parent == "" {
+				want.SeriesID = tt.task.SeriesID
+			}
+			if got := tt.task.Occurrence("new", tt.parent, next, "x", now); got != want {
+				t.Errorf("got  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}

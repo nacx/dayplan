@@ -30,16 +30,20 @@ import {
   Phase,
   PlannerService,
   Priority,
+  SeriesSchema,
   TaskLinkSchema,
   TaskSchema,
   WatchChangesResponseSchema,
   type GetSnapshotRequest,
   type SearchLinkCandidatesRequest,
+  type Series,
   type Task,
 } from "../../gen/dayplan/v1/planner_pb";
 import { addDays, dayKey, toPbDate } from "../day";
 import { keyboardDrop, planMove, type Drop } from "../order";
+import { DayOfWeek } from "../../gen/google/type/dayofweek_pb";
 import { rankBetween } from "../rank";
+import { cadenceText, ruleFromProto, ruleToProto } from "../recurrence";
 import { statusInfo } from "../status";
 import { ROLLBACK_NOTICE, TaskStore } from "./tasks.svelte";
 
@@ -2457,4 +2461,419 @@ describe("TaskStore.forDay", () => {
     new TaskStore(client).showCompleted = false;
     expect(new TaskStore(client).showCompleted).toBe(false);
   });
+});
+
+/** A step of seriesCore: each task's and series' state before and after it. */
+type SeriesStep = {
+  tasks: { id: string; before?: Task; after?: Task }[];
+  series: { id: string; before?: Series; after?: Series }[];
+};
+
+/**
+ * A fake core for repeating series, following internal/core/series.go: SetRecurrence changes the
+ * rule of the task's active series or creates one (under the client's series ID, else "srv")
+ * anchored on the task's day, and records nothing for the rule it has; StopRecurrence removes
+ * the series row (tasks keep their series ID) and records nothing for a plain task; completing
+ * or deleting a series' open occurrence generates the next one (`<id>+`, tomorrow) in the same
+ * step, and the prerequisite in `prereqs` of the task gains a link to it. Answers carry the
+ * series of their tasks; undo and redo replay a step and never generate. `failNext` fails the
+ * next SetRecurrence or StopRecurrence.
+ */
+function seriesCore(initial: Task[], active: Series[], prereqs: Record<string, string> = {}) {
+  const tasks = new Map(initial.map((t) => [t.id, t]));
+  const series = new Map(active.map((s) => [s.id, s]));
+  // Each series' open occurrence: its task with the latest day.
+  const open = new Map<string, string>();
+  for (const t of initial) if (t.seriesId) open.set(t.seriesId, t.id);
+  const core = {
+    tasks,
+    series,
+    revision: 1n,
+    failNext: false,
+    undo: [] as SeriesStep[],
+    redo: [] as SeriesStep[],
+  };
+  const fail = () => {
+    if (!core.failNext) return;
+    core.failNext = false;
+    throw new ConnectError("disk full", Code.Internal);
+  };
+  const seriesOf = (ts: (Task | undefined)[]) => [
+    ...new Set(ts.flatMap((t) => (t && series.has(t.seriesId) ? [series.get(t.seriesId)!] : []))),
+  ];
+  const apply = (step: SeriesStep, state: "before" | "after") => {
+    for (const t of step.tasks) {
+      if (t[state]) tasks.set(t.id, t[state]);
+      else tasks.delete(t.id);
+    }
+    for (const s of step.series) {
+      if (s[state]) series.set(s.id, s[state]);
+      else series.delete(s.id);
+    }
+  };
+  const record = (step: SeriesStep) => {
+    apply(step, "after");
+    core.revision++;
+    core.undo.push(step);
+    core.redo = [];
+  };
+  /** The step of task `id` changing to `after`, with the next occurrence it generates. */
+  const generating = (id: string, after: Task | undefined): SeriesStep => {
+    const t = tasks.get(id)!;
+    const step: SeriesStep = { tasks: [{ id, before: t, after }], series: [] };
+    if (!series.has(t.seriesId) || open.get(t.seriesId) !== id) return step;
+    const next = { ...t, id: `${id}+`, day: toPbDate(addDays(new Date(), 1)), phase: Phase.TODO };
+    step.tasks.push({ id: next.id, after: next });
+    open.set(t.seriesId, next.id);
+    const p = tasks.get(prereqs[id]);
+    if (p) {
+      const link = create(TaskLinkSchema, { taskId: next.id, role: LinkRole.BLOCKS });
+      step.tasks.push({ id: p.id, before: p, after: { ...p, links: [...p.links, link] } });
+    }
+    return step;
+  };
+  const precondition = (msg: string) => new ConnectError(msg, Code.FailedPrecondition);
+  const replay = (from: SeriesStep[], to: SeriesStep[], state: "before" | "after") => {
+    const s = from.pop();
+    if (!s) return { revision: core.revision };
+    to.push(s);
+    apply(s, state);
+    core.revision++;
+    const upserted = s.tasks.flatMap((t) => (t[state] ? [t[state]] : []));
+    return {
+      revision: core.revision,
+      upserted,
+      removedIds: s.tasks.filter((t) => !t[state]).map((t) => t.id),
+      series: s.series.flatMap((r) => (r[state] ? [r[state]] : [])),
+      removedSeriesIds: s.series.filter((r) => !r[state]).map((r) => r.id),
+    };
+  };
+  const handlers: Partial<ServiceImpl<typeof PlannerService>> = {
+    getSnapshot: () => ({
+      tasks: [...tasks.values()],
+      series: seriesOf([...tasks.values()]),
+      revision: core.revision,
+    }),
+    setRecurrence: (req) => {
+      fail();
+      const t = tasks.get(req.taskId)!;
+      if (t.parentId) throw precondition("subtask");
+      const cur = series.get(t.seriesId);
+      const recurrence = req.recurrence!;
+      if (cur && JSON.stringify(cur.recurrence) === JSON.stringify(recurrence))
+        return { task: t, revision: core.revision };
+      if (cur) {
+        const changed = { ...cur, recurrence };
+        record({ tasks: [], series: [{ id: cur.id, before: cur, after: changed }] });
+        return { task: t, revision: core.revision, series: [changed] };
+      }
+      const s = create(SeriesSchema, { id: req.seriesId || "srv", recurrence, anchor: t.day });
+      const after = { ...t, seriesId: s.id };
+      open.set(s.id, t.id);
+      record({ tasks: [{ id: t.id, before: t, after }], series: [{ id: s.id, after: s }] });
+      return { task: after, revision: core.revision, series: [s] };
+    },
+    stopRecurrence: (req) => {
+      fail();
+      const t = tasks.get(req.taskId)!;
+      const cur = series.get(t.seriesId);
+      if (!cur) return { task: t, revision: core.revision };
+      record({ tasks: [], series: [{ id: cur.id, before: cur }] });
+      return { task: t, revision: core.revision, removedSeriesIds: [cur.id] };
+    },
+    completeTask: (req) => {
+      const t = tasks.get(req.taskId)!;
+      const step = generating(t.id, { ...t, phase: Phase.DONE });
+      record(step);
+      const upserted = step.tasks.map((c) => c.after!);
+      return {
+        task: tasks.get(t.id),
+        revision: core.revision,
+        upserted,
+        series: seriesOf(upserted),
+      };
+    },
+    deleteTask: (req) => {
+      const step = generating(req.taskId, undefined);
+      record(step);
+      const upserted = step.tasks.slice(1).map((c) => c.after!);
+      return {
+        revision: core.revision,
+        removedIds: [req.taskId],
+        upserted,
+        series: seriesOf(upserted),
+      };
+    },
+    undo: () => replay(core.undo, core.redo, "before"),
+    redo: () => replay(core.redo, core.undo, "after"),
+  };
+  return { core, handlers };
+}
+
+describe("TaskStore series", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const daily = create(SeriesSchema, {
+    id: "s1",
+    recurrence: ruleToProto({ kind: "daily" }),
+    anchor: today,
+  });
+  const repeating = (id: string, rank: string, seriesId = "s1") => ({
+    ...task(id, rank),
+    seriesId,
+  });
+  /** How task `t` repeats in `series`: its cadence text, or "plain". */
+  const cadence = (t: Task, series: ReadonlyMap<string, Series>) => {
+    const s = t.parentId ? undefined : series.get(t.seriesId);
+    return s ? cadenceText(ruleFromProto(s.recurrence)!) : "plain";
+  };
+  /** Each task as `id/phase/cadence[/links]`, sorted by ID. */
+  const shown = (tasks: Map<string, Task>, series: ReadonlyMap<string, Series>) =>
+    [...tasks.values()]
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((t) => {
+        const links = t.links.map((l) => l.taskId).join(",");
+        const phase = t.phase === Phase.DONE ? "done" : "todo";
+        return `${t.id}/${phase}/${cadence(t, series)}${links ? `/${links}` : ""}`;
+      });
+  /** A store over seriesCore, with the series IDs it sends in SetRecurrence. */
+  async function setup(...args: Parameters<typeof seriesCore>) {
+    const fake = seriesCore(...args);
+    const sent: string[] = [];
+    const { store } = await startedStore([], {
+      ...fake.handlers,
+      setRecurrence: (req, ctx) => {
+        sent.push(req.seriesId);
+        return fake.handlers.setRecurrence!(req, ctx);
+      },
+    });
+    const { core } = fake;
+    const view = () => shown(store.tasks, store.series);
+    const matchesCore = () =>
+      vi.waitFor(() => expect(view()).toEqual(shown(core.tasks, core.series)));
+    const label = (id: string) => {
+      const s = store.seriesOf(store.tasks.get(id)!);
+      return s ? cadenceText(ruleFromProto(s.recurrence)!) : "plain";
+    };
+    return { store, core, sent, view, matchesCore, label };
+  }
+
+  it("fold series from snapshot pages and events; a task outside them is plain", async () => {
+    const events = eventQueue();
+    const weekly = create(SeriesSchema, {
+      id: "s2",
+      recurrence: ruleToProto({ kind: "weekly", days: [DayOfWeek.MONDAY, DayOfWeek.THURSDAY] }),
+    });
+    const transport = createRouterTransport(({ service }) => {
+      service(PlannerService, {
+        getSnapshot: (req) =>
+          req.pageToken === ""
+            ? {
+                tasks: [repeating("a", "1"), repeating("x", "5", "gone")],
+                related: [repeating("r", "6", "s2")],
+                series: [daily],
+                revision: 1n,
+                nextPageToken: "p2",
+              }
+            : {
+                tasks: [repeating("b", "2", "s2"), { ...repeating("sub", "1"), parentId: "a" }],
+                series: [weekly, daily],
+                revision: 1n,
+              },
+        watchChanges: (_req, ctx) => events.stream(ctx.signal),
+      });
+    });
+    const store = new TaskStore(createClient(PlannerService, transport));
+    await store.start();
+    await vi.waitFor(() => expect(store.tasks.has("b")).toBe(true));
+    const labels = () =>
+      [...store.tasks.values()].map((t) => `${t.id} ${cadence(t, store.series)}`);
+    expect(labels()).toEqual(["a daily", "x plain", "r Mon Thu", "b Mon Thu", "sub plain"]);
+    expect(store.seriesOf(store.tasks.get("a")!)).toEqual(daily);
+    expect(store.seriesOf(store.tasks.get("x")!)).toBeUndefined(); // its series isn't listed
+    expect(store.seriesOf(store.tasks.get("sub")!)).toBeUndefined(); // subtasks never repeat
+    expect(store.seriesOf(task("plain", "1"))).toBeUndefined();
+
+    // Another client stops s1 and changes s2's rule.
+    const monthly = { ...weekly, recurrence: ruleToProto({ kind: "monthly", day: 15 }) };
+    events.push({ revision: 2n, removedSeriesIds: ["s1"] });
+    events.push({ revision: 3n, series: [monthly] });
+    await vi.waitFor(() => expect(store.revision).toBe(3n));
+    expect(labels()).toEqual(["a plain", "x plain", "r monthly 15", "b monthly 15", "sub plain"]);
+    expect(store.tasks.get("a")?.seriesId).toBe("s1"); // tasks keep their series ID
+    store.stop();
+  });
+
+  it("show a new series at once under the ID they send, and undo and redo it", async () => {
+    const { store, core, sent, matchesCore, label } = await setup([task("a", "1")], []);
+    store.setRecurrence("a", { kind: "daily" });
+    expect(label("a")).toBe("daily");
+    const id = store.tasks.get("a")!.seriesId;
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(store.series.get(id)?.anchor).toEqual(today);
+    await matchesCore();
+    expect(sent).toEqual([id]);
+    expect(core.series.has(id)).toBe(true);
+
+    store.undo();
+    expect(label("a")).toBe("plain");
+    expect(store.tasks.get("a")?.seriesId).toBe("");
+    await matchesCore();
+    store.redo();
+    expect(label("a")).toBe("daily");
+    expect(store.tasks.get("a")?.seriesId).toBe(id);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("change and stop a series' rule at once, one step each", async () => {
+    const { store, core, matchesCore, label } = await setup([repeating("a", "1")], [daily]);
+    store.setRecurrence("a", { kind: "weekly", days: [DayOfWeek.THURSDAY, DayOfWeek.MONDAY] });
+    expect(label("a")).toBe("Mon Thu");
+    expect([...store.series.keys()]).toEqual(["s1"]);
+    store.stopRecurrence("a");
+    expect(label("a")).toBe("plain");
+    expect(store.tasks.get("a")?.seriesId).toBe("s1");
+    expect(store.series.size).toBe(0);
+    await matchesCore();
+    expect(core.undo).toHaveLength(2);
+
+    store.undo();
+    expect(label("a")).toBe("Mon Thu");
+    store.undo();
+    expect(label("a")).toBe("daily");
+    await matchesCore();
+    store.redo();
+    store.redo();
+    expect(label("a")).toBe("plain");
+    await matchesCore();
+    store.stop();
+  });
+
+  it("re-key to the core's series when the task's series was already active there", async () => {
+    const fake = seriesCore([repeating("a", "1")], [daily]);
+    // The view hasn't heard of s1 yet (no change event), so the store predicts a new series.
+    const { store } = await startedStore([], {
+      ...fake.handlers,
+      getSnapshot: () => ({ tasks: [repeating("a", "1")], revision: 1n }),
+    });
+    const a = () => store.tasks.get("a")!;
+    expect(store.seriesOf(a())).toBeUndefined();
+    store.setRecurrence("a", { kind: "everyNDays", n: 3 });
+    const predicted = a().seriesId;
+    expect(predicted).not.toBe("s1");
+    expect(cadence(a(), store.series)).toBe("every 3d");
+
+    await vi.waitFor(() => expect(a().seriesId).toBe("s1"));
+    expect([...store.series.keys()]).toEqual(["s1"]); // the prediction is gone
+    expect(cadence(a(), store.series)).toBe("every 3d");
+    expect(fake.core.series.get("s1")?.recurrence).toEqual(
+      ruleToProto({ kind: "everyNDays", n: 3 }),
+    );
+
+    store.undo();
+    await vi.waitFor(() => expect(cadence(a(), store.series)).toBe("daily"));
+    expect([...store.series.keys()]).toEqual(["s1"]);
+    store.redo(); // predicted with the core's series, not the one the store chose
+    expect(cadence(a(), store.series)).toBe("every 3d");
+    expect([...store.series.keys()]).toEqual(["s1"]);
+    expect(a().seriesId).toBe("s1");
+    await vi.waitFor(() => expect(fake.core.undo).toHaveLength(1));
+    expect([...store.series.keys()]).toEqual(["s1"]);
+    store.stop();
+  });
+
+  it("roll back a set or a stop the core rejects, with the notice and no step", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const initial = [task("a", "1"), repeating("b", "2")];
+    const { store, core, view, label } = await setup(initial, [daily]);
+    const before = view();
+
+    core.failNext = true;
+    store.setRecurrence("a", { kind: "monthly", day: 15 });
+    expect(label("a")).toBe("monthly 15");
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
+    expect(label("a")).toBe("plain");
+    expect(store.tasks.get("a")?.seriesId).toBe("");
+
+    core.failNext = true;
+    store.stopRecurrence("b");
+    expect(label("b")).toBe("plain");
+    await vi.waitFor(() => expect(label("b")).toBe("daily"));
+    expect(view()).toEqual(before);
+
+    store.undo(); // nothing to undo
+    expect(view()).toEqual(before);
+    await vi.waitFor(() => expect(core.undo).toHaveLength(0));
+    expect(core.revision).toBe(1n);
+    store.stop();
+  });
+
+  it("adopt the occurrence a completion generates: undo removes it, redo restores it", async () => {
+    const { store, core, view, matchesCore } = await seriesStore();
+    store.complete("a");
+    expect(view()).toEqual(["a/done/daily", "p/todo/plain/a"]); // not predicted
+    await matchesCore();
+    const generated = ["a/done/daily", "a+/todo/daily", "p/todo/plain/a,a+"];
+    expect(view()).toEqual(generated);
+
+    store.undo(); // predicted from the mirror, which took the occurrence and p into the step
+    expect(view()).toEqual(["a/todo/daily", "p/todo/plain/a"]);
+    await matchesCore();
+    store.redo();
+    expect(view()).toEqual(generated); // the same ID
+    await matchesCore();
+    store.stop();
+  });
+
+  it("adopt the next occurrence a deletion generates", async () => {
+    const { store, view, matchesCore } = await seriesStore();
+    store.remove("a");
+    expect(view()).toEqual(["p/todo/plain/a"]);
+    await matchesCore();
+    expect(view()).toEqual(["a+/todo/daily", "p/todo/plain/a,a+"]);
+
+    store.undo();
+    expect(view()).toEqual(["a/todo/daily", "p/todo/plain/a"]);
+    await matchesCore();
+    store.redo();
+    expect(view()).toEqual(["a+/todo/daily", "p/todo/plain/a,a+"]);
+    await matchesCore();
+    store.stop();
+  });
+
+  it("say which tasks may repeat and by what rule", async () => {
+    const done = { ...task("d", "3"), phase: Phase.DONE };
+    const doneRepeating = { ...repeating("e", "4"), phase: Phase.DONE };
+    const sub = { ...repeating("s", "1"), parentId: "a" };
+    const { store } = await setup(
+      [repeating("a", "1"), task("b", "2"), done, doneRepeating, sub],
+      [daily],
+    );
+    const may = (id: string) => store.mayRepeat(store.tasks.get(id)!);
+    expect(["a", "b", "d", "e", "s"].map(may)).toEqual([true, true, false, true, false]);
+    expect(store.ruleOf(store.tasks.get("a")!)).toEqual({ kind: "daily" });
+    expect(store.ruleOf(store.tasks.get("b")!)).toBeUndefined();
+    expect(store.ruleOf(store.tasks.get("s")!)).toBeUndefined(); // subtasks never repeat
+    store.stop();
+  });
+
+  it("predict no nest or move under a parent for a task of an active series", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { store, view } = await setup([repeating("a", "1"), task("p", "2")], [daily]);
+    const before = view();
+    const parentOf = () => store.tasks.get("a")?.parentId;
+    store.nest("a", "p");
+    expect(parentOf()).toBe("");
+    store.move("a", { day: today, rank: rankBetween("", ""), parent: "p" });
+    expect(parentOf()).toBe("");
+    expect(view()).toEqual(before);
+    store.stop();
+  });
+
+  /** Daily task a, the open occurrence of s1, blocked by p. */
+  async function seriesStore() {
+    const blocks = create(TaskLinkSchema, { taskId: "a", role: LinkRole.BLOCKS });
+    const p = { ...task("p", "2"), links: [blocks] };
+    return setup([repeating("a", "1"), p], [daily], { a: "p" });
+  }
 });

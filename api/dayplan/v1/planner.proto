@@ -21,6 +21,7 @@ import "google/api/annotations.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "google/type/date.proto";
+import "google/type/dayofweek.proto";
 
 // PlannerService is the application API of dayplan. Every consumer (the desktop UI today; a
 // phone/web UI or a CLI later) talks to the core only through this service.
@@ -34,8 +35,12 @@ import "google/type/date.proto";
 //     command changed nothing and recorded no undo step.
 //   - Tasks whose links or blocked state change as a consequence of a command (e.g. dependents
 //     of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
-//     command's response carries only its own tasks and the subtasks or parent it changed with
-//     them.
+//     command's response carries its own tasks, the subtasks or parent it changed with them and
+//     a generated next occurrence, plus the repeating series of those tasks (series) and the
+//     series it stopped (removed_series_ids). SearchLinkCandidates carries no series.
+//   - A task repeats while its series is listed: clients keep series by id beside tasks, add or
+//     replace the ones in series and drop the ones in removed_series_ids. A task keeps its
+//     series_id after its series stops, and then reads as a plain task.
 //   - Reminders are instants (google.protobuf.Timestamp) kept to the minute; delivered ones are
 //     consumed.
 //   - Subtasks nest one level deep: a subtask's parent is a top-level task on the same day, and
@@ -48,7 +53,8 @@ service PlannerService {
   // unfinished tasks from earlier days (carried over), and tasks completed within the range
   // whatever their day. Pages follow the order (day, rank, id). Every page carries the current
   // revision; a client watches first, pages to the end, then applies the events newer than the
-  // first page's revision.
+  // first page's revision. Every page carries the repeating series of its tasks and related
+  // tasks.
   // Errors: INVALID_ARGUMENT for a bad range or page token.
   rpc GetSnapshot(GetSnapshotRequest) returns (GetSnapshotResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -89,7 +95,10 @@ service PlannerService {
   // CompleteTask marks a task done now. Its day and creation time never change. Completing a
   // done task is a no-op: it keeps its completed_at, records no undo step and returns the
   // unchanged revision. Its dependents' blocked state changes are delivered through
-  // WatchChanges.
+  // WatchChanges. When the task is the open occurrence of a repeating series, the
+  // command also creates the next occurrence (with copies of its subtasks, reopened, and of the
+  // links it is blocked by or depends on) on the first cadence day after both today and the
+  // task's day; upserted carries it. Undo removes it.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
   rpc CompleteTask(CompleteTaskRequest) returns (CompleteTaskResponse) {
     option (google.api.http) = {
@@ -144,9 +153,10 @@ service PlannerService {
 
   // SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
   // (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
-  // subtask rules as CompleteTask and UncompleteTask. Setting the phase a task already has is a
-  // no-op: it records no undo step and returns the unchanged revision. Each change is its own undo
-  // step.
+  // subtask rules as CompleteTask and UncompleteTask; PHASE_DONE on the open occurrence of a
+  // repeating series also creates the next occurrence, as CompleteTask does. Setting the phase a
+  // task already has is a no-op: it records no undo step and returns the unchanged revision. Each
+  // change is its own undo step.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
   rpc SetPhase(SetPhaseRequest) returns (SetPhaseResponse) {
     option (google.api.http) = {
@@ -172,9 +182,10 @@ service PlannerService {
   // order or tree: a neighbour unknown, deleted, not a sibling under the target parent or on
   // another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
   // not fix until ranks are rebalanced), or a new parent that is unknown, deleted, a subtask or
-  // done, or a task with subtasks placed under a parent. Reordering a subtask among its
-  // siblings under its current parent is allowed even when that parent is done. Otherwise a
-  // client seeing FAILED_PRECONDITION should refresh its view and retry.
+  // done, a task with subtasks placed under a parent, or a task of a repeating series placed
+  // under a parent. Reordering a subtask among its siblings under its current parent is allowed
+  // even when that parent is done. Otherwise a client seeing FAILED_PRECONDITION should refresh
+  // its view and retry.
   rpc MoveTask(MoveTaskRequest) returns (MoveTaskResponse) {
     option (google.api.http) = {
       post: "/v1/tasks/{task_id}:move"
@@ -184,7 +195,10 @@ service PlannerService {
 
   // DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
   // unchanged, with their links. While a task is deleted its links are hidden and don't block;
-  // the changes to the linked tasks are delivered through WatchChanges.
+  // the changes to the linked tasks are delivered through WatchChanges. When the task is the open
+  // occurrence of a repeating series, the command also creates the next occurrence (with copies
+  // of its subtasks, reopened, and of the links it is blocked by or depends on) on the first
+  // cadence day after both today and the task's day; upserted carries it. Undo removes it.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
   rpc DeleteTask(DeleteTaskRequest) returns (DeleteTaskResponse) {
     option (google.api.http) = {delete: "/v1/tasks/{task_id}"};
@@ -195,7 +209,9 @@ service PlannerService {
   // Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
   // reverted against the current state; FAILED_PRECONDITION when reverting it would create a
   // cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
-  // parent since). A failed undo keeps the step.
+  // parent since), when the series' open occurrence is no longer a live top-level task, or when
+  // it would make a task of a repeating series a subtask (e.g. undoing a stop after another
+  // client deleted the open occurrence). A failed undo keeps the step.
   rpc Undo(UndoRequest) returns (UndoResponse) {
     option (google.api.http) = {
       post: "/v1/history:undo"
@@ -207,7 +223,9 @@ service PlannerService {
   // client clears what can be redone.
   // Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
   // re-applied against the current state; FAILED_PRECONDITION when re-applying it would create
-  // a cycle of BLOCKED_BY links or break the subtask rules. A failed redo keeps the step.
+  // a cycle of BLOCKED_BY links or break the subtask rules, when the series' open occurrence is
+  // no longer a live top-level task, or when it would make a task of a repeating series a
+  // subtask. A failed redo keeps the step.
   rpc Redo(RedoRequest) returns (RedoResponse) {
     option (google.api.http) = {
       post: "/v1/history:redo"
@@ -267,7 +285,8 @@ service PlannerService {
   // from any day, other than the task itself, whose title contains the query (case-insensitive),
   // closest to the given day first. Leading and trailing whitespace in the query is ignored; a
   // blank query returns the given day's tasks, carried-over ones included, in list order. Returns
-  // at most 20 tasks; it is a bounded type-ahead, not a list.
+  // at most 20 tasks; it is a bounded type-ahead, not a list. Unlike other responses, it carries
+  // no series: candidates don't show whether they repeat.
   // Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
   rpc SearchLinkCandidates(SearchLinkCandidatesRequest) returns (SearchLinkCandidatesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -277,8 +296,8 @@ service PlannerService {
   // NestTask makes a top-level task the last subtask of another top-level task. The task takes
   // its parent's day; a collapsed parent is expanded. Undoable as one step.
   // Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
-  // unknown or deleted task; FAILED_PRECONDITION when the task is a subtask or has subtasks, or
-  // the parent is unknown, deleted, a subtask or done.
+  // unknown or deleted task; FAILED_PRECONDITION when the task is a subtask, has subtasks or
+  // belongs to a repeating series, or the parent is unknown, deleted, a subtask or done.
   rpc NestTask(NestTaskRequest) returns (NestTaskResponse) {
     option (google.api.http) = {
       post: "/v1/tasks/{task_id}:nest"
@@ -341,6 +360,35 @@ service PlannerService {
   // they fit every watcher's 64-reminder buffer; a watcher that stays full while reminders wait
   // is dropped with ABORTED, and misses those sent to other watchers until it watches again.
   rpc WatchReminders(WatchRemindersRequest) returns (stream WatchRemindersResponse);
+
+  // SetRecurrence makes a top-level task repeat, or changes the rule of the series it belongs to.
+  // The task's day never changes. A new series is anchored on the task's day; a changed rule is
+  // anchored on the day of the series' open occurrence. Setting the current rule is a no-op: it
+  // records no undo step and returns the unchanged revision.
+  // The response always carries the task (on a new series, with its series_id changed), and
+  // carries the series unless the call is a no-op.
+  // Errors: INVALID_ARGUMENT for a malformed client, task or series id, or an invalid rule;
+  // NOT_FOUND for an unknown or deleted task; ALREADY_EXISTS for a series_id that was ever used;
+  // FAILED_PRECONDITION for a subtask, or a completed task that is not in a repeating series.
+  rpc SetRecurrence(SetRecurrenceRequest) returns (SetRecurrenceResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:setRecurrence"
+      body: "*"
+    };
+  }
+
+  // StopRecurrence ends the series the task belongs to: no more occurrences are generated and
+  // every task of the series becomes a plain task: the response and the change event list the
+  // series in removed_series_ids, and the tasks keep their series_id. A task that is not in a
+  // repeating series is a no-op: it records no undo step and returns the unchanged revision.
+  // Errors: INVALID_ARGUMENT for a malformed client or task id; NOT_FOUND for an unknown or
+  // deleted task.
+  rpc StopRecurrence(StopRecurrenceRequest) returns (StopRecurrenceResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:stopRecurrence"
+      body: "*"
+    };
+  }
 }
 
 // Priority of a task. Unspecified means no priority.
@@ -426,8 +474,9 @@ message Task {
   Priority priority = 7;
   // Status of the task; see Phase.
   Phase phase = 8;
-  // snoozed_until is deprecated and never set.
-  google.type.Date snoozed_until = 9 [deprecated = true];
+  // snoozed_until (9) was removed with snoozing.
+  reserved 9;
+  reserved "snoozed_until";
   // Number of times the task was postponed to a later day.
   int32 postpone_count = 10;
   // When the task was created. Never changes.
@@ -453,6 +502,87 @@ message Task {
   // remind_at is the task's pending reminder, unset when it has none or is completed; removed
   // once delivered (consumed). Output only; ignored in requests. Set it with SetReminder.
   google.protobuf.Timestamp remind_at = 18;
+  // Series the task was created in or added to; empty for a task that never repeated. The task
+  // repeats while that series exists: every response (except link candidates and a no-op
+  // SetRecurrence), snapshot page and change event that carries the task also carries its series
+  // in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+  // id. Output only; ignored in requests.
+  string series_id = 19;
+}
+
+// Recurrence is the cadence of a repeating series. Days are calendar days without a time zone.
+message Recurrence {
+  // Daily repeats every day.
+  message Daily {}
+  // Weekdays repeats Monday to Friday.
+  message Weekdays {}
+  // Weekly repeats on the chosen days of the week.
+  message Weekly {
+    // Days of the week, at least one, without repeats, in any order. Responses list them Monday
+    // to Sunday.
+    repeated google.type.DayOfWeek days = 1 [(buf.validate.field).repeated = {
+      min_items: 1
+      max_items: 7
+      unique: true
+      items: {
+        enum: {
+          defined_only: true
+          not_in: [0]
+        }
+      }
+    }];
+  }
+  // EveryNDays repeats every n days, counted from the anchor.
+  message EveryNDays {
+    // Days between occurrences, 1 to 365.
+    int32 n = 1 [(buf.validate.field).int32 = {
+      gte: 1
+      lte: 365
+    }];
+  }
+  // EveryNWeeks repeats every n weeks on the anchor's day of the week.
+  message EveryNWeeks {
+    // Weeks between occurrences, 1 to 52.
+    int32 n = 1 [(buf.validate.field).int32 = {
+      gte: 1
+      lte: 52
+    }];
+  }
+  // Monthly repeats on a day of the month; in a shorter month, on its last day.
+  message Monthly {
+    // Day of the month, 1 to 31.
+    int32 day_of_month = 1 [(buf.validate.field).int32 = {
+      gte: 1
+      lte: 31
+    }];
+  }
+  // Cadence of the series. Exactly one is set.
+  oneof cadence {
+    option (buf.validate.oneof).required = true;
+    // Every day.
+    Daily daily = 1;
+    // Monday to Friday.
+    Weekdays weekdays = 2;
+    // On chosen days of the week.
+    Weekly weekly = 3;
+    // Every n days.
+    EveryNDays every_n_days = 4;
+    // Every n weeks.
+    EveryNWeeks every_n_weeks = 5;
+    // On a day of the month.
+    Monthly monthly = 6;
+  }
+}
+
+// Series is a repeating series: the tasks whose series_id is its id repeat by its cadence.
+message Series {
+  // Server- or client-assigned ID (UUID).
+  string id = 1;
+  // Cadence of the series.
+  Recurrence recurrence = 2;
+  // Day every-n rules count from: the task's day when the series was created, or the open
+  // occurrence's day at the last rule change.
+  google.type.Date anchor = 3;
 }
 
 // GetSnapshotRequest selects a page of the tasks in a range of days.
@@ -481,6 +611,8 @@ message GetSnapshotResponse {
   // task may appear in several pages. Bounded by the links of the page's tasks (not by
   // page_size); BenchmarkSnapshot with links guards the budget.
   repeated Task related = 4;
+  // Repeating series of the tasks and related tasks in this page, each once.
+  repeated Series series = 5;
 }
 
 // AddTaskRequest creates a task.
@@ -538,6 +670,9 @@ message AddTaskResponse {
   Task task = 1;
   // Revision after the change.
   uint64 revision = 2;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 3;
 }
 
 // UpdateTaskRequest changes the free-text fields of a task named by update_mask.
@@ -587,6 +722,9 @@ message UpdateTaskResponse {
   Task task = 1;
   // Revision after the change.
   uint64 revision = 2;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 3;
 }
 
 // CompleteTaskRequest marks a task done.
@@ -607,10 +745,14 @@ message CompleteTaskResponse {
   // Revision after the command; unchanged when the task was already done (no undo step).
   uint64 revision = 2;
   // Tasks the command changed: the task and every subtask or parent it changed with it, in
-  // their new state, with their links and blocked state. It may also include tasks whose links
-  // or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
-  // which WatchChanges delivers too. Empty when nothing changed.
+  // their new state, with their links and blocked state, and the next occurrence it generated
+  // (with its subtasks, and the prerequisites whose links now include it). It may also include
+  // tasks whose links or blocked state changed as a consequence (e.g. the dependents of a
+  // completed blocker), which WatchChanges delivers too. Empty when nothing changed.
   repeated Task upserted = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
 }
 
 // UncompleteTaskRequest marks a done task as not done.
@@ -635,6 +777,9 @@ message UncompleteTaskResponse {
   // or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
   // which WatchChanges delivers too. Empty when nothing changed.
   repeated Task upserted = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
 }
 
 // StartTaskRequest marks a task in progress.
@@ -659,6 +804,9 @@ message StartTaskResponse {
   // or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
   // which WatchChanges delivers too. Empty when nothing changed.
   repeated Task upserted = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
 }
 
 // StopTaskRequest marks a task in progress as not started.
@@ -683,6 +831,9 @@ message StopTaskResponse {
   // or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
   // which WatchChanges delivers too. Empty when nothing changed.
   repeated Task upserted = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
 }
 
 // SetPriorityRequest sets or clears the priority of a task.
@@ -708,6 +859,9 @@ message SetPriorityResponse {
   Task task = 1;
   // Revision after the command; unchanged when the task already had that priority (no undo step).
   uint64 revision = 2;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 3;
 }
 
 // SetPhaseRequest sets the phase of a task.
@@ -733,10 +887,14 @@ message SetPhaseResponse {
   // Revision after the command; unchanged when the phase was already the requested one.
   uint64 revision = 2;
   // Tasks the command changed: the task and every subtask or parent it changed with it, in
-  // their new state, with their links and blocked state. It may also include tasks whose links
-  // or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
-  // which WatchChanges delivers too. Empty when nothing changed.
+  // their new state, with their links and blocked state, and the next occurrence a PHASE_DONE
+  // generated (as in CompleteTaskResponse). It may also include tasks whose links or blocked
+  // state changed as a consequence (e.g. the dependents of a completed blocker), which
+  // WatchChanges delivers too. Empty when nothing changed.
   repeated Task upserted = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
 }
 
 // MoveTaskRequest places a task in a day's order.
@@ -811,6 +969,9 @@ message MoveTaskResponse {
   // or blocked state changed as a consequence (e.g. the dependents of a completed blocker),
   // which WatchChanges delivers too. Empty when nothing changed.
   repeated Task upserted = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
 }
 
 // DeleteTaskRequest removes a task.
@@ -830,6 +991,12 @@ message DeleteTaskResponse {
   uint64 revision = 1;
   // Tasks removed: the task and its subtasks.
   repeated string removed_ids = 2;
+  // Tasks created or changed by the delete: the next occurrence when the deleted task was the open
+  // occurrence of a repeating series, with its subtasks, and the tasks its copied links join.
+  // Empty otherwise.
+  repeated Task upserted = 3;
+  // Repeating series of the tasks in upserted, each once.
+  repeated Series series = 4;
 }
 
 // UndoRequest reverts the most recent undoable command of a client.
@@ -850,6 +1017,11 @@ message UndoResponse {
   repeated string removed_ids = 2;
   // Revision after the undo; unchanged when there was nothing to undo.
   uint64 revision = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
+  // Series stopped by this change; their tasks no longer repeat.
+  repeated string removed_series_ids = 5;
 }
 
 // RedoRequest re-applies the most recently undone command of a client.
@@ -870,6 +1042,11 @@ message RedoResponse {
   repeated string removed_ids = 2;
   // Revision after the redo; unchanged when there was nothing to redo.
   uint64 revision = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
+  // Series stopped by this change; their tasks no longer repeat.
+  repeated string removed_series_ids = 5;
 }
 
 // WatchChangesRequest subscribes to the change stream. It has no parameters.
@@ -886,6 +1063,11 @@ message WatchChangesResponse {
   repeated Task upserted = 3;
   // Tasks removed by the change.
   repeated string removed_ids = 4;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 5;
+  // Series stopped by this change; their tasks no longer repeat.
+  repeated string removed_series_ids = 6;
 }
 
 // GetPendingCountRequest asks for the current pending count. It has no fields.
@@ -936,6 +1118,9 @@ message LinkTasksResponse {
   repeated Task upserted = 1;
   // Revision after the command; unchanged when the link already existed (no undo step).
   uint64 revision = 2;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 3;
 }
 
 // UnlinkTasksRequest removes the link between task_id and other_task_id, in either direction.
@@ -962,6 +1147,9 @@ message UnlinkTasksResponse {
   repeated Task upserted = 1;
   // Revision after the command; unchanged when there was no link (no undo step).
   uint64 revision = 2;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 3;
 }
 
 // SearchLinkCandidatesRequest asks which tasks task_id can be linked to.
@@ -1030,6 +1218,9 @@ message NestTaskResponse {
   // new state, with their links and blocked state. Tasks whose blocked state changed as a
   // consequence arrive through WatchChanges.
   repeated Task upserted = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
 }
 
 // UnnestTaskRequest makes a subtask top-level.
@@ -1052,6 +1243,9 @@ message UnnestTaskResponse {
   // Tasks the command changed, in their new state, with their links and blocked state. Tasks
   // whose blocked state changed as a consequence arrive through WatchChanges.
   repeated Task upserted = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
 }
 
 // SetCollapsedRequest shows or hides a task's subtasks in views.
@@ -1074,6 +1268,62 @@ message SetCollapsedResponse {
   Task task = 1;
   // Revision after the command; unchanged when the task already had that value.
   uint64 revision = 2;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 3;
+}
+
+// SetRecurrenceRequest sets or changes the cadence of a task's series.
+message SetRecurrenceRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task to make repeat, or any task of the series to change.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+  // Cadence to set.
+  Recurrence recurrence = 3 [(buf.validate.field).required = true];
+  // Optional client-chosen ID (UUID) for a series this call creates, so the client can refer to
+  // it before the response arrives. Empty means the server generates one. Ignored when the task's
+  // series already exists: the response's task.series_id names the series in effect, so a retry
+  // after success is a no-op. An ID that was ever used by another series is ALREADY_EXISTS.
+  string series_id = 4 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+}
+
+// SetRecurrenceResponse is the task with its series' cadence.
+message SetRecurrenceResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the cadence was already set (no undo step).
+  uint64 revision = 2;
+  // Repeating series of the task in this message (and the series the command created or
+  // changed), each once. Empty on a no-op.
+  repeated Series series = 3;
+}
+
+// StopRecurrenceRequest ends the series a task belongs to.
+message StopRecurrenceRequest {
+  // Client issuing the command.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Any task of the series to stop.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// StopRecurrenceResponse is the task after its series stopped.
+message StopRecurrenceResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task was not repeating (no undo step).
+  uint64 revision = 2;
+  // Series stopped by this change; their tasks no longer repeat. Empty on a no-op.
+  repeated string removed_series_ids = 3;
 }
 
 // SetReminderRequest asks to set a task's reminder.
@@ -1099,6 +1349,8 @@ message SetReminderResponse {
   Task task = 1;
   // revision is the change's revision (the current one for a no-op).
   uint64 revision = 2;
+  // series is the task's repeating series, if any.
+  repeated Series series = 3;
 }
 
 // ClearReminderRequest asks to remove a task's reminder.
@@ -1118,6 +1370,8 @@ message ClearReminderResponse {
   Task task = 1;
   // revision is the change's revision (the current one for a no-op).
   uint64 revision = 2;
+  // series is the task's repeating series, if any.
+  repeated Series series = 3;
 }
 
 // WatchRemindersRequest has no fields.

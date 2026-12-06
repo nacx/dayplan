@@ -48,9 +48,9 @@ func TestAC9_UndoAndRedoLinkChanges(t *testing.T) {
 			harness.WantBlocked(t, what+" (response)", got, want.blocked)
 		}
 		s := all(t, c)
-		wantLinks(t, what, s.task(t, b.GetId()), want.b)
-		wantLinks(t, what, s.task(t, a.GetId()), want.a)
-		harness.WantBlocked(t, what, s.task(t, b.GetId()), want.blocked)
+		wantLinks(t, what, s.Task(t, b.GetId()), want.b)
+		wantLinks(t, what, s.Task(t, a.GetId()), want.a)
+		harness.WantBlocked(t, what, s.Task(t, b.GetId()), want.blocked)
 	}
 
 	check("link", hard, harness.Link(t, c, clientA, b.GetId(), a.GetId(), blockedBy))
@@ -78,15 +78,15 @@ func TestAC10_DeletedTaskLinksHiddenRestoredByUndo(t *testing.T) {
 	if s.Find(a.GetId()) != nil {
 		t.Fatal("deleted task A still read")
 	}
-	wantLinks(t, "after deleting A", s.task(t, b.GetId()), noLinks)
-	harness.WantBlocked(t, "after deleting A", s.task(t, b.GetId()), false)
+	wantLinks(t, "after deleting A", s.Task(t, b.GetId()), noLinks)
+	harness.WantBlocked(t, "after deleting A", s.Task(t, b.GetId()), false)
 	if _, ok := s.related[a.GetId()]; ok {
 		t.Error("after deleting A: A is still among the related tasks")
 	}
 
 	harness.Undo(t, c, clientA)
 	s = all(t, c)
-	wantLinks(t, "after undoing the delete", s.task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
-	harness.WantBlocked(t, "after undoing the delete", s.task(t, b.GetId()), true)
-	wantLinks(t, "after undoing the delete", s.task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks})
+	wantLinks(t, "after undoing the delete", s.Task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
+	harness.WantBlocked(t, "after undoing the delete", s.Task(t, b.GetId()), true)
+	wantLinks(t, "after undoing the delete", s.Task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks})
 }

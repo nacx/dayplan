@@ -75,7 +75,8 @@ unused day-level "snooze" (hide a task until a day) that no command or view ever
 - **"Snooze" means re-notifying a reminder.** The day-level snooze is retired: the domain field is
   gone, the store no longer reads or writes `snoozed_until_day` (the column stays; shipped
   migrations are never edited), and the API field `Task.snoozed_until` is marked deprecated and
-  never set, so existing clients still build and run.
+  never set, so existing clients still build and run. *(Superseded by ADR 0022: migration 0005
+  drops the column and field 9 is reserved by number and name.)*
 
 **Consequences.** Reminders are delivered only while dayplan runs (closing the window keeps it
 running, ADR 0016); a reminder whose time passes while it is quit shows, late, at the next

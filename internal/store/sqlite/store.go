@@ -106,10 +106,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
-// taskColumns are the tasks columns the store reads and writes. snoozed_until_day (the retired
-// day-level snooze) is neither: it stays NULL in new rows and is never read.
-const taskColumns = `id, parent_id, day, rank, title, notes, priority, phase,
-	postpone_count, created_at, updated_at, completed_at, collapsed, completed_with_parent`
+// taskColumns are the tasks columns the store reads and writes.
+const taskColumns = `id, parent_id, day, rank, title, notes, priority, phase, postpone_count,
+	created_at, updated_at, completed_at, collapsed, completed_with_parent, series_id`
 
 // Load implements core.Store.
 func (s *Store) Load(ctx context.Context) ([]domain.Task, error) {
@@ -174,6 +173,26 @@ func (s *Store) LoadReminders(ctx context.Context) ([]domain.Reminder, error) {
 	return out, rows.Err()
 }
 
+const seriesColumns = "id, cadence, weekdays, n, day_of_month, anchor_day, open_id"
+
+// LoadSeries implements core.Store.
+func (s *Store) LoadSeries(ctx context.Context) ([]domain.Series, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+seriesColumns+" FROM series")
+	if err != nil {
+		return nil, fmt.Errorf("load series: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Series
+	for rows.Next() {
+		sr, err := scanSeries(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sr)
+	}
+	return out, rows.Err()
+}
+
 // linkKinds maps the task_links.kind column to domain link kinds.
 var linkKinds = map[string]domain.LinkKind{"blocks": domain.LinkBlocks, "depends_on": domain.LinkDependsOn}
 
@@ -196,7 +215,7 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		for _, t := range m.Insert {
 			// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
 			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
 			); err != nil {
 				if isPrimaryKeyViolation(err) {
 					return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
@@ -206,14 +225,14 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		}
 		for _, t := range m.Upsert {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
 				ON CONFLICT (id) DO UPDATE SET
 					parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
 					title = excluded.title, notes = excluded.notes, priority = excluded.priority,
 					phase = excluded.phase, postpone_count = excluded.postpone_count,
 					updated_at = excluded.updated_at, completed_at = excluded.completed_at,
 					collapsed = excluded.collapsed, completed_with_parent = excluded.completed_with_parent,
-					deleted_at = NULL`, taskArgs(t)...,
+					series_id = excluded.series_id, deleted_at = NULL`, taskArgs(t)...,
 			); err != nil {
 				return fmt.Errorf("upsert task %s: %w", t.ID, err)
 			}
@@ -255,6 +274,24 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 				return fmt.Errorf("set reminder of %s: %w", r.Task, err)
 			}
 		}
+		for _, id := range m.SeriesRemove {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM series WHERE id = ?", string(id)); err != nil {
+				return fmt.Errorf("remove series %s: %w", id, err)
+			}
+		}
+		for _, sr := range m.SeriesUpsert {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO series (`+seriesColumns+`)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (id) DO UPDATE SET
+					cadence = excluded.cadence, weekdays = excluded.weekdays, n = excluded.n,
+					day_of_month = excluded.day_of_month, anchor_day = excluded.anchor_day,
+					open_id = excluded.open_id`,
+				string(sr.ID), int(sr.Rule.Cadence), int(sr.Rule.Weekdays), sr.Rule.N, sr.Rule.DayOfMonth,
+				sr.Anchor.String(), string(sr.Open),
+			); err != nil {
+				return fmt.Errorf("upsert series %s: %w", sr.ID, err)
+			}
+		}
 		return nil
 	})
 }
@@ -276,7 +313,7 @@ func taskArgs(t domain.Task) []any {
 		string(t.ID), nullString(string(t.ParentID)), t.Day.String(), t.Rank, t.Title, t.Notes,
 		int(t.Priority), int(t.Phase), t.PostponeCount,
 		t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli(), nullTime(t.CompletedAt),
-		t.Collapsed, t.CompletedWithParent,
+		t.Collapsed, t.CompletedWithParent, nullString(string(t.SeriesID)),
 	}
 }
 
@@ -290,13 +327,13 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
 	var (
 		t                    domain.Task
 		id, day              string
-		parent               sql.NullString
+		parent, series       sql.NullString
 		created, updated     int64
 		completed            sql.NullInt64
 		priority, phase, ppc int
 	)
 	if err := rows.Scan(&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
-		&ppc, &created, &updated, &completed, &t.Collapsed, &t.CompletedWithParent); err != nil {
+		&ppc, &created, &updated, &completed, &t.Collapsed, &t.CompletedWithParent, &series); err != nil {
 		return domain.Task{}, fmt.Errorf("scan task: %w", err)
 	}
 	var err error
@@ -307,13 +344,42 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
 		phase < int(domain.PhaseTodo) || phase > int(domain.PhaseFollowUp) {
 		return domain.Task{}, fmt.Errorf("task %s: invalid priority %d or phase %d", id, priority, phase)
 	}
-	t.ID, t.ParentID = domain.ID(id), domain.ID(parent.String)
+	t.ID, t.ParentID, t.SeriesID = domain.ID(id), domain.ID(parent.String), domain.ID(series.String)
 	t.Priority, t.Phase, t.PostponeCount = domain.Priority(priority), domain.Phase(phase), ppc //nolint:gosec // range checked above
 	t.CreatedAt, t.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
 	if completed.Valid {
 		t.CompletedAt = time.UnixMilli(completed.Int64)
 	}
 	return t, nil
+}
+
+func scanSeries(rows *sql.Rows) (domain.Series, error) {
+	var (
+		sr                               domain.Series
+		id, anchor, open                 string
+		cadence, weekdays, n, dayOfMonth int64
+	)
+	if err := rows.Scan(&id, &cadence, &weekdays, &n, &dayOfMonth, &anchor, &open); err != nil {
+		return domain.Series{}, fmt.Errorf("scan series: %w", err)
+	}
+	var err error
+	if sr.Anchor, err = domain.ParseDay(anchor); err != nil {
+		return domain.Series{}, fmt.Errorf("series %s: %w", id, err)
+	}
+	// The CHECK constraints hold these bounds; check them anyway before narrowing.
+	if cadence < int64(domain.CadenceDaily) || cadence > int64(domain.CadenceMonthly) ||
+		weekdays < 0 || weekdays > 127 || n < 0 || n > 365 || dayOfMonth < 0 || dayOfMonth > 31 {
+		return domain.Series{}, fmt.Errorf("series %s: invalid rule (cadence %d, weekdays %d, n %d, day of month %d)",
+			id, cadence, weekdays, n, dayOfMonth)
+	}
+	sr.ID, sr.Open = domain.ID(id), domain.ID(open)
+	sr.Rule = domain.Rule{
+		Cadence:    domain.Cadence(cadence),     //nolint:gosec // range checked above
+		Weekdays:   domain.WeekdaySet(weekdays), //nolint:gosec // range checked above
+		N:          int(n),
+		DayOfMonth: int(dayOfMonth),
+	}
+	return sr, nil
 }
 
 func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }

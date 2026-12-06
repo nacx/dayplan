@@ -15,18 +15,15 @@
 package priority_test
 
 import (
-	"context"
 	"testing"
-
-	"connectrpc.com/connect"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
 	"github.com/nacx/dayplan/test/acceptance/harness"
 )
 
-// Feature-specific helpers; the shared ones (Add, Complete, Undo, TodayList, SetNotes, Watch, …)
-// are in the harness.
+// Feature-specific helpers; the shared ones (Add, Complete, Undo, TodayList, SetNotes,
+// SetPriority, Watch, …) are in the harness.
 
 // Client IDs used by the tests.
 const (
@@ -41,21 +38,6 @@ const (
 	medium = dayplanv1.Priority_PRIORITY_MEDIUM
 	high   = dayplanv1.Priority_PRIORITY_HIGH
 )
-
-// setPriorityReq builds a SetPriority request with the priority field set to p.
-func setPriorityReq(client, id string, p dayplanv1.Priority) *connect.Request[dayplanv1.SetPriorityRequest] {
-	return connect.NewRequest(&dayplanv1.SetPriorityRequest{ClientId: client, TaskId: id, Priority: p.Enum()})
-}
-
-// setPriority sets the priority of a task and returns the response.
-func setPriority(t *testing.T, c dayplanv1connect.PlannerServiceClient, client, id string, p dayplanv1.Priority) *dayplanv1.SetPriorityResponse {
-	t.Helper()
-	res, err := c.SetPriority(context.Background(), setPriorityReq(client, id, p))
-	if err != nil {
-		t.Fatalf("SetPriority(%v): %v", p, err)
-	}
-	return res.Msg
-}
 
 // priorityOf returns the priority of the task with the given id in today's list, failing the
 // test when the task is absent.

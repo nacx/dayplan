@@ -28,6 +28,7 @@ import {
 import { toPbDate } from "../day";
 import { LINK_TOGGLE } from "../linking.svelte";
 import { setOpener } from "../openurl";
+import type { Rule } from "../recurrence";
 import TaskRow from "./TaskRow.svelte";
 
 const MON = new Date(2026, 10, 30);
@@ -786,5 +787,143 @@ describe("TaskRow link glyph", () => {
   it("isn't rendered on an unselected compact row", () => {
     row(MON, "2026-11-30", false);
     expect(toggles()).toHaveLength(0);
+  });
+});
+
+describe("TaskRow repeat", () => {
+  afterEach(cleanup);
+
+  type Init = {
+    repeat?: Rule;
+    depth?: 0 | 1;
+    done?: boolean;
+    compact?: boolean;
+    selected?: boolean;
+    editing?: boolean;
+    onrepeat?: (() => void) | null;
+  };
+
+  /** Renders a row of a task in the list (or a compact cell); returns its callbacks. */
+  function repeatRow(init: Init = {}) {
+    const props = {
+      task: create(TaskSchema, {
+        id: "r",
+        title: "Water plants",
+        day: toPbDate(TUE),
+        parentId: init.depth === 1 ? "p" : "",
+        phase: init.done ? Phase.DONE : Phase.TODO,
+      }),
+      selected: init.selected ?? false,
+      editing: init.editing ?? false,
+      expanded: false,
+      leaving: false,
+      blocked: false,
+      linked: false,
+      links: [],
+      resolve: () => undefined,
+      day: TUE,
+      now: TUE,
+      depth: init.depth ?? 0,
+      compact: init.compact ?? false,
+      repeat: init.repeat,
+      onrepeat: init.onrepeat === null ? undefined : (init.onrepeat ?? vi.fn()),
+      onselect: vi.fn(),
+      onedit: vi.fn(),
+      oncommit: vi.fn(),
+      oncancel: vi.fn(),
+      ontoggle: vi.fn(),
+      onnotes: vi.fn(),
+      onexpand: vi.fn(),
+      ondelete: vi.fn(),
+      onunlink: vi.fn(),
+      onpriority: vi.fn(),
+      onreminder: vi.fn(),
+      onclearreminder: vi.fn(),
+      onlink: vi.fn(),
+    };
+    render(TaskRow, props);
+    return props;
+  }
+
+  const label = () => screen.queryByRole("button", { name: /^Repeat: / });
+  const glyph = () => screen.queryByRole("button", { name: "Repeat" });
+
+  it("shows a repeating task's cadence after the title, a button that opens the popover", async () => {
+    const props = repeatRow({ repeat: { kind: "everyNDays", n: 3 } });
+    const button = screen.getByRole("button", { name: "Repeat: every 3d" });
+    expect(button.textContent?.trim()).toBe("every 3d");
+    const title = screen.getByText("Water plants");
+    expect(title.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(glyph()).toBeNull();
+
+    await fireEvent.click(button);
+    expect(props.onrepeat).toHaveBeenCalledOnce();
+    expect(props.onselect).not.toHaveBeenCalled();
+  });
+
+  it("shows the cadence on a completed task of a repeating series", () => {
+    repeatRow({ repeat: { kind: "daily" }, done: true });
+    expect(label()?.textContent?.trim()).toBe("daily");
+  });
+
+  it("gives a top-level task that doesn't repeat a quiet repeat glyph button", async () => {
+    const props = repeatRow();
+    const button = screen.getByRole("button", { name: "Repeat" });
+    expect(button.title).toBe("Repeat (Shift+R)");
+    expect(button.classList.contains("quiet")).toBe(true);
+    expect(label()).toBeNull();
+
+    await fireEvent.click(button);
+    expect(props.onrepeat).toHaveBeenCalledOnce();
+    expect(props.onselect).not.toHaveBeenCalled();
+  });
+
+  // A subtask, or a completed task that doesn't repeat, may not repeat (TaskStore.mayRepeat): its
+  // owner passes no onrepeat, and seriesOf gives a subtask no cadence.
+  it("has no repeat control on a subtask", () => {
+    repeatRow({ depth: 1, selected: true, onrepeat: null });
+    expect(glyph()).toBeNull();
+    expect(label()).toBeNull();
+  });
+
+  it("has no repeat glyph button on a completed task that doesn't repeat", () => {
+    repeatRow({ done: true, selected: true, onrepeat: null });
+    expect(glyph()).toBeNull();
+  });
+
+  it("has no repeat control without onrepeat, nor while the title is edited", () => {
+    repeatRow({ onrepeat: null });
+    expect(glyph()).toBeNull();
+    cleanup();
+    repeatRow({ editing: true, selected: true });
+    expect(glyph()).toBeNull();
+    cleanup();
+    repeatRow({ editing: true, selected: true, repeat: { kind: "daily" } });
+    expect(label()).toBeNull();
+  });
+
+  it("shows only the repeat glyph on an unselected compact row, and the label once selected", () => {
+    repeatRow({ compact: true, repeat: { kind: "daily" } });
+    const img = screen.getByRole("img", { name: "Repeat: daily" });
+    expect(img.textContent?.trim()).toBe("");
+    expect(label()).toBeNull();
+    expect(screen.queryByText("daily")).toBeNull();
+    cleanup();
+    repeatRow({ compact: true, selected: true, repeat: { kind: "daily" } });
+    expect(screen.queryByRole("img", { name: /^Repeat/ })).toBeNull();
+    expect(label()?.textContent?.trim()).toBe("daily");
+  });
+
+  it("shows no repeat glyph on a compact row that doesn't repeat", () => {
+    repeatRow({ compact: true });
+    expect(screen.queryByRole("img", { name: /^Repeat/ })).toBeNull();
+  });
+
+  it("renders no repeat glyph button on an unselected compact row", () => {
+    repeatRow({ compact: true });
+    expect(glyph()).toBeNull();
+    cleanup();
+    repeatRow({ compact: true, selected: true });
+    expect(glyph()).not.toBeNull();
   });
 });

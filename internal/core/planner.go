@@ -52,6 +52,7 @@ type Service struct {
 	tasks    map[domain.ID]domain.Task
 	subtasks map[domain.ID]map[domain.ID]struct{} // live subtask IDs per parent; see put in tree.go
 	links    linkGraph                            // every stored link; see links.go
+	series   seriesIndex                          // every stored series; see series.go
 	revision uint64
 	subs     map[chan ChangeEvent]struct{}
 	history  histories
@@ -87,7 +88,7 @@ type Service struct {
 
 var _ Planner = (*Service)(nil)
 
-// New loads every task, link and reminder from the store and returns a ready Service,
+// New loads every task, link, reminder and series from the store and returns a ready Service,
 // configured by opts.
 func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Service, error) {
 	loaded, err := store.Load(ctx)
@@ -102,6 +103,10 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 	if err != nil {
 		return nil, fmt.Errorf("load reminders: %w", err)
 	}
+	series, err := store.LoadSeries(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load series: %w", err)
+	}
 	s := &Service{
 		store:    store,
 		clock:    clock,
@@ -109,6 +114,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		tasks:    make(map[domain.ID]domain.Task, len(loaded)),
 		subtasks: make(map[domain.ID]map[domain.ID]struct{}),
 		links:    newLinkGraph(links),
+		series:   newSeriesIndex(series, loaded),
 		subs:     make(map[chan ChangeEvent]struct{}),
 
 		reminders: make(map[domain.ID]domain.Reminder, len(reminders)),
@@ -171,6 +177,7 @@ func (s *Service) Snapshot(_ context.Context, q SnapshotQuery) (Snapshot, error)
 		}
 	}
 	sortTasks(out.Related)
+	out.Series = s.seriesOf(slices.Concat(out.Tasks, out.Related))
 	return out, nil
 }
 
@@ -297,7 +304,8 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 	return s.applied(t, ev), nil
 }
 
-// CompleteTask implements Planner.
+// CompleteTask implements Planner. Completing the open occurrence of an active series generates
+// the next one in the same step (generate).
 func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, error) {
 	if err := validClient(cmd.Client); err != nil {
 		return Result{}, err
@@ -311,8 +319,13 @@ func (s *Service) CompleteTask(ctx context.Context, cmd CompleteTask) (Result, e
 	if old.Done() {
 		return s.result(old, s.revision), nil
 	}
-	t := old.Complete(s.clock.Now())
-	ev, err := s.apply(ctx, cmd.Client, change(t.ID, &old, &t), true)
+	now := s.clock.Now()
+	t := old.Complete(now)
+	st, err := s.generate(change(t.ID, &old, &t), old, now)
+	if err != nil {
+		return Result{}, err
+	}
+	ev, err := s.apply(ctx, cmd.Client, st, true)
 	if err != nil {
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
@@ -387,6 +400,10 @@ func (s *Service) SetPhase(ctx context.Context, cmd SetPhase) (Result, error) {
 	}
 	if !cmd.Phase.Valid() {
 		return Result{}, fmt.Errorf("%w: unknown phase %d", ErrInvalid, cmd.Phase)
+	}
+	if cmd.Phase == domain.PhaseDone {
+		// Completion is one rule: the next occurrence of a series is generated here too.
+		return s.CompleteTask(ctx, CompleteTask{Client: cmd.Client, ID: cmd.ID})
 	}
 	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase != cmd.Phase },
 		func(t domain.Task, at time.Time) domain.Task { return t.WithPhase(cmd.Phase, at) })
@@ -664,7 +681,8 @@ func (s *Service) SetCollapsed(ctx context.Context, cmd SetCollapsed) (Result, e
 	return s.applied(t, ev), nil
 }
 
-// DeleteTask implements Planner.
+// DeleteTask implements Planner. Deleting the open occurrence of an active series generates the
+// next one in the same step (generate).
 func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, error) {
 	if err := validClient(cmd.Client); err != nil {
 		return ChangeEvent{}, err
@@ -675,7 +693,11 @@ func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, 
 	if err != nil {
 		return ChangeEvent{}, err
 	}
-	ev, err := s.apply(ctx, cmd.Client, change(cmd.ID, &old, nil), true)
+	st, err := s.generate(change(cmd.ID, &old, nil), old, s.clock.Now())
+	if err != nil {
+		return ChangeEvent{}, err
+	}
+	ev, err := s.apply(ctx, cmd.Client, st, true)
 	if err != nil {
 		return ChangeEvent{}, fmt.Errorf("delete task: %w", err)
 	}
@@ -695,7 +717,7 @@ func (s *Service) Undo(ctx context.Context, client ClientID) (ChangeEvent, error
 		return ChangeEvent{Revision: s.revision}, nil
 	}
 	st := h.undo[len(h.undo)-1]
-	ev, err := s.apply(ctx, client, s.keepView(st.inverse()), false)
+	ev, err := s.apply(ctx, client, s.keepOpen(s.keepView(st.inverse())), false)
 	if err != nil {
 		return ChangeEvent{}, fmt.Errorf("undo: %w", err)
 	}
@@ -718,7 +740,7 @@ func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error
 		return ChangeEvent{Revision: s.revision}, nil
 	}
 	st := h.redo[len(h.redo)-1]
-	ev, err := s.apply(ctx, client, s.keepView(st), false)
+	ev, err := s.apply(ctx, client, s.keepOpen(s.keepView(st)), false)
 	if err != nil {
 		return ChangeEvent{}, fmt.Errorf("redo: %w", err)
 	}
@@ -855,14 +877,18 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 
 // apply is the one write path for every command, undo and redo. For a command (record set) it first
 // widens st with the subtasks and parents its change carries along (tree); then it checks that st
-// leaves the subtask tree whole (checkTree) and no cycle of live Blocks links (checkCycles), both
-// ErrPrecondition, persists st, updates the in-memory graph and reminders, kicks the reminder
-// scheduler, records st in client's undo history if record is set, and publishes the change on
-// behalf of client. The event upserts, sorted by ID and with their relations, the live tasks st
-// touches (the tasks it changes, both ends of the links it writes and the tasks whose reminders it
-// writes) and their live neighbours whose relations change; see docs/adr/0018-task-links.md and
-// docs/adr/0019-subtasks.md. If a check or the store fails nothing changes, nothing is recorded and
-// nothing is published. Must be called with mu held.
+// leaves the subtask tree whole (checkTree), no cycle of live Blocks links (checkCycles) and every
+// task of an active series it changes top-level, with a live top-level open occurrence for every
+// series it writes (checkSeries), all ErrPrecondition, persists st, updates the in-memory graph,
+// reminders and series, kicks the reminder scheduler, records st in client's undo history if
+// record is set, and publishes the change on behalf of client. The event upserts, sorted by ID and
+// with their relations, the live tasks st touches (the tasks it changes, both ends of the links it
+// writes and the tasks whose reminders it writes) and their live neighbours whose relations
+// change; see docs/adr/0018-task-links.md and docs/adr/0019-subtasks.md. It also carries the
+// active series of those tasks plus every series st creates or whose rule or anchor it changes,
+// and the series st removes (seriesDiff); it is never widened to a series' members. If a check or
+// the store fails nothing changes, nothing is recorded and nothing is published. Must be called
+// with mu held.
 func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
 	if record {
 		st = s.tree(st, s.clock.Now())
@@ -871,6 +897,9 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 		return ChangeEvent{}, err
 	}
 	if err := s.checkCycles(st); err != nil {
+		return ChangeEvent{}, err
+	}
+	if err := s.checkSeries(st); err != nil {
 		return ChangeEvent{}, err
 	}
 	touched := st.touched()
@@ -889,12 +918,14 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 		}
 		m.Upsert = upsert
 	}
+	changed, removed := s.seriesDiff(m)
 	if err := s.store.Apply(ctx, m); err != nil {
 		return ChangeEvent{}, err
 	}
 	for _, ts := range [][]domain.Task{m.Insert, m.Upsert} {
 		for _, t := range ts {
 			s.put(t)
+			s.series.use(t.SeriesID)
 		}
 	}
 	for _, id := range m.Remove {
@@ -912,12 +943,19 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	for _, r := range m.ReminderUpsert {
 		s.reminders[r.Task] = r
 	}
+	for _, id := range m.SeriesRemove {
+		s.series.remove(id)
+	}
+	for _, ser := range m.SeriesUpsert {
+		s.series.set(ser)
+	}
 	s.kickReminders()
 	if record {
 		s.history.getOrCreate(client).push(st)
 	}
-	ev := ChangeEvent{Origin: client, Removed: m.Remove}
+	ev := ChangeEvent{Origin: client, Removed: m.Remove, RemovedSeries: removed}
 	ev.Upserted, ev.Relations = s.affected(touched, rel0)
+	ev.Series = s.seriesOf(ev.Upserted, changed...)
 	s.publish(ev)
 	ev.Revision = s.revision
 	return ev, nil

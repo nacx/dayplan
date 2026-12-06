@@ -43,10 +43,10 @@ func TestAC1_HardLinkBlocks(t *testing.T) {
 	if s.Revision != res.GetRevision() {
 		t.Errorf("snapshot revision = %d, want the link's %d", s.Revision, res.GetRevision())
 	}
-	wantLinks(t, "read", s.task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks})
-	harness.WantBlocked(t, "read", s.task(t, a.GetId()), false)
-	wantLinks(t, "read", s.task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
-	harness.WantBlocked(t, "read", s.task(t, b.GetId()), true)
+	wantLinks(t, "read", s.Task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks})
+	harness.WantBlocked(t, "read", s.Task(t, a.GetId()), false)
+	wantLinks(t, "read", s.Task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
+	harness.WantBlocked(t, "read", s.Task(t, b.GetId()), true)
 }
 
 // AC-3: linking B as depends on A shows the link on both tasks and doesn't block B.
@@ -62,10 +62,10 @@ func TestAC3_SoftLinkIsInformational(t *testing.T) {
 	harness.WantBlocked(t, "response", mustUpserted(t, "response", res, b.GetId()), false)
 
 	s := all(t, c)
-	wantLinks(t, "read", s.task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleNeededBy})
-	harness.WantBlocked(t, "read", s.task(t, a.GetId()), false)
-	wantLinks(t, "read", s.task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleDependsOn})
-	harness.WantBlocked(t, "read", s.task(t, b.GetId()), false)
+	wantLinks(t, "read", s.Task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleNeededBy})
+	harness.WantBlocked(t, "read", s.Task(t, a.GetId()), false)
+	wantLinks(t, "read", s.Task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleDependsOn})
+	harness.WantBlocked(t, "read", s.Task(t, b.GetId()), false)
 }
 
 // AC-4: linking a task to itself fails with InvalidArgument and no link exists.
@@ -87,8 +87,8 @@ func TestAC4_SelfLinkRejected(t *testing.T) {
 	if !after.Equal(before.Snapshot) {
 		t.Errorf("rejected links changed the planner: revision %d → %d", before.Revision, after.Revision)
 	}
-	wantLinks(t, "after", after.task(t, x.GetId()), noLinks)
-	wantLinks(t, "after", after.task(t, y.GetId()), noLinks)
+	wantLinks(t, "after", after.Task(t, x.GetId()), noLinks)
+	wantLinks(t, "after", after.Task(t, y.GetId()), noLinks)
 }
 
 // AC-5: a hard link that would close a cycle fails with FailedPrecondition and changes nothing;
@@ -110,10 +110,10 @@ func TestAC5_CycleRejected(t *testing.T) {
 
 	harness.Link(t, c, clientA, a.GetId(), cc.GetId(), dependsOn)
 	s := all(t, c)
-	wantLinks(t, "after soft link", s.task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks, cc.GetId(): roleDependsOn})
-	harness.WantBlocked(t, "after soft link", s.task(t, a.GetId()), false)
-	wantLinks(t, "after soft link", s.task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy, cc.GetId(): roleBlocks})
-	wantLinks(t, "after soft link", s.task(t, cc.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlockedBy, a.GetId(): roleNeededBy})
+	wantLinks(t, "after soft link", s.Task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks, cc.GetId(): roleDependsOn})
+	harness.WantBlocked(t, "after soft link", s.Task(t, a.GetId()), false)
+	wantLinks(t, "after soft link", s.Task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy, cc.GetId(): roleBlocks})
+	wantLinks(t, "after soft link", s.Task(t, cc.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlockedBy, a.GetId(): roleNeededBy})
 }
 
 // AC-6: at most one link joins two tasks; linking a linked pair with another kind or direction
@@ -128,18 +128,18 @@ func TestAC6_OneLinkPerPairReplace(t *testing.T) {
 	res := harness.Link(t, c, clientA, b.GetId(), a.GetId(), blockedBy)
 	wantLinks(t, "replace kind (response)", mustUpserted(t, "replace kind", res, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
 	s := all(t, c)
-	wantLinks(t, "replace kind", s.task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks})
-	wantLinks(t, "replace kind", s.task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
-	harness.WantBlocked(t, "replace kind", s.task(t, b.GetId()), true)
+	wantLinks(t, "replace kind", s.Task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks})
+	wantLinks(t, "replace kind", s.Task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
+	harness.WantBlocked(t, "replace kind", s.Task(t, b.GetId()), true)
 
 	// Another direction: A depends on B replaces it (no cycle: the old link is gone).
 	res = harness.Link(t, c, clientA, a.GetId(), b.GetId(), dependsOn)
 	wantLinks(t, "replace direction (response)", mustUpserted(t, "replace direction", res, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleNeededBy})
 	s = all(t, c)
-	wantLinks(t, "replace direction", s.task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleDependsOn})
-	wantLinks(t, "replace direction", s.task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleNeededBy})
-	harness.WantBlocked(t, "replace direction", s.task(t, a.GetId()), false)
-	harness.WantBlocked(t, "replace direction", s.task(t, b.GetId()), false)
+	wantLinks(t, "replace direction", s.Task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleDependsOn})
+	wantLinks(t, "replace direction", s.Task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleNeededBy})
+	harness.WantBlocked(t, "replace direction", s.Task(t, a.GetId()), false)
+	harness.WantBlocked(t, "replace direction", s.Task(t, b.GetId()), false)
 }
 
 // AC-7: making an existing link again, or removing a link that doesn't exist, succeeds and
@@ -179,9 +179,9 @@ func TestAC7_IdempotentLinkAndUnlink(t *testing.T) {
 	// No step was recorded by the no-ops: one Undo reverts the original link.
 	harness.Undo(t, c, clientA)
 	s := all(t, c)
-	wantLinks(t, "after one undo", s.task(t, b.GetId()), noLinks)
-	harness.WantBlocked(t, "after one undo", s.task(t, b.GetId()), false)
-	wantLinks(t, "after one undo", s.task(t, a.GetId()), noLinks)
+	wantLinks(t, "after one undo", s.Task(t, b.GetId()), noLinks)
+	harness.WantBlocked(t, "after one undo", s.Task(t, b.GetId()), false)
+	wantLinks(t, "after one undo", s.Task(t, a.GetId()), noLinks)
 }
 
 // AC-8: removing a link removes it from both tasks and unblocks the dependent.
@@ -201,9 +201,9 @@ func TestAC8_Unlink(t *testing.T) {
 	harness.WantBlocked(t, "response", mustUpserted(t, "response", res, b.GetId()), false)
 
 	s := all(t, c)
-	wantLinks(t, "read", s.task(t, a.GetId()), noLinks)
-	wantLinks(t, "read", s.task(t, b.GetId()), noLinks)
-	harness.WantBlocked(t, "read", s.task(t, b.GetId()), false)
+	wantLinks(t, "read", s.Task(t, a.GetId()), noLinks)
+	wantLinks(t, "read", s.Task(t, b.GetId()), noLinks)
+	harness.WantBlocked(t, "read", s.Task(t, b.GetId()), false)
 }
 
 // AC-11: a link naming an unknown or deleted task fails with NotFound and no link exists.
@@ -235,12 +235,12 @@ func TestAC11_UnknownOrDeletedTaskRejected(t *testing.T) {
 	if !after.Equal(before.Snapshot) {
 		t.Errorf("rejected links changed the planner: revision %d → %d", before.Revision, after.Revision)
 	}
-	wantLinks(t, "after", after.task(t, live.GetId()), noLinks)
+	wantLinks(t, "after", after.Task(t, live.GetId()), noLinks)
 
 	// No link to the deleted task was stored either: bringing it back shows none.
 	harness.Undo(t, c, clientA)
 	s := all(t, c)
-	wantLinks(t, "after undoing the delete", s.task(t, deleted.GetId()), noLinks)
-	wantLinks(t, "after undoing the delete", s.task(t, live.GetId()), noLinks)
-	harness.WantBlocked(t, "after undoing the delete", s.task(t, live.GetId()), false)
+	wantLinks(t, "after undoing the delete", s.Task(t, deleted.GetId()), noLinks)
+	wantLinks(t, "after undoing the delete", s.Task(t, live.GetId()), noLinks)
+	harness.WantBlocked(t, "after undoing the delete", s.Task(t, live.GetId()), false)
 }

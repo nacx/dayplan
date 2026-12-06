@@ -71,8 +71,9 @@
     onadd,
     onaddkeydown,
     onaddclose,
+    onrepeat,
   }: {
-    /** The store, read for the rows' links. */
+    /** The store, read for the rows' links and series. */
     store: TaskStore;
     day: Date;
     /** The current day: its cell holds the carried-over tasks. */
@@ -145,6 +146,8 @@
     onaddkeydown: (e: KeyboardEvent) => void;
     /** The new-task line was left empty. */
     onaddclose: () => void;
+    /** A row's cadence or repeat glyph button was clicked: open the repeat popover on it. */
+    onrepeat: (id: string) => void;
   } = $props();
 
   /** The cell's day, as a key: rows from an earlier day are carried over. */
@@ -261,6 +264,8 @@
         onreminder={() => onreminder(task.id)}
         onclearreminder={() => store.clearReminder(task.id)}
         onstatus={onstatus && ((anchor) => onstatus(task.id, anchor))}
+        repeat={store.ruleOf(task)}
+        onrepeat={store.mayRepeat(task) ? () => onrepeat(task.id) : undefined}
       />
       {#if adding && task.id === lineAfter}
         {@render line()}

@@ -25,7 +25,7 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 | Package | Role | May import |
 |---|---|---|
 | `api/` (own Go module) | The contract: `dayplan/v1/*.proto`, buf config, generated Go and OpenAPI. Importable by other projects without the app | protobuf, connect |
-| `internal/domain` | Pure domain: `Task`, `Day`, `Priority`, `Phase`, ranks. No I/O | stdlib |
+| `internal/domain` | Pure domain: `Task`, `Day`, `Priority`, `Phase`, ranks, recurrence rules and `Series`. No I/O | stdlib |
 | `internal/core` | The application. Defines `Planner` (what consumers use) and the `Store` and `Clock` seams it needs | `domain` |
 | `internal/store/sqlite` | `core.Store` on SQLite; the only importer of the driver | `core`, `domain` |
 | `internal/adapter/connectapi` | `core.Planner` as the Connect API; the only importer of generated API code | `core`, `domain`, `api` |
@@ -75,8 +75,8 @@ Each seam has one implementation today; the interface exists because a second is
   updates the in-memory graph and publishes a `ChangeEvent`. A store failure leaves state
   unchanged. Commands carry a `ClientID`: undo history is per client, and clients recognise
   their own changes when they echo back.
-- **Undo** (ADR 0005, 0013, 0018): every command records one undo step, the before and after
-  state of each task and each link pair it touched. Each client has its own undo and redo
+- **Undo** (ADR 0005, 0013, 0018, 0022): every command records one undo step, the before and
+  after state of each task, each link pair and each series it touched. Each client has its own undo and redo
   stacks in the core (100 steps, 64 clients, in memory). Undo applies the "before" states and redo the "after" states through
   the same path as any command. Deletes are soft (`deleted_at`), so undoing one is an upsert.
   Consecutive steps of one kind on one task coalesce (an edit session, a run of priority changes)
@@ -89,15 +89,21 @@ Each seam has one implementation today; the interface exists because a second is
   the first watch, once. The shell sends one notification per due reminder and withdraws it when
   the task is completed or deleted; a click shows the window and reveals the task; Snooze sets
   the reminder again.
+- **Series beside tasks** (ADR 0022). A task carries only its `series_id`; the API sends each
+  active series once as `series[]` beside the tasks of every snapshot page, response, undo/redo
+  and change event, and a stop as `removed_series_ids[]`. A task repeats while its series is
+  listed. Link relations (`Relations`) stay derived link state on each task.
 - **Reads** never touch disk. Views in the UI are projections of one store.
 
 ## Domain model
 
 `tasks`: `id`, `parent_id` (subtasks), `day` (subtasks carry their parent's), `rank`, `title`,
-`notes`, `priority`, `phase`, `completed_at`, `postpone_count`, timestamps, `deleted_at`
-(`snoozed_until_day` is retired: never read or written). `reminders`: `task_id`, `remind_at`
-(Unix ms); at most one per task, kept when the task is deleted (ADR 0024). `task_links`: `from_id` (the prerequisite), `to_id` (the dependent), `kind`
+`notes`, `priority`, `phase`, `completed_at`, `postpone_count`, `series_id`, timestamps,
+`deleted_at`. `reminders`: `task_id`, `remind_at` (Unix ms); at most one per task, kept when the
+task is deleted (ADR 0024). `task_links`: `from_id` (the prerequisite), `to_id` (the dependent), `kind`
 (`blocks` hard, `depends_on` soft); at most one link per unordered pair of tasks (ADR 0018).
+`series`: `id`, the rule (`cadence`, `weekdays`, `n`, `day_of_month`), `anchor_day` and `open_id`
+(the open occurrence); a stop deletes the row and its tasks keep `series_id` (ADR 0022).
 
 Rules (in `domain` and `core`, unit-tested):
 - **Carry-over.** Unfinished tasks from past days show on today until done (`domain.Task.InRange`).
@@ -111,7 +117,14 @@ Rules (in `domain` and `core`, unit-tested):
   completing or deleting the task hides it with no write, and undoing that brings it back (due at
   once, late, if its time has passed). Moving the task keeps it. A delivered reminder is consumed.
   **Snooze** means setting a delivered reminder again (10 minutes, 1 hour, tomorrow 09:00); the
-  old day-level snooze is retired and the API's `snoozed_until` is deprecated (ADR 0024).
+  old day-level snooze is gone, and the API's `snoozed_until` is removed with its number and name
+  reserved (ADR 0022).
+- **Recurrence** (ADR 0022). A series has one open occurrence. Completing it (`CompleteTask`, or
+  `SetPhase` to Done; the waiting statuses are open and never generate) or deleting it generates
+  the next one in the same intent and undo step, on the first cadence day after both
+  today and its day, copying its title, notes, priority, subtasks (reopened) and outgoing links;
+  undo and redo replay, never generate. Unfinished occurrences carry over like any task. No task
+  of an active series can be a subtask.
 - **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished. Cycles
   are rejected. `depends_on` is informational. A link is live while both its tasks are live, so
   a deleted task's links are hidden and come back when the delete is undone (ADR 0018).

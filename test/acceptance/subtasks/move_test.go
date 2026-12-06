@@ -33,8 +33,8 @@ func TestAC9_SubtasksKeepTheirParentsDayOnMoves(t *testing.T) {
 
 	res := move(t, c, moveReq{client: client, id: p.GetId(), day: harness.Today, after: a.GetId()})
 	for _, id := range []string{p.GetId(), s1.GetId(), s2.GetId()} {
-		if got := mustUpserted(t, "response", res, id); dayKey(got.GetDay()) != dayKey(harness.Today) {
-			t.Errorf("response: %q is on %s, want today", got.GetTitle(), dayKey(got.GetDay()))
+		if got := mustUpserted(t, "response", res, id); harness.DayKey(got.GetDay()) != harness.DayKey(harness.Today) {
+			t.Errorf("response: %q is on %s, want today", got.GetTitle(), harness.DayKey(got.GetDay()))
 		}
 	}
 	s := harness.All(t, c)

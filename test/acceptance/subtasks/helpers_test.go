@@ -29,7 +29,7 @@ import (
 )
 
 // Feature-specific helpers; the shared ones (Add, AddSub, Nest, Unnest, SetCollapsed, Complete,
-// Undo, SnapshotRange, …) are in the harness.
+// Undo, SnapshotRange, DayKey, WantCode, …) are in the harness.
 
 // Client IDs used by the tests. Fixtures are made by seed, so client starts with no undo history
 // and an Undo by client undoes only the command under test.
@@ -90,19 +90,11 @@ func wantTop(t *testing.T, what string, c dayplanv1connect.PlannerServiceClient,
 	}
 }
 
-// dayKey renders a date as YYYY-MM-DD ("none" when unset), for comparisons and messages.
-func dayKey(d *date.Date) string {
-	if d == nil {
-		return "none"
-	}
-	return fmt.Sprintf("%04d-%02d-%02d", d.GetYear(), d.GetMonth(), d.GetDay())
-}
-
 // wantDay fails the test unless the task with id in s is on day.
 func wantDay(t *testing.T, what string, s harness.Snapshot, id string, day *date.Date) {
 	t.Helper()
 	task := s.Task(t, id)
-	if got, want := dayKey(task.GetDay()), dayKey(day); got != want {
+	if got, want := harness.DayKey(task.GetDay()), harness.DayKey(day); got != want {
 		t.Errorf("%s: %q is on %s, want %s", what, task.GetTitle(), got, want)
 	}
 }
@@ -140,7 +132,7 @@ func shape(s harness.Snapshot) map[string]place {
 	out := map[string]place{}
 	next := map[[2]string]int{}
 	for _, task := range s.Tasks {
-		key := [2]string{task.GetParentId(), dayKey(task.GetDay())}
+		key := [2]string{task.GetParentId(), harness.DayKey(task.GetDay())}
 		out[task.GetId()] = place{parent: key[0], day: key[1], index: next[key]}
 		next[key]++
 	}
@@ -232,7 +224,7 @@ func (m moveReq) String() string {
 	if m.parent != nil {
 		parent = fmt.Sprintf("%q", *m.parent)
 	}
-	return fmt.Sprintf("{client:%s id:%s parent:%s after:%s before:%s day:%s}", m.client, m.id, parent, m.after, m.before, dayKey(m.day))
+	return fmt.Sprintf("{client:%s id:%s parent:%s after:%s before:%s day:%s}", m.client, m.id, parent, m.after, m.before, harness.DayKey(m.day))
 }
 
 // call sends the request and returns the raw outcome.

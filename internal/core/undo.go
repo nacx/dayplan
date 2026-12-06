@@ -15,6 +15,7 @@
 package core
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -38,14 +39,16 @@ const (
 	stepMove                     // MoveTask: coalesces by move session (a keyboard run)
 )
 
-// step is one undoable intent: the state of every touched task, link pair and task reminder
-// before and after it. A nil *Task means the task is absent in that state (not yet created, or
-// deleted); a nil *Link means the pair has no link; a nil *Reminder means the task has no stored
-// reminder. See docs/adr/0018-task-links.md.
+// step is one undoable intent: the state of every touched task, link pair, task reminder and
+// series before and after it. A nil *Task means the task is absent in that state (not yet created,
+// or deleted); a nil *Link means the pair has no link; a nil *Reminder means the task has no stored
+// reminder; a nil *Series means the series has no row (not yet created, or stopped). See
+// docs/adr/0018-task-links.md.
 type step struct {
 	before, after                   map[domain.ID]*domain.Task
 	linksBefore, linksAfter         map[domain.Pair]*domain.Link
 	remindersBefore, remindersAfter map[domain.ID]*domain.Reminder
+	seriesBefore, seriesAfter       map[domain.ID]*domain.Series
 	session                         string    // edit or move session of an update or move; "" for every other intent
 	kind                            stepKind  // the intent, for coalescing
 	taskID                          domain.ID // the task the step changes, for coalescing
@@ -85,17 +88,28 @@ func (s step) inverse() step {
 		before: s.after, after: s.before,
 		linksBefore: s.linksAfter, linksAfter: s.linksBefore,
 		remindersBefore: s.remindersAfter, remindersAfter: s.remindersBefore,
+		seriesBefore: s.seriesAfter, seriesAfter: s.seriesBefore,
 		session: s.session, kind: s.kind, taskID: s.taskID,
 	}
 }
 
 // mutation returns the Mutation that takes the store from s.before to s.after: present tasks
 // are upserted (which also undeletes them) and absent ones removed, then present links are
-// upserted and absent ones removed, and likewise reminders. Tasks and reminders are sorted by
-// task ID and links by pair.
+// upserted and absent ones removed, and likewise reminders and series rows. Tasks, reminders and
+// series are sorted by ID and links by pair, except that a present task whose parent is present
+// too comes after every task that isn't such a child: parent_id is a foreign key, so a new parent
+// (a generated occurrence) must be written before its new children, whatever their IDs.
 func (s step) mutation() Mutation {
 	var m Mutation
-	for _, id := range slices.Sorted(maps.Keys(s.after)) {
+	ids := slices.Sorted(maps.Keys(s.after))
+	child := func(id domain.ID) int {
+		if t := s.after[id]; t != nil && t.ParentID != "" && s.after[t.ParentID] != nil {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(ids, func(a, b domain.ID) int { return cmp.Compare(child(a), child(b)) })
+	for _, id := range ids {
 		if t := s.after[id]; t != nil {
 			m.Upsert = append(m.Upsert, *t)
 		} else {
@@ -116,6 +130,13 @@ func (s step) mutation() Mutation {
 			m.ReminderRemove = append(m.ReminderRemove, id)
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(s.seriesAfter)) {
+		if ser := s.seriesAfter[id]; ser != nil {
+			m.SeriesUpsert = append(m.SeriesUpsert, *ser)
+		} else {
+			m.SeriesRemove = append(m.SeriesRemove, id)
+		}
+	}
 	return m
 }
 
@@ -127,7 +148,7 @@ type history struct {
 }
 
 // push records a new step. When merges(top, s) holds, s is coalesced into the newest step: the
-// merged step holds every task, link and reminder either touches, each going from its oldest before
+// merged step holds every task, link, reminder and series either touches, each going from its oldest before
 // to its newest after (a union of the maps, so a run of moves of a parent that carried different
 // subtasks at each move keeps them all); otherwise it is appended, clearing redo and keeping at
 // most historyLimit steps, dropping the oldest. It always clears sealed. See
@@ -142,6 +163,7 @@ func (h *history) push(s step) {
 		top.linksBefore, top.linksAfter = overlay(s.linksBefore, top.linksBefore), overlay(top.linksAfter, s.linksAfter)
 		top.remindersBefore = overlay(s.remindersBefore, top.remindersBefore)
 		top.remindersAfter = overlay(top.remindersAfter, s.remindersAfter)
+		top.seriesBefore, top.seriesAfter = overlay(s.seriesBefore, top.seriesBefore), overlay(top.seriesAfter, s.seriesAfter)
 		return
 	}
 	h.redo = nil

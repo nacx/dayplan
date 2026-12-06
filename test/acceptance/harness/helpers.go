@@ -19,11 +19,14 @@ package harness
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/genproto/googleapis/type/date"
+	"google.golang.org/genproto/googleapis/type/dayofweek"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -145,10 +148,12 @@ func SetNotes(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id,
 // Snapshot is the whole content of a range: every page concatenated, plus the revision of the
 // first page. Tasks come in the snapshot order (day, rank, id), which is the list order. Related
 // holds the related tasks of every page as sent (a task may repeat across pages); Equal and
-// SameTasks compare Tasks only.
+// SameTasks compare Tasks only. Series holds the repeating series of every page as sent (a series
+// may repeat across pages).
 type Snapshot struct {
 	Tasks    []*dayplanv1.Task
 	Related  []*dayplanv1.Task
+	Series   []*dayplanv1.Series
 	Revision uint64
 }
 
@@ -190,6 +195,17 @@ func (s Snapshot) Task(t testing.TB, id string) *dayplanv1.Task {
 		t.Fatalf("task %s not in the snapshot", id)
 	}
 	return task
+}
+
+// Children returns the subtasks of parent, in their sibling order.
+func (s Snapshot) Children(parent string) []*dayplanv1.Task {
+	var out []*dayplanv1.Task
+	for _, task := range s.Tasks {
+		if task.GetParentId() == parent {
+			out = append(out, task)
+		}
+	}
+	return out
 }
 
 // IDs returns the task ids in snapshot order.
@@ -246,6 +262,7 @@ func SnapshotRange(t testing.TB, c dayplanv1connect.PlannerServiceClient, from, 
 		}
 		out.Tasks = append(out.Tasks, res.Msg.GetTasks()...)
 		out.Related = append(out.Related, res.Msg.GetRelated()...)
+		out.Series = append(out.Series, res.Msg.GetSeries()...)
 		token = res.Msg.GetNextPageToken()
 		if token == "" {
 			return out
@@ -517,5 +534,150 @@ func WantCode(t testing.TB, what string, err error, want connect.Code) {
 	}
 	if got := connect.CodeOf(err); got != want {
 		t.Errorf("%s: code %s (%v), want %s", what, got, err, want)
+	}
+}
+
+// SetRecurrence makes task id repeat by r for client (or changes its series' rule), letting the
+// server choose any new series id.
+func SetRecurrence(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string, r *dayplanv1.Recurrence) *dayplanv1.SetRecurrenceResponse {
+	t.Helper()
+	res, err := c.SetRecurrence(context.Background(), connect.NewRequest(&dayplanv1.SetRecurrenceRequest{ClientId: client, TaskId: id, Recurrence: r}))
+	if err != nil {
+		t.Fatalf("SetRecurrence: %v", err)
+	}
+	return res.Msg
+}
+
+// StopRecurrence ends the series of task id for client.
+func StopRecurrence(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.StopRecurrenceResponse {
+	t.Helper()
+	res, err := c.StopRecurrence(context.Background(), connect.NewRequest(&dayplanv1.StopRecurrenceRequest{ClientId: client, TaskId: id}))
+	if err != nil {
+		t.Fatalf("StopRecurrence: %v", err)
+	}
+	return res.Msg
+}
+
+// Daily is the every-day cadence.
+func Daily() *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Daily_{Daily: &dayplanv1.Recurrence_Daily{}}}
+}
+
+// Weekdays is the Monday-to-Friday cadence.
+func Weekdays() *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Weekdays_{Weekdays: &dayplanv1.Recurrence_Weekdays{}}}
+}
+
+// Weekly is the cadence on the given days of the week (none builds an invalid rule).
+func Weekly(days ...dayofweek.DayOfWeek) *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Weekly_{Weekly: &dayplanv1.Recurrence_Weekly{Days: days}}}
+}
+
+// EveryNDays is the cadence of every n days, counted from the series' anchor.
+func EveryNDays(n int32) *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_EveryNDays_{EveryNDays: &dayplanv1.Recurrence_EveryNDays{N: n}}}
+}
+
+// EveryNWeeks is the cadence of every n weeks, on the anchor's day of the week.
+func EveryNWeeks(n int32) *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_EveryNWeeks_{EveryNWeeks: &dayplanv1.Recurrence_EveryNWeeks{N: n}}}
+}
+
+// Monthly is the cadence on day d of each month, clamped to the month's last day.
+func Monthly(d int32) *dayplanv1.Recurrence {
+	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Monthly_{Monthly: &dayplanv1.Recurrence_Monthly{DayOfMonth: d}}}
+}
+
+// GetSeries returns the repeating series of every page, so a Snapshot can be passed to FindSeries.
+func (s Snapshot) GetSeries() []*dayplanv1.Series { return s.Series }
+
+// FindSeries returns the series with the given id among the message's series, or nil. An empty id
+// (a task that never repeated) finds nothing.
+func FindSeries(msg interface{ GetSeries() []*dayplanv1.Series }, id string) *dayplanv1.Series {
+	if id == "" {
+		return nil
+	}
+	for _, series := range msg.GetSeries() {
+		if series.GetId() == id {
+			return series
+		}
+	}
+	return nil
+}
+
+// SetPriority sets the priority of task id for client (PRIORITY_UNSPECIFIED clears it).
+func SetPriority(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string, p dayplanv1.Priority) *dayplanv1.SetPriorityResponse {
+	t.Helper()
+	res, err := c.SetPriority(context.Background(), connect.NewRequest(&dayplanv1.SetPriorityRequest{ClientId: client, TaskId: id, Priority: &p}))
+	if err != nil {
+		t.Fatalf("SetPriority(%s, %s): %v", id, p, err)
+	}
+	return res.Msg
+}
+
+// TaskIDs returns the ids of tasks, in order.
+func TaskIDs(tasks []*dayplanv1.Task) []string {
+	out := make([]string, 0, len(tasks))
+	for _, task := range tasks {
+		out = append(out, task.GetId())
+	}
+	return out
+}
+
+// WantIDs fails the test unless got and want hold the same ids, in any order.
+func WantIDs(t testing.TB, what string, got, want []string) {
+	t.Helper()
+	got, want = slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))
+	if !slices.Equal(got, want) {
+		t.Errorf("%s: ids %v, want %v", what, got, want)
+	}
+}
+
+// DayKey renders a date as YYYY-MM-DD ("none" when unset), for comparisons and messages.
+func DayKey(d *date.Date) string {
+	if d == nil {
+		return "none"
+	}
+	return fmt.Sprintf("%04d-%02d-%02d", d.GetYear(), d.GetMonth(), d.GetDay())
+}
+
+// WantDay fails the test unless task is on day.
+func WantDay(t testing.TB, what string, task *dayplanv1.Task, day *date.Date) {
+	t.Helper()
+	if got, want := DayKey(task.GetDay()), DayKey(day); got != want {
+		t.Errorf("%s: %q is on %s, want %s", what, task.GetTitle(), got, want)
+	}
+}
+
+// WantPhase fails the test unless task has the phase want.
+func WantPhase(t testing.TB, what string, task *dayplanv1.Task, want dayplanv1.Phase) {
+	t.Helper()
+	if task.GetPhase() != want {
+		t.Errorf("%s: %q phase = %s, want %s", what, task.GetTitle(), task.GetPhase(), want)
+	}
+}
+
+// LinksOf returns the links of task as a map from the other task's ID to the role.
+func LinksOf(task *dayplanv1.Task) map[string]dayplanv1.LinkRole {
+	out := map[string]dayplanv1.LinkRole{}
+	for _, l := range task.GetLinks() {
+		out[l.GetTaskId()] = l.GetRole()
+	}
+	return out
+}
+
+// WantLinks fails the test unless task has exactly the links in want (other task ID → role).
+func WantLinks(t testing.TB, what string, task *dayplanv1.Task, want map[string]dayplanv1.LinkRole) {
+	t.Helper()
+	got := LinksOf(task)
+	if len(got) != len(task.GetLinks()) || len(got) != len(want) {
+		t.Errorf("%s: %q has links %v, want %v", what, task.GetTitle(), task.GetLinks(), want)
+		return
+	}
+	for id, role := range want {
+		if got[id] != role {
+			t.Errorf("%s: %q has links %v, want %v", what, task.GetTitle(), task.GetLinks(), want)
+			return
+		}
 	}
 }

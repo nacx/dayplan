@@ -23,11 +23,13 @@
   the stop after a capped cell's last row), Shift+←/→ select the previous or next day and
   Shift+↑/↓ a week back or ahead (month only), `n` opens a new-task line at the end of the day
   (as a click on the cell's empty area does) and `/` starts a filter; every row key works as in
-  the list (Enter, Shift+Enter, Space, x, s, Shift+S, p/P, r, l, Cmd+Backspace, Alt+↑/↓). Esc
-  collapses an expanded week first, then steps back as in the list. ←/→ and `t` are the app's. Rows
-  are dragged within a day or to another one (dnd.ts): a drop between rows lands there by the cell's
-  landing rule, a drop on a cell's empty area at the end of the day (order.ts). Whenever a row
-  changes place or day, the rows slide to their new places (flip.ts).
+  the list (Enter, Shift+Enter, Space, x, s, Shift+S, p/P, r, l, Cmd+Backspace, Alt+↑/↓), and
+  Shift+R opens the repeat popover on the selected row (as its cadence or repeat glyph button
+  does), closed when the selection or the focused day changes. Esc collapses an expanded week
+  first, then steps back as in the list. ←/→ and `t` are the app's. Rows are dragged within a day
+  or to another one (dnd.ts): a drop between rows lands there by the cell's landing rule, a drop on
+  a cell's empty area at the end of the day (order.ts). Whenever a row changes place or day, the
+  rows slide to their new places (flip.ts).
 -->
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from "svelte";
@@ -56,6 +58,7 @@
   import LinkPopover from "./LinkPopover.svelte";
   import ReminderPopover from "./ReminderPopover.svelte";
   import PageTrack from "./PageTrack.svelte";
+  import RepeatPopover from "./RepeatPopover.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
   import StatusMenu from "./StatusMenu.svelte";
   import type { Filter } from "../filter.svelte";
@@ -196,6 +199,7 @@
     { keys: ["l"], label: "link" },
     { keys: ["n"], label: "new" },
     { keys: ["⌥", "↑", "↓"], label: "move" },
+    { keys: ["⇧", "R"], label: "repeat" },
     { keys: ["←", "→"], label: view.mode },
     { keys: ["t"], label: "today" },
     { keys: ["L", "w", "m"], label: "view" },
@@ -241,6 +245,12 @@
   const linkTask = $derived(
     linking.current && selectedTask?.id === linking.current.id ? selectedTask : undefined,
   );
+  /** The task the repeat popover is open on, if any, and its row. */
+  let repeating = $state<{ id: string; anchor: HTMLElement } | null>(null);
+  /** The task the repeat popover is on, while it is the selected row on screen. */
+  const repeatTask = $derived(
+    repeating && repeating.id === selectedTask?.id ? selectedTask : undefined,
+  );
   let bar: CommandBar;
   /**
    * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
@@ -280,7 +290,12 @@
       editingId = null;
       expandedId = null;
       if (reminding?.day !== key) reminding = null;
+      repeating = null;
     });
+  });
+  // The popover belongs to its row: selecting another one, or the row going away, closes it.
+  $effect.pre(() => {
+    if (repeating && !repeatTask) repeating = null;
   });
 
   // The picker belongs to its row: selecting another one, or the row going away, closes it.
@@ -314,11 +329,18 @@
     return document.getElementById(`task-${id}-${day}`) ?? document.getElementById(`task-${id}`);
   }
 
-  /** Shift+S: opens the status picker on the task's check; the focus goes back to its row. */
+  /**
+   * Shift+S: opens the status picker on the task's check, closing the link, repeat and reminder
+   * popovers; the focus goes back to its row.
+   */
   function openStatus(id: string) {
     const restore = rowIn(id, focusedKey);
     const anchor = restore?.querySelector<HTMLElement>(".check");
-    if (restore && anchor) statusing = { id, day: focusedKey, anchor, restore };
+    if (!restore || !anchor) return;
+    repeating = null;
+    reminding = null;
+    linking.close();
+    statusing = { id, day: focusedKey, anchor, restore };
   }
 
   /**
@@ -331,7 +353,11 @@
     select(day, id);
     const key = dayKey(toPbDate(day));
     const restore = rowIn(id, key);
-    if (restore) statusing = { id, day: key, anchor, restore };
+    if (!restore) return;
+    repeating = null;
+    reminding = null;
+    linking.close();
+    statusing = { id, day: key, anchor, restore };
   }
 
   function edit(day: Date, id: string) {
@@ -342,8 +368,8 @@
 
   /**
    * `r`, or a click on a row's reminder: selects task `id` in `day`'s cell and opens the reminder
-   * picker on that row (its echo when the cell shows the task a second time). A completed task
-   * has no reminder to set.
+   * picker on that row (its echo when the cell shows the task a second time), closing the repeat
+   * popover. A completed task has no reminder to set.
    */
   function openReminder(day: Date, id: string) {
     const task = store.tasks.get(id);
@@ -352,7 +378,11 @@
     const key = dayKey(toPbDate(day));
     const echo = echoed.has(`${key}|${id}`);
     const anchor = document.getElementById(echo ? `task-${id}-${key}` : `task-${id}`);
-    if (anchor) reminding = { id, day: key, anchor };
+    if (!anchor) return;
+    repeating = null;
+    statusing = null;
+    linking.close();
+    reminding = { id, day: key, anchor };
   }
 
   function expand(day: Date, id: string) {
@@ -368,16 +398,47 @@
   function openLink(id: string) {
     if (!known(id)) return;
     const anchor = live?.querySelector<HTMLElement>('li[aria-selected="true"]');
-    if (anchor) linking.open(id, anchor);
+    if (!anchor) return;
+    repeating = null;
+    reminding = null;
+    statusing = null;
+    linking.open(id, anchor);
   }
 
   /** A row's link glyph: selects the task in `day`'s cell and opens the link popover on it, or closes it. */
   function linkFromRow(day: Date, id: string, anchor: HTMLElement) {
     if (!known(id)) return;
     select(day, id);
+    repeating = null;
+    reminding = null;
+    statusing = null;
     linking.toggle(id, anchor);
   }
 
+  /**
+   * Shift+R, or a click on a row's cadence or repeat glyph: selects the task in `day`'s cell and
+   * opens the repeat popover on its row there (an echo's rendering when the cell shows one), closing
+   * the other popovers. Nothing happens on a subtask, nor on a completed task that doesn't repeat
+   * (it can't start a series).
+   */
+  async function openRepeat(day: Date, id: string) {
+    const task = store.tasks.get(id);
+    if (!task || !store.mayRepeat(task)) return;
+    if (view.selectedId !== id || dayKey(toPbDate(day)) !== focusedKey) {
+      // The row takes the focus as it becomes selected: let it, so the popover takes it next.
+      adding = null;
+      select(day, id);
+      await tick();
+    }
+    const key = dayKey(toPbDate(day));
+    const suffix = echoed.has(`${key}|${id}`) ? `-${key}` : "";
+    const anchor = live?.querySelector<HTMLElement>(`[id="task-${id}${suffix}"]`);
+    if (!anchor) return;
+    linking.close();
+    reminding = null;
+    statusing = null;
+    repeating = { id, anchor };
+  }
   /** j/k: selects the next row of the focused day in direction `dir`, or its "+N more". */
   function step(dir: 1 | -1) {
     const i = rowStep(selected, dir, shownRows.length, hasMore);
@@ -666,6 +727,10 @@
         if (!task) return;
         openLink(task.id);
         break;
+      case "R":
+        if (!task || !e.shiftKey) return;
+        void openRepeat(view.focused, task.id);
+        break;
       case "Escape":
         // An expanded week collapses first.
         if (expandedWeek !== null) {
@@ -752,6 +817,7 @@
     onadd={(title) => submitLine(c.date, title)}
     onaddkeydown={lineKeydown}
     onaddclose={() => (adding = null)}
+    onrepeat={(id) => void openRepeat(c.date, id)}
   />
 {/snippet}
 
@@ -854,6 +920,7 @@
     onaddkeydown={NOOP}
     onaddclose={NOOP}
     onreminder={NOOP}
+    onrepeat={NOOP}
   />
 {/snippet}
 
@@ -868,6 +935,14 @@
       statusing = null;
     }}
     onclose={() => (statusing = null)}
+  />
+{/if}
+{#if repeating && repeatTask}
+  <RepeatPopover
+    {store}
+    task={repeatTask}
+    anchor={repeating.anchor}
+    onclose={() => (repeating = null)}
   />
 {/if}
 

@@ -18,6 +18,8 @@
 :root {
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-2xs: 11px; /* small caps headers, key hints, day toggles */
+  --text-xs: 11.5px; /* row tags and labels */
   --text-sm: 13px;
   --text-md: 14px;
   --text-lg: 18px;

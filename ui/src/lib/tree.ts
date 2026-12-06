@@ -73,29 +73,31 @@ export function progress(children: Task[]): { done: number; total: number } | nu
 
 /**
  * The parent Tab would nest `id` under: the previous depth-0 row; null when there's none, it's
- * done, `id` is a subtask, or `id` has subtasks (the caller nudges the row).
+ * done, `id` is a subtask, or `id` must stay top-level (`pinned`: see mayNest), so the caller
+ * nudges the row.
  */
 export function nestTarget(
   rows: Row[],
   id: string,
-  hasChildren: (id: string) => boolean,
+  pinned: (id: string) => boolean,
 ): string | null {
   const i = rows.findIndex((r) => r.task.id === id);
   if (i < 0 || rows[i].depth !== 0) return null;
   const prev = rows.slice(0, i).findLast((r) => r.depth === 0);
-  return prev && mayNest(rows[i].task, prev.task, hasChildren(id)) ? prev.task.id : null;
+  return prev && mayNest(rows[i].task, prev.task, pinned(id)) ? prev.task.id : null;
 }
 
 /**
  * Whether `source` may sit under `parent` after a move (ADR 0019): it's already one of its
  * subtasks (a reorder among its siblings, allowed even under a done parent, as the core does), or
- * it becomes one: `parent` is another task, not done, and `source` has no subtasks of its own
- * (`hasChildren`, hidden ones included). False when `parent` is unknown.
+ * it becomes one: `parent` is another task, not done, and `source` isn't `pinned` to the top
+ * level. A task is pinned when it has subtasks of its own (hidden ones included; core
+ * checkParent) or repeats (core checkSeries). False when `parent` is unknown.
  */
-export function mayNest(source: Task, parent: Task | undefined, hasChildren: boolean): boolean {
+export function mayNest(source: Task, parent: Task | undefined, pinned: boolean): boolean {
   if (!parent || parent.id === source.id) return false;
   if (source.parentId === parent.id) return true;
-  return parent.phase !== Phase.DONE && !hasChildren;
+  return parent.phase !== Phase.DONE && !pinned;
 }
 
 /**

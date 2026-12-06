@@ -29,8 +29,8 @@ import (
 func TestAC4_UndoAndRedoPriorityChange(t *testing.T) {
 	c := harness.NewClient(t)
 	task := harness.Add(t, c, clientB, "Task", nil)
-	setPriority(t, c, clientB, task.GetId(), low)
-	set := setPriority(t, c, clientA, task.GetId(), high)
+	harness.SetPriority(t, c, clientB, task.GetId(), low)
+	set := harness.SetPriority(t, c, clientA, task.GetId(), high)
 	w := harness.Watch(t, c)
 
 	u := harness.Undo(t, c, clientA)
@@ -59,9 +59,9 @@ func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 		c := harness.NewClient(t)
 		task := harness.Add(t, c, clientB, "Task", nil)
 
-		setPriority(t, c, clientA, task.GetId(), low)
-		setPriority(t, c, clientA, task.GetId(), medium)
-		setPriority(t, c, clientA, task.GetId(), high)
+		harness.SetPriority(t, c, clientA, task.GetId(), low)
+		harness.SetPriority(t, c, clientA, task.GetId(), medium)
+		harness.SetPriority(t, c, clientA, task.GetId(), high)
 		harness.Undo(t, c, clientA)
 
 		if got := priorityOf(t, c, task.GetId()); got != none {
@@ -80,9 +80,9 @@ func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 		c := harness.NewClient(t)
 		task := harness.Add(t, c, clientB, "Task", nil)
 
-		setPriority(t, c, clientA, task.GetId(), low)
-		setPriority(t, c, clientA, task.GetId(), low) // no-op
-		setPriority(t, c, clientA, task.GetId(), high)
+		harness.SetPriority(t, c, clientA, task.GetId(), low)
+		harness.SetPriority(t, c, clientA, task.GetId(), low) // no-op
+		harness.SetPriority(t, c, clientA, task.GetId(), high)
 		harness.Undo(t, c, clientA)
 
 		if got := priorityOf(t, c, task.GetId()); got != none {
@@ -95,9 +95,9 @@ func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 		t1 := harness.Add(t, c, clientB, "T1", nil)
 		t2 := harness.Add(t, c, clientB, "T2", nil)
 
-		setPriority(t, c, clientA, t1.GetId(), low)
-		setPriority(t, c, clientA, t2.GetId(), low)
-		setPriority(t, c, clientA, t1.GetId(), medium)
+		harness.SetPriority(t, c, clientA, t1.GetId(), low)
+		harness.SetPriority(t, c, clientA, t2.GetId(), low)
+		harness.SetPriority(t, c, clientA, t1.GetId(), medium)
 		harness.Undo(t, c, clientA)
 
 		if got := priorityOf(t, c, t1.GetId()); got != low {
@@ -113,9 +113,9 @@ func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 		task := harness.Add(t, c, clientB, "Task", nil)
 		other := harness.Add(t, c, clientB, "Other", nil)
 
-		setPriority(t, c, clientA, task.GetId(), low)
+		harness.SetPriority(t, c, clientA, task.GetId(), low)
 		harness.Complete(t, c, clientA, other.GetId())
-		setPriority(t, c, clientA, task.GetId(), medium)
+		harness.SetPriority(t, c, clientA, task.GetId(), medium)
 		harness.Undo(t, c, clientA)
 
 		if got := priorityOf(t, c, task.GetId()); got != low {
@@ -130,11 +130,11 @@ func TestAC5_ConsecutiveChangesUndoTogether(t *testing.T) {
 		c := harness.NewClient(t)
 		task := harness.Add(t, c, clientB, "Task", nil)
 
-		setPriority(t, c, clientA, task.GetId(), low)
-		setPriority(t, c, clientA, task.GetId(), medium)
+		harness.SetPriority(t, c, clientA, task.GetId(), low)
+		harness.SetPriority(t, c, clientA, task.GetId(), medium)
 		harness.Undo(t, c, clientA)
 		harness.Redo(t, c, clientA)
-		setPriority(t, c, clientA, task.GetId(), high)
+		harness.SetPriority(t, c, clientA, task.GetId(), high)
 		harness.Undo(t, c, clientA)
 
 		if got := priorityOf(t, c, task.GetId()); got != medium {
@@ -148,12 +148,12 @@ func TestAC6_SamePriorityIsNoOp(t *testing.T) {
 	c := harness.NewClient(t)
 	task := harness.Add(t, c, clientB, "Task", nil)
 	other := harness.Add(t, c, clientB, "Other", nil)
-	setPriority(t, c, clientA, task.GetId(), medium)
+	harness.SetPriority(t, c, clientA, task.GetId(), medium)
 	harness.Complete(t, c, clientA, other.GetId()) // the previous action of A
 	before := harness.TodayList(t, c)
 	w := harness.Watch(t, c)
 
-	res := setPriority(t, c, clientA, task.GetId(), medium)
+	res := harness.SetPriority(t, c, clientA, task.GetId(), medium)
 
 	if res.GetRevision() != before.Revision {
 		t.Errorf("no-op revision = %d, want unchanged %d", res.GetRevision(), before.Revision)

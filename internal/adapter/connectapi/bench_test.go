@@ -39,12 +39,16 @@ var (
 )
 
 // nopStore keeps the benchmark on the request path (encoding, handler, core), not on disk.
-type nopStore struct{ tasks []domain.Task }
+type nopStore struct {
+	tasks  []domain.Task
+	series []domain.Series
+}
 
 func (s nopStore) Load(context.Context) ([]domain.Task, error)            { return s.tasks, nil }
 func (nopStore) Apply(context.Context, core.Mutation) error               { return nil }
 func (nopStore) LoadLinks(context.Context) ([]domain.Link, error)         { return nil, nil }
 func (nopStore) LoadReminders(context.Context) ([]domain.Reminder, error) { return nil, nil }
+func (s nopStore) LoadSeries(context.Context) ([]domain.Series, error)    { return s.series, nil }
 
 // benchNow is the benchmarks' clock; benchHandler spreads its tasks around its day.
 var benchNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
@@ -73,7 +77,7 @@ func benchTasks(n int) []domain.Task {
 // benchHandlerWith is benchHandler over the given tasks.
 func benchHandlerWith(b *testing.B, ts []domain.Task) (string, http.Handler) {
 	b.Helper()
-	p, err := core.New(context.Background(), nopStore{ts}, testutil.Fixed(benchNow))
+	p, err := core.New(context.Background(), nopStore{tasks: ts}, testutil.Fixed(benchNow))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -226,5 +230,74 @@ func BenchmarkMoveParentRPC(b *testing.B) {
 			call(b, h, prefix+"MoveTask", there)
 		}
 		moved = !moved
+	}
+}
+
+// BenchmarkCompleteGeneratesRPC: one round trip completing the open occurrence of a daily series
+// with 3 subtasks, so every call also generates the next occurrence with copies of the subtasks;
+// alternated with an undo, which removes it again and reopens the completed one.
+func BenchmarkCompleteGeneratesRPC(b *testing.B) {
+	ts := benchTasks(10_000)
+	parent := ts[0]
+	for i := range 3 {
+		ts = append(ts, domain.Task{
+			ID: benchID(10_000 + i), ParentID: parent.ID, Day: parent.Day,
+			Rank: fmt.Sprintf("V%05dV", i), Title: fmt.Sprintf("subtask number %d", i),
+			CreatedAt: benchNow, UpdatedAt: benchNow,
+		})
+	}
+	prefix, h := benchHandlerWith(b, ts)
+	id := string(parent.ID)
+	call(b, h, prefix+"SetRecurrence", marshal(b, &dayplanv1.SetRecurrenceRequest{
+		ClientId: "c", TaskId: id,
+		Recurrence: &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Daily_{Daily: &dayplanv1.Recurrence_Daily{}}},
+	}))
+	complete := marshal(b, &dayplanv1.CompleteTaskRequest{ClientId: "c", TaskId: id})
+	undo := marshal(b, &dayplanv1.UndoRequest{ClientId: "c"})
+	done := false
+	for b.Loop() {
+		if done {
+			call(b, h, prefix+"Undo", undo)
+		} else {
+			call(b, h, prefix+"CompleteTask", complete)
+		}
+		done = !done
+	}
+}
+
+// BenchmarkStopRecurrenceRPC: one round trip stopping a daily series two years old (730
+// occurrences, the last one open) within 10k tasks, alternated with an undo that brings it back.
+// Both send one series row and no task, so they cost the same whatever the series' age.
+func BenchmarkStopRecurrenceRPC(b *testing.B) {
+	const members = 730
+	ts := benchTasks(10_000)
+	today := domain.DayOf(benchNow)
+	for i := range members {
+		task := domain.Task{
+			ID: benchID(10_000 + i), Day: today.AddDays(i - members + 1), Rank: "V", SeriesID: "series",
+			Title: "water the plants", CreatedAt: benchNow, UpdatedAt: benchNow,
+		}
+		if i < members-1 {
+			task.Phase, task.CompletedAt = domain.PhaseDone, benchNow
+		}
+		ts = append(ts, task)
+	}
+	open := ts[len(ts)-1].ID
+	series := domain.Series{ID: "series", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Anchor: ts[10_000].Day, Open: open}
+	p, err := core.New(context.Background(), nopStore{tasks: ts, series: []domain.Series{series}}, testutil.Fixed(benchNow))
+	if err != nil {
+		b.Fatal(err)
+	}
+	prefix, h := connectapi.NewHandler(p)
+	stop := marshal(b, &dayplanv1.StopRecurrenceRequest{ClientId: "c", TaskId: string(open)})
+	undo := marshal(b, &dayplanv1.UndoRequest{ClientId: "c"})
+	stopped := false
+	for b.Loop() {
+		if stopped {
+			call(b, h, prefix+"Undo", undo)
+		} else {
+			call(b, h, prefix+"StopRecurrence", stop)
+		}
+		stopped = !stopped
 	}
 }

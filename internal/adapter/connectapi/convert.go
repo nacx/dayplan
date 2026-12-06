@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"google.golang.org/genproto/googleapis/type/date"
+	"google.golang.org/genproto/googleapis/type/dayofweek"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
@@ -129,8 +130,7 @@ func linkKindFromProto(k dayplanv1.LinkKind) domain.LinkKind {
 }
 
 // taskToProto maps a task and its derived state (links, blocked, active reminder). Taking rel
-// makes every call site say where the task's relations come from. The deprecated snoozed_until
-// is never set.
+// makes every call site say where the task's relations come from.
 func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 	var links []*dayplanv1.TaskLink
 	if len(rel.Links) > 0 {
@@ -158,6 +158,7 @@ func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 
 		Collapsed:           t.Collapsed,
 		CompletedWithParent: t.CompletedWithParent,
+		SeriesId:            string(t.SeriesID),
 	}
 }
 
@@ -213,11 +214,95 @@ func optionalID(id *string) *domain.ID {
 
 func changeToProto(ev core.ChangeEvent) *dayplanv1.WatchChangesResponse {
 	return &dayplanv1.WatchChangesResponse{
-		Revision:       ev.Revision,
-		OriginClientId: string(ev.Origin),
-		Upserted:       tasksToProto(ev.Upserted, ev.Relations),
-		RemovedIds:     idsToProto(ev.Removed),
+		Revision:         ev.Revision,
+		OriginClientId:   string(ev.Origin),
+		Upserted:         tasksToProto(ev.Upserted, ev.Relations),
+		RemovedIds:       idsToProto(ev.Removed),
+		Series:           seriesToProto(ev.Series),
+		RemovedSeriesIds: idsToProto(ev.RemovedSeries),
 	}
+}
+
+// weekdayFromProto maps a day of the week (MONDAY = 1 .. SUNDAY = 7) onto time.Weekday (Sunday =
+// 0); an unspecified or unknown day is core.ErrInvalid (the core never trusts the validator alone).
+func weekdayFromProto(d dayofweek.DayOfWeek) (time.Weekday, error) {
+	if d < dayofweek.DayOfWeek_MONDAY || d > dayofweek.DayOfWeek_SUNDAY {
+		return 0, fmt.Errorf("%w: unknown day of the week %d", core.ErrInvalid, d)
+	}
+	return time.Weekday(d % 7), nil
+}
+
+// ruleFromProto maps a recurrence onto a domain.Rule. An unset cadence or an unknown weekday is
+// core.ErrInvalid; the ranges are checked by the core (domain.Rule.Valid).
+func ruleFromProto(r *dayplanv1.Recurrence) (domain.Rule, error) {
+	switch c := r.GetCadence().(type) {
+	case *dayplanv1.Recurrence_Daily_:
+		return domain.Rule{Cadence: domain.CadenceDaily}, nil
+	case *dayplanv1.Recurrence_Weekdays_:
+		return domain.Rule{Cadence: domain.CadenceWeekdays}, nil
+	case *dayplanv1.Recurrence_Weekly_:
+		var days domain.WeekdaySet
+		for _, d := range c.Weekly.GetDays() {
+			wd, err := weekdayFromProto(d)
+			if err != nil {
+				return domain.Rule{}, err
+			}
+			days |= 1 << wd
+		}
+		return domain.Rule{Cadence: domain.CadenceWeekly, Weekdays: days}, nil
+	case *dayplanv1.Recurrence_EveryNDays_:
+		return domain.Rule{Cadence: domain.CadenceEveryNDays, N: int(c.EveryNDays.GetN())}, nil
+	case *dayplanv1.Recurrence_EveryNWeeks_:
+		return domain.Rule{Cadence: domain.CadenceEveryNWeeks, N: int(c.EveryNWeeks.GetN())}, nil
+	case *dayplanv1.Recurrence_Monthly_:
+		return domain.Rule{Cadence: domain.CadenceMonthly, DayOfMonth: int(c.Monthly.GetDayOfMonth())}, nil
+	default:
+		return domain.Rule{}, fmt.Errorf("%w: recurrence has no cadence", core.ErrInvalid)
+	}
+}
+
+// ruleToProto maps a valid rule onto a recurrence; weekly days are listed Monday to Sunday.
+func ruleToProto(r domain.Rule) *dayplanv1.Recurrence {
+	switch r.Cadence {
+	case domain.CadenceDaily:
+		return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Daily_{Daily: &dayplanv1.Recurrence_Daily{}}}
+	case domain.CadenceWeekdays:
+		return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Weekdays_{Weekdays: &dayplanv1.Recurrence_Weekdays{}}}
+	case domain.CadenceWeekly:
+		var days []dayofweek.DayOfWeek
+		for d := dayofweek.DayOfWeek_MONDAY; d <= dayofweek.DayOfWeek_SUNDAY; d++ {
+			if r.Weekdays.Has(time.Weekday(d % 7)) {
+				days = append(days, d)
+			}
+		}
+		return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Weekly_{Weekly: &dayplanv1.Recurrence_Weekly{Days: days}}}
+	case domain.CadenceEveryNDays:
+		return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_EveryNDays_{EveryNDays: &dayplanv1.Recurrence_EveryNDays{
+			N: int32(r.N), //nolint:gosec // a valid rule's N is at most 365
+		}}}
+	case domain.CadenceEveryNWeeks:
+		return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_EveryNWeeks_{EveryNWeeks: &dayplanv1.Recurrence_EveryNWeeks{
+			N: int32(r.N), //nolint:gosec // a valid rule's N is at most 52
+		}}}
+	case domain.CadenceMonthly:
+		return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Monthly_{Monthly: &dayplanv1.Recurrence_Monthly{
+			DayOfMonth: int32(r.DayOfMonth), //nolint:gosec // a valid rule's day of month is at most 31
+		}}}
+	default:
+		return nil
+	}
+}
+
+// seriesToProto maps series (their rule and anchor; the open occurrence isn't exposed).
+func seriesToProto(ss []domain.Series) []*dayplanv1.Series {
+	if len(ss) == 0 {
+		return nil
+	}
+	out := make([]*dayplanv1.Series, len(ss))
+	for i, s := range ss {
+		out[i] = &dayplanv1.Series{Id: string(s.ID), Recurrence: ruleToProto(s.Rule), Anchor: dayToProto(s.Anchor)}
+	}
+	return out
 }
 
 // updateFromProto turns an UpdateTaskRequest into a core.UpdateTask: each path of the mask

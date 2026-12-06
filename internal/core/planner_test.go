@@ -34,13 +34,14 @@ type memStore struct {
 	tasks     map[domain.ID]domain.Task
 	links     map[domain.Pair]domain.Link
 	reminders map[domain.ID]domain.Reminder // kept when a task is removed, like the real store
+	series    map[domain.ID]domain.Series
 	err       error
 }
 
 func newMemStore(ts ...domain.Task) *memStore {
 	m := &memStore{
 		tasks: map[domain.ID]domain.Task{}, links: map[domain.Pair]domain.Link{},
-		reminders: map[domain.ID]domain.Reminder{},
+		reminders: map[domain.ID]domain.Reminder{}, series: map[domain.ID]domain.Series{},
 	}
 	for _, t := range ts {
 		m.tasks[t.ID] = t
@@ -62,6 +63,10 @@ func (m *memStore) LoadLinks(context.Context) ([]domain.Link, error) {
 
 func (m *memStore) LoadReminders(context.Context) ([]domain.Reminder, error) {
 	return slices.Collect(maps.Values(m.reminders)), nil
+}
+
+func (m *memStore) LoadSeries(context.Context) ([]domain.Series, error) {
+	return slices.Collect(maps.Values(m.series)), nil
 }
 
 func (m *memStore) Apply(_ context.Context, mu Mutation) error {
@@ -90,6 +95,12 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 	}
 	for _, r := range mu.ReminderUpsert {
 		m.reminders[r.Task] = r
+	}
+	for _, id := range mu.SeriesRemove {
+		delete(m.series, id)
+	}
+	for _, s := range mu.SeriesUpsert {
+		m.series[s.ID] = s
 	}
 	return nil
 }

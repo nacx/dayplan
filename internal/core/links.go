@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
 )
@@ -251,14 +250,13 @@ func (s *Service) wouldCycle(dependent, prereq domain.ID) bool {
 
 // sortByDistance orders tasks by how many days they are from near, then like sortTasks.
 func sortByDistance(ts []domain.Task, near domain.Day) {
-	origin := dayNumber(near)
 	type match struct {
-		dist int64
+		dist int
 		t    domain.Task
 	}
 	ms := make([]match, len(ts))
 	for i, t := range ts {
-		d := dayNumber(t.Day) - origin
+		d := near.DaysUntil(t.Day)
 		ms[i] = match{dist: max(d, -d), t: t}
 	}
 	slices.SortFunc(ms, func(a, b match) int {
@@ -270,21 +268,17 @@ func sortByDistance(ts []domain.Task, near domain.Day) {
 	}
 }
 
-// dayNumber returns the number of days from the Unix epoch to d.
-func dayNumber(d domain.Day) int64 {
-	return time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Unix() / (24 * 60 * 60)
-}
-
-// result returns the Result of a command that leaves t at revision, with t's relations. Must
-// be called with mu held.
+// result returns the Result of a command that leaves t at revision, with t's relations and
+// active series. Must be called with mu held.
 func (s *Service) result(t domain.Task, revision uint64) Result {
-	return Result{Task: t, Revision: revision, Relations: s.relations(t.ID)}
+	return Result{Task: t, Revision: revision, Relations: s.relations(t.ID), Series: s.seriesOf([]domain.Task{t})}
 }
 
 // applied returns the Result of a command that left t by applying ev: t with its relations, at
-// ev's revision, with ev as its Change. Must be called with mu held.
+// ev's revision, with ev as its Change and ev's series plus t's. Must be called with mu held.
 func (s *Service) applied(t domain.Task, ev ChangeEvent) Result {
 	res := s.result(t, ev.Revision)
+	res.Series = s.seriesOf([]domain.Task{t}, ev.Series...)
 	res.Change = ev
 	return res
 }

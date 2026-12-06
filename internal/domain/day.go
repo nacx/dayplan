@@ -27,6 +27,11 @@ type Day struct {
 	Day   int
 }
 
+// LastDay is the last day dayplan stores and the API carries (year 1..9999): String and ParseDay
+// round-trip four-digit years only, so a day computed from another (a next occurrence) must not
+// pass it.
+var LastDay = Day{Year: 9999, Month: time.December, Day: 31}
+
 // DayOf returns the calendar day of t in t's location.
 func DayOf(t time.Time) Day {
 	y, m, d := t.Date()
@@ -73,6 +78,22 @@ func (d Day) After(o Day) bool { return d.Compare(o) > 0 }
 
 // AddDays returns the day n days after d (n may be negative).
 func (d Day) AddDays(n int) Day { return NewDay(d.Year, d.Month, d.Day+n) }
+
+// DaysUntil returns the number of days from d to o: negative when o is before d.
+func (d Day) DaysUntil(o Day) int { return int((o.unix() - d.unix()) / secondsPerDay) }
+
+// Weekday returns the day of the week of d.
+func (d Day) Weekday() time.Weekday {
+	return time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Weekday()
+}
+
+// MonthEnd returns the last day of the given month.
+func MonthEnd(year int, month time.Month) Day { return NewDay(year, month+1, 0) }
+
+const secondsPerDay = 24 * 60 * 60
+
+// unix returns the Unix time of d's midnight in UTC.
+func (d Day) unix() int64 { return time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Unix() }
 
 func cmpInt(a, b int) int {
 	switch {

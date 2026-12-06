@@ -39,6 +39,7 @@ import {
   WED,
 } from "./calendar";
 import {
+  animates,
   answers,
   expect,
   moveTo,
@@ -50,6 +51,7 @@ import {
   seedSubtask,
   seedTask,
   settled,
+  shakes,
   test,
 } from "./fixtures";
 
@@ -73,43 +75,8 @@ function collapsedSaved(page: Page) {
   return page.waitForResponse((r) => r.url().endsWith("/SetCollapsed") && r.ok());
 }
 
-/**
- * Resolves to whether `el` (a row, or a part of it) runs, within the next second, a Web Animation
- * whose keyframes set `prop` to a value matching `value`. Start it before the key press: a nudge
- * lasts 220 ms, so it is looked for on every frame.
- */
-function animates(
-  el: Locator,
-  prop: "transform" | "boxShadow" | "opacity",
-  value: RegExp,
-): Promise<boolean> {
-  return el.evaluate(
-    (e, [prop, source]) =>
-      new Promise<boolean>((resolve) => {
-        const re = new RegExp(source);
-        const until = performance.now() + 1000;
-        const look = () => {
-          const hit = e
-            .getAnimations()
-            .some((a) =>
-              (a.effect as KeyframeEffect)
-                .getKeyframes()
-                .some((k) => re.test(String(k[prop] ?? ""))),
-            );
-          if (hit || performance.now() > until) resolve(hit);
-          else requestAnimationFrame(look);
-        };
-        look();
-      }),
-    [prop, value.source] as const,
-  );
-}
-
 /** Resolves to whether `r` starts fading out (a completed task's grace period) within a second. */
 const fades = (r: Locator) => animates(r, "opacity", /^0$/);
-
-/** Resolves to whether `r` shakes sideways (the nudge) within the next second. */
-const shakes = (r: Locator) => animates(r, "transform", /translateX\(-4px\)/);
 
 /** The new-task line opened in the list (the bar is the first "New task"). */
 const line = (page: Page) => page.getByRole("textbox", { name: "New task" }).last();

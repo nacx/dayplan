@@ -24,7 +24,8 @@
   starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
   none and Shift+P backwards, `l` (like a click on the link glyph, which a second time closes it)
   opens the link popover on the row, `r` opens the reminder picker on the row (not on a completed
-  task), Shift+S (like a right-click on the check, or a click on a waiting tag) opens the status
+  task), Shift+R the repeat popover (on a top-level task, not a completed one outside a repeating
+  series), Shift+S (like a right-click on the check, or a click on a waiting tag) opens the status
   picker on the row, Esc steps back (closes the notes, then leaves the row for the bar, then clears
   the bar) so a few presses always end at the empty bar, Cmd+Backspace deletes, and Alt+↑/↓ move the
   selected task up or down past the next visible row (presses in a row are one undo step), `c` hides
@@ -64,6 +65,7 @@
     { keys: ["⌥", "↑", "↓"], label: "move" },
     { keys: ["l"], label: "link" },
     { keys: ["r"], label: "reminder" },
+    { keys: ["⇧", "R"], label: "repeat" },
     { keys: ["⇥", "⇧⇥"], label: "nest" },
     { keys: ["c"], label: "subtasks" },
     { keys: ["←", "→"], label: "day" },
@@ -105,6 +107,7 @@
   import NewTaskLine from "./NewTaskLine.svelte";
   import PageTrack from "./PageTrack.svelte";
   import ReminderPopover from "./ReminderPopover.svelte";
+  import RepeatPopover from "./RepeatPopover.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
   import StatusMenu from "./StatusMenu.svelte";
   import TaskRow from "./TaskRow.svelte";
@@ -217,6 +220,8 @@
    * (Popover), so its click on the same task's tag or check must not open it again.
    */
   let pressedOn: string | null = null;
+  /** The task the repeat popover is open on, if any, and its row. */
+  let repeating = $state<{ id: string; anchor: HTMLElement } | null>(null);
   let bar: CommandBar;
   /** The task being dragged, if any. */
   let dragId = $state<string | null>(null);
@@ -261,6 +266,12 @@
   const statusTask = $derived(
     statusing && statusing.id === view.selectedId
       ? tasks.find((t) => t.id === statusing?.id)
+      : undefined,
+  );
+  /** The task the repeat popover is on, while it is the selected row. */
+  const repeatTask = $derived(
+    repeating && repeating.id === view.selectedId
+      ? tasks.find((t) => t.id === repeating?.id)
       : undefined,
   );
   /**
@@ -398,14 +409,22 @@
 
   /**
    * Whether dragged task `source` may land under `parent` (tree.ts mayNest): a reorder among its
-   * siblings, or a new parent that is not done while it has no subtasks (hidden ones count).
+   * siblings, or a new parent that is not done while it isn't pinned to the top level.
    */
   function nestable(source: string) {
     return (parent: string) => {
       const s = store.tasks.get(source);
-      const kids = store.childrenOf(source).length > 0;
-      return !!s && mayNest(s, store.tasks.get(parent), kids);
+      return !!s && mayNest(s, store.tasks.get(parent), pinned(source));
     };
+  }
+
+  /**
+   * Whether task `id` must stay top-level (tree.ts mayNest): it has subtasks (hidden ones count)
+   * or it repeats.
+   */
+  function pinned(id: string): boolean {
+    const t = store.tasks.get(id);
+    return store.childrenOf(id).length > 0 || (!!t && !!store.seriesOf(t));
   }
 
   /** The landing of a drop in this view (planMove over the day's full order and subtasks). */
@@ -479,6 +498,7 @@
         linking.close();
         reminding = null;
         statusing = null;
+        repeating = null;
         closeBelow();
       }
     }
@@ -536,6 +556,7 @@
   $effect.pre(() => {
     if (linking.current && !linkTask) linking.close();
     if (reminding && !remindTask) reminding = null;
+    if (repeating && !repeatTask) repeating = null;
   });
   $effect.pre(() => {
     if (statusing && !statusTask) statusing = null;
@@ -545,7 +566,33 @@
   function openLink(id: string) {
     if (!known(id)) return;
     const anchor = document.getElementById(`task-${id}`);
-    if (anchor) linking.open(id, anchor);
+    if (!anchor) return;
+    repeating = null;
+    reminding = null;
+    statusing = null;
+    linking.open(id, anchor);
+  }
+
+  /**
+   * Shift+R, or a click on the row's cadence or repeat glyph: selects the task and opens the repeat
+   * popover on its row. Nothing happens on a subtask, nor on a completed task that doesn't
+   * repeat (it can't start a series).
+   */
+  async function openRepeat(id: string) {
+    const task = store.tasks.get(id);
+    if (!task || !store.mayRepeat(task)) return;
+    const anchor = document.getElementById(`task-${id}`);
+    if (!anchor) return;
+    linking.close();
+    reminding = null;
+    statusing = null;
+    if (view.selectedId !== id) {
+      // The row takes the focus as it becomes selected: let it, so the popover takes it next.
+      closeBelow();
+      view.selectedId = id;
+      await tick();
+    }
+    repeating = { id, anchor };
   }
 
   /**
@@ -558,14 +605,25 @@
     closeBelow();
     view.selectedId = id;
     const anchor = document.getElementById(`task-${id}`);
-    if (anchor) reminding = { id, anchor };
+    if (!anchor) return;
+    repeating = null;
+    statusing = null;
+    linking.close();
+    reminding = { id, anchor };
   }
 
-  /** Shift+S: opens the status picker on the task's check; the focus goes back to its row. */
+  /**
+   * Shift+S: opens the status picker on the task's check, closing the link, repeat and reminder
+   * popovers; the focus goes back to its row.
+   */
   function openStatus(id: string) {
     const restore = document.getElementById(`task-${id}`);
     const anchor = restore?.querySelector<HTMLElement>(".check");
-    if (restore && anchor) statusing = { id, anchor, restore };
+    if (!restore || !anchor) return;
+    repeating = null;
+    reminding = null;
+    linking.close();
+    statusing = { id, anchor, restore };
   }
 
   /**
@@ -577,7 +635,11 @@
     if (!id || pressedOn === id) return;
     select(i);
     const restore = document.getElementById(`task-${id}`);
-    if (restore) statusing = { id, anchor, restore };
+    if (!restore) return;
+    repeating = null;
+    reminding = null;
+    linking.close();
+    statusing = { id, anchor, restore };
   }
 
   /** The row's link glyph: selects the task and opens the link popover on it, or closes it. */
@@ -585,6 +647,9 @@
     if (!known(id)) return;
     closeBelow();
     view.selectedId = id;
+    repeating = null;
+    reminding = null;
+    statusing = null;
     linking.toggle(id, anchor);
   }
 
@@ -602,10 +667,11 @@
 
   /**
    * Tab: nests the task as the last subtask of the visible top-level task above it (which
-   * expands); nudges when there is none, it is done, or the task is a subtask or has subtasks.
+   * expands); nudges when there is none, it is done, or the task is a subtask, has subtasks or
+   * repeats.
    */
   function indent(id: string) {
-    const parent = nestTarget(rows, id, (t) => store.childrenOf(t).length > 0);
+    const parent = nestTarget(rows, id, pinned);
     if (parent) store.nest(id, parent);
     else nudge(id);
   }
@@ -820,6 +886,10 @@
         if (selected < 0) return;
         openReminder(tasks[selected].id);
         break;
+      case "R":
+        if (selected < 0 || !e.shiftKey) return;
+        void openRepeat(tasks[selected].id);
+        break;
       case "c":
         if (selected < 0) return;
         collapse(tasks[selected].id);
@@ -945,6 +1015,12 @@
         nudging={isLive && nudged.id === task.id ? nudged.n : 0}
         onindent={isLive ? () => indent(task.id) : NOOP}
         onoutdent={isLive ? () => outdent(task.id) : NOOP}
+        repeat={store.ruleOf(task)}
+        onrepeat={store.mayRepeat(task)
+          ? isLive
+            ? () => void openRepeat(task.id)
+            : NOOP
+          : undefined}
       />
       {#if isLive && task.id === lineAt}
         <NewTaskLine
@@ -978,6 +1054,14 @@
     {shell}
     {now}
     onclose={() => (reminding = null)}
+  />
+{/if}
+{#if repeating && repeatTask}
+  <RepeatPopover
+    {store}
+    task={repeatTask}
+    anchor={repeating.anchor}
+    onclose={() => (repeating = null)}
   />
 {/if}
 
