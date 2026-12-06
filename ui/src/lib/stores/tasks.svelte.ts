@@ -556,6 +556,14 @@ export class TaskStore {
   }
 
   /**
+   * Sets a task's phase (status) to any value. Done completes it and leaving Done reopens it,
+   * with the subtask cascade. Setting the phase it already has is a no-op. One undo step.
+   */
+  setPhase(id: string, phase: Phase): void {
+    throw new Error("not implemented");
+  }
+
+  /**
    * Links task `dependent` to `prereq` with `kind` (blocked by or depends on), replacing any link
    * between the two. One undo step.
    */

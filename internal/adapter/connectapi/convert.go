@@ -94,6 +94,19 @@ var phaseToProto = map[domain.Phase]dayplanv1.Phase{
 	domain.PhaseDone:  dayplanv1.Phase_PHASE_DONE,
 }
 
+// phaseFromProto is the inverse of phaseToProto. UNSPECIFIED or an unmapped value is
+// core.ErrInvalid (the core never trusts the validator alone).
+//
+//nolint:unused // contract stub
+func phaseFromProto(p dayplanv1.Phase) (domain.Phase, error) {
+	for d, v := range phaseToProto {
+		if v == p {
+			return d, nil
+		}
+	}
+	return domain.PhaseTodo, fmt.Errorf("%w: unknown phase %d", core.ErrInvalid, p)
+}
+
 var linkRoleToProto = map[domain.LinkRole]dayplanv1.LinkRole{
 	domain.RoleBlockedBy: dayplanv1.LinkRole_LINK_ROLE_BLOCKED_BY,
 	domain.RoleBlocks:    dayplanv1.LinkRole_LINK_ROLE_BLOCKS,

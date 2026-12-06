@@ -88,6 +88,16 @@ func Uncomplete(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, i
 	return res.Msg
 }
 
+// SetPhase sets a task's phase (status).
+func SetPhase(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string, p dayplanv1.Phase) *dayplanv1.SetPhaseResponse {
+	t.Helper()
+	res, err := c.SetPhase(context.Background(), connect.NewRequest(&dayplanv1.SetPhaseRequest{ClientId: client, TaskId: id, Phase: p}))
+	if err != nil {
+		t.Fatalf("SetPhase: %v", err)
+	}
+	return res.Msg
+}
+
 // Remove deletes a task.
 func Remove(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.DeleteTaskResponse {
 	t.Helper()

@@ -17,6 +17,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -378,6 +379,11 @@ func (s *Service) SetPriority(ctx context.Context, cmd SetPriority) (Result, err
 		return Result{}, fmt.Errorf("persist task: %w", err)
 	}
 	return s.applied(t, ev), nil
+}
+
+// SetPhase implements Planner.
+func (s *Service) SetPhase(_ context.Context, _ SetPhase) (Result, error) {
+	return Result{}, errors.New("SetPhase: not implemented")
 }
 
 // setPhase applies to the task with ID id, when applies(task) holds, as one undo step; otherwise

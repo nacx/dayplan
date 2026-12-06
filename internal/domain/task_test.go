@@ -15,6 +15,7 @@
 package domain
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -168,6 +169,67 @@ func TestTaskWithPriority(t *testing.T) {
 	}
 	if task.Priority != PriorityNone || !task.UpdatedAt.Equal(created) {
 		t.Errorf("WithPriority changed the receiver: %+v", task)
+	}
+}
+
+func TestPhaseValid(t *testing.T) {
+	tests := []struct {
+		p    Phase
+		want bool
+	}{
+		{-1, false},
+		{PhaseTodo, true},
+		{PhaseDoing, true},
+		{PhaseDone, true},
+		{PhaseWaitingFeedback, true},
+		{PhaseWaitingReview, true},
+		{PhaseFollowUp, true},
+		{6, false},
+	}
+	for _, tt := range tests {
+		if got := tt.p.Valid(); got != tt.want {
+			t.Errorf("Phase(%d).Valid() = %v, want %v", tt.p, got, tt.want)
+		}
+	}
+}
+
+func TestTaskWithPhase(t *testing.T) {
+	created := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	done := time.Date(2026, 11, 30, 17, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	base := Task{
+		ID: "t1", ParentID: "p1", Day: DayOf(created), Rank: "V", Title: "file taxes", Notes: "receipts",
+		Priority: PriorityLow, PostponeCount: 2, CreatedAt: created, UpdatedAt: created,
+	}
+	from := map[string]Task{}
+	for name, p := range map[string]Phase{"todo": PhaseTodo, "doing": PhaseDoing, "waiting": PhaseWaitingReview} {
+		task := base
+		task.Phase = p
+		from[name] = task
+	}
+	doneTask := base
+	doneTask.Phase, doneTask.CompletedAt, doneTask.CompletedWithParent = PhaseDone, done, true
+	from["done"] = doneTask
+
+	targets := []Phase{PhaseTodo, PhaseDoing, PhaseDone, PhaseWaitingFeedback, PhaseWaitingReview, PhaseFollowUp}
+	for name, task := range from {
+		for _, p := range targets {
+			t.Run(fmt.Sprintf("%s to %d", name, p), func(t *testing.T) {
+				got := task.WithPhase(p, at)
+
+				want := task
+				want.Phase = p
+				want.UpdatedAt = at
+				want.CompletedWithParent = false
+				want.CompletedAt = time.Time{}
+				if p == PhaseDone {
+					want.CompletedAt = at
+				}
+				if got != want {
+					t.Errorf("got  %+v\nwant %+v", got, want)
+				}
+			})
+		}
 	}
 }
 

@@ -181,6 +181,11 @@ func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1
 	return connect.NewResponse(&dayplanv1.SetPriorityResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
+// SetPhase implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SetPhase(_ context.Context, _ *connect.Request[dayplanv1.SetPhaseRequest]) (*connect.Response[dayplanv1.SetPhaseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SetPhase: not implemented"))
+}
+
 // MoveTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) MoveTask(ctx context.Context, req *connect.Request[dayplanv1.MoveTaskRequest]) (*connect.Response[dayplanv1.MoveTaskResponse], error) {
 	day, err := dayFromProtoStrict(req.Msg.GetDay())

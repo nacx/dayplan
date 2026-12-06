@@ -69,6 +69,8 @@ const (
 	// PlannerServiceSetPriorityProcedure is the fully-qualified name of the PlannerService's
 	// SetPriority RPC.
 	PlannerServiceSetPriorityProcedure = "/dayplan.v1.PlannerService/SetPriority"
+	// PlannerServiceSetPhaseProcedure is the fully-qualified name of the PlannerService's SetPhase RPC.
+	PlannerServiceSetPhaseProcedure = "/dayplan.v1.PlannerService/SetPhase"
 	// PlannerServiceMoveTaskProcedure is the fully-qualified name of the PlannerService's MoveTask RPC.
 	PlannerServiceMoveTaskProcedure = "/dayplan.v1.PlannerService/MoveTask"
 	// PlannerServiceDeleteTaskProcedure is the fully-qualified name of the PlannerService's DeleteTask
@@ -149,7 +151,7 @@ type PlannerServiceClient interface {
 	// WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
-	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op. Its
+	// UncompleteTask marks a done task as not done (PHASE_TODO). On a task that isn't done it is a no-op. Its
 	// dependents' blocked state changes are delivered through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
@@ -159,7 +161,7 @@ type PlannerServiceClient interface {
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error)
 	// StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
-	// progress it is a no-op.
+	// progress it is a no-op; a task in a waiting status is left unchanged.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
 	// SetPriority sets the priority of a task; PRIORITY_UNSPECIFIED clears it (no priority).
@@ -169,6 +171,13 @@ type PlannerServiceClient interface {
 	// don't break the run), are undone as one step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
+	// SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
+	// (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
+	// subtask rules as CompleteTask and UncompleteTask. Setting the phase a task already has is a
+	// no-op: it records no undo step and returns the unchanged revision. Each change is its own undo
+	// step.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	SetPhase(context.Context, *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error)
 	// MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
 	// task's current parent, empty means the top level) on a day: right after after_task_id
 	// (empty: it becomes first) and right before before_task_id (empty: it becomes last). The two
@@ -344,6 +353,12 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("SetPriority")),
 			connect.WithClientOptions(opts...),
 		),
+		setPhase: connect.NewClient[v1.SetPhaseRequest, v1.SetPhaseResponse](
+			httpClient,
+			baseURL+PlannerServiceSetPhaseProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("SetPhase")),
+			connect.WithClientOptions(opts...),
+		),
 		moveTask: connect.NewClient[v1.MoveTaskRequest, v1.MoveTaskResponse](
 			httpClient,
 			baseURL+PlannerServiceMoveTaskProcedure,
@@ -455,6 +470,7 @@ type plannerServiceClient struct {
 	startTask            *connect.Client[v1.StartTaskRequest, v1.StartTaskResponse]
 	stopTask             *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
 	setPriority          *connect.Client[v1.SetPriorityRequest, v1.SetPriorityResponse]
+	setPhase             *connect.Client[v1.SetPhaseRequest, v1.SetPhaseResponse]
 	moveTask             *connect.Client[v1.MoveTaskRequest, v1.MoveTaskResponse]
 	deleteTask           *connect.Client[v1.DeleteTaskRequest, v1.DeleteTaskResponse]
 	undo                 *connect.Client[v1.UndoRequest, v1.UndoResponse]
@@ -511,6 +527,11 @@ func (c *plannerServiceClient) StopTask(ctx context.Context, req *connect.Reques
 // SetPriority calls dayplan.v1.PlannerService.SetPriority.
 func (c *plannerServiceClient) SetPriority(ctx context.Context, req *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error) {
 	return c.setPriority.CallUnary(ctx, req)
+}
+
+// SetPhase calls dayplan.v1.PlannerService.SetPhase.
+func (c *plannerServiceClient) SetPhase(ctx context.Context, req *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error) {
+	return c.setPhase.CallUnary(ctx, req)
 }
 
 // MoveTask calls dayplan.v1.PlannerService.MoveTask.
@@ -627,7 +648,7 @@ type PlannerServiceHandler interface {
 	// WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	CompleteTask(context.Context, *connect.Request[v1.CompleteTaskRequest]) (*connect.Response[v1.CompleteTaskResponse], error)
-	// UncompleteTask marks a done task as not done. On a task that isn't done it is a no-op. Its
+	// UncompleteTask marks a done task as not done (PHASE_TODO). On a task that isn't done it is a no-op. Its
 	// dependents' blocked state changes are delivered through WatchChanges.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	UncompleteTask(context.Context, *connect.Request[v1.UncompleteTaskRequest]) (*connect.Response[v1.UncompleteTaskResponse], error)
@@ -637,7 +658,7 @@ type PlannerServiceHandler interface {
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StartTask(context.Context, *connect.Request[v1.StartTaskRequest]) (*connect.Response[v1.StartTaskResponse], error)
 	// StopTask marks a task in progress as not started (PHASE_TODO). On a task that isn't in
-	// progress it is a no-op.
+	// progress it is a no-op; a task in a waiting status is left unchanged.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
 	// SetPriority sets the priority of a task; PRIORITY_UNSPECIFIED clears it (no priority).
@@ -647,6 +668,13 @@ type PlannerServiceHandler interface {
 	// don't break the run), are undone as one step.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error)
+	// SetPhase sets the phase (status) of a task to any defined value. PHASE_DONE completes it
+	// (completed_at set) and leaving PHASE_DONE reopens it (completed_at cleared), with the same
+	// subtask rules as CompleteTask and UncompleteTask. Setting the phase a task already has is a
+	// no-op: it records no undo step and returns the unchanged revision. Each change is its own undo
+	// step.
+	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
+	SetPhase(context.Context, *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error)
 	// MoveTask places a task among its siblings under a parent (parent_task_id; unset keeps the
 	// task's current parent, empty means the top level) on a day: right after after_task_id
 	// (empty: it becomes first) and right before before_task_id (empty: it becomes last). The two
@@ -818,6 +846,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("SetPriority")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceSetPhaseHandler := connect.NewUnaryHandler(
+		PlannerServiceSetPhaseProcedure,
+		svc.SetPhase,
+		connect.WithSchema(plannerServiceMethods.ByName("SetPhase")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceMoveTaskHandler := connect.NewUnaryHandler(
 		PlannerServiceMoveTaskProcedure,
 		svc.MoveTask,
@@ -934,6 +968,8 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceStopTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceSetPriorityProcedure:
 			plannerServiceSetPriorityHandler.ServeHTTP(w, r)
+		case PlannerServiceSetPhaseProcedure:
+			plannerServiceSetPhaseHandler.ServeHTTP(w, r)
 		case PlannerServiceMoveTaskProcedure:
 			plannerServiceMoveTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceDeleteTaskProcedure:
@@ -1005,6 +1041,10 @@ func (UnimplementedPlannerServiceHandler) StopTask(context.Context, *connect.Req
 
 func (UnimplementedPlannerServiceHandler) SetPriority(context.Context, *connect.Request[v1.SetPriorityRequest]) (*connect.Response[v1.SetPriorityResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetPriority is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) SetPhase(context.Context, *connect.Request[v1.SetPhaseRequest]) (*connect.Response[v1.SetPhaseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetPhase is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) MoveTask(context.Context, *connect.Request[v1.MoveTaskRequest]) (*connect.Response[v1.MoveTaskResponse], error) {
