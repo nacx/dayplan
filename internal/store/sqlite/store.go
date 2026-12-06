@@ -304,7 +304,7 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
 		return domain.Task{}, fmt.Errorf("task %s: %w", id, err)
 	}
 	if priority < int(domain.PriorityNone) || priority > int(domain.PriorityHigh) ||
-		phase < int(domain.PhaseTodo) || phase > int(domain.PhaseDone) {
+		phase < int(domain.PhaseTodo) || phase > int(domain.PhaseFollowUp) {
 		return domain.Task{}, fmt.Errorf("task %s: invalid priority %d or phase %d", id, priority, phase)
 	}
 	t.ID, t.ParentID = domain.ID(id), domain.ID(parent.String)

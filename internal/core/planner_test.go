@@ -575,6 +575,96 @@ func TestSetPriorityDeletedTask(t *testing.T) {
 	}
 }
 
+func TestSetPhase(t *testing.T) {
+	ctx := context.Background()
+	created := now.Add(-time.Hour)
+	orig := domain.Task{ID: "t1", Day: today, Rank: "V", Title: "review PR", CreatedAt: created, UpdatedAt: created}
+	store := newMemStore(orig)
+	s := newService(t, store)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseWaitingReview})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := orig
+	want.Phase, want.UpdatedAt = domain.PhaseWaitingReview, now
+	if res.Task != want || res.Revision != 1 {
+		t.Errorf("result = %+v, want %+v at revision 1", res, want)
+	}
+	if store.tasks["t1"] != want {
+		t.Errorf("stored = %+v, want %+v", store.tasks["t1"], want)
+	}
+	if len(res.Change.Upserted) != 1 || res.Change.Upserted[0] != want {
+		t.Errorf("Change.Upserted = %+v, want the waiting task", res.Change.Upserted)
+	}
+	if ev := <-events; ev.Revision != 1 || ev.Origin != "c1" || len(ev.Upserted) != 1 || ev.Upserted[0] != want {
+		t.Errorf("event = %+v, want the waiting task at revision 1", ev)
+	}
+
+	// Setting the phase the task already has is a no-op: same task, same revision, nothing published.
+	res, err = s.SetPhase(ctx, SetPhase{Client: "c2", ID: "t1", Phase: domain.PhaseWaitingReview})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task != want || res.Revision != 1 {
+		t.Errorf("same phase = %+v, want unchanged task at revision 1", res)
+	}
+	assertNoEvent(t, events)
+
+	// From waiting to another waiting phase, then undo restores the earlier waiting phase; the
+	// no-op recorded no step for c2.
+	if _, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseFollowUp}); err != nil {
+		t.Fatal(err)
+	}
+	<-events
+	if _, err := s.Undo(ctx, "c2"); err != nil {
+		t.Fatal(err)
+	}
+	assertNoEvent(t, events)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.tasks["t1"]; got.Phase != domain.PhaseWaitingReview {
+		t.Errorf("after undo = %+v, want waiting for review", got)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if store.tasks["t1"] != orig {
+		t.Errorf("after second undo = %+v, want %+v", store.tasks["t1"], orig)
+	}
+}
+
+func TestSetPhaseFails(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(domain.Task{ID: "t1", Day: today, Rank: "V"}))
+	events := s.Subscribe(ctx)
+	<-events // baseline
+	tests := []struct {
+		name string
+		cmd  SetPhase
+		want error
+	}{
+		{"below the range", SetPhase{Client: "c1", ID: "t1", Phase: -1}, ErrInvalid},
+		{"above the range", SetPhase{Client: "c1", ID: "t1", Phase: domain.PhaseFollowUp + 1}, ErrInvalid},
+		{"no client", SetPhase{ID: "t1", Phase: domain.PhaseDoing}, ErrInvalid},
+		{"unknown task", SetPhase{Client: "c1", ID: "nope", Phase: domain.PhaseDoing}, ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := s.SetPhase(ctx, tt.cmd); !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+		})
+	}
+	assertNoEvent(t, events)
+	if got := s.tasks["t1"]; got.Phase != domain.PhaseTodo {
+		t.Errorf("task = %+v, want it unchanged", got)
+	}
+}
+
 func TestSetCollapsed(t *testing.T) {
 	ctx := context.Background()
 	store := newMemStore(moveSeed()...)

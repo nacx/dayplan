@@ -30,6 +30,7 @@ func TestPendingCount(t *testing.T) {
 		domain.Task{ID: "todo", Day: today, Rank: "a"},
 		domain.Task{ID: "doing", Day: today, Rank: "b", Phase: domain.PhaseDoing},
 		domain.Task{ID: "carried", Day: today.AddDays(-2), Rank: "a"},
+		domain.Task{ID: "waiting", Day: today.AddDays(-1), Rank: "a", Phase: domain.PhaseWaitingFeedback},
 		domain.Task{ID: "done", Day: today, Rank: "c", Phase: domain.PhaseDone, CompletedAt: done},
 		domain.Task{ID: "done-carried", Day: today.AddDays(-1), Rank: "b", Phase: domain.PhaseDone, CompletedAt: done},
 		domain.Task{ID: "future", Day: today.AddDays(1), Rank: "a"},
@@ -41,10 +42,10 @@ func TestPendingCount(t *testing.T) {
 		at   time.Time
 		want int
 	}{
-		// todo, doing, carried; future, done and subtasks don't count.
-		{"today", now, 3},
+		// todo, doing, carried, waiting; future, done and subtasks don't count.
+		{"today", now, 4},
 		// future is now carried over.
-		{"next day", now.AddDate(0, 0, 1), 4},
+		{"next day", now.AddDate(0, 0, 1), 5},
 		// Days before every task: nothing is planned yet.
 		{"before everything", now.AddDate(0, 0, -3), 0},
 	}

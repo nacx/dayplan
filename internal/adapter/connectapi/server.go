@@ -182,8 +182,24 @@ func (s *Server) SetPriority(ctx context.Context, req *connect.Request[dayplanv1
 }
 
 // SetPhase implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) SetPhase(_ context.Context, _ *connect.Request[dayplanv1.SetPhaseRequest]) (*connect.Response[dayplanv1.SetPhaseResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SetPhase: not implemented"))
+func (s *Server) SetPhase(ctx context.Context, req *connect.Request[dayplanv1.SetPhaseRequest]) (*connect.Response[dayplanv1.SetPhaseResponse], error) {
+	p, err := phaseFromProto(req.Msg.GetPhase())
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.SetPhase(ctx, core.SetPhase{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+		Phase:  p,
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SetPhaseResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+	}), nil
 }
 
 // MoveTask implements dayplanv1connect.PlannerServiceHandler.
