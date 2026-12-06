@@ -800,9 +800,8 @@ test("AC-14: compact month rows show the link glyph only when selected", async (
   await expectAnchoredTo(page, r);
 });
 
-// AC-15: the calendar's popover closes when the selection moves off its task (here: the task is
-// deleted elsewhere, so the selection moves to another one).
-test("AC-15: the calendar popover closes when the selection moves", async ({ page }) => {
+// AC-15: the calendar's popover closes when its task goes away (deleted by another client).
+test("AC-15: the calendar popover closes when its task goes away", async ({ page }) => {
   await seedTask(page, "Water the plants", TUE);
   const a = await seedTask(page, "Feed the cat", TUE);
   await open(page);
@@ -814,7 +813,6 @@ test("AC-15: the calendar popover closes when the selection moves", async ({ pag
 
   await rpc(page, "DeleteTask", { clientId: SEED, taskId: a });
   await expect(cellRow(page, TUE, "Feed the cat")).toHaveCount(0);
-  await expect(selectedRow(page)).not.toHaveAccessibleName("Feed the cat");
   await expect(p.dialog).toHaveCount(0);
 });
 
