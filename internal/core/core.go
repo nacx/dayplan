@@ -488,7 +488,8 @@ type LinkRef struct {
 // read, never stored.
 type Relations struct {
 	// Links are sorted by Role, then Other.
-	Links   []LinkRef
+	Links []LinkRef
+	// Blocked is set when the task's phase is Blocked or any task that blocks it is unfinished.
 	Blocked bool
 	// Reminder is the task's active reminder: zero when it has none or the task is done.
 	Reminder time.Time

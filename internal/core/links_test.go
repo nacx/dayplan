@@ -385,6 +385,38 @@ func TestRelationsSorted(t *testing.T) {
 	}
 }
 
+// The Blocked phase counts as blocked with no links, and on top of an unfinished blocker; it
+// doesn't block the task's dependents. The change event carries the derived state.
+func TestRelationsBlockedPhase(t *testing.T) {
+	ctx := context.Background()
+	s, _ := linkFixture(t, 3)
+	a, b, c := uid(1), uid(2), uid(3)
+	res, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: a, Phase: domain.PhaseBlocked})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel := res.Change.Relations[a]; !rel.Blocked || len(rel.Links) != 0 {
+		t.Errorf("relations of a in the event = %+v, want blocked with no links", rel)
+	}
+	mustLink(t, s, b, a, domain.LinkBlocks) // a blocks b
+	if rel := s.relations(b); !rel.Blocked {
+		t.Errorf("relations of b = %+v, want blocked by the unfinished a", rel)
+	}
+	mustLink(t, s, a, c, domain.LinkBlocks) // c blocks a
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: c}); err != nil {
+		t.Fatal(err)
+	}
+	if rel := s.relations(a); !rel.Blocked {
+		t.Errorf("relations of a = %+v, want blocked by its phase with its blocker done", rel)
+	}
+	if _, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: a, Phase: domain.PhaseDoing}); err != nil {
+		t.Fatal(err)
+	}
+	if rel := s.relations(a); rel.Blocked {
+		t.Errorf("relations of a = %+v, want not blocked once in progress", rel)
+	}
+}
+
 // wantEvent checks that ev upserts exactly want, in order, each with its relations in ev.
 func wantEvent(t *testing.T, name string, ev ChangeEvent, want ...domain.ID) {
 	t.Helper()

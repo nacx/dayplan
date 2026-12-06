@@ -140,6 +140,11 @@ func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 			links[i] = &dayplanv1.TaskLink{TaskId: string(l.Other), Role: linkRoleToProto[l.Role]}
 		}
 	}
+	// reopen_phase is meaningful only while the task is done: UNSPECIFIED while it is open.
+	reopen := dayplanv1.Phase_PHASE_UNSPECIFIED
+	if t.Done() {
+		reopen = phaseToProto[t.ReopenPhase]
+	}
 	return &dayplanv1.Task{
 		Id:            string(t.ID),
 		ParentId:      string(t.ParentID),
@@ -160,6 +165,8 @@ func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 		Collapsed:           t.Collapsed,
 		CompletedWithParent: t.CompletedWithParent,
 		SeriesId:            string(t.SeriesID),
+		StatusNote:          t.StatusNote,
+		ReopenPhase:         reopen,
 	}
 }
 

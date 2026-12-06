@@ -676,6 +676,29 @@ func TestSetPhaseFails(t *testing.T) {
 	}
 }
 
+// StopTask is an explicit status (to do): it clears the note instead of reopening, and it is a
+// no-op on a task that isn't in progress, a done one included (so it never restores).
+func TestStopTaskIsExplicit(t *testing.T) {
+	ctx := context.Background()
+	created := now.Add(-time.Hour)
+	doing := domain.Task{ID: "t1", Day: today, Rank: "V", Phase: domain.PhaseDoing, StatusNote: "pairing", CreatedAt: created, UpdatedAt: created}
+	done := domain.Task{ID: "t2", Day: today, Rank: "l", Phase: domain.PhaseDone, ReopenPhase: domain.PhaseDoing, StatusNote: "kept", CreatedAt: created, UpdatedAt: created, CompletedAt: created}
+	s := newService(t, newMemStore(doing, done))
+
+	res, err := s.StopTask(ctx, StopTask{Client: "c1", ID: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := doing
+	want.Phase, want.StatusNote, want.UpdatedAt = domain.PhaseTodo, "", now
+	if res.Task != want {
+		t.Errorf("stopped = %+v, want %+v", res.Task, want)
+	}
+	if res, err := s.StopTask(ctx, StopTask{Client: "c1", ID: "t2"}); err != nil || res.Task != done {
+		t.Errorf("stop a done task = %+v, %v; want it unchanged", res.Task, err)
+	}
+}
+
 func TestSetCollapsed(t *testing.T) {
 	ctx := context.Background()
 	store := newMemStore(moveSeed()...)

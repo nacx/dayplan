@@ -165,7 +165,7 @@ func TestAC7_ExistingPhaseRPCsOnAWaitingTask(t *testing.T) {
 		}
 	})
 
-	t.Run("CompleteTask makes it Done, and UncompleteTask makes it To do", func(t *testing.T) {
+	t.Run("CompleteTask makes it Done, and UncompleteTask restores Waiting for feedback", func(t *testing.T) {
 		c := harness.NewClient(t)
 		task := harness.Add(t, c, seed, "Task", nil)
 		harness.SetPhase(t, c, seed, task.GetId(), feedback)
@@ -181,11 +181,11 @@ func TestAC7_ExistingPhaseRPCsOnAWaitingTask(t *testing.T) {
 
 		reopened := harness.Uncomplete(t, c, client, task.GetId())
 
-		if got := reopened.GetTask().GetPhase(); got != todo {
-			t.Errorf("uncomplete: response phase = %s, want %s (the waiting status is not restored)", got, todo)
+		if got := reopened.GetTask().GetPhase(); got != feedback {
+			t.Errorf("uncomplete: response phase = %s, want %s (the waiting status is restored)", got, feedback)
 		}
 		wantCompletion(t, "uncomplete response", reopened.GetTask())
-		wantPhase(t, "uncomplete snapshot", harness.TodayList(t, c), task.GetId(), todo)
+		wantPhase(t, "uncomplete snapshot", harness.TodayList(t, c), task.GetId(), feedback)
 	})
 }
 
@@ -236,7 +236,7 @@ func TestAC9_WaitingIsNotBlocked(t *testing.T) {
 	}
 }
 
-// AC-10: a parent set to Done through SetPhase completes its To do and Waiting for feedback subtasks; set then to Waiting for review it reopens both to To do.
+// AC-10: a parent set to Done through SetPhase completes its To do and Waiting for feedback subtasks; set then to Waiting for review it reopens both, each to the status it had before (To do and Waiting for feedback).
 func TestAC10_SubtaskCascadeThroughAnyStatusChange(t *testing.T) {
 	c := harness.NewClient(t)
 	parent := harness.Add(t, c, seed, "Parent", nil)
@@ -265,7 +265,7 @@ func TestAC10_SubtaskCascadeThroughAnyStatusChange(t *testing.T) {
 	s = harness.TodayList(t, c)
 	wantPhase(t, "parent set to Waiting for review", s, parent.GetId(), review)
 	wantPhase(t, "parent set to Waiting for review", s, open.GetId(), todo)
-	wantPhase(t, "parent set to Waiting for review", s, waits.GetId(), todo)
+	wantPhase(t, "parent set to Waiting for review", s, waits.GetId(), feedback)
 	for _, id := range []string{parent.GetId(), open.GetId(), waits.GetId()} {
 		if got := s.Find(id); got != nil {
 			wantCompletion(t, "parent set to Waiting for review", got)

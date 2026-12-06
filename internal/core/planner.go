@@ -374,8 +374,9 @@ func (s *Service) StartTask(ctx context.Context, cmd StartTask) (Result, error) 
 
 // StopTask implements Planner.
 func (s *Service) StopTask(ctx context.Context, cmd StopTask) (Result, error) {
+	// An explicit status (to do), not a reopen: Reopen would restore a recorded phase and keep the note.
 	return s.setPhase(ctx, cmd.Client, cmd.ID, func(t domain.Task) bool { return t.Phase == domain.PhaseDoing },
-		domain.Task.Reopen)
+		func(t domain.Task, at time.Time) domain.Task { return t.WithPhase(domain.PhaseTodo, at) })
 }
 
 // SetPriority implements Planner.

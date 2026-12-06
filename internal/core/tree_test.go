@@ -413,6 +413,87 @@ func TestTreeComplete(t *testing.T) {
 	}
 }
 
+// A reopen cascade restores the phase each task had when it was completed, with its note, in both
+// directions (AC-13 and the parent reopened by its subtask), and undo and redo of the completion
+// and of the reopen carry the note and the recorded phase.
+func TestTreeReopenRestores(t *testing.T) {
+	ctx := context.Background()
+	seed := func() []domain.Task { // P in progress; S1 blocked with a note; S2 done.
+		ts := treeSeed()
+		ts[0].Phase = domain.PhaseDoing
+		ts[1].Phase, ts[1].StatusNote = domain.PhaseBlocked, "legal sign-off"
+		return ts
+	}
+	type state struct {
+		phase, reopen domain.Phase
+		note          string
+	}
+	tests := []struct {
+		name   string
+		reopen domain.ID
+		want   map[domain.ID]state
+	}{
+		{
+			"the parent restores the subtasks it closed", trP,
+			map[domain.ID]state{
+				trP:  {phase: domain.PhaseDoing},
+				trS1: {phase: domain.PhaseBlocked, note: "legal sign-off"},
+				trS2: {phase: domain.PhaseDone},
+			},
+		},
+		{
+			"a subtask restores its parent", trS1,
+			map[domain.ID]state{
+				trP:  {phase: domain.PhaseDoing},
+				trS1: {phase: domain.PhaseBlocked, note: "legal sign-off"},
+				trS2: {phase: domain.PhaseDone},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newMemStore(seed()...)
+			s := newService(t, store)
+			before := maps.Clone(store.tasks)
+			if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: trP}); err != nil {
+				t.Fatal(err)
+			}
+			if p, s1 := s.tasks[trP], s.tasks[trS1]; p.ReopenPhase != domain.PhaseDoing ||
+				s1.ReopenPhase != domain.PhaseBlocked || s1.StatusNote != "legal sign-off" {
+				t.Fatalf("after complete: P = %+v, S1 = %+v", p, s1)
+			}
+			completed := maps.Clone(store.tasks)
+			if _, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: tt.reopen}); err != nil {
+				t.Fatal(err)
+			}
+			for id, want := range tt.want {
+				if got := s.tasks[id]; got.Phase != want.phase || got.ReopenPhase != want.reopen || got.StatusNote != want.note {
+					t.Errorf("%s = %+v, want %+v", id, got, want)
+				}
+			}
+			reopened := maps.Clone(store.tasks)
+
+			// Undo the reopen, then the completion; redo both.
+			if _, err := s.Undo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			assertTasks(t, s, store, completed)
+			if _, err := s.Undo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			assertTasks(t, s, store, before)
+			if _, err := s.Redo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			assertTasks(t, s, store, completed)
+			if _, err := s.Redo(ctx, "c1"); err != nil {
+				t.Fatal(err)
+			}
+			assertTasks(t, s, store, reopened)
+		})
+	}
+}
+
 // The subtasks index follows the live tasks through New, commands, undo and redo, and children
 // reads it.
 func TestSubtaskIndex(t *testing.T) {
