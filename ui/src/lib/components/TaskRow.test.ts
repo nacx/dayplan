@@ -900,6 +900,23 @@ describe("TaskRow repeat", () => {
     expect(label()).toBeNull();
   });
 
+  it("shows only the repeat glyph on an unselected compact row, and the label once selected", () => {
+    repeatRow({ compact: true, repeat: { kind: "daily" } });
+    const img = screen.getByRole("img", { name: "Repeat: daily" });
+    expect(img.textContent?.trim()).toBe("");
+    expect(label()).toBeNull();
+    expect(screen.queryByText("daily")).toBeNull();
+    cleanup();
+    repeatRow({ compact: true, selected: true, repeat: { kind: "daily" } });
+    expect(screen.queryByRole("img", { name: /^Repeat/ })).toBeNull();
+    expect(label()?.textContent?.trim()).toBe("daily");
+  });
+
+  it("shows no repeat glyph on a compact row that doesn't repeat", () => {
+    repeatRow({ compact: true });
+    expect(screen.queryByRole("img", { name: /^Repeat/ })).toBeNull();
+  });
+
   it("renders no repeat glyph button on an unselected compact row", () => {
     repeatRow({ compact: true });
     expect(glyph()).toBeNull();

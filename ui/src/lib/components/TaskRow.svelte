@@ -30,9 +30,10 @@
   below the title and a delete button. A task of a repeating series shows its cadence after the
   title and status tag (`↻ daily`), a button that opens the repeat popover; a top-level task that
   doesn't repeat has a quiet repeat glyph button for it instead, before the reminder, with the
-  controls of the row the user is on (none on subtasks, nor on completed tasks). A parent shows how
-  many of its subtasks are done (`1/2`) with a chevron, one control that shows or hides them; a
-  subtask is indented one check width, on a hairline under its parent's check
+  controls of the row the user is on (none on subtasks, nor on completed tasks). An unselected
+  compact row shows only the ↻ glyph (an image named by the cadence). A parent shows how many of its
+  subtasks are done (`1/2`) with a chevron, one control that shows or hides them; a subtask is
+  indented one check width, on a hairline under its parent's check
   (ADR 0019); a parent the filter shows only for its matching subtasks has a dimmed title, as
   their context. A key that can't act on the row (Tab with nowhere to nest) nudges it: a short
   shake. Tab and Shift+Tab in the title editor nest and un-nest the row without ending the edit.
@@ -708,10 +709,23 @@
         </svg>
       </span>
     {/if}
-    <!-- The other glyphs and the quiet controls show once a compact row is selected. The link
-         glyph is one button in all its states, so its hover and the popover's anchor check survive
-         a change of state. -->
-    {#if full}
+    {#if !full}
+      <!-- The cadence is the ↻ glyph alone; the label, the other glyphs and the quiet controls
+           show once a compact row is selected. -->
+      {#if repeat}
+        {@const cadence = cadenceText(repeat)}
+        <span
+          class="glyph cycle"
+          role="img"
+          aria-label="Repeat: {cadence}"
+          title="Repeat: {cadence}"
+        >
+          {@render repeatGlyph()}
+        </span>
+      {/if}
+    {:else}
+      <!-- The link glyph is one button in all its states, so its hover and the popover's anchor
+           check survive a change of state. -->
       <button
         type="button"
         class="glyph link"
@@ -1203,6 +1217,11 @@
     width: var(--glyph);
     height: var(--glyph);
     color: var(--text-faint);
+  }
+  /* A compact row's cadence: the title ellipsizes before it. */
+  .glyph.cycle {
+    flex: none;
+    color: var(--text-muted);
   }
   .glyph svg {
     width: 100%;

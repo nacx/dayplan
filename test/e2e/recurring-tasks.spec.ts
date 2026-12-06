@@ -28,7 +28,7 @@
 // - on an unselected compact row the cadence is only the ↻ glyph, an image whose name starts with
 //   "Repeat" (like the rows' "Blocked" and "Linked" glyph images), not a button.
 import type { Locator, Page } from "@playwright/test";
-import { cellRow, open, selectedRow, THU } from "./calendar";
+import { cellRow, MON, open, selectedRow, THU, TUE } from "./calendar";
 import {
   answers,
   expect,
@@ -335,4 +335,48 @@ test("compact week rows show the repeat glyph only, and the label when selected"
   await page.keyboard.press("j");
   await expect(selectedRow(page)).toContainText("Gym");
   await expect(label(selectedRow(page), "daily")).toBeVisible();
+});
+
+// The grid's `r` (slice 8): in the week and month views it opens the popover at the selected row
+// of the focused day, its rendering there for a carried-over task, and Esc gives the focus back.
+test("r in the week and month views opens the popover at the selected row", async ({ page }) => {
+  await seedTask(page, "Call mum", TUE);
+  await seedTask(page, "Book dentist", MON);
+  await seedRepeat(page, "Gym", { daily: {} }, THU);
+  await open(page);
+  await page.keyboard.press("w");
+
+  // Today's column, its first row selected: "Book dentist" is carried over, shown in Monday's
+  // column too.
+  await expect(selectedRow(page)).toContainText("Book dentist");
+  await page.keyboard.press("r");
+  const dentist = popover(page, "Book dentist");
+  await expect(dentist).toBeVisible();
+  await expectAnchored(dentist, cellRow(page, TUE, "Book dentist"));
+  await page.keyboard.press("Escape");
+  await expect(anyPopover(page)).toHaveCount(0);
+  await expectFocusIn(cellRow(page, TUE, "Book dentist"));
+
+  await page.keyboard.press("j");
+  await expect(selectedRow(page)).toContainText("Call mum");
+  await page.keyboard.press("r");
+  await expect(popover(page, "Call mum")).toBeVisible();
+  await page.keyboard.press("1");
+  await expect(anyPopover(page)).toHaveCount(0);
+  await expect(label(cellRow(page, TUE, "Call mum"), "daily")).toBeVisible();
+
+  // Month view: a compact card's selected row.
+  await page.keyboard.press("m");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("j");
+  const gym = cellRow(page, THU, "Gym");
+  await expect(gym).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("r");
+  const dialog = popover(page, "Gym");
+  await expect(dialog).toBeVisible();
+  await expectAnchored(dialog, gym);
+  await page.keyboard.press("Escape");
+  await expect(anyPopover(page)).toHaveCount(0);
+  await expectFocusIn(gym);
 });

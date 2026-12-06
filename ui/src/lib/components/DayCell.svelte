@@ -25,6 +25,7 @@
   import type { RowActions } from "../actions";
   import { dayKey, isSameDay, longDay, toPbDate } from "../day";
   import { dayDropTarget, type DropTarget } from "../dnd";
+  import { ruleFromProto } from "../recurrence";
   import { Reveal } from "../reveal.svelte";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import { capRows } from "../view.svelte";
@@ -71,8 +72,9 @@
     onadd,
     onaddkeydown,
     onaddclose,
+    onrepeat,
   }: {
-    /** The store, read for the rows' links. */
+    /** The store, read for the rows' links and series. */
     store: TaskStore;
     day: Date;
     /** The current day: its cell holds the carried-over tasks. */
@@ -145,6 +147,8 @@
     onaddkeydown: (e: KeyboardEvent) => void;
     /** The new-task line was left empty. */
     onaddclose: () => void;
+    /** A row's cadence or repeat glyph button was clicked: open the repeat popover on it. */
+    onrepeat: (id: string) => void;
   } = $props();
 
   /** The cell's day, as a key: rows from an earlier day are carried over. */
@@ -261,6 +265,8 @@
         onreminder={() => onreminder(task.id)}
         onclearreminder={() => store.clearReminder(task.id)}
         onstatus={onstatus && ((anchor) => onstatus(task.id, anchor))}
+        repeat={ruleFromProto(store.seriesOf(task)?.recurrence)}
+        onrepeat={() => onrepeat(task.id)}
       />
       {#if adding && task.id === lineAfter}
         {@render line()}
