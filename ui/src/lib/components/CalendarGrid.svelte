@@ -65,6 +65,7 @@
   import type { Grace } from "../grace.svelte";
   import type { PriorityFilter } from "../priority-filter.svelte";
   import type { ShellBridge } from "../shell";
+  import { statusCounts, type StatusCounts } from "../phase";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import type { Pager } from "../pager.svelte";
   import type { PageDir, ViewState } from "../view.svelte";
@@ -98,8 +99,11 @@
     now: Date;
     /** The desktop shell: the reminder picker asks it whether notifications are on. */
     shell: ShellBridge;
-    /** The view's header, shown below the bar; given the period's open tasks per priority. */
-    header: Snippet<[PriorityCounts]>;
+    /**
+     * The view's header, shown below the bar; given the period's tasks by status (completed ones
+     * included, whatever show completed is) and its open tasks shown per priority.
+     */
+    header: Snippet<[StatusCounts, PriorityCounts]>;
   } = $props();
 
   /** Whether a task passes the priority filter (a row in its re-prioritise grace still does). */
@@ -199,6 +203,17 @@
   const periodTasks = $derived([...periodUnique.values()].filter(prioHit).length);
   /** The period's open tasks per priority, for the header's counter. */
   const priorities = $derived(priorityCounts(periodUnique.values()));
+  /**
+   * The period's top-level tasks by status, each once, for the header's counts: like the list's,
+   * without the filter and with completed ones whatever show completed is.
+   */
+  const counts = $derived(
+    statusCounts(
+      new Map(
+        view.period.days.flatMap((d) => store.dayOrder(d, today).map((t) => [t.id, t] as const)),
+      ).values(),
+    ),
+  );
   /** The key hints below the grid. */
   const hints = $derived<Hint[]>([
     { keys: ["↑", "↓"], label: "select" },
@@ -807,7 +822,7 @@
   onpointerdowncapture={() => (pressedOn = statusing?.id ?? null)}
 />
 
-{@render header(priorities)}
+{@render header(counts, priorities)}
 
 {#snippet dayCell(c: (typeof cells)[number], week: string)}
   {@const isMonth = view.mode === "month"}

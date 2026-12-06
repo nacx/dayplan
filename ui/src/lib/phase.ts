@@ -26,3 +26,21 @@ export function isDoing(t: Task): boolean {
 export function isDone(t: Task): boolean {
   return t.phase === Phase.DONE;
 }
+
+/** The header's counts: open tasks not in progress, tasks in progress, and completed tasks. */
+export type StatusCounts = { open: number; doing: number; done: number };
+
+/**
+ * Counts `tasks` by status for the header: in progress apart from the other open ones (to do and
+ * the waiting statuses), and done. The caller passes each task once (dedupe echoes before
+ * calling), completed ones included whatever show completed is.
+ */
+export function statusCounts(tasks: Iterable<Task>): StatusCounts {
+  const counts = { open: 0, doing: 0, done: 0 };
+  for (const t of tasks) {
+    if (isDone(t)) counts.done++;
+    else if (isDoing(t)) counts.doing++;
+    else counts.open++;
+  }
+  return counts;
+}

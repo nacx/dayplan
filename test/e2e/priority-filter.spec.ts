@@ -401,10 +401,10 @@ test("AC-15: the levels are accessible buttons", async ({ page }) => {
     await expect(b).toHaveAttribute("aria-pressed", "false");
   }
 
-  // From the header's day navigation, Tab goes to the high level. WebKit's Tab visits only text
+  // From the header's "N done" toggle, Tab goes to the high level. WebKit's Tab visits only text
   // fields unless macOS keyboard navigation is on; Option+Tab visits every control, as in Safari.
   const high = counterLevel(page, "high");
-  await page.getByRole("button", { name: "Next day" }).focus();
+  await page.getByRole("button", { name: /^Show completed/ }).focus();
   await page.keyboard.press("Alt+Tab");
   await expect(high).toBeFocused();
 

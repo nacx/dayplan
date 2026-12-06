@@ -17,7 +17,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema } from "../gen/dayplan/v1/planner_pb";
-import { isDoing, isDone } from "./phase";
+import { isDoing, isDone, statusCounts } from "./phase";
 
 describe("phase predicates", () => {
   it.each([
@@ -29,5 +29,27 @@ describe("phase predicates", () => {
     const t = create(TaskSchema, { id: "t", phase });
     expect(isDoing(t)).toBe(doing);
     expect(isDone(t)).toBe(done);
+  });
+});
+
+describe("statusCounts", () => {
+  const task = (id: string, phase: Phase) => create(TaskSchema, { id, phase });
+
+  it("counts in progress apart from the other open tasks, and done ones", () => {
+    const tasks = [
+      task("a", Phase.TODO),
+      task("b", Phase.DOING),
+      task("c", Phase.DONE),
+      task("d", Phase.DONE),
+      task("e", Phase.WAITING_FOR_FEEDBACK),
+      task("f", Phase.WAITING_FOR_REVIEW),
+      task("g", Phase.NEEDS_FOLLOW_UP),
+      task("h", Phase.UNSPECIFIED),
+    ];
+    expect(statusCounts(tasks)).toEqual({ open: 5, doing: 1, done: 2 });
+  });
+
+  it("is all zero for no tasks", () => {
+    expect(statusCounts([])).toEqual({ open: 0, doing: 0, done: 0 });
   });
 });
