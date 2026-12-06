@@ -930,8 +930,12 @@
     task={statusTask}
     anchor={statusing.anchor}
     restore={statusing.restore}
-    onchoose={(phase) => {
-      actions.setPhase(statusTask, phase);
+    onchoose={(phase, note) => {
+      actions.setPhase(statusTask, phase, note);
+      statusing = null;
+    }}
+    onnote={(note) => {
+      actions.saveStatusNote(statusTask, note);
       statusing = null;
     }}
     onclose={() => (statusing = null)}

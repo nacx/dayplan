@@ -15,7 +15,8 @@
  */
 
 // Blocked status and status notes (#28): the Blocked check and tag on a row, the seven statuses in
-// the picker, reopening that restores the earlier status and note, the keys on a Blocked task, a
+// the picker and its note line (Blocked with a note, and the note of any status, in the day list
+// and the week and month views), reopening that restores the earlier status and note, the keys on a Blocked task, a
 // Blocked task that is edited, moved, nested and linked like any other, and the rollback of a
 // status change the core rejects. The note is seeded through the API (fixtures setStatusNote) and
 // read back from the core where the row doesn't show it yet.
@@ -23,8 +24,9 @@
 // Accessible names these specs rely on: rows are options named by title; the check is the
 // checkbox "Done", described by its status's name; a Blocked task's tag is the button "Blocked"
 // (the link glyph is "Blocked by N task(s)", so tags match exactly); the picker is the menu
-// "Status of <title>" with one menuitemradio per status.
+// "Status of <title>" with one menuitemradio per status and the textbox "Status note".
 import type { Locator, Page } from "@playwright/test";
+import { cellRow, open as openCalendar, tab, TUE } from "./calendar";
 import {
   expect,
   failNextWrites,
@@ -40,6 +42,7 @@ import {
   statusItem,
   statusMenu,
   test,
+  type PhaseName,
 } from "./fixtures";
 
 /** The day list's row titled `title`. */
@@ -69,6 +72,11 @@ async function coreStatus(page: Page, id: string): Promise<string> {
   );
   const t = res.tasks?.find((t) => t.id === id);
   return `${t?.phase ?? ""}:${t?.statusNote ?? ""}`;
+}
+
+/** The picker's note line. */
+function noteLine(page: Page): Locator {
+  return statusMenu(page).getByRole("textbox", { name: "Status note" });
 }
 
 /** Whether `el`'s top border is drawn in --link-blocked (computed through a probe element). */
@@ -288,3 +296,169 @@ test("a rejected status change is rolled back with the notice", async ({ page })
   await setDelay(page, 0);
   expect(await coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off");
 });
+
+// AC-1: on a task in progress, Shift+S, 6, "Legal sign-off" and Enter make it Blocked with that
+// note in one go, and both survive a restart (a reload on the same core).
+test("Blocked with a note from the picker", async ({ page }) => {
+  const id = await seedTask(page, "Sign the order form");
+  await setPhase(page, id, "PHASE_DOING");
+  await open(page, "Sign the order form");
+  const c = check(page, "Sign the order form");
+
+  await page.keyboard.press("Shift+S");
+  await page.keyboard.press("6");
+  await expect(noteLine(page)).toBeFocused();
+  await expect(noteLine(page)).toHaveAttribute("placeholder", "What is it blocked on?");
+  await expect(c).toHaveAccessibleDescription("In progress"); // staged, not applied yet
+  await page.keyboard.type("Legal sign-off");
+  await page.keyboard.press("Enter");
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(c).toHaveAccessibleDescription("Blocked");
+  await expect(blockedTag(row(page, "Sign the order form"))).toBeVisible();
+  await expect(row(page, "Sign the order form")).toBeFocused();
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off");
+
+  await page.reload();
+  await expect(check(page, "Sign the order form")).toHaveAccessibleDescription("Blocked");
+  expect(await coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off");
+});
+
+// AC-2: picking Blocked and pressing Esc on the note line makes it Blocked with no note; a press
+// outside the picker does the same (the pick was made).
+test("Blocked without a note", async ({ page }) => {
+  const id = await seedTask(page, "Sign the order form");
+  const other = await seedTask(page, "Book flights");
+  await open(page, "Sign the order form");
+
+  await page.keyboard.press("Shift+S");
+  await page.keyboard.press("6");
+  await expect(noteLine(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(check(page, "Sign the order form")).toHaveAccessibleDescription("Blocked");
+  await expect(row(page, "Sign the order form")).toBeFocused();
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:");
+
+  await selectRow(page, "Book flights");
+  await page.keyboard.press("Shift+S");
+  await page.keyboard.press("6");
+  await expect(noteLine(page)).toBeFocused();
+  await page.keyboard.type("half typed");
+  await row(page, "Sign the order form").click();
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(check(page, "Book flights")).toHaveAccessibleDescription("Blocked");
+  await expect.poll(() => coreStatus(page, other)).toBe("PHASE_BLOCKED:");
+});
+
+// AC-3: any other status, by number, arrows and Enter, or a click, applies and closes the picker
+// at once, with no note focus.
+test("other statuses apply at once with no note", async ({ page }) => {
+  const id = await seedTask(page, "Book flights");
+  await open(page, "Book flights");
+  const c = check(page, "Book flights");
+
+  await page.keyboard.press("Shift+S");
+  await page.keyboard.press("3");
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(c).toHaveAccessibleDescription("Waiting for feedback");
+  await expect(row(page, "Book flights")).toBeFocused();
+
+  await page.keyboard.press("Shift+S");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(c).toHaveAccessibleDescription("Waiting for review");
+  await expect(row(page, "Book flights")).toBeFocused();
+
+  await page.keyboard.press("Shift+S");
+  await statusItem(page, "In progress").click();
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(c).toHaveAccessibleDescription("In progress");
+  await expect.poll(() => coreStatus(page, id)).toBe("PHASE_DOING:");
+});
+
+// AC-4: on To do, In progress, a waiting status, Blocked and Done, Shift+S, Tab, a note and Enter
+// save the note and keep the status.
+test("Tab reaches the note of any status", async ({ page }) => {
+  const tasks: { title: string; phase: PhaseName; placeholder: string }[] = [
+    { title: "Book flights", phase: "PHASE_TODO", placeholder: "Note for To do" },
+    { title: "Draft roadmap", phase: "PHASE_DOING", placeholder: "Note for In progress" },
+    {
+      title: "Send proposal",
+      phase: "PHASE_WAITING_FOR_FEEDBACK",
+      placeholder: "Note for Waiting for feedback",
+    },
+    { title: "Sign the order form", phase: "PHASE_BLOCKED", placeholder: "What is it blocked on?" },
+    { title: "Reply to Dana", phase: "PHASE_DONE", placeholder: "Note for Done" },
+  ];
+  const ids: string[] = [];
+  for (const t of tasks) {
+    const id = await seedTask(page, t.title);
+    if (t.phase !== "PHASE_TODO") await setPhase(page, id, t.phase);
+    ids.push(id);
+  }
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "New task" }).blur();
+  await page.keyboard.press("h"); // shows the task done today
+
+  for (const [i, t] of tasks.entries()) {
+    await selectRow(page, t.title);
+    await page.keyboard.press("Shift+S");
+    await expect(statusMenu(page)).toHaveAccessibleName(`Status of ${t.title}`);
+    await page.keyboard.press("Tab");
+    await expect(noteLine(page)).toBeFocused();
+    await expect(noteLine(page)).toHaveAttribute("placeholder", t.placeholder);
+    await page.keyboard.type(`Note ${i + 1}`);
+    await page.keyboard.press("Enter");
+    await expect(statusMenu(page)).toHaveCount(0);
+    await expect.poll(() => coreStatus(page, ids[i])).toBe(`${t.phase}:Note ${i + 1}`);
+  }
+
+  // Back in the picker, the line shows the note, and typing keys like x stay in it.
+  await selectRow(page, "Book flights");
+  await page.keyboard.press("Shift+S");
+  await page.keyboard.press("Tab");
+  await expect(noteLine(page)).toHaveValue("Note 1");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" x");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => coreStatus(page, ids[0])).toBe("PHASE_TODO:Note 1 x");
+  await expect(check(page, "Book flights")).toHaveAccessibleDescription("To do");
+});
+
+// AC-19: in the week and month views, the picker sets Blocked with a note and edits the note
+// through Tab, as in the day list.
+for (const view of [
+  { key: "w", name: "Week view" },
+  { key: "m", name: "Month view" },
+] as const) {
+  test(`the picker's note line in the ${view.name.toLowerCase()}`, async ({ page }) => {
+    const id = await seedTask(page, "Sign the order form", TUE);
+    await openCalendar(page);
+    await page.keyboard.press(view.key);
+    await expect(tab(page, view.name)).toHaveAttribute("aria-selected", "true");
+    const r = cellRow(page, TUE, "Sign the order form");
+    await expect(r).toHaveAttribute("aria-selected", "true");
+    const c = r.getByRole("checkbox", { name: "Done" });
+
+    await page.keyboard.press("Shift+S");
+    await page.keyboard.press("6");
+    await expect(noteLine(page)).toBeFocused();
+    await page.keyboard.type("Legal sign-off");
+    await page.keyboard.press("Enter");
+    await expect(statusMenu(page)).toHaveCount(0);
+    await expect(c).toHaveAccessibleDescription("Blocked");
+    await expect(r).toBeFocused();
+    await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Legal sign-off");
+
+    await page.keyboard.press("Shift+S");
+    await page.keyboard.press("Tab");
+    await expect(noteLine(page)).toHaveValue("Legal sign-off");
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.type("Budget");
+    await page.keyboard.press("Enter");
+    await expect(statusMenu(page)).toHaveCount(0);
+    await expect(c).toHaveAccessibleDescription("Blocked");
+    await expect.poll(() => coreStatus(page, id)).toBe("PHASE_BLOCKED:Budget");
+  });
+}
