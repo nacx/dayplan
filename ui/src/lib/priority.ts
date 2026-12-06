@@ -26,7 +26,7 @@ export type PriorityCounts = { high: number; medium: number; low: number; none: 
 /**
  * Counts the open tasks (not done; in progress counts as open) of each priority in `tasks`.
  * The caller passes each task once (dedupe echoes before calling).
- * Tasks without a priority, and done tasks, are skipped.
+ * Tasks without a priority count as `none`; done tasks are skipped.
  */
 export function priorityCounts(tasks: Iterable<Task>): PriorityCounts {
   const counts = { high: 0, medium: 0, low: 0, none: 0 };
@@ -35,6 +35,7 @@ export function priorityCounts(tasks: Iterable<Task>): PriorityCounts {
     if (t.priority === Priority.HIGH) counts.high++;
     else if (t.priority === Priority.MEDIUM) counts.medium++;
     else if (t.priority === Priority.LOW) counts.low++;
+    else counts.none++;
   }
   return counts;
 }

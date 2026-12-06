@@ -71,6 +71,7 @@
     { keys: ["←", "→"], label: "day" },
     { keys: ["L", "w", "m"], label: "view" },
     { keys: ["/"], label: "filter" },
+    { keys: ["3", "2", "1", "0"], label: "priority" },
   ];
 </script>
 
@@ -161,18 +162,28 @@
   const all = $derived(store.forDay(day, grace.leaving, today));
   const doing = $derived(all.filter(isDoing).length);
   const open = $derived(all.filter((t) => !isDone(t)).length - doing);
-  /** The visible rows: each top-level task followed by its visible subtasks, filtered. */
-  const rows = $derived(store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query));
+  /**
+   * Whether a task passes the priority filter: its level, or leaving it in its re-prioritise grace.
+   */
+  const prioHit = (t: Task) => prio.matches(t, prioGrace.leaving);
+  /**
+   * The visible rows: each top-level task followed by its visible subtasks, filtered by `/` and
+   * by priority.
+   */
+  const rows = $derived(
+    store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, prioHit),
+  );
   const tasks = $derived(rows.map((r) => r.task));
   /**
-   * The open top-level tasks shown per priority (after the filter), for the header's counter,
-   * like the open count: no subtasks, nor a parent shown only as context for its matches.
+   * The open top-level tasks per priority after the `/` filter, for the header's counter, like
+   * the open count: no subtasks, nor a parent shown only as context for its matches. The priority
+   * filter doesn't apply, so each level counts what selecting it would show.
    */
-  const priorities = $derived(
-    priorityCounts(rows.filter((r) => r.depth === 0 && !r.context).map((r) => r.task)),
-  );
-  /** How many shown tasks the filter matched (not their context, nor a match's subtasks). */
-  const matching = $derived(tasks.filter((t) => matches(t, filter.query)).length);
+  const priorities = $derived(priorityCounts(all.filter(filter.matches)));
+  /** Whether a shown task matches both filters (a context row, or a match's subtask, doesn't). */
+  const hit = (t: Task) => matches(t, filter.query) && prioHit(t);
+  /** How many shown tasks the filters matched (not their context, nor a match's subtasks). */
+  const matching = $derived(tasks.filter(hit).length);
   /** A peek row's callbacks: the peek is inert, its rows only show. */
   const NOOP = () => {};
   /** A peek row takes no subtask. */
@@ -189,7 +200,7 @@
   const peekRows = $derived(
     peekDay
       ? store
-          .rows(toPbDate(peekDay), grace.leaving, toPbDate(today), filter.query)
+          .rows(toPbDate(peekDay), grace.leaving, toPbDate(today), filter.query, prioHit)
           .slice(0, FIRST_ROWS)
       : [],
   );
@@ -370,7 +381,7 @@
     if (!selectedId) return;
     const keep = new Set(grace.leaving);
     keep.delete(id);
-    const after = store.rows(toPbDate(day), keep, toPbDate(today), filter.query);
+    const after = store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit);
     const still = new Set(after.map((r) => r.task.id));
     if (still.has(selectedId)) return;
     const i = tasks.findIndex((t) => t.id === selectedId);
@@ -817,12 +828,9 @@
     if (to !== null) select(to);
   }
 
-  /** The first row the filter matched (a context row is not a match); the first row otherwise. */
+  /** The first row the filters matched (a context row is not a match); the first row otherwise. */
   function firstMatch(): number {
-    return Math.max(
-      tasks.findIndex((t) => matches(t, filter.query)),
-      0,
-    );
+    return Math.max(tasks.findIndex(hit), 0);
   }
 
   /** Keys that only modify others (e.g. Alt pressed again between moves) don't end a run. */
@@ -978,8 +986,8 @@
 <!-- An empty day's message, `name` the day as in a sentence ("today", "Fri, Dec 4"). -->
 {#snippet empty(name: string)}
   <p class="empty">
-    {#if filter.filtering}No matches.{:else if name === "today"}Nothing here yet. Type above to add
-      your first task.{:else}Nothing planned for {name}.{/if}
+    {#if filter.filtering || prio.level !== null}No matches.{:else if name === "today"}Nothing here
+      yet. Type above to add your first task.{:else}Nothing planned for {name}.{/if}
   </p>
 {/snippet}
 

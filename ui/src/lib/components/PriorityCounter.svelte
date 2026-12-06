@@ -15,57 +15,113 @@
 -->
 
 <!--
-  The header's per-priority counter: the open tasks the view shows, high, medium and low, as dots
-  with numbers. All three levels show (0 included) so they keep their places; nothing shows when
-  all are 0. Display only: no focus, no handlers.
+  The header's per-priority counter, and the priority filter's control (spec priority-filter): the
+  open tasks the view shows, high, medium, low and none, as dots with numbers. All four levels show
+  (0 included) so they keep their places; nothing shows when all are 0, unless a level is active.
+  Each level is a button that selects its level, or clears it when it is the active one; the
+  active level is a quiet pill and the others fade.
 -->
 <script lang="ts">
+  import { Priority } from "../../gen/dayplan/v1/planner_pb";
   import type { PriorityCounts } from "../priority";
 
-  let { counts }: { counts: PriorityCounts } = $props();
+  let {
+    counts,
+    active,
+    ontoggle,
+  }: {
+    counts: PriorityCounts;
+    /** The active level, null when the filter is off. */
+    active: Priority | null;
+    /** A level was clicked (or activated from the keyboard). */
+    ontoggle: (p: Priority) => void;
+  } = $props();
 
-  const LEVELS = ["high", "medium", "low"] as const;
-  const total = $derived(counts.high + counts.medium + counts.low);
+  const LEVELS = [
+    { level: "high", priority: Priority.HIGH, label: "high", title: "High", key: "3" },
+    { level: "medium", priority: Priority.MEDIUM, label: "medium", title: "Medium", key: "2" },
+    { level: "low", priority: Priority.LOW, label: "low", title: "Low", key: "1" },
+    { level: "none", priority: Priority.UNSPECIFIED, label: "no", title: "No", key: "0" },
+  ] as const;
+  const total = $derived(counts.high + counts.medium + counts.low + counts.none);
 
-  /** "2 high priority open tasks", singular for 1. */
-  function name(level: (typeof LEVELS)[number]): string {
-    const n = counts[level];
-    return `${n} ${level} priority open task${n === 1 ? "" : "s"}`;
+  /** "Filter by high priority: 2 open tasks", singular for 1. */
+  function name(l: (typeof LEVELS)[number]): string {
+    const n = counts[l.level];
+    return `Filter by ${l.label} priority: ${n} open task${n === 1 ? "" : "s"}`;
   }
 </script>
 
-{#if total > 0}
-  <span class="priorities" role="group" aria-label="Open tasks by priority">
-    {#each LEVELS as level (level)}
-      <!-- An image with its name, like the rows' glyphs: a bare span can't carry one. -->
-      <span
+{#if total > 0 || active !== null}
+  <span
+    class="priorities"
+    class:active={active !== null}
+    role="group"
+    aria-label="Filter by priority"
+  >
+    {#each LEVELS as l (l.level)}
+      <button
+        type="button"
         class="level"
-        role="img"
-        data-priority={level}
-        aria-label={name(level)}
-        title={name(level)}
+        data-priority={l.level}
+        aria-pressed={active === l.priority}
+        aria-label={name(l)}
+        title={`${l.title} priority (${l.key})`}
+        onclick={() => ontoggle(l.priority)}
       >
-        <svg viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" /></svg>
-        {counts[level]}
-      </span>
+        <!-- None is the rows' empty ring: a stroke inside the same 7px as the dots. -->
+        <svg viewBox="0 0 8 8" aria-hidden="true">
+          <circle cx="4" cy="4" r={l.level === "none" ? 2.75 : 3.5} />
+        </svg>
+        {counts[l.level]}
+      </button>
     {/each}
   </span>
 {/if}
 
 <style>
+  /* Pulled back by a level's padding, so the first dot stays where the display-only one was. */
   .priorities {
     display: inline-flex;
     align-items: center;
-    gap: 9px;
+    gap: 1px;
+    margin-left: -5px;
     font-size: var(--text-sm);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
-    cursor: default;
   }
+  /* The App header-button idiom. */
   .level {
+    all: unset;
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    padding: 2px 5px;
+    border-radius: var(--radius);
+    cursor: default;
+    transition:
+      background var(--motion-fast) var(--ease),
+      color var(--motion-fast) var(--ease),
+      opacity var(--motion-fast) var(--ease);
+  }
+  .level:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .level:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--focus);
+  }
+  /* A level is active: it is a quiet pill and the others fade, but stay clickable. */
+  .active .level:not([aria-pressed="true"]) {
+    opacity: 0.4;
+  }
+  .active .level:not([aria-pressed="true"]):hover {
+    opacity: 0.8;
+  }
+  .level[aria-pressed="true"] {
+    background: var(--surface-selected);
+    color: var(--text);
+    font-weight: 600;
   }
   svg {
     width: 7px;
@@ -80,5 +136,10 @@
   }
   [data-priority="low"] circle {
     fill: var(--priority-low);
+  }
+  [data-priority="none"] circle {
+    fill: none;
+    stroke: var(--text-faint);
+    stroke-width: 1.5px;
   }
 </style>

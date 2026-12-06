@@ -63,6 +63,11 @@ describe("priorityCounts", () => {
     {
       name: "only none",
       tasks: [task(Priority.UNSPECIFIED), task(Priority.UNSPECIFIED, Phase.DOING)],
+      want: { high: 0, medium: 0, low: 0, none: 2 },
+    },
+    {
+      name: "done none excluded",
+      tasks: [task(Priority.UNSPECIFIED, Phase.DONE)],
       want: { high: 0, medium: 0, low: 0, none: 0 },
     },
     {
@@ -86,8 +91,9 @@ describe("priorityCounts", () => {
         task(Priority.LOW),
         task(Priority.LOW),
         task(Priority.UNSPECIFIED),
+        task(Priority.UNSPECIFIED, Phase.DONE),
       ],
-      want: { high: 2, medium: 1, low: 3, none: 0 },
+      want: { high: 2, medium: 1, low: 3, none: 1 },
     },
   ])("$name", ({ tasks, want }) => {
     expect(priorityCounts(tasks)).toEqual(want);

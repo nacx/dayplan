@@ -38,19 +38,27 @@ export class PriorityFilter {
   }
 
   /** Makes `p` the active level, or clears it when it already is; then onchange. */
-  toggle(_p: Priority): void {}
+  toggle(p: Priority): void {
+    this.#level = this.#level === p ? null : p;
+    this.#onchange?.();
+  }
 
   /** Turns the filter off (onchange only if it was on). */
-  clear(): void {}
+  clear(): void {
+    if (this.#level === null) return;
+    this.#level = null;
+    this.#onchange?.();
+  }
 
   /** Whether a level is active and `t`'s priority differs from it (hidePrio's predicate). */
-  leaves(_t: Task): boolean {
-    return false;
+  leaves(t: Task): boolean {
+    return this.#level !== null && t.priority !== this.#level;
   }
 
   /**
    * Whether `t` is shown: no level, its priority equals the level, or it is in `keep` (its
    * re-prioritise grace). An arrow, so it can be passed around.
    */
-  matches = (_t: Task, _keep: ReadonlySet<string>): boolean => true;
+  matches = (t: Task, keep: ReadonlySet<string>): boolean =>
+    this.#level === null || t.priority === this.#level || keep.has(t.id);
 }

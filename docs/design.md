@@ -11,7 +11,12 @@ components use tokens, never raw values.
   need the width, so they use the whole window.
 - **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
   leading `/` filters the list in place. Below it, a small uppercase date header with the open
-  count and the show-completed toggle, then the rows and a footer of key hints.
+  count, the open tasks per priority (high, medium, low and none, as dots with numbers) and the
+  show-completed toggle, then the rows and a footer of key hints. The per-priority counter is
+  also the priority filter: a click on a level (or its key, `3` `2` `1` `0`) shows only that
+  level's rows in every view, and a second one clears it. The active level is a quiet
+  `--surface-selected` pill and the others fade; the counts ignore it, so each tells what
+  selecting it would show.
 - **Color.** Graphite neutrals, one orange accent, light and dark themes via
   `prefers-color-scheme`. Hover is a tint, not a border; the selected row is a tint plus a short
   accent bar. No focus rings on the bar, rows, title edits or notes: the caret is the cue.
@@ -178,15 +183,16 @@ on its next cadence day, and undo removes it.
 
 Everywhere, outside a text field:
 
-| Key                         | Action                             |
-| --------------------------- | ---------------------------------- |
-| `Shift+L`                   | List view                          |
-| `w`                         | Week view                          |
-| `m`                         | Month view                         |
-| ← / → or a two-finger swipe | Previous / next day, week or month |
-| `t`                         | Back to today                      |
-| `h`                         | Show or hide completed tasks       |
-| ⌘Z / ⌘⇧Z                    | Undo / redo                        |
+| Key                         | Action                                                     |
+| --------------------------- | ---------------------------------------------------------- |
+| `Shift+L`                   | List view                                                  |
+| `w`                         | Week view                                                  |
+| `m`                         | Month view                                                 |
+| ← / → or a two-finger swipe | Previous / next day, week or month                         |
+| `t`                         | Back to today                                              |
+| `h`                         | Show or hide completed tasks                               |
+| `3` / `2` / `1` / `0`       | Filter by high / medium / low / no priority (again clears) |
+| ⌘Z / ⌘⇧Z                    | Undo / redo                                                |
 
 In the week and month grids, the row keys act on the focused day's cell, as the list's act on its
 rows (the list has a few more, below):

@@ -232,6 +232,85 @@ describe("rows", () => {
       ["Notes", false],
     ]);
   });
+
+  // `also` (the priority filter) narrows the matches like the query: here a task "matches" when
+  // its id is in `ids`.
+  const only =
+    (...ids: string[]) =>
+    (t: Task) =>
+      ids.includes(t.id);
+
+  it.each<[string, Task[], Partial<RowOpts>, string[]]>([
+    [
+      "no also, unchanged",
+      [task("P"), task("S1", { parentId: "P" }), task("Q")],
+      {},
+      ["P", "  S1", "Q"],
+    ],
+    [
+      "also keeps only the matching top-level tasks",
+      [task("A"), task("B"), task("C")],
+      { also: only("A", "C") },
+      ["A", "C"],
+    ],
+    [
+      "a context parent with only its matching subtasks",
+      [
+        task("Release"),
+        task("Tag", { parentId: "Release" }),
+        task("Notes", { parentId: "Release" }),
+      ],
+      { also: only("Tag") },
+      ["Release", "  Tag"],
+    ],
+    [
+      "a matching parent with all its subtasks",
+      [task("Budget"), task("Receipts", { parentId: "Budget" }), task("Q")],
+      { also: only("Budget") },
+      ["Budget", "  Receipts"],
+    ],
+    [
+      "a collapsed parent shows its matching subtasks",
+      [
+        task("P", { collapsed: true }),
+        task("Tag", { parentId: "P" }),
+        task("Notes", { parentId: "P" }),
+      ],
+      { also: only("Tag") },
+      ["P", "  Tag"],
+    ],
+    [
+      "a row must match both the query and also",
+      [
+        task("deploy api"),
+        task("deploy ui"),
+        task("lunch"),
+        task("P"),
+        task("deploy docs", { parentId: "P" }),
+        task("deploy web", { parentId: "P" }),
+      ],
+      { query: "deploy", also: only("deploy api", "lunch", "deploy web") },
+      ["deploy api", "P", "  deploy web"],
+    ],
+    [
+      "also doesn't show hidden completed tasks",
+      [task("A", { done: true }), task("B")],
+      { also: only("A", "B") },
+      ["B"],
+    ],
+  ])("%s", (_, all, o, want) => {
+    expect(shown(all, o)).toEqual(want);
+  });
+
+  it("marks a parent shown only for subtasks matching also as context", () => {
+    const [top, childrenOf] = split([task("P"), task("S", { parentId: "P" })]);
+    expect(
+      rows(top, childrenOf, opts({ also: only("S") })).map((r) => [r.task.id, r.context]),
+    ).toEqual([
+      ["P", true],
+      ["S", false],
+    ]);
+  });
 });
 
 describe("progress", () => {

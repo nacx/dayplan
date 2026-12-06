@@ -40,16 +40,17 @@ export type RowOpts = {
  * parent in `keep` keeps the subtasks completed with it, so its block leaves together. With a
  * query, a top-level task whose title or notes match shows with all its visible subtasks; one that
  * doesn't match but has matching subtasks is a context row with only those under it (they show
- * even when it is collapsed: the filter finds them).
+ * even when it is collapsed: the filter finds them). `also` narrows what matches the same way.
  */
 export function rows(top: Task[], childrenOf: (id: string) => Task[], o: RowOpts): Row[] {
   const shown = (t: Task) => o.showCompleted || t.phase !== Phase.DONE || o.keep.has(t.id);
+  const hit = (t: Task) => matches(t, o.query) && (o.also?.(t) ?? true);
   const out: Row[] = [];
   for (const t of top) {
     if (!shown(t)) continue;
     const kept = o.keep.has(t.id);
     const visible = (c: Task) => shown(c) || (kept && c.completedWithParent);
-    if (matches(t, o.query)) {
+    if (hit(t)) {
       out.push({ task: t, depth: 0, context: false });
       if (t.collapsed) continue;
       for (const c of childrenOf(t.id)) {
@@ -57,7 +58,7 @@ export function rows(top: Task[], childrenOf: (id: string) => Task[], o: RowOpts
       }
       continue;
     }
-    const hits = childrenOf(t.id).filter((c) => visible(c) && matches(c, o.query));
+    const hits = childrenOf(t.id).filter((c) => visible(c) && hit(c));
     if (hits.length === 0) continue;
     out.push({ task: t, depth: 0, context: true });
     for (const c of hits) out.push({ task: c, depth: 1, context: false });
