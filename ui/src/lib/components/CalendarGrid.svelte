@@ -102,13 +102,17 @@
     header: Snippet<[PriorityCounts]>;
   } = $props();
 
-  /** The cells of `days`, in grid order: each day, its key and its rows (forDay, filtered). */
+  /** Whether a task passes the priority filter (a row in its re-prioritise grace still does). */
+  const prioHit = (t: Task) => prio.matches(t, prioGrace.leaving);
+  /**
+   * The cells of `days`, in grid order: each day, its key, its rows after the `/` filter
+   * (`textRows`: the counts read these) and the rows shown (`rows`: the priority filter too).
+   */
   const cellsOf = (days: Date[]) =>
-    days.map((date) => ({
-      date,
-      day: dayKey(toPbDate(date)),
-      rows: store.forDay(date, grace.leaving, today).filter(filter.matches),
-    }));
+    days.map((date) => {
+      const textRows = store.forDay(date, grace.leaving, today).filter(filter.matches);
+      return { date, day: dayKey(toPbDate(date)), textRows, rows: textRows.filter(prioHit) };
+    });
   /** The cells shown, in grid order. */
   const cells = $derived(cellsOf(view.period.days));
   /** The renderings that are a second one of a task shown in two cells. */
@@ -184,12 +188,15 @@
     capRows(rows, view.mode === "month" && expandedWeek !== weekOf(day) ? MONTH_CAP : null).shown;
   /** The focused day's rows on screen. */
   const shownRows = $derived(onScreen(focusedRows, view.focused));
-  /** The tasks shown in the period's cells, each once (an echo or a row under the cap counts). */
+  /**
+   * The tasks the period's cells show before the priority filter, each once (an echo or a row
+   * under the cap counts): the counter's counts ignore the active level.
+   */
   const periodUnique = $derived(
-    new Map(cells.flatMap((c) => c.rows.map((t) => [t.id, t] as const))),
+    new Map(cells.flatMap((c) => c.textRows.map((t) => [t.id, t] as const))),
   );
-  /** How many tasks the period's cells show. */
-  const periodTasks = $derived(periodUnique.size);
+  /** How many tasks the period's cells show (both filters). */
+  const periodTasks = $derived([...periodUnique.values()].filter(prioHit).length);
   /** The period's open tasks per priority, for the header's counter. */
   const priorities = $derived(priorityCounts(periodUnique.values()));
   /** The key hints below the grid. */
@@ -211,6 +218,7 @@
     { keys: ["t"], label: "today" },
     { keys: ["L", "w", "m"], label: "view" },
     { keys: ["/"], label: "filter" },
+    { keys: ["3", "2", "1", "0"], label: "priority" },
   ]);
 
   /** Expands the week starting `monday`, or collapses it if it is the expanded one. */
@@ -501,8 +509,11 @@
     if (task && isDone(task) && !store.showCompleted) leave(id);
   }
 
-  /** A row's re-prioritise grace ends (the priority filter). */
-  function hidePrio(_id: string) {}
+  /** A row's re-prioritise grace ends; if the priority filter hides it, the selection moves on. */
+  function hidePrio(id: string) {
+    const task = focusedRows.find((t) => t.id === id);
+    if (task && prio.leaves(task)) leave(id);
+  }
 
   const actions = $derived(
     rowActions(store, grace, hide, { filter: prio, grace: prioGrace, onhide: hidePrio }),
@@ -757,9 +768,13 @@
           expandedId = null;
           break;
         }
-        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filter
-        // stays while a row is selected, so Esc from a match returns to the filter.
-        if (!task) filter.clear();
+        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filters
+        // stay while a row is selected, so Esc from a match returns to the filter; with no row
+        // selected Esc clears both the `/` and the priority filter.
+        if (!task) {
+          filter.clear();
+          prio.clear();
+        }
         focusBar();
         break;
       default:

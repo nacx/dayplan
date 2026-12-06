@@ -546,7 +546,7 @@
   /**
    * Reveals task `id` (ViewState.reveal, a notification click) once the store has it: shows the
    * day that shows it (its own day, or today when it is carried over) and selects its row in
-   * view, clearing a `/` filter that hides it and showing the subtasks of a collapsed parent. A task that is done, or still missing once the
+   * view, clearing a `/` filter or a priority filter that hides it and showing the subtasks of a collapsed parent. A task that is done, or still missing once the
    * loads are in (deleted), shows today with nothing selected.
    */
   function revealTask(id: string) {
@@ -574,6 +574,10 @@
     const parent = task.parentId ? store.tasks.get(task.parentId) : undefined;
     if (parent?.collapsed) store.setCollapsed(parent.id, false);
     if (!filter.matches(task)) filter.clear();
+    // The priority filter clears only when it hides the row: a subtask shown under a matching
+    // parent keeps it (AC-18).
+    const rows = store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, prioHit);
+    if (!rows.some((r) => r.task.id === id)) prio.clear();
     const active = document.activeElement;
     if (isTextField(active)) (active as HTMLElement).blur();
     view.selectedId = id;
@@ -939,9 +943,13 @@
           expandedId = null;
           break;
         }
-        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filter
-        // stays while a row is selected, so Esc from a match returns to the filter.
-        if (selected < 0) filter.clear();
+        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filters
+        // stay while a row is selected, so Esc from a match returns to the filter; with no row
+        // selected Esc clears both the `/` and the priority filter.
+        if (selected < 0) {
+          filter.clear();
+          prio.clear();
+        }
         focusNew();
         break;
       default:

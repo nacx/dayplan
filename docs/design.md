@@ -215,7 +215,7 @@ rows (the list has a few more, below):
 | `Shift+R`             | Repeat the task: open the repeat popover (top-level tasks)                                                        |
 | ⌘⌫                    | Delete the task                                                                                                   |
 | `/`                   | Filter, across every view                                                                                         |
-| `Esc`                 | Collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar |
+| `Esc`                 | Collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar; with no row selected, also clear the `/` and priority filters |
 
 The list also has:
 

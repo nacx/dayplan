@@ -14,23 +14,29 @@
  * limitations under the License.
  */
 
-// Filter tasks by priority (priority-filter, list view): the header's per-priority counter is
-// the filter. A click on a level, or its digit key (3 high, 2 medium, 1 low, 0 none), shows only
-// that level's rows; again clears it. The counts ignore the active level. A row re-prioritised
-// out of the level stays for the grace period; a task added gets the level. Week and month, Esc,
-// navigation, `/` and the reminder reveal are covered by the later slices' tests.
+// Filter tasks by priority (priority-filter): the header's per-priority counter is the filter. A
+// click on a level, or its digit key (3 high, 2 medium, 1 low, 0 none), shows only that level's
+// rows, in the list, week and month views; again clears it. The counts ignore the active level. A
+// row re-prioritised out of the level stays for the grace period; a task added gets the level.
+// The filter survives navigation, combines with `/`, and Esc on the rows with no selection clears
+// both; a reminder that opens a task the filter hides clears it.
 //
 // What these specs rely on in the UI, besides calendar.ts's contract:
 // - the counter is the group "Filter by priority" in the header, one button per level (high,
 //   medium, low, none), named "Filter by high priority: 2 open tasks", pressed (`aria-pressed`)
 //   while its level is active;
 // - the list's empty line reads "No matches." while a level is active and no row matches;
-// - a parent shown only for its matching subtasks is greyed, as with `/`.
+// - a parent shown only for its matching subtasks is greyed, as with `/`;
+// - a month cell past its cap ends with "+N more" (its `aria-expanded` button).
 import type { Locator, Page } from "@playwright/test";
 import {
   bar,
+  cell,
+  cellRow,
+  cellRows,
   counter,
   counterLevel,
+  FRI,
   greyed,
   hints,
   levelName,
@@ -39,6 +45,8 @@ import {
   MON,
   open,
   selectedRow,
+  tab,
+  THU,
   TUE,
   WED,
 } from "./calendar";
@@ -53,6 +61,7 @@ import {
   seedSubtask,
   seedWith,
   selectRow,
+  shellEvent,
   shortSwipe,
   swipeIdle,
   test,
@@ -451,6 +460,243 @@ test("the swipe preview shows the filtered rows", async ({ page }) => {
   await counterLevel(page, "medium").click();
   await shortSwipe(page, 1);
   await expect(peek).toHaveText("No matches.");
+  await swipeIdle(page);
+  await expect(peek).toHaveCount(0);
+});
+
+// AC-5: in the week view the medium filter leaves only medium rows in every cell; switched to the
+// month, it is still active, Thursday's card shows its first medium rows and "+N more" counts only
+// the medium ones behind it. The counts ignore the level, as in the list.
+test("AC-5: the filter applies to the week and month views", async ({ page }) => {
+  await seedWith(page, "Wed medium", "medium", WED);
+  await seedWith(page, "Wed high", "high", WED);
+  await seedWith(page, "Fri low", "low", FRI);
+  const thu: [string, Level][] = [
+    ["Thu medium 1", "medium"],
+    ["Thu high 1", "high"],
+    ["Thu medium 2", "medium"],
+    ["Thu medium 3", "medium"],
+    ["Thu high 2", "high"],
+    ["Thu medium 4", "medium"],
+    ["Thu medium 5", "medium"],
+    ["Thu medium 6", "medium"],
+  ];
+  for (const [t, l] of thu) await seedWith(page, t, l, THU);
+  const thuMedium = thu.filter(([, l]) => l === "medium").map(([t]) => t);
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  await expect(cellRows(page, THU)).toHaveCount(8);
+
+  await page.keyboard.press("2");
+  await expectPressed(page, "medium");
+  await expectTitles(cellRows(page, WED), ["Wed medium"]);
+  await expect(cellRows(page, FRI)).toHaveCount(0);
+  await expectTitles(cellRows(page, THU), thuMedium);
+  await expect(counterLevel(page, "high")).toHaveAccessibleName(levelName(3, "high"));
+  await expect(counterLevel(page, "medium")).toHaveAccessibleName(levelName(7, "medium"));
+  await expect(hints(page)).toContainText("3210 priority");
+
+  await page.keyboard.press("m");
+  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+  await expectPressed(page, "medium");
+  await expectTitles(cellRows(page, WED), ["Wed medium"]);
+  await expect(cellRows(page, FRI)).toHaveCount(0);
+  await expectTitles(cellRows(page, THU), thuMedium.slice(0, 4));
+  const more = cell(page, THU).locator("button[aria-expanded]");
+  await expect(more).toHaveText("+2 more");
+  await more.click();
+  await expectTitles(cellRows(page, THU), thuMedium);
+
+  // Off, the card holds every row again.
+  await counterLevel(page, "medium").click();
+  await page.keyboard.press("Escape"); // collapses the week
+  await expect(cellRows(page, THU)).toHaveCount(4);
+  await expect(more).toHaveText("+4 more");
+});
+
+// AC-6: the low filter stays on across → and ←, and each day shows only its low rows.
+test("AC-6: the filter persists across navigation", async ({ page }) => {
+  await seedMix(page);
+  await seedWith(page, "Wed low", "low", WED);
+  await seedWith(page, "Wed high", "high", WED);
+  await open(page);
+  const heading = page.getByRole("heading", { level: 1 });
+
+  await page.keyboard.press("1");
+  await expectTitles(listRows(page), only(LOW));
+  await page.keyboard.press("ArrowRight");
+  await expect(heading).toHaveText("Tomorrow, Dec 2");
+  await expectTitles(listRows(page), ["Wed low"]);
+  await expectPressed(page, "low");
+  await page.keyboard.press("ArrowLeft");
+  await expect(heading).toHaveText("Tue, Dec 1");
+  await expectTitles(listRows(page), only(LOW));
+  await expectPressed(page, "low");
+});
+
+// AC-7: `/deploy` and the high filter combine (a row must match both), set in either order, and
+// either one clears without touching the other.
+test("AC-7: the filter combines with /", async ({ page }) => {
+  await seedWith(page, "deploy api", "high", TUE);
+  await seedWith(page, "lunch", "high", TUE);
+  await seedWith(page, "deploy ui", "medium", TUE);
+  await open(page);
+
+  /** Starts a `/` filter for `q` from the rows, then leaves the bar with the filter on. */
+  const find = async (q: string) => {
+    await page.keyboard.press("/");
+    await expect(bar(page)).toBeFocused();
+    await page.keyboard.type(q);
+    await bar(page).blur();
+  };
+
+  // `/` first, then the level.
+  await find("deploy");
+  await expectTitles(listRows(page), ["deploy api", "deploy ui"]);
+  await page.keyboard.press("3");
+  await expectTitles(listRows(page), ["deploy api"]);
+  await page.keyboard.press("3"); // the level off: `/` stays
+  await expectTitles(listRows(page), ["deploy api", "deploy ui"]);
+  await expect(bar(page)).toHaveValue("deploy");
+  await page.keyboard.press("3");
+  await expectTitles(listRows(page), ["deploy api"]);
+  await bar(page).focus();
+  await page.keyboard.press("Escape"); // the `/` text off: the level stays
+  await expect(bar(page)).toHaveValue("");
+  await bar(page).blur();
+  await expectTitles(listRows(page), ["deploy api", "lunch"]);
+  await expectPressed(page, "high");
+
+  // The level first, then `/`.
+  await page.keyboard.press("3");
+  await expectTitles(listRows(page), ["deploy api", "lunch", "deploy ui"]);
+  await page.keyboard.press("3");
+  await find("deploy");
+  await expectTitles(listRows(page), ["deploy api"]);
+  await expectPressed(page, "high");
+});
+
+// AC-13: with the low filter and a `/` filter on and no row selected, Esc on the rows clears both,
+// in the list and in the week. With a row selected, the first Esc only leaves the row.
+test("AC-13: Esc on the rows clears both filters", async ({ page }) => {
+  await seedMix(page);
+  await open(page);
+
+  // The list: a selected row first.
+  await page.keyboard.press("1");
+  await page.keyboard.press("/");
+  await page.keyboard.type("errand");
+  await bar(page).blur();
+  await expectTitles(listRows(page), [LOW[1]]);
+  await selectRow(page, LOW[1]);
+  await page.keyboard.press("Escape"); // leaves the row for the bar
+  await expect(bar(page)).toBeFocused();
+  await expect(bar(page)).toHaveValue("errand");
+  await expectPressed(page, "low");
+  await bar(page).blur();
+  await expect(selectedRow(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveValue("");
+  await expectTitles(listRows(page), ALL);
+  await expectPressed(page, null);
+  await bar(page).blur();
+
+  // The week.
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("1");
+  await page.keyboard.press("/");
+  await page.keyboard.type("plants");
+  await bar(page).blur();
+  await expectTitles(cellRows(page, TUE), [LOW[0]]);
+  await expect(selectedRow(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveValue("");
+  await expectTitles(cellRows(page, TUE), ALL);
+  await expectPressed(page, null);
+});
+
+// AC-18: a reminder that opens a task the high filter hides clears the filter and selects the
+// task; one the filter shows (a high task, or a low subtask under a high parent) keeps it.
+test("AC-18: a reminder reveal clears a hiding priority filter", async ({ page }) => {
+  const low = await seedWith(page, "Low errand", "low", WED);
+  const high = await seedWith(page, "High errand", "high", WED);
+  const budget = await seedWith(page, "Budget", "high", WED);
+  const receipts = await seedSubtask(page, "Receipts", budget);
+  await seedPriority(page, receipts, "low");
+  await open(page);
+  const heading = page.getByRole("heading", { level: 1 });
+  const reveal = (id: string) => shellEvent(page, "reveal", { id, day: WED });
+
+  // A matching task: the filter stays.
+  await page.keyboard.press("3");
+  await reveal(high);
+  await expect(heading).toHaveText("Tomorrow, Dec 2");
+  await expect(selectedRow(page)).toHaveAccessibleName("High errand");
+  await expectPressed(page, "high");
+  await expectTitles(listRows(page), ["High errand", "Budget", "Receipts"]);
+
+  // A low subtask shown under its high parent: the filter stays.
+  await reveal(receipts);
+  await expect(selectedRow(page)).toHaveAccessibleName("Receipts");
+  await expectPressed(page, "high");
+  await expectTitles(listRows(page), ["High errand", "Budget", "Receipts"]);
+
+  // A task the filter hides: it clears, from another day too.
+  await page.keyboard.press("ArrowLeft");
+  await expect(heading).toHaveText("Tue, Dec 1");
+  await reveal(low);
+  await expect(heading).toHaveText("Tomorrow, Dec 2");
+  await expect(selectedRow(page)).toHaveAccessibleName("Low errand");
+  await expect(selectedRow(page)).toBeFocused();
+  await expectPressed(page, null);
+  await expectTitles(listRows(page), ["Low errand", "High errand", "Budget", "Receipts"]);
+});
+
+// AC-11 in the week view: with high active, `p` on a high row of the focused cell keeps it for
+// the grace period with its new dot, then hides it and moves the selection; Cmd+Z brings it back.
+test("AC-11: a re-prioritised cell row stays for the grace period", async ({ page }) => {
+  await seedMix(page);
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  const t = HIGH[0];
+  const cellDot = () => cellRow(page, TUE, t).getByRole("button", { name: /^Priority: / });
+
+  await page.keyboard.press("3");
+  await expectTitles(cellRows(page, TUE), HIGH);
+  await expect(cellRows(page, MON)).toHaveCount(0); // the carried-over low task, in both cells
+  await selectRow(page, t);
+
+  await page.keyboard.press("p"); // high → none
+  await expect(cellDot()).toHaveAccessibleName("Priority: none");
+  await page.clock.runFor(400);
+  await expectTitles(cellRows(page, TUE), HIGH);
+  await page.clock.runFor(400);
+  await expectTitles(cellRows(page, TUE), [HIGH[1]]);
+  await expect(selectedRow(page)).toHaveAccessibleName(HIGH[1]);
+
+  await page.keyboard.press("Meta+z");
+  await expectTitles(cellRows(page, TUE), HIGH);
+  await expect(cellDot()).toHaveAccessibleName("Priority: high");
+});
+
+// The swipe preview of the next week shows the same filtered cells as its live page.
+test("the week's swipe preview shows the filtered rows", async ({ page }) => {
+  await seedMix(page);
+  await seedWith(page, "Next high", "high", "2026-12-09");
+  await seedWith(page, "Next low", "low", "2026-12-09");
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  const peek = page.locator('[data-page="peek"]');
+
+  await page.keyboard.press("3");
+  await expectTitles(cellRows(page, TUE), HIGH);
+  await shortSwipe(page, 1);
+  await expect(peek).toContainText("Next high");
+  await expect(peek).not.toContainText("Next low");
   await swipeIdle(page);
   await expect(peek).toHaveCount(0);
 });
