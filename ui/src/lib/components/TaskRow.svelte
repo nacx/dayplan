@@ -27,9 +27,12 @@
   expanded), its reminder as a chip with the time at the right edge (in the accent within the next
   hour; with no reminder, a quiet bell in the same spot on the row the user is on or hovers), and,
   on the row the user is on, a disclosure that expands the notes (and the task's links and reminder)
-  below the title and a delete button. A parent shows how many of its subtasks are done (`1/2`) with
-  a chevron, one control that shows or hides them; a subtask is indented one check width, on a
-  hairline under its parent's check
+  below the title and a delete button. A task of a repeating series shows its cadence after the
+  title and status tag (`↻ daily`), a button that opens the repeat popover; a top-level task that
+  doesn't repeat has a quiet repeat glyph button for it instead, before the reminder, with the
+  controls of the row the user is on (none on subtasks, nor on completed tasks). A parent shows how
+  many of its subtasks are done (`1/2`) with a chevron, one control that shows or hides them; a
+  subtask is indented one check width, on a hairline under its parent's check
   (ADR 0019); a parent the filter shows only for its matching subtasks has a dimmed title, as
   their context. A key that can't act on the row (Tab with nowhere to nest) nudges it: a short
   shake. Tab and Shift+Tab in the title editor nest and un-nest the row without ending the edit.
@@ -56,6 +59,7 @@
   import { shake } from "../motion";
   import { openExternal } from "../openurl";
   import { priorityLabel } from "../priority";
+  import { cadenceText, type Rule } from "../recurrence";
   import { isWaiting, statusInfo } from "../status";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
   import { isSoon, reminderLabel, reminderWhen } from "../time";
@@ -92,6 +96,7 @@
     compact = false,
     slot,
     echo = false,
+    repeat,
     onselect,
     onedit,
     oncommit,
@@ -109,6 +114,7 @@
     onindent,
     onoutdent,
     onstatus,
+    onrepeat,
   }: {
     task: Task;
     selected: boolean;
@@ -174,6 +180,8 @@
      * day): its DOM IDs are suffixed with `slot` and it carries `data-echo` instead of `data-id`.
      */
     echo?: boolean;
+    /** The cadence of the repeating series the task is in; undefined when it doesn't repeat. */
+    repeat?: Rule;
     /** The row was clicked outside its title and controls. */
     onselect: () => void;
     /** The title was clicked. */
@@ -217,6 +225,11 @@
      * status picker at `anchor` (the check).
      */
     onstatus?: (anchor: HTMLElement) => void;
+    /**
+     * The cadence label or the repeat glyph button was clicked: open the repeat popover. Unset,
+     * the row offers no repeat control.
+     */
+    onrepeat?: () => void;
   } = $props();
 
   /** The task's ID: the drag attachments are set up again only when it changes. */
@@ -244,6 +257,11 @@
    * month of cells stays light.
    */
   let hovered = $state(false);
+  /**
+   * The quiet repeat glyph button: on a full top-level row that doesn't repeat, unless done (a
+   * completed task can't start a series).
+   */
+  const repeatable = $derived(!!onrepeat && full && !repeat && depth === 0 && !done && !editing);
   const checkTip = $derived(
     done
       ? "Done · click to reopen"
@@ -514,6 +532,13 @@
   }
 </script>
 
+<!-- The repeat glyph: a circling arrow. -->
+{#snippet repeatGlyph()}
+  <svg viewBox="0 0 14 14" aria-hidden="true">
+    <path d="M11.25 7.5A4.25 4.25 0 1 1 9.9 3.6" /><path d="M10.25 1.4v2.85H7.4" />
+  </svg>
+{/snippet}
+
 <!-- The keyboard equivalents of a click (select, Enter to edit, x, Space) are TaskList's keys. -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <li
@@ -660,6 +685,22 @@
         {status.tag}
       </button>
     {/if}
+    {#if repeat && !editing && full}
+      {@const cadence = cadenceText(repeat)}
+      <button
+        type="button"
+        class="cadence"
+        aria-label="Repeat: {cadence}"
+        title="Repeat (Shift+R)"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onrepeat?.();
+        }}
+      >
+        {@render repeatGlyph()}{cadence}
+      </button>
+    {/if}
     {#if carried && full}
       <span class="glyph" role="img" aria-label="Carried over">
         <svg viewBox="0 0 14 14" aria-hidden="true">
@@ -733,6 +774,21 @@
         }}
       >
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
+      </button>
+    {/if}
+    {#if repeatable}
+      <button
+        type="button"
+        class="glyph quiet repeat"
+        aria-label="Repeat"
+        title="Repeat (Shift+R)"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onrepeat?.();
+        }}
+      >
+        {@render repeatGlyph()}
       </button>
     {/if}
     {#if reminder}
@@ -1099,6 +1155,32 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+  /* The cadence of a repeating task: reads like the tag, quieter, and opens the repeat popover. */
+  .cadence {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 4px;
+    margin: -1px -4px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 550;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .cadence:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .cadence svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--glyph-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
   /* The title takes its own width, so the tag and notes glyph sit right after it. */
   .title {
     flex: 0 1 auto;
@@ -1163,7 +1245,8 @@
   .notes-glyph:hover {
     color: var(--text);
   }
-  .disclosure {
+  .disclosure,
+  .repeat {
     margin-left: auto;
   }
   /*
@@ -1222,6 +1305,11 @@
   /* Not squeezed by the title field's flex: 1. */
   .slot {
     flex: none;
+  }
+  /* The repeat glyph button leads the trailing controls, before the reminder. */
+  .repeat + .reminder,
+  .repeat + .disclosure {
+    margin-left: -3px;
   }
   /* The priority dot: the same size at every level, so the title never shifts. */
   .priority circle {

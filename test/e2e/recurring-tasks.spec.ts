@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-// AC-18..AC-24 of recurring-tasks: the repeat popover (`r`, the row's `↻ label` and its repeat
-// glyph button), the cadence label on full and compact rows, the next occurrence after completing,
-// and Stop repeating.
+// AC-18..AC-24 of recurring-tasks: the repeat popover (`Shift+R`, the row's `↻ label` and its
+// repeat glyph button), the cadence label on full and compact rows, the next occurrence after
+// completing, and Stop repeating.
 //
 // Accessible names these specs rely on (design.md → Visual design; the UI slices implement them):
 // - the popover is the dialog "Repeat <title>" with a radiogroup of the six kinds, radios named
@@ -118,16 +118,16 @@ async function expectFocusIn(r: Locator): Promise<void> {
     .toBe(true);
 }
 
-// AC-18: `r` on a focused top-level task, then `1`, closes the popover and the row shows
+// AC-18: `Shift+R` on a focused top-level task, then `1`, closes the popover and the row shows
 // `↻ daily` after the title, without a reload.
-test("r then 1 makes the focused task repeat daily", async ({ page }) => {
+test("Shift+R then 1 makes the focused task repeat daily", async ({ page }) => {
   await seedTask(page, "Water plants");
   await open(page);
   await page.keyboard.press("j");
   const plants = row(page, "Water plants");
   await expect(plants).toHaveAttribute("aria-selected", "true");
 
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+R");
   const dialog = popover(page, "Water plants");
   await expect(dialog).toBeVisible();
   await page.keyboard.press("1");
@@ -146,7 +146,7 @@ test("4, a number and Enter set every N days", async ({ page }) => {
   await seedTask(page, "Water plants");
   await open(page);
   await page.keyboard.press("j");
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+R");
   const dialog = popover(page, "Water plants");
   await expect(dialog).toBeVisible();
 
@@ -263,7 +263,7 @@ test("s in the popover stops repeating at once", async ({ page }) => {
   const plants = row(page, "Water plants");
   await expect(label(plants, "daily")).toBeVisible();
   await page.keyboard.press("j");
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+R");
   const dialog = popover(page, "Water plants");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Stop repeating" })).toBeVisible();
@@ -280,9 +280,9 @@ test("s in the popover stops repeating at once", async ({ page }) => {
   await expect(anyLabel(row(page, "Water plants"))).toHaveCount(0);
 });
 
-// AC-23: `r` on a focused subtask opens nothing and changes nothing, and subtask rows have no
-// repeat glyph button (selected or hovered); the parent, a top-level task, has both.
-test("r on a subtask does nothing, and subtasks have no repeat button", async ({ page }) => {
+// AC-23: `Shift+R` on a focused subtask opens nothing and changes nothing, and subtask rows have
+// no repeat glyph button (selected or hovered); the parent, a top-level task, has both.
+test("Shift+R on a subtask does nothing, and subtasks have no repeat button", async ({ page }) => {
   const parent = await seedTask(page, "Pack the car");
   await seedSubtask(page, "Check the oil", parent);
   const sets = requests(page, "SetRecurrence");
@@ -295,9 +295,9 @@ test("r on a subtask does nothing, and subtasks have no repeat button", async ({
   await expect(oil).toHaveAttribute("aria-selected", "true");
   await expect(glyphButton(oil)).toHaveCount(0);
 
-  // `r` then `k`: keys are handled in order, so once k has selected the parent, r was handled
-  // too, and with no popover open k reached the list.
-  await page.keyboard.press("r");
+  // `Shift+R` then `k`: keys are handled in order, so once k has selected the parent, Shift+R was
+  // handled too, and with no popover open k reached the list.
+  await page.keyboard.press("Shift+R");
   await page.keyboard.press("k");
   await expect(car).toHaveAttribute("aria-selected", "true");
   await expect(anyPopover(page)).toHaveCount(0);
@@ -306,9 +306,9 @@ test("r on a subtask does nothing, and subtasks have no repeat button", async ({
   await oil.hover();
   await expect(glyphButton(oil)).toHaveCount(0);
 
-  // The parent is a top-level task: it has the button, and `r` opens its popover.
+  // The parent is a top-level task: it has the button, and `Shift+R` opens its popover.
   await expect(glyphButton(car)).toHaveCount(1);
-  await page.keyboard.press("r");
+  await page.keyboard.press("Shift+R");
   await expect(popover(page, "Pack the car")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(popover(page, "Pack the car")).toHaveCount(0);
