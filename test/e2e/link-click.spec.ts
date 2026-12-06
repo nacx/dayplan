@@ -26,7 +26,19 @@
 // - clicking the glyph selects the row and toggles the link popover (the dialog of links.spec.ts)
 //   on it, as `l` does, in the day list and in the week and month cells.
 import type { Locator, Page } from "@playwright/test";
-import { cell, cellRow, header, hints, open, selectedRow, MON, SUN, tab, TUE } from "./calendar";
+import {
+  cell,
+  cellRow,
+  header,
+  hints,
+  listRows,
+  open,
+  selectedRow,
+  MON,
+  SUN,
+  tab,
+  TUE,
+} from "./calendar";
 import {
   disclosure,
   expect,
@@ -522,6 +534,34 @@ test("AC-6: a glyph click during another row's title edit ends the edit and open
   await expect(p.dialog).toBeVisible();
   await expect(selectedRow(page)).toHaveAccessibleName("Move in");
   await expectAnchoredTo(page, r);
+});
+
+// AC-6 (edge case): a click on the link glyph of the row being edited, its title cleared: the
+// commit deletes the task and the selection moves to the next row; the click then finds no task
+// (TaskList's unknown-ID guard), so no popover opens and nothing throws (the noErrors fixture
+// fails the test on any page error).
+test("AC-6: a glyph click on a row whose title was cleared deletes it and opens nothing", async ({
+  page,
+}) => {
+  const b = await seedTask(page, "Collect the keys");
+  const a = await seedTask(page, "Move in");
+  await seedTask(page, "Unpack");
+  await seedLink(page, a, b, "LINK_KIND_DEPENDS_ON");
+  await open(page);
+  const p = popover(page);
+  const rows = listRows(page);
+
+  await selectTitled(page, "Move in");
+  await page.keyboard.press("Enter");
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await title.fill("");
+
+  // The edited row's title is the field's value, so the row is found by its place.
+  await linkGlyph(rows.nth(1)).click();
+  await expect(rows).toHaveText(["Collect the keys", "Unpack"]);
+  await expect(selectedRow(page)).toHaveAccessibleName("Unpack");
+  await expect(p.dialog).toHaveCount(0);
 });
 
 // AC-7: a row with no links shows no glyph at rest; hovered or selected it shows a faint (not
