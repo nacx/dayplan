@@ -27,8 +27,8 @@ import (
 	"github.com/nacx/dayplan/test/acceptance/harness"
 )
 
-// Feature-specific helpers; the shared ones (Add, Complete, Undo, SnapshotRange, Watch, …) are in
-// the harness.
+// Feature-specific helpers; the shared ones (Add, Complete, Link, Undo, SnapshotRange, Watch,
+// Snapshot.Task, WantCode, …) are in the harness.
 
 // Client IDs used by the tests.
 const (
@@ -98,16 +98,6 @@ func read(t *testing.T, c dayplanv1connect.PlannerServiceClient, from, to *date.
 func all(t *testing.T, c dayplanv1connect.PlannerServiceClient) snapshot {
 	t.Helper()
 	return read(t, c, harness.DayOffset(-30), harness.DayOffset(30))
-}
-
-// task returns the task with the given id in the snapshot's range, failing if it isn't there.
-func (s snapshot) task(t *testing.T, id string) *dayplanv1.Task {
-	t.Helper()
-	task := s.Find(id)
-	if task == nil {
-		t.Fatalf("task %s not in the snapshot", id)
-	}
-	return task
 }
 
 // linksOf returns the links of task as a map from the other task's ID to the role, failing if
