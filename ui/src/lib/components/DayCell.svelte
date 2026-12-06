@@ -25,7 +25,6 @@
   import type { RowActions } from "../actions";
   import { dayKey, isSameDay, longDay, toPbDate } from "../day";
   import { dayDropTarget, type DropTarget } from "../dnd";
-  import { ruleFromProto } from "../recurrence";
   import { Reveal } from "../reveal.svelte";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import { capRows } from "../view.svelte";
@@ -265,8 +264,8 @@
         onreminder={() => onreminder(task.id)}
         onclearreminder={() => store.clearReminder(task.id)}
         onstatus={onstatus && ((anchor) => onstatus(task.id, anchor))}
-        repeat={ruleFromProto(store.seriesOf(task)?.recurrence)}
-        onrepeat={() => onrepeat(task.id)}
+        repeat={store.ruleOf(task)}
+        onrepeat={store.mayRepeat(task) ? () => onrepeat(task.id) : undefined}
       />
       {#if adding && task.id === lineAfter}
         {@render line()}

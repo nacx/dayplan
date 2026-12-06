@@ -88,7 +88,6 @@
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import type { Pager } from "../pager.svelte";
-  import { ruleFromProto } from "../recurrence";
   import { FIRST_ROWS, Reveal } from "../reveal.svelte";
   import type { ShellBridge } from "../shell";
   import { dayName as nameOfDay, type PageDir, type ViewState } from "../view.svelte";
@@ -410,14 +409,22 @@
 
   /**
    * Whether dragged task `source` may land under `parent` (tree.ts mayNest): a reorder among its
-   * siblings, or a new parent that is not done while it has no subtasks (hidden ones count).
+   * siblings, or a new parent that is not done while it isn't pinned to the top level.
    */
   function nestable(source: string) {
     return (parent: string) => {
       const s = store.tasks.get(source);
-      const kids = store.childrenOf(source).length > 0;
-      return !!s && mayNest(s, store.tasks.get(parent), kids);
+      return !!s && mayNest(s, store.tasks.get(parent), pinned(source));
     };
+  }
+
+  /**
+   * Whether task `id` must stay top-level (tree.ts mayNest): it has subtasks (hidden ones count)
+   * or it repeats.
+   */
+  function pinned(id: string): boolean {
+    const t = store.tasks.get(id);
+    return store.childrenOf(id).length > 0 || (!!t && !!store.seriesOf(t));
   }
 
   /** The landing of a drop in this view (planMove over the day's full order and subtasks). */
@@ -573,7 +580,7 @@
    */
   async function openRepeat(id: string) {
     const task = store.tasks.get(id);
-    if (!task || task.parentId || (isDone(task) && !store.seriesOf(task))) return;
+    if (!task || !store.mayRepeat(task)) return;
     const anchor = document.getElementById(`task-${id}`);
     if (!anchor) return;
     linking.close();
@@ -660,10 +667,11 @@
 
   /**
    * Tab: nests the task as the last subtask of the visible top-level task above it (which
-   * expands); nudges when there is none, it is done, or the task is a subtask or has subtasks.
+   * expands); nudges when there is none, it is done, or the task is a subtask, has subtasks or
+   * repeats.
    */
   function indent(id: string) {
-    const parent = nestTarget(rows, id, (t) => store.childrenOf(t).length > 0);
+    const parent = nestTarget(rows, id, pinned);
     if (parent) store.nest(id, parent);
     else nudge(id);
   }
@@ -1007,8 +1015,12 @@
         nudging={isLive && nudged.id === task.id ? nudged.n : 0}
         onindent={isLive ? () => indent(task.id) : NOOP}
         onoutdent={isLive ? () => outdent(task.id) : NOOP}
-        repeat={ruleFromProto(store.seriesOf(task)?.recurrence)}
-        onrepeat={isLive ? () => void openRepeat(task.id) : NOOP}
+        repeat={store.ruleOf(task)}
+        onrepeat={store.mayRepeat(task)
+          ? isLive
+            ? () => void openRepeat(task.id)
+            : NOOP
+          : undefined}
       />
       {#if isLive && task.id === lineAt}
         <NewTaskLine

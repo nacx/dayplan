@@ -31,12 +31,12 @@ func TestAC15_GenerationSurvivesARestart(t *testing.T) {
 		c = st.Restart(t)
 		s := all(t, c)
 		wantSeries(t, "after the restart", s, o.GetSeriesId(), harness.EveryNDays(3), harness.DayOffset(-1))
-		if got := get(t, s, o.GetId()).GetSeriesId(); got != o.GetSeriesId() {
+		if got := s.Task(t, o.GetId()).GetSeriesId(); got != o.GetSeriesId() {
 			t.Errorf("after the restart: series_id = %q, want %q", got, o.GetSeriesId())
 		}
 
 		n := next(t, "completing after the restart", harness.Complete(t, c, client, o.GetId()), o)
-		wantDay(t, "next occurrence", n, harness.DayOffset(2))
+		harness.WantDay(t, "next occurrence", n, harness.DayOffset(2))
 	})
 
 	t.Run("an occurrence generated before the restart", func(t *testing.T) {
@@ -47,7 +47,7 @@ func TestAC15_GenerationSurvivesARestart(t *testing.T) {
 
 		c = st.Restart(t)
 		n := next(t, "completing after the restart", harness.Complete(t, c, client, b.GetId()), b)
-		wantDay(t, "next occurrence", n, harness.DayOffset(2))
+		harness.WantDay(t, "next occurrence", n, harness.DayOffset(2))
 		noNext(t, "completing the past occurrence again after the restart", harness.Complete(t, c, client, a.GetId()), a)
 	})
 }

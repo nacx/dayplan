@@ -16,9 +16,6 @@ package recurringtasks_test
 
 import (
 	"context"
-	"fmt"
-	"slices"
-	"sort"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -31,8 +28,10 @@ import (
 )
 
 // Feature-specific helpers; the shared ones (Add, AddSub, Complete, Remove, Move, Link,
-// SetRecurrence, StopRecurrence, the rule builders, FindSeries, Undo, SnapshotRange, Watch, …) are
-// in the harness.
+// SetRecurrence, StopRecurrence, the rule builders, FindSeries, Undo, SnapshotRange, Watch,
+// Snapshot.Task and Children, TaskIDs, DayKey, WantDay, WantPhase, WantIDs, WantLinks, WantCode, …)
+// are in the harness. setRecurrence, nest and moveUnder return the error, for the rejection
+// cases; the harness ones fail the test on an error.
 
 // Client IDs used by the tests. Fixtures are made by seed, so client starts with no undo history
 // and an Undo by client undoes only the command under test; other is a second client.
@@ -47,40 +46,6 @@ const (
 func all(t *testing.T, c dayplanv1connect.PlannerServiceClient) harness.Snapshot {
 	t.Helper()
 	return harness.SnapshotRange(t, c, harness.DayOffset(-60), harness.DayOffset(60), 0)
-}
-
-// get returns the task with the given id in s, failing the test if it isn't there.
-func get(t *testing.T, s harness.Snapshot, id string) *dayplanv1.Task {
-	t.Helper()
-	task := s.Find(id)
-	if task == nil {
-		t.Fatalf("task %s not in the snapshot", id)
-	}
-	return task
-}
-
-// dayKey renders a date as YYYY-MM-DD ("none" when unset), for comparisons and messages.
-func dayKey(d *date.Date) string {
-	if d == nil {
-		return "none"
-	}
-	return fmt.Sprintf("%04d-%02d-%02d", d.GetYear(), d.GetMonth(), d.GetDay())
-}
-
-// wantDay fails the test unless task is on day.
-func wantDay(t *testing.T, what string, task *dayplanv1.Task, day *date.Date) {
-	t.Helper()
-	if got, want := dayKey(task.GetDay()), dayKey(day); got != want {
-		t.Errorf("%s: %q is on %s, want %s", what, task.GetTitle(), got, want)
-	}
-}
-
-// wantPhase fails the test unless task has the phase want.
-func wantPhase(t *testing.T, what string, task *dayplanv1.Task, want dayplanv1.Phase) {
-	t.Helper()
-	if task.GetPhase() != want {
-		t.Errorf("%s: %q phase = %s, want %s", what, task.GetTitle(), task.GetPhase(), want)
-	}
 }
 
 // repeatTask adds a top-level task titled title on day and makes it repeat by r, both by seed, and
@@ -114,8 +79,8 @@ func wantSeries(t *testing.T, what string, msg interface{ GetSeries() []*dayplan
 	if !proto.Equal(got.GetRecurrence(), want) {
 		t.Errorf("%s: series %s has rule %v, want %v", what, sid, got.GetRecurrence(), want)
 	}
-	if anchor != nil && dayKey(got.GetAnchor()) != dayKey(anchor) {
-		t.Errorf("%s: series %s is anchored on %s, want %s", what, sid, dayKey(got.GetAnchor()), dayKey(anchor))
+	if anchor != nil && harness.DayKey(got.GetAnchor()) != harness.DayKey(anchor) {
+		t.Errorf("%s: series %s is anchored on %s, want %s", what, sid, harness.DayKey(got.GetAnchor()), harness.DayKey(anchor))
 	}
 }
 
@@ -147,7 +112,7 @@ func next(t *testing.T, what string, msg interface{ GetUpserted() []*dayplanv1.T
 	t.Helper()
 	got := occurrences(msg, old)
 	if len(got) != 1 {
-		t.Fatalf("%s: %d next occurrences of %q among the upserted tasks %v, want 1", what, len(got), old.GetTitle(), ids(msg.GetUpserted()))
+		t.Fatalf("%s: %d next occurrences of %q among the upserted tasks %v, want 1", what, len(got), old.GetTitle(), harness.TaskIDs(msg.GetUpserted()))
 	}
 	return got[0]
 }
@@ -156,7 +121,7 @@ func next(t *testing.T, what string, msg interface{ GetUpserted() []*dayplanv1.T
 func noNext(t *testing.T, what string, msg interface{ GetUpserted() []*dayplanv1.Task }, old *dayplanv1.Task) {
 	t.Helper()
 	if got := occurrences(msg, old); len(got) != 0 {
-		t.Errorf("%s: generated %v, want no next occurrence of %q", what, ids(got), old.GetTitle())
+		t.Errorf("%s: generated %v, want no next occurrence of %q", what, harness.TaskIDs(got), old.GetTitle())
 	}
 }
 
@@ -169,66 +134,6 @@ func members(s harness.Snapshot, sid string) []string {
 		}
 	}
 	return out
-}
-
-// children returns the subtasks of parent in s, in their sibling order.
-func children(s harness.Snapshot, parent string) []*dayplanv1.Task {
-	var out []*dayplanv1.Task
-	for _, task := range s.Tasks {
-		if task.GetParentId() == parent {
-			out = append(out, task)
-		}
-	}
-	return out
-}
-
-// ids returns the ids of tasks, in order.
-func ids(tasks []*dayplanv1.Task) []string {
-	out := make([]string, 0, len(tasks))
-	for _, task := range tasks {
-		out = append(out, task.GetId())
-	}
-	return out
-}
-
-// sorted returns a sorted copy of ss.
-func sorted(ss []string) []string {
-	out := slices.Clone(ss)
-	sort.Strings(out)
-	return out
-}
-
-// wantIDs fails the test unless got and want hold the same ids, in any order.
-func wantIDs(t *testing.T, what string, got, want []string) {
-	t.Helper()
-	if !slices.Equal(sorted(got), sorted(want)) {
-		t.Errorf("%s: ids %v, want %v", what, sorted(got), sorted(want))
-	}
-}
-
-// linksOf returns the links of task as a map from the other task's ID to the role.
-func linksOf(task *dayplanv1.Task) map[string]dayplanv1.LinkRole {
-	out := map[string]dayplanv1.LinkRole{}
-	for _, l := range task.GetLinks() {
-		out[l.GetTaskId()] = l.GetRole()
-	}
-	return out
-}
-
-// wantLinks fails the test unless task has exactly the links in want (other task ID → role).
-func wantLinks(t *testing.T, what string, task *dayplanv1.Task, want map[string]dayplanv1.LinkRole) {
-	t.Helper()
-	got := linksOf(task)
-	if len(got) != len(task.GetLinks()) || len(got) != len(want) {
-		t.Errorf("%s: %q has links %v, want %v", what, task.GetTitle(), task.GetLinks(), want)
-		return
-	}
-	for id, role := range want {
-		if got[id] != role {
-			t.Errorf("%s: %q has links %v, want %v", what, task.GetTitle(), task.GetLinks(), want)
-			return
-		}
-	}
 }
 
 // sameSeries reports whether a and b list the same series (by id, rule and anchor), in any order
@@ -295,18 +200,6 @@ func moveUnder(c dayplanv1connect.PlannerServiceClient, cl, id, parent string) e
 	return err
 }
 
-// wantCode checks that err is a Connect error with the given code.
-func wantCode(t *testing.T, what string, err error, want connect.Code) {
-	t.Helper()
-	if err == nil {
-		t.Errorf("%s: succeeded, want %s", what, want)
-		return
-	}
-	if got := connect.CodeOf(err); got != want {
-		t.Errorf("%s: code %s (%v), want %s", what, got, err, want)
-	}
-}
-
 // rejection is one rejected call and the code it must fail with.
 type rejection struct {
 	name string
@@ -321,7 +214,7 @@ func runRejections(t *testing.T, c dayplanv1connect.PlannerServiceClient, cases 
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			before := all(t, c)
-			wantCode(t, tt.name, tt.call(), tt.want)
+			harness.WantCode(t, tt.name, tt.call(), tt.want)
 			after := all(t, c)
 			if !after.Equal(before) || !sameSeries(after.Series, before.Series) {
 				t.Errorf("%s: the rejected call changed the snapshot:\nbefore %v %v\nafter  %v %v", tt.name, before.Tasks, before.Series, after.Tasks, after.Series)

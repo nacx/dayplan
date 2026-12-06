@@ -30,7 +30,7 @@
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import { DayOfWeek } from "../../gen/google/type/dayofweek_pb";
   import { isTextField } from "../keys";
-  import { cadenceText, ruleFromProto, type CadenceKind, type Rule } from "../recurrence";
+  import { cadenceText, type CadenceKind, type Rule } from "../recurrence";
   import type { TaskStore } from "../stores/tasks.svelte";
   import Popover from "./Popover.svelte";
 
@@ -79,7 +79,7 @@
   } = $props();
 
   /** The task's current cadence; undefined when it doesn't repeat. */
-  const current = $derived(ruleFromProto(store.seriesOf(task)?.recurrence));
+  const current = $derived(store.ruleOf(task));
   /** The task's day, as a JS date. */
   const date = $derived(new Date(task.day?.year ?? 0, (task.day?.month ?? 1) - 1, task.day?.day));
   const labelId = $derived(`repeat-label-${task.id}`);
@@ -236,6 +236,16 @@
   };
   /** A number field selects its value on focus, so typing replaces it. */
   const selectAll = (e: FocusEvent) => (e.currentTarget as HTMLInputElement).select();
+
+  /**
+   * The digits typed in number field `el`, written back when anything else was typed, so the
+   * field always shows exactly the number the draft uses.
+   */
+  function digits(el: HTMLInputElement): string {
+    const d = el.value.replace(/\D/g, "");
+    if (el.value !== d) el.value = d;
+    return d;
+  }
   /** The steppers keep the focus in their field. */
   const keepFocus = (e: MouseEvent) => e.preventDefault();
 </script>
@@ -295,7 +305,7 @@
                 autocomplete="off"
                 aria-label="Day of the month"
                 value={numbers.monthly}
-                oninput={(e) => (numbers.monthly = e.currentTarget.value.replace(/\D/g, ""))}
+                oninput={(e) => (numbers.monthly = digits(e.currentTarget))}
                 onfocus={selectAll}
               />
             {:else if k.kind === "everyNDays" || k.kind === "everyNWeeks"}
@@ -318,7 +328,7 @@
                   autocomplete="off"
                   aria-label="Every how many"
                   value={numbers[nk]}
-                  oninput={(e) => (numbers[nk] = e.currentTarget.value.replace(/\D/g, ""))}
+                  oninput={(e) => (numbers[nk] = digits(e.currentTarget))}
                   onfocus={selectAll}
                 />
                 <button
@@ -364,9 +374,9 @@
   .head {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px var(--space-2) 2px;
-    font-size: 11px;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2) 2px;
+    font-size: var(--text-2xs);
     font-weight: 600;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -377,7 +387,7 @@
     align-items: center;
     gap: 3px;
     margin-left: auto;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 500;
     letter-spacing: 0;
     text-transform: none;
@@ -401,7 +411,7 @@
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    padding: 4px var(--space-2);
+    padding: var(--space-1) var(--space-2);
     border-radius: var(--radius);
     color: var(--text);
   }
@@ -431,8 +441,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    padding: 3px var(--space-2) 6px 22px;
+    gap: var(--space-2);
+    padding: 3px var(--space-2) var(--space-2) 22px;
     color: var(--text-muted);
   }
   .days {
@@ -446,7 +456,7 @@
     width: 22px;
     height: 22px;
     border-radius: 5px;
-    font-size: 11px;
+    font-size: var(--text-2xs);
     font-weight: 600;
     color: var(--text-muted);
   }
@@ -471,7 +481,7 @@
   }
   .step button {
     width: 20px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .step button:hover {
     color: var(--text);

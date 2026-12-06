@@ -423,7 +423,7 @@
    */
   async function openRepeat(day: Date, id: string) {
     const task = store.tasks.get(id);
-    if (!task || task.parentId || (isDone(task) && !store.seriesOf(task))) return;
+    if (!task || !store.mayRepeat(task)) return;
     if (view.selectedId !== id || dayKey(toPbDate(day)) !== focusedKey) {
       // The row takes the focus as it becomes selected: let it, so the popover takes it next.
       adding = null;

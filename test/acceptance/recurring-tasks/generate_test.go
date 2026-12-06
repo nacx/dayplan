@@ -46,29 +46,29 @@ func TestAC2_CompletingTheOpenOccurrenceGeneratesTheNextOne(t *testing.T) {
 		w := harness.Watch(t, c)
 		res := harness.Complete(t, c, client, old.GetId())
 		n := next(t, what+" (response)", res, old)
-		wantDay(t, what+": next occurrence", n, day)
-		wantPhase(t, what+": next occurrence", n, dayplanv1.Phase_PHASE_TODO)
-		subs := ids(children(harness.Snapshot{Tasks: res.GetUpserted()}, n.GetId()))
+		harness.WantDay(t, what+": next occurrence", n, day)
+		harness.WantPhase(t, what+": next occurrence", n, dayplanv1.Phase_PHASE_TODO)
+		subs := harness.TaskIDs(harness.Snapshot{Tasks: res.GetUpserted()}.Children(n.GetId()))
 		if len(subs) != len(oldSubs) {
 			t.Errorf("%s: next occurrence has %d subtasks in the response, want %d", what, len(subs), len(oldSubs))
 		}
 		want := append(append([]string{old.GetId(), n.GetId()}, oldSubs...), subs...)
-		wantIDs(t, what+": response upserted", ids(res.GetUpserted()), want)
+		harness.WantIDs(t, what+": response upserted", harness.TaskIDs(res.GetUpserted()), want)
 		wantSeries(t, what+": response", res, sid, harness.Daily(), nil)
 		if len(res.GetSeries()) != 1 {
 			t.Errorf("%s: response series = %v, want only %s", what, res.GetSeries(), sid)
 		}
 
 		ev := w.At(t, res.GetRevision())
-		wantIDs(t, what+": event upserted", ids(ev.GetUpserted()), want)
+		harness.WantIDs(t, what+": event upserted", harness.TaskIDs(ev.GetUpserted()), want)
 		wantSeries(t, what+": event", ev, sid, harness.Daily(), nil)
 		if len(ev.GetSeries()) != 1 {
 			t.Errorf("%s: event series = %v, want only %s", what, ev.GetSeries(), sid)
 		}
 
-		got := get(t, all(t, c), n.GetId())
-		wantDay(t, what+": snapshot", got, day)
-		wantPhase(t, what+": snapshot", got, dayplanv1.Phase_PHASE_TODO)
+		got := all(t, c).Task(t, n.GetId())
+		harness.WantDay(t, what+": snapshot", got, day)
+		harness.WantPhase(t, what+": snapshot", got, dayplanv1.Phase_PHASE_TODO)
 		if got.GetSeriesId() != sid {
 			t.Errorf("%s: next occurrence series_id = %q, want %q", what, got.GetSeriesId(), sid)
 		}
@@ -76,7 +76,7 @@ func TestAC2_CompletingTheOpenOccurrenceGeneratesTheNextOne(t *testing.T) {
 	}
 
 	b := complete("first completion", a, []string{a1, a2}, harness.DayOffset(1))
-	bSubs := ids(children(all(t, c), b.GetId()))
+	bSubs := harness.TaskIDs(all(t, c).Children(b.GetId()))
 	complete("second completion", b, bSubs, harness.DayOffset(2))
 }
 
@@ -98,8 +98,8 @@ func TestAC3_TheNextOccurrenceSkipsAheadPastToday(t *testing.T) {
 			o := repeatTask(t, c, "Water plants", tt.day, tt.rule)
 
 			n := next(t, "completing", harness.Complete(t, c, client, o.GetId()), o)
-			wantDay(t, "next occurrence", n, tt.want)
-			wantIDs(t, "tasks of the series", members(all(t, c), o.GetSeriesId()), []string{o.GetId(), n.GetId()})
+			harness.WantDay(t, "next occurrence", n, tt.want)
+			harness.WantIDs(t, "tasks of the series", members(all(t, c), o.GetSeriesId()), []string{o.GetId(), n.GetId()})
 		})
 	}
 }
@@ -111,7 +111,7 @@ func TestAC4_EarlyCompletionGoesPastTheOccurrencesOwnDay(t *testing.T) {
 	o := repeatTask(t, c, "Weekly review", harness.DayOffset(6), harness.Weekly(dayofweek.DayOfWeek_MONDAY)) // Mon 7 Dec
 
 	n := next(t, "completing", harness.Complete(t, c, client, o.GetId()), o)
-	wantDay(t, "next occurrence", n, harness.DayOffset(13)) // Mon 14 Dec
+	harness.WantDay(t, "next occurrence", n, harness.DayOffset(13)) // Mon 14 Dec
 }
 
 // AC-5: for each cadence, given a known anchor (the occurrence's day when the rule is set) and
@@ -138,7 +138,7 @@ func TestAC5_CadenceDayCalculation(t *testing.T) {
 			c := harness.NewClient(t)
 			o := repeatTask(t, c, "Routine", tt.day, tt.rule)
 			n := next(t, "completing", harness.Complete(t, c, client, o.GetId()), o)
-			wantDay(t, "next occurrence", n, tt.want)
+			harness.WantDay(t, "next occurrence", n, tt.want)
 		})
 	}
 
@@ -152,8 +152,8 @@ func TestAC5_CadenceDayCalculation(t *testing.T) {
 			{Year: 2027, Month: 3, Day: 31},
 			{Year: 2027, Month: 4, Day: 30},
 		} {
-			n := next(t, "completing "+dayKey(o.GetDay()), harness.Complete(t, c, client, o.GetId()), o)
-			wantDay(t, "after "+dayKey(o.GetDay()), n, want)
+			n := next(t, "completing "+harness.DayKey(o.GetDay()), harness.Complete(t, c, client, o.GetId()), o)
+			harness.WantDay(t, "after "+harness.DayKey(o.GetDay()), n, want)
 			o = n
 		}
 	})
@@ -167,7 +167,7 @@ func TestAC6_TheNextOccurrenceCopiesTheTemplate(t *testing.T) {
 	a := repeatTask(t, c, "Weekly review", harness.Today, harness.Daily())
 	b := next(t, "fixture", harness.Complete(t, c, seed, a.GetId()), a) // today + 1
 	earlier := all(t, c)
-	earlierA := get(t, earlier, a.GetId())
+	earlierA := earlier.Task(t, a.GetId())
 
 	harness.SetTitle(t, c, seed, b.GetId(), "Weekly review (Q4)")
 	harness.SetNotes(t, c, seed, b.GetId(), "Check the inbox first")
@@ -180,40 +180,40 @@ func TestAC6_TheNextOccurrenceCopiesTheTemplate(t *testing.T) {
 
 	n := next(t, "completing", harness.Complete(t, c, client, b.GetId()), b)
 	s := all(t, c)
-	got := get(t, s, n.GetId())
+	got := s.Task(t, n.GetId())
 	if got.GetTitle() != "Weekly review (Q4)" || got.GetNotes() != "Check the inbox first" || got.GetPriority() != dayplanv1.Priority_PRIORITY_HIGH {
 		t.Errorf("next occurrence = %q / %q / %s, want the edited title, notes and priority", got.GetTitle(), got.GetNotes(), got.GetPriority())
 	}
-	wantPhase(t, "next occurrence", got, dayplanv1.Phase_PHASE_TODO)
+	harness.WantPhase(t, "next occurrence", got, dayplanv1.Phase_PHASE_TODO)
 	if got.GetPostponeCount() != 0 || got.GetParentId() != "" {
 		t.Errorf("next occurrence postpone_count = %d, parent = %q, want 0 and top-level", got.GetPostponeCount(), got.GetParentId())
 	}
-	wantDay(t, "next occurrence", got, harness.DayOffset(2))
+	harness.WantDay(t, "next occurrence", got, harness.DayOffset(2))
 
-	kids := children(s, n.GetId())
+	kids := s.Children(n.GetId())
 	type sub struct {
 		title, notes string
 		priority     dayplanv1.Priority
 	}
 	want := []sub{{"Inbox zero", "", dayplanv1.Priority_PRIORITY_UNSPECIFIED}, {"Plan next week", "Top three", dayplanv1.Priority_PRIORITY_LOW}}
 	if len(kids) != len(want) {
-		t.Fatalf("next occurrence has subtasks %v, want %v", ids(kids), want)
+		t.Fatalf("next occurrence has subtasks %v, want %v", harness.TaskIDs(kids), want)
 	}
 	for i, k := range kids {
 		if (sub{k.GetTitle(), k.GetNotes(), k.GetPriority()}) != want[i] {
 			t.Errorf("subtask %d = %q / %q / %s, want %v", i, k.GetTitle(), k.GetNotes(), k.GetPriority(), want[i])
 		}
-		wantPhase(t, "copied subtask", k, dayplanv1.Phase_PHASE_TODO)
-		wantDay(t, "copied subtask", k, harness.DayOffset(2))
+		harness.WantPhase(t, "copied subtask", k, dayplanv1.Phase_PHASE_TODO)
+		harness.WantDay(t, "copied subtask", k, harness.DayOffset(2))
 		if k.GetId() == s1 || k.GetId() == s2 {
 			t.Errorf("subtask %q of the next occurrence is the old subtask itself, want a copy", k.GetTitle())
 		}
 	}
 
-	if got := get(t, s, a.GetId()); !proto.Equal(got, earlierA) {
+	if got := s.Task(t, a.GetId()); !proto.Equal(got, earlierA) {
 		t.Errorf("earlier occurrence changed:\ngot  %v\nwant %v", got, earlierA)
 	}
-	if got := ids(children(s, b.GetId())); !slices.Equal(got, []string{s1, s2}) {
+	if got := harness.TaskIDs(s.Children(b.GetId())); !slices.Equal(got, []string{s1, s2}) {
 		t.Errorf("completed occurrence's subtasks = %v, want its own %v", got, []string{s1, s2})
 	}
 }
@@ -233,24 +233,24 @@ func TestAC7_TheNextOccurrenceCopiesOutgoingLinks(t *testing.T) {
 	n := next(t, "completing O", harness.Complete(t, c, client, o.GetId()), o)
 	s := all(t, c)
 	nid := n.GetId()
-	wantLinks(t, "next occurrence", get(t, s, nid), map[string]dayplanv1.LinkRole{
+	harness.WantLinks(t, "next occurrence", s.Task(t, nid), map[string]dayplanv1.LinkRole{
 		x: dayplanv1.LinkRole_LINK_ROLE_BLOCKED_BY,
 		y: dayplanv1.LinkRole_LINK_ROLE_DEPENDS_ON,
 	})
-	if !get(t, s, nid).GetBlocked() {
+	if !s.Task(t, nid).GetBlocked() {
 		t.Error("next occurrence: not blocked, want blocked by the unfinished X")
 	}
-	wantLinks(t, "Z", get(t, s, z), map[string]dayplanv1.LinkRole{o.GetId(): dayplanv1.LinkRole_LINK_ROLE_BLOCKED_BY})
-	wantLinks(t, "O", get(t, s, o.GetId()), map[string]dayplanv1.LinkRole{
+	harness.WantLinks(t, "Z", s.Task(t, z), map[string]dayplanv1.LinkRole{o.GetId(): dayplanv1.LinkRole_LINK_ROLE_BLOCKED_BY})
+	harness.WantLinks(t, "O", s.Task(t, o.GetId()), map[string]dayplanv1.LinkRole{
 		x: dayplanv1.LinkRole_LINK_ROLE_BLOCKED_BY,
 		y: dayplanv1.LinkRole_LINK_ROLE_DEPENDS_ON,
 		z: dayplanv1.LinkRole_LINK_ROLE_BLOCKS,
 	})
-	wantLinks(t, "X", get(t, s, x), map[string]dayplanv1.LinkRole{
+	harness.WantLinks(t, "X", s.Task(t, x), map[string]dayplanv1.LinkRole{
 		o.GetId(): dayplanv1.LinkRole_LINK_ROLE_BLOCKS,
 		nid:       dayplanv1.LinkRole_LINK_ROLE_BLOCKS,
 	})
-	wantLinks(t, "Y", get(t, s, y), map[string]dayplanv1.LinkRole{
+	harness.WantLinks(t, "Y", s.Task(t, y), map[string]dayplanv1.LinkRole{
 		o.GetId(): dayplanv1.LinkRole_LINK_ROLE_NEEDED_BY,
 		nid:       dayplanv1.LinkRole_LINK_ROLE_NEEDED_BY,
 	})
@@ -270,9 +270,9 @@ func TestAC8_DeletingTheOpenOccurrenceSkipsIt(t *testing.T) {
 	if s.Find(o.GetId()) != nil {
 		t.Error("the deleted occurrence is still read")
 	}
-	got := get(t, s, n.GetId())
-	wantDay(t, "next occurrence", got, harness.DayOffset(1))
-	wantPhase(t, "next occurrence", got, dayplanv1.Phase_PHASE_TODO)
+	got := s.Task(t, n.GetId())
+	harness.WantDay(t, "next occurrence", got, harness.DayOffset(1))
+	harness.WantPhase(t, "next occurrence", got, dayplanv1.Phase_PHASE_TODO)
 	if got.GetSeriesId() != o.GetSeriesId() {
 		t.Errorf("next occurrence series_id = %q, want %q", got.GetSeriesId(), o.GetSeriesId())
 	}
@@ -285,18 +285,18 @@ func TestAC9_OccurrencesAreIndependent(t *testing.T) {
 	c := harness.NewClient(t)
 	a := repeatTask(t, c, "Gym", harness.Today, harness.Daily())
 	b := next(t, "fixture", harness.Complete(t, c, seed, a.GetId()), a) // today + 1
-	past := get(t, all(t, c), a.GetId())
+	past := all(t, c).Task(t, a.GetId())
 	x := harness.Add(t, c, seed, "Groceries", harness.DayOffset(3)).GetId()
 
 	unchanged := func(what string) {
 		t.Helper()
-		if got := get(t, all(t, c), a.GetId()); !proto.Equal(got, past) {
+		if got := all(t, c).Task(t, a.GetId()); !proto.Equal(got, past) {
 			t.Errorf("%s: the past occurrence changed:\ngot  %v\nwant %v", what, got, past)
 		}
 	}
 
 	harness.Move(t, c, client, b.GetId(), harness.DayOffset(3), x, "")
-	wantDay(t, "after the move", get(t, all(t, c), b.GetId()), harness.DayOffset(3))
+	harness.WantDay(t, "after the move", all(t, c).Task(t, b.GetId()), harness.DayOffset(3))
 	unchanged("after moving the open occurrence")
 
 	harness.SetTitle(t, c, client, b.GetId(), "Gym (legs)")
@@ -305,7 +305,7 @@ func TestAC9_OccurrencesAreIndependent(t *testing.T) {
 	harness.Move(t, c, client, b.GetId(), nil, "", x)
 	day := []string{}
 	for _, task := range all(t, c).Tasks {
-		if dayKey(task.GetDay()) == dayKey(harness.DayOffset(3)) {
+		if harness.DayKey(task.GetDay()) == harness.DayKey(harness.DayOffset(3)) {
 			day = append(day, task.GetId())
 		}
 	}
@@ -315,7 +315,7 @@ func TestAC9_OccurrencesAreIndependent(t *testing.T) {
 	unchanged("after reordering the open occurrence")
 
 	n := next(t, "completing the moved occurrence", harness.Complete(t, c, client, b.GetId()), b)
-	wantDay(t, "next occurrence", n, harness.DayOffset(4))
+	harness.WantDay(t, "next occurrence", n, harness.DayOffset(4))
 	unchanged("after completing the open occurrence")
 }
 
@@ -328,11 +328,11 @@ func TestAC10_OnlyTheOpenOccurrenceGenerates(t *testing.T) {
 		b := next(t, "fixture", harness.Complete(t, c, seed, a.GetId()), a)
 
 		noNext(t, "uncompleting A", harness.Uncomplete(t, c, client, a.GetId()), a)
-		wantIDs(t, "after uncompleting A", members(all(t, c), a.GetSeriesId()), []string{a.GetId(), b.GetId()})
+		harness.WantIDs(t, "after uncompleting A", members(all(t, c), a.GetSeriesId()), []string{a.GetId(), b.GetId()})
 		noNext(t, "completing A again", harness.Complete(t, c, client, a.GetId()), a)
 		s := all(t, c)
-		wantIDs(t, "after completing A again", members(s, a.GetSeriesId()), []string{a.GetId(), b.GetId()})
-		wantPhase(t, "B", get(t, s, b.GetId()), dayplanv1.Phase_PHASE_TODO)
+		harness.WantIDs(t, "after completing A again", members(s, a.GetSeriesId()), []string{a.GetId(), b.GetId()})
+		harness.WantPhase(t, "B", s.Task(t, b.GetId()), dayplanv1.Phase_PHASE_TODO)
 	})
 
 	t.Run("deleted", func(t *testing.T) {
@@ -342,7 +342,7 @@ func TestAC10_OnlyTheOpenOccurrenceGenerates(t *testing.T) {
 
 		noNext(t, "deleting A", harness.Remove(t, c, client, a.GetId()), a)
 		s := all(t, c)
-		wantIDs(t, "after deleting A", members(s, a.GetSeriesId()), []string{b.GetId()})
-		wantPhase(t, "B", get(t, s, b.GetId()), dayplanv1.Phase_PHASE_TODO)
+		harness.WantIDs(t, "after deleting A", members(s, a.GetSeriesId()), []string{b.GetId()})
+		harness.WantPhase(t, "B", s.Task(t, b.GetId()), dayplanv1.Phase_PHASE_TODO)
 	})
 }

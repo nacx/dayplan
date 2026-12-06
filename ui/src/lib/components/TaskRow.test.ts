@@ -878,14 +878,16 @@ describe("TaskRow repeat", () => {
     expect(props.onselect).not.toHaveBeenCalled();
   });
 
-  it("has no repeat glyph button on a subtask (seriesOf gives it no cadence)", () => {
-    repeatRow({ depth: 1, selected: true });
+  // A subtask, or a completed task that doesn't repeat, may not repeat (TaskStore.mayRepeat): its
+  // owner passes no onrepeat, and seriesOf gives a subtask no cadence.
+  it("has no repeat control on a subtask", () => {
+    repeatRow({ depth: 1, selected: true, onrepeat: null });
     expect(glyph()).toBeNull();
     expect(label()).toBeNull();
   });
 
   it("has no repeat glyph button on a completed task that doesn't repeat", () => {
-    repeatRow({ done: true, selected: true });
+    repeatRow({ done: true, selected: true, onrepeat: null });
     expect(glyph()).toBeNull();
   });
 

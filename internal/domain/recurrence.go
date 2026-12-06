@@ -95,8 +95,16 @@ type Series struct {
 // Next is the first cadence day strictly after both occurrence and today. Every-N cadence days are
 // the anchor plus whole multiples of the period, before or after it. Next takes constant time
 // whatever the span between the anchor and the days given. It returns the zero Day for an invalid
-// rule.
+// rule, and when that cadence day would be after LastDay: the series has no next occurrence.
 func (s Series) Next(occurrence, today Day) Day {
+	if d := s.next(occurrence, today); !d.After(LastDay) {
+		return d
+	}
+	return Day{}
+}
+
+// next is Next without the LastDay limit.
+func (s Series) next(occurrence, today Day) Day {
 	from := occurrence
 	if today.After(from) {
 		from = today

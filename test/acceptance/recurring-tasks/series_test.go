@@ -41,7 +41,7 @@ func TestAC1_SetACadence(t *testing.T) {
 	if sid == "" {
 		t.Fatal("response: the task has no series_id")
 	}
-	wantDay(t, "response", res.GetTask(), harness.Today)
+	harness.WantDay(t, "response", res.GetTask(), harness.Today)
 	wantSeries(t, "response", res, sid, rule, harness.Today)
 
 	ev := w.At(t, res.GetRevision())
@@ -52,10 +52,10 @@ func TestAC1_SetACadence(t *testing.T) {
 	wantSeries(t, "event", ev, sid, rule, harness.Today)
 
 	s := all(t, c)
-	if got := get(t, s, task.GetId()); got.GetSeriesId() != sid {
+	if got := s.Task(t, task.GetId()); got.GetSeriesId() != sid {
 		t.Errorf("snapshot: series_id = %q, want %q", got.GetSeriesId(), sid)
 	}
-	wantDay(t, "snapshot", get(t, s, task.GetId()), harness.Today)
+	harness.WantDay(t, "snapshot", s.Task(t, task.GetId()), harness.Today)
 	wantSeries(t, "snapshot", s, sid, rule, harness.Today)
 }
 
@@ -88,11 +88,11 @@ func TestAC11_ChangeTheCadence(t *testing.T) {
 		wantSeries(t, "response", res, sid, harness.EveryNDays(3), harness.Today)
 		wantSeries(t, "event", w.At(t, res.GetRevision()), sid, harness.EveryNDays(3), harness.Today)
 		s := all(t, c)
-		wantDay(t, "after the change", get(t, s, o.GetId()), harness.Today)
+		harness.WantDay(t, "after the change", s.Task(t, o.GetId()), harness.Today)
 		wantSeries(t, "snapshot", s, sid, harness.EveryNDays(3), harness.Today)
 
 		n := next(t, "completing the open occurrence", harness.Complete(t, c, client, o.GetId()), o)
-		wantDay(t, "next occurrence", n, harness.DayOffset(3))
+		harness.WantDay(t, "next occurrence", n, harness.DayOffset(3))
 	})
 
 	// The anchor moves to the open occurrence's day: counted from the original anchor (today) the
@@ -104,10 +104,10 @@ func TestAC11_ChangeTheCadence(t *testing.T) {
 
 		res := harness.SetRecurrence(t, c, client, a.GetId(), harness.EveryNDays(3)) // from any task of the series
 		wantSeries(t, "response", res, a.GetSeriesId(), harness.EveryNDays(3), harness.DayOffset(1))
-		wantDay(t, "open occurrence after the change", get(t, all(t, c), b.GetId()), harness.DayOffset(1))
+		harness.WantDay(t, "open occurrence after the change", all(t, c).Task(t, b.GetId()), harness.DayOffset(1))
 
 		n := next(t, "completing the open occurrence", harness.Complete(t, c, client, b.GetId()), b)
-		wantDay(t, "next occurrence", n, harness.DayOffset(4))
+		harness.WantDay(t, "next occurrence", n, harness.DayOffset(4))
 	})
 }
 
@@ -133,12 +133,12 @@ func TestAC12_StopReportsTheSeriesRemoved(t *testing.T) {
 		t.Errorf("event: removed_series_ids = %v, want [%s]", got, sid)
 	}
 	if len(ev.GetUpserted()) != 0 {
-		t.Errorf("event: re-sent tasks %v, want none", ids(ev.GetUpserted()))
+		t.Errorf("event: re-sent tasks %v, want none", harness.TaskIDs(ev.GetUpserted()))
 	}
 	wantNotRepeating(t, "event", ev, o)
 
 	s := all(t, c)
-	got := get(t, s, o.GetId())
+	got := s.Task(t, o.GetId())
 	if got.GetSeriesId() != sid {
 		t.Errorf("snapshot: series_id = %q, want it kept (%q)", got.GetSeriesId(), sid)
 	}
@@ -177,7 +177,7 @@ func TestAC12_StopASeries(t *testing.T) {
 
 	s := all(t, c)
 	for _, id := range []string{a.GetId(), b.GetId()} {
-		task := get(t, s, id)
+		task := s.Task(t, id)
 		if task.GetSeriesId() != sid {
 			t.Errorf("snapshot: %q series_id = %q, want it kept (%q)", task.GetTitle(), task.GetSeriesId(), sid)
 		}

@@ -109,11 +109,11 @@ func TestAC14_UndoAndRedoASetAfterAnotherClientsCompletion(t *testing.T) {
 
 	harness.Undo(t, c, client)
 	s := all(t, c)
-	wantNotRepeating(t, "after A's undo", s, get(t, s, n.GetId()))
+	wantNotRepeating(t, "after A's undo", s, s.Task(t, n.GetId()))
 
 	harness.Redo(t, c, client)
 	wantSeries(t, "after A's redo", all(t, c), sid, harness.Daily(), nil)
 
 	m := next(t, "completing N after the redo", harness.Complete(t, c, other, n.GetId()), n)
-	wantDay(t, "next occurrence", m, harness.DayOffset(2))
+	harness.WantDay(t, "next occurrence", m, harness.DayOffset(2))
 }

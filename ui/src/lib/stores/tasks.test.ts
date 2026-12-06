@@ -2841,6 +2841,35 @@ describe("TaskStore series", () => {
     store.stop();
   });
 
+  it("say which tasks may repeat and by what rule", async () => {
+    const done = { ...task("d", "3"), phase: Phase.DONE };
+    const doneRepeating = { ...repeating("e", "4"), phase: Phase.DONE };
+    const sub = { ...repeating("s", "1"), parentId: "a" };
+    const { store } = await setup(
+      [repeating("a", "1"), task("b", "2"), done, doneRepeating, sub],
+      [daily],
+    );
+    const may = (id: string) => store.mayRepeat(store.tasks.get(id)!);
+    expect(["a", "b", "d", "e", "s"].map(may)).toEqual([true, true, false, true, false]);
+    expect(store.ruleOf(store.tasks.get("a")!)).toEqual({ kind: "daily" });
+    expect(store.ruleOf(store.tasks.get("b")!)).toBeUndefined();
+    expect(store.ruleOf(store.tasks.get("s")!)).toBeUndefined(); // subtasks never repeat
+    store.stop();
+  });
+
+  it("predict no nest or move under a parent for a task of an active series", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { store, view } = await setup([repeating("a", "1"), task("p", "2")], [daily]);
+    const before = view();
+    const parentOf = () => store.tasks.get("a")?.parentId;
+    store.nest("a", "p");
+    expect(parentOf()).toBe("");
+    store.move("a", { day: today, rank: rankBetween("", ""), parent: "p" });
+    expect(parentOf()).toBe("");
+    expect(view()).toEqual(before);
+    store.stop();
+  });
+
   /** Daily task a, the open occurrence of s1, blocked by p. */
   async function seriesStore() {
     const blocks = create(TaskLinkSchema, { taskId: "a", role: LinkRole.BLOCKS });

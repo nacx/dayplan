@@ -140,7 +140,7 @@ func TestAC13_SeriesTasksCannotBeNested(t *testing.T) {
 
 	harness.StopRecurrence(t, c, seed, past)
 	harness.Nest(t, c, seed, past, p)
-	if got := get(t, all(t, c), past).GetParentId(); got != p {
+	if got := all(t, c).Task(t, past).GetParentId(); got != p {
 		t.Errorf("after the stop: parent of the former past occurrence = %q, want %q", got, p)
 	}
 }

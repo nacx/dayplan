@@ -19,6 +19,8 @@ package harness
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -193,6 +195,17 @@ func (s Snapshot) Task(t testing.TB, id string) *dayplanv1.Task {
 		t.Fatalf("task %s not in the snapshot", id)
 	}
 	return task
+}
+
+// Children returns the subtasks of parent, in their sibling order.
+func (s Snapshot) Children(parent string) []*dayplanv1.Task {
+	var out []*dayplanv1.Task
+	for _, task := range s.Tasks {
+		if task.GetParentId() == parent {
+			out = append(out, task)
+		}
+	}
+	return out
 }
 
 // IDs returns the task ids in snapshot order.
@@ -600,4 +613,71 @@ func SetPriority(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, 
 		t.Fatalf("SetPriority(%s, %s): %v", id, p, err)
 	}
 	return res.Msg
+}
+
+// TaskIDs returns the ids of tasks, in order.
+func TaskIDs(tasks []*dayplanv1.Task) []string {
+	out := make([]string, 0, len(tasks))
+	for _, task := range tasks {
+		out = append(out, task.GetId())
+	}
+	return out
+}
+
+// WantIDs fails the test unless got and want hold the same ids, in any order.
+func WantIDs(t testing.TB, what string, got, want []string) {
+	t.Helper()
+	got, want = slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))
+	if !slices.Equal(got, want) {
+		t.Errorf("%s: ids %v, want %v", what, got, want)
+	}
+}
+
+// DayKey renders a date as YYYY-MM-DD ("none" when unset), for comparisons and messages.
+func DayKey(d *date.Date) string {
+	if d == nil {
+		return "none"
+	}
+	return fmt.Sprintf("%04d-%02d-%02d", d.GetYear(), d.GetMonth(), d.GetDay())
+}
+
+// WantDay fails the test unless task is on day.
+func WantDay(t testing.TB, what string, task *dayplanv1.Task, day *date.Date) {
+	t.Helper()
+	if got, want := DayKey(task.GetDay()), DayKey(day); got != want {
+		t.Errorf("%s: %q is on %s, want %s", what, task.GetTitle(), got, want)
+	}
+}
+
+// WantPhase fails the test unless task has the phase want.
+func WantPhase(t testing.TB, what string, task *dayplanv1.Task, want dayplanv1.Phase) {
+	t.Helper()
+	if task.GetPhase() != want {
+		t.Errorf("%s: %q phase = %s, want %s", what, task.GetTitle(), task.GetPhase(), want)
+	}
+}
+
+// LinksOf returns the links of task as a map from the other task's ID to the role.
+func LinksOf(task *dayplanv1.Task) map[string]dayplanv1.LinkRole {
+	out := map[string]dayplanv1.LinkRole{}
+	for _, l := range task.GetLinks() {
+		out[l.GetTaskId()] = l.GetRole()
+	}
+	return out
+}
+
+// WantLinks fails the test unless task has exactly the links in want (other task ID → role).
+func WantLinks(t testing.TB, what string, task *dayplanv1.Task, want map[string]dayplanv1.LinkRole) {
+	t.Helper()
+	got := LinksOf(task)
+	if len(got) != len(task.GetLinks()) || len(got) != len(want) {
+		t.Errorf("%s: %q has links %v, want %v", what, task.GetTitle(), task.GetLinks(), want)
+		return
+	}
+	for id, role := range want {
+		if got[id] != role {
+			t.Errorf("%s: %q has links %v, want %v", what, task.GetTitle(), task.GetLinks(), want)
+			return
+		}
+	}
 }

@@ -202,7 +202,7 @@ func (s *Service) StopRecurrence(ctx context.Context, cmd StopRecurrence) (Resul
 // of t's live outgoing links (the ones t is blocked by or depends on; its subtasks' links and the
 // links where t is the prerequisite stay where they are), new as well; and the series' open
 // pointer moved to it, with both rows recorded so keepOpen restores them as they
-// are. Any other task leaves st as it is. Undo and Redo never call it: they replay the step. Must
+// are. Any other task, or a series with no cadence day left by domain.LastDay, leaves st as it is. Undo and Redo never call it: they replay the step. Must
 // be called with mu held.
 func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) {
 	ser, ok := s.series.active(t.SeriesID)
@@ -210,6 +210,9 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) 
 		return st, nil
 	}
 	day := ser.Next(t.Day, domain.DayOf(now))
+	if day.IsZero() {
+		return st, nil // no cadence day left before domain.LastDay
+	}
 	rank, err := domain.RankBetween(s.lastRank(day, ""), "")
 	if err != nil {
 		return step{}, fmt.Errorf("%w: rank the next occurrence last on %s: %w", ErrPrecondition, day, err)
@@ -298,7 +301,8 @@ func (s *Service) seriesOf(tasks []domain.Task, extra ...domain.Series) []domain
 }
 
 // checkSeries fails with ErrPrecondition if applying st would make a task of an active series a
-// subtask, or leave the open occurrence of a series st writes a deleted task or a subtask. A
+// subtask, or leave the open occurrence of a series st writes a deleted task, a subtask or a task
+// of another series (another client set a new rule on it while the series was stopped). A
 // series is active after st when st writes its row, or else when it is active now. Only the tasks
 // st changes are checked (each carries its SeriesID; no member scan), which covers NestTask,
 // MoveTask with a parent, and an undo or redo across another client's change. It reads the state
@@ -332,6 +336,8 @@ func (s *Service) checkSeries(st step) error {
 			return fmt.Errorf("%w: the open occurrence %q of series %q is deleted", ErrPrecondition, ser.Open, id)
 		case open.ParentID != "":
 			return fmt.Errorf("%w: the open occurrence %q of series %q is a subtask", ErrPrecondition, ser.Open, id)
+		case open.SeriesID != id:
+			return fmt.Errorf("%w: the open occurrence %q of series %q repeats in series %q", ErrPrecondition, ser.Open, id, open.SeriesID)
 		}
 	}
 	return nil

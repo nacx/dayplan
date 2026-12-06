@@ -341,8 +341,8 @@ func TestStopRecurrenceFails(t *testing.T) {
 	}
 }
 
-// moveOpen applies, for client, a step that moves the open occurrence of series id to open, as a
-// generation does.
+// moveOpen applies, for client, a step that moves the open occurrence of series id to the live
+// task open, which joins the series, as a generation does.
 func moveOpen(t *testing.T, s *Service, client ClientID, id, open domain.ID) {
 	t.Helper()
 	s.mu.Lock()
@@ -350,7 +350,13 @@ func moveOpen(t *testing.T, s *Service, client ClientID, id, open domain.ID) {
 	cur := s.series.byID[id]
 	moved := cur
 	moved.Open = open
-	if _, err := s.apply(context.Background(), client, seriesChange(id, &cur, &moved), true); err != nil {
+	st := seriesChange(id, &cur, &moved)
+	task := s.tasks[open]
+	joined := task
+	joined.SeriesID = id
+	st.before = map[domain.ID]*domain.Task{open: &task}
+	st.after = map[domain.ID]*domain.Task{open: &joined}
+	if _, err := s.apply(context.Background(), client, st, true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -661,6 +667,55 @@ func TestGenerateOnlyFromTheOpenOccurrence(t *testing.T) {
 	}
 }
 
+// Completing or deleting the open occurrence of a series with no cadence day left by
+// domain.LastDay succeeds and generates nothing: the series stays as it is.
+func TestGenerateStopsAtLastDay(t *testing.T) {
+	ctx := context.Background()
+	last := domain.LastDay
+	monthly15 := domain.Rule{Cadence: domain.CadenceMonthly, DayOfMonth: 15}
+	tests := []struct {
+		name   string
+		rule   domain.Rule
+		anchor domain.Day
+	}{
+		{"daily", daily, last},
+		{"monthly", monthly15, last},
+		{"every 3 days", every3, last},
+	}
+	commands := []struct {
+		name string
+		do   func(s *Service) error
+	}{
+		{"complete", func(s *Service) error {
+			_, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "end"})
+			return err
+		}},
+		{"delete", func(s *Service) error {
+			_, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "end"})
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		for _, cmd := range commands {
+			t.Run(tt.name+", "+cmd.name, func(t *testing.T) {
+				store := newMemStore(domain.Task{ID: "end", Day: last, Rank: "V", SeriesID: "s1"})
+				ser := domain.Series{ID: "s1", Rule: tt.rule, Anchor: tt.anchor, Open: "end"}
+				store.series[ser.ID] = ser
+				s := newService(t, store)
+				if err := cmd.do(s); err != nil {
+					t.Fatal(err)
+				}
+				for id := range store.tasks {
+					if id != "end" {
+						t.Errorf("task %s was generated, want none after %s", id, last)
+					}
+				}
+				assertSeries(t, s, store, ser)
+			})
+		}
+	}
+}
+
 // insertLog is a memStore that records the order of each Apply's inserts.
 type insertLog struct {
 	*memStore
@@ -839,6 +894,25 @@ func TestUndoRedoChecksSeries(t *testing.T) {
 		if _, ok := s.series.active("s9"); ok {
 			t.Error("the failed undo brought the series back")
 		}
+	})
+
+	t.Run("undo a stop after the open occurrence started another series", func(t *testing.T) {
+		s, store := nestFixture(t)
+		stop(t, s)
+		if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c2", ID: open, Rule: every3, SeriesID: freshSeries}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Undo(ctx, "c1")
+		wantFail(t, "undo", err, "repeats in series")
+		assertSeries(t, s, store, domain.Series{ID: freshSeries, Rule: every3, Anchor: today, Open: open})
+		if _, err := s.Undo(ctx, "c2"); err != nil {
+			t.Fatal(err)
+		}
+		// Undoing the set gives open its series id back, so the kept step now applies.
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Errorf("undo after the other series was undone: %v", err)
+		}
+		assertSeries(t, s, store, domain.Series{ID: "s9", Rule: daily, Anchor: today, Open: open})
 	})
 
 	t.Run("redo a nest after the series came back", func(t *testing.T) {

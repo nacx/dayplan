@@ -57,7 +57,7 @@ import { isBlocked, predictLink, predictUnlink } from "../links";
 import type { MoveTarget } from "../order";
 import { isDoing, isDone } from "../phase";
 import { rankBetween } from "../rank";
-import { ruleToProto, type Rule } from "../recurrence";
+import { ruleFromProto, ruleToProto, type Rule } from "../recurrence";
 import { cascade } from "../subtasks";
 import { rows, type Row } from "../tree";
 
@@ -676,6 +676,20 @@ export class TaskStore {
     return this.series.get(t.seriesId);
   }
 
+  /** The cadence of the task's series (seriesOf), or undefined when it doesn't repeat. */
+  ruleOf(t: Task): Rule | undefined {
+    return ruleFromProto(this.seriesOf(t)?.recurrence);
+  }
+
+  /**
+   * Whether the task may repeat by a rule set on it now, as core SetRecurrence allows: it is
+   * top-level, and not completed unless its series is active (a rule change). The repeat
+   * popover, the `r` key and the row's repeat controls are offered only then.
+   */
+  mayRepeat(t: Task): boolean {
+    return mayRepeatIn(t, this.series);
+  }
+
   /**
    * Makes a top-level task repeat by `rule`, or changes the rule of the series it repeats in
    * (the task's day never changes). A new series gets its ID here, so it shows at once under
@@ -995,11 +1009,10 @@ export class TaskStore {
         // core SetRecurrence: a change of the active series' rule, else a new series anchored on
         // the task's day. Its anchor on a change (the open occurrence's day) comes with the answer.
         const t = view.get(op.id);
-        if (!t || t.parentId) return NONE;
+        if (!t || !mayRepeatIn(t, series)) return NONE;
         const recurrence = ruleToProto(op.rule);
         const cur = t.seriesId ? series.get(t.seriesId) : undefined;
         if (cur) return { upserted: [], removed: [], series: [{ ...cur, recurrence }] };
-        if (isDone(t)) return NONE;
         const s = create(SeriesSchema, { id: op.seriesId, recurrence, anchor: t.day });
         return { upserted: [{ ...t, seriesId: s.id }], removed: [], series: [s] };
       }
@@ -1065,11 +1078,14 @@ export class TaskStore {
         if (op.parent !== undefined && op.parent !== t.parentId) {
           next = { ...next, parentId: op.parent, completedWithParent: false };
         }
+        // core checkSeries: a task of an active series is never a subtask.
+        if (next.parentId && inSeries(t, series)) return NONE;
         break;
       case "nest": {
         // core NestTask: the last subtask of the parent, on its day; a collapsed parent expands.
+        // A task of an active series can't be nested (core checkSeries).
         const p = view.get(op.parent);
-        if (!p?.day) return NONE;
+        if (!p?.day || inSeries(t, series)) return NONE;
         const rank = rankBetween(lastRank(view, p.day, p.id), "");
         next = { ...t, parentId: p.id, day: p.day, rank, completedWithParent: false };
         if (p.collapsed) also.push({ ...p, collapsed: false });
@@ -1496,6 +1512,19 @@ function rankAfter(view: Map<string, Task>, day: PbDate, after: string, parent =
 // The phase predicates live in phase.ts (pure helpers use them without the store); re-exported
 // so the store stays their entry point for components and actions.
 export { isDone, isDoing } from "../phase";
+
+/**
+ * Whether the task's series is in `series` (active), wherever the task sits: the core's test for
+ * a task it won't nest (checkSeries).
+ */
+function inSeries(t: Task, series: Map<string, Series>): boolean {
+  return !!t.seriesId && series.has(t.seriesId);
+}
+
+/** TaskStore.mayRepeat over `series`: a top-level task, not completed unless it is in a series. */
+function mayRepeatIn(t: Task, series: Map<string, Series>): boolean {
+  return !t.parentId && (!isDone(t) || inSeries(t, series));
+}
 
 /**
  * The view's top-level tasks grouped for the day projections, each group in the core's order:

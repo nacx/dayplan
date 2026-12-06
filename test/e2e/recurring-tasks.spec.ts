@@ -38,6 +38,7 @@ import {
   seedSubtask,
   seedTask,
   setDelay,
+  shakes,
   test,
 } from "./fixtures";
 
@@ -313,6 +314,26 @@ test("Shift+R on a subtask does nothing, and subtasks have no repeat button", as
   await page.keyboard.press("Escape");
   await expect(popover(page, "Pack the car")).toHaveCount(0);
   expect(sets()).toBe(0);
+});
+
+// A repeating task can't become a subtask (the core refuses it): Tab on its row nudges it and
+// sends nothing, so no rollback notice shows.
+test("Tab on a repeating task nudges it and sends no nest", async ({ page }) => {
+  await seedTask(page, "Book the ferry");
+  await seedRepeat(page, "Water plants", { daily: {} });
+  const nests = requests(page, "NestTask");
+  await open(page);
+  const plants = row(page, "Water plants");
+  await plants.click();
+  await expect(plants).toHaveAttribute("aria-selected", "true");
+
+  const shook = shakes(plants);
+  await page.keyboard.press("Tab");
+  expect(await shook, "Tab on the repeating task nudges it").toBe(true);
+  await expect(rows(page)).toHaveText([/Book the ferry/, /Water plants/]);
+  await expect(label(plants, "daily")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /./ })).toHaveCount(0);
+  expect(nests()).toBe(0);
 });
 
 // AC-24: a recurring task on a day shown as a compact column of the week view shows `↻` without

@@ -86,6 +86,41 @@ export function requests(page: Page, method: string): () => number {
 }
 
 /**
+ * Resolves to whether `el` (a row, or a part of it) runs, within the next second, a Web Animation
+ * whose keyframes set `prop` to a value matching `value`. Start it before the key press: a nudge
+ * lasts 220 ms, so it is looked for on every frame.
+ */
+export function animates(
+  el: Locator,
+  prop: "transform" | "boxShadow" | "opacity",
+  value: RegExp,
+): Promise<boolean> {
+  return el.evaluate(
+    (e, [prop, source]) =>
+      new Promise<boolean>((resolve) => {
+        const re = new RegExp(source);
+        const until = performance.now() + 1000;
+        const look = () => {
+          const hit = e
+            .getAnimations()
+            .some((a) =>
+              (a.effect as KeyframeEffect)
+                .getKeyframes()
+                .some((k) => re.test(String(k[prop] ?? ""))),
+            );
+          if (hit || performance.now() > until) resolve(hit);
+          else requestAnimationFrame(look);
+        };
+        look();
+      }),
+    [prop, value.source] as const,
+  );
+}
+
+/** Resolves to whether `r` shakes sideways (a nudge) within the next second. */
+export const shakes = (r: Locator) => animates(r, "transform", /translateX\(-4px\)/);
+
+/**
  * Resolves once the core has answered every UpdateTask sent so far (and at least one), notes
  * saves or not: callers use it after a notes edit, when those are the only updates in flight.
  */

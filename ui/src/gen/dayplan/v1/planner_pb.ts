@@ -197,10 +197,10 @@ export type Task = Message<"dayplan.v1.Task"> & {
 
   /**
    * Series the task was created in or added to; empty for a task that never repeated. The task
-   * repeats while that series exists: every response (except link candidates), snapshot page and
-   * change event that carries the task also carries its series in series, and a stopped series
-   * is listed in removed_series_ids while its tasks keep this id. Output only; ignored in
-   * requests.
+   * repeats while that series exists: every response (except link candidates and a no-op
+   * SetRecurrence), snapshot page and change event that carries the task also carries its series
+   * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+   * id. Output only; ignored in requests.
    *
    * @generated from field: string series_id = 19;
    */
@@ -2841,9 +2841,9 @@ export const PlannerService: GenService<{
    * another day, neighbours not adjacent, equal neighbour ranks (a tie, which a refresh does
    * not fix until ranks are rebalanced), or a new parent that is unknown, deleted, a subtask or
    * done, a task with subtasks placed under a parent, or a task of a repeating series placed
-   * under a parent. Reordering a subtask among its
-   * siblings under its current parent is allowed even when that parent is done. Otherwise a
-   * client seeing FAILED_PRECONDITION should refresh its view and retry.
+   * under a parent. Reordering a subtask among its siblings under its current parent is allowed
+   * even when that parent is done. Otherwise a client seeing FAILED_PRECONDITION should refresh
+   * its view and retry.
    *
    * @generated from rpc dayplan.v1.PlannerService.MoveTask
    */
@@ -2855,10 +2855,10 @@ export const PlannerService: GenService<{
   /**
    * DeleteTask removes a task and its subtasks. Deletes are soft, so Undo restores them
    * unchanged, with their links. While a task is deleted its links are hidden and don't block;
-   * the changes to the linked tasks are delivered through WatchChanges. When the task is the open occurrence of a repeating series, the
-   * command also creates the next occurrence (with copies of its subtasks, reopened, and of the
-   * links it is blocked by or depends on) on the first cadence day after both today and the
-   * task's day; upserted carries it. Undo removes it.
+   * the changes to the linked tasks are delivered through WatchChanges. When the task is the open
+   * occurrence of a repeating series, the command also creates the next occurrence (with copies
+   * of its subtasks, reopened, and of the links it is blocked by or depends on) on the first
+   * cadence day after both today and the task's day; upserted carries it. Undo removes it.
    * Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or already-deleted task.
    *
    * @generated from rpc dayplan.v1.PlannerService.DeleteTask
@@ -3077,7 +3077,8 @@ export const PlannerService: GenService<{
    * The task's day never changes. A new series is anchored on the task's day; a changed rule is
    * anchored on the day of the series' open occurrence. Setting the current rule is a no-op: it
    * records no undo step and returns the unchanged revision.
-   * The response carries the series; on a new series, also the task (its series_id changed).
+   * The response always carries the task (on a new series, with its series_id changed), and
+   * carries the series unless the call is a no-op.
    * Errors: INVALID_ARGUMENT for a malformed client, task or series id, or an invalid rule;
    * NOT_FOUND for an unknown or deleted task; ALREADY_EXISTS for a series_id that was ever used;
    * FAILED_PRECONDITION for a subtask, or a completed task that is not in a repeating series.

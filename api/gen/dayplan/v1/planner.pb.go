@@ -384,10 +384,10 @@ type Task struct {
 	// once delivered (consumed). Output only; ignored in requests. Set it with SetReminder.
 	RemindAt *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=remind_at,json=remindAt,proto3" json:"remind_at,omitempty"`
 	// Series the task was created in or added to; empty for a task that never repeated. The task
-	// repeats while that series exists: every response (except link candidates), snapshot page and
-	// change event that carries the task also carries its series in series, and a stopped series
-	// is listed in removed_series_ids while its tasks keep this id. Output only; ignored in
-	// requests.
+	// repeats while that series exists: every response (except link candidates and a no-op
+	// SetRecurrence), snapshot page and change event that carries the task also carries its series
+	// in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+	// id. Output only; ignored in requests.
 	SeriesId      string `protobuf:"bytes,19,opt,name=series_id,json=seriesId,proto3" json:"series_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

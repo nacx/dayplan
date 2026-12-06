@@ -27,6 +27,11 @@ type Day struct {
 	Day   int
 }
 
+// LastDay is the last day dayplan stores and the API carries (year 1..9999): String and ParseDay
+// round-trip four-digit years only, so a day computed from another (a next occurrence) must not
+// pass it.
+var LastDay = Day{Year: 9999, Month: time.December, Day: 31}
+
 // DayOf returns the calendar day of t in t's location.
 func DayOf(t time.Time) Day {
 	y, m, d := t.Date()

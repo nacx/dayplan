@@ -166,6 +166,15 @@ func TestSeriesNext(t *testing.T) {
 		{"monthly 30, into february", monthly(30), d(2027, 1, 30), d(2027, 1, 30), d(2027, 1, 30), d(2027, 2, 28)},
 
 		{"invalid rule", Rule{Cadence: CadenceWeekly}, d(2026, 12, 1), d(2026, 12, 1), d(2026, 12, 1), Day{}},
+
+		// No cadence day after LastDay: no next occurrence.
+		{"daily, the day before the last", daily, d(9999, 12, 30), d(9999, 12, 30), d(2026, 12, 1), d(9999, 12, 31)},
+		{"daily, the last day", daily, d(9999, 12, 31), d(9999, 12, 31), d(2026, 12, 1), Day{}},
+		{"monthly 31, the last month", monthly(31), d(9999, 12, 1), d(9999, 12, 1), d(2026, 12, 1), d(9999, 12, 31)},
+		{"monthly 15, after the last month's", monthly(15), d(9999, 12, 15), d(9999, 12, 15), d(2026, 12, 1), Day{}},
+		{"every 3 days, on the last day", every(3), d(9999, 12, 25), d(9999, 12, 28), d(2026, 12, 1), d(9999, 12, 31)},
+		{"every 3 days, past the last day", every(3), d(9999, 12, 25), d(9999, 12, 31), d(2026, 12, 1), Day{}},
+		{"weekdays, the last friday", weekdayRule, d(9999, 12, 31), d(9999, 12, 31), d(2026, 12, 1), Day{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

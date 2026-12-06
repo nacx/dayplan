@@ -227,8 +227,8 @@
      */
     onstatus?: (anchor: HTMLElement) => void;
     /**
-     * The cadence label or the repeat glyph button was clicked: open the repeat popover. Unset,
-     * the row offers no repeat control.
+     * The cadence label or the repeat glyph button was clicked: open the repeat popover. Set only
+     * when the task may repeat (TaskStore.mayRepeat); unset, the row offers no repeat control.
      */
     onrepeat?: () => void;
   } = $props();
@@ -259,10 +259,10 @@
    */
   let hovered = $state(false);
   /**
-   * The quiet repeat glyph button: on a full top-level row that doesn't repeat, unless done (a
-   * completed task can't start a series).
+   * The quiet repeat glyph button: on a full row that doesn't repeat, when the task may start a
+   * series (onrepeat is set: a top-level task, not completed).
    */
-  const repeatable = $derived(!!onrepeat && full && !repeat && depth === 0 && !done && !editing);
+  const repeatable = $derived(!!onrepeat && full && !repeat && !editing);
   const checkTip = $derived(
     done
       ? "Done · click to reopen"
@@ -1174,10 +1174,10 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    padding: 1px 4px;
-    margin: -1px -4px;
+    padding: 1px var(--space-1);
+    margin: -1px calc(-1 * var(--space-1));
     border-radius: 5px;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
     font-weight: 550;
     color: var(--text-muted);
     white-space: nowrap;

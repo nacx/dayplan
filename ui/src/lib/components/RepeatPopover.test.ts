@@ -36,6 +36,7 @@ function fakeStore(rule?: Rule) {
   const series = rule && create(SeriesSchema, { id: "s", recurrence: ruleToProto(rule) });
   return {
     seriesOf: vi.fn((t: Task) => (t.seriesId && series) || undefined),
+    ruleOf: vi.fn((t: Task) => (t.seriesId && rule) || undefined),
     setRecurrence: vi.fn(),
     stopRecurrence: vi.fn(),
   };
@@ -121,6 +122,9 @@ describe("RepeatPopover", () => {
     fireEvent.keyDown(field, { key: "3" });
     expect(radio(/^Every N days/).ariaChecked).toBe("true");
     await fireEvent.input(field, { target: { value: "3" } });
+    // A non-digit after it leaves the number unchanged, and the field shows only the digits.
+    await fireEvent.input(field, { target: { value: "3a" } });
+    expect(field.value).toBe("3");
     await press("Enter");
     expect(store.setRecurrence).toHaveBeenCalledWith("a", { kind: "everyNDays", n: 3 });
     expect(onclose).toHaveBeenCalledOnce();

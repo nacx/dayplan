@@ -195,9 +195,14 @@ func (t Task) Unnest(rank string, at time.Time) Task {
 }
 
 // Occurrence returns the next occurrence from template t: new id, parent, day and rank; title,
-// notes, priority and series copied; phase todo, postpone count 0, created and updated at now, no
-// completion. Used for the top-level occurrence and for each copied subtask.
+// notes and priority copied, and the series for a top-level occurrence (a subtask copy, parent
+// set, carries none: only top-level tasks repeat); phase todo, postpone count 0, created and
+// updated at now, no completion. Used for the top-level occurrence and for each copied subtask.
 func (t Task) Occurrence(id, parent ID, day Day, rank string, now time.Time) Task {
+	series := t.SeriesID
+	if parent != "" {
+		series = ""
+	}
 	return Task{
 		ID:        id,
 		ParentID:  parent,
@@ -206,7 +211,7 @@ func (t Task) Occurrence(id, parent ID, day Day, rank string, now time.Time) Tas
 		Title:     t.Title,
 		Notes:     t.Notes,
 		Priority:  t.Priority,
-		SeriesID:  t.SeriesID,
+		SeriesID:  series,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}

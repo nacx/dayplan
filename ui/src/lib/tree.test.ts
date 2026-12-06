@@ -32,7 +32,7 @@ const today = toPbDate(new Date(2026, 11, 1));
 const yesterday = toPbDate(new Date(2026, 10, 30));
 
 type Spec = Partial<
-  Pick<Task, "parentId" | "collapsed" | "notes" | "day" | "completedWithParent">
+  Pick<Task, "parentId" | "collapsed" | "notes" | "day" | "completedWithParent" | "seriesId">
 > & {
   done?: boolean;
 };
@@ -46,6 +46,7 @@ const task = (id: string, s: Spec = {}): Task =>
     collapsed: s.collapsed ?? false,
     notes: s.notes ?? "",
     completedWithParent: s.completedWithParent ?? false,
+    seriesId: s.seriesId ?? "",
     phase: s.done ? Phase.DONE : Phase.TODO,
   });
 
@@ -245,10 +246,15 @@ describe("progress", () => {
 });
 
 describe("nestTarget", () => {
-  /** The target of Tab on `id` over the rows of `all` as shown with `o`. */
+  /**
+   * The target of Tab on `id` over the rows of `all` as shown with `o`; a task with subtasks or
+   * a series id (standing for an active series) is pinned, as TaskList asks it.
+   */
   function target(all: Task[], id: string, o: Partial<RowOpts> = {}): string | null {
     const [top, childrenOf] = split(all);
-    return nestTarget(rows(top, childrenOf, opts(o)), id, (t) => childrenOf(t).length > 0);
+    const pinned = (t: string) =>
+      childrenOf(t).length > 0 || !!all.find((x) => x.id === t)?.seriesId;
+    return nestTarget(rows(top, childrenOf, opts(o)), id, pinned);
   }
 
   it.each<[string, Task[], string, Partial<RowOpts>, string | null]>([
@@ -305,6 +311,8 @@ describe("nestTarget", () => {
       {},
       null,
     ],
+    ["none for a repeating task", [task("A"), task("B", { seriesId: "s1" })], "B", {}, null],
+    ["under a repeating task", [task("A", { seriesId: "s1" }), task("B")], "B", {}, "A"],
     ["none for a task not shown", [task("A"), task("B")], "X", {}, null],
   ])("%s", (_, all, id, o, want) => {
     expect(target(all, id, o)).toBe(want);
@@ -315,7 +323,14 @@ describe("mayNest", () => {
   const [p, d] = [task("P"), task("D", { done: true })];
   it.each<[string, Task, Task | undefined, boolean, boolean]>([
     ["a top-level task under an open parent", task("A"), p, false, true],
-    ["a task with subtasks", task("A"), p, true, false],
+    ["a pinned task (it has subtasks or repeats)", task("A"), p, true, false],
+    [
+      "a pinned subtask reordered under its own parent",
+      task("S", { parentId: "P" }),
+      p,
+      true,
+      true,
+    ],
     ["a top-level task under a done parent", task("A"), d, false, false],
     ["a subtask reordered under its own open parent", task("S", { parentId: "P" }), p, false, true],
     [
@@ -328,8 +343,8 @@ describe("mayNest", () => {
     ["a subtask re-parented under a done parent", task("S", { parentId: "P" }), d, false, false],
     ["a task under itself", p, p, false, false],
     ["a task under an unknown parent", task("A"), undefined, false, false],
-  ])("%s", (_, source, parent, hasChildren, want) => {
-    expect(mayNest(source, parent, hasChildren)).toBe(want);
+  ])("%s", (_, source, parent, pinned, want) => {
+    expect(mayNest(source, parent, pinned)).toBe(want);
   });
 });
 
