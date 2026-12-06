@@ -166,24 +166,12 @@ func wantShape(t *testing.T, what string, got, want harness.Snapshot) {
 	}
 }
 
-// wantCode checks that err is a Connect error with the given code.
-func wantCode(t *testing.T, what string, err error, want connect.Code) {
-	t.Helper()
-	if err == nil {
-		t.Errorf("%s: succeeded, want %s", what, want)
-		return
-	}
-	if got := connect.CodeOf(err); got != want {
-		t.Errorf("%s: code %s (%v), want %s", what, got, err, want)
-	}
-}
-
 // rejected runs call, checks that it fails with want and that nothing changed (the whole
 // snapshot, revision included, is the same).
 func rejected(t *testing.T, c dayplanv1connect.PlannerServiceClient, what string, want connect.Code, call func() error) {
 	t.Helper()
 	before := harness.All(t, c)
-	wantCode(t, what, call(), want)
+	harness.WantCode(t, what, call(), want)
 	if after := harness.All(t, c); !after.Equal(before) {
 		t.Errorf("%s: the rejected call changed the snapshot:\nbefore %v\nafter  %v", what, before, after)
 	}

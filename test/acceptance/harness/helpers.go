@@ -479,6 +479,35 @@ func (w *ReminderWatcher) Next(t testing.TB) *dayplanv1.DueReminder {
 	return w.stream.Msg().GetReminder()
 }
 
+// LinkErr links dependent to prereq with kind for client and returns the call's outcome.
+func LinkErr(c dayplanv1connect.PlannerServiceClient, client, dependent, prereq string, kind dayplanv1.LinkKind) (*dayplanv1.LinkTasksResponse, error) {
+	res, err := c.LinkTasks(context.Background(), connect.NewRequest(&dayplanv1.LinkTasksRequest{
+		ClientId: client, TaskId: dependent, PrerequisiteTaskId: prereq, Kind: kind,
+	}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg, nil
+}
+
+// Link links dependent to prereq with kind for client ("dependent <kind> prereq").
+func Link(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, dependent, prereq string, kind dayplanv1.LinkKind) *dayplanv1.LinkTasksResponse {
+	t.Helper()
+	res, err := LinkErr(c, client, dependent, prereq, kind)
+	if err != nil {
+		t.Fatalf("LinkTasks(%s %s %s): %v", dependent, kind, prereq, err)
+	}
+	return res
+}
+
+// WantBlocked checks the derived blocked state of task.
+func WantBlocked(t testing.TB, what string, task *dayplanv1.Task, want bool) {
+	t.Helper()
+	if task.GetBlocked() != want {
+		t.Errorf("%s: %q blocked = %v, want %v", what, task.GetTitle(), task.GetBlocked(), want)
+	}
+}
+
 // WantCode checks that err is a Connect error with the given code.
 func WantCode(t testing.TB, what string, err error, want connect.Code) {
 	t.Helper()
