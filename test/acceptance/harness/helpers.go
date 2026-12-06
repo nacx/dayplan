@@ -146,10 +146,12 @@ func SetNotes(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id,
 // Snapshot is the whole content of a range: every page concatenated, plus the revision of the
 // first page. Tasks come in the snapshot order (day, rank, id), which is the list order. Related
 // holds the related tasks of every page as sent (a task may repeat across pages); Equal and
-// SameTasks compare Tasks only.
+// SameTasks compare Tasks only. Series holds the repeating series of every page as sent (a series
+// may repeat across pages).
 type Snapshot struct {
 	Tasks    []*dayplanv1.Task
 	Related  []*dayplanv1.Task
+	Series   []*dayplanv1.Series
 	Revision uint64
 }
 
@@ -247,6 +249,7 @@ func SnapshotRange(t testing.TB, c dayplanv1connect.PlannerServiceClient, from, 
 		}
 		out.Tasks = append(out.Tasks, res.Msg.GetTasks()...)
 		out.Related = append(out.Related, res.Msg.GetRelated()...)
+		out.Series = append(out.Series, res.Msg.GetSeries()...)
 		token = res.Msg.GetNextPageToken()
 		if token == "" {
 			return out
@@ -570,4 +573,31 @@ func EveryNWeeks(n int32) *dayplanv1.Recurrence {
 // Monthly is the cadence on day d of each month, clamped to the month's last day.
 func Monthly(d int32) *dayplanv1.Recurrence {
 	return &dayplanv1.Recurrence{Cadence: &dayplanv1.Recurrence_Monthly_{Monthly: &dayplanv1.Recurrence_Monthly{DayOfMonth: d}}}
+}
+
+// GetSeries returns the repeating series of every page, so a Snapshot can be passed to FindSeries.
+func (s Snapshot) GetSeries() []*dayplanv1.Series { return s.Series }
+
+// FindSeries returns the series with the given id among the message's series, or nil. An empty id
+// (a task that never repeated) finds nothing.
+func FindSeries(msg interface{ GetSeries() []*dayplanv1.Series }, id string) *dayplanv1.Series {
+	if id == "" {
+		return nil
+	}
+	for _, series := range msg.GetSeries() {
+		if series.GetId() == id {
+			return series
+		}
+	}
+	return nil
+}
+
+// SetPriority sets the priority of task id for client (PRIORITY_UNSPECIFIED clears it).
+func SetPriority(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string, p dayplanv1.Priority) *dayplanv1.SetPriorityResponse {
+	t.Helper()
+	res, err := c.SetPriority(context.Background(), connect.NewRequest(&dayplanv1.SetPriorityRequest{ClientId: client, TaskId: id, Priority: &p}))
+	if err != nil {
+		t.Fatalf("SetPriority(%s, %s): %v", id, p, err)
+	}
+	return res.Msg
 }

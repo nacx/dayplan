@@ -76,6 +76,15 @@ export function answers(page: Page, rpc: string): () => number {
   return () => n;
 }
 
+/** Counts the requests the page sends to `method` (e.g. "LinkTasks"), answered or not. */
+export function requests(page: Page, method: string): () => number {
+  let n = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith(`/${method}`)) n++;
+  });
+  return () => n;
+}
+
 /**
  * Resolves once the core has answered every UpdateTask sent so far (and at least one), notes
  * saves or not: callers use it after a notes edit, when those are the only updates in flight.

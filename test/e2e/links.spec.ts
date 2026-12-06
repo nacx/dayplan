@@ -25,16 +25,7 @@
 // - the expanded row's links are groups named "Blocked by", "Blocks", "Depends on", "Needed by",
 //   each link with an "Unlink" button.
 import type { Locator, Page } from "@playwright/test";
-import { addTasks, expect, glyphs, seedLink, seedTask, test } from "./fixtures";
-
-/** Counts the requests the page sends to `method` (e.g. "LinkTasks"). */
-function requests(page: Page, method: string): () => number {
-  let n = 0;
-  page.on("request", (r) => {
-    if (r.url().endsWith(`/${method}`)) n++;
-  });
-  return () => n;
-}
+import { addTasks, expect, glyphs, requests, seedLink, seedTask, test } from "./fixtures";
 
 /** The rows of the day list. */
 function rows(page: Page): Locator {
