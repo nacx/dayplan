@@ -16,11 +16,11 @@ package core
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/testutil"
 )
 
 func TestPendingCount(t *testing.T) {
@@ -50,7 +50,7 @@ func TestPendingCount(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s, err := New(ctx, store, fixedClock(tt.at))
+			s, err := New(ctx, store, testutil.Fixed(tt.at))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,24 +98,6 @@ func TestPendingCountFollowsCommands(t *testing.T) {
 	if n := count(); n != 1 {
 		t.Fatalf("after uncomplete: PendingCount = %d, want 1", n)
 	}
-}
-
-// settableClock is a Clock whose time a test can move, e.g. past midnight.
-type settableClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *settableClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *settableClock) set(now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = now
 }
 
 // watch opens a pending count watch that ends with the test.
@@ -283,7 +265,7 @@ func TestWatchPendingCountDayRollover(t *testing.T) {
 		domain.Task{ID: "tomorrow", Day: today.AddDays(1), Rank: "a"},
 		domain.Task{ID: "in3days", Day: today.AddDays(3), Rank: "a"},
 	)
-	clock := &settableClock{now: now}
+	clock := testutil.NewSettable(now)
 	s, err := New(ctx, store, clock, WithDayCheck(time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
@@ -294,18 +276,18 @@ func TestWatchPendingCountDayRollover(t *testing.T) {
 	}
 
 	// The count changes: tomorrow's task is now today's.
-	clock.set(now.AddDate(0, 0, 1))
+	clock.Set(now.AddDate(0, 0, 1))
 	if n := nextCount(t, counts, "after midnight"); n != 2 {
 		t.Errorf("after midnight: count = %d, want 2", n)
 	}
 
 	// The count stays: nothing new is planned for the day after.
 	dayAfter := now.AddDate(0, 0, 2)
-	clock.set(dayAfter)
+	clock.Set(dayAfter)
 	waitPendingDay(t, s, domain.DayOf(dayAfter))
 	assertNoCount(t, counts, "rollover with the same count")
 	// The marker: the next value is the one after the next rollover.
-	clock.set(now.AddDate(0, 0, 3))
+	clock.Set(now.AddDate(0, 0, 3))
 	if n := nextCount(t, counts, "third midnight"); n != 3 {
 		t.Errorf("third midnight: count = %d, want 3", n)
 	}
@@ -317,7 +299,7 @@ func TestWatchPendingCountNewWatchUpdatesExistingWatchers(t *testing.T) {
 		domain.Task{ID: "today", Day: today, Rank: "a"},
 		domain.Task{ID: "tomorrow", Day: today.AddDays(1), Rank: "a"},
 	)
-	clock := &settableClock{now: now}
+	clock := testutil.NewSettable(now)
 	// The day watcher never fires during the test: only the new registration can see the
 	// rollover.
 	s, err := New(ctx, store, clock, WithDayCheck(time.Hour))
@@ -337,7 +319,7 @@ func TestWatchPendingCountNewWatchUpdatesExistingWatchers(t *testing.T) {
 	assertNoCount(t, a, "A after a same-count watch")
 
 	// Midnight passes and C registers before any day check: A and B get the new count too.
-	clock.set(now.AddDate(0, 0, 1))
+	clock.Set(now.AddDate(0, 0, 1))
 	c := watch(t, s)
 	if n := nextCount(t, c, "C on watch"); n != 2 {
 		t.Fatalf("C on watch: count = %d, want 2", n)
@@ -436,7 +418,7 @@ func TestUntilNextLocalMidnight(t *testing.T) {
 
 func TestWithDayCheckIgnoresNonPositive(t *testing.T) {
 	for _, d := range []time.Duration{0, -time.Second} {
-		s, err := New(context.Background(), newMemStore(), fixedClock(now), WithDayCheck(d))
+		s, err := New(context.Background(), newMemStore(), testutil.Fixed(now), WithDayCheck(d))
 		if err != nil {
 			t.Fatal(err)
 		}

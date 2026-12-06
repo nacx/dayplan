@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/testutil"
 )
 
 // uid returns the canonical UUID of the n-th test task (link commands take UUIDs only).
@@ -34,12 +35,17 @@ func uid(n int) domain.ID {
 // linkFixture returns a service over n open tasks uid(1)..uid(n) on today, and its store.
 func linkFixture(t *testing.T, n int) (*Service, *memStore) {
 	t.Helper()
-	var ts []domain.Task
+	store := newMemStore(openTasks(n)...)
+	return newService(t, store), store
+}
+
+// openTasks returns n open tasks uid(1)..uid(n) on today, titled "task i".
+func openTasks(n int) []domain.Task {
+	ts := make([]domain.Task, 0, n)
 	for i := 1; i <= n; i++ {
 		ts = append(ts, domain.Task{ID: uid(i), Day: today, Rank: fmt.Sprintf("V%dV", i), Title: fmt.Sprint("task ", i)})
 	}
-	store := newMemStore(ts...)
-	return newService(t, store), store
+	return ts
 }
 
 // mustLink links dependent to prereq with kind for c1.
@@ -726,7 +732,7 @@ func BenchmarkCompleteWithDependents(b *testing.B) {
 		}
 		store.links[l.Pair()] = l
 	}
-	s, err := New(ctx, store, fixedClock(now))
+	s, err := New(ctx, store, testutil.Fixed(now))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -754,7 +760,7 @@ func BenchmarkSearchLinkCandidates(b *testing.B) {
 		l := domain.Link{Prereq: benchID(2 * i), Dependent: benchID(2*i + 1), Kind: domain.LinkKind(1 + i%2)}
 		store.links[l.Pair()] = l
 	}
-	s, err := New(context.Background(), store, fixedClock(now))
+	s, err := New(context.Background(), store, testutil.Fixed(now))
 	if err != nil {
 		b.Fatal(err)
 	}

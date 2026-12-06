@@ -65,6 +65,8 @@
   --surface-weekend: #fafafa;
   --surface-hover: rgb(0 0 0 / 3.5%);
   --surface-selected: rgb(242 84 27 / 9%);
+  /* A pill on a row (the reminder chip): a quiet fill. */
+  --chip: rgb(0 0 0 / 5%);
   --text: #18181b;
   /* Placeholders, completed titles and quiet controls: readable, but below titles. */
   --text-muted: #71717a;
@@ -99,6 +101,7 @@
     --surface-weekend: #1b1b1e;
     --surface-hover: rgb(255 255 255 / 4.5%);
     --surface-selected: rgb(255 122 69 / 13%);
+    --chip: rgb(255 255 255 / 7%);
     --text: #f4f4f5;
     --text-muted: #8b8b94;
     --text-faint: #55555c;

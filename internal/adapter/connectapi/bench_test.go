@@ -30,11 +30,8 @@ import (
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/testutil"
 )
-
-type fixedClock time.Time
-
-func (c fixedClock) Now() time.Time { return time.Time(c) }
 
 var (
 	dateFrom = date.Date{Year: 2026, Month: 10, Day: 20}
@@ -44,9 +41,10 @@ var (
 // nopStore keeps the benchmark on the request path (encoding, handler, core), not on disk.
 type nopStore struct{ tasks []domain.Task }
 
-func (s nopStore) Load(context.Context) ([]domain.Task, error)    { return s.tasks, nil }
-func (nopStore) Apply(context.Context, core.Mutation) error       { return nil }
-func (nopStore) LoadLinks(context.Context) ([]domain.Link, error) { return nil, nil }
+func (s nopStore) Load(context.Context) ([]domain.Task, error)            { return s.tasks, nil }
+func (nopStore) Apply(context.Context, core.Mutation) error               { return nil }
+func (nopStore) LoadLinks(context.Context) ([]domain.Link, error)         { return nil, nil }
+func (nopStore) LoadReminders(context.Context) ([]domain.Reminder, error) { return nil, nil }
 
 // benchNow is the benchmarks' clock; benchHandler spreads its tasks around its day.
 var benchNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
@@ -75,7 +73,7 @@ func benchTasks(n int) []domain.Task {
 // benchHandlerWith is benchHandler over the given tasks.
 func benchHandlerWith(b *testing.B, ts []domain.Task) (string, http.Handler) {
 	b.Helper()
-	p, err := core.New(context.Background(), nopStore{ts}, fixedClock(benchNow))
+	p, err := core.New(context.Background(), nopStore{ts}, testutil.Fixed(benchNow))
 	if err != nil {
 		b.Fatal(err)
 	}

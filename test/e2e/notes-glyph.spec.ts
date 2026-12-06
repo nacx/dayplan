@@ -24,6 +24,7 @@ import { cell, cellRow, open, selectedRow, TUE } from "./calendar";
 import {
   disclosure,
   expect,
+  expectTitles,
   notesField,
   notesSaved,
   renderedNotes,
@@ -290,4 +291,28 @@ test("a click on the notes glyph during a title edit of an expanded row commits 
   await page.reload();
   await expect(page.getByRole("option")).toHaveText(["Call mum tonight"]);
   await expect(glyph(page.getByRole("option").first())).toHaveCount(1);
+});
+
+// Edge case (AC-2): a blank title deletes the task, so a click on the glyph during that edit
+// deletes it and selects nothing new: the list ignores the toggle of a task it no longer has.
+test("a click on the notes glyph during a blanking edit of an expanded row deletes the task", async ({
+  page,
+}) => {
+  await seedNotes(page, "Call mum", "Ask about Sunday");
+  await seedTask(page, "Buy milk");
+  await open(page);
+  const row = page.getByRole("option").first();
+
+  await glyph(row).click();
+  await expect(renderedNotes(page)).toBeFocused();
+  await row.getByText("Call mum").click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await title.fill("");
+
+  await glyph(row).click();
+  await expectTitles(page.getByRole("option"), ["Buy milk"]);
+  await expect(selectedRow(page)).toHaveAccessibleName("Buy milk");
+  await expect(renderedNotes(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
 });

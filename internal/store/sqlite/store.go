@@ -106,7 +106,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
-const taskColumns = `id, parent_id, day, rank, title, notes, priority, phase, snoozed_until_day,
+// taskColumns are the tasks columns the store reads and writes. snoozed_until_day (the retired
+// day-level snooze) is neither: it stays NULL in new rows and is never read.
+const taskColumns = `id, parent_id, day, rank, title, notes, priority, phase,
 	postpone_count, created_at, updated_at, completed_at, collapsed, completed_with_parent`
 
 // Load implements core.Store.
@@ -150,6 +152,28 @@ func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
 	return out, rows.Err()
 }
 
+// LoadReminders implements core.Store. It returns every stored reminder, including reminders
+// of soft-deleted tasks.
+func (s *Store) LoadReminders(ctx context.Context) ([]domain.Reminder, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT task_id, remind_at FROM reminders")
+	if err != nil {
+		return nil, fmt.Errorf("load reminders: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Reminder
+	for rows.Next() {
+		var (
+			id string
+			at int64
+		)
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, fmt.Errorf("scan reminder: %w", err)
+		}
+		out = append(out, domain.Reminder{Task: domain.ID(id), At: time.UnixMilli(at)})
+	}
+	return out, rows.Err()
+}
+
 // linkKinds maps the task_links.kind column to domain link kinds.
 var linkKinds = map[string]domain.LinkKind{"blocks": domain.LinkBlocks, "depends_on": domain.LinkDependsOn}
 
@@ -172,7 +196,7 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		for _, t := range m.Insert {
 			// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
 			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
 			); err != nil {
 				if isPrimaryKeyViolation(err) {
 					return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
@@ -182,14 +206,14 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		}
 		for _, t := range m.Upsert {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
 				ON CONFLICT (id) DO UPDATE SET
 					parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
 					title = excluded.title, notes = excluded.notes, priority = excluded.priority,
-					phase = excluded.phase, snoozed_until_day = excluded.snoozed_until_day,
-					postpone_count = excluded.postpone_count, updated_at = excluded.updated_at,
-					completed_at = excluded.completed_at, collapsed = excluded.collapsed,
-					completed_with_parent = excluded.completed_with_parent, deleted_at = NULL`, taskArgs(t)...,
+					phase = excluded.phase, postpone_count = excluded.postpone_count,
+					updated_at = excluded.updated_at, completed_at = excluded.completed_at,
+					collapsed = excluded.collapsed, completed_with_parent = excluded.completed_with_parent,
+					deleted_at = NULL`, taskArgs(t)...,
 			); err != nil {
 				return fmt.Errorf("upsert task %s: %w", t.ID, err)
 			}
@@ -219,6 +243,18 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
 			}
 		}
+		for _, id := range m.ReminderRemove {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM reminders WHERE task_id = ?", string(id)); err != nil {
+				return fmt.Errorf("clear reminder of %s: %w", id, err)
+			}
+		}
+		for _, r := range m.ReminderUpsert {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO reminders (task_id, remind_at) VALUES (?, ?)
+				ON CONFLICT (task_id) DO UPDATE SET remind_at = excluded.remind_at`,
+				string(r.Task), r.At.UnixMilli()); err != nil {
+				return fmt.Errorf("set reminder of %s: %w", r.Task, err)
+			}
+		}
 		return nil
 	})
 }
@@ -238,7 +274,7 @@ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 func taskArgs(t domain.Task) []any {
 	return []any{
 		string(t.ID), nullString(string(t.ParentID)), t.Day.String(), t.Rank, t.Title, t.Notes,
-		int(t.Priority), int(t.Phase), nullDay(t.SnoozedUntil), t.PostponeCount,
+		int(t.Priority), int(t.Phase), t.PostponeCount,
 		t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli(), nullTime(t.CompletedAt),
 		t.Collapsed, t.CompletedWithParent,
 	}
@@ -254,23 +290,18 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
 	var (
 		t                    domain.Task
 		id, day              string
-		parent, snoozed      sql.NullString
+		parent               sql.NullString
 		created, updated     int64
 		completed            sql.NullInt64
 		priority, phase, ppc int
 	)
 	if err := rows.Scan(&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
-		&snoozed, &ppc, &created, &updated, &completed, &t.Collapsed, &t.CompletedWithParent); err != nil {
+		&ppc, &created, &updated, &completed, &t.Collapsed, &t.CompletedWithParent); err != nil {
 		return domain.Task{}, fmt.Errorf("scan task: %w", err)
 	}
 	var err error
 	if t.Day, err = domain.ParseDay(day); err != nil {
 		return domain.Task{}, fmt.Errorf("task %s: %w", id, err)
-	}
-	if snoozed.Valid {
-		if t.SnoozedUntil, err = domain.ParseDay(snoozed.String); err != nil {
-			return domain.Task{}, fmt.Errorf("task %s: %w", id, err)
-		}
 	}
 	if priority < int(domain.PriorityNone) || priority > int(domain.PriorityHigh) ||
 		phase < int(domain.PhaseTodo) || phase > int(domain.PhaseDone) {
@@ -286,13 +317,6 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
 }
 
 func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
-
-func nullDay(d domain.Day) sql.NullString {
-	if d.IsZero() {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: d.String(), Valid: true}
-}
 
 func nullTime(t time.Time) sql.NullInt64 {
 	if t.IsZero() {

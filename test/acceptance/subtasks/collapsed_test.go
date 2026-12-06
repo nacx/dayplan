@@ -29,7 +29,7 @@ import (
 // wantCollapsed fails the test unless the task with id reads collapsed (or expanded).
 func wantCollapsed(t *testing.T, what string, c dayplanv1connect.PlannerServiceClient, id string, want bool) {
 	t.Helper()
-	if got := get(t, all(t, c), id).GetCollapsed(); got != want {
+	if got := harness.All(t, c).Task(t, id).GetCollapsed(); got != want {
 		t.Errorf("%s: collapsed = %v, want %v", what, got, want)
 	}
 }
@@ -55,19 +55,19 @@ func TestAC20_CollapsedFlagPersistsAndIsNotUndoable(t *testing.T) {
 	}
 
 	harness.Undo(t, c, client)
-	s := all(t, c)
-	if got := get(t, s, p).GetTitle(); got != "P" {
+	s := harness.All(t, c)
+	if got := s.Task(t, p).GetTitle(); got != "P" {
 		t.Errorf("after undo: title %q, want %q (the undo undoes the title edit)", got, "P")
 	}
-	if !get(t, s, p).GetCollapsed() {
+	if !s.Task(t, p).GetCollapsed() {
 		t.Error("after undo: P expanded, want still collapsed")
 	}
 	harness.Redo(t, c, client)
-	s = all(t, c)
-	if got := get(t, s, p).GetTitle(); got != "P renamed" {
+	s = harness.All(t, c)
+	if got := s.Task(t, p).GetTitle(); got != "P renamed" {
 		t.Errorf("after redo: title %q, want %q", got, "P renamed")
 	}
-	if !get(t, s, p).GetCollapsed() {
+	if !s.Task(t, p).GetCollapsed() {
 		t.Error("after redo: P expanded, want still collapsed")
 	}
 
@@ -93,20 +93,20 @@ func TestAC20_CollapsedParent(t *testing.T) {
 
 	harness.SetCollapsed(t, c, client, p, true)
 	wantCollapsed(t, "after collapsing", c, p, true)
-	wantChildren(t, "after collapsing", all(t, c), pt, "S1", "S2")
+	wantChildren(t, "after collapsing", harness.All(t, c), pt, "S1", "S2")
 
 	harness.Undo(t, c, client)
-	s := all(t, c)
+	s := harness.All(t, c)
 	if s.Find(s2) != nil {
 		t.Error("after undo: S2 still read, want the undo to undo adding it")
 	}
-	if !get(t, s, p).GetCollapsed() {
+	if !s.Task(t, p).GetCollapsed() {
 		t.Error("after undo: P expanded, want still collapsed")
 	}
 
 	c = st.Restart(t)
 	wantCollapsed(t, "after a restart", c, p, true)
-	wantChildren(t, "after a restart", all(t, c), pt, "S1")
+	wantChildren(t, "after a restart", harness.All(t, c), pt, "S1")
 }
 
 // AC-20: SetCollapsed on an unknown or deleted task is not found, a malformed or incomplete

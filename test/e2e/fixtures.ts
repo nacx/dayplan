@@ -300,6 +300,25 @@ export async function seedSubtask(page: Page, title: string, parent: string): Pr
   return res.task.id;
 }
 
+/** Sets task `id`'s reminder through the API under the seed client (`at` in RFC 3339). */
+export async function seedReminder(page: Page, id: string, at: string): Promise<void> {
+  await rpc(page, "SetReminder", { clientId: SEED, taskId: id, remindAt: at });
+}
+
+/** Task `id`'s pending reminder as the core has it (RFC 3339, in UTC), or null. */
+export async function remindAt(
+  page: Page,
+  id: string,
+  day = NOW.slice(0, 10),
+): Promise<string | null> {
+  const date = pbDate(day);
+  const res = await rpc<{ tasks?: { id: string; remindAt?: string }[] }>(page, "GetSnapshot", {
+    from: date,
+    to: date,
+  });
+  return res.tasks?.find((t) => t.id === id)?.remindAt ?? null;
+}
+
 /** Sets a task's notes through the API under the seed client (no UI undo history). */
 export async function setNotes(page: Page, id: string, notes: string): Promise<void> {
   await rpc(page, "UpdateTask", { clientId: SEED, task: { id, notes }, updateMask: "notes" });
@@ -390,6 +409,29 @@ export async function reports(page: Page): Promise<Report[]> {
   return ((await res.json()) as Report[] | null) ?? [];
 }
 
+/** A notification the app showed for a due reminder (notify.Notification). */
+export type Notification = { id: string; title: string; body: string; day: string };
+
+/** The reminders delivered since the last reset: shown, withdrawn, and permission requests. */
+export type Notifications = { sent: Notification[]; withdrawn: string[]; authorizations: number };
+
+/** What the server's notifier recorded since the last reset, as macOS would have shown it. */
+export async function notifications(page: Page): Promise<Notifications> {
+  const res = await page.request.get("/__e2e/notifications");
+  if (!res.ok()) throw new Error(`/__e2e/notifications: ${res.status()}`);
+  return (await res.json()) as Notifications;
+}
+
+/** Answers task `id`'s notification with a Snooze choice, as from the alert's Options menu. */
+export async function respond(
+  page: Page,
+  id: string,
+  snooze: "10m" | "1h" | "tomorrow",
+): Promise<void> {
+  const res = await page.request.post("/__e2e/respond", { data: { taskId: id, snooze } });
+  if (!res.ok()) throw new Error(`/__e2e/respond: ${res.status()} ${await res.text()}`);
+}
+
 export const test = base.extend<{ fakeClock: boolean; fresh: void; noErrors: void }>({
   // Off with `test.use({ fakeClock: false })` for specs that time real frames: the fake clock
   // drives requestAnimationFrame and performance.now from its own timers. Without it, the
@@ -419,3 +461,45 @@ export const test = base.extend<{ fakeClock: boolean; fresh: void; noErrors: voi
     { auto: true },
   ],
 });
+
+/**
+ * Asserts that `rows` are the tasks titled `titles`, in order. Rows are named by their title, so
+ * this ignores the other text a row shows (an expanded row's reminder line, a chip's time).
+ */
+export async function expectTitles(rows: Locator, titles: string[]): Promise<void> {
+  await expect(rows).toHaveCount(titles.length);
+  for (const [i, title] of titles.entries()) {
+    await expect(rows.nth(i)).toHaveAccessibleName(title);
+  }
+}
+
+/**
+ * Sends the UI a Wails event as the desktop shell would (e.g. "notifications:status"): through
+ * the runtime's own dispatcher, so the app's ShellBridge receives it as in the app.
+ */
+export async function shellEvent(page: Page, name: string, data?: unknown): Promise<void> {
+  await page.evaluate(
+    ([name, data]) => {
+      const w = window as unknown as {
+        _wails: { dispatchWailsEvent(e: { name: unknown; data: unknown }): void };
+      };
+      w._wails.dispatchWailsEvent({ name, data });
+    },
+    [name, data] as const,
+  );
+}
+
+/**
+ * Records the events the UI sends to the desktop shell (Wails runtime Events.Emit), by name, in
+ * order; the e2e server has no shell, so each is answered here. Other runtime calls go on.
+ */
+export async function shellEmits(page: Page): Promise<() => string[]> {
+  const names: string[] = [];
+  await page.route("**/wails/runtime", async (route) => {
+    const body = route.request().postDataJSON() as { object: number; args?: { name?: string } };
+    if (body.object !== 3) return route.fallback(); // 3 = Events
+    names.push(body.args?.name ?? "");
+    await route.fulfill({ json: true });
+  });
+  return () => [...names];
+}

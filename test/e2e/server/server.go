@@ -32,8 +32,11 @@ import (
 
 	"github.com/nacx/dayplan/internal/adapter/apphttp"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
+	"github.com/nacx/dayplan/internal/adapter/notify"
 	"github.com/nacx/dayplan/internal/core"
+	"github.com/nacx/dayplan/internal/domain"
 	"github.com/nacx/dayplan/internal/store/sqlite"
+	"github.com/nacx/dayplan/internal/testutil"
 )
 
 // maxDelay bounds /__e2e/delay so a typo cannot hang a test run.
@@ -43,15 +46,18 @@ const maxDelay = 30 * time.Second
 type server struct {
 	dataDir string
 	ui      fs.FS
-	clock   *testClock
+	clock   *testutil.Settable
 	delay   atomic.Int64 // nanoseconds added before every API call
 
-	mu      sync.Mutex // serialises resets
-	resets  int
-	store   *sqlite.Store
-	faults  atomic.Pointer[faultStore]
-	api     atomic.Pointer[http.Handler]
-	apiPath string
+	mu         sync.Mutex // serialises resets
+	resets     int
+	store      *sqlite.Store
+	stopNotify context.CancelFunc // ends the current core's notify.Run
+	faults     atomic.Pointer[faultStore]
+	api        atomic.Pointer[http.Handler]
+	apiPath    string
+	planner    atomic.Pointer[core.Service]
+	notes      atomic.Pointer[recorder] // what the current core's notify.Run delivered
 
 	reportsMu sync.Mutex
 	reports   []apphttp.Report // the UI's reports since the last reset
@@ -74,7 +80,7 @@ func (s *server) handleReports(w http.ResponseWriter, _ *http.Request) {
 }
 
 func newServer(dataDir string, ui fs.FS) *server {
-	return &server{dataDir: dataDir, ui: ui, clock: &testClock{}}
+	return &server{dataDir: dataDir, ui: ui, clock: &testutil.Settable{}}
 }
 
 // routes returns the handler: the API (delayed and swapped on reset), the control endpoints
@@ -86,6 +92,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /__e2e/delay", s.handleDelay)
 	mux.HandleFunc("POST /__e2e/fail", s.handleFail)
 	mux.HandleFunc("GET /__e2e/reports", s.handleReports)
+	mux.HandleFunc("GET /__e2e/notifications", s.handleNotifications)
+	mux.HandleFunc("POST /__e2e/respond", s.handleRespond)
 	// The app's own routing (apphttp.Route), inside the Wails asset server's response
 	// semantics (a response without a status is a 501), so the browser sees what the app's
 	// webview sees.
@@ -99,7 +107,8 @@ func (s *server) routes() http.Handler {
 }
 
 // reset replaces the database, the core and the API handler with fresh ones, sets the clock
-// to now and clears any delay or pending failures.
+// to now, clears any delay or pending failures, and delivers the new core's reminders to a
+// fresh recorder, as the app delivers them to macOS.
 func (s *server) reset(ctx context.Context, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -114,8 +123,9 @@ func (s *server) reset(ctx context.Context, now time.Time) error {
 		return err
 	}
 	faults := &faultStore{Store: store}
-	s.clock.set(now)
-	planner, err := core.New(ctx, faults, s.clock)
+	s.clock.Set(now)
+	// The clock jumps (setNow) instead of time passing: notice it within 50 ms.
+	planner, err := core.New(ctx, faults, s.clock, core.WithReminderCheck(50*time.Millisecond))
 	if err != nil {
 		_ = store.Close()
 		return err
@@ -128,6 +138,16 @@ func (s *server) reset(ctx context.Context, now time.Time) error {
 	s.reports = nil
 	s.reportsMu.Unlock()
 	s.api.Store(&api)
+	s.planner.Store(planner)
+
+	if s.stopNotify != nil {
+		s.stopNotify()
+	}
+	notifyCtx, stop := context.WithCancel(context.Background())
+	s.stopNotify = stop
+	notes := &recorder{}
+	s.notes.Store(notes)
+	go notify.Run(notifyCtx, planner, notes, s.clock, slog.Default())
 
 	old := s.store
 	s.store = store
@@ -140,6 +160,9 @@ func (s *server) reset(ctx context.Context, now time.Time) error {
 func (s *server) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopNotify != nil {
+		s.stopNotify()
+	}
 	if s.store != nil {
 		_ = s.store.Close()
 	}
@@ -177,7 +200,7 @@ func (s *server) handleClock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	s.clock.set(now)
+	s.clock.Set(now)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -206,6 +229,91 @@ func (s *server) handleFail(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleNotifications returns what the current core's reminders showed, as JSON.
+func (s *server) handleNotifications(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(s.notes.Load().snapshot())
+}
+
+// snoozes are the snooze choices /__e2e/respond accepts.
+var snoozes = map[string]domain.Snooze{
+	"10m":      domain.SnoozeTenMinutes,
+	"1h":       domain.SnoozeOneHour,
+	"tomorrow": domain.SnoozeTomorrow,
+}
+
+// handleRespond answers a notification with a snooze, as the user does from the alert's
+// Options menu: {"taskId": "...", "snooze": "10m" | "1h" | "tomorrow"}.
+func (s *server) handleRespond(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		TaskID string `json:"taskId"`
+		Snooze string `json:"snooze"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	snooze, ok := snoozes[req.Snooze]
+	if !ok {
+		http.Error(w, "snooze must be 10m, 1h or tomorrow", http.StatusBadRequest)
+		return
+	}
+	notify.Respond(r.Context(), s.planner.Load(), s.clock, notify.Response{TaskID: req.TaskID, Snooze: snooze}, slog.Default())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// recorder is the e2e server's notify.Notifier: it allows notifications and records what the
+// app would show and withdraw.
+type recorder struct {
+	mu   sync.Mutex
+	seen notifications
+}
+
+// notifications is what /__e2e/notifications returns.
+type notifications struct {
+	Sent           []notification `json:"sent"`
+	Withdrawn      []string       `json:"withdrawn"`
+	Authorizations int            `json:"authorizations"`
+}
+
+type notification struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Day   string `json:"day"`
+}
+
+func (n *recorder) Authorize() (bool, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.seen.Authorizations++
+	return true, nil
+}
+
+func (n *recorder) Send(x notify.Notification) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.seen.Sent = append(n.seen.Sent, notification(x))
+	return nil
+}
+
+func (n *recorder) Withdraw(id string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.seen.Withdrawn = append(n.seen.Withdrawn, id)
+}
+
+// snapshot copies what was recorded, with empty lists rather than null.
+func (n *recorder) snapshot() notifications {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return notifications{
+		Sent:           append([]notification{}, n.seen.Sent...),
+		Withdrawn:      append([]string{}, n.seen.Withdrawn...),
+		Authorizations: n.seen.Authorizations,
+	}
+}
+
 // parseNow reads the RFC 3339 "now" query parameter, in the server's local time zone (the
 // core's day rules use the clock's zone).
 func parseNow(r *http.Request) (time.Time, error) {
@@ -227,24 +335,6 @@ func parseCount(r *http.Request, name string) (int64, error) {
 		return 0, fmt.Errorf("%s must be a non-negative integer", name)
 	}
 	return n, nil
-}
-
-// testClock is a core.Clock the tests move with /__e2e/clock.
-type testClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *testClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *testClock) set(t time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = t
 }
 
 // errInjected is what a failing write returns; the core reports it as an internal error.

@@ -15,7 +15,7 @@
  */
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { timestampFromDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import {
   Code,
   ConnectError,
@@ -519,10 +519,11 @@ type FakeLink = { prereq: string; dependent: string; kind: LinkKind };
  */
 type FakeKind = "other" | "update" | "priority" | "move";
 
-/** One step of the fake core's undo history: the tasks and link pairs it changed. */
+/** One step of the fake core's undo history: the tasks, link pairs and reminders it changed. */
 type FakeStep = {
   tasks: FakeChange[];
   links: { pair: string; before?: FakeLink; after?: FakeLink }[];
+  reminders?: { id: string; before?: Timestamp; after?: Timestamp }[];
   kind: FakeKind;
   session?: string;
 };
@@ -546,14 +547,18 @@ const pairOf = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
  * it reopens those, reopening a subtask reopens a done parent, deleting a parent deletes its
  * subtasks, a parent's day carries them), answers carry `upserted`/`removedIds`, nesting under a
  * done parent fails with FailedPrecondition, SetCollapsed records nothing and undo and redo keep
- * the current collapsed state.
+ * the current collapsed state. Reminders are kept by task beside the tasks, like the core's: a task
+ * reads with its reminder while it is unfinished, a reminder step holds only reminders (never
+ * merging), and setting a reminder on a completed task fails with FailedPrecondition.
  */
 function fakeCore(initial: Task[]) {
   const tasks = new Map(initial.map((t) => [t.id, t]));
   const links = new Map<string, FakeLink>();
+  const reminders = new Map<string, Timestamp>();
   const core = {
     tasks,
     links,
+    reminders,
     revision: 1n,
     failNext: false,
     sealed: false,
@@ -563,7 +568,12 @@ function fakeCore(initial: Task[]) {
     link(dependent: string, prereq: string, kind: LinkKind) {
       links.set(pairOf(dependent, prereq), { prereq, dependent, kind });
     },
-    /** The live tasks as reads return them, with their links and blocked state. */
+    /** Sets task `id`'s reminder outside this client's history (another client); its event. */
+    remind(id: string, at: Date): WatchEvent {
+      reminders.set(id, timestampFromDate(at));
+      return { revision: ++core.revision, upserted: [read(id)!] };
+    },
+    /** The live tasks as reads return them, with their links, blocked state and reminder. */
     read: () => [...tasks.keys()].map((id) => read(id)!),
   };
   const fail = () => {
@@ -593,7 +603,8 @@ function fakeCore(initial: Task[]) {
     const blocked = own.some(
       (l) => l.role === LinkRole.BLOCKED_BY && tasks.get(l.taskId)!.phase !== Phase.DONE,
     );
-    return { ...t, links: own, blocked };
+    const remindAt = t.phase === Phase.DONE ? undefined : reminders.get(id);
+    return { ...t, links: own, blocked, remindAt };
   };
   /** The live tasks among `ids` and their linked neighbours, as reads return them. */
   const affected = (ids: string[]) => {
@@ -636,6 +647,11 @@ function fakeCore(initial: Task[]) {
       const v = l[state];
       if (v) links.set(l.pair, v);
       else links.delete(l.pair);
+    }
+    for (const r of step.reminders ?? []) {
+      const v = r[state];
+      if (v) reminders.set(r.id, v);
+      else reminders.delete(r.id);
     }
   };
   /** The subtasks of `parent`. */
@@ -721,6 +737,12 @@ function fakeCore(initial: Task[]) {
     record({ tasks: [], links: [{ pair, before, after }], kind: "other" });
     return { upserted: affected([a, b]), revision: core.revision };
   };
+  const remind = (id: string, after: Timestamp | undefined) => {
+    const before = reminders.get(id);
+    if (before?.seconds === after?.seconds) return { task: read(id), revision: core.revision };
+    record({ tasks: [], links: [], reminders: [{ id, before, after }], kind: "other" });
+    return { task: read(id), revision: core.revision };
+  };
   const move = (from: FakeStep[], to: FakeStep[], state: "before" | "after") => {
     fail();
     const s = from.pop();
@@ -729,7 +751,11 @@ function fakeCore(initial: Task[]) {
     apply(s, state, true);
     core.revision++;
     core.sealed = true;
-    const ids = [...s.tasks.map((t) => t.id), ...s.links.flatMap((l) => l.pair.split("|"))];
+    const ids = [
+      ...s.tasks.map((t) => t.id),
+      ...s.links.flatMap((l) => l.pair.split("|")),
+      ...(s.reminders ?? []).map((r) => r.id),
+    ];
     const removedIds = s.tasks.filter((t) => !t[state]).map((t) => t.id);
     return { upserted: affected(ids), removedIds, revision: core.revision };
   };
@@ -837,6 +863,14 @@ function fakeCore(initial: Task[]) {
       const removedIds = widen(req.taskId, undefined).map((c) => c.id);
       return { revision: change(req.taskId, undefined).revision, removedIds };
     },
+    setReminder: (req) => {
+      fail();
+      if (tasks.get(req.taskId)!.phase === Phase.DONE) {
+        throw new ConnectError("task is completed", Code.FailedPrecondition);
+      }
+      return remind(req.taskId, req.remindAt);
+    },
+    clearReminder: (req) => remind(req.taskId, undefined),
     linkTasks: (req) =>
       relink(req.taskId, req.prerequisiteTaskId, {
         prereq: req.prerequisiteTaskId,
@@ -1103,6 +1137,120 @@ describe("TaskStore.setPriority", () => {
     store.setPriority("a", Priority.LOW);
     expect(store.tasks.get("a")).toBe(before);
     answer.resolve({ task: a, revision: 1n });
+    store.stop();
+  });
+});
+
+describe("TaskStore reminders", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const at = new Date(2099, 0, 5, 9, 30);
+  const later = new Date(2099, 0, 6, 18, 0);
+
+  it("show a set or cleared reminder at once and keep the core's", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore(core.read(), handlers);
+
+    store.setReminder("a", at);
+    expect(store.reminderOf("a")).toEqual(at); // before any answer
+    await vi.waitFor(() => expect(core.reminders.has("a")).toBe(true));
+    expect(store.reminderOf("a")).toEqual(at);
+
+    store.clearReminder("a");
+    expect(store.reminderOf("a")).toBeUndefined();
+    await vi.waitFor(() => expect(core.reminders.has("a")).toBe(false));
+    expect(store.reminderOf("a")).toBeUndefined();
+    expect(store.notice).toBeNull();
+    store.stop();
+  });
+
+  it("roll back a reminder the core rejects, with a notice", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore(core.read(), handlers);
+    store.setReminder("a", at);
+    await vi.waitFor(() => expect(core.reminders.has("a")).toBe(true));
+
+    core.failNext = true;
+    store.setReminder("a", later);
+    expect(store.reminderOf("a")).toEqual(later);
+    await vi.waitFor(() => expect(store.notice?.text).toBe(ROLLBACK_NOTICE));
+    expect(store.reminderOf("a")).toEqual(at);
+    store.stop();
+  });
+
+  it("hide a completed task's reminder and show it again when it is reopened", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store } = await startedStore(core.read(), handlers);
+    store.setReminder("a", at);
+
+    store.complete("a");
+    expect(store.reminderOf("a")).toBeUndefined(); // predicted
+    await vi.waitFor(() => expect(core.tasks.get("a")?.phase).toBe(Phase.DONE));
+    await vi.waitFor(() => expect(store.tasks.get("a")?.remindAt).toBeUndefined()); // the core's
+    expect(store.reminderOf("a")).toBeUndefined();
+
+    store.undo();
+    await vi.waitFor(() => expect(store.reminderOf("a")).toEqual(at));
+    store.stop();
+  });
+
+  it("predict no change for a done task or the same time", async () => {
+    const answer = deferred<{ task: Task; revision: bigint }>();
+    const done = { ...task("d", "1"), phase: Phase.DONE };
+    const a = { ...task("a", "2"), remindAt: timestampFromDate(at) };
+    const { store } = await startedStore([done, a], { setReminder: () => answer.promise });
+
+    const before = store.tasks;
+    store.setReminder("d", at);
+    store.setReminder("a", at);
+    expect(store.tasks).toBe(before);
+    answer.resolve({ task: a, revision: 1n });
+    store.stop();
+  });
+
+  it("undo and redo a reminder step by its reminder alone", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store, events } = await startedStore(core.read(), handlers);
+    store.setReminder("a", at);
+    await vi.waitFor(() => expect(core.reminders.has("a")).toBe(true));
+    // Another client renames the task: the reminder step doesn't hold the title.
+    core.tasks.set("a", task("a", "1", "theirs"));
+    events.push({ revision: ++core.revision, upserted: [core.read()[0]] });
+    await vi.waitFor(() => expect(store.tasks.get("a")?.title).toBe("theirs"));
+
+    store.undo();
+    expect(store.reminderOf("a")).toBeUndefined();
+    expect(store.tasks.get("a")?.title).toBe("theirs");
+    await vi.waitFor(() => expect(core.reminders.has("a")).toBe(false));
+
+    store.redo();
+    expect(store.reminderOf("a")).toEqual(at);
+    expect(store.tasks.get("a")?.title).toBe("theirs");
+    await vi.waitFor(() => expect(core.reminders.has("a")).toBe(true));
+    await vi.waitFor(() => expect(store.reminderOf("a")).toEqual(at));
+    expect(store.notice).toBeNull();
+    store.stop();
+  });
+
+  it("keep the current reminder when undoing or redoing another step", async () => {
+    const { core, handlers } = fakeCore([task("a", "1")]);
+    const { store, events } = await startedStore(core.read(), handlers);
+    store.setPriority("a", Priority.HIGH);
+    await vi.waitFor(() => expect(core.tasks.get("a")?.priority).toBe(Priority.HIGH));
+    // Another client (e.g. a snooze) sets a reminder: not in this client's history.
+    events.push(core.remind("a", at));
+    await vi.waitFor(() => expect(store.reminderOf("a")).toEqual(at));
+
+    store.undo();
+    expect(store.tasks.get("a")?.priority).toBe(Priority.UNSPECIFIED);
+    expect(store.reminderOf("a")).toEqual(at); // not restored from the step
+    store.redo();
+    expect(store.tasks.get("a")?.priority).toBe(Priority.HIGH);
+    expect(store.reminderOf("a")).toEqual(at);
+    await vi.waitFor(() => expect(core.redo).toHaveLength(0));
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    expect(store.reminderOf("a")).toEqual(at);
     store.stop();
   });
 });

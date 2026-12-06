@@ -42,7 +42,7 @@ func TestRoundTrip(t *testing.T) {
 	ts := time.UnixMilli(time.Now().UnixMilli())
 	parent := domain.Task{
 		ID: "p", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "parent", Notes: "n",
-		Priority: domain.PriorityHigh, Phase: domain.PhaseDone, SnoozedUntil: domain.NewDay(2026, 12, 3),
+		Priority: domain.PriorityHigh, Phase: domain.PhaseDone,
 		PostponeCount: 2, CreatedAt: ts, UpdatedAt: ts, CompletedAt: ts,
 	}
 	child := domain.Task{
@@ -141,7 +141,7 @@ func TestDeleteThenUpsertRoundTrip(t *testing.T) {
 	ts := time.UnixMilli(time.Now().UnixMilli())
 	tk := domain.Task{
 		ID: "x", ParentID: "", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "x", Notes: "notes",
-		Priority: domain.PriorityMedium, Phase: domain.PhaseDone, SnoozedUntil: domain.NewDay(2026, 12, 4),
+		Priority: domain.PriorityMedium, Phase: domain.PhaseDone,
 		PostponeCount: 3, CreatedAt: ts.Add(-time.Hour), UpdatedAt: ts, CompletedAt: ts,
 	}
 	for _, m := range []core.Mutation{{Insert: []domain.Task{tk}}, {Remove: []domain.ID{"x"}}, {Upsert: []domain.Task{tk}}} {
@@ -292,10 +292,108 @@ func TestLoadLinksUnknownKind(t *testing.T) {
 	}
 }
 
+// loadReminders returns the stored reminders keyed by task.
+func loadReminders(t *testing.T, s *Store) map[domain.ID]time.Time {
+	t.Helper()
+	rs, err := s.LoadReminders(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[domain.ID]time.Time{}
+	for _, r := range rs {
+		if _, dup := out[r.Task]; dup {
+			t.Fatalf("two reminders for %s: %+v", r.Task, rs)
+		}
+		out[r.Task] = r.At
+	}
+	return out
+}
+
+func TestRemindersRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s, path := openTemp(t)
+	seedTasks(t, s, "a", "b", "c")
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	if err := s.Apply(ctx, core.Mutation{ReminderUpsert: []domain.Reminder{{Task: "a", At: at}, {Task: "b", At: at.Add(time.Hour)}}}); err != nil {
+		t.Fatal(err)
+	}
+	// Replace a's, delete b's task (soft), and remove c's (absent: not an error).
+	if err := s.Apply(ctx, core.Mutation{
+		Remove:         []domain.ID{"b"},
+		ReminderUpsert: []domain.Reminder{{Task: "a", At: at.Add(2 * time.Hour)}},
+		ReminderRemove: []domain.ID{"c"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+
+	s2, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s2.Close() }()
+	got := loadReminders(t, s2)
+	if len(got) != 2 || !got["a"].Equal(at.Add(2*time.Hour)) || !got["b"].Equal(at.Add(time.Hour)) {
+		t.Errorf("LoadReminders = %v, want a at %v and the deleted task b at %v", got, at.Add(2*time.Hour), at.Add(time.Hour))
+	}
+
+	if err := s2.Apply(ctx, core.Mutation{ReminderRemove: []domain.ID{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadReminders(t, s2); len(got) != 1 || !got["b"].Equal(at.Add(time.Hour)) {
+		t.Errorf("after remove: LoadReminders = %v, want only b", got)
+	}
+
+	// Removes run before upserts, so a mutation can remove and set the same task's reminder.
+	if err := s2.Apply(ctx, core.Mutation{ReminderRemove: []domain.ID{"b"}, ReminderUpsert: []domain.Reminder{{Task: "b", At: at}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadReminders(t, s2); len(got) != 1 || !got["b"].Equal(at) {
+		t.Errorf("after remove+upsert: LoadReminders = %v, want b at %v", got, at)
+	}
+}
+
+func TestReminderRollsBackWithMutation(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	seedTasks(t, s, "a")
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	dup := domain.Task{ID: "a", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "dup", CreatedAt: at, UpdatedAt: at}
+	err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{dup}, ReminderUpsert: []domain.Reminder{{Task: "a", At: at}}})
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("Apply err = %v, want ErrConflict", err)
+	}
+	if got := loadReminders(t, s); len(got) != 0 {
+		t.Errorf("LoadReminders = %v, want none after the rolled-back mutation", got)
+	}
+}
+
+func TestSnoozedUntilDayIgnored(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	seedTasks(t, s, "a")
+	// A value written by an older version is neither read nor cleared by an upsert.
+	if _, err := s.db.ExecContext(ctx, "UPDATE tasks SET snoozed_until_day = '2026-12-03' WHERE id = 'a'"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load(ctx)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("Load = %v, %v; want the task", got, err)
+	}
+	got[0].Title = "renamed"
+	if err := s.Apply(ctx, core.Mutation{Upsert: got}); err != nil {
+		t.Fatal(err)
+	}
+	var day string
+	if err := s.db.QueryRowContext(ctx, "SELECT snoozed_until_day FROM tasks WHERE id = 'a'").Scan(&day); err != nil || day != "2026-12-03" {
+		t.Errorf("snoozed_until_day = %q, %v; want it left alone", day, err)
+	}
+}
+
 func equalTask(a, b domain.Task) bool {
 	return a.ID == b.ID && a.ParentID == b.ParentID && a.Day == b.Day && a.Rank == b.Rank &&
 		a.Title == b.Title && a.Notes == b.Notes && a.Priority == b.Priority && a.Phase == b.Phase &&
-		a.SnoozedUntil == b.SnoozedUntil && a.PostponeCount == b.PostponeCount &&
+		a.PostponeCount == b.PostponeCount &&
 		a.CreatedAt.Equal(b.CreatedAt) && a.UpdatedAt.Equal(b.UpdatedAt) && a.CompletedAt.Equal(b.CompletedAt) &&
 		a.Collapsed == b.Collapsed && a.CompletedWithParent == b.CompletedWithParent
 }

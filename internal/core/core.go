@@ -110,6 +110,19 @@ type Planner interface {
 	// q.Query (case-insensitive), closest to q.Near first, or, for an empty query, the tasks of
 	// q.Near (carried-over ones included) in list order.
 	SearchLinkCandidates(ctx context.Context, q CandidateQuery) ([]Candidate, error)
+	// SetReminder sets (or replaces) the reminder of an unfinished task. Setting the instant it
+	// already has is a no-op: no undo step, and the revision stays the same.
+	SetReminder(ctx context.Context, cmd SetReminder) (Result, error)
+	// ClearReminder removes a task's reminder, whatever the task's phase. A task without a stored
+	// reminder changes nothing and records no undo step.
+	ClearReminder(ctx context.Context, cmd ClearReminder) (Result, error)
+	// WatchReminders streams due reminders. While at least one watcher exists the core
+	// consumes every active reminder whose time has come (at most once) and sends it to every
+	// watcher, only as many at a time as every watcher has room for (64 each), so none is
+	// consumed unsent. The channel closes when ctx ends, or earlier when the watcher stays full
+	// while reminders wait (it is dropped, and misses those delivered to others until it watches
+	// again).
+	WatchReminders(ctx context.Context) <-chan DueReminder
 }
 
 // Option configures a Service.
@@ -125,6 +138,19 @@ func WithDayCheck(d time.Duration) Option {
 	return func(s *Service) {
 		if d > 0 {
 			s.dayCheck = d
+		}
+	}
+}
+
+// DefaultReminderCheck caps the scheduler's sleep, so sleep/wake and clock changes are noticed.
+const DefaultReminderCheck = 30 * time.Second
+
+// WithReminderCheck sets the scheduler's cap; non-positive values are ignored and keep
+// DefaultReminderCheck.
+func WithReminderCheck(d time.Duration) Option {
+	return func(s *Service) {
+		if d > 0 {
+			s.reminderCheck = d
 		}
 	}
 }
@@ -156,7 +182,8 @@ type Snapshot struct {
 	// Related are the live tasks at the other end of a link of a task in Tasks that aren't in
 	// Tasks (any day), each once.
 	Related []domain.Task
-	// Relations are the derived link state of every task in Tasks and Related.
+	// Relations are the derived per-task state (links, blocked, active reminder) of every task in
+	// Tasks and Related.
 	Relations map[domain.ID]Relations
 }
 
@@ -165,7 +192,7 @@ type Snapshot struct {
 type Result struct {
 	Task     domain.Task
 	Revision uint64
-	// Relations are the derived link state of Task.
+	// Relations are the derived per-task state (links, blocked, active reminder) of Task.
 	Relations Relations
 	// Change is the event the command applied: Upserted holds Task plus every subtask or parent
 	// the command changed with it, with their Relations. Zero on a no-op. It reuses ChangeEvent
@@ -319,6 +346,38 @@ type UnlinkTasks struct {
 	A, B   domain.ID
 }
 
+// SetReminder is the command to set (or replace) the reminder of an unfinished task.
+type SetReminder struct {
+	Client ClientID
+	ID     domain.ID
+	// At is when to remind, truncated to the minute; it must be later than the current minute.
+	At time.Time
+}
+
+// ClearReminder is the command to remove a task's reminder; a no-op if it has none.
+type ClearReminder struct {
+	Client ClientID
+	ID     domain.ID
+}
+
+// DueReminder is a reminder the core consumed because its time came.
+type DueReminder struct {
+	TaskID domain.ID
+	Title  string
+	// Day is the task's own day (the UI applies carry-over).
+	Day domain.Day
+	At  time.Time
+	// Late reports it was delivered LateAfter or more after At (missed while quit, asleep, or
+	// restored).
+	Late bool
+}
+
+// LateAfter is how far past its time a reminder counts as late.
+const LateAfter = time.Minute
+
+// ReminderClient is the origin of the changes the scheduler makes when it consumes reminders.
+const ReminderClient ClientID = "dayplan.reminders"
+
 // MaxCandidates is the largest number of candidates SearchLinkCandidates returns.
 const MaxCandidates = 20
 
@@ -353,12 +412,15 @@ type LinkRef struct {
 	Role domain.LinkRole
 }
 
-// Relations are a task's derived link state: its live links (both ends live) and whether it is
-// blocked. They are derived on read, never stored.
+// Relations are a task's derived per-task state (links, blocked, active reminder): its live
+// links (both ends live), whether it is blocked, and its active reminder. They are derived on
+// read, never stored.
 type Relations struct {
 	// Links are sorted by Role, then Other.
 	Links   []LinkRef
 	Blocked bool
+	// Reminder is the task's active reminder: zero when it has none or the task is done.
+	Reminder time.Time
 }
 
 // ChangeEvent describes one applied command.
@@ -367,7 +429,8 @@ type ChangeEvent struct {
 	Origin   ClientID
 	Upserted []domain.Task
 	Removed  []domain.ID
-	// Relations are the derived link state of every task in Upserted.
+	// Relations are the derived per-task state (links, blocked, active reminder) of every task in
+	// Upserted.
 	Relations map[domain.ID]Relations
 }
 
@@ -380,6 +443,8 @@ type Store interface {
 	// LoadLinks returns every stored link, whatever the state of its tasks (links of deleted
 	// tasks are kept, so undoing the delete restores them).
 	LoadLinks(ctx context.Context) ([]domain.Link, error)
+	// LoadReminders returns every stored reminder, including those of deleted tasks.
+	LoadReminders(ctx context.Context) ([]domain.Reminder, error)
 	// Apply persists a mutation atomically.
 	Apply(ctx context.Context, m Mutation) error
 }
@@ -396,6 +461,11 @@ type Mutation struct {
 	// LinkRemove deletes the link on each pair; an absent link is not an error. Removes are
 	// applied before upserts.
 	LinkRemove []domain.Pair
+	// ReminderUpsert stores reminders, each replacing the task's reminder.
+	ReminderUpsert []domain.Reminder
+	// ReminderRemove deletes the reminder of each task; an absent reminder is not an error.
+	// Removes are applied before upserts.
+	ReminderRemove []domain.ID
 }
 
 // Clock tells the current time. Injected so day rules can be tested.

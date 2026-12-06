@@ -19,6 +19,7 @@ import {
   addDays,
   addMonths,
   dayKey,
+  fromDayKey,
   isoWeek,
   isSameDay,
   longDay,
@@ -42,6 +43,16 @@ describe("day helpers", () => {
     expect(dayKey(toPbDate(d))).toBe("2026-12-31");
     expect(dayKey(toPbDate(addDays(d, 1)))).toBe("2027-01-01");
     expect(dayKey(undefined)).toBe("");
+  });
+
+  it("reads a day key back as its local midnight, and rejects anything else", () => {
+    const d = fromDayKey("2026-12-01");
+    expect(d && key(d)).toBe("2026-12-01");
+    expect(d?.getHours()).toBe(0);
+    expect(key(fromDayKey("2027-01-01")!)).toBe("2027-01-01");
+    for (const bad of ["", "2026-12-1", "2026-02-30", "2026-13-01", "today", "2026-12-01T09:00"]) {
+      expect(fromDayKey(bad), bad).toBeUndefined();
+    }
   });
 
   it("writes a day with its weekday, month and day", () => {

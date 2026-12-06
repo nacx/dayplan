@@ -23,6 +23,8 @@
             <string>true</string>
         <key>NSHumanReadableCopyright</key>
             <string>© 2026, Dayplan</string>
+        <key>NSUserNotificationAlertStyle</key>
+            <string>alert</string>
         <key>NSAppTransportSecurity</key>
         <dict>
             <key>NSAllowsLocalNetworking</key>

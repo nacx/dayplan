@@ -16,14 +16,18 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/genproto/googleapis/type/date"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
@@ -162,6 +166,111 @@ func TestControlEndpointsRejectBadInput(t *testing.T) {
 	} {
 		if code := post(t, srv, path); code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", path, code)
+		}
+	}
+}
+
+// notificationsOf reads /__e2e/notifications.
+func notificationsOf(t *testing.T, srv *httptest.Server) notifications {
+	t.Helper()
+	res, err := srv.Client().Get(srv.URL + "/__e2e/notifications")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var n notifications
+	if err := json.NewDecoder(res.Body).Decode(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// waitNotifications polls /__e2e/notifications until ok accepts it.
+func waitNotifications(t *testing.T, srv *httptest.Server, ok func(notifications) bool) notifications {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		n := notificationsOf(t, srv)
+		if ok(n) {
+			return n
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("notifications = %+v", n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func setReminder(t *testing.T, c dayplanv1connect.PlannerServiceClient, id string, at time.Time) {
+	t.Helper()
+	_, err := c.SetReminder(context.Background(), connect.NewRequest(&dayplanv1.SetReminderRequest{
+		ClientId: "e2e", TaskId: id, RemindAt: timestamppb.New(at),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNotificationsRecordReminders(t *testing.T) {
+	srv, c := newTestServer(t)
+	task, err := addTask(c, "Call Ann")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := now.Add(30 * time.Minute)
+	setReminder(t, c, task.GetId(), at)
+	post(t, srv, "/__e2e/clock?now="+url.QueryEscape(at.Format(time.RFC3339)))
+	n := waitNotifications(t, srv, func(n notifications) bool { return len(n.Sent) > 0 })
+	want := notification{ID: task.GetId(), Title: "Call Ann", Day: "2026-12-01"}
+	if len(n.Sent) != 1 || n.Sent[0] != want {
+		t.Fatalf("sent %+v, want [%+v]", n.Sent, want)
+	}
+	if n.Authorizations != 1 {
+		t.Fatalf("authorizations = %d, want 1", n.Authorizations)
+	}
+
+	_, err = c.CompleteTask(context.Background(), connect.NewRequest(&dayplanv1.CompleteTaskRequest{ClientId: "e2e", TaskId: task.GetId()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitNotifications(t, srv, func(n notifications) bool { return len(n.Withdrawn) == 1 && n.Withdrawn[0] == task.GetId() })
+
+	post(t, srv, "/__e2e/reset?now=2026-12-01T09:00:00Z")
+	if n := notificationsOf(t, srv); len(n.Sent) != 0 || len(n.Withdrawn) != 0 || n.Authorizations != 0 {
+		t.Fatalf("after reset: %+v, want nothing", n)
+	}
+}
+
+func respond(t *testing.T, srv *httptest.Server, body string) int {
+	t.Helper()
+	res, err := srv.Client().Post(srv.URL+"/__e2e/respond", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	return res.StatusCode
+}
+
+func TestRespondSnoozes(t *testing.T) {
+	srv, c := newTestServer(t)
+	task, err := addTask(c, "Call Ann")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := respond(t, srv, `{"taskId":"`+task.GetId()+`","snooze":"1h"}`); code != http.StatusNoContent {
+		t.Fatalf("respond: status %d", code)
+	}
+	day := &date.Date{Year: 2026, Month: 12, Day: 1}
+	res, err := c.GetSnapshot(context.Background(), connect.NewRequest(&dayplanv1.GetSnapshotRequest{From: day, To: day}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Msg.GetTasks()[0].GetRemindAt().AsTime(); !got.Equal(now.Add(time.Hour)) {
+		t.Fatalf("remind at %v, want %v", got, now.Add(time.Hour))
+	}
+	for _, body := range []string{`{"taskId":"x","snooze":"2h"}`, `not json`} {
+		if code := respond(t, srv, body); code != http.StatusBadRequest {
+			t.Errorf("respond %s: status %d, want 400", body, code)
 		}
 	}
 }

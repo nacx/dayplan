@@ -36,6 +36,7 @@
     store,
     day,
     today,
+    now,
     rows,
     cap,
     limit = null,
@@ -61,6 +62,7 @@
     oncommit,
     oncancel,
     onexpand,
+    onreminder,
     ondelete,
     onexpandweek,
     onaddopen,
@@ -73,6 +75,8 @@
     day: Date;
     /** The current day: its cell holds the carried-over tasks. */
     today: Date;
+    /** The current minute: reminder chips read it. */
+    now: Date;
     /** The day's rows: forDay, filtered. */
     rows: Task[];
     /** The most rows shown before "+N more"; null for no cap (week). */
@@ -118,6 +122,8 @@
     oncommit: (t: Task, title: string, then: "none" | "next" | "notes") => void;
     oncancel: () => void;
     onexpand: (id: string) => void;
+    /** The row's reminder chip or bell, or the expanded row's reminder control, was clicked. */
+    onreminder: (id: string) => void;
     /** The row's delete button was clicked. */
     ondelete: (t: Task) => void;
     /** "+N more" was clicked: expand or collapse the cell's week. */
@@ -230,6 +236,8 @@
         links={store.linksOf(task.id)}
         resolve={(id) => store.tasks.get(id)}
         {day}
+        reminder={store.reminderOf(task.id)}
+        {now}
         onselect={() => onselect(task.id)}
         onedit={() => onedit(task.id)}
         oncommit={(title, then) => oncommit(task, title, then)}
@@ -240,6 +248,8 @@
         ondelete={() => ondelete(task)}
         onunlink={(other) => store.unlink(task.id, other)}
         onpriority={() => actions.cyclePriority(task, 1)}
+        onreminder={() => onreminder(task.id)}
+        onclearreminder={() => store.clearReminder(task.id)}
       />
       {#if adding && task.id === lineAfter}
         {@render line()}

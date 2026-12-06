@@ -22,7 +22,8 @@
   saves and opens the notes), Shift+Enter expands or collapses the notes, Space (like a click on
   the check) moves the status open → in progress → done → open, `x` completes or reopens, `s`
   starts or stops, `p` (like a click on the dot) cycles the priority none → low → medium → high →
-  none and Shift+P backwards, `l` opens the link popover on the row, Esc steps back (closes the
+  none and Shift+P backwards, `l` opens the link popover on the row, `r` opens the reminder
+  picker on the row (not on a completed task), Esc steps back (closes the
   notes, then leaves the row for the bar, then clears the bar) so a few presses always end at the
   empty bar, Cmd+Backspace deletes, and Alt+↑/↓ move the selected task up or down past the next
   visible row (presses in a row are one undo step), `c` hides or shows a parent's subtasks
@@ -60,6 +61,7 @@
     { keys: ["⇧", "↵"], label: "notes" },
     { keys: ["⌥", "↑", "↓"], label: "move" },
     { keys: ["l"], label: "link" },
+    { keys: ["r"], label: "reminder" },
     { keys: ["⇥", "⇧⇥"], label: "nest" },
     { keys: ["c"], label: "subtasks" },
     { keys: ["←", "→"], label: "day" },
@@ -72,7 +74,7 @@
   import { onMount, tick, type Snippet } from "svelte";
   import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
-  import { dayKey, toPbDate } from "../day";
+  import { dayKey, fromDayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { createFlip, reordered, type Shown } from "../flip";
   import { isTextField } from "../keys";
@@ -82,6 +84,7 @@
   import type { Grace } from "../grace.svelte";
   import type { Pager } from "../pager.svelte";
   import { FIRST_ROWS, Reveal } from "../reveal.svelte";
+  import type { ShellBridge } from "../shell";
   import { dayName as nameOfDay, type PageDir, type ViewState } from "../view.svelte";
   import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
   import {
@@ -98,6 +101,7 @@
   import LinkPopover from "./LinkPopover.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
   import PageTrack from "./PageTrack.svelte";
+  import ReminderPopover from "./ReminderPopover.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
   import TaskRow from "./TaskRow.svelte";
 
@@ -106,9 +110,11 @@
     view,
     pager,
     today,
+    now,
     dayName,
     grace,
     filter,
+    shell,
     header,
   }: {
     store: TaskStore;
@@ -118,12 +124,16 @@
     pager: Pager;
     /** The current day: only its view carries over unfinished tasks from earlier days. */
     today: Date;
+    /** The current minute: reminder chips read it. */
+    now: Date;
     /** How the day reads in a sentence: "today", "tomorrow", "Fri, Dec 4". */
     dayName: string;
     /** The grace periods of completions, shared by every view. */
     grace: Grace;
     /** The bar's `/` filter, shared by every view. */
     filter: Filter;
+    /** The desktop shell: the reminder picker asks it whether notifications are on. */
+    shell: ShellBridge;
     /**
      * The day's header, shown below the bar; given the counts of open and in-progress tasks, and
      * the open tasks shown per priority.
@@ -194,6 +204,8 @@
   let lineEl: NewTaskLine | undefined = $state();
   /** The task the link popover is open on, if any, and its row. */
   let linking = $state<{ id: string; anchor: HTMLElement } | null>(null);
+  /** The task the reminder picker is open on, if any, and its row. */
+  let reminding = $state<{ id: string; anchor: HTMLElement } | null>(null);
   let bar: CommandBar;
   /** The task being dragged, if any. */
   let dragId = $state<string | null>(null);
@@ -238,6 +250,12 @@
    * block when it adds a last subtask.
    */
   const lineAt = $derived(line && blockEnd(rows, line.after ?? line.parent ?? ""));
+  /** The task the reminder picker is on, while it is the selected row. */
+  const remindTask = $derived(
+    reminding && reminding.id === view.selectedId
+      ? tasks.find((t) => t.id === reminding?.id)
+      : undefined,
+  );
 
   /** Selects row `i`, kept within the list. */
   function select(i: number) {
@@ -251,7 +269,9 @@
     bar.focus();
   }
 
+  /** Edits the task's title, selecting it; a task gone from the store is left alone. */
   function edit(id: string) {
+    if (!store.tasks.has(id)) return;
     closeBelow();
     view.selectedId = id;
     editingId = id;
@@ -418,29 +438,95 @@
 
   // Going to another day starts it fresh: no selection, edit or open notes carried along. A
   // rollover at midnight keeps them: the offset from today stays the same. Coming from another
-  // view keeps the selection: the list mounts with the offset it shows.
+  // view keeps the selection: the list mounts with the offset it shows. A task to reveal is
+  // selected after that, once its day shows.
   let shownOffset: number | undefined;
   $effect.pre(() => {
     const prev = shownOffset;
-    if (view.offset === prev) return;
-    shownOffset = view.offset;
-    if (prev === undefined) return;
-    view.selectedId = null;
-    editingId = null;
-    expandedId = null;
-    linking = null;
-    closeBelow();
+    if (view.offset !== prev) {
+      shownOffset = view.offset;
+      if (prev !== undefined) {
+        view.selectedId = null;
+        editingId = null;
+        expandedId = null;
+        linking = null;
+        reminding = null;
+        closeBelow();
+      }
+    }
+    if (view.pendingReveal) revealTask(view.pendingReveal);
   });
+
+  /**
+   * Reveals task `id` (ViewState.reveal, a notification click) once the store has it: shows the
+   * day that shows it (its own day, or today when it is carried over) and selects its row in
+   * view, clearing a `/` filter that hides it and showing the subtasks of a collapsed parent. A task that is done, or still missing once the
+   * loads are in (deleted), shows today with nothing selected.
+   */
+  function revealTask(id: string) {
+    const task = store.tasks.get(id);
+    if (!task) {
+      // The day may be outside the loaded range: load it now, then look again.
+      store.cover(day);
+      void store.loaded().then(() => {
+        if (view.pendingReveal === id && !store.tasks.has(id)) revealNothing();
+      });
+      return;
+    }
+    if (isDone(task)) {
+      revealNothing();
+      return;
+    }
+    const own = dayKey(task.day);
+    const shows = own < dayKey(toPbDate(today)) ? today : (fromDayKey(own) ?? today);
+    if (dayKey(toPbDate(shows)) !== dayKey(toPbDate(day))) {
+      view.focusDay(shows); // this runs again once that day shows
+      return;
+    }
+    view.pendingReveal = null;
+    // A subtask under a collapsed parent: the parent shows its subtasks, so the row is there.
+    const parent = task.parentId ? store.tasks.get(task.parentId) : undefined;
+    if (parent?.collapsed) store.setCollapsed(parent.id, false);
+    if (!filter.matches(task)) filter.clear();
+    const active = document.activeElement;
+    if (isTextField(active)) (active as HTMLElement).blur();
+    view.selectedId = id;
+    // The row may render a frame later (Reveal): its focus brings it into view then.
+    void tick().then(() =>
+      document.getElementById(`task-${id}`)?.scrollIntoView?.({ block: "nearest" }),
+    );
+  }
+
+  /** Nothing to reveal: today, nothing selected. */
+  function revealNothing() {
+    view.pendingReveal = null;
+    view.home();
+    view.selectedId = null;
+  }
 
   // The popover belongs to its row: selecting another one, or the row going away, closes it.
   $effect.pre(() => {
     if (linking && !linkTask) linking = null;
+    if (reminding && !remindTask) reminding = null;
   });
 
   /** `l`: opens the link popover on the task's row. */
   function openLink(id: string) {
     const anchor = document.getElementById(`task-${id}`);
     if (anchor) linking = { id, anchor };
+  }
+
+  /**
+   * `r`, or a click on the row's reminder: selects the task and opens the reminder picker on its
+   * row. A completed task has no reminder to set.
+   */
+  function openReminder(id: string) {
+    const task = tasks.find((t) => t.id === id);
+    if (!task || isDone(task)) return;
+    closeBelow();
+    view.selectedId = id;
+    const anchor = document.getElementById(`task-${id}`);
+    if (anchor) reminding = { id, anchor };
   }
 
   // An empty day opens ready to type: the caret on the new-task line is the invitation. A switch
@@ -492,8 +578,12 @@
     }
   }
 
-  /** Expands or collapses the task's notes; the task becomes the selected one. */
+  /**
+   * Expands or collapses the task's notes; the task becomes the selected one. A task gone from
+   * the store (just deleted) is left alone.
+   */
   function expand(id: string) {
+    if (!store.tasks.has(id)) return;
     closeBelow();
     view.selectedId = id;
     expandedId = expandedId === id ? null : id;
@@ -663,6 +753,10 @@
         if (selected < 0) return;
         openLink(tasks[selected].id);
         break;
+      case "r":
+        if (selected < 0) return;
+        openReminder(tasks[selected].id);
+        break;
       case "c":
         if (selected < 0) return;
         collapse(tasks[selected].id);
@@ -763,6 +857,8 @@
         links={store.linksOf(task.id)}
         resolve={(id) => store.tasks.get(id)}
         day={shown}
+        reminder={store.reminderOf(task.id)}
+        {now}
         onselect={isLive ? () => select(i) : NOOP}
         onedit={isLive ? () => edit(task.id) : NOOP}
         oncommit={isLive ? (title, then) => commit(task, title, then) : NOOP}
@@ -773,6 +869,8 @@
         ondelete={isLive ? () => remove(task) : NOOP}
         onunlink={isLive ? (other) => store.unlink(task.id, other) : NOOP}
         onpriority={isLive ? () => actions.cyclePriority(task, 1) : NOOP}
+        onreminder={isLive ? () => openReminder(task.id) : NOOP}
+        onclearreminder={isLive ? () => store.clearReminder(task.id) : NOOP}
         oncollapse={isLive ? () => collapse(task.id) : NOOP}
         nudging={isLive && nudged.id === task.id ? nudged.n : 0}
         onindent={isLive ? () => indent(task.id) : NOOP}
@@ -800,6 +898,16 @@
     anchor={linking.anchor}
     {day}
     onclose={() => (linking = null)}
+  />
+{/if}
+{#if reminding && remindTask}
+  <ReminderPopover
+    {store}
+    task={remindTask}
+    anchor={reminding.anchor}
+    {shell}
+    {now}
+    onclose={() => (reminding = null)}
   />
 {/if}
 

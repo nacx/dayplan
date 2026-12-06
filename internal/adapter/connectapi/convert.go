@@ -61,6 +61,15 @@ func timeToProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
+// timeFromProto maps a timestamp to a local instant; an unset one is the zero time, which the
+// core rejects where a time is required.
+func timeFromProto(ts *timestamppb.Timestamp) time.Time {
+	if ts == nil {
+		return time.Time{}
+	}
+	return ts.AsTime().Local()
+}
+
 var priorityToProto = map[domain.Priority]dayplanv1.Priority{
 	domain.PriorityNone:   dayplanv1.Priority_PRIORITY_UNSPECIFIED,
 	domain.PriorityLow:    dayplanv1.Priority_PRIORITY_LOW,
@@ -105,8 +114,9 @@ func linkKindFromProto(k dayplanv1.LinkKind) domain.LinkKind {
 	}
 }
 
-// taskToProto maps a task and its derived link state. Taking rel makes every call site say
-// where the task's relations come from.
+// taskToProto maps a task and its derived state (links, blocked, active reminder). Taking rel
+// makes every call site say where the task's relations come from. The deprecated snoozed_until
+// is never set.
 func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 	var links []*dayplanv1.TaskLink
 	if len(rel.Links) > 0 {
@@ -124,13 +134,13 @@ func taskToProto(t domain.Task, rel core.Relations) *dayplanv1.Task {
 		Notes:         t.Notes,
 		Priority:      priorityToProto[t.Priority],
 		Phase:         phaseToProto[t.Phase],
-		SnoozedUntil:  dayToProto(t.SnoozedUntil),
 		PostponeCount: int32(t.PostponeCount), //nolint:gosec // postpone counts are small
 		CreatedAt:     timeToProto(t.CreatedAt),
 		UpdatedAt:     timeToProto(t.UpdatedAt),
 		CompletedAt:   timeToProto(t.CompletedAt),
 		Links:         links,
 		Blocked:       rel.Blocked,
+		RemindAt:      timeToProto(rel.Reminder),
 
 		Collapsed:           t.Collapsed,
 		CompletedWithParent: t.CompletedWithParent,
@@ -164,6 +174,17 @@ func idsToProto(ids []domain.ID) []string {
 		out[i] = string(id)
 	}
 	return out
+}
+
+// dueToProto maps a due reminder; the title is the task's (the notes are never sent).
+func dueToProto(d core.DueReminder) *dayplanv1.DueReminder {
+	return &dayplanv1.DueReminder{
+		TaskId:   string(d.TaskID),
+		Title:    d.Title,
+		Day:      dayToProto(d.Day),
+		RemindAt: timeToProto(d.At),
+		Late:     d.Late,
+	}
 }
 
 // optionalID maps a string field with explicit presence: nil stays nil (unset), anything else,

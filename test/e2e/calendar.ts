@@ -118,6 +118,16 @@ export function listRows(page: Page): Locator {
   return page.getByRole("listbox", { name: "Tasks" }).getByRole("option");
 }
 
+/** The list row titled `title`. */
+export function listRow(page: Page, title: string): Locator {
+  return listRows(page).filter({ hasText: title });
+}
+
+/** The reminder chip of `row`. */
+export function chip(row: Locator): Locator {
+  return row.getByRole("button", { name: /^Reminder / });
+}
+
 /** The list's or the month's content region: the one part of the window that scrolls. */
 export function region(page: Page): Locator {
   return live(page).locator("[data-region]");

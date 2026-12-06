@@ -15,7 +15,15 @@
  */
 
 // AC-16: notes edited in place, below the title.
-import { addTasks, disclosure, expect, notesSaved, renderedNotes, test } from "./fixtures";
+import {
+  addTasks,
+  disclosure,
+  expect,
+  expectTitles,
+  notesSaved,
+  renderedNotes,
+  test,
+} from "./fixtures";
 
 // AC-16: Shift+Enter expands the notes, typing saves them, Esc renders them and a second Esc
 // collapses; they persist with the glyph.
@@ -35,7 +43,7 @@ test("notes typed after Shift+Enter are saved and the row shows the notes glyph"
   await page.keyboard.press("Shift+Enter");
   await expect(notes).toBeFocused();
   await page.keyboard.type("Oat, not soy\nTwo litres");
-  await expect(rows).toHaveText(["Buy milk", "Call mum"]);
+  await expectTitles(rows, ["Buy milk", "Call mum"]);
   await expect(rows.filter({ hasText: "Call mum" })).toBeVisible();
 
   await page.keyboard.press("Escape");
@@ -87,5 +95,5 @@ test("notes typed after clicking the disclosure are saved", async ({ page }) => 
   await expect(renderedNotes(page)).toHaveText("Ask about Sunday");
   await page.keyboard.press("Enter");
   await expect(notes).toHaveValue("Ask about Sunday");
-  await expect(rows).toHaveText(["Buy milk", "Call mum"]);
+  await expectTitles(rows, ["Buy milk", "Call mum"]);
 });

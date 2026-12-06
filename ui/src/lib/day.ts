@@ -28,6 +28,14 @@ export function dayKey(d: PbDate | undefined): string {
   return `${p(d.year, 4)}-${p(d.month)}-${p(d.day)}`;
 }
 
+/** The local midnight of day `key` ("2026-12-01", as dayKey writes it); undefined if it isn't one. */
+export function fromDayKey(key: string): Date | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!m) return undefined;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return dayKey(toPbDate(d)) === key ? d : undefined;
+}
+
 /** The day as "Thu, Dec 3", in the user's locale. */
 export function shortDay(d: PbDate): string {
   return new Date(d.year, d.month - 1, d.day).toLocaleDateString(undefined, {

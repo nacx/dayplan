@@ -38,24 +38,6 @@ const (
 	seed   = "seed"
 )
 
-// all reads every task the tests create: a wide range around today. Subtasks are returned like
-// any task, in (day, rank, id) order, so the subtasks of a parent (same day) come in their
-// sibling order.
-func all(t *testing.T, c dayplanv1connect.PlannerServiceClient) harness.Snapshot {
-	t.Helper()
-	return harness.SnapshotRange(t, c, harness.DayOffset(-30), harness.DayOffset(30), 0)
-}
-
-// get returns the task with the given id in s, failing the test if it isn't there.
-func get(t *testing.T, s harness.Snapshot, id string) *dayplanv1.Task {
-	t.Helper()
-	task := s.Find(id)
-	if task == nil {
-		t.Fatalf("task %s not in the snapshot", id)
-	}
-	return task
-}
-
 // children returns the titles of the subtasks of parent in s, in their sibling order.
 func children(s harness.Snapshot, parent string) []string {
 	out := []string{}
@@ -92,10 +74,10 @@ func wantChildren(t *testing.T, what string, s harness.Snapshot, parent *dayplan
 // order), so a test whose fixture didn't build the tree can't pass for the wrong reason.
 func wantFixture(t *testing.T, c dayplanv1connect.PlannerServiceClient, parents map[string][]string) {
 	t.Helper()
-	s := all(t, c)
+	s := harness.All(t, c)
 	for id, want := range parents {
 		if got := children(s, id); !slices.Equal(got, want) {
-			t.Fatalf("fixture: subtasks of %q = %v, want %v", get(t, s, id).GetTitle(), got, want)
+			t.Fatalf("fixture: subtasks of %q = %v, want %v", s.Task(t, id).GetTitle(), got, want)
 		}
 	}
 }
@@ -119,7 +101,7 @@ func dayKey(d *date.Date) string {
 // wantDay fails the test unless the task with id in s is on day.
 func wantDay(t *testing.T, what string, s harness.Snapshot, id string, day *date.Date) {
 	t.Helper()
-	task := get(t, s, id)
+	task := s.Task(t, id)
 	if got, want := dayKey(task.GetDay()), dayKey(day); got != want {
 		t.Errorf("%s: %q is on %s, want %s", what, task.GetTitle(), got, want)
 	}
@@ -128,7 +110,7 @@ func wantDay(t *testing.T, what string, s harness.Snapshot, id string, day *date
 // wantParent fails the test unless the task with id in s has parent (empty: top-level).
 func wantParent(t *testing.T, what string, s harness.Snapshot, id, parent string) {
 	t.Helper()
-	task := get(t, s, id)
+	task := s.Task(t, id)
 	if got := task.GetParentId(); got != parent {
 		t.Errorf("%s: %q has parent %q, want %q", what, task.GetTitle(), got, parent)
 	}
@@ -139,7 +121,7 @@ func wantParent(t *testing.T, what string, s harness.Snapshot, id, parent string
 func wantDone(t *testing.T, what string, s harness.Snapshot, done bool, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
-		task := get(t, s, id)
+		task := s.Task(t, id)
 		if got := task.GetPhase() == dayplanv1.Phase_PHASE_DONE; got != done {
 			t.Errorf("%s: %q done = %v (phase %s), want %v", what, task.GetTitle(), got, task.GetPhase(), done)
 		}
@@ -179,7 +161,7 @@ func wantShape(t *testing.T, what string, got, want harness.Snapshot) {
 			continue
 		}
 		if gp != wp {
-			t.Errorf("%s: %q is at %+v, want %+v", what, get(t, want, id).GetTitle(), gp, wp)
+			t.Errorf("%s: %q is at %+v, want %+v", what, want.Task(t, id).GetTitle(), gp, wp)
 		}
 	}
 }
@@ -200,9 +182,9 @@ func wantCode(t *testing.T, what string, err error, want connect.Code) {
 // snapshot, revision included, is the same).
 func rejected(t *testing.T, c dayplanv1connect.PlannerServiceClient, what string, want connect.Code, call func() error) {
 	t.Helper()
-	before := all(t, c)
+	before := harness.All(t, c)
 	wantCode(t, what, call(), want)
-	if after := all(t, c); !after.Equal(before) {
+	if after := harness.All(t, c); !after.Equal(before) {
 		t.Errorf("%s: the rejected call changed the snapshot:\nbefore %v\nafter  %v", what, before, after)
 	}
 }
@@ -210,7 +192,7 @@ func rejected(t *testing.T, c dayplanv1connect.PlannerServiceClient, what string
 // wantNoUndo checks that client has nothing to undo: Undo changes nothing and keeps the revision.
 func wantNoUndo(t *testing.T, what string, c dayplanv1connect.PlannerServiceClient) {
 	t.Helper()
-	before := all(t, c)
+	before := harness.All(t, c)
 	u := harness.Undo(t, c, client)
 	if u.GetRevision() != before.Revision || len(u.GetUpserted()) != 0 || len(u.GetRemovedIds()) != 0 {
 		t.Errorf("%s: undo = %v, want nothing undone at revision %d", what, u, before.Revision)

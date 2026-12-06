@@ -21,9 +21,6 @@ import (
 	"github.com/nacx/dayplan/internal/domain"
 )
 
-// minDayWait is the shortest wait between two day checks.
-const minDayWait = time.Millisecond
-
 // PendingCount implements Planner.
 func (s *Service) PendingCount(context.Context) (int, error) {
 	today := domain.DayOf(s.clock.Now())
@@ -111,13 +108,8 @@ func (s *Service) notifyPending() {
 // ctx is done. When the day has changed it notifies the pending watchers.
 func (s *Service) watchDay(ctx context.Context) {
 	for {
-		wait := max(min(untilNextLocalMidnight(s.clock.Now()), s.dayCheck), minDayWait)
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		if !waitFor(ctx, min(untilNextLocalMidnight(s.clock.Now()), s.dayCheck), nil) {
 			return
-		case <-timer.C:
 		}
 		s.mu.Lock()
 		if ctx.Err() == nil && domain.DayOf(s.clock.Now()) != s.pendingDay {

@@ -131,6 +131,26 @@ describe("ViewState", () => {
     expect(view.period.label).toContain("Nov 30");
   });
 
+  it("reveals a task in the list on its day, pending until the list selects it", () => {
+    const view = viewAt(new Date(2026, 11, 1, 9));
+    view.switchTo("month");
+    view.selectedId = "other";
+    view.reveal("t1", new Date(2026, 11, 8));
+    expect(view.mode).toBe("list");
+    expect(loadPrefChoice(VIEW_PREF, "week", ["list", "week", "month"])).toBe("list");
+    expect(key(view.focused)).toBe("2026-12-08");
+    expect(view.selectedId).toBeNull();
+    expect(view.pendingReveal).toBe("t1");
+  });
+
+  it("reveals a task of a past day on today, where it is carried over", () => {
+    const view = viewAt(new Date(2026, 11, 1, 9));
+    for (let i = 0; i < 3; i++) view.step(1);
+    view.reveal("t1", new Date(2026, 10, 20));
+    expect(view.offset).toBe(0);
+    expect(view.pendingReveal).toBe("t1");
+  });
+
   it("names the period per view", () => {
     const d = new Date(2026, 11, 1);
     expect(periodLabel("list", d)).toBe("Tue, Dec 1");
