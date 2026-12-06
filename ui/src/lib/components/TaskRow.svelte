@@ -694,7 +694,7 @@
           // an expanded row collapses, a collapsed one opens the notes, like Shift+Enter.
           if (!editing) onexpand();
           else if (expanded) {
-            // A blank title deletes the task; the parent then ignores the toggle.
+            // A blank title deletes the task; the view ignores the toggle of a task that's gone.
             end("none");
             onexpand();
           } else end("notes");

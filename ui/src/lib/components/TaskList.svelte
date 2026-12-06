@@ -80,6 +80,7 @@
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { createFlip, reordered, type Shown } from "../flip";
   import { isTextField } from "../keys";
+  import { Linking } from "../linking.svelte";
   import { dragDrop, keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
   import { priorityCounts, type PriorityCounts } from "../priority";
   import type { Filter } from "../filter.svelte";
@@ -206,7 +207,7 @@
   /** The new-task line, while it is open. */
   let lineEl: NewTaskLine | undefined = $state();
   /** The task the link popover is open on, if any, and its row. */
-  let linking = $state<{ id: string; anchor: HTMLElement } | null>(null);
+  const linking = new Linking();
   /** The task the reminder picker is open on, if any, and its row. */
   let reminding = $state<{ id: string; anchor: HTMLElement } | null>(null);
   /** The task the status picker is open on, if any, its check and its row. */
@@ -252,7 +253,9 @@
   const selected = $derived(tasks.findIndex((t) => t.id === view.selectedId));
   /** The task the link popover is on, while it is the selected row. */
   const linkTask = $derived(
-    linking && linking.id === view.selectedId ? tasks.find((t) => t.id === linking?.id) : undefined,
+    linking.current && linking.current.id === view.selectedId
+      ? tasks.find((t) => t.id === linking.current?.id)
+      : undefined,
   );
   /** The task the status picker is on, while it is the selected row. */
   const statusTask = $derived(
@@ -273,6 +276,14 @@
       : undefined,
   );
 
+  /**
+   * Whether task `id` is still in the store. The ID-based row entry points ignore one that isn't:
+   * a blank title committed by the same click deleted it.
+   */
+  function known(id: string): boolean {
+    return store.tasks.has(id);
+  }
+
   /** Selects row `i`, kept within the list. */
   function select(i: number) {
     closeBelow();
@@ -287,7 +298,7 @@
 
   /** Edits the task's title, selecting it; a task gone from the store is left alone. */
   function edit(id: string) {
-    if (!store.tasks.has(id)) return;
+    if (!known(id)) return;
     closeBelow();
     view.selectedId = id;
     editingId = id;
@@ -465,7 +476,7 @@
         view.selectedId = null;
         editingId = null;
         expandedId = null;
-        linking = null;
+        linking.close();
         reminding = null;
         statusing = null;
         closeBelow();
@@ -523,7 +534,7 @@
 
   // The popovers belong to their row: selecting another one, or the row going away, closes them.
   $effect.pre(() => {
-    if (linking && !linkTask) linking = null;
+    if (linking.current && !linkTask) linking.close();
     if (reminding && !remindTask) reminding = null;
   });
   $effect.pre(() => {
@@ -532,8 +543,9 @@
 
   /** `l`: opens the link popover on the task's row. */
   function openLink(id: string) {
+    if (!known(id)) return;
     const anchor = document.getElementById(`task-${id}`);
-    if (anchor) linking = { id, anchor };
+    if (anchor) linking.open(id, anchor);
   }
 
   /**
@@ -622,7 +634,7 @@
    * the store (just deleted) is left alone.
    */
   function expand(id: string) {
-    if (!store.tasks.has(id)) return;
+    if (!known(id)) return;
     closeBelow();
     view.selectedId = id;
     expandedId = expandedId === id ? null : id;
@@ -941,13 +953,13 @@
 {/snippet}
 
 <PageTrack {pager} bind:live {page} />
-{#if linking && linkTask}
+{#if linking.current && linkTask}
   <LinkPopover
     {store}
     task={linkTask}
-    anchor={linking.anchor}
+    anchor={linking.current.anchor}
     {day}
-    onclose={() => (linking = null)}
+    onclose={() => linking.close()}
   />
 {/if}
 {#if reminding && remindTask}

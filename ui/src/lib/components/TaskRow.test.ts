@@ -400,7 +400,9 @@ describe("TaskRow notes glyph", () => {
     expect(props.onexpand).toHaveBeenCalledOnce();
   });
 
-  it("commits a blanked title and toggles on a click during the edit (the parent ignores a deleted task)", async () => {
+  // The view ignores the toggle of a task that's gone (TaskList/CalendarGrid `known`), so the row
+  // doesn't need to know a blank title deletes it.
+  it("commits a blanked title, then toggles the row, on a click during the edit", async () => {
     const props = glyphRow("Some notes", true, true);
     await fireEvent.input(screen.getByRole("textbox", { name: "Title" }), {
       target: { value: "  " },
@@ -408,6 +410,7 @@ describe("TaskRow notes glyph", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
     expect(props.oncommit).toHaveBeenCalledExactlyOnceWith("  ", "none");
     expect(props.onexpand).toHaveBeenCalledOnce();
+    expect(props.oncommit).toHaveBeenCalledBefore(props.onexpand);
   });
 
   it("isn't shown when the task has no notes", () => {
@@ -457,6 +460,7 @@ describe("TaskRow reminder", () => {
       onexpand: vi.fn(),
       ondelete: vi.fn(),
       onunlink: vi.fn(),
+      onlink: vi.fn(),
       onpriority: vi.fn(),
       onreminder: vi.fn(),
       onclearreminder: vi.fn(),
@@ -566,6 +570,7 @@ describe("TaskRow status", () => {
       onexpand: vi.fn(),
       ondelete: vi.fn(),
       onunlink: vi.fn(),
+      onlink: vi.fn(),
       onpriority: vi.fn(),
       onreminder: vi.fn(),
       onclearreminder: vi.fn(),

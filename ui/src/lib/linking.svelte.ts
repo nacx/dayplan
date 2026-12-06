@@ -29,7 +29,9 @@ export const LINK_TOGGLE = "data-link-toggle";
 
 /** Whether `target` is the link glyph inside `anchor` (that row's own toggle). */
 export function isLinkToggle(target: Node, anchor: HTMLElement): boolean {
-  throw new Error("not implemented");
+  if (!(target instanceof Element)) return false;
+  const toggle = target.closest(`[${LINK_TOGGLE}]`);
+  return !!toggle && anchor.contains(toggle);
 }
 
 /** One per view (TaskList, CalendarGrid). Holds no store and no task data. */
@@ -39,16 +41,17 @@ export class Linking {
 
   /** Opens (or moves) the popover onto task `id`, anchored to `anchor`. */
   open(id: string, anchor: HTMLElement): void {
-    throw new Error("not implemented");
+    this.current = { id, anchor };
   }
 
   /** The glyph's click: closes the popover if it's open on `id`, else opens it there. */
   toggle(id: string, anchor: HTMLElement): void {
-    throw new Error("not implemented");
+    if (this.current?.id === id) this.close();
+    else this.open(id, anchor);
   }
 
   /** Closes the popover. */
   close(): void {
-    throw new Error("not implemented");
+    this.current = null;
   }
 }

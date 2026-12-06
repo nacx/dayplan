@@ -280,11 +280,16 @@
   }
 
   /**
-   * Selects task `id` in `day`'s cell, focusing the day. A task gone from the store (just
-   * deleted) is left alone, here and in `edit` and `expand`.
+   * Whether task `id` is still in the store. The ID-based row entry points ignore one that isn't:
+   * a blank title committed by the same click deleted it.
    */
+  function known(id: string): boolean {
+    return store.tasks.has(id);
+  }
+
+  /** Selects task `id` in `day`'s cell, focusing the day; an unknown task is ignored. */
   function select(day: Date, id: string) {
-    if (!store.tasks.has(id)) return;
+    if (!known(id)) return;
     view.focusDay(day);
     view.selectedId = id;
   }
@@ -315,7 +320,7 @@
   }
 
   function edit(day: Date, id: string) {
-    if (!store.tasks.has(id)) return;
+    if (!known(id)) return;
     select(day, id);
     editingId = id;
   }
@@ -336,7 +341,7 @@
   }
 
   function expand(day: Date, id: string) {
-    if (!store.tasks.has(id)) return;
+    if (!known(id)) return;
     select(day, id);
     expandedId = expandedId === id ? null : id;
   }
