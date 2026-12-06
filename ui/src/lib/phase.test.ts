@@ -24,6 +24,7 @@ import {
   isDoing,
   isDone,
   reopened,
+  statusCounts,
   withPhase,
   withStatusNote,
 } from "./phase";
@@ -149,5 +150,40 @@ describe("phase transitions", () => {
     const t = task(Phase.DONE, true, Phase.BLOCKED);
     expect(withStatusNote(t, "Ana's review")).toEqual({ ...t, statusNote: "Ana's review" });
     expect(withStatusNote(t, "")).toEqual({ ...t, statusNote: "" });
+  });
+});
+
+describe("statusCounts", () => {
+  const task = (id: string, phase: Phase) => create(TaskSchema, { id, phase });
+
+  it("counts in progress apart from the other open tasks, and done ones", () => {
+    const tasks = [
+      task("a", Phase.TODO),
+      task("b", Phase.DOING),
+      task("c", Phase.DONE),
+      task("d", Phase.DONE),
+      task("e", Phase.WAITING_FOR_FEEDBACK),
+      task("f", Phase.WAITING_FOR_REVIEW),
+      task("g", Phase.NEEDS_FOLLOW_UP),
+      task("h", Phase.UNSPECIFIED),
+    ];
+    expect(statusCounts(tasks)).toEqual({ open: 5, doing: 1, done: 2 });
+  });
+
+  it("is all zero for no tasks", () => {
+    expect(statusCounts([])).toEqual({ open: 0, doing: 0, done: 0 });
+  });
+
+  it("counts Blocked as open, not done, whatever its note", () => {
+    const blocked = create(TaskSchema, {
+      id: "b",
+      phase: Phase.BLOCKED,
+      statusNote: "Ana's review",
+    });
+    expect(statusCounts([blocked, task("c", Phase.BLOCKED)])).toEqual({
+      open: 2,
+      doing: 0,
+      done: 0,
+    });
   });
 });

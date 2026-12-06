@@ -978,7 +978,10 @@ type AddTaskRequest struct {
 	// Optional parent task (UUID): the new task is created as its subtask, on the parent's day
 	// (day must be unset or equal), after after_task_id or as the parent's last subtask. Empty
 	// means a top-level task. The parent must be a live, top-level task that isn't done.
-	ParentTaskId  string `protobuf:"bytes,6,opt,name=parent_task_id,json=parentTaskId,proto3" json:"parent_task_id,omitempty"`
+	ParentTaskId string `protobuf:"bytes,6,opt,name=parent_task_id,json=parentTaskId,proto3" json:"parent_task_id,omitempty"`
+	// Optional priority of the new task. Omitted or PRIORITY_UNSPECIFIED means no priority (as
+	// before this field existed); an undefined value is INVALID_ARGUMENT.
+	Priority      Priority `protobuf:"varint,7,opt,name=priority,proto3,enum=dayplan.v1.Priority" json:"priority,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1053,6 +1056,13 @@ func (x *AddTaskRequest) GetParentTaskId() string {
 		return x.ParentTaskId
 	}
 	return ""
+}
+
+func (x *AddTaskRequest) GetPriority() Priority {
+	if x != nil {
+		return x.Priority
+	}
+	return Priority_PRIORITY_UNSPECIFIED
 }
 
 // AddTaskResponse is the outcome of AddTask.
@@ -4927,7 +4937,7 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12&\n" +
 	"\x0fnext_page_token\x18\x03 \x01(\tR\rnextPageToken\x12*\n" +
 	"\arelated\x18\x04 \x03(\v2\x10.dayplan.v1.TaskR\arelated\x12*\n" +
-	"\x06series\x18\x05 \x03(\v2\x12.dayplan.v1.SeriesR\x06series\"\xad\x04\n" +
+	"\x06series\x18\x05 \x03(\v2\x12.dayplan.v1.SeriesR\x06series\"\xe9\x04\n" +
 	"\x0eAddTaskRequest\x12&\n" +
 	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x12 \n" +
 	"\x05title\x18\x02 \x01(\tB\n" +
@@ -4935,7 +4945,8 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\x03day\x18\x03 \x01(\v2\x11.google.type.DateR\x03day\x12$\n" +
 	"\atask_id\x18\x04 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06taskId\x12/\n" +
 	"\rafter_task_id\x18\x05 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\vafterTaskId\x121\n" +
-	"\x0eparent_task_id\x18\x06 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\fparentTaskId:\xa1\x02\xbaH\x9d\x02\x1a\x85\x01\n" +
+	"\x0eparent_task_id\x18\x06 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\fparentTaskId\x12:\n" +
+	"\bpriority\x18\a \x01(\x0e2\x14.dayplan.v1.PriorityB\b\xbaH\x05\x82\x01\x02\x10\x01R\bpriority:\xa1\x02\xbaH\x9d\x02\x1a\x85\x01\n" +
 	"\x18add_task.parent_not_self\x12'parent_task_id must differ from task_id\x1a@this.parent_task_id == '' || this.parent_task_id != this.task_id\x1a\x92\x01\n" +
 	"\x19add_task.after_not_parent\x12-after_task_id must differ from parent_task_id\x1aFthis.parent_task_id == '' || this.after_task_id != this.parent_task_id\"\x7f\n" +
 	"\x0fAddTaskResponse\x12$\n" +
@@ -5365,135 +5376,136 @@ var file_dayplan_v1_planner_proto_depIdxs = []int32{
 	5,   // 21: dayplan.v1.GetSnapshotResponse.related:type_name -> dayplan.v1.Task
 	7,   // 22: dayplan.v1.GetSnapshotResponse.series:type_name -> dayplan.v1.Series
 	72,  // 23: dayplan.v1.AddTaskRequest.day:type_name -> google.type.Date
-	5,   // 24: dayplan.v1.AddTaskResponse.task:type_name -> dayplan.v1.Task
-	7,   // 25: dayplan.v1.AddTaskResponse.series:type_name -> dayplan.v1.Series
-	5,   // 26: dayplan.v1.UpdateTaskRequest.task:type_name -> dayplan.v1.Task
-	74,  // 27: dayplan.v1.UpdateTaskRequest.update_mask:type_name -> google.protobuf.FieldMask
-	5,   // 28: dayplan.v1.UpdateTaskResponse.task:type_name -> dayplan.v1.Task
-	7,   // 29: dayplan.v1.UpdateTaskResponse.series:type_name -> dayplan.v1.Series
-	5,   // 30: dayplan.v1.CompleteTaskResponse.task:type_name -> dayplan.v1.Task
-	5,   // 31: dayplan.v1.CompleteTaskResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 32: dayplan.v1.CompleteTaskResponse.series:type_name -> dayplan.v1.Series
-	5,   // 33: dayplan.v1.UncompleteTaskResponse.task:type_name -> dayplan.v1.Task
-	5,   // 34: dayplan.v1.UncompleteTaskResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 35: dayplan.v1.UncompleteTaskResponse.series:type_name -> dayplan.v1.Series
-	5,   // 36: dayplan.v1.StartTaskResponse.task:type_name -> dayplan.v1.Task
-	5,   // 37: dayplan.v1.StartTaskResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 38: dayplan.v1.StartTaskResponse.series:type_name -> dayplan.v1.Series
-	5,   // 39: dayplan.v1.StopTaskResponse.task:type_name -> dayplan.v1.Task
-	5,   // 40: dayplan.v1.StopTaskResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 41: dayplan.v1.StopTaskResponse.series:type_name -> dayplan.v1.Series
-	0,   // 42: dayplan.v1.SetPriorityRequest.priority:type_name -> dayplan.v1.Priority
-	5,   // 43: dayplan.v1.SetPriorityResponse.task:type_name -> dayplan.v1.Task
-	7,   // 44: dayplan.v1.SetPriorityResponse.series:type_name -> dayplan.v1.Series
-	1,   // 45: dayplan.v1.SetPhaseRequest.phase:type_name -> dayplan.v1.Phase
-	5,   // 46: dayplan.v1.SetPhaseResponse.task:type_name -> dayplan.v1.Task
-	5,   // 47: dayplan.v1.SetPhaseResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 48: dayplan.v1.SetPhaseResponse.series:type_name -> dayplan.v1.Series
-	5,   // 49: dayplan.v1.SetStatusNoteResponse.task:type_name -> dayplan.v1.Task
-	7,   // 50: dayplan.v1.SetStatusNoteResponse.series:type_name -> dayplan.v1.Series
-	72,  // 51: dayplan.v1.MoveTaskRequest.day:type_name -> google.type.Date
-	5,   // 52: dayplan.v1.MoveTaskResponse.task:type_name -> dayplan.v1.Task
-	5,   // 53: dayplan.v1.MoveTaskResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 54: dayplan.v1.MoveTaskResponse.series:type_name -> dayplan.v1.Series
-	5,   // 55: dayplan.v1.DeleteTaskResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 56: dayplan.v1.DeleteTaskResponse.series:type_name -> dayplan.v1.Series
-	5,   // 57: dayplan.v1.UndoResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 58: dayplan.v1.UndoResponse.series:type_name -> dayplan.v1.Series
-	5,   // 59: dayplan.v1.RedoResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 60: dayplan.v1.RedoResponse.series:type_name -> dayplan.v1.Series
-	5,   // 61: dayplan.v1.WatchChangesResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 62: dayplan.v1.WatchChangesResponse.series:type_name -> dayplan.v1.Series
-	2,   // 63: dayplan.v1.LinkTasksRequest.kind:type_name -> dayplan.v1.LinkKind
-	5,   // 64: dayplan.v1.LinkTasksResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 65: dayplan.v1.LinkTasksResponse.series:type_name -> dayplan.v1.Series
-	5,   // 66: dayplan.v1.UnlinkTasksResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 67: dayplan.v1.UnlinkTasksResponse.series:type_name -> dayplan.v1.Series
-	72,  // 68: dayplan.v1.SearchLinkCandidatesRequest.day:type_name -> google.type.Date
-	5,   // 69: dayplan.v1.LinkCandidate.task:type_name -> dayplan.v1.Task
-	47,  // 70: dayplan.v1.SearchLinkCandidatesResponse.candidates:type_name -> dayplan.v1.LinkCandidate
-	5,   // 71: dayplan.v1.NestTaskResponse.task:type_name -> dayplan.v1.Task
-	5,   // 72: dayplan.v1.NestTaskResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 73: dayplan.v1.NestTaskResponse.series:type_name -> dayplan.v1.Series
-	5,   // 74: dayplan.v1.UnnestTaskResponse.task:type_name -> dayplan.v1.Task
-	5,   // 75: dayplan.v1.UnnestTaskResponse.upserted:type_name -> dayplan.v1.Task
-	7,   // 76: dayplan.v1.UnnestTaskResponse.series:type_name -> dayplan.v1.Series
-	5,   // 77: dayplan.v1.SetCollapsedResponse.task:type_name -> dayplan.v1.Task
-	7,   // 78: dayplan.v1.SetCollapsedResponse.series:type_name -> dayplan.v1.Series
-	6,   // 79: dayplan.v1.SetRecurrenceRequest.recurrence:type_name -> dayplan.v1.Recurrence
-	5,   // 80: dayplan.v1.SetRecurrenceResponse.task:type_name -> dayplan.v1.Task
-	7,   // 81: dayplan.v1.SetRecurrenceResponse.series:type_name -> dayplan.v1.Series
-	5,   // 82: dayplan.v1.StopRecurrenceResponse.task:type_name -> dayplan.v1.Task
-	73,  // 83: dayplan.v1.SetReminderRequest.remind_at:type_name -> google.protobuf.Timestamp
-	5,   // 84: dayplan.v1.SetReminderResponse.task:type_name -> dayplan.v1.Task
-	7,   // 85: dayplan.v1.SetReminderResponse.series:type_name -> dayplan.v1.Series
-	5,   // 86: dayplan.v1.ClearReminderResponse.task:type_name -> dayplan.v1.Task
-	7,   // 87: dayplan.v1.ClearReminderResponse.series:type_name -> dayplan.v1.Series
-	65,  // 88: dayplan.v1.WatchRemindersResponse.reminder:type_name -> dayplan.v1.DueReminder
-	72,  // 89: dayplan.v1.DueReminder.day:type_name -> google.type.Date
-	73,  // 90: dayplan.v1.DueReminder.remind_at:type_name -> google.protobuf.Timestamp
-	75,  // 91: dayplan.v1.Recurrence.Weekly.days:type_name -> google.type.DayOfWeek
-	8,   // 92: dayplan.v1.PlannerService.GetSnapshot:input_type -> dayplan.v1.GetSnapshotRequest
-	10,  // 93: dayplan.v1.PlannerService.AddTask:input_type -> dayplan.v1.AddTaskRequest
-	12,  // 94: dayplan.v1.PlannerService.UpdateTask:input_type -> dayplan.v1.UpdateTaskRequest
-	14,  // 95: dayplan.v1.PlannerService.CompleteTask:input_type -> dayplan.v1.CompleteTaskRequest
-	16,  // 96: dayplan.v1.PlannerService.UncompleteTask:input_type -> dayplan.v1.UncompleteTaskRequest
-	18,  // 97: dayplan.v1.PlannerService.StartTask:input_type -> dayplan.v1.StartTaskRequest
-	20,  // 98: dayplan.v1.PlannerService.StopTask:input_type -> dayplan.v1.StopTaskRequest
-	22,  // 99: dayplan.v1.PlannerService.SetPriority:input_type -> dayplan.v1.SetPriorityRequest
-	24,  // 100: dayplan.v1.PlannerService.SetPhase:input_type -> dayplan.v1.SetPhaseRequest
-	26,  // 101: dayplan.v1.PlannerService.SetStatusNote:input_type -> dayplan.v1.SetStatusNoteRequest
-	28,  // 102: dayplan.v1.PlannerService.MoveTask:input_type -> dayplan.v1.MoveTaskRequest
-	30,  // 103: dayplan.v1.PlannerService.DeleteTask:input_type -> dayplan.v1.DeleteTaskRequest
-	32,  // 104: dayplan.v1.PlannerService.Undo:input_type -> dayplan.v1.UndoRequest
-	34,  // 105: dayplan.v1.PlannerService.Redo:input_type -> dayplan.v1.RedoRequest
-	36,  // 106: dayplan.v1.PlannerService.WatchChanges:input_type -> dayplan.v1.WatchChangesRequest
-	38,  // 107: dayplan.v1.PlannerService.GetPendingCount:input_type -> dayplan.v1.GetPendingCountRequest
-	40,  // 108: dayplan.v1.PlannerService.WatchPendingCount:input_type -> dayplan.v1.WatchPendingCountRequest
-	42,  // 109: dayplan.v1.PlannerService.LinkTasks:input_type -> dayplan.v1.LinkTasksRequest
-	44,  // 110: dayplan.v1.PlannerService.UnlinkTasks:input_type -> dayplan.v1.UnlinkTasksRequest
-	46,  // 111: dayplan.v1.PlannerService.SearchLinkCandidates:input_type -> dayplan.v1.SearchLinkCandidatesRequest
-	49,  // 112: dayplan.v1.PlannerService.NestTask:input_type -> dayplan.v1.NestTaskRequest
-	51,  // 113: dayplan.v1.PlannerService.UnnestTask:input_type -> dayplan.v1.UnnestTaskRequest
-	53,  // 114: dayplan.v1.PlannerService.SetCollapsed:input_type -> dayplan.v1.SetCollapsedRequest
-	59,  // 115: dayplan.v1.PlannerService.SetReminder:input_type -> dayplan.v1.SetReminderRequest
-	61,  // 116: dayplan.v1.PlannerService.ClearReminder:input_type -> dayplan.v1.ClearReminderRequest
-	63,  // 117: dayplan.v1.PlannerService.WatchReminders:input_type -> dayplan.v1.WatchRemindersRequest
-	55,  // 118: dayplan.v1.PlannerService.SetRecurrence:input_type -> dayplan.v1.SetRecurrenceRequest
-	57,  // 119: dayplan.v1.PlannerService.StopRecurrence:input_type -> dayplan.v1.StopRecurrenceRequest
-	9,   // 120: dayplan.v1.PlannerService.GetSnapshot:output_type -> dayplan.v1.GetSnapshotResponse
-	11,  // 121: dayplan.v1.PlannerService.AddTask:output_type -> dayplan.v1.AddTaskResponse
-	13,  // 122: dayplan.v1.PlannerService.UpdateTask:output_type -> dayplan.v1.UpdateTaskResponse
-	15,  // 123: dayplan.v1.PlannerService.CompleteTask:output_type -> dayplan.v1.CompleteTaskResponse
-	17,  // 124: dayplan.v1.PlannerService.UncompleteTask:output_type -> dayplan.v1.UncompleteTaskResponse
-	19,  // 125: dayplan.v1.PlannerService.StartTask:output_type -> dayplan.v1.StartTaskResponse
-	21,  // 126: dayplan.v1.PlannerService.StopTask:output_type -> dayplan.v1.StopTaskResponse
-	23,  // 127: dayplan.v1.PlannerService.SetPriority:output_type -> dayplan.v1.SetPriorityResponse
-	25,  // 128: dayplan.v1.PlannerService.SetPhase:output_type -> dayplan.v1.SetPhaseResponse
-	27,  // 129: dayplan.v1.PlannerService.SetStatusNote:output_type -> dayplan.v1.SetStatusNoteResponse
-	29,  // 130: dayplan.v1.PlannerService.MoveTask:output_type -> dayplan.v1.MoveTaskResponse
-	31,  // 131: dayplan.v1.PlannerService.DeleteTask:output_type -> dayplan.v1.DeleteTaskResponse
-	33,  // 132: dayplan.v1.PlannerService.Undo:output_type -> dayplan.v1.UndoResponse
-	35,  // 133: dayplan.v1.PlannerService.Redo:output_type -> dayplan.v1.RedoResponse
-	37,  // 134: dayplan.v1.PlannerService.WatchChanges:output_type -> dayplan.v1.WatchChangesResponse
-	39,  // 135: dayplan.v1.PlannerService.GetPendingCount:output_type -> dayplan.v1.GetPendingCountResponse
-	41,  // 136: dayplan.v1.PlannerService.WatchPendingCount:output_type -> dayplan.v1.WatchPendingCountResponse
-	43,  // 137: dayplan.v1.PlannerService.LinkTasks:output_type -> dayplan.v1.LinkTasksResponse
-	45,  // 138: dayplan.v1.PlannerService.UnlinkTasks:output_type -> dayplan.v1.UnlinkTasksResponse
-	48,  // 139: dayplan.v1.PlannerService.SearchLinkCandidates:output_type -> dayplan.v1.SearchLinkCandidatesResponse
-	50,  // 140: dayplan.v1.PlannerService.NestTask:output_type -> dayplan.v1.NestTaskResponse
-	52,  // 141: dayplan.v1.PlannerService.UnnestTask:output_type -> dayplan.v1.UnnestTaskResponse
-	54,  // 142: dayplan.v1.PlannerService.SetCollapsed:output_type -> dayplan.v1.SetCollapsedResponse
-	60,  // 143: dayplan.v1.PlannerService.SetReminder:output_type -> dayplan.v1.SetReminderResponse
-	62,  // 144: dayplan.v1.PlannerService.ClearReminder:output_type -> dayplan.v1.ClearReminderResponse
-	64,  // 145: dayplan.v1.PlannerService.WatchReminders:output_type -> dayplan.v1.WatchRemindersResponse
-	56,  // 146: dayplan.v1.PlannerService.SetRecurrence:output_type -> dayplan.v1.SetRecurrenceResponse
-	58,  // 147: dayplan.v1.PlannerService.StopRecurrence:output_type -> dayplan.v1.StopRecurrenceResponse
-	120, // [120:148] is the sub-list for method output_type
-	92,  // [92:120] is the sub-list for method input_type
-	92,  // [92:92] is the sub-list for extension type_name
-	92,  // [92:92] is the sub-list for extension extendee
-	0,   // [0:92] is the sub-list for field type_name
+	0,   // 24: dayplan.v1.AddTaskRequest.priority:type_name -> dayplan.v1.Priority
+	5,   // 25: dayplan.v1.AddTaskResponse.task:type_name -> dayplan.v1.Task
+	7,   // 26: dayplan.v1.AddTaskResponse.series:type_name -> dayplan.v1.Series
+	5,   // 27: dayplan.v1.UpdateTaskRequest.task:type_name -> dayplan.v1.Task
+	74,  // 28: dayplan.v1.UpdateTaskRequest.update_mask:type_name -> google.protobuf.FieldMask
+	5,   // 29: dayplan.v1.UpdateTaskResponse.task:type_name -> dayplan.v1.Task
+	7,   // 30: dayplan.v1.UpdateTaskResponse.series:type_name -> dayplan.v1.Series
+	5,   // 31: dayplan.v1.CompleteTaskResponse.task:type_name -> dayplan.v1.Task
+	5,   // 32: dayplan.v1.CompleteTaskResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 33: dayplan.v1.CompleteTaskResponse.series:type_name -> dayplan.v1.Series
+	5,   // 34: dayplan.v1.UncompleteTaskResponse.task:type_name -> dayplan.v1.Task
+	5,   // 35: dayplan.v1.UncompleteTaskResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 36: dayplan.v1.UncompleteTaskResponse.series:type_name -> dayplan.v1.Series
+	5,   // 37: dayplan.v1.StartTaskResponse.task:type_name -> dayplan.v1.Task
+	5,   // 38: dayplan.v1.StartTaskResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 39: dayplan.v1.StartTaskResponse.series:type_name -> dayplan.v1.Series
+	5,   // 40: dayplan.v1.StopTaskResponse.task:type_name -> dayplan.v1.Task
+	5,   // 41: dayplan.v1.StopTaskResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 42: dayplan.v1.StopTaskResponse.series:type_name -> dayplan.v1.Series
+	0,   // 43: dayplan.v1.SetPriorityRequest.priority:type_name -> dayplan.v1.Priority
+	5,   // 44: dayplan.v1.SetPriorityResponse.task:type_name -> dayplan.v1.Task
+	7,   // 45: dayplan.v1.SetPriorityResponse.series:type_name -> dayplan.v1.Series
+	1,   // 46: dayplan.v1.SetPhaseRequest.phase:type_name -> dayplan.v1.Phase
+	5,   // 47: dayplan.v1.SetPhaseResponse.task:type_name -> dayplan.v1.Task
+	5,   // 48: dayplan.v1.SetPhaseResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 49: dayplan.v1.SetPhaseResponse.series:type_name -> dayplan.v1.Series
+	5,   // 50: dayplan.v1.SetStatusNoteResponse.task:type_name -> dayplan.v1.Task
+	7,   // 51: dayplan.v1.SetStatusNoteResponse.series:type_name -> dayplan.v1.Series
+	72,  // 52: dayplan.v1.MoveTaskRequest.day:type_name -> google.type.Date
+	5,   // 53: dayplan.v1.MoveTaskResponse.task:type_name -> dayplan.v1.Task
+	5,   // 54: dayplan.v1.MoveTaskResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 55: dayplan.v1.MoveTaskResponse.series:type_name -> dayplan.v1.Series
+	5,   // 56: dayplan.v1.DeleteTaskResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 57: dayplan.v1.DeleteTaskResponse.series:type_name -> dayplan.v1.Series
+	5,   // 58: dayplan.v1.UndoResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 59: dayplan.v1.UndoResponse.series:type_name -> dayplan.v1.Series
+	5,   // 60: dayplan.v1.RedoResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 61: dayplan.v1.RedoResponse.series:type_name -> dayplan.v1.Series
+	5,   // 62: dayplan.v1.WatchChangesResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 63: dayplan.v1.WatchChangesResponse.series:type_name -> dayplan.v1.Series
+	2,   // 64: dayplan.v1.LinkTasksRequest.kind:type_name -> dayplan.v1.LinkKind
+	5,   // 65: dayplan.v1.LinkTasksResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 66: dayplan.v1.LinkTasksResponse.series:type_name -> dayplan.v1.Series
+	5,   // 67: dayplan.v1.UnlinkTasksResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 68: dayplan.v1.UnlinkTasksResponse.series:type_name -> dayplan.v1.Series
+	72,  // 69: dayplan.v1.SearchLinkCandidatesRequest.day:type_name -> google.type.Date
+	5,   // 70: dayplan.v1.LinkCandidate.task:type_name -> dayplan.v1.Task
+	47,  // 71: dayplan.v1.SearchLinkCandidatesResponse.candidates:type_name -> dayplan.v1.LinkCandidate
+	5,   // 72: dayplan.v1.NestTaskResponse.task:type_name -> dayplan.v1.Task
+	5,   // 73: dayplan.v1.NestTaskResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 74: dayplan.v1.NestTaskResponse.series:type_name -> dayplan.v1.Series
+	5,   // 75: dayplan.v1.UnnestTaskResponse.task:type_name -> dayplan.v1.Task
+	5,   // 76: dayplan.v1.UnnestTaskResponse.upserted:type_name -> dayplan.v1.Task
+	7,   // 77: dayplan.v1.UnnestTaskResponse.series:type_name -> dayplan.v1.Series
+	5,   // 78: dayplan.v1.SetCollapsedResponse.task:type_name -> dayplan.v1.Task
+	7,   // 79: dayplan.v1.SetCollapsedResponse.series:type_name -> dayplan.v1.Series
+	6,   // 80: dayplan.v1.SetRecurrenceRequest.recurrence:type_name -> dayplan.v1.Recurrence
+	5,   // 81: dayplan.v1.SetRecurrenceResponse.task:type_name -> dayplan.v1.Task
+	7,   // 82: dayplan.v1.SetRecurrenceResponse.series:type_name -> dayplan.v1.Series
+	5,   // 83: dayplan.v1.StopRecurrenceResponse.task:type_name -> dayplan.v1.Task
+	73,  // 84: dayplan.v1.SetReminderRequest.remind_at:type_name -> google.protobuf.Timestamp
+	5,   // 85: dayplan.v1.SetReminderResponse.task:type_name -> dayplan.v1.Task
+	7,   // 86: dayplan.v1.SetReminderResponse.series:type_name -> dayplan.v1.Series
+	5,   // 87: dayplan.v1.ClearReminderResponse.task:type_name -> dayplan.v1.Task
+	7,   // 88: dayplan.v1.ClearReminderResponse.series:type_name -> dayplan.v1.Series
+	65,  // 89: dayplan.v1.WatchRemindersResponse.reminder:type_name -> dayplan.v1.DueReminder
+	72,  // 90: dayplan.v1.DueReminder.day:type_name -> google.type.Date
+	73,  // 91: dayplan.v1.DueReminder.remind_at:type_name -> google.protobuf.Timestamp
+	75,  // 92: dayplan.v1.Recurrence.Weekly.days:type_name -> google.type.DayOfWeek
+	8,   // 93: dayplan.v1.PlannerService.GetSnapshot:input_type -> dayplan.v1.GetSnapshotRequest
+	10,  // 94: dayplan.v1.PlannerService.AddTask:input_type -> dayplan.v1.AddTaskRequest
+	12,  // 95: dayplan.v1.PlannerService.UpdateTask:input_type -> dayplan.v1.UpdateTaskRequest
+	14,  // 96: dayplan.v1.PlannerService.CompleteTask:input_type -> dayplan.v1.CompleteTaskRequest
+	16,  // 97: dayplan.v1.PlannerService.UncompleteTask:input_type -> dayplan.v1.UncompleteTaskRequest
+	18,  // 98: dayplan.v1.PlannerService.StartTask:input_type -> dayplan.v1.StartTaskRequest
+	20,  // 99: dayplan.v1.PlannerService.StopTask:input_type -> dayplan.v1.StopTaskRequest
+	22,  // 100: dayplan.v1.PlannerService.SetPriority:input_type -> dayplan.v1.SetPriorityRequest
+	24,  // 101: dayplan.v1.PlannerService.SetPhase:input_type -> dayplan.v1.SetPhaseRequest
+	26,  // 102: dayplan.v1.PlannerService.SetStatusNote:input_type -> dayplan.v1.SetStatusNoteRequest
+	28,  // 103: dayplan.v1.PlannerService.MoveTask:input_type -> dayplan.v1.MoveTaskRequest
+	30,  // 104: dayplan.v1.PlannerService.DeleteTask:input_type -> dayplan.v1.DeleteTaskRequest
+	32,  // 105: dayplan.v1.PlannerService.Undo:input_type -> dayplan.v1.UndoRequest
+	34,  // 106: dayplan.v1.PlannerService.Redo:input_type -> dayplan.v1.RedoRequest
+	36,  // 107: dayplan.v1.PlannerService.WatchChanges:input_type -> dayplan.v1.WatchChangesRequest
+	38,  // 108: dayplan.v1.PlannerService.GetPendingCount:input_type -> dayplan.v1.GetPendingCountRequest
+	40,  // 109: dayplan.v1.PlannerService.WatchPendingCount:input_type -> dayplan.v1.WatchPendingCountRequest
+	42,  // 110: dayplan.v1.PlannerService.LinkTasks:input_type -> dayplan.v1.LinkTasksRequest
+	44,  // 111: dayplan.v1.PlannerService.UnlinkTasks:input_type -> dayplan.v1.UnlinkTasksRequest
+	46,  // 112: dayplan.v1.PlannerService.SearchLinkCandidates:input_type -> dayplan.v1.SearchLinkCandidatesRequest
+	49,  // 113: dayplan.v1.PlannerService.NestTask:input_type -> dayplan.v1.NestTaskRequest
+	51,  // 114: dayplan.v1.PlannerService.UnnestTask:input_type -> dayplan.v1.UnnestTaskRequest
+	53,  // 115: dayplan.v1.PlannerService.SetCollapsed:input_type -> dayplan.v1.SetCollapsedRequest
+	59,  // 116: dayplan.v1.PlannerService.SetReminder:input_type -> dayplan.v1.SetReminderRequest
+	61,  // 117: dayplan.v1.PlannerService.ClearReminder:input_type -> dayplan.v1.ClearReminderRequest
+	63,  // 118: dayplan.v1.PlannerService.WatchReminders:input_type -> dayplan.v1.WatchRemindersRequest
+	55,  // 119: dayplan.v1.PlannerService.SetRecurrence:input_type -> dayplan.v1.SetRecurrenceRequest
+	57,  // 120: dayplan.v1.PlannerService.StopRecurrence:input_type -> dayplan.v1.StopRecurrenceRequest
+	9,   // 121: dayplan.v1.PlannerService.GetSnapshot:output_type -> dayplan.v1.GetSnapshotResponse
+	11,  // 122: dayplan.v1.PlannerService.AddTask:output_type -> dayplan.v1.AddTaskResponse
+	13,  // 123: dayplan.v1.PlannerService.UpdateTask:output_type -> dayplan.v1.UpdateTaskResponse
+	15,  // 124: dayplan.v1.PlannerService.CompleteTask:output_type -> dayplan.v1.CompleteTaskResponse
+	17,  // 125: dayplan.v1.PlannerService.UncompleteTask:output_type -> dayplan.v1.UncompleteTaskResponse
+	19,  // 126: dayplan.v1.PlannerService.StartTask:output_type -> dayplan.v1.StartTaskResponse
+	21,  // 127: dayplan.v1.PlannerService.StopTask:output_type -> dayplan.v1.StopTaskResponse
+	23,  // 128: dayplan.v1.PlannerService.SetPriority:output_type -> dayplan.v1.SetPriorityResponse
+	25,  // 129: dayplan.v1.PlannerService.SetPhase:output_type -> dayplan.v1.SetPhaseResponse
+	27,  // 130: dayplan.v1.PlannerService.SetStatusNote:output_type -> dayplan.v1.SetStatusNoteResponse
+	29,  // 131: dayplan.v1.PlannerService.MoveTask:output_type -> dayplan.v1.MoveTaskResponse
+	31,  // 132: dayplan.v1.PlannerService.DeleteTask:output_type -> dayplan.v1.DeleteTaskResponse
+	33,  // 133: dayplan.v1.PlannerService.Undo:output_type -> dayplan.v1.UndoResponse
+	35,  // 134: dayplan.v1.PlannerService.Redo:output_type -> dayplan.v1.RedoResponse
+	37,  // 135: dayplan.v1.PlannerService.WatchChanges:output_type -> dayplan.v1.WatchChangesResponse
+	39,  // 136: dayplan.v1.PlannerService.GetPendingCount:output_type -> dayplan.v1.GetPendingCountResponse
+	41,  // 137: dayplan.v1.PlannerService.WatchPendingCount:output_type -> dayplan.v1.WatchPendingCountResponse
+	43,  // 138: dayplan.v1.PlannerService.LinkTasks:output_type -> dayplan.v1.LinkTasksResponse
+	45,  // 139: dayplan.v1.PlannerService.UnlinkTasks:output_type -> dayplan.v1.UnlinkTasksResponse
+	48,  // 140: dayplan.v1.PlannerService.SearchLinkCandidates:output_type -> dayplan.v1.SearchLinkCandidatesResponse
+	50,  // 141: dayplan.v1.PlannerService.NestTask:output_type -> dayplan.v1.NestTaskResponse
+	52,  // 142: dayplan.v1.PlannerService.UnnestTask:output_type -> dayplan.v1.UnnestTaskResponse
+	54,  // 143: dayplan.v1.PlannerService.SetCollapsed:output_type -> dayplan.v1.SetCollapsedResponse
+	60,  // 144: dayplan.v1.PlannerService.SetReminder:output_type -> dayplan.v1.SetReminderResponse
+	62,  // 145: dayplan.v1.PlannerService.ClearReminder:output_type -> dayplan.v1.ClearReminderResponse
+	64,  // 146: dayplan.v1.PlannerService.WatchReminders:output_type -> dayplan.v1.WatchRemindersResponse
+	56,  // 147: dayplan.v1.PlannerService.SetRecurrence:output_type -> dayplan.v1.SetRecurrenceResponse
+	58,  // 148: dayplan.v1.PlannerService.StopRecurrence:output_type -> dayplan.v1.StopRecurrenceResponse
+	121, // [121:149] is the sub-list for method output_type
+	93,  // [93:121] is the sub-list for method input_type
+	93,  // [93:93] is the sub-list for extension type_name
+	93,  // [93:93] is the sub-list for extension extendee
+	0,   // [0:93] is the sub-list for field type_name
 }
 
 func init() { file_dayplan_v1_planner_proto_init() }

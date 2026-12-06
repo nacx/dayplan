@@ -21,6 +21,7 @@ import { Phase, PlannerService, Priority, TaskSchema } from "../gen/dayplan/v1/p
 import { rowActions } from "./actions";
 import { toPbDate } from "./day";
 import { Grace } from "./grace.svelte";
+import { PriorityFilter } from "./priority-filter.svelte";
 import { TaskStore } from "./stores/tasks.svelte";
 
 const today = toPbDate(new Date());
@@ -72,9 +73,11 @@ async function setup(...initial: ReturnType<typeof task>[]) {
   stores.push(store);
   const grace = new Grace();
   const onhide = vi.fn();
-  const actions = rowActions(store, grace, onhide);
+  const prioGrace = new Grace();
+  const prio = { filter: new PriorityFilter(), grace: prioGrace, onhide: vi.fn() };
+  const actions = rowActions(store, grace, onhide, prio);
   const get = (id: string) => store.tasks.get(id)!;
-  return { store, grace, onhide, actions, get, sent };
+  return { store, grace, onhide, prio, actions, get, sent };
 }
 
 /** Lets the store send whatever it queued. */
@@ -271,6 +274,67 @@ describe("rowActions priority", () => {
     const { actions, get } = await setup(task("a", "1", { priority: from }));
     actions.cyclePriority(get("a"), dir);
     expect(get("a").priority).toBe(to);
+  });
+});
+
+describe("rowActions re-prioritise grace", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => vi.useRealTimers());
+
+  it("keeps a filtered row that stops matching for the grace period", async () => {
+    const { actions, get, prio } = await setup(task("a", "1", { priority: Priority.HIGH }));
+    prio.filter.toggle(Priority.HIGH);
+    actions.cyclePriority(get("a"), 1);
+    expect(get("a").priority).toBe(Priority.UNSPECIFIED);
+    expect(prio.grace.leaving.has("a")).toBe(true);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(prio.onhide).toHaveBeenCalledExactlyOnceWith("a");
+    expect(prio.grace.leaving.has("a")).toBe(false);
+  });
+
+  it("cancels the grace period when the row matches again", async () => {
+    const { actions, get, prio } = await setup(task("a", "1", { priority: Priority.HIGH }));
+    prio.filter.toggle(Priority.HIGH);
+    actions.cyclePriority(get("a"), 1);
+    actions.cyclePriority(get("a"), -1);
+    expect(get("a").priority).toBe(Priority.HIGH);
+    expect(prio.grace.leaving.has("a")).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(prio.onhide).not.toHaveBeenCalled();
+  });
+
+  it("starts no grace period with no level", async () => {
+    const { actions, get, prio } = await setup(task("a", "1", { priority: Priority.HIGH }));
+    actions.cyclePriority(get("a"), 1);
+    expect(prio.grace.leaving.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(prio.onhide).not.toHaveBeenCalled();
+  });
+
+  it("restarts the grace period on each press", async () => {
+    const { actions, get, prio } = await setup(task("a", "1", { priority: Priority.HIGH }));
+    prio.filter.toggle(Priority.HIGH);
+    actions.cyclePriority(get("a"), 1); // none
+    await vi.advanceTimersByTimeAsync(400);
+    actions.cyclePriority(get("a"), 1); // low: shown only by the grace, still leaving
+    await vi.advanceTimersByTimeAsync(400);
+    expect(prio.grace.leaving.has("a")).toBe(true);
+    expect(prio.onhide).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(prio.onhide).toHaveBeenCalledExactlyOnceWith("a");
+  });
+
+  it("starts no grace period for a context parent", async () => {
+    const { actions, get, prio } = await setup(
+      task("p", "1", { priority: Priority.LOW }),
+      task("c", "2", { priority: Priority.HIGH, parentId: "p" }),
+    );
+    prio.filter.toggle(Priority.HIGH);
+    actions.cyclePriority(get("p"), 1); // low → medium: it never matched
+    expect(get("p").priority).toBe(Priority.MEDIUM);
+    expect(prio.grace.leaving.has("p")).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(prio.onhide).not.toHaveBeenCalled();
   });
 });
 

@@ -46,6 +46,12 @@ planner data, as tasks and reminders go through the API. Runtime values are impo
 `App.svelte`, which hands them to the lib seams (`windowfit.ts`, `openurl.ts`, `shell.ts`); the
 seams import runtime types only.
 
+`App.svelte` owns the view-wide state and mounts one view, list or grid, over it
+([ADR 0020](adr/0020-calendar-views.md)): the `ViewState`, the `/` text `Filter`, the
+completion `Grace`, and the priority filter's `PriorityFilter` with its own re-prioritise `Grace`
+(`prioGrace`). So both filters survive day steps and view switches, and every view applies them in
+the same order: show completed and grace, then `/`, then the counter's counts, then the priority.
+
 ## Seams
 
 Each seam has one implementation today; the interface exists because a second is plausible.

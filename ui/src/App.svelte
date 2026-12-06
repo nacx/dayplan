@@ -21,10 +21,12 @@
   import { addDays, monthParts } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
+  import { PriorityFilter } from "./lib/priority-filter.svelte";
   import { isTextField } from "./lib/keys";
   import { setOpener } from "./lib/openurl";
   import { Pager } from "./lib/pager.svelte";
-  import type { PriorityCounts } from "./lib/priority";
+  import type { StatusCounts } from "./lib/phase";
+  import { PRIORITY_KEYS, type PriorityCounts } from "./lib/priority";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { Minute } from "./lib/minute.svelte";
   import { wailsShell } from "./lib/shell";
@@ -53,6 +55,10 @@
   // switch of view.
   const grace = new Grace();
   const filter = new Filter();
+  // The counter's priority filter, with its own grace periods: a row re-prioritised out of the
+  // active level stays a moment. A level change ends them.
+  const prioGrace = new Grace();
+  const prio = new PriorityFilter(() => prioGrace.clear());
   // The desktop shell's events (a notification click, the notification permission), behind a
   // seam the views get.
   const shell = wailsShell(Events);
@@ -109,9 +115,10 @@
   });
 
   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
-  // `h` toggles show completed, ←/→ (without Shift, which selects days in a grid) step to the
-  // previous or next day, week or month, `t` back to today, `L`/`w`/`m` show the list, week or
-  // month, Cmd+Z undoes and Cmd+Shift+Z redoes.
+  // `h` toggles show completed, `3`/`2`/`1`/`0` select (or clear) the high, medium, low or no
+  // priority filter like a click on the counter, ←/→ (without Shift, which selects days in a
+  // grid) step to the previous or next day, week or month, `t` back to today, `L`/`w`/`m` show
+  // the list, week or month, Cmd+Z undoes and Cmd+Shift+Z redoes.
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
     if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z") {
@@ -122,6 +129,7 @@
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "h") store.showCompleted = !store.showCompleted;
+    else if (Object.hasOwn(PRIORITY_KEYS, e.key)) prio.toggle(PRIORITY_KEYS[e.key]);
     else if (e.key === "ArrowLeft" && !e.shiftKey) pager.go(-1);
     else if (e.key === "ArrowRight" && !e.shiftKey) pager.go(1);
     else if (e.key === "t") view.home();
@@ -160,6 +168,7 @@
       minute.stop();
       store.stop();
       grace.dispose();
+      prioGrace.dispose();
     };
   });
 </script>
@@ -178,12 +187,14 @@
         {pager}
         {grace}
         {filter}
+        {prio}
+        {prioGrace}
         {shell}
         today={today.date}
         now={minute.date}
       >
-        {#snippet header(priorities: PriorityCounts)}
-          {@render head(null, priorities)}
+        {#snippet header(counts: StatusCounts, priorities: PriorityCounts)}
+          {@render head(counts, priorities)}
         {/snippet}
       </CalendarGrid>
     {:else}
@@ -196,9 +207,11 @@
         dayName={dayName(day, offset)}
         {grace}
         {filter}
+        {prio}
+        {prioGrace}
         {shell}
       >
-        {#snippet header(counts: { open: number; doing: number }, priorities: PriorityCounts)}
+        {#snippet header(counts: StatusCounts, priorities: PriorityCounts)}
           {@render head(counts, priorities)}
         {/snippet}
       </TaskList>
@@ -206,9 +219,10 @@
   {/if}
 </main>
 
-<!-- The header: ‹ the day or period ›, Today when away from it, the list's counts, the open tasks
-     per priority, the view selector and show completed. -->
-{#snippet head(counts: { open: number; doing: number } | null, priorities: PriorityCounts)}
+<!-- The header: ‹ the day or period ›, Today when away from it, the counts by status (whose
+     "N done" toggles show completed), the open tasks per priority (the priority filter) and the
+     view selector. -->
+{#snippet head(counts: StatusCounts, priorities: PriorityCounts)}
   <header class="head">
     <nav class="days" aria-label="Days">
       <button
@@ -247,25 +261,25 @@
         </button>
       {/if}
     </nav>
-    {#if counts}
-      <span class="count">
-        {counts.open} open{#if counts.doing > 0}&nbsp;· <span class="doing">
-            {counts.doing} in progress
-          </span>{/if}
-      </span>
-    {/if}
-    <!-- After the list's counts, or right after the day nav in the grids. -->
-    <PriorityCounter counts={priorities} />
+    <span class="count">
+      {counts.open} open{#if counts.doing > 0}&nbsp;· <span class="doing">
+          {counts.doing} in progress
+        </span>{/if}&nbsp;·
+      <!-- The done count is the show completed toggle; its name keeps the words. -->
+      <button
+        type="button"
+        class="done"
+        aria-label={`Show completed (${counts.done} done)`}
+        title={`${store.showCompleted ? "Hide" : "Show"} completed (h)`}
+        aria-pressed={store.showCompleted}
+        onclick={() => (store.showCompleted = !store.showCompleted)}
+      >
+        {counts.done} done
+      </button>
+    </span>
+    <!-- The priority filter. -->
+    <PriorityCounter counts={priorities} active={prio.level} ontoggle={(p) => prio.toggle(p)} />
     <div class="views"><ViewTabs {view} /></div>
-    <button
-      type="button"
-      class="toggle"
-      aria-pressed={store.showCompleted}
-      onclick={() => (store.showCompleted = !store.showCompleted)}
-    >
-      <span class="switch" aria-hidden="true"><i></i></span>
-      Show completed
-    </button>
   </header>
 {/snippet}
 
@@ -387,46 +401,21 @@
   .doing {
     color: var(--accent);
   }
-  /* The view selector and the show completed switch sit at the right. */
+  /* The view selector sits at the right. */
   .views {
     margin-left: auto;
     display: flex;
   }
-  /* A small switch, quiet until it is on. */
-  .toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: var(--space-1) 6px;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
+  /* "N done", the show completed toggle: a dotted underline at rest, the accent when on. */
+  .done {
+    padding: 1px 3px;
+    margin: 0 -3px;
+    border-radius: 4px;
+    text-decoration: underline dotted var(--text-faint);
+    text-underline-offset: 3px;
   }
-  .switch {
-    position: relative;
-    flex: none;
-    width: 22px;
-    height: 13px;
-    border-radius: 99px;
-    background: var(--text-faint);
-    transition: background var(--motion) var(--ease);
-  }
-  .switch i {
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--surface);
-    transition: transform var(--motion) var(--ease);
-  }
-  .toggle[aria-pressed="true"] {
-    color: var(--text);
-  }
-  .toggle[aria-pressed="true"] .switch {
-    background: var(--accent);
-  }
-  .toggle[aria-pressed="true"] .switch i {
-    transform: translateX(9px);
+  .done[aria-pressed="true"] {
+    color: var(--accent);
+    text-decoration: underline solid currentColor;
   }
 </style>

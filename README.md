@@ -36,6 +36,11 @@ make install
 This builds dayplan and installs it into `~/Applications`. To install it for all users, run
 `make install INSTALL_DIR=/Applications` instead.
 
+On first launch, macOS asks whether Dayplan may send notifications. Allow them to see the
+number of pending tasks on the Dock icon (macOS shows an app's Dock badge only when its
+notifications are allowed) and to get task reminders. You can change this later in System
+Settings → Notifications → Dayplan.
+
 To update, pull the latest changes and run `make install` again. To remove the app, run
 `make uninstall`. Your tasks are kept.
 

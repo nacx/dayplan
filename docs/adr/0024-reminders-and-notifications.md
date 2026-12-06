@@ -61,7 +61,9 @@ unused day-level "snooze" (hide a task until a day) that no command or view ever
   late, and carries the task's ID and day. Completing or deleting the task withdraws it. Snooze
   (10 minutes, 1 hour, until tomorrow 09:00) is a `SetReminder` from the shell's own client ID.
   Permission is asked the first time a reminder is set or comes due, never at launch, and never
-  blocks; the reminder is kept whatever the answer. The bundles default to the Alerts style
+  blocks; the reminder is kept whatever the answer. *(Amended by ADR 0016, issue #47: the Dock
+  badge asks at launch, since macOS hides it without the permission; the reminder flow still
+  asks too, and macOS answers it without a second prompt.)* The bundles default to the Alerts style
   (`NSUserNotificationAlertStyle`). Notifications are optional: when the service can't start (no
   bundle ID, a raw binary) the shell logs it and runs without them.
 - **The UI ↔ shell boundary (amends 0001).** Besides the window, the UI and the shell exchange

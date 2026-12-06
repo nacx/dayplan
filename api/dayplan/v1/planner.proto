@@ -692,6 +692,9 @@ message AddTaskRequest {
     (buf.validate.field).string.uuid = true,
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
   ];
+  // Optional priority of the new task. Omitted or PRIORITY_UNSPECIFIED means no priority (as
+  // before this field existed); an undefined value is INVALID_ARGUMENT.
+  Priority priority = 7 [(buf.validate.field).enum.defined_only = true];
 }
 
 // AddTaskResponse is the outcome of AddTask.

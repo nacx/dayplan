@@ -450,6 +450,34 @@ export async function seedComplete(page: Page, id: string): Promise<void> {
   await rpc(page, "CompleteTask", { clientId: SEED, taskId: id });
 }
 
+/** A task's priority level, as the rows and the counter name it. */
+export type Level = "none" | "low" | "medium" | "high";
+
+/** Each level as the API's Priority enum JSON. */
+const PRIORITY: Record<Level, string> = {
+  none: "PRIORITY_UNSPECIFIED",
+  low: "PRIORITY_LOW",
+  medium: "PRIORITY_MEDIUM",
+  high: "PRIORITY_HIGH",
+};
+
+/** Sets a task's priority through the API. */
+export async function seedPriority(page: Page, id: string, level: Level): Promise<void> {
+  await rpc(page, "SetPriority", { clientId: SEED, taskId: id, priority: PRIORITY[level] });
+}
+
+/** Adds a task through the API on `day` (or today) with `level`, and returns its ID. */
+export async function seedWith(
+  page: Page,
+  title: string,
+  level: Level,
+  day?: string,
+): Promise<string> {
+  const id = await seedTask(page, title, day);
+  if (level !== "none") await seedPriority(page, id, level);
+  return id;
+}
+
 /** Links `dependent` to `prereq` through the API: "dependent <kind> prereq". */
 export async function seedLink(
   page: Page,

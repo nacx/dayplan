@@ -24,15 +24,21 @@
 //   unless its title is being edited; the title is the row's `.title` element (an `input.title`
 //   while editing);
 // - the empty ring of a row without a priority is an SVG `circle` with no fill and a stroke;
-// - the counter is the group "Open tasks by priority" in the header, with one image per level
-//   carrying `data-priority="high|medium|low"`, named such as "2 high priority open tasks", and
-//   the number as its text; it renders nothing when all three counts are 0.
+// - the counter is the group "Filter by priority" in the header, with one button per level
+//   carrying `data-priority="high|medium|low|none"`, named such as "Filter by high priority: 2
+//   open tasks", and the number as its text; it renders nothing when all four counts are 0 and no
+//   level is active. priority-filter made the counter the priority filter: it supersedes AC-12's
+//   hiding (a "none" level now counts tasks without a priority) and AC-13's "quiet" counter (each
+//   level is a button), and renames the levels; see priority-filter.spec.ts.
 import type { Locator, Page } from "@playwright/test";
 import {
   cell,
   cellRow,
   cellRows,
+  counter,
+  counterLevel,
   FRI,
+  levelName,
   listRows,
   MON,
   open,
@@ -48,35 +54,17 @@ import {
   SEED,
   seedComplete,
   seedLink,
+  seedPriority,
   seedSubtask,
-  seedTask,
+  seedWith,
   selectRow,
   setDelay,
   settled,
   test,
 } from "./fixtures";
 
-type Level = "none" | "low" | "medium" | "high";
-type Counts = { high: number; medium: number; low: number };
-
-const PRIORITY: Record<Level, string> = {
-  none: "PRIORITY_UNSPECIFIED",
-  low: "PRIORITY_LOW",
-  medium: "PRIORITY_MEDIUM",
-  high: "PRIORITY_HIGH",
-};
-
-/** Sets a task's priority through the API. */
-async function seedPriority(page: Page, id: string, level: Level): Promise<void> {
-  await rpc(page, "SetPriority", { clientId: SEED, taskId: id, priority: PRIORITY[level] });
-}
-
-/** Adds a task through the API on `day` with `level`, and returns its ID. */
-async function seedWith(page: Page, title: string, level: Level, day?: string): Promise<string> {
-  const id = await seedTask(page, title, day);
-  if (level !== "none") await seedPriority(page, id, level);
-  return id;
-}
+/** The counter's levels; `none` (priority-filter) is checked only when given. */
+type Counts = { high: number; medium: number; low: number; none?: number };
 
 /** Marks a task in progress through the API. */
 async function seedStart(page: Page, id: string): Promise<void> {
@@ -176,28 +164,15 @@ function aligned(xs: number[], what: string): void {
   ).toBeLessThanOrEqual(1);
 }
 
-/** The header's per-priority counter. */
-function counter(page: Page): Locator {
-  return page.locator("header").getByRole("group", { name: "Open tasks by priority" });
-}
-
-/** One level of the counter. */
-function level(page: Page, l: keyof Counts): Locator {
-  return counter(page).locator(`[data-priority="${l}"]`);
-}
-
-/** The accessible name of a counter level: "2 high priority open tasks". */
-function levelName(n: number, l: keyof Counts): string {
-  return `${n} ${l} priority open task${n === 1 ? "" : "s"}`;
-}
-
-/** Asserts the counter shows all three levels with these counts. */
+/** Asserts the counter shows the levels with these counts (none only when given). */
 async function expectCounts(page: Page, c: Counts, timeout?: number): Promise<void> {
   await expect(counter(page)).toBeVisible({ timeout });
-  for (const l of ["high", "medium", "low"] as const) {
-    await expect(level(page, l)).toHaveRole("img", { timeout });
-    await expect(level(page, l)).toHaveAccessibleName(levelName(c[l], l), { timeout });
-    await expect(level(page, l)).toHaveText(String(c[l]), { timeout });
+  for (const l of ["high", "medium", "low", "none"] as const) {
+    const n = c[l];
+    if (n === undefined) continue;
+    await expect(counterLevel(page, l)).toHaveRole("button", { timeout });
+    await expect(counterLevel(page, l)).toHaveAccessibleName(levelName(n, l), { timeout });
+    await expect(counterLevel(page, l)).toHaveText(String(n), { timeout });
   }
 }
 
@@ -577,7 +552,7 @@ test("AC-8: the counter counts the open tasks of the day list", async ({ page })
   await page.keyboard.press("h"); // show completed
   await expect(listRows(page).filter({ hasText: "Done high" })).toHaveCount(1);
   await expect(listRows(page).filter({ hasText: "Low carried" })).toHaveCount(1);
-  await expectCounts(page, { high: 2, medium: 1, low: 3 });
+  await expectCounts(page, { high: 2, medium: 1, low: 3, none: 1 });
 });
 
 // AC-9: the week counts a task shown twice (carried over into today) once; the month counts the
@@ -682,8 +657,9 @@ test("AC-11: the counter updates in place", async ({ page }) => {
   expect(navigations, "no reload").toBe(1);
 });
 
-// AC-12: no counter when the open tasks have no priority or there are none; with only high tasks
-// the counter shows all three levels, medium 0 and low 0.
+// AC-12: no counter when there are no open tasks; with only high tasks the counter shows every
+// level, medium, low and none 0. Revised by priority-filter: open tasks without a priority count
+// as "none", so a day of only those shows the counter.
 test("AC-12: the counter hides when empty and keeps its positions", async ({ page }) => {
   const doneHigh = await seedWith(page, "Done high", "high", TUE);
   await seedComplete(page, doneHigh);
@@ -691,12 +667,12 @@ test("AC-12: the counter hides when empty and keeps its positions", async ({ pag
   await seedWith(page, "Only high", "high", WED);
   await open(page);
 
-  // Today: open tasks without a priority, and a done high one (shown or not).
+  // Today: an open task without a priority, and a done high one (shown or not).
   await expect(listRows(page)).toHaveText(["No priority"]);
-  await expect(counter(page)).toHaveCount(0);
+  await expectCounts(page, { high: 0, medium: 0, low: 0, none: 1 });
   await page.keyboard.press("h");
   await expect(listRows(page).filter({ hasText: "Done high" })).toHaveCount(1);
-  await expect(counter(page)).toHaveCount(0);
+  await expectCounts(page, { high: 0, medium: 0, low: 0, none: 1 });
   await page.keyboard.press("h");
 
   // A day with no tasks at all (Monday, nothing carried from it).
@@ -708,68 +684,34 @@ test("AC-12: the counter hides when empty and keeps its positions", async ({ pag
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await expect(listRows(page)).toHaveText(["Only high"]);
-  await expectCounts(page, { high: 1, medium: 0, low: 0 });
-  // All three levels sit in a stable order: high, medium, low.
+  await expectCounts(page, { high: 1, medium: 0, low: 0, none: 0 });
+  // All four levels sit in a stable order: high, medium, low, none.
   const xs = await Promise.all(
-    (["high", "medium", "low"] as const).map(async (l) => (await level(page, l).boundingBox())!.x),
+    (["high", "medium", "low", "none"] as const).map(
+      async (l) => (await counterLevel(page, l).boundingBox())!.x,
+    ),
   );
   expect(xs[0]).toBeLessThan(xs[1]);
   expect(xs[1]).toBeLessThan(xs[2]);
+  expect(xs[2]).toBeLessThan(xs[3]);
 });
 
-// AC-13: clicking the counter does nothing and Tab never focuses it; each level has its
-// accessible name; its colours are the dots' colours in light and dark mode.
-test("AC-13: the counter is quiet and accessible", async ({ page }) => {
+// AC-13: each level has its accessible name; its colours are the dots' colours in light and dark
+// mode. priority-filter supersedes the rest of AC-13 ("clicking does nothing, Tab never focuses
+// it"): each level is now a filter button (priority-filter AC-15, priority-filter.spec.ts).
+test("AC-13: the counter is accessible", async ({ page }) => {
   await seedWith(page, "High one", "high", TUE);
   await seedWith(page, "High two", "high", TUE);
   await seedWith(page, "Medium one", "medium", TUE);
   await seedWith(page, "Low one", "low", TUE);
-  let writes = 0;
-  page.on("request", (r) => {
-    if (
-      r.url().includes("/dayplan.v1.PlannerService/") &&
-      !/GetSnapshot|Watch|Pending/.test(r.url())
-    ) {
-      writes++;
-    }
-  });
   await open(page);
-  await expectCounts(page, { high: 2, medium: 1, low: 1 });
-  await expect(counter(page).getByRole("img", { name: "2 high priority open tasks" })).toHaveCount(
-    1,
-  );
-  await expect(counter(page).getByRole("img", { name: "1 medium priority open task" })).toHaveCount(
-    1,
-  );
-
-  // A click on each level changes nothing.
-  await selectRow(page, "Medium one");
-  const url = page.url();
-  writes = 0;
-  for (const l of ["high", "medium", "low"] as const) {
-    await level(page, l).click();
-    await expect(selectedRow(page)).toContainText("Medium one");
-    await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    const focusedInside = await counter(page).evaluate((g) => g.contains(document.activeElement));
-    expect(focusedInside, `click on ${l} focuses the counter`).toBe(false);
-  }
-  expect(page.url()).toBe(url);
-  expect(writes, "requests sent by a click on the counter").toBe(0);
-  await expectCounts(page, { high: 2, medium: 1, low: 1 });
-
-  // Nothing in it is focusable, and Tab through the window never lands in it.
-  expect(
-    await counter(page).evaluate(
-      (g) => g.querySelectorAll("button, a[href], input, select, textarea, [tabindex]").length,
-    ),
-  ).toBe(0);
-  await page.locator("body").click({ position: { x: 1, y: 1 } });
-  for (let i = 0; i < 40; i++) {
-    await page.keyboard.press("Tab");
-    const inside = await counter(page).evaluate((g) => g.contains(document.activeElement));
-    expect(inside, `Tab #${i + 1} focused the counter`).toBe(false);
-  }
+  await expectCounts(page, { high: 2, medium: 1, low: 1, none: 0 });
+  await expect(
+    counter(page).getByRole("button", { name: "Filter by high priority: 2 open tasks" }),
+  ).toHaveCount(1);
+  await expect(
+    counter(page).getByRole("button", { name: "Filter by medium priority: 1 open task" }),
+  ).toHaveCount(1);
 
   // Colours: each level's dot is drawn in its priority's dot colour, light and dark.
   const titles = { high: "High one", medium: "Medium one", low: "Low one" } as const;
@@ -777,7 +719,7 @@ test("AC-13: the counter is quiet and accessible", async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     for (const l of ["high", "medium", "low"] as const) {
       const want = await dotColour(page, dot(listRows(page).filter({ hasText: titles[l] })));
-      expect(await levelColour(page, level(page, l)), `${scheme} ${l}`).toBe(want);
+      expect(await levelColour(page, counterLevel(page, l)), `${scheme} ${l}`).toBe(want);
     }
   }
 });

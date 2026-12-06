@@ -257,6 +257,9 @@ type AddTask struct {
 	// task, and an After that is a subtask is ErrPrecondition. A collapsed parent stays
 	// collapsed (only NestTask expands).
 	Parent domain.ID
+	// Priority is the new task's priority; the zero value is no priority. An undefined value is
+	// ErrInvalid.
+	Priority domain.Priority
 }
 
 // UpdateTask is the command to change the free-text fields of a task.

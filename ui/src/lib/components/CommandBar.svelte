@@ -34,6 +34,7 @@
     onindent,
     onfocus,
     onleave,
+    onclear,
   }: {
     filter: Filter;
     /** How the day reads in a sentence: "today", "Fri, Dec 4". */
@@ -50,6 +51,11 @@
     onfocus: () => void;
     /** ↓/Enter (to the first row) or ↑ (to the last) left the bar. */
     onleave: (to: "first" | "last") => void;
+    /**
+     * Esc cleared a filter or an empty bar (not a new task's text): the view's other filters
+     * (the priority filter) clear too.
+     */
+    onclear: () => void;
   } = $props();
 
   let input: HTMLInputElement;
@@ -85,7 +91,8 @@
   /**
    * Keys on the bar: ↓ goes to the first row (also while filtering), ↑ on an empty bar to the
    * last one, and Esc clears the bar (text and filter) but keeps it focused: the bar, empty and
-   * ready to type, is where a run of Esc presses always ends.
+   * ready to type, is where a run of Esc presses always ends. Esc on a filter or an empty bar
+   * also runs `onclear` (the priority filter); Esc on a new task's text only clears the text.
    */
   function keydown(e: KeyboardEvent) {
     if (e.isComposing) return;
@@ -96,7 +103,9 @@
     }
     if (e.key === "Escape") {
       e.preventDefault();
+      const typing = !filter.filtering && filter.draft !== "";
       filter.clear();
+      if (!typing) onclear();
       return;
     }
     if (e.key === "Backspace" && filter.filtering && !filter.draft) {

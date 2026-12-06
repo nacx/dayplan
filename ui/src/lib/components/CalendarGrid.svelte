@@ -34,7 +34,7 @@
 -->
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from "svelte";
-  import type { Task } from "../../gen/dayplan/v1/planner_pb";
+  import { Priority, type Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
   import { dayKey, isoWeek, startOfWeek, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
@@ -64,7 +64,9 @@
   import StatusMenu from "./StatusMenu.svelte";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
+  import type { PriorityFilter } from "../priority-filter.svelte";
   import type { ShellBridge } from "../shell";
+  import { statusCounts, type StatusCounts } from "../phase";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import type { Pager } from "../pager.svelte";
   import type { PageDir, ViewState } from "../view.svelte";
@@ -75,6 +77,8 @@
     pager,
     grace,
     filter,
+    prio,
+    prioGrace,
     today,
     now,
     shell,
@@ -86,23 +90,34 @@
     pager: Pager;
     grace: Grace;
     filter: Filter;
+    /** The counter's priority filter, shared by every view. */
+    prio: PriorityFilter;
+    /** The re-prioritise grace periods of the priority filter, shared by every view. */
+    prioGrace: Grace;
     /** The current day. */
     today: Date;
     /** The current minute: reminder chips read it. */
     now: Date;
     /** The desktop shell: the reminder picker asks it whether notifications are on. */
     shell: ShellBridge;
-    /** The view's header, shown below the bar; given the period's open tasks per priority. */
-    header: Snippet<[PriorityCounts]>;
+    /**
+     * The view's header, shown below the bar; given the period's tasks by status (completed ones
+     * included, whatever show completed is) and its open tasks shown per priority.
+     */
+    header: Snippet<[StatusCounts, PriorityCounts]>;
   } = $props();
 
-  /** The cells of `days`, in grid order: each day, its key and its rows (forDay, filtered). */
+  /** Whether a task passes the priority filter (a row in its re-prioritise grace still does). */
+  const prioHit = (t: Task) => prio.matches(t, prioGrace.leaving);
+  /**
+   * The cells of `days`, in grid order: each day, its key, its rows after the `/` filter
+   * (`textRows`: the counts read these) and the rows shown (`rows`: the priority filter too).
+   */
   const cellsOf = (days: Date[]) =>
-    days.map((date) => ({
-      date,
-      day: dayKey(toPbDate(date)),
-      rows: store.forDay(date, grace.leaving, today).filter(filter.matches),
-    }));
+    days.map((date) => {
+      const textRows = store.forDay(date, grace.leaving, today).filter(filter.matches);
+      return { date, day: dayKey(toPbDate(date)), textRows, rows: textRows.filter(prioHit) };
+    });
   /** The cells shown, in grid order. */
   const cells = $derived(cellsOf(view.period.days));
   /** The renderings that are a second one of a task shown in two cells. */
@@ -179,14 +194,28 @@
     capRows(rows, view.mode === "month" && expandedWeek !== weekOf(day) ? MONTH_CAP : null).shown;
   /** The focused day's rows on screen. */
   const shownRows = $derived(onScreen(focusedRows, view.focused));
-  /** The tasks shown in the period's cells, each once (an echo or a row under the cap counts). */
+  /**
+   * The tasks the period's cells show before the priority filter, each once (an echo or a row
+   * under the cap counts): the counter's counts ignore the active level.
+   */
   const periodUnique = $derived(
-    new Map(cells.flatMap((c) => c.rows.map((t) => [t.id, t] as const))),
+    new Map(cells.flatMap((c) => c.textRows.map((t) => [t.id, t] as const))),
   );
-  /** How many tasks the period's cells show. */
-  const periodTasks = $derived(periodUnique.size);
+  /** How many tasks the period's cells show (both filters). */
+  const periodTasks = $derived([...periodUnique.values()].filter(prioHit).length);
   /** The period's open tasks per priority, for the header's counter. */
   const priorities = $derived(priorityCounts(periodUnique.values()));
+  /**
+   * The period's top-level tasks by status, each once, for the header's counts: like the list's,
+   * without the filter and with completed ones whatever show completed is.
+   */
+  const counts = $derived(
+    statusCounts(
+      new Map(
+        view.period.days.flatMap((d) => store.dayOrder(d, today).map((t) => [t.id, t] as const)),
+      ).values(),
+    ),
+  );
   /** The key hints below the grid. */
   const hints = $derived<Hint[]>([
     { keys: ["↑", "↓"], label: "select" },
@@ -206,6 +235,7 @@
     { keys: ["t"], label: "today" },
     { keys: ["L", "w", "m"], label: "view" },
     { keys: ["/"], label: "filter" },
+    { keys: ["3", "2", "1", "0"], label: "filter priority" },
   ]);
 
   /** Expands the week starting `monday`, or collapses it if it is the expanded one. */
@@ -496,7 +526,15 @@
     if (task && isDone(task) && !store.showCompleted) leave(id);
   }
 
-  const actions = $derived(rowActions(store, grace, hide));
+  /** A row's re-prioritise grace ends; if the priority filter hides it, the selection moves on. */
+  function hidePrio(id: string) {
+    const task = focusedRows.find((t) => t.id === id);
+    if (task && prio.leaves(task)) leave(id);
+  }
+
+  const actions = $derived(
+    rowActions(store, grace, hide, { filter: prio, grace: prioGrace, onhide: hidePrio }),
+  );
 
   /** A day's full order, for planMove: another day's block shows only part of it. */
   const dayTasks: DayTasks = (d) => store.dayTasks(d);
@@ -596,10 +634,13 @@
     }),
   );
 
+  /** The priority a new task gets: the active filter's level, so it stays shown (AC-12). */
+  const level = () => prio.level ?? Priority.UNSPECIFIED;
+
   /** Adds a task to the end of the focused day (the bar). */
   function add(title: string) {
     const trimmed = title.trim();
-    if (trimmed) store.add(trimmed, view.focused);
+    if (trimmed) store.add(trimmed, view.focused, undefined, undefined, level());
   }
 
   /** Opens the focused day's new-task line, below row `after` (null: at the end of the day). */
@@ -621,7 +662,8 @@
   function submitLine(day: Date, title: string) {
     const trimmed = title.trim();
     if (!trimmed || !adding) return;
-    adding = { ...adding, after: store.add(trimmed, day, adding.after ?? undefined) };
+    const after = adding.after ?? undefined;
+    adding = { ...adding, after: store.add(trimmed, day, after, undefined, level()) };
   }
 
   /**
@@ -743,9 +785,13 @@
           expandedId = null;
           break;
         }
-        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filter
-        // stays while a row is selected, so Esc from a match returns to the filter.
-        if (!task) filter.clear();
+        // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filters
+        // stay while a row is selected, so Esc from a match returns to the filter; with no row
+        // selected Esc clears both the `/` and the priority filter.
+        if (!task) {
+          filter.clear();
+          prio.clear();
+        }
         focusBar();
         break;
       default:
@@ -768,6 +814,7 @@
   }}
   onleave={(to) =>
     (view.selectedId = (to === "first" ? shownRows[0] : shownRows.at(-1))?.id ?? null)}
+  onclear={() => prio.clear()}
 />
 
 <!-- The capture runs before the picker's own (it mounts later), while the picker is still open. -->
@@ -777,7 +824,7 @@
   onpointerdowncapture={() => (pressedOn = statusing?.id ?? null)}
 />
 
-{@render header(priorities)}
+{@render header(counts, priorities)}
 
 {#snippet dayCell(c: (typeof cells)[number], week: string)}
   {@const isMonth = view.mode === "month"}

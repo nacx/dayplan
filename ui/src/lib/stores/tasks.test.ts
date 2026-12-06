@@ -794,7 +794,7 @@ function fakeCore(initial: Task[]) {
   };
   const handlers: Partial<ServiceImpl<typeof PlannerService>> = {
     addTask: (req) => {
-      const t = task(req.taskId, "9", req.title);
+      const t = { ...task(req.taskId, "9", req.title), priority: req.priority };
       const parent = tasks.get(req.parentTaskId);
       if (req.parentTaskId && (!parent || parent.phase === Phase.DONE))
         throw precondition("parent");
@@ -1974,6 +1974,25 @@ describe("TaskStore subtasks", () => {
       { taskId: n, parentTaskId: "p", day: tomorrow },
       { taskId: m, parentTaskId: "p", afterTaskId: "s1" },
     ]);
+    store.stop();
+  });
+
+  it("add with a priority predicts it and sends it in the one add", async () => {
+    const { store, sent, matchesCore, core } = await setup(seed());
+    const h = store.add("H", new Date(), undefined, undefined, Priority.HIGH);
+    const s = store.add("S", new Date(), undefined, "p", Priority.LOW);
+    const n = store.add("N");
+    expect(store.tasks.get(h)?.priority).toBe(Priority.HIGH);
+    expect(store.tasks.get(s)?.priority).toBe(Priority.LOW);
+    expect(store.tasks.get(n)?.priority).toBe(Priority.UNSPECIFIED);
+    await matchesCore();
+    expect(sent.addTask).toMatchObject([
+      { taskId: h, priority: Priority.HIGH },
+      { taskId: s, parentTaskId: "p", priority: Priority.LOW },
+      { taskId: n, priority: Priority.UNSPECIFIED },
+    ]);
+    expect(store.tasks.get(h)?.priority).toBe(Priority.HIGH);
+    expect(core.undo).toHaveLength(3); // one step per add
     store.stop();
   });
 

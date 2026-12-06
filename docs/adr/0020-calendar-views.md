@@ -35,6 +35,9 @@ the keyboard path to another day is scheduling's date popover (#9), which isn't 
   `Grace` and one `Filter`, and mounts exactly one view, list or grid, over them. Only the mounted
   view registers row keys and a drag monitor. Row intents (`rowActions`), the command bar and the
   new-task line are shared by the list and the grid cells.
+  - *Amended by the priority filter (#30):* `App` also owns a `PriorityFilter` and a second
+    `Grace` (`prioGrace`, the re-prioritise grace period), for the same reason: view-wide state
+    survives view switches. See [architecture.md](../architecture.md).
 - **Grids.** Weeks start on Monday. The week view shows seven columns; the focused day's column
   is wide and renders full rows, the others render `compact` rows. The month view shows day cards
   in full weeks with an ISO week-number column and narrower weekends; a card shows at most 4 rows,

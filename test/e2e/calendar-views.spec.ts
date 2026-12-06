@@ -886,6 +886,37 @@ test("tasks are added in a cell", async ({ page }) => {
   await expect(cellRows(page, FRI)).toHaveText(["Pack", "Charge camera"]);
 });
 
+// Every view's header counts its tasks by status, completed ones included whatever show
+// completed is: the list its day, the week and month their period. The "N done" count is the
+// show completed toggle.
+test("the header counts open, in progress and done tasks in every view", async ({ page }) => {
+  const done = await seedTask(page, "Done task", TUE);
+  const started = await seedTask(page, "Started task", TUE);
+  await seedTask(page, "Open task", TUE);
+  await seedTask(page, "Wednesday task", WED);
+  await seedTask(page, "Later task", "2026-12-20");
+  await seedComplete(page, done);
+  await rpc(page, "StartTask", { clientId: SEED, taskId: started });
+  await open(page);
+  const counts = header(page).locator(".count");
+  const toggle = page.getByRole("button", { name: "Show completed" });
+
+  await expect(counts).toHaveText(/^1 open\s·\s1 in progress\s·\s1 done$/);
+  await page.keyboard.press("w");
+  await expect(counts).toHaveText(/^2 open\s·\s1 in progress\s·\s1 done$/);
+  await page.keyboard.press("m");
+  await expect(counts).toHaveText(/^3 open\s·\s1 in progress\s·\s1 done$/);
+
+  await expect(toggle).toHaveAccessibleName("Show completed (1 done)");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(cellRow(page, TUE, "Done task")).toBeVisible();
+  await expect(counts).toHaveText(/^3 open\s·\s1 in progress\s·\s1 done$/);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(cellRow(page, TUE, "Done task")).toHaveCount(0);
+});
+
 // AC-26: h in week view shows completed tasks dimmed in place, in week, month and list alike,
 // and hiding them hides them in each; a task completed in a cell with the setting off stays for
 // the grace period, then hides.

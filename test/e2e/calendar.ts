@@ -40,7 +40,7 @@
 //   the same days and rows, so the helpers below that find cells, rows or regions look inside the
 //   live page only.
 import type { Locator, Page } from "@playwright/test";
-import { expect, SEED } from "./fixtures";
+import { expect, SEED, type Level } from "./fixtures";
 
 /** Days of the week containing NOW (Tuesday 1 December 2026), Monday to Sunday. */
 export const MON = "2026-11-30";
@@ -86,9 +86,24 @@ export function tab(page: Page, name: "List view" | "Week view" | "Month view"):
   return page.getByRole("tablist", { name: "View" }).getByRole("tab", { name });
 }
 
-/** The header (period label, ‹ ›, Today, the view selector, show completed). */
+/** The header (period label, ‹ ›, Today, the counts with show completed, the view selector). */
 export function header(page: Page): Locator {
   return page.locator("header");
+}
+
+/** The header's per-priority counter: the priority filter (spec priority-filter). */
+export function counter(page: Page): Locator {
+  return header(page).getByRole("group", { name: "Filter by priority" });
+}
+
+/** One level of the counter. */
+export function counterLevel(page: Page, l: Level): Locator {
+  return counter(page).locator(`[data-priority="${l}"]`);
+}
+
+/** The accessible name of a counter level: "Filter by high priority: 2 open tasks". */
+export function levelName(n: number, l: Level): string {
+  return `Filter by ${l === "none" ? "no" : l} priority: ${n} open task${n === 1 ? "" : "s"}`;
 }
 
 /** The shown page: the list's rows, the week's columns or the month's weeks (not a peek). */

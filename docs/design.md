@@ -10,8 +10,14 @@ components use tokens, never raw values.
   of 720 px so lines stay readable. The week and month grids are the exception: seven columns
   need the width, so they use the whole window.
 - **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
-  leading `/` filters the list in place. Below it, a small uppercase date header with the open
-  count and the show-completed toggle, then the rows and a footer of key hints.
+  leading `/` filters the list in place. Below it, a small uppercase date header with the counts
+  ("5 open · 1 in progress · 2 done"), the open tasks per priority (high, medium, low and none,
+  as dots with numbers), then the rows and a footer of key hints. "N done" is the
+  show-completed toggle: a dotted underline at rest, the accent while completed tasks show. The
+  per-priority counter is also the priority filter: a click on a level (or its key, `3` `2` `1`
+  `0`) shows only that level's rows in every view, and a second one clears it. The active level
+  is a quiet `--surface-selected` pill and the others fade; the counts ignore it, so each tells
+  what selecting it would show.
 - **Color.** Graphite neutrals, one orange accent, light and dark themes via
   `prefers-color-scheme`. Hover is a tint, not a border; the selected row is a tint plus a short
   accent bar. No focus rings on the bar, rows, title edits or notes: the caret is the cue.
@@ -84,13 +90,15 @@ components use tokens, never raw values.
 
 ## Views
 
-A glyph selector at the right of the header, before the show-completed toggle, switches between
+A glyph selector at the right of the header switches between
 the day list, the week and the month, and the choice is remembered. It is three small icon
 toggles (list, week and month glyphs, stroked like the row glyphs), not text tabs: the current
 one is `--surface-selected` with the accent, the others muted with a hover tint. Their tooltips
 name the key ("List view (L)"). In a grid, the header shows the period instead of the day: the
 week's range ("Nov 30 – Dec 6, 2026") or, in the month, its title at 22 px / 600 with a muted
-year. ‹ › step a whole week or month, and "Today" comes back to it.
+year. ‹ › step a whole week or month, and "Today" comes back to it. Every view shows the same
+counts, over its day or period: the top-level tasks open, in progress and done (completed ones
+counted whatever show completed is, the filter ignored).
 
 - **Swipe paging.** A two-finger horizontal swipe turns one page (a day, a week or a month),
   however long or fast it is. The page follows the fingers, with its neighbour beside it, and
@@ -196,15 +204,16 @@ on its next cadence day, and undo removes it.
 
 Everywhere, outside a text field:
 
-| Key                         | Action                             |
-| --------------------------- | ---------------------------------- |
-| `Shift+L`                   | List view                          |
-| `w`                         | Week view                          |
-| `m`                         | Month view                         |
-| ← / → or a two-finger swipe | Previous / next day, week or month |
-| `t`                         | Back to today                      |
-| `h`                         | Show or hide completed tasks       |
-| ⌘Z / ⌘⇧Z                    | Undo / redo                        |
+| Key                         | Action                                                     |
+| --------------------------- | ---------------------------------------------------------- |
+| `Shift+L`                   | List view                                                  |
+| `w`                         | Week view                                                  |
+| `m`                         | Month view                                                 |
+| ← / → or a two-finger swipe | Previous / next day, week or month                         |
+| `t`                         | Back to today                                              |
+| `h`                         | Show or hide completed tasks                               |
+| `3` / `2` / `1` / `0`       | Filter by high / medium / low / no priority (again clears) |
+| ⌘Z / ⌘⇧Z                    | Undo / redo                                                |
 
 In the week and month grids, the row keys act on the focused day's cell, as the list's act on its
 rows (the list has a few more, below):
@@ -227,7 +236,7 @@ rows (the list has a few more, below):
 | `Shift+R`             | Repeat the task: open the repeat popover (top-level tasks)                                                        |
 | ⌘⌫                    | Delete the task                                                                                                   |
 | `/`                   | Filter, across every view                                                                                         |
-| `Esc`                 | Collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar |
+| `Esc`                 | Collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar; with no row selected, also clear the `/` and priority filters (as Esc in the bar does, unless it holds a new task's text) |
 
 The list also has:
 
