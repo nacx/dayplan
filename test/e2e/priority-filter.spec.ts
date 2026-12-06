@@ -16,7 +16,8 @@
 
 // Filter tasks by priority (priority-filter, list view): the header's per-priority counter is
 // the filter. A click on a level, or its digit key (3 high, 2 medium, 1 low, 0 none), shows only
-// that level's rows; again clears it. The counts ignore the active level. Week and month, Esc,
+// that level's rows; again clears it. The counts ignore the active level. A row re-prioritised
+// out of the level stays for the grace period; a task added gets the level. Week and month, Esc,
 // navigation, `/` and the reminder reveal are covered by the later slices' tests.
 //
 // What these specs rely on in the UI, besides calendar.ts's contract:
@@ -37,6 +38,7 @@ import {
   listRows,
   MON,
   open,
+  selectedRow,
   TUE,
   WED,
 } from "./calendar";
@@ -44,6 +46,8 @@ import {
   expect,
   expectTitles,
   type Level,
+  pbDate,
+  rpc,
   seedComplete,
   seedPriority,
   seedSubtask,
@@ -87,6 +91,22 @@ async function expectPressed(page: Page, active: Level | null): Promise<void> {
 /** The list's empty line. */
 function empty(page: Page): Locator {
   return page.locator('[data-page="live"] p.empty');
+}
+
+/** The priority dot of the live list's row `title`. */
+function dot(page: Page, t: string): Locator {
+  return listRow(page, t).getByRole("button", { name: /^Priority: / });
+}
+
+/** Task `t`'s priority on today as the core has it ("PRIORITY_HIGH"; absent for none). */
+async function corePriority(page: Page, t: string): Promise<string | undefined> {
+  const res = await rpc<{ tasks?: { title: string; priority?: string }[] }>(page, "GetSnapshot", {
+    from: pbDate(TUE),
+    to: pbDate(TUE),
+  });
+  const task = res.tasks?.find((x) => x.title === t);
+  if (!task) throw new Error(`no task "${t}" on ${TUE}`);
+  return task.priority;
 }
 
 /** The live list's title text of row `title`. */
@@ -226,6 +246,95 @@ test("AC-10: done tasks follow show completed", async ({ page }) => {
 
   await page.keyboard.press("h");
   await expectTitles(listRows(page), ["Open high"]);
+});
+
+// AC-11: with high active, `p` on a high row makes it none: it stays, with its new dot, for the
+// grace period, then hides; `p` again within the grace keeps it; Cmd+Z after it hid brings it
+// back as high. The selection moves off the row as it hides. The presses in a row are one undo
+// step. No reload between the steps.
+test("AC-11: a re-prioritised row stays for the grace period", async ({ page }) => {
+  await seedMix(page);
+  await open(page);
+  const t = HIGH[0];
+
+  await page.keyboard.press("3");
+  await expectTitles(listRows(page), HIGH);
+  await selectRow(page, t);
+
+  await page.keyboard.press("p"); // high → none
+  await expect(dot(page, t)).toHaveAccessibleName("Priority: none");
+  await expectTitles(listRows(page), HIGH);
+  await page.clock.runFor(400);
+  await expectTitles(listRows(page), HIGH);
+
+  await page.keyboard.press("p"); // none → low: the grace starts again
+  await expect(dot(page, t)).toHaveAccessibleName("Priority: low");
+  await page.clock.runFor(400); // 800 ms since the first press, 400 since this one
+  await expectTitles(listRows(page), HIGH);
+  await page.clock.runFor(400);
+  await expectTitles(listRows(page), [HIGH[1]]);
+  await expect(selectedRow(page)).toHaveAccessibleName(HIGH[1]); // the selection moved off it
+  await expectPressed(page, "high");
+
+  await page.keyboard.press("Meta+z");
+  await expectTitles(listRows(page), HIGH);
+  await expect(dot(page, t)).toHaveAccessibleName("Priority: high");
+  await expect.poll(() => corePriority(page, t)).toBe("PRIORITY_HIGH");
+});
+
+// AC-11 (with AC-17): `p` on a context parent (its priority never matched) changes its dot only:
+// it doesn't become a match, so its non-matching subtasks never show.
+test("AC-11: p on a context parent shows no other subtasks", async ({ page }) => {
+  const release = await seedWith(page, "Release", "low", TUE);
+  await seedPriority(page, await seedSubtask(page, "Tag build", release), "high");
+  await seedPriority(page, await seedSubtask(page, "Notes", release), "low");
+  await open(page);
+
+  await page.keyboard.press("3");
+  await expectTitles(listRows(page), ["Release", "Tag build"]);
+  await selectRow(page, "Release");
+  await page.keyboard.press("p"); // low → medium
+  await expect(dot(page, "Release")).toHaveAccessibleName("Priority: medium");
+  await expectTitles(listRows(page), ["Release", "Tag build"]);
+  await page.clock.runFor(1000); // well past the grace period
+  await expectTitles(listRows(page), ["Release", "Tag build"]);
+});
+
+// AC-12: with medium active, a task added with `n` gets medium and stays shown; with none active,
+// a new task gets no priority. One Cmd+Z removes the last new task.
+test("AC-12: a task added while filtered takes the level", async ({ page }) => {
+  await seedMix(page);
+  await open(page);
+
+  /** Types `t` into the new-task line opened with `n`, and leaves it once the core saved it. */
+  const add = async (t: string) => {
+    await page.keyboard.press("n");
+    await expect(bar(page)).toBeFocused();
+    const saved = page.waitForResponse((r) => r.url().endsWith("/AddTask") && r.ok());
+    await page.keyboard.type(t);
+    await page.keyboard.press("Enter");
+    await saved;
+    await page.keyboard.press("Escape");
+    await bar(page).blur();
+  };
+
+  await page.keyboard.press("2");
+  await add("Book the venue");
+  await expectTitles(listRows(page), [...MEDIUM, "Book the venue"]);
+  await expect(dot(page, "Book the venue")).toHaveAccessibleName("Priority: medium");
+  expect(await corePriority(page, "Book the venue")).toBe("PRIORITY_MEDIUM");
+
+  await page.keyboard.press("0");
+  await add("Sort the photos");
+  await expectTitles(listRows(page), [...NONE, "Sort the photos"]);
+  await expect(dot(page, "Sort the photos")).toHaveAccessibleName("Priority: none");
+  expect(await corePriority(page, "Sort the photos")).toBeUndefined();
+
+  // One undo step removes the task; the one added before stays.
+  await page.keyboard.press("Meta+z");
+  await expectTitles(listRows(page), NONE);
+  await page.keyboard.press("2");
+  await expectTitles(listRows(page), [...MEDIUM, "Book the venue"]);
 });
 
 // AC-14: a digit typed in the new-task bar, the `/` filter or a title edit is text: the priority

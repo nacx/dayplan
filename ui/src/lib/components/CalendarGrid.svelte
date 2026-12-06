@@ -33,7 +33,7 @@
 -->
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from "svelte";
-  import type { Task } from "../../gen/dayplan/v1/planner_pb";
+  import { Priority, type Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
   import { dayKey, isoWeek, startOfWeek, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
@@ -606,10 +606,13 @@
     }),
   );
 
+  /** The priority a new task gets: the active filter's level, so it stays shown (AC-12). */
+  const level = () => prio.level ?? Priority.UNSPECIFIED;
+
   /** Adds a task to the end of the focused day (the bar). */
   function add(title: string) {
     const trimmed = title.trim();
-    if (trimmed) store.add(trimmed, view.focused);
+    if (trimmed) store.add(trimmed, view.focused, undefined, undefined, level());
   }
 
   /** Opens the focused day's new-task line, below row `after` (null: at the end of the day). */
@@ -631,7 +634,8 @@
   function submitLine(day: Date, title: string) {
     const trimmed = title.trim();
     if (!trimmed || !adding) return;
-    adding = { ...adding, after: store.add(trimmed, day, adding.after ?? undefined) };
+    const after = adding.after ?? undefined;
+    adding = { ...adding, after: store.add(trimmed, day, after, undefined, level()) };
   }
 
   /**

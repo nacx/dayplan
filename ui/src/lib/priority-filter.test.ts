@@ -17,6 +17,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { Priority, TaskSchema } from "../gen/dayplan/v1/planner_pb";
+import { Grace } from "./grace.svelte";
 import { PriorityFilter } from "./priority-filter.svelte";
 
 const task = (id: string, priority: Priority) => create(TaskSchema, { id, title: id, priority });
@@ -97,5 +98,22 @@ describe("PriorityFilter", () => {
     prio.toggle(Priority.HIGH);
     prio.clear();
     expect(onchange).toHaveBeenCalledTimes(5);
+  });
+
+  it("a level change ends the re-prioritise grace periods, as App wires it", () => {
+    vi.useFakeTimers();
+    try {
+      const prioGrace = new Grace();
+      const prio = new PriorityFilter(() => prioGrace.clear());
+      const onhide = vi.fn();
+      prio.toggle(Priority.HIGH);
+      prioGrace.start("a", onhide);
+      prio.toggle(Priority.LOW);
+      expect(prioGrace.leaving.size).toBe(0);
+      vi.advanceTimersByTime(1_000);
+      expect(onhide).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

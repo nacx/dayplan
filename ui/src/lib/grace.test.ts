@@ -87,6 +87,18 @@ describe("Grace", () => {
     grace.cancel("unknown"); // a no-op
   });
 
+  it("clear ends every grace period without hiding", () => {
+    const grace = new Grace();
+    const onhide = vi.fn();
+    grace.start("a", onhide);
+    grace.start("b", onhide);
+    grace.clear();
+    expect(grace.leaving.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(1_000);
+    expect(onhide).not.toHaveBeenCalled();
+  });
+
   it("dispose clears every timer", () => {
     const grace = new Grace();
     const onhide = vi.fn();

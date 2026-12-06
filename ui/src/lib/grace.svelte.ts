@@ -62,7 +62,10 @@ export class Grace {
   }
 
   /** Cancels every grace period: timers cleared, `leaving` emptied, no onhide. */
-  clear(): void {}
+  clear(): void {
+    this.dispose();
+    this.#leaving.clear();
+  }
 
   /** Clears every timer. */
   dispose(): void {

@@ -77,7 +77,7 @@
 
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
-  import type { Task } from "../../gen/dayplan/v1/planner_pb";
+  import { Priority, type Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
   import { dayKey, fromDayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
@@ -377,11 +377,29 @@
    * block), the selection moves to the next row still shown, else the previous one.
    */
   function hide(id: string) {
-    const selectedId = view.selectedId;
-    if (!selectedId) return;
     const keep = new Set(grace.leaving);
     keep.delete(id);
-    const after = store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit);
+    moveOff(store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit));
+  }
+
+  /**
+   * A row's re-prioritise grace ends (the priority filter): like hide, with the row out of
+   * prioGrace's keep only. prioGrace.leaving is never forDay's keep, which un-hides done tasks.
+   */
+  function hidePrio(id: string) {
+    const keep = new Set(prioGrace.leaving);
+    keep.delete(id);
+    const also = (t: Task) => prio.matches(t, keep);
+    moveOff(store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, also));
+  }
+
+  /**
+   * If the selected row is not in `after` (the rows once a grace period ends), the selection moves
+   * to the next row still shown, else the previous one.
+   */
+  function moveOff(after: Row[]) {
+    const selectedId = view.selectedId;
+    if (!selectedId) return;
     const still = new Set(after.map((r) => r.task.id));
     if (still.has(selectedId)) return;
     const i = tasks.findIndex((t) => t.id === selectedId);
@@ -399,9 +417,6 @@
     const { leaving } = grace;
     return leaving.has(task.id) || (task.completedWithParent && leaving.has(task.parentId));
   }
-
-  /** A row's re-prioritise grace ends (the priority filter). */
-  function hidePrio(_id: string) {}
 
   const actions = $derived(
     rowActions(store, grace, hide, { filter: prio, grace: prioGrace, onhide: hidePrio }),
@@ -743,7 +758,7 @@
    */
   function add(title: string, after?: string, parent?: string): string | undefined {
     const trimmed = title.trim();
-    if (trimmed) return store.add(trimmed, day, after, parent);
+    if (trimmed) return store.add(trimmed, day, after, parent, prio.level ?? Priority.UNSPECIFIED);
   }
 
   /**
