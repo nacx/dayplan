@@ -98,6 +98,7 @@
     onexpand,
     ondelete,
     onunlink,
+    onlink,
     onpriority,
     onreminder,
     onclearreminder,
@@ -191,6 +192,8 @@
     ondelete: () => void;
     /** The unlink glyph of the link to task `otherId` was clicked. */
     onunlink: (otherId: string) => void;
+    /** The link glyph was clicked: open or close the link popover on this row, anchored to `anchor`. */
+    onlink: (anchor: HTMLElement) => void;
     /** The priority dot was clicked: none → low → medium → high → none. */
     onpriority: () => void;
     /** The reminder chip or bell, or the expanded row's Change or Add reminder, was clicked. */

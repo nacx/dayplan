@@ -32,6 +32,7 @@
     label,
     role = "dialog",
     restore,
+    inside,
     children,
   }: {
     /**
@@ -47,6 +48,8 @@
     role?: "dialog" | "menu";
     /** Where the focus goes back to on close, when it isn't the anchor (e.g. the anchor's row). */
     restore?: HTMLElement;
+    /** A press on a target for which this is true isn't an outside press (the anchor's own toggle). */
+    inside?: (target: Node) => boolean;
     children: Snippet;
   } = $props();
 

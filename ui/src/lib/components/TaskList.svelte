@@ -916,6 +916,7 @@
         onexpand={isLive ? () => expand(task.id) : NOOP}
         ondelete={isLive ? () => remove(task) : NOOP}
         onunlink={isLive ? (other) => store.unlink(task.id, other) : NOOP}
+        onlink={NOOP}
         onpriority={isLive ? () => actions.cyclePriority(task, 1) : NOOP}
         onreminder={isLive ? () => openReminder(task.id) : NOOP}
         onclearreminder={isLive ? () => store.clearReminder(task.id) : NOOP}

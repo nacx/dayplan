@@ -360,6 +360,20 @@ export async function seedNotes(
   return id;
 }
 
+// Link helpers (links.spec.ts and link-click.spec.ts; seedLink is below).
+
+/** The blocked and link glyphs of the day list's row titled `title`. */
+export function glyphs(page: Page, title: string): { blocked: Locator; linked: Locator } {
+  const r = page
+    .getByRole("listbox", { name: "Tasks" })
+    .getByRole("option")
+    .filter({ hasText: title });
+  return {
+    blocked: r.getByRole("img", { name: "Blocked" }),
+    linked: r.getByRole("img", { name: "Linked" }),
+  };
+}
+
 // Notes locators. The notes glyph is the button "Show notes", and role names match substrings
 // by default, so the disclosure "Notes" (and its neighbours) always match the name exactly.
 

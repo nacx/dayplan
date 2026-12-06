@@ -705,6 +705,7 @@
     onreminder={(id) => openReminder(c.date, id)}
     ondelete={remove}
     onstatus={(id, anchor) => statusAt(c.date, id, anchor)}
+    onlink={NOOP}
     onexpandweek={() => toggleWeek(week)}
     onaddopen={() => openLineIn(c.date)}
     onadd={(title) => submitLine(c.date, title)}
@@ -805,6 +806,7 @@
     oncancel={NOOP}
     onexpand={NOOP}
     ondelete={NOOP}
+    onlink={NOOP}
     onexpandweek={NOOP}
     onaddopen={NOOP}
     onadd={NOOP}
