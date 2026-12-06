@@ -48,6 +48,7 @@ import {
   SEED,
   seedComplete,
   seedLink,
+  seedSubtask,
   seedTask,
   selectRow,
   setDelay,
@@ -779,4 +780,34 @@ test("AC-13: the counter is quiet and accessible", async ({ page }) => {
       expect(await levelColour(page, level(page, l)), `${scheme} ${l}`).toBe(want);
     }
   }
+});
+
+// AC-14: the list counter counts top-level tasks only, like "N open" and the week/month counter:
+// expanded subtasks don't count, and with a filter that matches only a subtask, neither that
+// subtask nor its parent (shown dimmed, as context) counts, so the counter is hidden.
+test("AC-14: the counter counts top-level tasks only", async ({ page }) => {
+  const parent = await seedWith(page, "Ship the release", "high", TUE);
+  const changelog = await seedSubtask(page, "Write the changelog", parent);
+  await seedPriority(page, changelog, "high");
+  const bump = await seedSubtask(page, "Bump the version", parent);
+  await seedPriority(page, bump, "medium");
+  await open(page);
+
+  await expect(listRows(page)).toHaveText([
+    /Ship the release/,
+    "Write the changelog",
+    "Bump the version",
+  ]);
+  await expectCounts(page, { high: 1, medium: 0, low: 0 });
+
+  await page.keyboard.press("/");
+  const bar = page.getByRole("textbox", { name: "New task" }).first();
+  await expect(bar).toBeFocused();
+  await page.keyboard.type("changelog");
+  await expect(listRows(page)).toHaveText([/Ship the release/, "Write the changelog"]);
+  await expect(counter(page)).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await expect(bar).toHaveValue("");
+  await expectCounts(page, { high: 1, medium: 0, low: 0 });
 });

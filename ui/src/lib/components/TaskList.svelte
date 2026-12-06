@@ -140,8 +140,13 @@
   /** The visible rows: each top-level task followed by its visible subtasks, filtered. */
   const rows = $derived(store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query));
   const tasks = $derived(rows.map((r) => r.task));
-  /** The open tasks shown per priority (after the filter), for the header's counter. */
-  const priorities = $derived(priorityCounts(tasks));
+  /**
+   * The open top-level tasks shown per priority (after the filter), for the header's counter,
+   * like the open count: no subtasks, nor a parent shown only as context for its matches.
+   */
+  const priorities = $derived(
+    priorityCounts(rows.filter((r) => r.depth === 0 && !r.context).map((r) => r.task)),
+  );
   /** How many shown tasks the filter matched (not their context, nor a match's subtasks). */
   const matching = $derived(tasks.filter((t) => matches(t, filter.query)).length);
   /** A peek row's callbacks: the peek is inert, its rows only show. */

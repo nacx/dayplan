@@ -34,7 +34,10 @@
   --radius-bar: 14px;
   --glyph: 14px;
   --glyph-stroke: 1.5px;
-  /* A subtask's indent: one check (17px) and the gap after it, so it lines up with the title. */
+  /*
+    A subtask's indent: one check (17px) and the gap after it, so its check lines up with the
+    priority dot column.
+  */
   --indent: 27px;
   /* The gap between a month's day cards. */
   --grid-gap: 6px;
