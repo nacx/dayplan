@@ -36,6 +36,8 @@ import "google/type/date.proto";
 //     of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
 //     command's response carries only its own tasks and the subtasks or parent it changed with
 //     them.
+//   - Reminders are instants (google.protobuf.Timestamp) kept to the minute; delivered ones are
+//     consumed.
 //   - Subtasks nest one level deep: a subtask's parent is a top-level task on the same day, and
 //     a done parent has no open subtasks. Commands keep this true: moving a parent to another
 //     day carries its subtasks, completing it completes its open subtasks, reopening it reopens
@@ -294,6 +296,38 @@ service PlannerService {
       body: "*"
     };
   }
+
+  // SetReminder sets the reminder of an unfinished task to remind_at, replacing any reminder it
+  // has. Setting the same instant changes nothing (unchanged revision, no undo step). Undoable.
+  // Errors: INVALID_ARGUMENT when remind_at is not after the current minute; NOT_FOUND for an
+  // unknown or deleted task; FAILED_PRECONDITION for a completed task.
+  rpc SetReminder(SetReminderRequest) returns (SetReminderResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:setReminder"
+      body: "*"
+    };
+  }
+
+  // ClearReminder removes a task's reminder. On a completed task it also drops the reminder that
+  // un-completing the task would restore. Clearing a task that holds no reminder at all changes
+  // nothing (unchanged revision, no undo step). Undoable. Errors: NOT_FOUND for an unknown or
+  // deleted task.
+  rpc ClearReminder(ClearReminderRequest) returns (ClearReminderResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:clearReminder"
+      body: "*"
+    };
+  }
+
+  // WatchReminders streams reminders as they come due. The first message has no reminder: it
+  // confirms the subscription is live. While at least one client watches, the server consumes each
+  // due reminder once (the task's reminder is removed and the change is published on WatchChanges)
+  // and sends it to every watcher at that moment; reminders that came due while nobody watched are
+  // sent when the first watcher arrives, marked late. Watching consumes reminders, so only a
+  // deliverer (the desktop shell) should watch. Not resumable. Reminders are consumed only as
+  // they fit every watcher's 64-reminder buffer; a watcher that stays full while reminders wait
+  // is dropped with ABORTED, and misses those sent to other watchers until it watches again.
+  rpc WatchReminders(WatchRemindersRequest) returns (stream WatchRemindersResponse);
 }
 
 // Priority of a task. Unspecified means no priority.
@@ -372,8 +406,8 @@ message Task {
   Priority priority = 7;
   // Progress state of the task.
   Phase phase = 8;
-  // When set, the task is hidden until this day.
-  google.type.Date snoozed_until = 9;
+  // snoozed_until is deprecated and never set.
+  google.type.Date snoozed_until = 9 [deprecated = true];
   // Number of times the task was postponed to a later day.
   int32 postpone_count = 10;
   // When the task was created. Never changes.
@@ -396,6 +430,9 @@ message Task {
   // Whether this subtask was completed by its parent's completion, so reopening the parent
   // reopens it. Cleared by any other phase change. Output only; ignored in requests.
   bool completed_with_parent = 17;
+  // remind_at is the task's pending reminder, unset when it has none or is completed; removed
+  // once delivered (consumed). Output only; ignored in requests. Set it with SetReminder.
+  google.protobuf.Timestamp remind_at = 18;
 }
 
 // GetSnapshotRequest selects a page of the tasks in a range of days.
@@ -988,4 +1025,72 @@ message SetCollapsedResponse {
   Task task = 1;
   // Revision after the command; unchanged when the task already had that value.
   uint64 revision = 2;
+}
+
+// SetReminderRequest asks to set a task's reminder.
+message SetReminderRequest {
+  // client_id scopes undo history and change echoes; 1..64 characters.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // task_id is the task to remind about (canonical UUID).
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+  // remind_at is when to remind, kept to the minute (seconds are dropped). Must be after the
+  // current minute and no later than 9999-12-31T23:59:00Z.
+  google.protobuf.Timestamp remind_at = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).timestamp.lte = {seconds: 253402300740}
+  ];
+}
+
+// SetReminderResponse carries the task with its reminder and the revision of the change.
+message SetReminderResponse {
+  // task is the task after the change; task.remind_at is set.
+  Task task = 1;
+  // revision is the change's revision (the current one for a no-op).
+  uint64 revision = 2;
+}
+
+// ClearReminderRequest asks to remove a task's reminder.
+message ClearReminderRequest {
+  // client_id scopes undo history and change echoes; 1..64 characters.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // task_id is the task whose reminder to remove (canonical UUID).
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// ClearReminderResponse carries the task without a reminder and the revision of the change.
+message ClearReminderResponse {
+  // task is the task after the change; task.remind_at is unset.
+  Task task = 1;
+  // revision is the change's revision (the current one for a no-op).
+  uint64 revision = 2;
+}
+
+// WatchRemindersRequest has no fields.
+message WatchRemindersRequest {}
+
+// WatchRemindersResponse is one message of the WatchReminders stream.
+message WatchRemindersResponse {
+  // reminder is the reminder that came due; unset on the first message, which confirms the
+  // subscription is live.
+  DueReminder reminder = 1;
+}
+
+// DueReminder is a reminder that came due and was consumed.
+message DueReminder {
+  // task_id is the task the reminder belongs to.
+  string task_id = 1;
+  // title is the task's title when the reminder came due.
+  string title = 2;
+  // day is the task's own day (a carried-over task shows on today).
+  google.type.Date day = 3;
+  // remind_at is the reminder's time.
+  google.protobuf.Timestamp remind_at = 4;
+  // late is true when it was sent a minute or more after remind_at.
+  bool late = 5;
 }

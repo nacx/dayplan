@@ -23,7 +23,7 @@
   the stop after a capped cell's last row), Shift+←/→ select the previous or next day and
   Shift+↑/↓ a week back or ahead (month only), `n` opens a new-task line at the end of the day
   (as a click on the cell's empty area does) and `/` starts a filter; every row key works as in
-  the list (Enter, Shift+Enter, Space, x, s, p/P, Cmd+Backspace, Alt+↑/↓). Esc collapses an
+  the list (Enter, Shift+Enter, Space, x, s, p/P, r, Cmd+Backspace, Alt+↑/↓). Esc collapses an
   expanded week first, then steps back as in the list. ←/→ and `t` are the app's. Rows are
   dragged within a day or to another one (dnd.ts): a drop between rows lands there by the cell's
   landing rule, a drop on a cell's empty area at the end of the day (order.ts). Whenever a row
@@ -52,10 +52,12 @@
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
   import Hints, { type Hint } from "./Hints.svelte";
+  import ReminderPopover from "./ReminderPopover.svelte";
   import PageTrack from "./PageTrack.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
+  import type { ShellBridge } from "../shell";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import type { Pager } from "../pager.svelte";
   import type { PageDir, ViewState } from "../view.svelte";
@@ -67,6 +69,8 @@
     grace,
     filter,
     today,
+    now,
+    shell,
     header,
   }: {
     store: TaskStore;
@@ -77,6 +81,10 @@
     filter: Filter;
     /** The current day. */
     today: Date;
+    /** The current minute: reminder chips read it. */
+    now: Date;
+    /** The desktop shell: the reminder picker asks it whether notifications are on. */
+    shell: ShellBridge;
     /** The view's header, shown below the bar; given the period's open tasks per priority. */
     header: Snippet<[PriorityCounts]>;
   } = $props();
@@ -118,6 +126,11 @@
   const month = $derived(view.focused.getMonth());
   /** The month week whose cells show every row ("+N more" expanded), by its Monday; null if none. */
   let expandedWeek = $state<string | null>(null);
+  /**
+   * The task the reminder picker is open on, if any: on the row in the cell of `day` (a dayKey,
+   * always the focused day's).
+   */
+  let reminding = $state<{ id: string; day: string; anchor: HTMLElement } | null>(null);
   // A step to another period (or a switch of view) collapses the expanded week.
   let shownPeriod: string | undefined;
   $effect.pre(() => {
@@ -125,6 +138,7 @@
     if (key === shownPeriod) return;
     shownPeriod = key;
     expandedWeek = null;
+    reminding = null;
   });
   /** The week of `day`, by its Monday (the key of its month row). */
   const weekOf = (day: Date) => dayKey(toPbDate(startOfWeek(day)));
@@ -154,6 +168,7 @@
     { keys: ["␣"], label: "status" },
     { keys: ["x"], label: "done" },
     { keys: ["p"], label: "priority" },
+    { keys: ["r"], label: "reminder" },
     { keys: ["n"], label: "new" },
     { keys: ["⌥", "↑", "↓"], label: "move" },
     { keys: ["←", "→"], label: view.mode },
@@ -185,6 +200,12 @@
   );
   /** The selected task, if it is a row on screen. */
   const selectedTask = $derived<Task | undefined>(shownRows[selected]);
+  /** The task the reminder picker is on, while it is the selected row of the focused day. */
+  const remindTask = $derived(
+    reminding && reminding.id === view.selectedId && reminding.day === focusedKey
+      ? shownRows.find((t) => t.id === reminding?.id)
+      : undefined,
+  );
   let bar: CommandBar;
   /**
    * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
@@ -217,7 +238,13 @@
       }
       editingId = null;
       expandedId = null;
+      if (reminding?.day !== key) reminding = null;
     });
+  });
+
+  // The picker belongs to its row: selecting another one, or the row going away, closes it.
+  $effect.pre(() => {
+    if (reminding && !remindTask) reminding = null;
   });
 
   /** Focuses `day`: its cell takes the selection. */
@@ -225,18 +252,39 @@
     view.focusDay(day);
   }
 
-  /** Selects task `id` in `day`'s cell, focusing the day. */
+  /**
+   * Selects task `id` in `day`'s cell, focusing the day. A task gone from the store (just
+   * deleted) is left alone, here and in `edit` and `expand`.
+   */
   function select(day: Date, id: string) {
+    if (!store.tasks.has(id)) return;
     view.focusDay(day);
     view.selectedId = id;
   }
 
   function edit(day: Date, id: string) {
+    if (!store.tasks.has(id)) return;
     select(day, id);
     editingId = id;
   }
 
+  /**
+   * `r`, or a click on a row's reminder: selects task `id` in `day`'s cell and opens the reminder
+   * picker on that row (its echo when the cell shows the task a second time). A completed task
+   * has no reminder to set.
+   */
+  function openReminder(day: Date, id: string) {
+    const task = store.tasks.get(id);
+    if (!task || isDone(task)) return;
+    select(day, id);
+    const key = dayKey(toPbDate(day));
+    const echo = echoed.has(`${key}|${id}`);
+    const anchor = document.getElementById(echo ? `task-${id}-${key}` : `task-${id}`);
+    if (anchor) reminding = { id, day: key, anchor };
+  }
+
   function expand(day: Date, id: string) {
+    if (!store.tasks.has(id)) return;
     select(day, id);
     expandedId = expandedId === id ? null : id;
   }
@@ -509,6 +557,10 @@
         if (!task) return;
         actions.cyclePriority(task, 1);
         break;
+      case "r":
+        if (!task) return;
+        openReminder(view.focused, task.id);
+        break;
       case "P":
         if (!task || !e.shiftKey) return;
         actions.cyclePriority(task, -1);
@@ -564,6 +616,7 @@
     {store}
     day={c.date}
     {today}
+    {now}
     rows={c.rows}
     cap={isMonth ? MONTH_CAP : null}
     month={isMonth}
@@ -588,6 +641,7 @@
     oncommit={commit}
     oncancel={() => (editingId = null)}
     onexpand={(id) => expand(c.date, id)}
+    onreminder={(id) => openReminder(c.date, id)}
     ondelete={remove}
     onexpandweek={() => toggleWeek(week)}
     onaddopen={() => openLineIn(c.date)}
@@ -662,6 +716,7 @@
     {store}
     day={c.date}
     {today}
+    {now}
     rows={c.rows}
     cap={isMonth ? MONTH_CAP : null}
     limit={isMonth ? null : FIRST_ROWS}
@@ -693,10 +748,22 @@
     onadd={NOOP}
     onaddkeydown={NOOP}
     onaddclose={NOOP}
+    onreminder={NOOP}
   />
 {/snippet}
 
 <PageTrack {pager} fill={view.mode === "week"} bind:live {page} />
+
+{#if reminding && remindTask}
+  <ReminderPopover
+    {store}
+    task={remindTask}
+    anchor={reminding.anchor}
+    {shell}
+    {now}
+    onclose={() => (reminding = null)}
+  />
+{/if}
 
 <Hints items={hints} />
 

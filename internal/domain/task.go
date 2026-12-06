@@ -57,13 +57,11 @@ type Task struct {
 	// Day the task is planned for. Subtasks always carry their parent's day.
 	Day Day
 	// Rank orders tasks within (Day, ParentID) by plain string comparison. See Rank.
-	Rank     string
-	Title    string
-	Notes    string
-	Priority Priority
-	Phase    Phase
-	// SnoozedUntil hides the task until that day. Zero means not snoozed.
-	SnoozedUntil  Day
+	Rank          string
+	Title         string
+	Notes         string
+	Priority      Priority
+	Phase         Phase
 	PostponeCount int
 	CreatedAt     time.Time
 	UpdatedAt     time.Time

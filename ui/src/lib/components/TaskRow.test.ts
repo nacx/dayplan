@@ -18,7 +18,7 @@ import { create } from "@bufbuild/protobuf";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TaskSchema } from "../../gen/dayplan/v1/planner_pb";
+import { Phase, TaskSchema } from "../../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "../day";
 import { setOpener } from "../openurl";
 import TaskRow from "./TaskRow.svelte";
@@ -45,6 +45,7 @@ function row(
     links: [],
     resolve: () => undefined,
     day,
+    now: day,
     compact: init.compact ?? true,
     slot,
     echo,
@@ -58,6 +59,8 @@ function row(
     ondelete: vi.fn(),
     onunlink: vi.fn(),
     onpriority: vi.fn(),
+    onreminder: vi.fn(),
+    onclearreminder: vi.fn(),
   });
 }
 
@@ -148,6 +151,7 @@ function notesRow(notes: string) {
     links: [],
     resolve: () => undefined,
     day: TUE,
+    now: TUE,
     onselect: vi.fn(),
     onedit: vi.fn(),
     oncommit: vi.fn(),
@@ -165,6 +169,8 @@ function notesRow(notes: string) {
     ondelete: vi.fn(),
     onunlink: vi.fn(),
     onpriority: vi.fn(),
+    onreminder: vi.fn(),
+    onclearreminder: vi.fn(),
   });
   const row = screen.getByRole("option");
   row.focus();
@@ -336,6 +342,7 @@ describe("TaskRow notes glyph", () => {
       links: [],
       resolve: () => undefined,
       day: MON,
+      now: MON,
       compact: false,
       slot: "2026-11-30",
       echo: false,
@@ -349,6 +356,8 @@ describe("TaskRow notes glyph", () => {
       ondelete: vi.fn(),
       onunlink: vi.fn(),
       onpriority: vi.fn(),
+      onreminder: vi.fn(),
+      onclearreminder: vi.fn(),
     };
     render(TaskRow, props);
     return props;
@@ -388,18 +397,136 @@ describe("TaskRow notes glyph", () => {
     expect(props.onexpand).toHaveBeenCalledOnce();
   });
 
-  it("deletes a blanked task without toggling the row on a click during the edit", async () => {
+  it("commits a blanked title and toggles on a click during the edit (the parent ignores a deleted task)", async () => {
     const props = glyphRow("Some notes", true, true);
     await fireEvent.input(screen.getByRole("textbox", { name: "Title" }), {
       target: { value: "  " },
     });
     await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
     expect(props.oncommit).toHaveBeenCalledExactlyOnceWith("  ", "none");
-    expect(props.onexpand).not.toHaveBeenCalled();
+    expect(props.onexpand).toHaveBeenCalledOnce();
   });
 
   it("isn't shown when the task has no notes", () => {
     glyphRow("");
     expect(screen.queryByRole("button", { name: "Show notes" })).toBeNull();
+  });
+});
+
+describe("TaskRow reminder", () => {
+  afterEach(cleanup);
+
+  /** Tue Dec 1 2026 at 14:20, the time the rows are seen at. */
+  const NOW = new Date(2026, 11, 1, 14, 20);
+
+  /** Renders a row with `reminder` seen at NOW; returns its props. */
+  function reminderRow(
+    reminder: Date | undefined,
+    init: { compact?: boolean; selected?: boolean; expanded?: boolean; done?: boolean } = {},
+  ) {
+    const props = {
+      task: create(TaskSchema, {
+        id: "r",
+        title: "Call the bank",
+        day: toPbDate(TUE),
+        phase: init.done ? Phase.DONE : Phase.TODO,
+      }),
+      selected: init.selected ?? false,
+      editing: false,
+      expanded: init.expanded ?? false,
+      leaving: false,
+      blocked: false,
+      linked: false,
+      links: [],
+      resolve: () => undefined,
+      day: TUE,
+      reminder,
+      now: NOW,
+      compact: init.compact ?? false,
+      slot: "2026-12-01",
+      echo: false,
+      onselect: vi.fn(),
+      onedit: vi.fn(),
+      oncommit: vi.fn(),
+      oncancel: vi.fn(),
+      ontoggle: vi.fn(),
+      onnotes: vi.fn(),
+      onexpand: vi.fn(),
+      ondelete: vi.fn(),
+      onunlink: vi.fn(),
+      onpriority: vi.fn(),
+      onreminder: vi.fn(),
+      onclearreminder: vi.fn(),
+    };
+    render(TaskRow, props);
+    return props;
+  }
+
+  const chip = () => screen.getByRole("button", { name: /^Reminder / });
+
+  it("shows a chip with the time, named with the full date", () => {
+    reminderRow(new Date(2026, 11, 1, 18, 0));
+    expect(chip().textContent?.trim()).toBe("18:00");
+    expect(chip().getAttribute("aria-label")).toBe("Reminder Tue, Dec 1 at 18:00");
+    expect(chip().classList.contains("soon")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Set reminder" })).toBeNull();
+    cleanup();
+    reminderRow(new Date(2026, 11, 3, 9, 0));
+    expect(chip().textContent?.trim()).toBe("Thu 09:00");
+  });
+
+  it("takes the accent within the next hour", () => {
+    reminderRow(new Date(2026, 11, 1, 15, 0));
+    expect(chip().classList.contains("soon")).toBe(true);
+  });
+
+  it("opens the reminder on a click of the chip or the bell, without selecting the row", async () => {
+    let props = reminderRow(new Date(2026, 11, 1, 18, 0));
+    await fireEvent.click(chip());
+    expect(props.onreminder).toHaveBeenCalledOnce();
+    expect(props.onselect).not.toHaveBeenCalled();
+    cleanup();
+    props = reminderRow(undefined);
+    await fireEvent.click(screen.getByRole("button", { name: "Set reminder" }));
+    expect(props.onreminder).toHaveBeenCalledOnce();
+    expect(props.onselect).not.toHaveBeenCalled();
+  });
+
+  it("renders a compact row's bell only while hovered or selected, its chip always", async () => {
+    reminderRow(undefined, { compact: true });
+    expect(screen.queryByRole("button", { name: "Set reminder" })).toBeNull();
+    const option = screen.getByRole("option", { name: "Call the bank" });
+    await fireEvent.pointerEnter(option);
+    expect(screen.getByRole("button", { name: "Set reminder" })).toBeDefined();
+    await fireEvent.pointerLeave(option);
+    expect(screen.queryByRole("button", { name: "Set reminder" })).toBeNull();
+    cleanup();
+    reminderRow(undefined, { compact: true, selected: true });
+    expect(screen.getByRole("button", { name: "Set reminder" })).toBeDefined();
+    cleanup();
+    reminderRow(new Date(2026, 11, 1, 18, 0), { compact: true });
+    expect(chip().textContent?.trim()).toBe("18:00");
+  });
+
+  it("offers no bell on a completed task", () => {
+    reminderRow(undefined, { done: true, selected: true });
+    expect(screen.queryByRole("button", { name: "Set reminder" })).toBeNull();
+  });
+
+  it("lists the reminder in the expanded row, with Change and Remove", async () => {
+    const props = reminderRow(new Date(2026, 11, 8, 9, 0), { selected: true, expanded: true });
+    expect(screen.getByText("Tue, Dec 8 at 09:00")).toBeDefined();
+    await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(props.onreminder).toHaveBeenCalledOnce();
+    await fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(props.onclearreminder).toHaveBeenCalledOnce();
+    expect(props.onselect).not.toHaveBeenCalled();
+  });
+
+  it("offers Add reminder in the expanded row without one", async () => {
+    const props = reminderRow(undefined, { selected: true, expanded: true });
+    await fireEvent.click(screen.getByRole("button", { name: "Add reminder" }));
+    expect(props.onreminder).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 });

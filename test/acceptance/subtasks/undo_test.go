@@ -71,17 +71,17 @@ func TestAC8_NestUnnestAndReparentAreUndoable(t *testing.T) {
 			x.s2 = harness.AddSub(t, c, seed, "S2", x.a, "").GetId()
 
 			wantFixture(t, c, map[string][]string{x.a: {"S1", "S2"}})
-			before := all(t, c)
+			before := harness.All(t, c)
 			tt.do(t, c, x)
-			after := all(t, c)
+			after := harness.All(t, c)
 			if shapesEqual(after, before) {
 				t.Fatal("the command changed no task's parent, position or day")
 			}
 
 			harness.Undo(t, c, client)
-			wantShape(t, "after undo", all(t, c), before)
+			wantShape(t, "after undo", harness.All(t, c), before)
 			harness.Redo(t, c, client)
-			wantShape(t, "after redo", all(t, c), after)
+			wantShape(t, "after redo", harness.All(t, c), after)
 		})
 	}
 }

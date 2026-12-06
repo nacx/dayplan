@@ -19,6 +19,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
 )
@@ -68,6 +69,52 @@ func TestLinkStepMutationAndInverse(t *testing.T) {
 	}
 	if st.session != "" {
 		t.Errorf("link step has session %q, want none (never coalesces)", st.session)
+	}
+}
+
+func TestReminderStepMutationAndInverse(t *testing.T) {
+	at := now.Add(time.Hour)
+	a1, a2 := domain.Reminder{Task: "a", At: at}, domain.Reminder{Task: "a", At: at.Add(time.Hour)}
+	b := domain.Reminder{Task: "b", At: at}
+	st := reminderChange("a", &a1, &a2)
+	st.remindersBefore["b"], st.remindersAfter["b"] = &b, nil
+	m := st.mutation()
+	if len(m.Upsert)+len(m.Insert)+len(m.Remove)+len(m.LinkUpsert)+len(m.LinkRemove) != 0 ||
+		!slices.Equal(m.ReminderUpsert, []domain.Reminder{a2}) || !slices.Equal(m.ReminderRemove, []domain.ID{"b"}) {
+		t.Errorf("mutation = %+v, want reminder upsert a and remove b", m)
+	}
+	m = st.inverse().mutation()
+	if !slices.Equal(m.ReminderUpsert, []domain.Reminder{a1, b}) || len(m.ReminderRemove) != 0 {
+		t.Errorf("inverse mutation = %+v, want reminder upsert a (old) and b", m)
+	}
+	if st.kind != stepOther || st.session != "" || st.taskID != "" {
+		t.Errorf("reminder step = %+v, want kind other, no session, no task (never coalesces)", st)
+	}
+	if got := st.touched(); !slices.Equal(got, []domain.ID{"a", "b"}) {
+		t.Errorf("touched = %v, want a and b", got)
+	}
+}
+
+func TestHistoryPushMergesReminders(t *testing.T) {
+	// A merged step keeps the reminder maps of both (only task kinds merge today, so this pins
+	// overlay for a step that carries reminders too).
+	at := now.Add(time.Hour)
+	r := domain.Reminder{Task: "a", At: at}
+	var h history
+	first := change("a", titled("a", "x"), titled("a", "y"))
+	first.kind, first.taskID = stepPriority, "a"
+	first.remindersBefore = map[domain.ID]*domain.Reminder{"a": nil}
+	first.remindersAfter = map[domain.ID]*domain.Reminder{"a": &r}
+	second := change("a", titled("a", "y"), titled("a", "z"))
+	second.kind, second.taskID = stepPriority, "a"
+	h.push(first)
+	h.push(second)
+	if len(h.undo) != 1 {
+		t.Fatalf("undo has %d steps, want 1 merged", len(h.undo))
+	}
+	top := h.undo[0]
+	if top.remindersBefore["a"] != nil || top.remindersAfter["a"] != &r {
+		t.Errorf("merged reminders = %v → %v, want none → %v", top.remindersBefore, top.remindersAfter, r)
 	}
 }
 

@@ -45,7 +45,7 @@ func newCascadeFixture(t *testing.T, c dayplanv1connect.PlannerServiceClient) ca
 func TestAC14_CompletingAParentCascades(t *testing.T) {
 	c := harness.NewClient(t)
 	f := newCascadeFixture(t, c)
-	s1Before := get(t, all(t, c), f.s1)
+	s1Before := harness.All(t, c).Task(t, f.s1)
 
 	res := harness.Complete(t, c, client, f.p)
 	for _, id := range []string{f.p, f.s2, f.s3} {
@@ -53,14 +53,14 @@ func TestAC14_CompletingAParentCascades(t *testing.T) {
 			t.Errorf("response: %q phase %s, want done", got.GetTitle(), got.GetPhase())
 		}
 	}
-	s := all(t, c)
+	s := harness.All(t, c)
 	wantDone(t, "after completing P", s, true, f.p, f.s1, f.s2, f.s3)
 	for _, id := range []string{f.s2, f.s3} {
-		if task := get(t, s, id); !task.GetCompletedWithParent() {
+		if task := s.Task(t, id); !task.GetCompletedWithParent() {
 			t.Errorf("after completing P: %q completed_with_parent = false, want true", task.GetTitle())
 		}
 	}
-	s1 := get(t, s, f.s1)
+	s1 := s.Task(t, f.s1)
 	if s1.GetCompletedWithParent() {
 		t.Error("after completing P: S1 (done before) completed_with_parent = true, want false")
 	}
@@ -69,7 +69,7 @@ func TestAC14_CompletingAParentCascades(t *testing.T) {
 	}
 
 	harness.Undo(t, c, client)
-	s = all(t, c)
+	s = harness.All(t, c)
 	wantDone(t, "after one undo", s, false, f.p, f.s2, f.s3)
 	wantDone(t, "after one undo", s, true, f.s1)
 }
@@ -85,12 +85,12 @@ func TestAC15_ReopeningAParentReopensWhatTheCascadeCompleted(t *testing.T) {
 	for _, id := range []string{f.p, f.s2, f.s3} {
 		mustUpserted(t, "response", res, id)
 	}
-	s := all(t, c)
+	s := harness.All(t, c)
 	wantDone(t, "after reopening P", s, false, f.p, f.s2, f.s3)
 	wantDone(t, "after reopening P", s, true, f.s1)
 
 	harness.Undo(t, c, client)
-	wantDone(t, "after one undo of the reopen", all(t, c), true, f.p, f.s1, f.s2, f.s3)
+	wantDone(t, "after one undo of the reopen", harness.All(t, c), true, f.p, f.s1, f.s2, f.s3)
 }
 
 // AC-16: completing the last open subtask S2 completes only S2; P stays open.
@@ -102,7 +102,7 @@ func TestAC16_CompletingTheLastSubtaskLeavesTheParentOpen(t *testing.T) {
 	harness.Complete(t, c, seed, s1)
 
 	harness.Complete(t, c, client, s2)
-	s := all(t, c)
+	s := harness.All(t, c)
 	wantParent(t, "after completing S2", s, s1, p)
 	wantParent(t, "after completing S2", s, s2, p)
 	wantDone(t, "after completing S2", s, true, s1, s2)
@@ -122,10 +122,10 @@ func TestAC17_ReopeningASubtaskReopensADoneParent(t *testing.T) {
 
 	res := harness.Uncomplete(t, c, client, s1)
 	mustUpserted(t, "response", res, p)
-	s := all(t, c)
+	s := harness.All(t, c)
 	wantDone(t, "after reopening S1", s, false, s1, p)
 	wantDone(t, "after reopening S1", s, true, s2)
 
 	harness.Undo(t, c, client)
-	wantDone(t, "after one undo", all(t, c), true, p, s1, s2)
+	wantDone(t, "after one undo", harness.All(t, c), true, p, s1, s2)
 }

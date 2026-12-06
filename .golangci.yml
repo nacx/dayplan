@@ -70,6 +70,29 @@ linters:
               desc: "dockbadge imports only the stdlib"
             - pkg: github.com/wailsapp/wails
               desc: "dockbadge imports only the stdlib; main adapts Wails to Badge"
+        notify:
+          files: ["**/internal/adapter/notify/**", "!$test"]
+          deny:
+            - pkg: github.com/wailsapp/wails
+              desc: "notify imports only the stdlib, core and domain; main adapts Wails to Notifier"
+            - pkg: github.com/nacx/dayplan/internal/store
+              desc: "notify talks to the core through Reminders only"
+            - pkg: github.com/nacx/dayplan/api
+              desc: "notify uses core types, not API types"
+            - pkg: modernc.org/sqlite
+              desc: "only internal/store/sqlite imports the driver"
+            - pkg: github.com/nacx/dayplan/internal/adapter
+              desc: "adapters don't depend on each other"
+        testutil:
+          files: ["**/internal/testutil/**", "!$test"]
+          deny:
+            - pkg: github.com/nacx/dayplan
+              desc: "testutil is a leaf: no imports from the rest of dayplan, so any package's tests can use it"
+        production:
+          files: ["$all", "!$test", "!**/test/**"]
+          deny:
+            - pkg: github.com/nacx/dayplan/internal/testutil
+              desc: "test doubles are for tests (*_test.go and test/) only"
   exclusions:
     presets:
       - std-error-handling

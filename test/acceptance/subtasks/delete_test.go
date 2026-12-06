@@ -29,7 +29,7 @@ func TestAC18_DeletingAParentDeletesItsSubtasks(t *testing.T) {
 	s1 := harness.AddSub(t, c, seed, "S1", p.GetId(), "").GetId()
 	s2 := harness.AddSub(t, c, seed, "S2", p.GetId(), "").GetId()
 	q := harness.Add(t, c, seed, "Q", nil).GetId()
-	before := all(t, c)
+	before := harness.All(t, c)
 
 	res := harness.Remove(t, c, client, p.GetId())
 	got := slices.Clone(res.GetRemovedIds())
@@ -39,7 +39,7 @@ func TestAC18_DeletingAParentDeletesItsSubtasks(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("response removed_ids = %v, want P, S1, S2 %v", got, want)
 	}
-	s := all(t, c)
+	s := harness.All(t, c)
 	for _, id := range want {
 		if task := s.Find(id); task != nil {
 			t.Errorf("after delete: %q still read", task.GetTitle())
@@ -50,7 +50,7 @@ func TestAC18_DeletingAParentDeletesItsSubtasks(t *testing.T) {
 	}
 
 	harness.Undo(t, c, client)
-	s = all(t, c)
+	s = harness.All(t, c)
 	wantShape(t, "after one undo", s, before)
 	wantChildren(t, "after one undo", s, p, "S1", "S2")
 }
@@ -66,11 +66,11 @@ func TestAC19_DeletingASubtaskDeletesOnlyIt(t *testing.T) {
 	if got := res.GetRemovedIds(); !slices.Equal(got, []string{s1}) {
 		t.Errorf("response removed_ids = %v, want just S1 %v", got, s1)
 	}
-	s := all(t, c)
+	s := harness.All(t, c)
 	if s.Find(s1) != nil {
 		t.Error("after delete: S1 still read")
 	}
-	get(t, s, p.GetId())
+	s.Task(t, p.GetId())
 	wantParent(t, "after delete", s, s2, p.GetId())
 	wantChildren(t, "after delete", s, p, "S2")
 }

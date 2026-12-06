@@ -37,6 +37,8 @@ every test and install the browser clock at `NOW` (Tuesday 1 December 2026, 09:0
 | `settled(page)`               | Waits until the rows' slides have finished, before measuring rows                         |
 | `seedTask(page, title, day?)` | Adds a task through the API under the `SEED` client, so the UI's undo history stays empty |
 | `rpc(page, method, body)`     | Calls any planner RPC with Connect JSON (e.g. `CompleteTask`, `MoveTask`) as seed data    |
+| `notifications(page)`         | The reminders shown and withdrawn since the reset, as macOS would have shown them         |
+| `respond(page, id, snooze)`   | Answers a task's notification with Snooze `"10m"`, `"1h"` or `"tomorrow"`                 |
 
 Delays and failures last until the next reset, so they never leak into another test. Tests run
 one at a time, since they share one server.
@@ -74,6 +76,8 @@ Served by [`server`](server), for the fixtures only:
 | `POST /__e2e/clock?now=<RFC3339>` | Move the core's clock                                                 |
 | `POST /__e2e/delay?ms=<n>`        | Delay every API call by `n` ms                                        |
 | `POST /__e2e/fail?n=<k>`          | The next `k` store writes fail                                        |
+| `GET /__e2e/notifications`        | Reminders `sent`, `withdrawn` and `authorizations` since the reset    |
+| `POST /__e2e/respond`             | Snooze a notification: `{"taskId", "snooze": "10m"/"1h"/"tomorrow"}`  |
 
 ## Where tests go
 

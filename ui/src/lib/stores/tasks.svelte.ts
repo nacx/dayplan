@@ -26,7 +26,12 @@
 // mirrors it (`UndoMirror`) only to predict what an undo or redo will show. The core's answer
 // is the authority.
 import { create } from "@bufbuild/protobuf";
-import { timestampDate, timestampNow } from "@bufbuild/protobuf/wkt";
+import {
+  timestampDate,
+  timestampFromDate,
+  timestampNow,
+  type Timestamp,
+} from "@bufbuild/protobuf/wkt";
 import type { Date as PbDate } from "../../gen/google/type/date_pb";
 import {
   Phase,
@@ -93,6 +98,8 @@ type Op =
   | { kind: "update"; id: string; title?: string; notes?: string; session?: string }
   | { kind: "complete" | "uncomplete" | "start" | "stop" | "delete"; id: string }
   | { kind: "setPriority"; id: string; priority: Priority }
+  | { kind: "setReminder"; id: string; at: Date }
+  | { kind: "clearReminder"; id: string }
   | {
       kind: "move";
       id: string;
@@ -274,6 +281,14 @@ export class TaskStore {
       this.#loadedFrom = from;
       this.#queueLoad({ from: toPbDate(from), to: toPbDate(addDays(loadedFrom, -1)) });
     }
+  }
+
+  /**
+   * Resolves once the loads queued so far are in (the snapshot's pages, the ranges covered, a
+   * reload after the change stream ended): a task not in `tasks` then is not in the loaded range.
+   */
+  loaded(): Promise<void> {
+    return this.#loading;
   }
 
   /** Loads a range in the background, after the loads already queued. */
@@ -519,6 +534,28 @@ export class TaskStore {
   }
 
   /**
+   * Sets the task's reminder to `at`, replacing any it has. One undo step; the core rejects a
+   * time not after the current minute or a completed task (rolled back).
+   */
+  setReminder(id: string, at: Date): void {
+    this.#intent(id, { kind: "setReminder", id, at });
+  }
+
+  /** Clears the task's reminder. One undo step. */
+  clearReminder(id: string): void {
+    this.#intent(id, { kind: "clearReminder", id });
+  }
+
+  /**
+   * The task's active reminder in the view: undefined when it has none or is done (the core's
+   * active rule, reminderOf: a completed task's reminder is cancelled until it is reopened).
+   */
+  reminderOf(id: string): Date | undefined {
+    const t = this.tasks.get(id);
+    return t?.remindAt && !isDone(t) ? timestampDate(t.remindAt) : undefined;
+  }
+
+  /**
    * Links task `dependent` to `prereq` with `kind` (blocked by or depends on), replacing any link
    * between the two. One undo step.
    */
@@ -732,6 +769,12 @@ export class TaskStore {
         const req = { clientId, taskId: op.id, priority: op.priority };
         return changed(await this.#client.setPriority(req, opts));
       }
+      case "setReminder": {
+        const req = { clientId, taskId: op.id, remindAt: timestampFromDate(op.at) };
+        return changed(await this.#client.setReminder(req, opts));
+      }
+      case "clearReminder":
+        return changed(await this.#client.clearReminder({ clientId, taskId: op.id }, opts));
       case "delete": {
         const res = await this.#client.deleteTask({ clientId, taskId: op.id }, opts);
         const removedIds = res.removedIds.length ? res.removedIds : [op.id];
@@ -858,6 +901,16 @@ export class TaskStore {
       case "setPriority":
         if (t.priority === op.priority) return NONE;
         next = { ...t, priority: op.priority };
+        break;
+      case "setReminder": {
+        const remindAt = timestampFromDate(op.at);
+        if (isDone(t) || sameInstant(t.remindAt, remindAt)) return NONE;
+        next = { ...t, remindAt };
+        break;
+      }
+      case "clearReminder":
+        if (!t.remindAt) return NONE;
+        next = { ...t, remindAt: undefined };
         break;
       case "move":
         next = { ...t, day: op.day, rank: op.rank };
@@ -1074,19 +1127,34 @@ class UndoMirror {
 }
 
 /**
- * The change that puts each task of `step` in its `state` (undefined = absent). A task in `view`
- * keeps its current `collapsed`, as the core's undo and redo keep the view state (keepView).
+ * The change that puts each task of `step` in its `state` (undefined = absent), as seen from
+ * `view`. A task in `view` keeps its current `collapsed`, as the core's undo and redo keep the
+ * view state (keepView). Reminders aren't part of the core's task steps: a reminder step restores
+ * only the reminder of each task still in the view, and any other step keeps the task's current
+ * reminder.
  */
 function restore(step: Step | undefined, state: "before" | "after", view: Map<string, Task>) {
   const changes: Task[] = [];
   const removed: string[] = [];
+  const reminder = step?.kind === "setReminder" || step?.kind === "clearReminder";
   for (const [id, s] of step?.[state] ?? []) {
     const cur = view.get(id);
-    if (s)
-      changes.push(cur && cur.collapsed !== s.collapsed ? { ...s, collapsed: cur.collapsed } : s);
-    else removed.push(id);
+    if (reminder) {
+      if (cur) changes.push({ ...cur, remindAt: s?.remindAt });
+    } else if (s) {
+      changes.push({
+        ...s,
+        collapsed: cur ? cur.collapsed : s.collapsed,
+        remindAt: cur?.remindAt,
+      });
+    } else removed.push(id);
   }
   return { changes, removed };
+}
+
+/** Whether two reminder instants are the same (both unset counts). */
+function sameInstant(a: Timestamp | undefined, b: Timestamp | undefined): boolean {
+  return a?.seconds === b?.seconds && a?.nanos === b?.nanos;
 }
 
 /**

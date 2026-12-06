@@ -98,7 +98,7 @@ func TestAC3_StaleUndoAndRedoKeepOneLevel(t *testing.T) {
 
 		harness.Unnest(t, c, seed, x)
 		harness.Undo(t, c, client)
-		wantParent(t, "after the kept undo", all(t, c), s, a)
+		wantParent(t, "after the kept undo", harness.All(t, c), s, a)
 	})
 
 	t.Run("redo of a nest", func(t *testing.T) {
@@ -114,7 +114,7 @@ func TestAC3_StaleUndoAndRedoKeepOneLevel(t *testing.T) {
 
 		harness.Unnest(t, c, seed, x)
 		harness.Redo(t, c, client)
-		wantParent(t, "after the kept redo", all(t, c), b, a)
+		wantParent(t, "after the kept redo", harness.All(t, c), b, a)
 	})
 }
 
@@ -205,7 +205,7 @@ func TestAC5_StaleUndoAndRedoUnderADoneParent(t *testing.T) {
 
 		harness.Uncomplete(t, c, seed, a)
 		harness.Undo(t, c, client)
-		wantParent(t, "after the kept undo", all(t, c), s, a)
+		wantParent(t, "after the kept undo", harness.All(t, c), s, a)
 	})
 
 	t.Run("redo of a nest", func(t *testing.T) {
@@ -220,7 +220,7 @@ func TestAC5_StaleUndoAndRedoUnderADoneParent(t *testing.T) {
 
 		harness.Uncomplete(t, c, seed, a)
 		harness.Redo(t, c, client)
-		wantParent(t, "after the kept redo", all(t, c), b, a)
+		wantParent(t, "after the kept redo", harness.All(t, c), b, a)
 	})
 }
 

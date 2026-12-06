@@ -131,12 +131,22 @@ bench: ## Run Go benchmarks (performance budgets, see docs/tenets.md)
 	go test -run '^$$' -bench . -benchmem ./...
 
 .PHONY: lint
-lint: ui-deps ui-dist e2e-deps ## Lint Go (incl. import boundaries), protos, UI and e2e specs
+lint: ui-deps ui-dist e2e-deps plist-check ## Lint Go (incl. import boundaries), protos, UI, e2e specs and plists
 	$(LINT) run ./...
 	cd $(API) && $(BUF) lint
 	cd $(API) && $(BUF) format --diff --exit-code
 	cd $(UI) && npm run check && npm run format:check
 	cd $(E2E) && npm run check && npm run format:check
+
+.PHONY: plist-check
+# Reminders are alerts that stay on screen until dismissed: both bundles must ask for that style.
+plist-check:
+	@for p in build/darwin/Info.plist build/darwin/Info.dev.plist; do \
+		style=$$(plutil -extract NSUserNotificationAlertStyle raw "$$p" 2>/dev/null); \
+		if [ "$$style" != alert ]; then \
+			echo "$$p: NSUserNotificationAlertStyle is '$$style', want 'alert'"; exit 1; \
+		fi; \
+	done
 
 .PHONY: format
 format: ui-deps e2e-deps ## Format Go, protos, UI and e2e code

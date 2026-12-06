@@ -16,7 +16,7 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Browser, Window } from "@wailsio/runtime";
+  import { Browser, Events, Window } from "@wailsio/runtime";
   import { createPlannerClient } from "./lib/api/client";
   import { addDays, monthParts } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
@@ -26,6 +26,8 @@
   import { Pager } from "./lib/pager.svelte";
   import type { PriorityCounts } from "./lib/priority";
   import { TaskStore } from "./lib/stores/tasks.svelte";
+  import { Minute } from "./lib/minute.svelte";
+  import { wailsShell } from "./lib/shell";
   import { swipeable } from "./lib/swipe";
   import { Today } from "./lib/today.svelte";
   import { dayName, ViewState } from "./lib/view.svelte";
@@ -45,10 +47,15 @@
   // The list follows the day: past midnight the heading and the list move to the new today,
   // while selection and editing, kept by task ID, stay as they were.
   const today = new Today();
+  // The time of day, by the minute: reminder chips take the accent within the hour.
+  const minute = new Minute();
   // The grace periods and the `/` filter belong to the app, not to a view, so they survive a
   // switch of view.
   const grace = new Grace();
   const filter = new Filter();
+  // The desktop shell's events (a notification click, the notification permission), behind a
+  // seam the views get.
+  const shell = wailsShell(Events);
   // The view shown (list, week or month), its focused day as an offset from today (← and →
   // move it by a period; kept as an offset, so the view of today follows a rollover at midnight)
   // and the selection, shared by every view.
@@ -127,6 +134,12 @@
 
   onMount(() => {
     today.start();
+    minute.start();
+    // A click on a notification shows its task (the list honours view.pendingReveal once the
+    // task is loaded). Listening first, then ready: the shell keeps a click that launched the
+    // app until then.
+    const stopReveal = shell.onReveal((r) => view.reveal(r.id, r.day));
+    shell.ready();
     store
       .start()
       .then(() => errors.ready(`${store.tasks.size} tasks loaded`))
@@ -142,7 +155,9 @@
           ),
       );
     return () => {
+      stopReveal();
       today.stop();
+      minute.stop();
       store.stop();
       grace.dispose();
     };
@@ -157,7 +172,16 @@
   <ErrorPanel />
   {#if store.ready}
     {#if grid}
-      <CalendarGrid {store} {view} {pager} {grace} {filter} today={today.date}>
+      <CalendarGrid
+        {store}
+        {view}
+        {pager}
+        {grace}
+        {filter}
+        {shell}
+        today={today.date}
+        now={minute.date}
+      >
         {#snippet header(priorities: PriorityCounts)}
           {@render head(null, priorities)}
         {/snippet}
@@ -168,9 +192,11 @@
         {view}
         {pager}
         today={today.date}
+        now={minute.date}
         dayName={dayName(day, offset)}
         {grace}
         {filter}
+        {shell}
       >
         {#snippet header(counts: { open: number; doing: number }, priorities: PriorityCounts)}
           {@render head(counts, priorities)}

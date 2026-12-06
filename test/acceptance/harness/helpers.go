@@ -26,6 +26,7 @@ import (
 	"google.golang.org/genproto/googleapis/type/date"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
@@ -171,6 +172,16 @@ func (s Snapshot) Find(id string) *dayplanv1.Task {
 	return nil
 }
 
+// Task returns the task with the given id, failing the test if it isn't there.
+func (s Snapshot) Task(t testing.TB, id string) *dayplanv1.Task {
+	t.Helper()
+	task := s.Find(id)
+	if task == nil {
+		t.Fatalf("task %s not in the snapshot", id)
+	}
+	return task
+}
+
 // IDs returns the task ids in snapshot order.
 func (s Snapshot) IDs() []string {
 	out := make([]string, 0, len(s.Tasks))
@@ -194,6 +205,14 @@ func (s Snapshot) Titles() []string {
 func TodayList(t testing.TB, c dayplanv1connect.PlannerServiceClient) Snapshot {
 	t.Helper()
 	return SnapshotRange(t, c, Today, Today, 0)
+}
+
+// All reads every task a test creates: the range of 30 days either side of Today, paging to the
+// end. Subtasks come like any task, in (day, rank, id) order, so the subtasks of a parent (same
+// day) come in their sibling order.
+func All(t testing.TB, c dayplanv1connect.PlannerServiceClient) Snapshot {
+	t.Helper()
+	return SnapshotRange(t, c, DayOffset(-30), DayOffset(30), 0)
 }
 
 // SnapshotRange reads [from, to] with the given page size (0: the server's default), paging
@@ -366,4 +385,98 @@ func Move(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id stri
 		t.Fatalf("MoveTask(%s to %v after %q before %q): %v", id, day, after, before, err)
 	}
 	return res.Msg
+}
+
+// SetReminder sets the reminder of id to at for client.
+func SetReminder(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string, at time.Time) *dayplanv1.SetReminderResponse {
+	t.Helper()
+	res, err := c.SetReminder(context.Background(), connect.NewRequest(&dayplanv1.SetReminderRequest{
+		ClientId: client, TaskId: id, RemindAt: timestamppb.New(at),
+	}))
+	if err != nil {
+		t.Fatalf("SetReminder(%s at %s): %v", id, at.Format(time.RFC3339), err)
+	}
+	return res.Msg
+}
+
+// ClearReminder removes the reminder of id for client.
+func ClearReminder(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id string) *dayplanv1.ClearReminderResponse {
+	t.Helper()
+	res, err := c.ClearReminder(context.Background(), connect.NewRequest(&dayplanv1.ClearReminderRequest{ClientId: client, TaskId: id}))
+	if err != nil {
+		t.Fatalf("ClearReminder(%s): %v", id, err)
+	}
+	return res.Msg
+}
+
+// RemindAt returns the task's pending reminder in local time, and false when it has none.
+func RemindAt(task *dayplanv1.Task) (time.Time, bool) {
+	if task.GetRemindAt() == nil {
+		return time.Time{}, false
+	}
+	return task.GetRemindAt().AsTime().In(time.Local), true
+}
+
+// ReminderWatcher is an open WatchReminders stream.
+type ReminderWatcher struct {
+	stream *connect.ServerStreamForClient[dayplanv1.WatchRemindersResponse]
+	opened bool
+}
+
+// WatchReminders subscribes to WatchReminders and reads the opening message, so the watcher is
+// registered (and the server delivers due reminders) when it returns. The stream is bounded by a
+// timeout, so a reminder that never arrives fails the test instead of hanging it. Watching
+// consumes due reminders.
+func WatchReminders(t testing.TB, c dayplanv1connect.PlannerServiceClient) *ReminderWatcher {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	stream, err := c.WatchReminders(ctx, connect.NewRequest(&dayplanv1.WatchRemindersRequest{}))
+	if err != nil {
+		t.Fatalf("WatchReminders: %v", err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	w := &ReminderWatcher{stream: stream}
+	w.open(t)
+	return w
+}
+
+// open reads the opening message (no reminder) once.
+func (w *ReminderWatcher) open(t testing.TB) {
+	t.Helper()
+	if w.opened {
+		return
+	}
+	if !w.stream.Receive() {
+		t.Fatalf("WatchReminders: no opening message: %v", w.stream.Err())
+	}
+	if w.stream.Msg().GetReminder() != nil {
+		t.Fatalf("WatchReminders: the opening message carries a reminder: %v", w.stream.Msg())
+	}
+	w.opened = true
+}
+
+// Next returns the next due reminder, reading the opening message first if it hasn't been read.
+func (w *ReminderWatcher) Next(t testing.TB) *dayplanv1.DueReminder {
+	t.Helper()
+	w.open(t)
+	if !w.stream.Receive() {
+		t.Fatalf("WatchReminders: no due reminder: %v", w.stream.Err())
+	}
+	if w.stream.Msg().GetReminder() == nil {
+		t.Fatalf("WatchReminders: a message without a reminder after the opening one: %v", w.stream.Msg())
+	}
+	return w.stream.Msg().GetReminder()
+}
+
+// WantCode checks that err is a Connect error with the given code.
+func WantCode(t testing.TB, what string, err error, want connect.Code) {
+	t.Helper()
+	if err == nil {
+		t.Errorf("%s: succeeded, want %s", what, want)
+		return
+	}
+	if got := connect.CodeOf(err); got != want {
+		t.Errorf("%s: code %s (%v), want %s", what, got, err, want)
+	}
 }

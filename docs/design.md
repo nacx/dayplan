@@ -19,6 +19,13 @@ components use tokens, never raw values.
 - **Glyphs.** Priority, phase, blocked, carried-over and links are small, quiet glyphs beside the
   title, never badges with text. The row's actions are glyphs too: a chevron for the notes
   disclosure and a trash can for delete.
+- **Reminder.** A task's reminder is a small chip at the row's right edge, before the
+  disclosure: the time on a faint `--chip` fill ("09:00"; the weekday within the next six days,
+  "Tue 09:00", else the date, "Dec 15, 09:00"), in the accent within the next hour. With no
+  reminder, a quiet 14 px bell (`--glyph`) shows in the same spot on the row the user is on or
+  hovers, so setting and changing a reminder are the same click. Completed tasks show neither.
+  The expanded row adds a line with the full date and time and Change / Remove, or "Add
+  reminder".
 - **Priority.** A small dot after the title, the same size at every level: grey for low, amber
   for medium, red for high (`--priority-*`); no priority shows a faint ring on hover and selection.
 - **Motion.** 120 ms for feedback, 160 ms for layout changes, `cubic-bezier(0.2, 0, 0, 1)`.
@@ -83,8 +90,9 @@ year. ‹ › step a whole week or month, and "Today" comes back to it.
   asks for, and the one exception to "only `transform` and `opacity` animate". It snaps under
   reduced motion.
 - **Compact rows.** Calendar cells (all of the month, the week's narrow columns) use one smaller
-  line: the check, the title with an ellipsis, and the priority dot when it is set. The other
-  glyphs and the quiet actions show once the row is selected.
+  line: the check, the title with an ellipsis, the priority dot when it is set and the reminder
+  chip when there is one. The other glyphs and the quiet actions show once the row is selected
+  (the bell also while the row is hovered).
 - **Twins.** A task carried over from an earlier day shows in its own day's cell and in today's
   (with the carried glyph); a task completed on a later day shows in both too. Only the one in
   its own day slides when tasks move.
@@ -113,6 +121,24 @@ priority dot, a button that hides or shows its subtasks; a completed subtask hid
 completed task but still counts. A key that can't act (Tab with nothing to nest under, `c` on a
 task without subtasks) nudges the row: a short shake, or a still focus ring under reduced motion.
 Week and month cells show top-level tasks only.
+## Reminders
+
+`r` on the selected task, or a click on its reminder chip or bell, opens the reminder picker
+anchored to the row, on the shared popover ([ADR 0024](adr/0024-reminders-and-notifications.md)).
+On top, the quick choices as a 2×2 grid of chips, each with its resulting time: In 1 hour, Later
+today (18:00, gone from 17:00), Tomorrow (09:00) and Next week (Monday 09:00). The arrows move
+between them, Enter or a click picks, and `1`–`4` pick directly. Below, a small month calendar
+and a time field with −15 / +15 minute steppers set any date and time; Set (or Enter in the
+field) works only for a time in the future. "Remove reminder" (or Backspace) clears it. A pick
+closes the picker and leaves the focus on the row; Esc closes it without changes. When
+notifications are off for dayplan, a one-line hint in the picker links to System Settings →
+Notifications; reminders are set anyway, and there is never a modal.
+
+At its time, a reminder is a macOS notification in the Alerts style: the task's title, and "Was
+due 09:00" when it shows late (dayplan was quit or the Mac slept). A click brings the window to
+the front on the list, on the day showing the task, with the task selected. Its Options offer
+Snooze 10 minutes, 1 hour or Until tomorrow (09:00). Completing or deleting the task withdraws
+it. dayplan asks for permission the first time a reminder is set, never at launch.
 
 ## Keys
 
@@ -142,6 +168,7 @@ rows (the list has a few more, below):
 | `n`                   | New task at the end of the day                                                                                    |
 | `x` / `s` / `Space`   | Done / in progress / cycle the status                                                                             |
 | `p` / `Shift+P`       | Next / previous priority                                                                                          |
+| `r`                   | Set, change or remove the task's reminder                                                                         |
 | `Alt+↑` / `Alt+↓`     | Move the task up / down within the day                                                                            |
 | ⌘⌫                    | Delete the task                                                                                                   |
 | `/`                   | Filter, across every view                                                                                         |

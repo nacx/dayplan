@@ -34,7 +34,7 @@ func TestAC1_NestUnderThePreviousTask(t *testing.T) {
 	if got := mustUpserted(t, "response", res, b.GetId()); got.GetParentId() != a.GetId() {
 		t.Errorf("response upserted B has parent %q, want A", got.GetParentId())
 	}
-	s := all(t, c)
+	s := harness.All(t, c)
 	wantParent(t, "after nest", s, b.GetId(), a.GetId())
 	wantChildren(t, "after nest", s, a, "B")
 	wantDay(t, "after nest", s, b.GetId(), harness.Today)
@@ -48,7 +48,7 @@ func TestAC1_NestUnderThePreviousTask(t *testing.T) {
 		harness.AddSub(t, c, seed, "S2", a.GetId(), "")
 
 		harness.Nest(t, c, client, b.GetId(), a.GetId())
-		wantChildren(t, "after nest", all(t, c), a, "S1", "S2", "B")
+		wantChildren(t, "after nest", harness.All(t, c), a, "S1", "S2", "B")
 		wantTop(t, "after nest", c, "A")
 	})
 
@@ -63,7 +63,7 @@ func TestAC1_NestUnderThePreviousTask(t *testing.T) {
 		if got := mustUpserted(t, "response", res, a.GetId()); got.GetCollapsed() {
 			t.Error("response: parent A still collapsed, want expanded")
 		}
-		if get(t, all(t, c), a.GetId()).GetCollapsed() {
+		if harness.All(t, c).Task(t, a.GetId()).GetCollapsed() {
 			t.Error("read: parent A still collapsed, want expanded")
 		}
 	})
@@ -83,7 +83,7 @@ func TestAC2_UnnestLandsAfterTheParent(t *testing.T) {
 	if got := res.GetTask(); got.GetId() != s2.GetId() || got.GetParentId() != "" {
 		t.Errorf("response task = %v, want S2 at the top level", got)
 	}
-	s := all(t, c)
+	s := harness.All(t, c)
 	wantParent(t, "after unnest", s, s2.GetId(), "")
 	wantDay(t, "after unnest", s, s2.GetId(), harness.Today)
 	wantChildren(t, "after unnest", s, a, "S1", "S3")
@@ -110,7 +110,7 @@ func TestAC6_CreateASiblingSubtask(t *testing.T) {
 			if n.GetParentId() != a.GetId() {
 				t.Errorf("response: new task has parent %q, want A", n.GetParentId())
 			}
-			s := all(t, c)
+			s := harness.All(t, c)
 			wantChildren(t, "after add", s, a, "S1", "new", "S2")
 			wantDay(t, "after add", s, n.GetId(), day)
 		})
@@ -133,7 +133,7 @@ func TestAC7_CreateAFirstSubtask(t *testing.T) {
 			a := harness.Add(t, c, seed, "A", day)
 
 			n := harness.AddSub(t, c, client, "only", a.GetId(), "")
-			s := all(t, c)
+			s := harness.All(t, c)
 			wantParent(t, "after add", s, n.GetId(), a.GetId())
 			wantChildren(t, "after add", s, a, "only")
 			wantDay(t, "after add", s, n.GetId(), day)
@@ -150,12 +150,12 @@ func TestAC10_NestingAdoptsTheParentsDay(t *testing.T) {
 	b := harness.Add(t, c, seed, "B", nil)
 
 	harness.Nest(t, c, client, b.GetId(), p.GetId())
-	s := all(t, c)
+	s := harness.All(t, c)
 	wantParent(t, "after nest", s, b.GetId(), p.GetId())
 	wantDay(t, "after nest", s, b.GetId(), yesterday)
 
 	harness.Unnest(t, c, client, b.GetId())
-	s = all(t, c)
+	s = harness.All(t, c)
 	wantParent(t, "after unnest", s, b.GetId(), "")
 	wantDay(t, "after unnest", s, b.GetId(), yesterday)
 	wantTop(t, "after unnest", c, "P", "B")

@@ -38,15 +38,17 @@ const (
 	stepMove                     // MoveTask: coalesces by move session (a keyboard run)
 )
 
-// step is one undoable intent: the state of every touched task and link pair before and after
-// it. A nil *Task means the task is absent in that state (not yet created, or deleted); a nil
-// *Link means the pair has no link. See docs/adr/0018-task-links.md.
+// step is one undoable intent: the state of every touched task, link pair and task reminder
+// before and after it. A nil *Task means the task is absent in that state (not yet created, or
+// deleted); a nil *Link means the pair has no link; a nil *Reminder means the task has no stored
+// reminder. See docs/adr/0018-task-links.md.
 type step struct {
-	before, after           map[domain.ID]*domain.Task
-	linksBefore, linksAfter map[domain.Pair]*domain.Link
-	session                 string    // edit or move session of an update or move; "" for every other intent
-	kind                    stepKind  // the intent, for coalescing
-	taskID                  domain.ID // the task the step changes, for coalescing
+	before, after                   map[domain.ID]*domain.Task
+	linksBefore, linksAfter         map[domain.Pair]*domain.Link
+	remindersBefore, remindersAfter map[domain.ID]*domain.Reminder
+	session                         string    // edit or move session of an update or move; "" for every other intent
+	kind                            stepKind  // the intent, for coalescing
+	taskID                          domain.ID // the task the step changes, for coalescing
 }
 
 // change returns the step of one task going from before to after (nil = absent).
@@ -67,18 +69,30 @@ func linkChange(p domain.Pair, before, after *domain.Link) step {
 	}
 }
 
+// reminderChange returns the step of task id's stored reminder going from before to after (nil
+// = none). It holds no task states and is of kind stepOther, so it never coalesces: task steps
+// never carry reminders, so undoing one never touches a reminder.
+func reminderChange(id domain.ID, before, after *domain.Reminder) step {
+	return step{
+		remindersBefore: map[domain.ID]*domain.Reminder{id: before},
+		remindersAfter:  map[domain.ID]*domain.Reminder{id: after},
+	}
+}
+
 // inverse returns the step that reverts s.
 func (s step) inverse() step {
 	return step{
 		before: s.after, after: s.before,
 		linksBefore: s.linksAfter, linksAfter: s.linksBefore,
+		remindersBefore: s.remindersAfter, remindersAfter: s.remindersBefore,
 		session: s.session, kind: s.kind, taskID: s.taskID,
 	}
 }
 
 // mutation returns the Mutation that takes the store from s.before to s.after: present tasks
 // are upserted (which also undeletes them) and absent ones removed, then present links are
-// upserted and absent ones removed. Tasks are sorted by ID and links by pair.
+// upserted and absent ones removed, and likewise reminders. Tasks and reminders are sorted by
+// task ID and links by pair.
 func (s step) mutation() Mutation {
 	var m Mutation
 	for _, id := range slices.Sorted(maps.Keys(s.after)) {
@@ -95,6 +109,13 @@ func (s step) mutation() Mutation {
 			m.LinkRemove = append(m.LinkRemove, p)
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(s.remindersAfter)) {
+		if r := s.remindersAfter[id]; r != nil {
+			m.ReminderUpsert = append(m.ReminderUpsert, *r)
+		} else {
+			m.ReminderRemove = append(m.ReminderRemove, id)
+		}
+	}
 	return m
 }
 
@@ -106,10 +127,10 @@ type history struct {
 }
 
 // push records a new step. When merges(top, s) holds, s is coalesced into the newest step: the
-// merged step holds every task and link either touches, each going from its oldest before to its
-// newest after (a union of the maps, so a run of moves of a parent that carried different subtasks
-// at each move keeps them all); otherwise it is appended, clearing redo and keeping at most
-// historyLimit steps, dropping the oldest. It always clears sealed. See
+// merged step holds every task, link and reminder either touches, each going from its oldest before
+// to its newest after (a union of the maps, so a run of moves of a parent that carried different
+// subtasks at each move keeps them all); otherwise it is appended, clearing redo and keeping at
+// most historyLimit steps, dropping the oldest. It always clears sealed. See
 // docs/adr/0013-undo-steps.md, docs/adr/0019-subtasks.md and docs/adr/0020-calendar-views.md.
 func (h *history) push(s step) {
 	n := len(h.undo)
@@ -119,6 +140,8 @@ func (h *history) push(s step) {
 		top := &h.undo[n-1]
 		top.before, top.after = overlay(s.before, top.before), overlay(top.after, s.after)
 		top.linksBefore, top.linksAfter = overlay(s.linksBefore, top.linksBefore), overlay(top.linksAfter, s.linksAfter)
+		top.remindersBefore = overlay(s.remindersBefore, top.remindersBefore)
+		top.remindersAfter = overlay(top.remindersAfter, s.remindersAfter)
 		return
 	}
 	h.redo = nil

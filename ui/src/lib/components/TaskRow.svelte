@@ -20,8 +20,10 @@
   title never moves), the title (edited in place, matches of a filter marked), a carried-over
   glyph when it is from an earlier day, a blocked or link glyph when it is linked, a notes glyph
   when it has notes (a button, named "Show notes", that expands or collapses the row like the
-  disclosure and reports whether it is expanded), and, on the row the user is on, a disclosure
-  that expands the notes (and the task's links) below the title and a delete button. A parent
+  disclosure and reports whether it is expanded), its reminder as a chip with the time at the
+  right edge (in the accent within the next hour; with no reminder, a quiet bell in the same spot
+  on the row the user is on or hovers), and, on the row the user is on, a disclosure that expands
+  the notes (and the task's links and reminder) below the title and a delete button. A parent
   shows how many of its subtasks are done (`1/2`) with a chevron, one control that shows
   or hides them; a subtask is indented one check width, on a hairline under its parent's check
   (ADR 0019); a parent the filter shows only for its matching subtasks has a dimmed title, as
@@ -50,6 +52,7 @@
   import { openExternal } from "../openurl";
   import { priorityLabel } from "../priority";
   import { isDoing, isDone, MAX_NOTES_LEN, MAX_TITLE_LEN } from "../stores/tasks.svelte";
+  import { isSoon, reminderLabel, reminderWhen } from "../time";
   import NotesView from "./NotesView.svelte";
   import TaskLinks from "./TaskLinks.svelte";
 
@@ -67,6 +70,8 @@
     links,
     resolve,
     day,
+    reminder,
+    now,
     query = "",
     carried = false,
     drop = null,
@@ -90,6 +95,8 @@
     ondelete,
     onunlink,
     onpriority,
+    onreminder,
+    onclearreminder,
     oncollapse,
     onindent,
     onoutdent,
@@ -111,6 +118,10 @@
     resolve: (id: string) => Task | undefined;
     /** The day shown. */
     day: Date;
+    /** The task's active reminder (TaskStore.reminderOf), if any: shows the chip. */
+    reminder?: Date;
+    /** The current minute (Minute): the chip's label and accent read it. */
+    now: Date;
     /** The list filter, lower-cased; its first match in the title is marked. */
     query?: string;
     /** The task is from an earlier day than the one shown (carried over). */
@@ -177,6 +188,10 @@
     onunlink: (otherId: string) => void;
     /** The priority dot was clicked: none → low → medium → high → none. */
     onpriority: () => void;
+    /** The reminder chip or bell, or the expanded row's Change or Add reminder, was clicked. */
+    onreminder: () => void;
+    /** The expanded row's Remove was clicked: clear the reminder. */
+    onclearreminder: () => void;
     /** The subtask count was clicked: show or hide the subtasks. */
     oncollapse?: () => void;
     /**
@@ -202,6 +217,13 @@
    */
   const full = $derived(!compact || selected);
   const priority = $derived(priorityLabel(task.priority));
+  /** The reminder's full date and time, for its name and the expanded row. */
+  const when = $derived(reminder && reminderWhen(reminder));
+  /**
+   * The pointer is over the row: an unselected compact row renders its bell only then, so a
+   * month of cells stays light.
+   */
+  let hovered = $state(false);
   const checkTip = $derived(
     done
       ? "Done · click to reopen"
@@ -380,6 +402,14 @@
     else onselect();
   }
 
+  /** A click on a control in the expanded row: it acts alone, without selecting the row again. */
+  function alone(act: () => void) {
+    return (e: MouseEvent) => {
+      e.stopPropagation();
+      act();
+    };
+  }
+
   function end(then: "none" | "next" | "notes") {
     if (ended) return;
     ended = true;
@@ -484,6 +514,8 @@
   tabindex={selected ? 0 : -1}
   onclick={click}
   onpointerdown={() => (dragged = false)}
+  onpointerenter={() => (hovered = true)}
+  onpointerleave={() => (hovered = false)}
   {@attach draggableTask({
     id,
     day: () => dayKey(task.day),
@@ -620,15 +652,49 @@
           // an expanded row collapses, a collapsed one opens the notes, like Shift+Enter.
           if (!editing) onexpand();
           else if (expanded) {
-            // A blank title deletes the task: the parent has moved the selection off it, and a
-            // toggle would select it again.
-            const blank = !draft.trim();
+            // A blank title deletes the task; the parent then ignores the toggle.
             end("none");
-            if (!blank) onexpand();
+            onexpand();
           } else end("notes");
         }}
       >
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
+      </button>
+    {/if}
+    {#if reminder}
+      <button
+        type="button"
+        class="glyph reminder chip"
+        class:soon={isSoon(reminder, now)}
+        aria-label="Reminder {when}"
+        title="Reminder: {when} (r)"
+        tabindex="-1"
+        onmousedown={(e) => {
+          // While the title is edited, keep its focus (see the notes glyph).
+          if (editing) e.preventDefault();
+        }}
+        onclick={(e) => {
+          e.stopPropagation();
+          onreminder();
+        }}
+      >
+        {@render bell()}
+        <span>{reminderLabel(reminder, now)}</span>
+      </button>
+    {:else if !done && !editing && (full || hovered)}
+      <!-- With no reminder, a quiet bell where the chip would be: one click spot for both. -->
+      <button
+        type="button"
+        class="glyph quiet reminder bell"
+        aria-label="Set reminder"
+        title="Set reminder (r)"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          onreminder();
+        }}
+      >
+        {@render bell()}
       </button>
     {/if}
     <!-- The disclosure and delete aren't rendered on an unselected compact row either, so a month
@@ -705,8 +771,34 @@
       {/if}
     </div>
     <TaskLinks {links} {resolve} {day} {onunlink} />
+    {#if reminder}
+      <div class="remline">
+        {@render bell()}
+        <span>Reminder</span>
+        <span class="when">{when}</span>
+        <button type="button" class="link" tabindex="-1" onclick={alone(onreminder)}>Change</button>
+        <button type="button" class="link" tabindex="-1" onclick={alone(onclearreminder)}>
+          Remove
+        </button>
+      </div>
+    {:else if !done}
+      <div class="remline">
+        {@render bell()}
+        <button type="button" class="link" tabindex="-1" onclick={alone(onreminder)}>
+          Add reminder
+        </button>
+      </div>
+    {/if}
   {/if}
 </li>
+
+{#snippet bell()}
+  <svg viewBox="0 0 14 14" aria-hidden="true">
+    <path d="M3.6 9.6V6.6a3.4 3.4 0 0 1 6.8 0v3l1 1.1H2.6z" /><path
+      d="M5.9 12a1.2 1.2 0 0 0 2.2 0"
+    />
+  </svg>
+{/snippet}
 
 <style>
   .row {
@@ -985,6 +1077,59 @@
   .disclosure {
     margin-left: auto;
   }
+  /*
+    The reminder sits at the right edge, before the disclosure: a chip with the bell and the
+    time, or with none a quiet bell in the same spot.
+  */
+  .reminder {
+    margin-left: auto;
+    border-radius: 999px;
+  }
+  .reminder ~ .disclosure {
+    margin-left: -3px;
+  }
+  .reminder svg {
+    flex: none;
+    width: var(--glyph);
+    height: var(--glyph);
+  }
+  .chip {
+    align-items: center;
+    gap: 4px;
+    width: auto;
+    height: auto;
+    padding: 2px 8px 2px 6px;
+    background: var(--chip);
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .chip:hover {
+    color: var(--text);
+  }
+  /* Due within the hour. */
+  .chip.soon {
+    background: var(--surface-selected);
+    color: var(--accent);
+  }
+  .compact .chip {
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+  .bell {
+    width: auto;
+    height: auto;
+    padding: 2px 6px;
+    margin: 0 0 0 auto;
+  }
+  .compact .bell {
+    padding: 0 6px;
+  }
+  .bell:hover {
+    background: var(--chip);
+  }
   /* Not squeezed by the title field's flex: 1. */
   .slot {
     flex: none;
@@ -1081,5 +1226,34 @@
   }
   .field::placeholder {
     color: var(--text-faint);
+  }
+  /* The expanded row's reminder line, under the notes and links. */
+  .remline {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+    padding-left: calc(17px + var(--space-3));
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .remline svg {
+    flex: none;
+    width: var(--glyph);
+    height: var(--glyph);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--glyph-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .remline .when {
+    color: var(--text);
+  }
+  .link {
+    color: var(--accent);
+  }
+  .link:hover {
+    text-decoration: underline;
   }
 </style>

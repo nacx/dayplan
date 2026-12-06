@@ -30,15 +30,21 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 | `internal/store/sqlite` | `core.Store` on SQLite; the only importer of the driver | `core`, `domain` |
 | `internal/adapter/connectapi` | `core.Planner` as the Connect API; the only importer of generated API code | `core`, `domain`, `api` |
 | `internal/adapter/dockbadge` | Keeps the app icon's badge in sync with the pending count; drives the `Badge` port that `main.go` implements over Wails ([ADR 0016](adr/0016-pending-count-and-background-lifetime.md)) | stdlib (it gets the count channel from `main.go`) |
+| `internal/adapter/notify` | Delivers due reminders as OS notifications, withdraws them when their task is completed or deleted, and turns Snooze answers into `SetReminder`; drives the `Notifier` port that `main.go` implements over Wails ([ADR 0024](adr/0024-reminders-and-notifications.md)) | stdlib, `core`, `domain` (no Wails, stores, API or other adapters) |
 | `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails | everything |
 | `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts` | generated TS in `ui/src/gen` |
 
 The rules in the last column are enforced by `depguard` in [`.golangci.yml`](../.golangci.yml).
 
-The UI uses the Wails runtime only for shell concerns: the window and opening URLs
-([ADR 0023](adr/0023-markdown-notes-and-external-links.md), amending ADR 0001). Runtime values
-are imported only by `App.svelte`, which hands them to the lib seams (`windowfit.ts`,
-`openurl.ts`); the seams import runtime types only.
+The UI uses the Wails runtime only for shell concerns: the window, opening URLs
+([ADR 0023](adr/0023-markdown-notes-and-external-links.md)) and **shell facts** exchanged as Wails
+custom events ([ADR 0024](adr/0024-reminders-and-notifications.md)), both amending ADR 0001. The
+shell facts are a task ID and day to reveal after a notification click (`reveal`, held by the
+shell until the UI emits `shell:ready`), the notification permission (`notifications:check` →
+`notifications:status`) and opening System Settings (`notifications:settings`); they never carry
+planner data, as tasks and reminders go through the API. Runtime values are imported only by
+`App.svelte`, which hands them to the lib seams (`windowfit.ts`, `openurl.ts`, `shell.ts`); the
+seams import runtime types only.
 
 ## Seams
 
@@ -51,7 +57,10 @@ Each seam has one implementation today; the interface exists because a second is
 | Core → persistence | `core.Store` | SQLite | sync-capable or remote store |
 | Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
 | Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |
+| Core → consumers (due reminders) | `Planner.WatchReminders` → `DueReminder` | streamed by `WatchReminders`; read by `notify` | same |
 | App → OS icon badge | `dockbadge.Badge` | Wails' dock service, in `main.go` | a Linux implementation, fakes in tests |
+| App → OS notifications | `notify.Notifier` | Wails' notifications service, in `main.go` (degrades to off without a bundle ID) | a Linux implementation, fakes in tests |
+| UI ↔ shell | `ShellBridge` in `shell.ts` | Wails custom events, set up by `App.svelte` | `fakeShell()` in tests and the browser |
 | Time | `core.Clock` | `core.SystemClock` | fakes in tests |
 | UI → transport | Connect `Transport` in `client.ts` | same-origin fetch to the asset server | HTTP to a remote server |
 | UI → OS URL handler | `UrlOpener` in `openurl.ts` | the Wails runtime's `Browser.OpenURL`, set by `App.svelte` | e.g. `window.open` in a web shell |
@@ -71,14 +80,23 @@ Each seam has one implementation today; the interface exists because a second is
   stacks in the core (100 steps, 64 clients, in memory). Undo applies the "before" states and redo the "after" states through
   the same path as any command. Deletes are soft (`deleted_at`), so undoing one is an upsert.
   Consecutive steps of one kind on one task coalesce (an edit session, a run of priority changes)
-  until another step, an undo or a redo ends the run.
+  until another step, an undo or a redo ends the run. Reminder steps record the reminder of each
+  task they touched (ADR 0024); only `SetReminder` and `ClearReminder` make them.
+- **Reminders** (ADR 0024). While something watches `WatchReminders` (the `notify` adapter,
+  started with the app), the core sleeps until the next active reminder, capped at 30 s and woken
+  by any change, then consumes every due one in a single unrecorded `apply` and streams it, marked
+  late when it is a minute or more overdue. Reminders due while the app was quit are consumed on
+  the first watch, once. The shell sends one notification per due reminder and withdraws it when
+  the task is completed or deleted; a click shows the window and reveals the task; Snooze sets
+  the reminder again.
 - **Reads** never touch disk. Views in the UI are projections of one store.
 
 ## Domain model
 
 `tasks`: `id`, `parent_id` (subtasks), `day` (subtasks carry their parent's), `rank`, `title`,
-`notes`, `priority`, `phase`, `completed_at`, `snoozed_until_day`, `postpone_count`, timestamps,
-`deleted_at`. `task_links`: `from_id` (the prerequisite), `to_id` (the dependent), `kind`
+`notes`, `priority`, `phase`, `completed_at`, `postpone_count`, timestamps, `deleted_at`
+(`snoozed_until_day` is retired: never read or written). `reminders`: `task_id`, `remind_at`
+(Unix ms); at most one per task, kept when the task is deleted (ADR 0024). `task_links`: `from_id` (the prerequisite), `to_id` (the dependent), `kind`
 (`blocks` hard, `depends_on` soft); at most one link per unordered pair of tasks (ADR 0018).
 
 Rules (in `domain` and `core`, unit-tested):
@@ -88,7 +106,12 @@ Rules (in `domain` and `core`, unit-tested):
   so views place done tasks by completion date where needed. Completed tasks hide unless
   "show completed" is on.
 - **Schedule / postpone / drag to a day** set `day`; postpone also bumps `postpone_count`.
-- **Snooze** hides a task until a day without changing its `day`.
+- **Reminders.** A reminder is an instant on top of the task's day, kept to the minute and set
+  only in the future, on an unfinished task. It is active while its task is live and unfinished:
+  completing or deleting the task hides it with no write, and undoing that brings it back (due at
+  once, late, if its time has passed). Moving the task keeps it. A delivered reminder is consumed.
+  **Snooze** means setting a delivered reminder again (10 minutes, 1 hour, tomorrow 09:00); the
+  old day-level snooze is retired and the API's `snoozed_until` is deprecated (ADR 0024).
 - **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished. Cycles
   are rejected. `depends_on` is informational. A link is live while both its tasks are live, so
   a deleted task's links are hidden and come back when the delete is undone (ADR 0018).

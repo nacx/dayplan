@@ -116,12 +116,14 @@ func (s *Service) isLive(id domain.ID) bool {
 	return ok
 }
 
-// relations returns the derived link state of task id: its live links, sorted by role then
-// other task, and whether an unfinished task blocks it. Must be called with mu held.
+// relations returns the derived per-task state of task id: its live links, sorted by role then
+// other task, whether an unfinished task blocks it, and its active reminder. Must be called with
+// mu held.
 func (s *Service) relations(id domain.ID) Relations {
+	rel := Relations{Reminder: s.reminderOf(id)}
 	links := s.links.live(id, s.isLive)
 	if len(links) == 0 {
-		return Relations{}
+		return rel
 	}
 	refs := make([]LinkRef, 0, len(links))
 	for _, l := range links {
@@ -132,26 +134,28 @@ func (s *Service) relations(id domain.ID) Relations {
 	slices.SortFunc(refs, func(a, b LinkRef) int {
 		return cmp.Or(cmp.Compare(a.Role, b.Role), cmp.Compare(a.Other, b.Other))
 	})
-	return Relations{
-		Links:   refs,
-		Blocked: domain.Blocked(id, links, func(p domain.ID) bool { return s.tasks[p].Done() }),
-	}
+	rel.Links = refs
+	rel.Blocked = domain.Blocked(id, links, func(p domain.ID) bool { return s.tasks[p].Done() })
+	return rel
 }
 
 // equalRelations reports whether a and b are the same relations.
 func equalRelations(a, b Relations) bool {
-	return a.Blocked == b.Blocked && slices.Equal(a.Links, b.Links)
+	return a.Blocked == b.Blocked && a.Reminder.Equal(b.Reminder) && slices.Equal(a.Links, b.Links)
 }
 
-// touched returns the tasks st changes and both ends of the links it writes, sorted by ID, each
-// once.
+// touched returns the tasks st changes, both ends of the links it writes and the tasks whose
+// reminders it writes, sorted by ID, each once.
 func (s step) touched() []domain.ID {
-	ids := make([]domain.ID, 0, len(s.after)+2*len(s.linksAfter))
+	ids := make([]domain.ID, 0, len(s.after)+2*len(s.linksAfter)+len(s.remindersAfter))
 	for id := range s.after {
 		ids = append(ids, id)
 	}
 	for p := range s.linksAfter {
 		ids = append(ids, p.Lo, p.Hi)
+	}
+	for id := range s.remindersAfter {
+		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	return slices.Compact(ids)

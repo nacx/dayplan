@@ -16,7 +16,8 @@
 
 # 16. Pending count and background lifetime
 
-**Status:** accepted (2026-12-02)
+**Status:** accepted (2026-12-02); extended by [0024](0024-reminders-and-notifications.md): the
+reminder scheduler also runs only while watched
 
 **Context.** The Dock icon shows how many tasks are pending today, and it must stay right while
 the window is closed and when the local day rolls over at midnight. Until now the core only

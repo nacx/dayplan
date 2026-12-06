@@ -26,17 +26,22 @@ import (
 	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/testutil"
 )
 
 // memStore is an in-memory Store for tests.
 type memStore struct {
-	tasks map[domain.ID]domain.Task
-	links map[domain.Pair]domain.Link
-	err   error
+	tasks     map[domain.ID]domain.Task
+	links     map[domain.Pair]domain.Link
+	reminders map[domain.ID]domain.Reminder // kept when a task is removed, like the real store
+	err       error
 }
 
 func newMemStore(ts ...domain.Task) *memStore {
-	m := &memStore{tasks: map[domain.ID]domain.Task{}, links: map[domain.Pair]domain.Link{}}
+	m := &memStore{
+		tasks: map[domain.ID]domain.Task{}, links: map[domain.Pair]domain.Link{},
+		reminders: map[domain.ID]domain.Reminder{},
+	}
 	for _, t := range ts {
 		m.tasks[t.ID] = t
 	}
@@ -53,6 +58,10 @@ func (m *memStore) Load(context.Context) ([]domain.Task, error) {
 
 func (m *memStore) LoadLinks(context.Context) ([]domain.Link, error) {
 	return slices.Collect(maps.Values(m.links)), nil
+}
+
+func (m *memStore) LoadReminders(context.Context) ([]domain.Reminder, error) {
+	return slices.Collect(maps.Values(m.reminders)), nil
 }
 
 func (m *memStore) Apply(_ context.Context, mu Mutation) error {
@@ -76,12 +85,14 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 	for _, l := range mu.LinkUpsert {
 		m.links[l.Pair()] = l
 	}
+	for _, id := range mu.ReminderRemove {
+		delete(m.reminders, id)
+	}
+	for _, r := range mu.ReminderUpsert {
+		m.reminders[r.Task] = r
+	}
 	return nil
 }
-
-type fixedClock time.Time
-
-func (c fixedClock) Now() time.Time { return time.Time(c) }
 
 var (
 	now   = time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
@@ -90,7 +101,7 @@ var (
 
 func newService(t *testing.T, store *memStore) *Service {
 	t.Helper()
-	s, err := New(context.Background(), store, fixedClock(now))
+	s, err := New(context.Background(), store, testutil.Fixed(now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2239,7 +2250,7 @@ func BenchmarkSnapshot(b *testing.B) {
 				l := domain.Link{Prereq: benchID(2 * i), Dependent: benchID(2*i + 1), Kind: domain.LinkKind(1 + i%2)}
 				store.links[l.Pair()] = l
 			}
-			s, err := New(context.Background(), store, fixedClock(now))
+			s, err := New(context.Background(), store, testutil.Fixed(now))
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -2286,7 +2297,7 @@ func BenchmarkPublishWithPendingWatcher(b *testing.B) {
 			Phase: domain.Phase(i % 3),
 		})
 	}
-	s, err := New(ctx, newMemStore(ts...), fixedClock(now))
+	s, err := New(ctx, newMemStore(ts...), testutil.Fixed(now))
 	if err != nil {
 		b.Fatal(err)
 	}

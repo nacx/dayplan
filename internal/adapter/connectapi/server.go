@@ -399,6 +399,58 @@ func (s *Server) SetCollapsed(ctx context.Context, req *connect.Request[dayplanv
 	return connect.NewResponse(&dayplanv1.SetCollapsedResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
 }
 
+// SetReminder implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SetReminder(ctx context.Context, req *connect.Request[dayplanv1.SetReminderRequest]) (*connect.Response[dayplanv1.SetReminderResponse], error) {
+	res, err := s.planner.SetReminder(ctx, core.SetReminder{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+		At:     timeFromProto(req.Msg.GetRemindAt()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SetReminderResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
+}
+
+// ClearReminder implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) ClearReminder(ctx context.Context, req *connect.Request[dayplanv1.ClearReminderRequest]) (*connect.Response[dayplanv1.ClearReminderResponse], error) {
+	res, err := s.planner.ClearReminder(ctx, core.ClearReminder{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.ClearReminderResponse{Task: taskToProto(res.Task, res.Relations), Revision: res.Revision}), nil
+}
+
+// WatchReminders implements dayplanv1connect.PlannerServiceHandler.
+// It registers the watcher, sends the empty opening message (the watch is live from there) and
+// forwards each due reminder until the client cancels; a watcher the planner dropped for falling
+// behind ends with ABORTED.
+func (s *Server) WatchReminders(ctx context.Context, _ *connect.Request[dayplanv1.WatchRemindersRequest], stream *connect.ServerStream[dayplanv1.WatchRemindersResponse]) error {
+	due := s.planner.WatchReminders(ctx)
+	if err := stream.Send(&dayplanv1.WatchRemindersResponse{}); err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case d, ok := <-due:
+			if !ok {
+				if ctx.Err() != nil {
+					return nil
+				}
+				return connect.NewError(connect.CodeAborted, errors.New("watcher fell behind: watch again"))
+			}
+			if err := stream.Send(&dayplanv1.WatchRemindersResponse{Reminder: dueToProto(d)}); err != nil {
+				return err
+			}
+		}
+	}
+}
+
 // toConnectError maps core errors to Connect codes; unknown errors are internal.
 func toConnectError(err error) error {
 	switch {

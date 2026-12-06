@@ -104,6 +104,15 @@ const (
 	// PlannerServiceSetCollapsedProcedure is the fully-qualified name of the PlannerService's
 	// SetCollapsed RPC.
 	PlannerServiceSetCollapsedProcedure = "/dayplan.v1.PlannerService/SetCollapsed"
+	// PlannerServiceSetReminderProcedure is the fully-qualified name of the PlannerService's
+	// SetReminder RPC.
+	PlannerServiceSetReminderProcedure = "/dayplan.v1.PlannerService/SetReminder"
+	// PlannerServiceClearReminderProcedure is the fully-qualified name of the PlannerService's
+	// ClearReminder RPC.
+	PlannerServiceClearReminderProcedure = "/dayplan.v1.PlannerService/ClearReminder"
+	// PlannerServiceWatchRemindersProcedure is the fully-qualified name of the PlannerService's
+	// WatchReminders RPC.
+	PlannerServiceWatchRemindersProcedure = "/dayplan.v1.PlannerService/WatchReminders"
 )
 
 // PlannerServiceClient is a client for the dayplan.v1.PlannerService service.
@@ -254,6 +263,25 @@ type PlannerServiceClient interface {
 	// subtasks. Setting the current value is a no-op: unchanged revision.
 	// Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task.
 	SetCollapsed(context.Context, *connect.Request[v1.SetCollapsedRequest]) (*connect.Response[v1.SetCollapsedResponse], error)
+	// SetReminder sets the reminder of an unfinished task to remind_at, replacing any reminder it
+	// has. Setting the same instant changes nothing (unchanged revision, no undo step). Undoable.
+	// Errors: INVALID_ARGUMENT when remind_at is not after the current minute; NOT_FOUND for an
+	// unknown or deleted task; FAILED_PRECONDITION for a completed task.
+	SetReminder(context.Context, *connect.Request[v1.SetReminderRequest]) (*connect.Response[v1.SetReminderResponse], error)
+	// ClearReminder removes a task's reminder. On a completed task it also drops the reminder that
+	// un-completing the task would restore. Clearing a task that holds no reminder at all changes
+	// nothing (unchanged revision, no undo step). Undoable. Errors: NOT_FOUND for an unknown or
+	// deleted task.
+	ClearReminder(context.Context, *connect.Request[v1.ClearReminderRequest]) (*connect.Response[v1.ClearReminderResponse], error)
+	// WatchReminders streams reminders as they come due. The first message has no reminder: it
+	// confirms the subscription is live. While at least one client watches, the server consumes each
+	// due reminder once (the task's reminder is removed and the change is published on WatchChanges)
+	// and sends it to every watcher at that moment; reminders that came due while nobody watched are
+	// sent when the first watcher arrives, marked late. Watching consumes reminders, so only a
+	// deliverer (the desktop shell) should watch. Not resumable. Reminders are consumed only as
+	// they fit every watcher's 64-reminder buffer; a watcher that stays full while reminders wait
+	// is dropped with ABORTED, and misses those sent to other watchers until it watches again.
+	WatchReminders(context.Context, *connect.Request[v1.WatchRemindersRequest]) (*connect.ServerStreamForClient[v1.WatchRemindersResponse], error)
 }
 
 // NewPlannerServiceClient constructs a client for the dayplan.v1.PlannerService service. By
@@ -396,6 +424,24 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("SetCollapsed")),
 			connect.WithClientOptions(opts...),
 		),
+		setReminder: connect.NewClient[v1.SetReminderRequest, v1.SetReminderResponse](
+			httpClient,
+			baseURL+PlannerServiceSetReminderProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("SetReminder")),
+			connect.WithClientOptions(opts...),
+		),
+		clearReminder: connect.NewClient[v1.ClearReminderRequest, v1.ClearReminderResponse](
+			httpClient,
+			baseURL+PlannerServiceClearReminderProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("ClearReminder")),
+			connect.WithClientOptions(opts...),
+		),
+		watchReminders: connect.NewClient[v1.WatchRemindersRequest, v1.WatchRemindersResponse](
+			httpClient,
+			baseURL+PlannerServiceWatchRemindersProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("WatchReminders")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -422,6 +468,9 @@ type plannerServiceClient struct {
 	nestTask             *connect.Client[v1.NestTaskRequest, v1.NestTaskResponse]
 	unnestTask           *connect.Client[v1.UnnestTaskRequest, v1.UnnestTaskResponse]
 	setCollapsed         *connect.Client[v1.SetCollapsedRequest, v1.SetCollapsedResponse]
+	setReminder          *connect.Client[v1.SetReminderRequest, v1.SetReminderResponse]
+	clearReminder        *connect.Client[v1.ClearReminderRequest, v1.ClearReminderResponse]
+	watchReminders       *connect.Client[v1.WatchRemindersRequest, v1.WatchRemindersResponse]
 }
 
 // GetSnapshot calls dayplan.v1.PlannerService.GetSnapshot.
@@ -527,6 +576,21 @@ func (c *plannerServiceClient) UnnestTask(ctx context.Context, req *connect.Requ
 // SetCollapsed calls dayplan.v1.PlannerService.SetCollapsed.
 func (c *plannerServiceClient) SetCollapsed(ctx context.Context, req *connect.Request[v1.SetCollapsedRequest]) (*connect.Response[v1.SetCollapsedResponse], error) {
 	return c.setCollapsed.CallUnary(ctx, req)
+}
+
+// SetReminder calls dayplan.v1.PlannerService.SetReminder.
+func (c *plannerServiceClient) SetReminder(ctx context.Context, req *connect.Request[v1.SetReminderRequest]) (*connect.Response[v1.SetReminderResponse], error) {
+	return c.setReminder.CallUnary(ctx, req)
+}
+
+// ClearReminder calls dayplan.v1.PlannerService.ClearReminder.
+func (c *plannerServiceClient) ClearReminder(ctx context.Context, req *connect.Request[v1.ClearReminderRequest]) (*connect.Response[v1.ClearReminderResponse], error) {
+	return c.clearReminder.CallUnary(ctx, req)
+}
+
+// WatchReminders calls dayplan.v1.PlannerService.WatchReminders.
+func (c *plannerServiceClient) WatchReminders(ctx context.Context, req *connect.Request[v1.WatchRemindersRequest]) (*connect.ServerStreamForClient[v1.WatchRemindersResponse], error) {
+	return c.watchReminders.CallServerStream(ctx, req)
 }
 
 // PlannerServiceHandler is an implementation of the dayplan.v1.PlannerService service.
@@ -677,6 +741,25 @@ type PlannerServiceHandler interface {
 	// subtasks. Setting the current value is a no-op: unchanged revision.
 	// Errors: INVALID_ARGUMENT; NOT_FOUND for an unknown or deleted task.
 	SetCollapsed(context.Context, *connect.Request[v1.SetCollapsedRequest]) (*connect.Response[v1.SetCollapsedResponse], error)
+	// SetReminder sets the reminder of an unfinished task to remind_at, replacing any reminder it
+	// has. Setting the same instant changes nothing (unchanged revision, no undo step). Undoable.
+	// Errors: INVALID_ARGUMENT when remind_at is not after the current minute; NOT_FOUND for an
+	// unknown or deleted task; FAILED_PRECONDITION for a completed task.
+	SetReminder(context.Context, *connect.Request[v1.SetReminderRequest]) (*connect.Response[v1.SetReminderResponse], error)
+	// ClearReminder removes a task's reminder. On a completed task it also drops the reminder that
+	// un-completing the task would restore. Clearing a task that holds no reminder at all changes
+	// nothing (unchanged revision, no undo step). Undoable. Errors: NOT_FOUND for an unknown or
+	// deleted task.
+	ClearReminder(context.Context, *connect.Request[v1.ClearReminderRequest]) (*connect.Response[v1.ClearReminderResponse], error)
+	// WatchReminders streams reminders as they come due. The first message has no reminder: it
+	// confirms the subscription is live. While at least one client watches, the server consumes each
+	// due reminder once (the task's reminder is removed and the change is published on WatchChanges)
+	// and sends it to every watcher at that moment; reminders that came due while nobody watched are
+	// sent when the first watcher arrives, marked late. Watching consumes reminders, so only a
+	// deliverer (the desktop shell) should watch. Not resumable. Reminders are consumed only as
+	// they fit every watcher's 64-reminder buffer; a watcher that stays full while reminders wait
+	// is dropped with ABORTED, and misses those sent to other watchers until it watches again.
+	WatchReminders(context.Context, *connect.Request[v1.WatchRemindersRequest], *connect.ServerStream[v1.WatchRemindersResponse]) error
 }
 
 // NewPlannerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -815,6 +898,24 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("SetCollapsed")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceSetReminderHandler := connect.NewUnaryHandler(
+		PlannerServiceSetReminderProcedure,
+		svc.SetReminder,
+		connect.WithSchema(plannerServiceMethods.ByName("SetReminder")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceClearReminderHandler := connect.NewUnaryHandler(
+		PlannerServiceClearReminderProcedure,
+		svc.ClearReminder,
+		connect.WithSchema(plannerServiceMethods.ByName("ClearReminder")),
+		connect.WithHandlerOptions(opts...),
+	)
+	plannerServiceWatchRemindersHandler := connect.NewServerStreamHandler(
+		PlannerServiceWatchRemindersProcedure,
+		svc.WatchReminders,
+		connect.WithSchema(plannerServiceMethods.ByName("WatchReminders")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/dayplan.v1.PlannerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PlannerServiceGetSnapshotProcedure:
@@ -859,6 +960,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceUnnestTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceSetCollapsedProcedure:
 			plannerServiceSetCollapsedHandler.ServeHTTP(w, r)
+		case PlannerServiceSetReminderProcedure:
+			plannerServiceSetReminderHandler.ServeHTTP(w, r)
+		case PlannerServiceClearReminderProcedure:
+			plannerServiceClearReminderHandler.ServeHTTP(w, r)
+		case PlannerServiceWatchRemindersProcedure:
+			plannerServiceWatchRemindersHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -950,4 +1057,16 @@ func (UnimplementedPlannerServiceHandler) UnnestTask(context.Context, *connect.R
 
 func (UnimplementedPlannerServiceHandler) SetCollapsed(context.Context, *connect.Request[v1.SetCollapsedRequest]) (*connect.Response[v1.SetCollapsedResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetCollapsed is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) SetReminder(context.Context, *connect.Request[v1.SetReminderRequest]) (*connect.Response[v1.SetReminderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SetReminder is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) ClearReminder(context.Context, *connect.Request[v1.ClearReminderRequest]) (*connect.Response[v1.ClearReminderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.ClearReminder is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) WatchReminders(context.Context, *connect.Request[v1.WatchRemindersRequest], *connect.ServerStream[v1.WatchRemindersResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchReminders is not implemented"))
 }

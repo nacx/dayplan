@@ -157,6 +157,11 @@ export class ViewState {
   offset = $state(0);
   /** The selected task, shared by every view; null when none. */
   selectedId = $state<string | null>(null);
+  /**
+   * The task to reveal (a notification click), until the list shows it selected or finds it
+   * gone; null when none. The list honours it: see `reveal`.
+   */
+  pendingReveal = $state<string | null>(null);
 
   #today: Today;
   #focused = $derived.by(() => addDays(this.#today.date, this.offset));
@@ -206,5 +211,17 @@ export class ViewState {
   /** Focuses today. */
   home(): void {
     this.offset = 0;
+  }
+
+  /**
+   * Shows task `id`, planned for `day` (a notification click): the list, on that day or on today
+   * when the day is past (an unfinished task is carried over), with nothing selected until the
+   * list finds the task in the store and selects it (`pendingReveal`).
+   */
+  reveal(id: string, day: Date): void {
+    this.switchTo("list");
+    this.offset = Math.max(0, daysFrom(this.#today.date, day));
+    this.selectedId = null;
+    this.pendingReveal = id;
   }
 }

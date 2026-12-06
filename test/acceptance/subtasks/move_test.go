@@ -29,7 +29,7 @@ func TestAC9_SubtasksKeepTheirParentsDayOnMoves(t *testing.T) {
 	s1 := harness.AddSub(t, c, seed, "S1", p.GetId(), "")
 	s2 := harness.AddSub(t, c, seed, "S2", p.GetId(), "")
 	a := harness.Add(t, c, seed, "A", nil)
-	before := all(t, c)
+	before := harness.All(t, c)
 
 	res := move(t, c, moveReq{client: client, id: p.GetId(), day: harness.Today, after: a.GetId()})
 	for _, id := range []string{p.GetId(), s1.GetId(), s2.GetId()} {
@@ -37,7 +37,7 @@ func TestAC9_SubtasksKeepTheirParentsDayOnMoves(t *testing.T) {
 			t.Errorf("response: %q is on %s, want today", got.GetTitle(), dayKey(got.GetDay()))
 		}
 	}
-	s := all(t, c)
+	s := harness.All(t, c)
 	for _, id := range []string{p.GetId(), s1.GetId(), s2.GetId()} {
 		wantDay(t, "after the move", s, id, harness.Today)
 	}
@@ -45,7 +45,7 @@ func TestAC9_SubtasksKeepTheirParentsDayOnMoves(t *testing.T) {
 	wantTop(t, "after the move", c, "A", "P")
 
 	harness.Undo(t, c, client)
-	s = all(t, c)
+	s = harness.All(t, c)
 	for _, id := range []string{p.GetId(), s1.GetId(), s2.GetId()} {
 		wantDay(t, "after one undo", s, id, yesterday)
 	}
@@ -79,7 +79,7 @@ func TestAC11_ReorderAmongSiblings(t *testing.T) {
 			if got := res.GetTask(); got.GetParentId() != a.GetId() {
 				t.Errorf("response: S3 has parent %q, want A", got.GetParentId())
 			}
-			s := all(t, c)
+			s := harness.All(t, c)
 			wantParent(t, "after the move", s, s3.GetId(), a.GetId())
 			wantChildren(t, "after the move", s, a, "S1", "S3", "S2")
 			wantTop(t, "after the move", c, "A", "B")
@@ -144,12 +144,12 @@ func TestAC12_ReparentByMove(t *testing.T) {
 			a := harness.Add(t, c, seed, "A", nil)
 			b := harness.Add(t, c, seed, "B", harness.DayOffset(tt.bDay))
 			s1 := harness.AddSub(t, c, seed, "S1", a.GetId(), "")
-			before := all(t, c)
+			before := harness.All(t, c)
 
 			m := tt.target(a.GetId(), b.GetId())
 			m.client, m.id = client, s1.GetId()
 			move(t, c, m)
-			s := all(t, c)
+			s := harness.All(t, c)
 			tt.want(t, s, a.GetId(), b.GetId(), s1.GetId())
 			wantChildren(t, "after the move", s, a)
 			if tt.top != nil {
@@ -157,7 +157,7 @@ func TestAC12_ReparentByMove(t *testing.T) {
 			}
 
 			harness.Undo(t, c, client)
-			s = all(t, c)
+			s = harness.All(t, c)
 			wantShape(t, "after one undo", s, before)
 			wantChildren(t, "after one undo", s, a, "S1")
 		})

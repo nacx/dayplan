@@ -55,6 +55,9 @@ type Service struct {
 	revision uint64
 	subs     map[chan ChangeEvent]struct{}
 	history  histories
+	// reminders holds every stored reminder by task, including those of deleted tasks (undoing
+	// the delete restores them); see reminders.go.
+	reminders map[domain.ID]domain.Reminder
 
 	// Pending count watchers (see pending.go). pending and pendingDay are the last count sent
 	// and the day it was counted for; they are only kept up to date while someone watches.
@@ -68,12 +71,24 @@ type Service struct {
 	stopDay context.CancelFunc
 	// dayDone exists so tests can see that the day watcher has stopped.
 	dayDone chan struct{}
+
+	// Reminder watchers and the scheduler (see reminders.go). reminderKick (buffer 1, one per
+	// scheduler run) wakes the scheduler when reminders or tasks change. stopReminders stops the
+	// scheduler and remindersDone is closed when it has returned; all three are nil while nobody
+	// watches.
+	reminderSubs  map[chan DueReminder]struct{}
+	reminderKick  chan struct{}
+	stopReminders context.CancelFunc
+	// remindersDone exists so tests can see that the scheduler has stopped.
+	remindersDone chan struct{}
+	// reminderCheck caps the reminder scheduler's sleep (see reminders.go).
+	reminderCheck time.Duration
 }
 
 var _ Planner = (*Service)(nil)
 
-// New loads every task and link from the store and returns a ready Service, configured by
-// opts.
+// New loads every task, link and reminder from the store and returns a ready Service,
+// configured by opts.
 func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Service, error) {
 	loaded, err := store.Load(ctx)
 	if err != nil {
@@ -82,6 +97,10 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 	links, err := store.LoadLinks(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load links: %w", err)
+	}
+	reminders, err := store.LoadReminders(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load reminders: %w", err)
 	}
 	s := &Service{
 		store:    store,
@@ -92,14 +111,22 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		links:    newLinkGraph(links),
 		subs:     make(map[chan ChangeEvent]struct{}),
 
+		reminders: make(map[domain.ID]domain.Reminder, len(reminders)),
+
 		pendingSubs: make(map[chan int]struct{}),
 		dayCheck:    DefaultDayCheck,
+
+		reminderSubs:  make(map[chan DueReminder]struct{}),
+		reminderCheck: DefaultReminderCheck,
 	}
 	for _, opt := range opts {
 		opt(s)
 	}
 	for _, t := range loaded {
 		s.put(t)
+	}
+	for _, r := range reminders {
+		s.reminders[r.Task] = r
 	}
 	return s, nil
 }
@@ -814,16 +841,16 @@ func (s *Service) Subscribe(ctx context.Context) <-chan ChangeEvent {
 	return ch
 }
 
-// apply is the one write path for every command, undo and redo. For a command (record set) it
-// first widens st with the subtasks and parents its change carries along (tree); then it checks
-// that st leaves the subtask tree whole (checkTree) and no cycle of live Blocks links
-// (checkCycles), both ErrPrecondition, persists st, updates the in-memory graph, records st in
-// client's undo history if record is set, and publishes the change on behalf of client. The
-// event upserts, sorted by ID and with their relations, the live tasks st touches (the tasks it
-// changes and both ends of the links it writes) and their live neighbours whose relations
-// change; see docs/adr/0018-task-links.md and docs/adr/0019-subtasks.md. If a check or the store
-// fails nothing changes, nothing is recorded and nothing is published. Must be called with mu
-// held.
+// apply is the one write path for every command, undo and redo. For a command (record set) it first
+// widens st with the subtasks and parents its change carries along (tree); then it checks that st
+// leaves the subtask tree whole (checkTree) and no cycle of live Blocks links (checkCycles), both
+// ErrPrecondition, persists st, updates the in-memory graph and reminders, kicks the reminder
+// scheduler, records st in client's undo history if record is set, and publishes the change on
+// behalf of client. The event upserts, sorted by ID and with their relations, the live tasks st
+// touches (the tasks it changes, both ends of the links it writes and the tasks whose reminders it
+// writes) and their live neighbours whose relations change; see docs/adr/0018-task-links.md and
+// docs/adr/0019-subtasks.md. If a check or the store fails nothing changes, nothing is recorded and
+// nothing is published. Must be called with mu held.
 func (s *Service) apply(ctx context.Context, client ClientID, st step, record bool) (ChangeEvent, error) {
 	if record {
 		st = s.tree(st, s.clock.Now())
@@ -867,6 +894,13 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	for _, l := range m.LinkUpsert {
 		s.links.set(l)
 	}
+	for _, id := range m.ReminderRemove {
+		delete(s.reminders, id)
+	}
+	for _, r := range m.ReminderUpsert {
+		s.reminders[r.Task] = r
+	}
+	s.kickReminders()
 	if record {
 		s.history.getOrCreate(client).push(st)
 	}
