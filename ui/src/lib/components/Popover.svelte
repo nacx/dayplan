@@ -16,10 +16,11 @@
 
 <!--
   The shared anchored popover (one look for every overlay: links, the status menu, and later the
-  date popover). It floats below its anchor, or above it when there's no room below, and follows
-  it on scroll, on resize and while a box around it changes size (a week column widening). Esc or a press outside closes it (`onclose`); the focus goes back to
-  `restore` (the anchor by default) if it was inside. It is a dialog, or a menu whose items its
-  content renders; it knows nothing else about its content.
+  date popover). It floats below its anchor, or above it when there's no room below, and follows it
+  on scroll, on resize and while a box around it changes size (a week column widening). Esc or a
+  press outside closes it (`onclose`); the focus goes back to `restore` (the anchor by default) if
+  it was inside. It is a dialog, or a menu whose items its content renders; it knows nothing else
+  about its content.
 -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
@@ -33,7 +34,10 @@
     restore,
     children,
   }: {
-    /** The element the popover hangs from; it gets the focus back on close unless `restore` is set. */
+    /**
+     * The element the popover hangs from; it gets the focus back on close unless `restore` is
+     * set.
+     */
     anchor: HTMLElement;
     /** Esc was pressed or the user pressed outside: the owner removes the popover. */
     onclose: () => void;

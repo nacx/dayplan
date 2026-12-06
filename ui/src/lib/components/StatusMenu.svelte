@@ -19,9 +19,10 @@
   number key, the status's check and name, and a tick on the task's current status. The focus
   roves over the items, starting on the current one, and the focused item is the highlighted one.
   1–6 choose at once; ↑/↓ (no wrap), Home and End move; Enter or a click chooses; Esc or a press
-  outside closes it (Popover). The keys it handles never reach the rest of the app. Choosing the
-  current status only closes it; any other is handed to the owner, which applies it and removes
-  the menu (the focus then goes back to `restore`).
+  outside closes it (Popover). While it is open, no key but Esc reaches the rest of the app, not
+  even a modified one (⌘⌫ must not delete the task behind it); only the keys it uses are
+  prevented. Choosing the current status only closes it; any other is handed to the owner, which
+  applies it and removes the menu (the focus then goes back to `restore`).
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -43,7 +44,9 @@
     anchor: HTMLElement;
     /** Where the focus goes back to when the menu is removed (the task's row). */
     restore: HTMLElement;
-    /** A status other than the current one was chosen: the owner applies it and removes the menu. */
+    /**
+     * A status other than the current one was chosen: the owner applies it and removes the menu.
+     */
     onchoose: (phase: Phase) => void;
     /** Esc, a press outside or the current status: the owner removes the menu. */
     onclose: () => void;
@@ -72,6 +75,10 @@
   }
 
   function keydown(e: KeyboardEvent) {
+    // Esc goes on to Popover's root, which closes the menu; every other key stops here, so the
+    // views' window keys never act on the task behind the menu.
+    if (e.key === "Escape") return;
+    e.stopPropagation();
     if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
     const n = Number(e.key);
     if (Number.isInteger(n) && n >= 1 && n <= STATUSES.length) choose(n - 1);
@@ -82,7 +89,6 @@
     else if (e.key === "Enter") choose(hi);
     else if (e.key !== "Tab") return; // Tab is swallowed: the focus stays in the menu.
     e.preventDefault();
-    e.stopPropagation();
   }
 </script>
 
@@ -140,7 +146,11 @@
     color: var(--text-muted);
     text-align: right;
   }
-  /* The row check's looks, inert: To do, In progress, waiting (dashed, its glyph) and Done. */
+  /*
+    The row check's looks, inert: To do, In progress, waiting (dashed, its glyph) and Done. A copy
+    of TaskRow's `.check` rules (the row's button keeps its own border, which AC-17 reads): change
+    both together.
+  */
   .check {
     display: grid;
     place-items: center;

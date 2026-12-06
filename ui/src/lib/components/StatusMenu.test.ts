@@ -45,11 +45,14 @@ function show(phase: Phase = Phase.TODO) {
 
 const item = (name: string) => screen.getByRole("menuitemradio", { name: new RegExp(name) });
 
-/** Presses `key` on the focused item; returns the event and whether it reached the window. */
-async function press(key: string) {
+/**
+ * Presses `key` (with `mods`, e.g. metaKey) on the focused item; returns the event and whether it
+ * reached the window.
+ */
+async function press(key: string, mods: KeyboardEventInit = {}) {
   const outer = vi.fn();
   window.addEventListener("keydown", outer);
-  const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mods });
   await fireEvent(document.activeElement as HTMLElement, e);
   window.removeEventListener("keydown", outer);
   return { e, reached: outer.mock.calls.length > 0 };
@@ -136,11 +139,21 @@ describe("StatusMenu", () => {
     },
   );
 
-  it("leaves other keys alone", async () => {
-    show();
-    const { e, reached } = await press("j");
+  it.each<[string, KeyboardEventInit]>([
+    ["j", {}],
+    ["x", {}],
+    [" ", {}],
+    ["S", { shiftKey: true }],
+    ["Backspace", { metaKey: true }],
+    ["z", { metaKey: true }],
+    ["1", { metaKey: true }],
+  ])("keeps %j %j from the rest of the app without preventing it", async (key, mods) => {
+    const { onchoose, onclose } = show();
+    const { e, reached } = await press(key, mods);
+    expect(reached).toBe(false);
     expect(e.defaultPrevented).toBe(false);
-    expect(reached).toBe(true);
+    expect(onchoose).not.toHaveBeenCalled();
+    expect(onclose).not.toHaveBeenCalled();
   });
 
   it("closes on Esc without choosing", async () => {

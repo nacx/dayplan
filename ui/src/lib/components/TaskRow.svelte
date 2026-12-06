@@ -17,18 +17,17 @@
 <!--
   One task in a list: the check (a waiting status draws its own glyph in a dashed check; a
   right-click or Ctrl+click asks for the status picker), its priority dot right after it (a click
-  cycles it; with no priority, a faint empty ring; an inert slot of the same size while the title
-  is edited, so the title never moves), the title (edited in place, matches of a filter marked),
-  a carried-over glyph when it is from an earlier day, a
-  blocked or link glyph when it is linked, a quiet tag naming the status when in progress or
-  waiting (a waiting tag is a button that asks for the status picker), a notes glyph when it has
-  notes (a button, named "Show notes", that expands or collapses the row like the disclosure and
-  reports whether it is expanded), its reminder as a chip with the time at the right edge (in the
-  accent within the next hour; with no reminder, a quiet bell in the same spot on the row the
-  user is on or hovers), and, on the row the user is on, a disclosure that expands the notes (and
-  the task's links and reminder) below the title and a delete button. A parent shows how many of
-  its subtasks are done (`1/2`) with a chevron, one control that shows
-  or hides them; a subtask is indented one check width, on a hairline under its parent's check
+  cycles it; with no priority, a faint empty ring; an inert slot of the same size while the title is
+  edited, so the title never moves), the title (edited in place, matches of a filter marked), a
+  carried-over glyph when it is from an earlier day, a blocked or link glyph when it is linked, a
+  quiet tag naming the status when in progress or waiting (a waiting tag is a button that asks for
+  the status picker), a notes glyph when it has notes (a button, named "Show notes", that expands or
+  collapses the row like the disclosure and reports whether it is expanded), its reminder as a chip
+  with the time at the right edge (in the accent within the next hour; with no reminder, a quiet
+  bell in the same spot on the row the user is on or hovers), and, on the row the user is on, a
+  disclosure that expands the notes (and the task's links and reminder) below the title and a delete
+  button. A parent shows how many of its subtasks are done (`1/2`) with a chevron, one control that
+  shows or hides them; a subtask is indented one check width, on a hairline under its parent's check
   (ADR 0019); a parent the filter shows only for its matching subtasks has a dimmed title, as
   their context. A key that can't act on the row (Tab with nowhere to nest) nudges it: a short
   shake. Tab and Shift+Tab in the title editor nest and un-nest the row without ending the edit.
@@ -960,6 +959,7 @@
     flex: none;
     cursor: default;
   }
+  /* StatusMenu's item checks copy these looks (keyed on data-status): change both together. */
   .check {
     display: grid;
     place-items: center;

@@ -263,6 +263,29 @@ test("the mouse opens the picker", async ({ page }) => {
   await expect(statusMenu(page)).toHaveCount(0);
 });
 
+// The picker owns the keyboard while open: ⌘⌫, x and p don't act on the task behind it, and Esc
+// still closes it.
+test("row keys don't reach the task behind the open picker", async ({ page }) => {
+  await seedTask(page, "Book flights");
+  await open(page);
+  await page.keyboard.press("j");
+  await page.keyboard.press("Shift+S");
+  await expect(statusMenu(page)).toBeVisible();
+
+  await page.keyboard.press("Meta+Backspace");
+  await page.keyboard.press("x");
+  await page.keyboard.press("p");
+  await expect(statusMenu(page)).toBeVisible();
+  await expect(statusItem(page, "To do")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(statusMenu(page)).toHaveCount(0);
+  await expect(row(page, "Book flights")).toHaveCount(1);
+  await expect(check(page, "Book flights")).toHaveAccessibleDescription("To do");
+  await expect(
+    row(page, "Book flights").getByRole("button", { name: "Priority: none" }),
+  ).toHaveCount(1);
+});
+
 // AC-16: Cmd+Z after a picker choice shows the earlier status, Cmd+Shift+Z the chosen one again.
 test("Cmd+Z and Cmd+Shift+Z after a picker choice", async ({ page }) => {
   await seedTask(page, "Book flights");
@@ -342,6 +365,7 @@ test("the picker in the week view", async ({ page }) => {
   await expect(cellRow(page, TUE, "Book flights")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Shift+S");
   await expect(statusMenu(page)).toHaveAccessibleName("Status of Book flights");
+  await page.keyboard.press("Meta+Backspace"); // the picker keeps it from the grid
   await page.keyboard.press("5");
   await expect(statusMenu(page)).toHaveCount(0);
   const c = cellRow(page, TUE, "Book flights").getByRole("checkbox", { name: "Done" });
