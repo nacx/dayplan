@@ -201,9 +201,9 @@ func (s *Service) StopRecurrence(ctx context.Context, cmd StopRecurrence) (Resul
 // nil, so apply inserts it, undo soft-deletes it and redo brings it back with the same id); copies
 // of t's live outgoing links (the ones t is blocked by or depends on; its subtasks' links and the
 // links where t is the prerequisite stay where they are), new as well; and the series' open
-// pointer moved to it, with both rows recorded so keepOpen restores them as they
-// are. Any other task, or a series with no cadence day left by domain.LastDay, leaves st as it is. Undo and Redo never call it: they replay the step. Must
-// be called with mu held.
+// pointer moved to it, with both rows recorded so keepOpen restores them as they are. Any other
+// task, or a series with no cadence day left by domain.LastDay, leaves st as it is. Undo and Redo
+// never call it: they replay the step. Must be called with mu held.
 func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) {
 	ser, ok := s.series.active(t.SeriesID)
 	if !ok || ser.Open != t.ID || t.ParentID != "" {
@@ -302,11 +302,13 @@ func (s *Service) seriesOf(tasks []domain.Task, extra ...domain.Series) []domain
 
 // checkSeries fails with ErrPrecondition if applying st would make a task of an active series a
 // subtask, or leave the open occurrence of a series st writes a deleted task, a subtask or a task
-// of another series (another client set a new rule on it while the series was stopped). A
-// series is active after st when st writes its row, or else when it is active now. Only the tasks
-// st changes are checked (each carries its SeriesID; no member scan), which covers NestTask,
-// MoveTask with a parent, and an undo or redo across another client's change. It reads the state
-// after st virtually, changing nothing. Must be called with mu held.
+// of another series (another client set a new rule on it while the series was stopped). A series
+// is active after st when st writes its row, or else when it is active now. The tasks st changes
+// are checked (each carries its SeriesID), which covers NestTask, MoveTask with a parent, and an
+// undo or redo across another client's change. A step that makes a series active again (an undo
+// of a stop, a redo of a first set) also scans that series' live members: it fails if another
+// client nested one while the series was stopped, so a subtask never carries an active series. It
+// reads the state after st virtually, changing nothing. Must be called with mu held.
 func (s *Service) checkSeries(st step) error {
 	active := func(id domain.ID) bool {
 		if ser, ok := st.seriesAfter[id]; ok {
@@ -333,11 +335,47 @@ func (s *Service) checkSeries(st step) error {
 		}
 		switch {
 		case !live:
-			return fmt.Errorf("%w: the open occurrence %q of series %q is deleted", ErrPrecondition, ser.Open, id)
+			return fmt.Errorf("%w: the open occurrence %q of series %q is deleted",
+				ErrPrecondition, ser.Open, id)
 		case open.ParentID != "":
-			return fmt.Errorf("%w: the open occurrence %q of series %q is a subtask", ErrPrecondition, ser.Open, id)
+			return fmt.Errorf("%w: the open occurrence %q of series %q is a subtask",
+				ErrPrecondition, ser.Open, id)
 		case open.SeriesID != id:
-			return fmt.Errorf("%w: the open occurrence %q of series %q repeats in series %q", ErrPrecondition, ser.Open, id, open.SeriesID)
+			return fmt.Errorf("%w: the open occurrence %q of series %q repeats in series %q",
+				ErrPrecondition, ser.Open, id, open.SeriesID)
+		}
+		if _, ok := s.series.active(id); !ok {
+			if err := s.checkMembers(st, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkMembers fails with ErrPrecondition if a live task of series id is a subtask after st (st's
+// state of a task it changes, else the current one). checkSeries calls it only for a series st
+// makes active again, so the scan stays off every other step. Must be called with mu held.
+func (s *Service) checkMembers(st step, id domain.ID) error {
+	nested := func(tid domain.ID, t domain.Task) error {
+		if t.SeriesID == id && t.ParentID != "" {
+			return fmt.Errorf("%w: task %q of series %q is a subtask", ErrPrecondition, tid, id)
+		}
+		return nil
+	}
+	for tid, t := range s.tasks {
+		if _, ok := st.after[tid]; ok {
+			continue
+		}
+		if err := nested(tid, t); err != nil {
+			return err
+		}
+	}
+	for tid, t := range st.after {
+		if t != nil {
+			if err := nested(tid, *t); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

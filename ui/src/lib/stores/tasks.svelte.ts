@@ -668,8 +668,8 @@ export class TaskStore {
   /**
    * The repeating series of a task in the view, or undefined when the task doesn't repeat: it
    * never did, its series was stopped (the task keeps its `seriesId`) or it is a subtask (only
-   * top-level tasks repeat; a former member nested while its series was stopped stays nested
-   * when another client's undo brings the series back).
+   * top-level tasks repeat; a former member nested while its series was stopped keeps its
+   * `seriesId`, and the core refuses to bring that series back while it is nested).
    */
   seriesOf(t: Task): Series | undefined {
     if (!t.seriesId || t.parentId) return undefined;

@@ -915,6 +915,67 @@ func TestUndoRedoChecksSeries(t *testing.T) {
 		assertSeries(t, s, store, domain.Series{ID: "s9", Rule: daily, Anchor: today, Open: open})
 	})
 
+	// Another client nests a former member while the series is stopped: bringing the series back
+	// would leave a subtask in an active series, so the undo fails and keeps its step.
+	t.Run("undo a stop after a past occurrence was nested", func(t *testing.T) {
+		s, store := nestFixture(t)
+		stop(t, s)
+		if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: past, Parent: parent}); err != nil {
+			t.Fatal(err)
+		}
+		tasks := maps.Clone(store.tasks)
+		_, err := s.Undo(ctx, "c1")
+		wantFail(t, "undo", err, "is a subtask")
+		assertTasks(t, s, store, tasks)
+		assertSeries(t, s, store)
+		if _, err := s.Undo(ctx, "c2"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(ctx, "c1"); err != nil { // the step was kept
+			t.Errorf("undo after the unnest: %v", err)
+		}
+		assertSeries(t, s, store, domain.Series{ID: "s9", Rule: daily, Anchor: today, Open: open})
+	})
+
+	// The same for a redo of a first set: its series generated two occurrences before the undo,
+	// and the first of them was nested while the series was gone.
+	t.Run("redo a first set after a past occurrence was nested", func(t *testing.T) {
+		s, store := nestFixture(t)
+		n := 100
+		s.newID = func() domain.ID { n++; return uid(n) }
+		first := uid(4)
+		if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: first, Rule: daily, SeriesID: freshSeries}); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []domain.ID{first, uid(101)} {
+			if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c2", ID: id}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: uid(101), Parent: parent}); err != nil {
+			t.Fatal(err)
+		}
+		tasks := maps.Clone(store.tasks)
+		_, err := s.Redo(ctx, "c1")
+		wantFail(t, "redo", err, "is a subtask")
+		assertTasks(t, s, store, tasks)
+		if _, ok := s.series.active(freshSeries); ok {
+			t.Error("the failed redo brought the series back")
+		}
+		if _, err := s.Undo(ctx, "c2"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Redo(ctx, "c1"); err != nil { // the step was kept
+			t.Errorf("redo after the unnest: %v", err)
+		}
+		if ser, ok := s.series.active(freshSeries); !ok || ser.Open != uid(102) {
+			t.Errorf("series after the redo = %+v, %v; want it back with open %s", ser, ok, uid(102))
+		}
+	})
+
 	t.Run("redo a nest after the series came back", func(t *testing.T) {
 		s, store := nestFixture(t)
 		stop(t, s)

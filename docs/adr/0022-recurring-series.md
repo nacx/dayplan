@@ -76,7 +76,7 @@ in the same change, which needs the API's breaking check to accept a reserved fi
 after a year is constant-size, guarded by benchmarks with 10k tasks. Every client keeps a series
 map beside its tasks and folds `series[]` and `removed_series_ids[]` from every message; the UI's
 undo mirror adopts the tasks and series rows an answer brings that it didn't predict. The nesting
-guard checks the tasks a step touches, not every member: a former member nested while its series
-was stopped stays nested if another client's undo brings the series back, so the UI never shows
-the repeat label on a subtask. Deleting a field from the API now needs both reservations, and
+guard checks the tasks a step touches, and scans a series' members only when a step makes it
+active again: an undo or redo that would bring back a series one of whose tasks another client
+nested while it was stopped fails and keeps its step, so a subtask never repeats. Deleting a field from the API now needs both reservations, and
 `make breaking` enforces it.

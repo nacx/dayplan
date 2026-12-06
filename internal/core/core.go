@@ -100,8 +100,8 @@ type Planner interface {
 	// Undo reverts the most recent undoable command of client. With nothing to undo it returns
 	// ChangeEvent{Revision: <current>} and publishes nothing. Reverting a step that no longer
 	// fits the current state (a link cycle, a broken subtask tree, a task of an active series
-	// made a subtask, or a series whose open occurrence is deleted or a subtask) is
-	// ErrPrecondition and keeps the step.
+	// made a subtask, a series brought back while one of its tasks is a subtask, or a series
+	// whose open occurrence is deleted or a subtask) is ErrPrecondition and keeps the step.
 	Undo(ctx context.Context, client ClientID) (ChangeEvent, error)
 	// Redo re-applies the most recently undone command of client. With nothing to redo it
 	// returns ChangeEvent{Revision: <current>} and publishes nothing. It fails like Undo when the
