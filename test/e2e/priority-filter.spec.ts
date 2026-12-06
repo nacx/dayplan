@@ -107,14 +107,14 @@ function dot(page: Page, t: string): Locator {
   return listRow(page, t).getByRole("button", { name: /^Priority: / });
 }
 
-/** Task `t`'s priority on today as the core has it ("PRIORITY_HIGH"; absent for none). */
-async function corePriority(page: Page, t: string): Promise<string | undefined> {
+/** Task `t`'s priority on `day` as the core has it ("PRIORITY_HIGH"; absent for none). */
+async function corePriority(page: Page, t: string, day = TUE): Promise<string | undefined> {
   const res = await rpc<{ tasks?: { title: string; priority?: string }[] }>(page, "GetSnapshot", {
-    from: pbDate(TUE),
-    to: pbDate(TUE),
+    from: pbDate(day),
+    to: pbDate(day),
   });
   const task = res.tasks?.find((x) => x.title === t);
-  if (!task) throw new Error(`no task "${t}" on ${TUE}`);
+  if (!task) throw new Error(`no task "${t}" on ${day}`);
   return task.priority;
 }
 
@@ -147,7 +147,7 @@ test("AC-2: digit keys mirror the counters", async ({ page }) => {
   await seedMix(page);
   await open(page);
   await selectRow(page, HIGH[0]); // focus on the rows
-  await expect(hints(page)).toContainText("3210 priority");
+  await expect(hints(page)).toContainText("3210 filter priority");
 
   const steps: [string, Level, string[]][] = [
     ["2", "medium", MEDIUM],
@@ -323,7 +323,7 @@ test("AC-12: a task added while filtered takes the level", async ({ page }) => {
     await page.keyboard.type(t);
     await page.keyboard.press("Enter");
     await saved;
-    await page.keyboard.press("Escape");
+    // The bar is empty: Esc there would clear the level too (AC-13), so it just loses focus.
     await bar(page).blur();
   };
 
@@ -369,9 +369,11 @@ test("AC-14: digits don't fire while typing", async ({ page }) => {
   await page.keyboard.type("30");
   await expect(bar(page)).toHaveValue("30");
   await expectPressed(page, "high");
-  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape"); // clears the `/` filter, and the level with it (AC-13)
   await expect(bar(page)).toHaveValue("");
+  await expectPressed(page, null);
   await bar(page).blur();
+  await page.keyboard.press("3");
 
   // High active: "0" and "3" in a title edit.
   await selectRow(page, HIGH[0]);
@@ -441,6 +443,7 @@ test("AC-17: subtasks follow the / rule", async ({ page }) => {
   await expect(counterLevel(page, "low")).toHaveAccessibleName(levelName(1, "low"));
 });
 
+// spec: Swipe previews
 // The swipe preview of the next day shows the same filtered rows as the live page.
 test("the swipe preview shows the filtered rows", async ({ page }) => {
   await seedMix(page);
@@ -495,7 +498,7 @@ test("AC-5: the filter applies to the week and month views", async ({ page }) =>
   await expectTitles(cellRows(page, THU), thuMedium);
   await expect(counterLevel(page, "high")).toHaveAccessibleName(levelName(3, "high"));
   await expect(counterLevel(page, "medium")).toHaveAccessibleName(levelName(7, "medium"));
-  await expect(hints(page)).toContainText("3210 priority");
+  await expect(hints(page)).toContainText("3210 filter priority");
 
   await page.keyboard.press("m");
   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
@@ -561,8 +564,11 @@ test("AC-7: the filter combines with /", async ({ page }) => {
   await expect(bar(page)).toHaveValue("deploy");
   await page.keyboard.press("3");
   await expectTitles(listRows(page), ["deploy api"]);
+  // The `/` text off with Backspace (Esc in the bar would clear the level too, AC-13).
   await bar(page).focus();
-  await page.keyboard.press("Escape"); // the `/` text off: the level stays
+  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace"); // on the empty filter: it ends
   await expect(bar(page)).toHaveValue("");
   await bar(page).blur();
   await expectTitles(listRows(page), ["deploy api", "lunch"]);
@@ -682,6 +688,7 @@ test("AC-11: a re-prioritised cell row stays for the grace period", async ({ pag
   await expect(cellDot()).toHaveAccessibleName("Priority: high");
 });
 
+// spec: Swipe previews
 // The swipe preview of the next week shows the same filtered cells as its live page.
 test("the week's swipe preview shows the filtered rows", async ({ page }) => {
   await seedMix(page);
@@ -699,4 +706,94 @@ test("the week's swipe preview shows the filtered rows", async ({ page }) => {
   await expect(peek).not.toContainText("Next low");
   await swipeIdle(page);
   await expect(peek).toHaveCount(0);
+});
+
+// AC-13 from the bar: with the high filter and `/deploy` on and a row selected, Esc leaves the
+// row for the bar, and Esc there clears both filters. Esc on a new task's text only clears it.
+test("AC-13: Esc in the bar clears both filters", async ({ page }) => {
+  await seedWith(page, "deploy api", "high", TUE);
+  await seedWith(page, "lunch", "high", TUE);
+  await seedWith(page, "deploy ui", "medium", TUE);
+  await open(page);
+
+  await page.keyboard.press("3");
+  await page.keyboard.press("/");
+  await page.keyboard.type("deploy");
+  await bar(page).blur();
+  await expectTitles(listRows(page), ["deploy api"]);
+  await selectRow(page, "deploy api");
+  await page.keyboard.press("Escape"); // leaves the row
+  await expect(bar(page)).toBeFocused();
+  await expectPressed(page, "high");
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveValue("");
+  await expectPressed(page, null);
+  await expectTitles(listRows(page), ["deploy api", "lunch", "deploy ui"]);
+
+  // A new task's text: Esc clears the text, the level stays.
+  await bar(page).blur();
+  await page.keyboard.press("3");
+  await bar(page).focus();
+  await page.keyboard.type("Draft");
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveValue("");
+  await expectPressed(page, "high");
+});
+
+// AC-12 in the week: with medium active, a task added from the bar, with `n` on the focused day's
+// line, or by a click on another cell's empty area takes medium and stays in its filtered cell.
+test("AC-12: a task added in the week takes the level", async ({ page }) => {
+  await seedWith(page, "Review the PR", "medium", TUE);
+  await seedWith(page, "Pay the rent", "high", TUE);
+  await seedWith(page, "Wed medium", "medium", WED);
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+  const saved = () => page.waitForResponse((r) => r.url().endsWith("/AddTask") && r.ok());
+  const cellDot = (day: string, t: string) =>
+    cellRow(page, day, t).getByRole("button", { name: /^Priority: / });
+
+  await page.keyboard.press("2");
+  await expectTitles(cellRows(page, TUE), ["Review the PR"]);
+
+  // The command bar.
+  await bar(page).focus();
+  let done = saved();
+  await page.keyboard.type("From the bar");
+  await page.keyboard.press("Enter");
+  await done;
+  await bar(page).blur();
+  await expectTitles(cellRows(page, TUE), ["Review the PR", "From the bar"]);
+  await expect(cellDot(TUE, "From the bar")).toHaveAccessibleName("Priority: medium");
+  expect(await corePriority(page, "From the bar")).toBe("PRIORITY_MEDIUM");
+
+  // `n`: the focused day's new-task line.
+  await page.keyboard.press("n");
+  const line = cell(page, TUE).getByRole("textbox", { name: "New task" });
+  await expect(line).toBeFocused();
+  done = saved();
+  await page.keyboard.type("With n");
+  await page.keyboard.press("Enter");
+  await done;
+  await page.keyboard.press("Escape"); // closes the line
+  await expect(line).toHaveCount(0);
+  await expectTitles(cellRows(page, TUE), ["Review the PR", "From the bar", "With n"]);
+  await expect(cellDot(TUE, "With n")).toHaveAccessibleName("Priority: medium");
+  expect(await corePriority(page, "With n")).toBe("PRIORITY_MEDIUM");
+
+  // A click on Wednesday's empty area.
+  const box = (await cell(page, WED).boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
+  const wedLine = cell(page, WED).getByRole("textbox", { name: "New task" });
+  await expect(wedLine).toBeFocused();
+  done = saved();
+  await page.keyboard.type("From a click");
+  await page.keyboard.press("Enter");
+  await done;
+  await page.keyboard.press("Escape");
+  await expect(wedLine).toHaveCount(0);
+  await expectTitles(cellRows(page, WED), ["Wed medium", "From a click"]);
+  await expect(cellDot(WED, "From a click")).toHaveAccessibleName("Priority: medium");
+  expect(await corePriority(page, "From a click", WED)).toBe("PRIORITY_MEDIUM");
+  await expectPressed(page, "medium");
 });

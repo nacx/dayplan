@@ -218,7 +218,7 @@
     { keys: ["t"], label: "today" },
     { keys: ["L", "w", "m"], label: "view" },
     { keys: ["/"], label: "filter" },
-    { keys: ["3", "2", "1", "0"], label: "priority" },
+    { keys: ["3", "2", "1", "0"], label: "filter priority" },
   ]);
 
   /** Expands the week starting `monday`, or collapses it if it is the expanded one. */
@@ -797,6 +797,7 @@
   }}
   onleave={(to) =>
     (view.selectedId = (to === "first" ? shownRows[0] : shownRows.at(-1))?.id ?? null)}
+  onclear={() => prio.clear()}
 />
 
 <!-- The capture runs before the picker's own (it mounts later), while the picker is still open. -->

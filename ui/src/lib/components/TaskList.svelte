@@ -71,7 +71,7 @@
     { keys: ["←", "→"], label: "day" },
     { keys: ["L", "w", "m"], label: "view" },
     { keys: ["/"], label: "filter" },
-    { keys: ["3", "2", "1", "0"], label: "priority" },
+    { keys: ["3", "2", "1", "0"], label: "filter priority" },
   ];
 </script>
 
@@ -379,7 +379,7 @@
   function hide(id: string) {
     const keep = new Set(grace.leaving);
     keep.delete(id);
-    moveOff(store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit));
+    moveOff(() => store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit));
   }
 
   /**
@@ -390,17 +390,18 @@
     const keep = new Set(prioGrace.leaving);
     keep.delete(id);
     const also = (t: Task) => prio.matches(t, keep);
-    moveOff(store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, also));
+    moveOff(() => store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, also));
   }
 
   /**
-   * If the selected row is not in `after` (the rows once a grace period ends), the selection moves
-   * to the next row still shown, else the previous one.
+   * If the selected row is not in `after()` (the rows once a grace period ends), the selection
+   * moves to the next row still shown, else the previous one. With no row selected the rows are
+   * never built.
    */
-  function moveOff(after: Row[]) {
+  function moveOff(after: () => Row[]) {
     const selectedId = view.selectedId;
     if (!selectedId) return;
-    const still = new Set(after.map((r) => r.task.id));
+    const still = new Set(after().map((r) => r.task.id));
     if (still.has(selectedId)) return;
     const i = tasks.findIndex((t) => t.id === selectedId);
     if (i < 0) return;
@@ -546,8 +547,9 @@
   /**
    * Reveals task `id` (ViewState.reveal, a notification click) once the store has it: shows the
    * day that shows it (its own day, or today when it is carried over) and selects its row in
-   * view, clearing a `/` filter or a priority filter that hides it and showing the subtasks of a collapsed parent. A task that is done, or still missing once the
-   * loads are in (deleted), shows today with nothing selected.
+   * view, clearing a `/` filter or a priority filter that hides it and showing the subtasks of a
+   * collapsed parent. A task that is done, or still missing once the loads are in (deleted),
+   * shows today with nothing selected.
    */
   function revealTask(id: string) {
     const task = store.tasks.get(id);
@@ -979,6 +981,7 @@
     closeBelow();
   }}
   onleave={(to) => select(to === "first" ? firstMatch() : tasks.length - 1)}
+  onclear={() => prio.clear()}
 />
 
 {@render header({ open, doing }, priorities)}
