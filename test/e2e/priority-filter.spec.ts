@@ -455,8 +455,8 @@ test("the swipe preview shows the filtered rows", async ({ page }) => {
   await page.keyboard.press("3");
   await expectTitles(listRows(page), HIGH);
   await shortSwipe(page, 1);
-  await expect(peek).toContainText("Wed high");
-  await expect(peek).not.toContainText("Wed low");
+  // One assertion while the peek is shown: two in a row can outlive a short slide on a slow runner.
+  await expect(peek).toHaveText(/^(?![\s\S]*Wed low)[\s\S]*Wed high/);
   await swipeIdle(page);
 
   // A neighbour with nothing at the level shows "No matches.", as it will once it settles.
@@ -566,7 +566,7 @@ test("AC-7: the filter combines with /", async ({ page }) => {
   await expectTitles(listRows(page), ["deploy api"]);
   // The `/` text off with Backspace (Esc in the bar would clear the level too, AC-13).
   await bar(page).focus();
-  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("ControlOrMeta+a"); // select all: Meta on macOS, Control on Linux CI
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Backspace"); // on the empty filter: it ends
   await expect(bar(page)).toHaveValue("");
@@ -702,8 +702,7 @@ test("the week's swipe preview shows the filtered rows", async ({ page }) => {
   await page.keyboard.press("3");
   await expectTitles(cellRows(page, TUE), HIGH);
   await shortSwipe(page, 1);
-  await expect(peek).toContainText("Next high");
-  await expect(peek).not.toContainText("Next low");
+  await expect(peek).toHaveText(/^(?![\s\S]*Next low)[\s\S]*Next high/);
   await swipeIdle(page);
   await expect(peek).toHaveCount(0);
 });
