@@ -252,12 +252,12 @@ test("AC-1: dots align in the day list", async ({ page }) => {
   const row = (t: string) => rows.filter({ hasText: t });
   await expect(row("Prepare the quarterly")).toContainText("In progress");
   await expect(row("Old errand").getByRole("img", { name: "Carried over" })).toBeVisible();
-  await expect(row("Paint the wall").getByRole("img", { name: "Blocked" })).toBeVisible();
+  await expect(row("Paint the wall").getByRole("button", { name: "Blocked" })).toBeVisible();
   await expect(row("Call mum today").getByRole("button", { name: "Show notes" })).toBeVisible();
   const everything = row("Everything at once");
   await expect(everything).toContainText("In progress");
   await expect(everything.getByRole("img", { name: "Carried over" })).toBeVisible();
-  await expect(everything.getByRole("img", { name: "Linked" })).toBeVisible();
+  await expect(everything.getByRole("button", { name: "Linked" })).toBeVisible();
   await expect(everything.getByRole("button", { name: "Show notes" })).toBeVisible();
   // The list wraps a long title rather than truncating it: the longest one spans several lines.
   expect(await overflows(row("Truncated today")), "the longest title doesn't fit one line").toBe(

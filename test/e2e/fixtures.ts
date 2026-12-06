@@ -369,8 +369,8 @@ export function glyphs(page: Page, title: string): { blocked: Locator; linked: L
     .getByRole("option")
     .filter({ hasText: title });
   return {
-    blocked: r.getByRole("img", { name: "Blocked" }),
-    linked: r.getByRole("img", { name: "Linked" }),
+    blocked: r.getByRole("button", { name: "Blocked" }),
+    linked: r.getByRole("button", { name: "Linked" }),
   };
 }
 
