@@ -199,7 +199,7 @@
     { keys: ["l"], label: "link" },
     { keys: ["n"], label: "new" },
     { keys: ["⌥", "↑", "↓"], label: "move" },
-    { keys: ["R"], label: "repeat" },
+    { keys: ["⇧", "R"], label: "repeat" },
     { keys: ["←", "→"], label: view.mode },
     { keys: ["t"], label: "today" },
     { keys: ["L", "w", "m"], label: "view" },

@@ -65,7 +65,7 @@
     { keys: ["⌥", "↑", "↓"], label: "move" },
     { keys: ["l"], label: "link" },
     { keys: ["r"], label: "reminder" },
-    { keys: ["R"], label: "repeat" },
+    { keys: ["⇧", "R"], label: "repeat" },
     { keys: ["⇥", "⇧⇥"], label: "nest" },
     { keys: ["c"], label: "subtasks" },
     { keys: ["←", "→"], label: "day" },
