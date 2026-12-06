@@ -23,11 +23,11 @@
   the stop after a capped cell's last row), Shift+←/→ select the previous or next day and
   Shift+↑/↓ a week back or ahead (month only), `n` opens a new-task line at the end of the day
   (as a click on the cell's empty area does) and `/` starts a filter; every row key works as in
-  the list (Enter, Shift+Enter, Space, x, s, Shift+S, p/P, r, Cmd+Backspace, Alt+↑/↓). Esc
-  collapses an expanded week first, then steps back as in the list. ←/→ and `t` are the app's.
-  Rows are dragged within a day or to another one (dnd.ts): a drop between rows lands there by the
-  cell's landing rule, a drop on a cell's empty area at the end of the day (order.ts). Whenever a
-  row changes place or day, the rows slide to their new places (flip.ts).
+  the list (Enter, Shift+Enter, Space, x, s, Shift+S, p/P, r, l, Cmd+Backspace, Alt+↑/↓). Esc
+  collapses an expanded week first, then steps back as in the list. ←/→ and `t` are the app's. Rows
+  are dragged within a day or to another one (dnd.ts): a drop between rows lands there by the cell's
+  landing rule, a drop on a cell's empty area at the end of the day (order.ts). Whenever a row
+  changes place or day, the rows slide to their new places (flip.ts).
 -->
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from "svelte";
@@ -37,6 +37,7 @@
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
   import { createFlip, relocated } from "../flip";
   import { isTextField } from "../keys";
+  import { Linking } from "../linking.svelte";
   import {
     keyboardDrop,
     planAppend,
@@ -52,6 +53,7 @@
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
   import Hints, { type Hint } from "./Hints.svelte";
+  import LinkPopover from "./LinkPopover.svelte";
   import ReminderPopover from "./ReminderPopover.svelte";
   import PageTrack from "./PageTrack.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
@@ -147,8 +149,10 @@
    * (Popover), so its click on the same task's tag or check must not open it again.
    */
   let pressedOn: string | null = null;
+  /** The task the link popover is open on, if any, and its row. */
+  const linking = new Linking();
   // A step to another period (or a switch of view) collapses the expanded week and closes the
-  // pickers.
+  // pickers and the link popover.
   let shownPeriod: string | undefined;
   $effect.pre(() => {
     const key = `${view.mode}|${dayKey(toPbDate(view.period.from))}`;
@@ -157,6 +161,7 @@
     expandedWeek = null;
     reminding = null;
     statusing = null;
+    linking.close();
   });
   /** The week of `day`, by its Monday (the key of its month row). */
   const weekOf = (day: Date) => dayKey(toPbDate(startOfWeek(day)));
@@ -188,6 +193,7 @@
     { keys: ["⇧", "S"], label: "status" },
     { keys: ["p"], label: "priority" },
     { keys: ["r"], label: "reminder" },
+    { keys: ["l"], label: "link" },
     { keys: ["n"], label: "new" },
     { keys: ["⌥", "↑", "↓"], label: "move" },
     { keys: ["←", "→"], label: view.mode },
@@ -231,12 +237,21 @@
       ? shownRows.find((t) => t.id === statusing?.id)
       : undefined,
   );
+  /** The task the link popover is on, while it is the selected row. */
+  const linkTask = $derived(
+    linking.current && selectedTask?.id === linking.current.id ? selectedTask : undefined,
+  );
   let bar: CommandBar;
   /**
    * The keyboard moves of one task in a row (Alt+↑/↓) share a session, so they undo as one step.
    * Any other key, a pointer press or a change of selection ends the run.
    */
   let run: { id: string; session: string } | null = null;
+
+  // The popover belongs to its row: selecting another one, or the row going away, closes it.
+  $effect.pre(() => {
+    if (linking.current && !linkTask) linking.close();
+  });
 
   // Selecting a row leaves "+N more"; a change of selection ends a keyboard run.
   $effect.pre(() => {
@@ -280,11 +295,16 @@
   }
 
   /**
-   * Selects task `id` in `day`'s cell, focusing the day. A task gone from the store (just
-   * deleted) is left alone, here and in `edit` and `expand`.
+   * Whether task `id` is still in the store. The ID-based row entry points ignore one that isn't:
+   * a blank title committed by the same click deleted it.
    */
+  function known(id: string): boolean {
+    return store.tasks.has(id);
+  }
+
+  /** Selects task `id` in `day`'s cell, focusing the day; an unknown task is ignored. */
   function select(day: Date, id: string) {
-    if (!store.tasks.has(id)) return;
+    if (!known(id)) return;
     view.focusDay(day);
     view.selectedId = id;
   }
@@ -315,7 +335,7 @@
   }
 
   function edit(day: Date, id: string) {
-    if (!store.tasks.has(id)) return;
+    if (!known(id)) return;
     select(day, id);
     editingId = id;
   }
@@ -336,9 +356,26 @@
   }
 
   function expand(day: Date, id: string) {
-    if (!store.tasks.has(id)) return;
+    if (!known(id)) return;
     select(day, id);
     expandedId = expandedId === id ? null : id;
+  }
+
+  /**
+   * `l`: opens the link popover on the selected row. The anchor is the selected rendering in the
+   * live page (an echo row's element has no task-based id); with none ("+N more"), nothing opens.
+   */
+  function openLink(id: string) {
+    if (!known(id)) return;
+    const anchor = live?.querySelector<HTMLElement>('li[aria-selected="true"]');
+    if (anchor) linking.open(id, anchor);
+  }
+
+  /** A row's link glyph: selects the task in `day`'s cell and opens the link popover on it, or closes it. */
+  function linkFromRow(day: Date, id: string, anchor: HTMLElement) {
+    if (!known(id)) return;
+    select(day, id);
+    linking.toggle(id, anchor);
   }
 
   /** j/k: selects the next row of the focused day in direction `dir`, or its "+N more". */
@@ -625,6 +662,10 @@
         if (!task || !e.shiftKey) return;
         openStatus(task.id);
         break;
+      case "l":
+        if (!task) return;
+        openLink(task.id);
+        break;
       case "Escape":
         // An expanded week collapses first.
         if (expandedWeek !== null) {
@@ -705,6 +746,7 @@
     onreminder={(id) => openReminder(c.date, id)}
     ondelete={remove}
     onstatus={(id, anchor) => statusAt(c.date, id, anchor)}
+    onlink={(id, el) => linkFromRow(c.date, id, el)}
     onexpandweek={() => toggleWeek(week)}
     onaddopen={() => openLineIn(c.date)}
     onadd={(title) => submitLine(c.date, title)}
@@ -805,6 +847,7 @@
     oncancel={NOOP}
     onexpand={NOOP}
     ondelete={NOOP}
+    onlink={NOOP}
     onexpandweek={NOOP}
     onaddopen={NOOP}
     onadd={NOOP}
@@ -836,6 +879,16 @@
     {shell}
     {now}
     onclose={() => (reminding = null)}
+  />
+{/if}
+
+{#if linking.current && linkTask}
+  <LinkPopover
+    {store}
+    task={linkTask}
+    anchor={linking.current.anchor}
+    day={view.focused}
+    onclose={() => linking.close()}
   />
 {/if}
 

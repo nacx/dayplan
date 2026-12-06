@@ -20,7 +20,7 @@
 // so disclosure locators always match it exactly. Like the disclosure, the glyph opens notes with
 // text rendered (the group "Notes") with the focus on them; Enter edits them in the field.
 import type { Locator, Page } from "@playwright/test";
-import { cell, cellRow, open, selectedRow, TUE } from "./calendar";
+import { cell, cellRow, cellRows, open, selectedRow, TUE } from "./calendar";
 import {
   disclosure,
   expect,
@@ -210,6 +210,37 @@ test("the notes glyph toggles the notes in the week and month views", async ({ p
   await glyph(month).click();
   await expect(renderedNotes(page)).toHaveCount(0);
   await expect(disclosure(month)).toHaveAttribute("aria-expanded", "false");
+});
+
+// AC-6 (edge case): in the week view, a click on the notes glyph of an expanded row whose title
+// is being edited and was cleared: the commit deletes the task and the selection moves to the
+// next row; the toggle then finds no task (CalendarGrid's unknown-ID guard), so nothing expands
+// and nothing throws (the noErrors fixture fails the test on any page error).
+test("a notes glyph click in the week on a row whose title was cleared deletes it", async ({
+  page,
+}) => {
+  await seedTask(page, "Buy milk", TUE);
+  await seedNotes(page, "Call mum", "Ask about Sunday", TUE);
+  await seedTask(page, "Water the plants", TUE);
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(cell(page, TUE)).toHaveClass(/\bselected\b/);
+  const rows = cellRows(page, TUE);
+  const row = cellRow(page, TUE, "Call mum");
+
+  await glyph(row).click();
+  await expect(disclosure(row)).toHaveAttribute("aria-expanded", "true");
+  await row.getByText("Call mum").click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await title.fill("");
+
+  // The edited row's title is the field's value, so the row is found by its place.
+  await glyph(rows.nth(1)).click();
+  await expect(rows).toHaveText(["Buy milk", "Water the plants"]);
+  await expect(selectedRow(page)).toHaveAccessibleName("Water the plants");
+  await expect(renderedNotes(page)).toHaveCount(0);
+  await expect(notesField(page)).toHaveCount(0);
 });
 
 // AC-7: the disclosure, and Shift+Enter with Esc, still expand and collapse a row that has notes.

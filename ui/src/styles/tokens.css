@@ -87,6 +87,9 @@
   --priority-low: #a1a1aa;
   --priority-med: #d99a0b;
   --priority-high: #d33a2c;
+  /* Link glyphs: rose for blocked (apart from --priority-high and --error) and blue for linked. */
+  --link-blocked: #e11d48;
+  --link-linked: #2563eb;
 
   color-scheme: light dark;
 }
@@ -116,6 +119,8 @@
     --priority-low: #6b6b73;
     --priority-med: #f2b33d;
     --priority-high: #ff6b5e;
+    --link-blocked: #fb7185;
+    --link-linked: #6ea8fe;
   }
 }
 

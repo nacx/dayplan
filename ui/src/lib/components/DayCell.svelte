@@ -65,6 +65,7 @@
     onreminder,
     ondelete,
     onstatus,
+    onlink,
     onexpandweek,
     onaddopen,
     onadd,
@@ -132,6 +133,8 @@
      * `anchor`. None in an inert peek.
      */
     onstatus?: (id: string, anchor: HTMLElement) => void;
+    /** The row's link glyph was clicked: open or close the link popover on task `id`. */
+    onlink: (id: string, anchor: HTMLElement) => void;
     /** "+N more" was clicked: expand or collapse the cell's week. */
     onexpandweek: () => void;
     /** The cell's empty area was clicked: open its new-task line. */
@@ -253,6 +256,7 @@
         onexpand={() => onexpand(task.id)}
         ondelete={() => ondelete(task)}
         onunlink={(other) => store.unlink(task.id, other)}
+        onlink={(el) => onlink(task.id, el)}
         onpriority={() => actions.cyclePriority(task, 1)}
         onreminder={() => onreminder(task.id)}
         onclearreminder={() => store.clearReminder(task.id)}

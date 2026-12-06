@@ -15,19 +15,21 @@
 -->
 
 <!--
-  One task in a list: the check (a waiting status draws its own glyph in a dashed check; a
-  right-click or Ctrl+click asks for the status picker), its priority dot right after it (a click
-  cycles it; with no priority, a faint empty ring; an inert slot of the same size while the title is
+  One task in a list: the check (a waiting status draws its own glyph in a dashed check; a right-
+  click or Ctrl+click asks for the status picker), its priority dot right after it (a click cycles
+  it; with no priority, a faint empty ring; an inert slot of the same size while the title is
   edited, so the title never moves), the title (edited in place, matches of a filter marked), a
-  carried-over glyph when it is from an earlier day, a blocked or link glyph when it is linked, a
-  quiet tag naming the status when in progress or waiting (a waiting tag is a button that asks for
-  the status picker), a notes glyph when it has notes (a button, named "Show notes", that expands or
-  collapses the row like the disclosure and reports whether it is expanded), its reminder as a chip
-  with the time at the right edge (in the accent within the next hour; with no reminder, a quiet
-  bell in the same spot on the row the user is on or hovers), and, on the row the user is on, a
-  disclosure that expands the notes (and the task's links and reminder) below the title and a delete
-  button. A parent shows how many of its subtasks are done (`1/2`) with a chevron, one control that
-  shows or hides them; a subtask is indented one check width, on a hairline under its parent's check
+  carried-over glyph when it is from an earlier day, a link glyph (a button, rose when blocked, blue
+  when linked, and faint on the row the user is on when it has no links, that opens or closes the
+  link popover on the row), a quiet tag naming the status when in progress or waiting (a waiting tag
+  is a button that asks for the status picker), a notes glyph when it has notes (a button, named
+  "Show notes", that expands or collapses the row like the disclosure and reports whether it is
+  expanded), its reminder as a chip with the time at the right edge (in the accent within the next
+  hour; with no reminder, a quiet bell in the same spot on the row the user is on or hovers), and,
+  on the row the user is on, a disclosure that expands the notes (and the task's links and reminder)
+  below the title and a delete button. A parent shows how many of its subtasks are done (`1/2`) with
+  a chevron, one control that shows or hides them; a subtask is indented one check width, on a
+  hairline under its parent's check
   (ADR 0019); a parent the filter shows only for its matching subtasks has a dimmed title, as
   their context. A key that can't act on the row (Tab with nowhere to nest) nudges it: a short
   shake. Tab and Shift+Tab in the title editor nest and un-nest the row without ending the edit.
@@ -49,6 +51,7 @@
   import { dayKey, toPbDate } from "../day";
   import { draggableTask, taskDropTarget } from "../dnd";
   import { isTextField } from "../keys";
+  import { LINK_TOGGLE } from "../linking.svelte";
   import { hasNotes, toggleTask } from "../markdown";
   import { shake } from "../motion";
   import { openExternal } from "../openurl";
@@ -98,6 +101,7 @@
     onexpand,
     ondelete,
     onunlink,
+    onlink,
     onpriority,
     onreminder,
     onclearreminder,
@@ -191,6 +195,8 @@
     ondelete: () => void;
     /** The unlink glyph of the link to task `otherId` was clicked. */
     onunlink: (otherId: string) => void;
+    /** The link glyph was clicked: open or close the link popover on this row, anchored to `anchor`. */
+    onlink: (anchor: HTMLElement) => void;
     /** The priority dot was clicked: none → low → medium → high → none. */
     onpriority: () => void;
     /** The reminder chip or bell, or the expanded row's Change or Add reminder, was clicked. */
@@ -252,6 +258,12 @@
       return !!other && !isDone(other);
     }).length;
     return n === 1 ? "Blocked by 1 task" : `Blocked by ${n} tasks`;
+  });
+  /** The link glyph's name, by its state: blocked, linked (how many live links) or none. */
+  const linkName = $derived.by(() => {
+    if (blocked) return blockedTip;
+    if (!linked) return "Link task";
+    return links.length === 1 ? "Linked to 1 task" : `Linked to ${links.length} tasks`;
   });
   /** The title split around the filter's first match, or null when there is none. */
   const marked = $derived.by(() => {
@@ -655,22 +667,45 @@
         </svg>
       </span>
     {/if}
-    {#if !full}
-      <!-- The other glyphs and the quiet controls show once a compact row is selected. -->
-    {:else if blocked}
-      <span class="glyph blocked" role="img" aria-label="Blocked" title={blockedTip}>
-        <svg viewBox="0 0 14 14" aria-hidden="true">
-          <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
-        </svg>
-      </span>
-    {:else if linked}
-      <span class="glyph" role="img" aria-label="Linked" title="Linked">
-        <svg viewBox="0 0 14 14" aria-hidden="true">
-          <path
-            d="M6 8a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.6.6M8 6a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.6-.6"
-          />
-        </svg>
-      </span>
+    <!-- The other glyphs and the quiet controls show once a compact row is selected. The link
+         glyph is one button in all its states, so its hover and the popover's anchor check survive
+         a change of state. -->
+    {#if full}
+      <button
+        type="button"
+        class="glyph link"
+        class:blocked
+        class:linked={!blocked && linked}
+        class:quiet={!blocked && !linked}
+        {...{ [LINK_TOGGLE]: "" }}
+        aria-label={linkName}
+        title="{linkName} · link (l)"
+        tabindex="-1"
+        onmousedown={(e) => {
+          // While the title is edited, keep its focus: a blur would commit it and bring the
+          // priority dot back, moving the glyph out from under the pointer before the click.
+          if (editing) e.preventDefault();
+        }}
+        onclick={(e) => {
+          e.stopPropagation();
+          // During a title edit the click commits it first; a blank title deletes the task, and
+          // the view ignores a task that's gone.
+          if (editing) end("none");
+          onlink(row);
+        }}
+      >
+        {#if blocked}
+          <svg viewBox="0 0 14 14" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
+          </svg>
+        {:else}
+          <svg viewBox="0 0 14 14" aria-hidden="true">
+            <path
+              d="M6 8a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.6.6M8 6a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.6-.6"
+            />
+          </svg>
+        {/if}
+      </button>
     {/if}
     {#if task.notes && full}
       <button
@@ -691,7 +726,7 @@
           // an expanded row collapses, a collapsed one opens the notes, like Shift+Enter.
           if (!editing) onexpand();
           else if (expanded) {
-            // A blank title deletes the task; the parent then ignores the toggle.
+            // A blank title deletes the task; the view ignores the toggle of a task that's gone.
             end("none");
             onexpand();
           } else end("notes");
@@ -1087,9 +1122,6 @@
     height: var(--glyph);
     color: var(--text-faint);
   }
-  .glyph.blocked {
-    color: var(--text-muted);
-  }
   .glyph svg {
     width: 100%;
     height: 100%;
@@ -1100,14 +1132,16 @@
     stroke-linejoin: round;
   }
   /*
-    The disclosure and delete are quiet: shown on the row the user is on, or while open. The
-    priority dot and the notes glyph share their hit area. The slot that holds the dot's place
-    while the title is edited has the same outer box.
+    The disclosure, delete and the link glyph of a task with no links are quiet: shown on the
+    row the user is on, or while open. The priority dot, the notes glyph and the link glyph
+    share their hit area. The slot that holds the dot's place while the title is edited has
+    the same outer box.
   */
   .quiet,
   .priority,
   .notes-glyph,
-  .slot {
+  .slot,
+  .link {
     padding: 3px;
     margin: -3px;
     border-radius: var(--radius);
@@ -1121,7 +1155,8 @@
   }
   .quiet:hover,
   .priority:hover,
-  .notes-glyph:hover {
+  .notes-glyph:hover,
+  .link:hover {
     background: var(--surface-hover);
   }
   .quiet:hover,
@@ -1214,6 +1249,17 @@
   }
   /* A completed task's dot is dimmed like the rest of the row. */
   .row.done .priority:not(.empty) circle {
+    opacity: 0.5;
+  }
+  /* Link glyphs: rose when an unfinished task blocks it, blue for any other live link. */
+  .link.blocked {
+    color: var(--link-blocked);
+  }
+  .link.linked {
+    color: var(--link-linked);
+  }
+  /* A completed task's link glyph is dimmed like its priority dot. */
+  .row.done .link:not(.quiet) svg {
     opacity: 0.5;
   }
   .delete:hover {

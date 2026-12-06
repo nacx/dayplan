@@ -110,7 +110,7 @@ test("each status has its description, tooltip and tag", async ({ page }) => {
     for (const other of waiting.filter((o) => o !== s)) {
       await expect(r.getByRole("button", { name: other.tag, exact: true })).toHaveCount(0);
     }
-    await expect(r.getByRole("img", { name: "Blocked" })).toHaveCount(0);
+    await expect(r.getByRole("button", { name: "Blocked" })).toHaveCount(0);
     // Its own glyph, in a dashed outline.
     await expect(check(page, s.title)).toHaveCSS("border-top-style", "dashed");
   }

@@ -25,7 +25,7 @@
 // - the expanded row's links are groups named "Blocked by", "Blocks", "Depends on", "Needed by",
 //   each link with an "Unlink" button.
 import type { Locator, Page } from "@playwright/test";
-import { addTasks, expect, seedLink, seedTask, test } from "./fixtures";
+import { addTasks, expect, glyphs, seedLink, seedTask, test } from "./fixtures";
 
 /** Counts the requests the page sends to `method` (e.g. "LinkTasks"). */
 function requests(page: Page, method: string): () => number {
@@ -44,15 +44,6 @@ function rows(page: Page): Locator {
 /** The row of the task titled `title`. */
 function row(page: Page, title: string): Locator {
   return rows(page).filter({ hasText: title });
-}
-
-/** The blocked and link glyphs of a row. */
-function glyphs(page: Page, title: string): { blocked: Locator; linked: Locator } {
-  const r = row(page, title);
-  return {
-    blocked: r.getByRole("img", { name: "Blocked" }),
-    linked: r.getByRole("img", { name: "Linked" }),
-  };
 }
 
 /** Moves the selection with j until the row titled `title` is selected. */

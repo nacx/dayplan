@@ -18,8 +18,15 @@ import { create } from "@bufbuild/protobuf";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Phase, TaskSchema } from "../../gen/dayplan/v1/planner_pb";
+import {
+  LinkRole,
+  Phase,
+  type TaskLink,
+  TaskLinkSchema,
+  TaskSchema,
+} from "../../gen/dayplan/v1/planner_pb";
 import { toPbDate } from "../day";
+import { LINK_TOGGLE } from "../linking.svelte";
 import { setOpener } from "../openurl";
 import TaskRow from "./TaskRow.svelte";
 
@@ -58,6 +65,7 @@ function row(
     onexpand: vi.fn(),
     ondelete: vi.fn(),
     onunlink: vi.fn(),
+    onlink: vi.fn(),
     onpriority: vi.fn(),
     onreminder: vi.fn(),
     onclearreminder: vi.fn(),
@@ -168,6 +176,7 @@ function notesRow(notes: string) {
     },
     ondelete: vi.fn(),
     onunlink: vi.fn(),
+    onlink: vi.fn(),
     onpriority: vi.fn(),
     onreminder: vi.fn(),
     onclearreminder: vi.fn(),
@@ -355,6 +364,7 @@ describe("TaskRow notes glyph", () => {
       onexpand: vi.fn(),
       ondelete: vi.fn(),
       onunlink: vi.fn(),
+      onlink: vi.fn(),
       onpriority: vi.fn(),
       onreminder: vi.fn(),
       onclearreminder: vi.fn(),
@@ -397,7 +407,9 @@ describe("TaskRow notes glyph", () => {
     expect(props.onexpand).toHaveBeenCalledOnce();
   });
 
-  it("commits a blanked title and toggles on a click during the edit (the parent ignores a deleted task)", async () => {
+  // The view ignores the toggle of a task that's gone (TaskList/CalendarGrid `known`), so the row
+  // doesn't need to know a blank title deletes it.
+  it("commits a blanked title, then toggles the row, on a click during the edit", async () => {
     const props = glyphRow("Some notes", true, true);
     await fireEvent.input(screen.getByRole("textbox", { name: "Title" }), {
       target: { value: "  " },
@@ -405,6 +417,7 @@ describe("TaskRow notes glyph", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Show notes" }));
     expect(props.oncommit).toHaveBeenCalledExactlyOnceWith("  ", "none");
     expect(props.onexpand).toHaveBeenCalledOnce();
+    expect(props.oncommit).toHaveBeenCalledBefore(props.onexpand);
   });
 
   it("isn't shown when the task has no notes", () => {
@@ -454,6 +467,7 @@ describe("TaskRow reminder", () => {
       onexpand: vi.fn(),
       ondelete: vi.fn(),
       onunlink: vi.fn(),
+      onlink: vi.fn(),
       onpriority: vi.fn(),
       onreminder: vi.fn(),
       onclearreminder: vi.fn(),
@@ -563,6 +577,7 @@ describe("TaskRow status", () => {
       onexpand: vi.fn(),
       ondelete: vi.fn(),
       onunlink: vi.fn(),
+      onlink: vi.fn(),
       onpriority: vi.fn(),
       onreminder: vi.fn(),
       onclearreminder: vi.fn(),
@@ -639,5 +654,137 @@ describe("TaskRow status", () => {
     cleanup();
     statusRow(Phase.NEEDS_FOLLOW_UP, { compact: true, selected: true });
     expect(screen.getByRole("button", { name: "Follow-up" })).toBeDefined();
+  });
+});
+
+describe("TaskRow link glyph", () => {
+  afterEach(cleanup);
+
+  const blocker = create(TaskSchema, { id: "b", title: "Blocker", day: toPbDate(MON) });
+  const other = create(TaskSchema, { id: "c", title: "Other", day: toPbDate(MON) });
+  const blockedBy = create(TaskLinkSchema, { taskId: "b", role: LinkRole.BLOCKED_BY });
+  const dependsOn = create(TaskLinkSchema, { taskId: "c", role: LinkRole.DEPENDS_ON });
+
+  /** Renders a full row in a link state, maybe edited; returns its props. */
+  function linkRow(
+    init: { blocked?: boolean; linked?: boolean; links?: TaskLink[] },
+    editing = false,
+  ) {
+    const props = {
+      task: create(TaskSchema, { id: "l", title: "Linked row", day: toPbDate(MON) }),
+      selected: editing,
+      editing,
+      expanded: false,
+      leaving: false,
+      blocked: init.blocked ?? false,
+      linked: init.linked ?? false,
+      links: init.links ?? [],
+      resolve: (id: string) => [blocker, other].find((t) => t.id === id),
+      day: MON,
+      compact: false,
+      slot: "2026-11-30",
+      now: MON,
+      echo: false,
+      onselect: vi.fn(),
+      onedit: vi.fn(),
+      oncommit: vi.fn(),
+      oncancel: vi.fn(),
+      ontoggle: vi.fn(),
+      onnotes: vi.fn(),
+      onexpand: vi.fn(),
+      ondelete: vi.fn(),
+      onunlink: vi.fn(),
+      onlink: vi.fn(),
+      onpriority: vi.fn(),
+      onreminder: vi.fn(),
+      onclearreminder: vi.fn(),
+    };
+    render(TaskRow, props);
+    return props;
+  }
+
+  /** The row's link glyphs: every element marked as its link toggle. */
+  function toggles() {
+    return [...document.querySelectorAll<HTMLElement>(`[${LINK_TOGGLE}]`)];
+  }
+
+  it.each([
+    {
+      state: "blocked",
+      init: { blocked: true, links: [blockedBy] },
+      name: "Blocked by 1 task",
+      cls: "blocked",
+    },
+    {
+      state: "linked",
+      init: { linked: true, links: [dependsOn] },
+      name: "Linked to 1 task",
+      cls: "linked",
+    },
+    {
+      state: "linked to two",
+      init: {
+        linked: true,
+        links: [dependsOn, create(TaskLinkSchema, { taskId: "b", role: LinkRole.BLOCKS })],
+      },
+      name: "Linked to 2 tasks",
+      cls: "linked",
+    },
+    { state: "none", init: {}, name: "Link task", cls: "quiet" },
+  ])("renders one button named $name when $state", ({ init, name, cls }) => {
+    linkRow(init);
+    const [glyph, ...rest] = toggles();
+    expect(rest).toHaveLength(0);
+    expect(glyph.tagName).toBe("BUTTON");
+    expect(glyph.getAttribute("aria-label")).toBe(name);
+    expect(glyph.title).toBe(`${name} · link (l)`);
+    expect(glyph.tabIndex).toBe(-1);
+    expect(glyph.classList.contains(cls)).toBe(true);
+    expect(glyph.hasAttribute("aria-expanded")).toBe(false);
+    expect(glyph.hasAttribute("aria-haspopup")).toBe(false);
+  });
+
+  it("shows only the blocked glyph when the task is also linked", () => {
+    linkRow({ blocked: true, linked: true, links: [blockedBy, dependsOn] });
+    const glyphs = toggles();
+    expect(glyphs).toHaveLength(1);
+    expect(glyphs[0].getAttribute("aria-label")).toBe("Blocked by 1 task");
+    expect(glyphs[0].classList.contains("linked")).toBe(false);
+  });
+
+  it("draws the blocked glyph in another shape than the linked and empty ones", () => {
+    const shape = (init: Parameters<typeof linkRow>[0]) => {
+      linkRow(init);
+      const svg = toggles()[0].querySelector("svg")?.innerHTML;
+      cleanup();
+      return svg;
+    };
+    const blocked = shape({ blocked: true, links: [blockedBy] });
+    const linked = shape({ linked: true, links: [dependsOn] });
+    expect(blocked).toBeTruthy();
+    expect(linked).toBeTruthy();
+    expect(blocked).not.toBe(linked);
+  });
+
+  it("calls onlink with the row on a click, without selecting, editing or expanding it", async () => {
+    const props = linkRow({ linked: true, links: [dependsOn] });
+    await fireEvent.click(toggles()[0]);
+    expect(props.onlink).toHaveBeenCalledExactlyOnceWith(screen.getByRole("option"));
+    expect(props.onselect).not.toHaveBeenCalled();
+    expect(props.onedit).not.toHaveBeenCalled();
+    expect(props.onexpand).not.toHaveBeenCalled();
+  });
+
+  it("commits a title edit, then calls onlink, on a click during the edit", async () => {
+    const props = linkRow({}, true);
+    await fireEvent.click(toggles()[0]);
+    expect(props.oncommit).toHaveBeenCalledExactlyOnceWith("Linked row", "none");
+    expect(props.onlink).toHaveBeenCalledOnce();
+    expect(props.oncommit).toHaveBeenCalledBefore(props.onlink);
+  });
+
+  it("isn't rendered on an unselected compact row", () => {
+    row(MON, "2026-11-30", false);
+    expect(toggles()).toHaveLength(0);
   });
 });

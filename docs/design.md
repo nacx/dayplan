@@ -18,7 +18,9 @@ components use tokens, never raw values.
   Completed tasks get a toned-down orange check and a grey (still readable) title.
 - **Glyphs.** Priority, phase, blocked, carried-over and links are small, quiet glyphs beside the
   title, never badges with text. The row's actions are glyphs too: a chevron for the notes
-  disclosure and a trash can for delete.
+  disclosure and a trash can for delete. Link glyphs are colored: rose for blocked
+  (`--link-blocked`) and blue for linked (`--link-linked`); a task with no links shows a faint
+  link glyph on hover and selection. The link glyph opens the link popover, like `l`.
 - **Reminder.** A task's reminder is a small chip at the row's right edge, before the
   disclosure: the time on a faint `--chip` fill ("09:00"; the weekday within the next six days,
   "Tue 09:00", else the date, "Dec 15, 09:00"), in the accent within the next hour. With no
@@ -180,6 +182,7 @@ rows (the list has a few more, below):
 | `Shift+S`             | Open the status picker (also a right-click or Ctrl+click on the check, or a click on a waiting tag)               |
 | `p` / `Shift+P`       | Next / previous priority                                                                                          |
 | `r`                   | Set, change or remove the task's reminder                                                                         |
+| `l`                   | Link the task to another                                                                                          |
 | `Alt+↑` / `Alt+↓`     | Move the task up / down within the day                                                                            |
 | ⌘⌫                    | Delete the task                                                                                                   |
 | `/`                   | Filter, across every view                                                                                         |
@@ -189,7 +192,6 @@ The list also has:
 
 | Key                 | Action                                                                                                                                                  |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `l`                 | Link the task to another                                                                                                                                |
 | `Tab` / `Shift+Tab` | Nest the task under the top-level task above it / make a subtask top-level again; both also work while typing in the new-task line and the title editor |
 | `c`                 | Collapse or expand the subtasks of the parent (on a subtask, of its parent)                                                                             |
 
