@@ -63,6 +63,7 @@ func (s *Server) GetSnapshot(ctx context.Context, req *connect.Request[dayplanv1
 		Related:       tasksToProto(snap.Related, snap.Relations),
 		Revision:      snap.Revision,
 		NextPageToken: snap.NextPageToken,
+		Series:        seriesToProto(snap.Series),
 	}), nil
 }
 
@@ -246,9 +247,11 @@ func (s *Server) Undo(ctx context.Context, req *connect.Request[dayplanv1.UndoRe
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&dayplanv1.UndoResponse{
-		Upserted:   tasksToProto(ev.Upserted, ev.Relations),
-		RemovedIds: idsToProto(ev.Removed),
-		Revision:   ev.Revision,
+		Upserted:         tasksToProto(ev.Upserted, ev.Relations),
+		RemovedIds:       idsToProto(ev.Removed),
+		Revision:         ev.Revision,
+		Series:           seriesToProto(ev.Series),
+		RemovedSeriesIds: idsToProto(ev.RemovedSeries),
 	}), nil
 }
 
@@ -259,9 +262,11 @@ func (s *Server) Redo(ctx context.Context, req *connect.Request[dayplanv1.RedoRe
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&dayplanv1.RedoResponse{
-		Upserted:   tasksToProto(ev.Upserted, ev.Relations),
-		RemovedIds: idsToProto(ev.Removed),
-		Revision:   ev.Revision,
+		Upserted:         tasksToProto(ev.Upserted, ev.Relations),
+		RemovedIds:       idsToProto(ev.Removed),
+		Revision:         ev.Revision,
+		Series:           seriesToProto(ev.Series),
+		RemovedSeriesIds: idsToProto(ev.RemovedSeries),
 	}), nil
 }
 
@@ -473,13 +478,41 @@ func (s *Server) WatchReminders(ctx context.Context, _ *connect.Request[dayplanv
 }
 
 // SetRecurrence implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) SetRecurrence(context.Context, *connect.Request[dayplanv1.SetRecurrenceRequest]) (*connect.Response[dayplanv1.SetRecurrenceResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SetRecurrence is not implemented"))
+func (s *Server) SetRecurrence(ctx context.Context, req *connect.Request[dayplanv1.SetRecurrenceRequest]) (*connect.Response[dayplanv1.SetRecurrenceResponse], error) {
+	rule, err := ruleFromProto(req.Msg.GetRecurrence())
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.SetRecurrence(ctx, core.SetRecurrence{
+		Client:   core.ClientID(req.Msg.GetClientId()),
+		ID:       domain.ID(req.Msg.GetTaskId()),
+		Rule:     rule,
+		SeriesID: domain.ID(req.Msg.GetSeriesId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SetRecurrenceResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Series:   seriesToProto(res.Change.Series),
+	}), nil
 }
 
 // StopRecurrence implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) StopRecurrence(context.Context, *connect.Request[dayplanv1.StopRecurrenceRequest]) (*connect.Response[dayplanv1.StopRecurrenceResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("StopRecurrence is not implemented"))
+func (s *Server) StopRecurrence(ctx context.Context, req *connect.Request[dayplanv1.StopRecurrenceRequest]) (*connect.Response[dayplanv1.StopRecurrenceResponse], error) {
+	res, err := s.planner.StopRecurrence(ctx, core.StopRecurrence{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.StopRecurrenceResponse{
+		Task:             taskToProto(res.Task, res.Relations),
+		Revision:         res.Revision,
+		RemovedSeriesIds: idsToProto(res.Change.RemovedSeries),
+	}), nil
 }
 
 // toConnectError maps core errors to Connect codes; unknown errors are internal.

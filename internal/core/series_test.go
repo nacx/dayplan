@@ -1,0 +1,469 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package core
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/testutil"
+)
+
+var (
+	daily   = domain.Rule{Cadence: domain.CadenceDaily}
+	every3  = domain.Rule{Cadence: domain.CadenceEveryNDays, N: 3}
+	mondays = domain.Rule{Cadence: domain.CadenceWeekly, Weekdays: 1 << time.Monday}
+)
+
+// Client-sent series IDs must be canonical UUIDs.
+const (
+	usedSeries  domain.ID = "0193a5b0-0000-7000-8000-0000000000e1" // series ID of srPast, which has no row
+	freshSeries domain.ID = "0193a5b0-0000-7000-8000-0000000000e2"
+)
+
+// Tasks of the series fixture: srOpen is the open occurrence of series "s1" (daily, anchored
+// yesterday) on tomorrow, srDone a completed past occurrence of it, srPlain a plain task and
+// srPast a completed task whose series (usedSeries) was stopped.
+const (
+	srOpen  domain.ID = "open"
+	srDone  domain.ID = "done"
+	srPlain domain.ID = "plain"
+	srPast  domain.ID = "past"
+)
+
+var srSeries = domain.Series{ID: "s1", Rule: daily, Anchor: today.AddDays(-1), Open: srOpen}
+
+// seriesFixture returns a service over the series fixture, and its store.
+func seriesFixture(t *testing.T) (*Service, *memStore) {
+	t.Helper()
+	store := newMemStore(
+		domain.Task{ID: srDone, Day: today.AddDays(-1), Rank: "V", SeriesID: "s1", Phase: domain.PhaseDone, CompletedAt: now.AddDate(0, 0, -1)},
+		domain.Task{ID: srOpen, Day: today.AddDays(1), Rank: "V", SeriesID: "s1"},
+		domain.Task{ID: srPlain, Day: today, Rank: "V"},
+		domain.Task{ID: srPast, Day: today, Rank: "l", SeriesID: usedSeries, Phase: domain.PhaseDone, CompletedAt: now},
+	)
+	store.series[srSeries.ID] = srSeries
+	return newService(t, store), store
+}
+
+// assertSeries checks both the in-memory index of s and store hold exactly want.
+func assertSeries(t *testing.T, s *Service, store *memStore, want ...domain.Series) {
+	t.Helper()
+	wantMap := map[domain.ID]domain.Series{}
+	for _, ser := range want {
+		wantMap[ser.ID] = ser
+	}
+	if !maps.Equal(store.series, wantMap) {
+		t.Errorf("stored series = %+v, want %+v", store.series, wantMap)
+	}
+	if !maps.Equal(s.series.byID, wantMap) {
+		t.Errorf("in-memory series = %+v, want %+v", s.series.byID, wantMap)
+	}
+}
+
+func TestSetRecurrenceNewSeries(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: srPlain, Rule: mondays})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := domain.Series{ID: "t001", Rule: mondays, Anchor: today, Open: srPlain}
+	if res.Task.SeriesID != created.ID || res.Task.Day != today || res.Task.UpdatedAt != now || res.Revision != 1 {
+		t.Errorf("result task = %+v at revision %d, want it in series t001 on today at revision 1", res.Task, res.Revision)
+	}
+	assertSeries(t, s, store, srSeries, created)
+	if got := store.tasks[srPlain].SeriesID; got != created.ID {
+		t.Errorf("stored series id = %q, want %q", got, created.ID)
+	}
+	ev := <-events
+	if !slices.Equal(ids(ev.Upserted), []domain.ID{srPlain}) || !slices.Equal(ev.Series, []domain.Series{created}) ||
+		len(ev.RemovedSeries) != 0 {
+		t.Errorf("event = %+v, want the task and the new series", ev)
+	}
+	if !slices.Equal(res.Change.Series, ev.Series) {
+		t.Errorf("result change series = %+v, want %+v", res.Change.Series, ev.Series)
+	}
+
+	// Undo removes the row and the task's series id; redo brings both back with the same id.
+	ev, err = s.Undo(ctx, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSeries(t, s, store, srSeries)
+	if got := s.tasks[srPlain].SeriesID; got != "" {
+		t.Errorf("after undo: series id = %q, want none", got)
+	}
+	if !slices.Equal(ev.RemovedSeries, []domain.ID{created.ID}) || len(ev.Series) != 0 {
+		t.Errorf("undo event = %+v, want series t001 removed", ev)
+	}
+	ev, err = s.Redo(ctx, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSeries(t, s, store, srSeries, created)
+	if !slices.Equal(ev.Series, []domain.Series{created}) || len(ev.RemovedSeries) != 0 {
+		t.Errorf("redo event = %+v, want series t001", ev)
+	}
+}
+
+func TestSetRecurrenceClientChosenID(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	res, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: srPlain, Rule: daily, SeriesID: freshSeries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task.SeriesID != freshSeries {
+		t.Errorf("series id = %q, want the client's %q", res.Task.SeriesID, freshSeries)
+	}
+	assertSeries(t, s, store, srSeries, domain.Series{ID: freshSeries, Rule: daily, Anchor: today, Open: srPlain})
+
+	// Ignored when the task's series is already active: the rule changes, the series stays.
+	res, err = s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: srPlain, Rule: every3, SeriesID: "0193a5b0-0000-7000-8000-0000000000e3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task.SeriesID != freshSeries {
+		t.Errorf("series id after a change = %q, want %q", res.Task.SeriesID, freshSeries)
+	}
+}
+
+func TestSetRecurrenceSameRuleIsNoOp(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	events := s.Subscribe(ctx)
+	<-events                                         // baseline
+	for _, id := range []domain.ID{srOpen, srDone} { // from any task of the series
+		res, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: id, Rule: daily})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Revision != 0 || len(res.Change.Upserted) != 0 || len(res.Change.Series) != 0 {
+			t.Errorf("SetRecurrence(%s) = %+v, want a no-op at revision 0", id, res)
+		}
+	}
+	assertNoEvent(t, events)
+	assertSeries(t, s, store, srSeries)
+	if h := s.history.get("c1"); h != nil && len(h.undo) != 0 {
+		t.Errorf("a no-op recorded %d steps", len(h.undo))
+	}
+}
+
+func TestSetRecurrenceChangeResetsAnchor(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	tasks := maps.Clone(store.tasks)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	// Changed from a past occurrence: the anchor moves to the open occurrence's day.
+	res, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: srDone, Rule: every3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := domain.Series{ID: "s1", Rule: every3, Anchor: today.AddDays(1), Open: srOpen}
+	assertSeries(t, s, store, changed)
+	assertTasks(t, s, store, tasks)
+	if res.Task != tasks[srDone] || res.Revision != 1 {
+		t.Errorf("result = %+v, want the unchanged task at revision 1", res)
+	}
+	ev := <-events
+	if len(ev.Upserted) != 0 || !slices.Equal(ev.Series, []domain.Series{changed}) {
+		t.Errorf("event = %+v, want only the changed series", ev)
+	}
+
+	ev, err = s.Undo(ctx, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSeries(t, s, store, srSeries)
+	if len(ev.Upserted) != 0 || !slices.Equal(ev.Series, []domain.Series{srSeries}) {
+		t.Errorf("undo event = %+v, want only the series as before", ev)
+	}
+}
+
+func TestSetRecurrenceDoneTaskInActiveSeries(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: srDone, Rule: mondays}); err != nil {
+		t.Fatalf("changing the rule from a completed occurrence: %v", err)
+	}
+	assertSeries(t, s, store, domain.Series{ID: "s1", Rule: mondays, Anchor: today.AddDays(1), Open: srOpen})
+}
+
+func TestSetRecurrenceFails(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	sub := domain.Task{ID: "sub", ParentID: srPlain, Day: today, Rank: "V"}
+	store.tasks[sub.ID] = sub
+	s.put(sub)
+	// A loaded task's series id counts as used although its series has no row.
+	tests := []struct {
+		name  string
+		cmd   SetRecurrence
+		want  error
+		cause string // in the error text, so the case fails for the rule under test
+	}{
+		{"no client", SetRecurrence{ID: srPlain, Rule: daily}, ErrInvalid, "client"},
+		{"invalid rule", SetRecurrence{Client: "c1", ID: srPlain, Rule: domain.Rule{Cadence: domain.CadenceEveryNDays}}, ErrInvalid, "rule"},
+		{"invalid rule on a repeating task", SetRecurrence{Client: "c1", ID: srOpen, Rule: domain.Rule{Cadence: domain.CadenceWeekly}}, ErrInvalid, "rule"},
+		{"series id not a canonical UUID", SetRecurrence{Client: "c1", ID: srPlain, Rule: daily, SeriesID: "S1"}, ErrInvalid, "series id"},
+		{"unknown task", SetRecurrence{Client: "c1", ID: "nope", Rule: daily}, ErrNotFound, "nope"},
+		{"subtask", SetRecurrence{Client: "c1", ID: sub.ID, Rule: daily}, ErrPrecondition, "subtask"},
+		{"done task of a stopped series", SetRecurrence{Client: "c1", ID: srPast, Rule: daily}, ErrPrecondition, "done"},
+		{"series id of a stopped series", SetRecurrence{Client: "c1", ID: srPlain, Rule: daily, SeriesID: usedSeries}, ErrConflict, string(usedSeries)},
+	}
+	tasks := maps.Clone(store.tasks)
+	for _, tt := range tests {
+		_, err := s.SetRecurrence(ctx, tt.cmd)
+		if !errors.Is(err, tt.want) || !strings.Contains(err.Error(), tt.cause) {
+			t.Errorf("%s: err = %v, want %v mentioning %q", tt.name, err, tt.want, tt.cause)
+		}
+	}
+	// The ID of an active series, as a canonical UUID.
+	active := domain.Series{ID: freshSeries, Rule: daily, Anchor: today, Open: srPlain}
+	store.series[active.ID] = active
+	s.series.set(active)
+	if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: sub.ID, Rule: daily, SeriesID: freshSeries}); !errors.Is(err, ErrPrecondition) {
+		t.Errorf("subtask with a used id: err = %v, want ErrPrecondition", err)
+	}
+	other := domain.Task{ID: "other", Day: today, Rank: "z"}
+	store.tasks[other.ID] = other
+	s.put(other)
+	tasks[other.ID] = other
+	if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: other.ID, Rule: daily, SeriesID: freshSeries}); !errors.Is(err, ErrConflict) {
+		t.Errorf("series id of an active series: err = %v, want ErrConflict", err)
+	}
+	assertTasks(t, s, store, tasks)
+	assertSeries(t, s, store, srSeries, active)
+	if s.revision != 0 {
+		t.Errorf("revision = %d, want 0", s.revision)
+	}
+}
+
+func TestSetRecurrenceStoreFailure(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	store.err = errors.New("disk full")
+	for _, cmd := range []SetRecurrence{
+		{Client: "c1", ID: srPlain, Rule: daily},
+		{Client: "c1", ID: srOpen, Rule: every3},
+	} {
+		if _, err := s.SetRecurrence(ctx, cmd); err == nil {
+			t.Errorf("SetRecurrence(%s) succeeded, want the store error", cmd.ID)
+		}
+	}
+	if _, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: srOpen}); err == nil {
+		t.Error("StopRecurrence succeeded, want the store error")
+	}
+	assertSeries(t, s, store, srSeries)
+	if s.tasks[srPlain].SeriesID != "" || s.series.isUsed("t001") {
+		t.Errorf("a failed set changed memory: task %+v, used t001 %v", s.tasks[srPlain], s.series.isUsed("t001"))
+	}
+}
+
+func TestStopRecurrence(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	tasks := maps.Clone(store.tasks)
+	events := s.Subscribe(ctx)
+	<-events // baseline
+
+	res, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: srDone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Task != tasks[srDone] || res.Revision != 1 || !slices.Equal(res.Change.RemovedSeries, []domain.ID{"s1"}) {
+		t.Errorf("result = %+v, want the unchanged task, revision 1 and s1 removed", res)
+	}
+	assertSeries(t, s, store)
+	assertTasks(t, s, store, tasks) // the tasks keep their series id
+	ev := <-events
+	if len(ev.Upserted) != 0 || len(ev.Series) != 0 || !slices.Equal(ev.RemovedSeries, []domain.ID{"s1"}) {
+		t.Errorf("event = %+v, want only s1 removed", ev)
+	}
+	if !s.series.isUsed("s1") {
+		t.Error("a stopped series' id is no longer used")
+	}
+
+	// Stopping again, or a plain task, is a no-op.
+	for _, id := range []domain.ID{srOpen, srPlain} {
+		res, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Revision != 1 || len(res.Change.RemovedSeries) != 0 {
+			t.Errorf("StopRecurrence(%s) = %+v, want a no-op at revision 1", id, res)
+		}
+	}
+	assertNoEvent(t, events)
+
+	ev, err = s.Undo(ctx, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSeries(t, s, store, srSeries)
+	if len(ev.Upserted) != 0 || !slices.Equal(ev.Series, []domain.Series{srSeries}) || len(ev.RemovedSeries) != 0 {
+		t.Errorf("undo event = %+v, want only s1 back", ev)
+	}
+}
+
+func TestStopRecurrenceFails(t *testing.T) {
+	ctx := context.Background()
+	s, _ := seriesFixture(t)
+	if _, err := s.StopRecurrence(ctx, StopRecurrence{ID: srOpen}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("no client: err = %v, want ErrInvalid", err)
+	}
+	if _, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: "nope"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown task: err = %v, want ErrNotFound", err)
+	}
+}
+
+// moveOpen applies, for client, a step that moves the open occurrence of series id to open, as a
+// generation does.
+func moveOpen(t *testing.T, s *Service, client ClientID, id, open domain.ID) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.series.byID[id]
+	moved := cur
+	moved.Open = open
+	if _, err := s.apply(context.Background(), client, seriesChange(id, &cur, &moved), true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUndoRedoKeepOpen(t *testing.T) {
+	ctx := context.Background()
+	t.Run("rule change", func(t *testing.T) {
+		s, store := seriesFixture(t)
+		if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: srOpen, Rule: every3}); err != nil {
+			t.Fatal(err)
+		}
+		moveOpen(t, s, "c2", "s1", srPlain)
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		want := srSeries
+		want.Open = srPlain
+		assertSeries(t, s, store, want)
+		if _, err := s.Redo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		want.Rule, want.Anchor = every3, today.AddDays(1)
+		assertSeries(t, s, store, want)
+	})
+
+	// A first set undone after another client's generation: the row is removed, and the redo
+	// restores the open occurrence it had then, not the recorded one (the lastOpen tombstone).
+	t.Run("first set", func(t *testing.T) {
+		s, store := seriesFixture(t)
+		if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: srPlain, Rule: daily}); err != nil {
+			t.Fatal(err)
+		}
+		moveOpen(t, s, "c2", "t001", srOpen)
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		assertSeries(t, s, store, srSeries)
+		if _, err := s.Redo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		assertSeries(t, s, store, srSeries, domain.Series{ID: "t001", Rule: daily, Anchor: today, Open: srOpen})
+	})
+
+	t.Run("stop", func(t *testing.T) {
+		s, store := seriesFixture(t)
+		moveOpen(t, s, "c2", "s1", srPlain)
+		if _, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: srOpen}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		want := srSeries
+		want.Open = srPlain
+		assertSeries(t, s, store, want)
+	})
+
+	// A step that moves the open pointer itself restores it as recorded.
+	t.Run("generation step", func(t *testing.T) {
+		s, store := seriesFixture(t)
+		moveOpen(t, s, "c1", "s1", srPlain)
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		assertSeries(t, s, store, srSeries)
+	})
+}
+
+func TestSnapshotSeries(t *testing.T) {
+	ctx := context.Background()
+	_, store := seriesFixture(t)
+	// A related task (other day) of a second series, linked to the plain task.
+	rel := domain.Task{ID: "rel", Day: today.AddDays(5), Rank: "V", SeriesID: "s2"}
+	s2 := domain.Series{ID: "s2", Rule: every3, Anchor: rel.Day, Open: rel.ID}
+	store.tasks[rel.ID], store.series[s2.ID] = rel, s2
+	store.links[domain.PairOf(srPlain, rel.ID)] = domain.Link{Prereq: rel.ID, Dependent: srPlain, Kind: domain.LinkBlocks}
+	s, err := New(ctx, store, testutil.Fixed(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.Snapshot(ctx, SnapshotQuery{From: today, To: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Today shows plain and past (a stopped series), and carries no s1 task (open is tomorrow).
+	if !slices.Equal(snap.Series, []domain.Series{s2}) {
+		t.Errorf("today's series = %+v, want only s2 (of the related task)", snap.Series)
+	}
+	snap, err = s.Snapshot(ctx, SnapshotQuery{From: today.AddDays(-1), To: today.AddDays(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(snap.Series, []domain.Series{srSeries, s2}) {
+		t.Errorf("series = %+v, want s1 once and s2", snap.Series)
+	}
+}
+
+func TestNewLoadsSeries(t *testing.T) {
+	ctx := context.Background()
+	s, store := seriesFixture(t)
+	if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: srPlain, Rule: mondays}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := New(ctx, store, testutil.Fixed(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(reloaded.series.byID, s.series.byID) {
+		t.Errorf("reloaded series = %+v, want %+v", reloaded.series.byID, s.series.byID)
+	}
+	for _, id := range []domain.ID{"s1", "t001", usedSeries} {
+		if !reloaded.series.isUsed(id) {
+			t.Errorf("reloaded: series id %q not used", id)
+		}
+	}
+}

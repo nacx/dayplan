@@ -15,20 +15,239 @@
 package core
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"fmt"
+	"slices"
+
+	"github.com/nacx/dayplan/internal/domain"
 )
 
-// errNotImplemented is returned (wrapped) by the recurrence commands until they are built.
-var errNotImplemented = errors.New("not implemented")
-
-// SetRecurrence implements Planner.
-func (s *Service) SetRecurrence(_ context.Context, _ SetRecurrence) (Result, error) {
-	return Result{}, fmt.Errorf("set recurrence: %w", errNotImplemented)
+// seriesIndex is the in-memory index of every stored series. A task repeats while the series
+// its SeriesID names is in byID (active); a stopped series' row is gone, and its tasks keep their
+// SeriesID and read as plain tasks.
+type seriesIndex struct {
+	byID map[domain.ID]domain.Series
+	// lastOpen is the open occurrence of each series when its row was removed (a stop, or the
+	// undo of a first set). Nothing generates while the row is gone, so it stays accurate, and
+	// keepOpen restores it when the row comes back.
+	lastOpen map[domain.ID]domain.ID
+	// used holds every series ID seen in a row or in a task's SeriesID, so a client-chosen ID is
+	// never given to a second series.
+	used map[domain.ID]struct{}
 }
 
-// StopRecurrence implements Planner.
-func (s *Service) StopRecurrence(_ context.Context, _ StopRecurrence) (Result, error) {
-	return Result{}, fmt.Errorf("stop recurrence: %w", errNotImplemented)
+// newSeriesIndex returns an index holding series, with the series IDs of tasks marked used.
+func newSeriesIndex(series []domain.Series, tasks []domain.Task) seriesIndex {
+	x := seriesIndex{
+		byID:     make(map[domain.ID]domain.Series, len(series)),
+		lastOpen: make(map[domain.ID]domain.ID),
+		used:     make(map[domain.ID]struct{}, len(series)),
+	}
+	for _, s := range series {
+		x.set(s)
+	}
+	for _, t := range tasks {
+		x.use(t.SeriesID)
+	}
+	return x
+}
+
+// active returns the active series with the given id; false for "" or a stopped series.
+func (x seriesIndex) active(id domain.ID) (domain.Series, bool) {
+	if id == "" {
+		return domain.Series{}, false
+	}
+	s, ok := x.byID[id]
+	return s, ok
+}
+
+// set stores s, replacing the row with the same ID.
+func (x seriesIndex) set(s domain.Series) {
+	x.byID[s.ID] = s
+	delete(x.lastOpen, s.ID)
+	x.use(s.ID)
+}
+
+// remove deletes the series with the given id, remembering its open occurrence in lastOpen; an
+// absent row is not an error.
+func (x seriesIndex) remove(id domain.ID) {
+	if s, ok := x.byID[id]; ok {
+		x.lastOpen[id] = s.Open
+		delete(x.byID, id)
+	}
+}
+
+// use marks a series ID used; "" is ignored.
+func (x seriesIndex) use(id domain.ID) {
+	if id != "" {
+		x.used[id] = struct{}{}
+	}
+}
+
+// open returns the open occurrence of the series with the given id: its row's, or the one it had
+// when its row was removed; false for a series that is neither stored nor removed.
+func (x seriesIndex) open(id domain.ID) (domain.ID, bool) {
+	if s, ok := x.byID[id]; ok {
+		return s.Open, true
+	}
+	open, ok := x.lastOpen[id]
+	return open, ok
+}
+
+// isUsed reports whether a series ever had the given id.
+func (x seriesIndex) isUsed(id domain.ID) bool {
+	_, ok := x.used[id]
+	return ok
+}
+
+// seriesChange returns the step of the series with the given id going from before to after (nil
+// = no row). It holds no task states and is of kind stepOther, so it never coalesces.
+func seriesChange(id domain.ID, before, after *domain.Series) step {
+	return step{
+		seriesBefore: map[domain.ID]*domain.Series{id: before},
+		seriesAfter:  map[domain.ID]*domain.Series{id: after},
+	}
+}
+
+// SetRecurrence implements Planner. A new series is anchored on the task's day with the task as
+// its open occurrence; a rule change writes only the series row, anchored on the day of its open
+// occurrence. Either is one undo step.
+func (s *Service) SetRecurrence(ctx context.Context, cmd SetRecurrence) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	if !cmd.Rule.Valid() {
+		return Result{}, fmt.Errorf("%w: invalid recurrence rule %+v", ErrInvalid, cmd.Rule)
+	}
+	if cmd.SeriesID != "" && !canonicalUUID(cmd.SeriesID) {
+		return Result{}, fmt.Errorf("%w: series id %q is not a canonical UUID", ErrInvalid, cmd.SeriesID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.ParentID != "" {
+		return Result{}, fmt.Errorf("%w: task %q is a subtask", ErrPrecondition, old.ID)
+	}
+	if cur, ok := s.series.active(old.SeriesID); ok {
+		if cur.Rule == cmd.Rule {
+			return s.result(old, s.revision), nil
+		}
+		changed := cur
+		changed.Rule, changed.Anchor = cmd.Rule, old.Day
+		if open, ok := s.tasks[cur.Open]; ok {
+			changed.Anchor = open.Day
+		}
+		ev, err := s.apply(ctx, cmd.Client, seriesChange(cur.ID, &cur, &changed), true)
+		if err != nil {
+			return Result{}, fmt.Errorf("persist series: %w", err)
+		}
+		return s.applied(old, ev), nil
+	}
+	if old.Done() {
+		return Result{}, fmt.Errorf("%w: task %q is done and not in a repeating series", ErrPrecondition, old.ID)
+	}
+	id := cmd.SeriesID
+	switch {
+	case id == "":
+		id = s.newID()
+	case s.series.isUsed(id):
+		return Result{}, fmt.Errorf("%w: series %q", ErrConflict, id)
+	}
+	created := domain.Series{ID: id, Rule: cmd.Rule, Anchor: old.Day, Open: old.ID}
+	t := old
+	t.SeriesID, t.UpdatedAt = id, s.clock.Now()
+	st := change(t.ID, &old, &t)
+	st.seriesBefore = map[domain.ID]*domain.Series{id: nil}
+	st.seriesAfter = map[domain.ID]*domain.Series{id: &created}
+	ev, err := s.apply(ctx, cmd.Client, st, true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist series: %w", err)
+	}
+	return s.applied(t, ev), nil
+}
+
+// StopRecurrence implements Planner. It removes the series row only: its tasks keep their
+// SeriesID, so the event carries the removal and no task, and undo is one row upsert.
+func (s *Service) StopRecurrence(ctx context.Context, cmd StopRecurrence) (Result, error) {
+	if err := validClient(cmd.Client); err != nil {
+		return Result{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, err := s.get(cmd.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	cur, ok := s.series.active(old.SeriesID)
+	if !ok {
+		return s.result(old, s.revision), nil
+	}
+	ev, err := s.apply(ctx, cmd.Client, seriesChange(cur.ID, &cur, nil), true)
+	if err != nil {
+		return Result{}, fmt.Errorf("persist series: %w", err)
+	}
+	return s.applied(old, ev), nil
+}
+
+// keepOpen returns st with the current open occurrence of each series copied onto its after
+// rows, so undo and redo of a step that doesn't move a series' open pointer (setting, changing or
+// stopping a rule) never restore a stale one after another client's generation. A series whose
+// row is gone takes the open occurrence it had when it was removed (seriesIndex.lastOpen). A step
+// that moves the pointer (a generation) restores it as recorded. Like keepView, changed rows are
+// copied, never edited. Must be called with mu held.
+func (s *Service) keepOpen(st step) step {
+	if len(st.seriesAfter) == 0 {
+		return st
+	}
+	after := make(map[domain.ID]*domain.Series, len(st.seriesAfter))
+	for id, ser := range st.seriesAfter {
+		if before := st.seriesBefore[id]; ser != nil && (before == nil || before.Open == ser.Open) {
+			open, ok := s.series.open(id)
+			if ok && open != ser.Open {
+				kept := *ser
+				kept.Open = open
+				ser = &kept
+			}
+		}
+		after[id] = ser
+	}
+	st.seriesAfter = after
+	return st
+}
+
+// seriesDiff returns the rows of m that create a series or change its rule or anchor, and the IDs
+// of the active series m removes, against the index before m is applied. A change of the open
+// occurrence alone isn't listed: the API doesn't expose it. Must be called with mu held.
+func (s *Service) seriesDiff(m Mutation) (changed []domain.Series, removed []domain.ID) {
+	for _, ser := range m.SeriesUpsert {
+		if cur, ok := s.series.byID[ser.ID]; !ok || cur.Rule != ser.Rule || cur.Anchor != ser.Anchor {
+			changed = append(changed, ser)
+		}
+	}
+	for _, id := range m.SeriesRemove {
+		if _, ok := s.series.byID[id]; ok {
+			removed = append(removed, id)
+		}
+	}
+	return changed, removed
+}
+
+// seriesOf returns the active series of tasks plus extra, each once, sorted by ID. Must be called
+// with mu held.
+func (s *Service) seriesOf(tasks []domain.Task, extra ...domain.Series) []domain.Series {
+	out := slices.Clone(extra)
+	for _, t := range tasks {
+		if ser, ok := s.series.active(t.SeriesID); ok {
+			out = append(out, ser)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.SortFunc(out, func(a, b domain.Series) int { return cmp.Compare(a.ID, b.ID) })
+	return slices.CompactFunc(out, func(a, b domain.Series) bool { return a.ID == b.ID })
 }

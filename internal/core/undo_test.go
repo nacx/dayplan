@@ -118,6 +118,27 @@ func TestHistoryPushMergesReminders(t *testing.T) {
 	}
 }
 
+func TestSeriesStepMutationAndInverse(t *testing.T) {
+	a := domain.Series{ID: "a", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Open: "x"}
+	a2 := a
+	a2.Rule = domain.Rule{Cadence: domain.CadenceWeekdays}
+	b := domain.Series{ID: "b", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Open: "y"}
+	st := seriesChange(a.ID, &a, &a2)
+	st.seriesBefore[b.ID], st.seriesAfter[b.ID] = &b, nil
+	m := st.mutation()
+	if len(m.Upsert)+len(m.Insert)+len(m.Remove)+len(m.LinkUpsert)+len(m.LinkRemove) != 0 ||
+		!slices.Equal(m.SeriesUpsert, []domain.Series{a2}) || !slices.Equal(m.SeriesRemove, []domain.ID{"b"}) {
+		t.Errorf("mutation = %+v, want upsert a (weekdays) and remove b", m)
+	}
+	m = st.inverse().mutation()
+	if !slices.Equal(m.SeriesUpsert, []domain.Series{a, b}) || len(m.SeriesRemove) != 0 {
+		t.Errorf("inverse mutation = %+v, want upsert a (daily) and b", m)
+	}
+	if st.kind != stepOther || st.taskID != "" {
+		t.Errorf("series step = %+v, want kind other and no task (never coalesces)", st)
+	}
+}
+
 func TestHistoryPush(t *testing.T) {
 	var h history
 	h.push(change("a", nil, titled("a", "x")))
