@@ -86,7 +86,7 @@ export function tab(page: Page, name: "List view" | "Week view" | "Month view"):
   return page.getByRole("tablist", { name: "View" }).getByRole("tab", { name });
 }
 
-/** The header (period label, ‹ ›, Today, the view selector, show completed). */
+/** The header (period label, ‹ ›, Today, the counts with show completed, the view selector). */
 export function header(page: Page): Locator {
   return page.locator("header");
 }

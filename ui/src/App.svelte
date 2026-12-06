@@ -25,6 +25,7 @@
   import { isTextField } from "./lib/keys";
   import { setOpener } from "./lib/openurl";
   import { Pager } from "./lib/pager.svelte";
+  import type { StatusCounts } from "./lib/phase";
   import { PRIORITY_KEYS, type PriorityCounts } from "./lib/priority";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { Minute } from "./lib/minute.svelte";
@@ -192,8 +193,8 @@
         today={today.date}
         now={minute.date}
       >
-        {#snippet header(priorities: PriorityCounts)}
-          {@render head(null, priorities)}
+        {#snippet header(counts: StatusCounts, priorities: PriorityCounts)}
+          {@render head(counts, priorities)}
         {/snippet}
       </CalendarGrid>
     {:else}
@@ -210,7 +211,7 @@
         {prioGrace}
         {shell}
       >
-        {#snippet header(counts: { open: number; doing: number }, priorities: PriorityCounts)}
+        {#snippet header(counts: StatusCounts, priorities: PriorityCounts)}
           {@render head(counts, priorities)}
         {/snippet}
       </TaskList>
@@ -218,9 +219,10 @@
   {/if}
 </main>
 
-<!-- The header: ‹ the day or period ›, Today when away from it, the list's counts, the open tasks
-     per priority (the priority filter), the view selector and show completed. -->
-{#snippet head(counts: { open: number; doing: number } | null, priorities: PriorityCounts)}
+<!-- The header: ‹ the day or period ›, Today when away from it, the counts by status (whose
+     "N done" toggles show completed), the open tasks per priority (the priority filter) and the
+     view selector. -->
+{#snippet head(counts: StatusCounts, priorities: PriorityCounts)}
   <header class="head">
     <nav class="days" aria-label="Days">
       <button
@@ -259,25 +261,25 @@
         </button>
       {/if}
     </nav>
-    {#if counts}
-      <span class="count">
-        {counts.open} open{#if counts.doing > 0}&nbsp;· <span class="doing">
-            {counts.doing} in progress
-          </span>{/if}
-      </span>
-    {/if}
-    <!-- After the list's counts, or right after the day nav in the grids: the priority filter. -->
+    <span class="count">
+      {counts.open} open{#if counts.doing > 0}&nbsp;· <span class="doing">
+          {counts.doing} in progress
+        </span>{/if}&nbsp;·
+      <!-- The done count is the show completed toggle; its name keeps the words. -->
+      <button
+        type="button"
+        class="done"
+        aria-label={`Show completed (${counts.done} done)`}
+        title={`${store.showCompleted ? "Hide" : "Show"} completed (h)`}
+        aria-pressed={store.showCompleted}
+        onclick={() => (store.showCompleted = !store.showCompleted)}
+      >
+        {counts.done} done
+      </button>
+    </span>
+    <!-- The priority filter. -->
     <PriorityCounter counts={priorities} active={prio.level} ontoggle={(p) => prio.toggle(p)} />
     <div class="views"><ViewTabs {view} /></div>
-    <button
-      type="button"
-      class="toggle"
-      aria-pressed={store.showCompleted}
-      onclick={() => (store.showCompleted = !store.showCompleted)}
-    >
-      <span class="switch" aria-hidden="true"><i></i></span>
-      Show completed
-    </button>
   </header>
 {/snippet}
 
@@ -399,46 +401,21 @@
   .doing {
     color: var(--accent);
   }
-  /* The view selector and the show completed switch sit at the right. */
+  /* The view selector sits at the right. */
   .views {
     margin-left: auto;
     display: flex;
   }
-  /* A small switch, quiet until it is on. */
-  .toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: var(--space-1) 6px;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
+  /* "N done", the show completed toggle: a dotted underline at rest, the accent when on. */
+  .done {
+    padding: 1px 3px;
+    margin: 0 -3px;
+    border-radius: 4px;
+    text-decoration: underline dotted var(--text-faint);
+    text-underline-offset: 3px;
   }
-  .switch {
-    position: relative;
-    flex: none;
-    width: 22px;
-    height: 13px;
-    border-radius: 99px;
-    background: var(--text-faint);
-    transition: background var(--motion) var(--ease);
-  }
-  .switch i {
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--surface);
-    transition: transform var(--motion) var(--ease);
-  }
-  .toggle[aria-pressed="true"] {
-    color: var(--text);
-  }
-  .toggle[aria-pressed="true"] .switch {
-    background: var(--accent);
-  }
-  .toggle[aria-pressed="true"] .switch i {
-    transform: translateX(9px);
+  .done[aria-pressed="true"] {
+    color: var(--accent);
+    text-decoration: underline solid currentColor;
   }
 </style>

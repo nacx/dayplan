@@ -93,7 +93,8 @@
   import { FIRST_ROWS, Reveal } from "../reveal.svelte";
   import type { ShellBridge } from "../shell";
   import { dayName as nameOfDay, type PageDir, type ViewState } from "../view.svelte";
-  import { isDoing, isDone, type TaskStore } from "../stores/tasks.svelte";
+  import { statusCounts, type StatusCounts } from "../phase";
+  import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import {
     blockEnd,
     lineNestTarget,
@@ -150,18 +151,21 @@
     /** The desktop shell: the reminder picker asks it whether notifications are on. */
     shell: ShellBridge;
     /**
-     * The day's header, shown below the bar; given the counts of open and in-progress tasks, and
-     * the open tasks shown per priority.
+     * The day's header, shown below the bar; given the day's tasks by status (completed ones
+     * included, whatever show completed is), and the open tasks shown per priority.
      */
-    header: Snippet<[{ open: number; doing: number }, PriorityCounts]>;
+    header: Snippet<[StatusCounts, PriorityCounts]>;
   } = $props();
 
   /** The day shown. */
   const day = $derived(view.focused);
-  /** The day's top-level tasks as shown without a filter: the header counts them. */
+  /** The day's top-level tasks as shown without a filter: the priority counter counts them. */
   const all = $derived(store.forDay(day, grace.leaving, today));
-  const doing = $derived(all.filter(isDoing).length);
-  const open = $derived(all.filter((t) => !isDone(t)).length - doing);
+  /**
+   * The day's top-level tasks by status, without a filter and with completed ones whatever show
+   * completed is: the header counts them.
+   */
+  const counts = $derived(statusCounts(store.dayOrder(day, today)));
   /**
    * Whether a task passes the priority filter: its level, or leaving it in its re-prioritise grace.
    */
@@ -984,7 +988,7 @@
   onclear={() => prio.clear()}
 />
 
-{@render header({ open, doing }, priorities)}
+{@render header(counts, priorities)}
 
 <!--
   The live page scrolls in its region and holds the selection, the edit, the open notes, the drop
