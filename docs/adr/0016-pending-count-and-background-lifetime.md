@@ -17,7 +17,8 @@
 # 16. Pending count and background lifetime
 
 **Status:** accepted (2026-12-02); extended by [0024](0024-reminders-and-notifications.md): the
-reminder scheduler also runs only while watched
+reminder scheduler also runs only while watched; amended 2026-12-06 (issue #47): the badge asks
+for the notification permission at launch
 
 **Context.** The Dock icon shows how many tasks are pending today, and it must stay right while
 the window is closed and when the local day rolls over at midnight. Until now the core only
@@ -40,6 +41,13 @@ revision.
 - The Dock badge is an output adapter, `internal/adapter/dockbadge`, that reads the count stream
   and drives a `dockbadge.Badge` port. `main.go` implements the port over Wails' dock service,
   so Wails stays in the composition root.
+- **The badge needs the notification permission** (amended 2026-12-06, issue #47). Recent
+  macOS (seen on 27) draws an app's Dock badge only once the app is allowed to send
+  notifications; setting the badge still succeeds, it just isn't shown. So the adapter also
+  drives a `dockbadge.Authorizer` port (`main.go` hands it the same notifier as reminders): at
+  launch it asks once, in its own goroutine, never delaying the badge. Once permission is
+  granted it applies the latest count again, so the badge shows at once; a refusal is logged
+  once at Info and the app runs on with the badge hidden.
 - Closing the window hides it; the app keeps running so the badge stays current. A Dock click
   shows the window as it was left, and only Quit (Cmd+Q) exits.
 
@@ -48,4 +56,6 @@ core, with no polling and no logic in the shell. Every published change recounts
 tasks while someone watches (O(tasks), guarded by a benchmark). Go reads the local time zone
 once per process, so after a system time-zone change the core's "today" can differ from the
 UI's until the app restarts; this is a known limitation. Quitting relies on Wails running
-`OnShutdown` before it closes the windows.
+`OnShutdown` before it closes the windows. A new install sees the macOS notification prompt on
+first launch, before any reminder exists. If the user leaves that prompt unanswered for longer
+than Wails' 3-minute wait and then allows it, the badge shows from the next count change.
