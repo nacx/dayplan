@@ -55,7 +55,7 @@
      * Esc cleared a filter or an empty bar (not a new task's text): the view's other filters
      * (the priority filter) clear too.
      */
-    onclear?: () => void;
+    onclear: () => void;
   } = $props();
 
   let input: HTMLInputElement;
@@ -105,7 +105,7 @@
       e.preventDefault();
       const typing = !filter.filtering && filter.draft !== "";
       filter.clear();
-      if (!typing) onclear?.();
+      if (!typing) onclear();
       return;
     }
     if (e.key === "Backspace" && filter.filtering && !filter.draft) {

@@ -797,3 +797,38 @@ test("AC-12: a task added in the week takes the level", async ({ page }) => {
   expect(await corePriority(page, "From a click", WED)).toBe("PRIORITY_MEDIUM");
   await expectPressed(page, "medium");
 });
+
+// AC-13 from the bar in the week: with the low filter and `/plants` on and a cell row selected,
+// Esc leaves the row for the bar, and Esc there clears both filters; Esc on a new task's text
+// keeps the level.
+test("AC-13: Esc in the week's bar clears both filters", async ({ page }) => {
+  await seedMix(page);
+  await open(page);
+  await page.keyboard.press("w");
+  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+
+  await page.keyboard.press("1");
+  await page.keyboard.press("/");
+  await page.keyboard.type("plants");
+  await bar(page).blur();
+  await expectTitles(cellRows(page, TUE), [LOW[0]]);
+  await selectRow(page, LOW[0]);
+  await page.keyboard.press("Escape"); // leaves the row
+  await expect(bar(page)).toBeFocused();
+  await expect(bar(page)).toHaveValue("plants");
+  await expectPressed(page, "low");
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveValue("");
+  await expectPressed(page, null);
+  await expectTitles(cellRows(page, TUE), ALL);
+
+  // A new task's text: Esc clears the text, the level stays.
+  await bar(page).blur();
+  await page.keyboard.press("1");
+  await bar(page).focus();
+  await page.keyboard.type("Draft");
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveValue("");
+  await expectPressed(page, "low");
+  await expectTitles(cellRows(page, TUE), only(LOW));
+});
