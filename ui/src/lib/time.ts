@@ -123,3 +123,34 @@ export function addMinutes(time: string, minutes: number): string {
   const total = (((t.getHours() * 60 + t.getMinutes() + minutes) % day) + day) % day;
   return hhmm(new Date(2000, 0, 1, Math.floor(total / 60), total % 60));
 }
+
+/**
+ * The time typed in a time field as "HH:MM", on a 24-hour clock: "9", "09", "9:30", "0930",
+ * "930" and "09:30" all read; null when it isn't a time of day ("24:00", "9:75", "abc").
+ */
+export function parseTime(text: string): string | null {
+  const t = text.trim();
+  const m = /^(\d{1,2})(?::?(\d{2}))?$/.exec(t) ?? /^(\d{1,2}):(\d{1,2})$/.exec(t);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  if (h > 23 || min > 59) return null;
+  return hhmm(new Date(2000, 0, 1, h, min));
+}
+
+/** A part of a time field: the hour ("HH") or the minute ("MM"). */
+export type TimePart = "hour" | "minute";
+
+/**
+ * The time hhmm ("HH:MM") with one part stepped by `by`, wrapping within the part like a native
+ * time field: the hour around 00–23, the minute around 00–59 without carrying into the hour.
+ * Anything that isn't a time stays as it is.
+ */
+export function stepTime(time: string, part: TimePart, by: number): string {
+  const t = combine(new Date(2000, 0, 1), time);
+  if (Number.isNaN(t.getTime())) return time;
+  const wrap = (n: number, size: number) => ((n % size) + size) % size;
+  const h = part === "hour" ? wrap(t.getHours() + by, 24) : t.getHours();
+  const min = part === "minute" ? wrap(t.getMinutes() + by, 60) : t.getMinutes();
+  return hhmm(new Date(2000, 0, 1, h, min));
+}

@@ -15,7 +15,9 @@
  */
 
 // Where an anchored popover goes: below its anchor, flipped above it when there isn't room below
-// (and there is above), and kept inside the viewport.
+// (and there is above), and otherwise moved up until it fits, so it is never out of reach. It is
+// always inside the viewport: a popover taller than the window is capped at its height (and
+// scrolls; see Popover), at the top.
 
 /** The space between the anchor and the popover, and between the popover and the window edge. */
 export const POPOVER_GAP = 6;
@@ -31,8 +33,11 @@ export function placePopover(
 ): { top: number; left: number } {
   const below = anchor.bottom + POPOVER_GAP;
   const above = anchor.top - POPOVER_GAP - size.height;
-  const fitsBelow = below + size.height <= viewport.height - POPOVER_GAP;
-  const top = fitsBelow || above < POPOVER_GAP ? below : above;
+  const maxTop = viewport.height - POPOVER_GAP - size.height;
+  const side = below <= maxTop || above < POPOVER_GAP ? below : above;
+  // Room on neither side (or the anchor scrolled out): as close as fits, over the anchor if it
+  // must, and never above the window's top.
+  const top = Math.max(POPOVER_GAP, Math.min(side, maxTop));
   const maxLeft = viewport.width - POPOVER_GAP - size.width;
   const left = Math.max(POPOVER_GAP, Math.min(anchor.left, maxLeft));
   return { top, left };
