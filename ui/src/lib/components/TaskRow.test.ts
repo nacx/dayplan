@@ -1124,3 +1124,76 @@ describe("TaskRow status note", () => {
     expect(stline().value).toBe("Budget");
   });
 });
+
+describe("TaskRow icons", () => {
+  afterEach(cleanup);
+
+  /** Renders a carried-over list row (or a cell's) with notes, a reminder and no links. */
+  function iconRow(init: { reminder?: Date; linked?: boolean; slot?: string } = {}) {
+    render(TaskRow, {
+      task: create(TaskSchema, { id: "i", title: "Call Ann", notes: "n", day: toPbDate(MON) }),
+      selected: false,
+      editing: false,
+      expanded: false,
+      leaving: false,
+      blocked: false,
+      linked: init.linked ?? false,
+      links: [],
+      resolve: () => undefined,
+      carried: true,
+      day: TUE,
+      now: TUE,
+      slot: init.slot,
+      reminder: init.reminder,
+      onrepeat: vi.fn(),
+      onselect: vi.fn(),
+      onedit: vi.fn(),
+      oncommit: vi.fn(),
+      oncancel: vi.fn(),
+      ontoggle: vi.fn(),
+      onnotes: vi.fn(),
+      onexpand: vi.fn(),
+      ondelete: vi.fn(),
+      onunlink: vi.fn(),
+      onlink: vi.fn(),
+      onpriority: vi.fn(),
+      onreminder: vi.fn(),
+      onclearreminder: vi.fn(),
+    });
+    const icons = document.querySelector(".icons")!;
+    return [...icons.children].map((c) => ({
+      name: c.getAttribute("aria-label"),
+      quiet: c.classList.contains("quiet"),
+    }));
+  }
+
+  it("puts the always-visible icons together, before the quiet ones", () => {
+    const icons = iconRow({ reminder: new Date(2026, 11, 1, 15) });
+    expect(icons.map((i) => i.name)).toEqual([
+      "Carried over",
+      "Show notes",
+      "Link task",
+      expect.stringMatching(/^Reminder /),
+      "Repeat",
+      "Notes",
+      "Delete",
+    ]);
+    // Only the quiet link sits among the visible ones' group, and it comes after them.
+    const lead = icons.slice(0, 3);
+    expect(lead.map((i) => i.quiet)).toEqual([false, false, true]);
+    expect(icons.slice(4).every((i) => i.quiet)).toBe(true);
+  });
+
+  it("leads the trailing group with the quiet bell when there is no reminder", () => {
+    const names = iconRow().map((i) => i.name);
+    expect(names.slice(3)).toEqual(["Set reminder", "Repeat", "Notes", "Delete"]);
+  });
+
+  it("marks a calendar cell's row, whose quiet icons go last", () => {
+    iconRow({ slot: "2026-12-01" });
+    expect(screen.getByRole("option").classList.contains("incell")).toBe(true);
+    cleanup();
+    iconRow();
+    expect(screen.getByRole("option").classList.contains("incell")).toBe(false);
+  });
+});

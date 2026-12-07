@@ -597,6 +597,7 @@
   data-echo={echo ? task.id : undefined}
   class="row"
   class:compact
+  class:incell={slot !== undefined}
   class:selected
   class:editing
   class:done
@@ -778,17 +779,23 @@
         {@render repeatGlyph()}{cadence}
       </button>
     {/if}
-    {#if carried && full}
-      <span class="glyph" role="img" aria-label="Carried over">
-        <svg viewBox="0 0 14 14" aria-hidden="true">
-          <path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5" />
-        </svg>
-      </span>
-    {/if}
-    {#if !full}
+    <!--
+      The row's icons: the always-visible ones first (carried over, the cadence, notes, a live
+      link, the reminder chip), then the ones shown only on hover or on the row the user is on,
+      so showing those never moves the others. They never overflow the row: in a narrow calendar
+      cell the title gives way first, then whole icons drop from the end, the quiet ones first.
+    -->
+    <span class="icons">
+      {#if carried && full}
+        <span class="glyph" role="img" aria-label="Carried over">
+          <svg viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5" />
+          </svg>
+        </span>
+      {/if}
       <!-- The cadence is the ↻ glyph alone; the label, the other glyphs and the quiet controls
            show once a compact row is selected. -->
-      {#if repeat}
+      {#if !full && repeat}
         {@const cadence = cadenceText(repeat)}
         <span
           class="glyph cycle"
@@ -799,156 +806,157 @@
           {@render repeatGlyph()}
         </span>
       {/if}
-    {:else}
-      <!-- The link glyph is one button in all its states, so its hover and the popover's anchor
-           check survive a change of state. -->
-      <button
-        type="button"
-        class="glyph link"
-        class:blocked
-        class:linked={!blocked && linked}
-        class:quiet={!blocked && !linked}
-        {...{ [LINK_TOGGLE]: "" }}
-        aria-label={linkName}
-        title="{linkName} · link (l)"
-        tabindex="-1"
-        onmousedown={(e) => {
-          // While the title is edited, keep its focus: a blur would commit it and bring the
-          // priority dot back, moving the glyph out from under the pointer before the click.
-          if (editing) e.preventDefault();
-        }}
-        onclick={(e) => {
-          e.stopPropagation();
-          // During a title edit the click commits it first; a blank title deletes the task, and
-          // the view ignores a task that's gone.
-          if (editing) end("none");
-          onlink(row);
-        }}
-      >
-        {#if blocked}
-          <svg viewBox="0 0 14 14" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
-          </svg>
-        {:else}
-          <svg viewBox="0 0 14 14" aria-hidden="true">
-            <path
-              d="M6 8a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.6.6M8 6a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.6-.6"
-            />
-          </svg>
-        {/if}
-      </button>
-    {/if}
-    {#if task.notes && full}
-      <button
-        type="button"
-        class="glyph notes-glyph"
-        aria-label="Show notes"
-        aria-expanded={expanded}
-        title="Notes (⇧↩)"
-        tabindex="-1"
-        onmousedown={(e) => {
-          // While the title is edited, keep its focus: a blur would commit it and shrink the
-          // title back to its text, moving the glyph out from under the pointer before the click.
-          if (editing) e.preventDefault();
-        }}
-        onclick={(e) => {
-          e.stopPropagation();
-          // During a title edit the click commits it and toggles the row like the disclosure:
-          // an expanded row collapses, a collapsed one opens the notes, like Shift+Enter.
-          if (!editing) onexpand();
-          else if (expanded) {
-            // A blank title deletes the task; the view ignores the toggle of a task that's gone.
-            end("none");
+      {#if task.notes && full}
+        <button
+          type="button"
+          class="glyph notes-glyph"
+          aria-label="Show notes"
+          aria-expanded={expanded}
+          title="Notes (⇧↩)"
+          tabindex="-1"
+          onmousedown={(e) => {
+            // While the title is edited, keep its focus: a blur would commit it and shrink the
+            // title back to its text, moving the glyph out from under the pointer before the click.
+            if (editing) e.preventDefault();
+          }}
+          onclick={(e) => {
+            e.stopPropagation();
+            // During a title edit the click commits it and toggles the row like the disclosure:
+            // an expanded row collapses, a collapsed one opens the notes, like Shift+Enter.
+            if (!editing) onexpand();
+            else if (expanded) {
+              // A blank title deletes the task; the view ignores the toggle of a task that's gone.
+              end("none");
+              onexpand();
+            } else end("notes");
+          }}
+        >
+          <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
+        </button>
+      {/if}
+      {#if full}
+        <!-- The link glyph is one button in all its states, so its hover and the popover's anchor
+             check survive a change of state. -->
+        <button
+          type="button"
+          class="glyph link"
+          class:blocked
+          class:linked={!blocked && linked}
+          class:quiet={!blocked && !linked}
+          {...{ [LINK_TOGGLE]: "" }}
+          aria-label={linkName}
+          title="{linkName} · link (l)"
+          tabindex="-1"
+          onmousedown={(e) => {
+            // While the title is edited, keep its focus: a blur would commit it and bring the
+            // priority dot back, moving the glyph out from under the pointer before the click.
+            if (editing) e.preventDefault();
+          }}
+          onclick={(e) => {
+            e.stopPropagation();
+            // During a title edit the click commits it first; a blank title deletes the task, and
+            // the view ignores a task that's gone.
+            if (editing) end("none");
+            onlink(row);
+          }}
+        >
+          {#if blocked}
+            <svg viewBox="0 0 14 14" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
+            </svg>
+          {:else}
+            <svg viewBox="0 0 14 14" aria-hidden="true">
+              <path
+                d="M6 8a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.6.6M8 6a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.6-.6"
+              />
+            </svg>
+          {/if}
+        </button>
+      {/if}
+      {#if reminder}
+        <button
+          type="button"
+          class="glyph reminder chip"
+          class:soon={isSoon(reminder, now)}
+          aria-label="Reminder {when}"
+          title="Reminder: {when} (r)"
+          tabindex="-1"
+          onmousedown={(e) => {
+            // While the title is edited, keep its focus (see the notes glyph).
+            if (editing) e.preventDefault();
+          }}
+          onclick={(e) => {
+            e.stopPropagation();
+            onreminder();
+          }}
+        >
+          {@render bell()}
+          <span>{reminderLabel(reminder, now)}</span>
+        </button>
+      {:else if !done && !editing && (full || hovered)}
+        <!-- With no reminder, a quiet bell where the chip would be: one click spot for both. -->
+        <button
+          type="button"
+          class="glyph quiet reminder bell"
+          aria-label="Set reminder"
+          title="Set reminder (r)"
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
+            onreminder();
+          }}
+        >
+          {@render bell()}
+        </button>
+      {/if}
+      {#if repeatable}
+        <button
+          type="button"
+          class="glyph quiet repeat"
+          aria-label="Repeat"
+          title="Repeat (Shift+R)"
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
+            onrepeat?.();
+          }}
+        >
+          {@render repeatGlyph()}
+        </button>
+      {/if}
+      <!-- The disclosure and delete aren't rendered on an unselected compact row either, so a month
+           cell's one aria-expanded control is its "+N more". -->
+      {#if full}
+        <button
+          type="button"
+          class="glyph quiet disclosure"
+          aria-label="Notes"
+          aria-expanded={expanded}
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
             onexpand();
-          } else end("notes");
-        }}
-      >
-        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5" /></svg>
-      </button>
-    {/if}
-    {#if repeatable}
-      <button
-        type="button"
-        class="glyph quiet repeat"
-        aria-label="Repeat"
-        title="Repeat (Shift+R)"
-        tabindex="-1"
-        onclick={(e) => {
-          e.stopPropagation();
-          onrepeat?.();
-        }}
-      >
-        {@render repeatGlyph()}
-      </button>
-    {/if}
-    {#if reminder}
-      <button
-        type="button"
-        class="glyph reminder chip"
-        class:soon={isSoon(reminder, now)}
-        aria-label="Reminder {when}"
-        title="Reminder: {when} (r)"
-        tabindex="-1"
-        onmousedown={(e) => {
-          // While the title is edited, keep its focus (see the notes glyph).
-          if (editing) e.preventDefault();
-        }}
-        onclick={(e) => {
-          e.stopPropagation();
-          onreminder();
-        }}
-      >
-        {@render bell()}
-        <span>{reminderLabel(reminder, now)}</span>
-      </button>
-    {:else if !done && !editing && (full || hovered)}
-      <!-- With no reminder, a quiet bell where the chip would be: one click spot for both. -->
-      <button
-        type="button"
-        class="glyph quiet reminder bell"
-        aria-label="Set reminder"
-        title="Set reminder (r)"
-        tabindex="-1"
-        onclick={(e) => {
-          e.stopPropagation();
-          onreminder();
-        }}
-      >
-        {@render bell()}
-      </button>
-    {/if}
-    <!-- The disclosure and delete aren't rendered on an unselected compact row either, so a month
-         cell's one aria-expanded control is its "+N more". -->
-    {#if full}
-      <button
-        type="button"
-        class="glyph quiet disclosure"
-        aria-label="Notes"
-        aria-expanded={expanded}
-        tabindex="-1"
-        onclick={(e) => {
-          e.stopPropagation();
-          onexpand();
-        }}
-      >
-        <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
-      </button>
-      <button
-        type="button"
-        class="glyph quiet delete"
-        aria-label="Delete"
-        title="Delete (⌘⌫)"
-        tabindex="-1"
-        onclick={(e) => {
-          e.stopPropagation();
-          ondelete();
-        }}
-      >
-        <svg viewBox="0 0 14 14" aria-hidden="true">
-          <path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5" />
-        </svg>
-      </button>
-    {/if}
+          }}
+        >
+          <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5" /></svg>
+        </button>
+        <button
+          type="button"
+          class="glyph quiet delete"
+          aria-label="Delete"
+          title="Delete (⌘⌫)"
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
+            ondelete();
+          }}
+        >
+          <svg viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5" />
+          </svg>
+        </button>
+      {/if}
+    </span>
   </div>
   {#if expanded}
     <div class="stline" class:blocked={blockedStatus} data-status={status.key}>
@@ -1066,11 +1074,20 @@
     top: 6px;
     bottom: 6px;
   }
+  /*
+    Nothing runs past a narrow cell: the line clips what still can't fit once the icons have gone
+    (a status tag in a sliver of a weekend), with room for the controls' hover and focus rings.
+  */
   .compact .line {
-    gap: 6px;
+    --gap: 6px;
+    padding-inline: 3px;
+    margin-inline: -3px;
+    overflow-x: clip;
   }
+  /* The title takes what the icons leave, and gives way to them down to a few letters. */
   .compact .title {
-    flex: 1 1 auto;
+    flex: 1 1000 auto;
+    min-width: 3em;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -1157,9 +1174,59 @@
     }
   }
   .line {
+    --gap: var(--space-3);
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--gap);
+  }
+  /*
+    The icons after the title and status text: one line that never overflows. It shrinks only
+    once the title and the note have given way (their shrink factor is far larger: a factor
+    under 1 here would leave the overflow undistributed), and icons that no longer fit wrap
+    onto a second line the box clips, so they drop whole from the end. It grows on a full row so
+    the reminder and the controls reach the right edge; the padding keeps hover and focus rings
+    inside the clip.
+  */
+  .icons {
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: flex-start;
+    column-gap: var(--gap);
+    row-gap: var(--space-3);
+    min-width: 0;
+    max-width: calc(100% - 31px - 3 * var(--gap) - 3em);
+    height: 20px;
+    padding: 3px;
+    margin: -3px;
+    overflow: clip;
+    /*
+      Its empty part is the row's, as before the box: a drag sweeping over the rows would
+      otherwise enter and leave it on every row, and WebKit's drag falls behind.
+    */
+    pointer-events: none;
+  }
+  .icons > * {
+    pointer-events: auto;
+  }
+  /* A strut as tall as the box, so the first line stays centred when icons wrap away. */
+  .icons::before {
+    content: "";
+    order: -1;
+    height: 100%;
+    margin-right: calc(-1 * var(--gap));
+  }
+  .icons:empty {
+    display: none;
+  }
+  .compact .icons {
+    flex-grow: 0;
+    height: 16px;
+  }
+  /* In a calendar cell the quiet controls go last, so they are the first to drop. */
+  .incell .icons > .quiet {
+    order: 1;
   }
   button {
     all: unset;
@@ -1295,7 +1362,7 @@
     ellipsis; its tooltip has the whole note.
   */
   .note {
-    flex: 0 1 auto;
+    flex: 0 1000 auto;
     min-width: 2em;
     max-width: 34ch;
     overflow: hidden;
@@ -1338,11 +1405,16 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* The title takes its own width, so the tag and notes glyph sit right after it. */
+  /*
+    The title takes its own width, so the tag and notes glyph sit right after it. In a narrow
+    week column it wraps between words and never gets narrower than its longest one (the note
+    and the icons give way instead), up to the line's width, past which a word breaks.
+  */
   .title {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
+    flex: 0 1000 auto;
+    min-width: auto;
+    max-width: calc(100% - 31px - 2 * var(--gap));
+    overflow-wrap: break-word;
     cursor: text;
   }
   mark {
@@ -1407,19 +1479,21 @@
   .notes-glyph:hover {
     color: var(--text);
   }
+  /* The first of the reminder, the repeat glyph and the disclosure starts the trailing group. */
   .disclosure,
   .repeat {
     margin-left: auto;
   }
   /*
-    The reminder sits at the right edge, before the disclosure: a chip with the bell and the
-    time, or with none a quiet bell in the same spot.
+    The reminder leads the trailing group at the right edge, before the repeat glyph and the
+    disclosure: a chip with the bell and the time, or with none a quiet bell in the same spot.
   */
   .reminder {
     margin-left: auto;
     border-radius: 999px;
   }
-  .reminder ~ .disclosure {
+  .reminder ~ :is(.repeat, .disclosure),
+  .repeat ~ .disclosure {
     margin-left: -3px;
   }
   .reminder svg {
@@ -1467,11 +1541,6 @@
   /* Not squeezed by the title field's flex: 1. */
   .slot {
     flex: none;
-  }
-  /* The repeat glyph button leads the trailing controls, before the reminder. */
-  .repeat + .reminder,
-  .repeat + .disclosure {
-    margin-left: -3px;
   }
   /* The priority dot: the same size at every level, so the title never shifts. */
   .priority circle {

@@ -18,8 +18,8 @@
   The reminder picker (`r`, or a click on the row's reminder): the quick choices as a 2×2 grid of
   chips (In 1 hour, Later today before 17:00, Tomorrow, Next week), each with its time, which own
   the focus: ←/→/↑/↓ move, Enter or a click picks, and 1–4 pick directly. Below, a month calendar
-  and a time field with −15/+15 steps set a custom date and time; Set (or Enter in the field)
-  only works for a time in the future. Remove reminder (or Backspace) clears it. Picking closes
+  and a 24-hour time field (TimeField) with −15/+15 steps set a custom date and time; Set (or
+  Enter in the field) only works for a time in the future. Remove reminder (or Backspace) clears it. Picking closes
   the picker and the focus goes back to the row; Esc closes it without changes. When the shell
   reports notifications off, a one-line hint links to System Settings; reminders are set anyway.
 -->
@@ -33,6 +33,7 @@
     addMinutes,
     combine,
     hhmm,
+    parseTime,
     quickChoices,
     reminderLabel,
     reminderWhen,
@@ -40,6 +41,7 @@
   } from "../time";
   import MiniCalendar from "./MiniCalendar.svelte";
   import Popover from "./Popover.svelte";
+  import TimeField from "./TimeField.svelte";
 
   /** The time a custom reminder starts at when the task has none. */
   const DEFAULT_TIME = "09:00";
@@ -89,15 +91,17 @@
   );
   /** The custom day, if picked (the reminder's day to start with). */
   let day = $state<Date | null>(untrack(() => reminder ?? null));
-  /** The custom time, "HH:MM". */
+  /** The custom time as typed, "HH:MM" on a 24-hour clock once read (parseTime). */
   let time = $state(untrack(() => (reminder ? hhmm(reminder) : DEFAULT_TIME)));
   /** The calendar's month. */
   let month = $state(untrack(() => reminder ?? now));
   /** The shell's answer on notifications; unknown (no hint) until it answers. */
   let allowed = $state<boolean | null>(null);
 
+  /** The custom time, read: null while the field doesn't hold a time. */
+  const typed = $derived(parseTime(time));
   /** The custom instant, if a day is picked and the time is a time. */
-  const custom = $derived(day ? combine(day, time) : null);
+  const custom = $derived(day && typed ? combine(day, typed) : null);
   const future = (at: Date | null, from: Date) => !!at && at.getTime() > from.getTime();
   const listId = $derived(`reminder-choices-${task.id}`);
   const optionId = (c: QuickChoice) => `${listId}-${c.key}`;
@@ -227,12 +231,12 @@
     </div>
     <MiniCalendar bind:month selected={day} min={clock} onpick={(d) => (day = d)} />
     <div class="time">
-      <input type="time" aria-label="Time" bind:value={time} />
+      <TimeField label="Time" bind:value={time} />
       <button
         type="button"
         class="step"
         aria-label="{STEP} minutes earlier"
-        onclick={() => (time = addMinutes(time, -STEP))}
+        onclick={() => (time = addMinutes(typed ?? time, -STEP))}
       >
         −{STEP}m
       </button>
@@ -240,7 +244,7 @@
         type="button"
         class="step"
         aria-label="{STEP} minutes later"
-        onclick={() => (time = addMinutes(time, STEP))}
+        onclick={() => (time = addMinutes(typed ?? time, STEP))}
       >
         +{STEP}m
       </button>
@@ -348,21 +352,6 @@
     gap: 3px;
     padding: var(--space-2) var(--space-1) 2px;
   }
-  input {
-    margin-right: auto;
-    padding: 2px var(--space-2);
-    border: 1px solid var(--separator);
-    border-radius: 5px;
-    background: var(--bg);
-    color: var(--text);
-    font: inherit;
-    font-size: 12.5px;
-    font-variant-numeric: tabular-nums;
-  }
-  input:focus-visible {
-    outline: none;
-    border-color: var(--focus);
-  }
   button {
     all: unset;
     border-radius: 5px;
@@ -372,6 +361,10 @@
   }
   button:focus-visible {
     box-shadow: 0 0 0 1px var(--focus);
+  }
+  /* The steppers and Set sit right, after the time field. */
+  .step:first-of-type {
+    margin-left: auto;
   }
   .step {
     padding: 2px 7px;

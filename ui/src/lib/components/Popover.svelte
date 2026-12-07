@@ -16,7 +16,8 @@
 
 <!--
   The shared anchored popover (one look for every overlay: links, the status menu, and later the
-  date popover). It floats below its anchor, or above it when there's no room below, and follows it
+  date popover). It floats below its anchor, or above it when there's no room below, and moves up
+  to stay in the window when there's room on neither side (placePopover); it follows the anchor
   on scroll, on resize and while a box around it changes size (a week column widening). Esc or a
   press outside closes it (`onclose`), unless `inside` claims the press (the anchor's own toggle,
   whose click closes it instead); the focus goes back to `restore` (the anchor by default) if it was
@@ -155,6 +156,10 @@
     position: fixed;
     z-index: var(--z-popover);
     max-width: calc(100vw - 2 * var(--space-2));
+    /* Never taller than the window (placePopover keeps it inside): the rest scrolls. */
+    max-height: calc(100vh - 2 * var(--space-2));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: var(--radius-row);
     background: var(--surface);
     box-shadow: var(--popover-shadow);

@@ -35,9 +35,31 @@ describe("placePopover", () => {
     });
   });
 
-  it("stays below when there is no room above either", () => {
+  it("moves up to fit when there is no room above either", () => {
     const tall = { width: 300, height: 500 };
-    expect(placePopover({ top: 100, bottom: 130, left: 40 }, tall, viewport).top).toBe(130 + G);
+    expect(placePopover({ top: 100, bottom: 130, left: 40 }, tall, viewport).top).toBe(
+      600 - G - 500,
+    );
+  });
+
+  it("moves up to fit near the bottom when the anchor is too tall to flip over", () => {
+    // An expanded row near the bottom: no room below its bottom nor above its top.
+    const p = placePopover({ top: 150, bottom: 560, left: 40 }, size, viewport);
+    expect(p.top).toBe(600 - G - 200);
+    expect(p.top + size.height).toBeLessThanOrEqual(600 - G);
+  });
+
+  it("pins a popover taller than the window to its top", () => {
+    const huge = { width: 300, height: 900 };
+    expect(placePopover({ top: 300, bottom: 330, left: 40 }, huge, viewport).top).toBe(G);
+  });
+
+  it("never leaves the window, for any anchor", () => {
+    for (let y = -50; y <= 650; y += 25) {
+      const { top } = placePopover({ top: y, bottom: y + 30, left: 40 }, size, viewport);
+      expect(top).toBeGreaterThanOrEqual(G);
+      expect(top + size.height).toBeLessThanOrEqual(600 - G);
+    }
   });
 
   it("keeps inside the window horizontally", () => {

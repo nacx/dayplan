@@ -20,10 +20,12 @@ import {
   combine,
   hhmm,
   isSoon,
+  parseTime,
   quickChoices,
   reminderLabel,
   reminderWhen,
   shortTime,
+  stepTime,
   TOMORROW_MORNING,
 } from "./time";
 
@@ -180,5 +182,42 @@ describe("addMinutes", () => {
     ["noon", -15, "noon"],
   ])("%s %d is %s", (time, by, want) => {
     expect(addMinutes(time, by)).toBe(want);
+  });
+});
+
+describe("parseTime", () => {
+  it.each([
+    ["09:30", "09:30"],
+    ["9:30", "09:30"],
+    ["9:5", "09:05"],
+    ["0930", "09:30"],
+    ["930", "09:30"],
+    ["9", "09:00"],
+    ["17", "17:00"],
+    [" 23:59 ", "23:59"],
+    ["00:00", "00:00"],
+  ])("reads %j as %s", (text, want) => {
+    expect(parseTime(text)).toBe(want);
+  });
+
+  it.each(["", "24:00", "9:75", "2400", "abc", "9:30 PM", "12:3:4", "123456"])(
+    "rejects %j",
+    (text) => {
+      expect(parseTime(text)).toBeNull();
+    },
+  );
+});
+
+describe("stepTime", () => {
+  it.each([
+    ["09:30", "hour", 1, "10:30"],
+    ["23:30", "hour", 1, "00:30"],
+    ["00:30", "hour", -1, "23:30"],
+    ["09:30", "minute", 1, "09:31"],
+    ["09:59", "minute", 1, "09:00"],
+    ["09:00", "minute", -1, "09:59"],
+    ["nope", "hour", 1, "nope"],
+  ] as const)("%s %s %d is %s", (time, part, by, want) => {
+    expect(stepTime(time, part, by)).toBe(want);
   });
 });
