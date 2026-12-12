@@ -91,14 +91,15 @@
 
 <style>
   /*
-    Fixed to the window's corner (not to main, a centred column in the list), inside the 32px
-    strip main's bottom padding keeps free: 24px plus a 4px offset. Below every popover.
+    Fixed to the window's corner (not to main, a centred column in the list), the same inset from
+    the right and the bottom edge, inside the 32px strip main's bottom padding keeps free: 24px
+    plus the 8px inset. Below every popover.
   */
   .help {
     all: unset;
     position: fixed;
-    right: var(--space-4);
-    bottom: var(--space-1);
+    right: var(--space-corner);
+    bottom: var(--space-corner);
     z-index: calc(var(--z-popover) - 1);
     display: grid;
     place-items: center;
