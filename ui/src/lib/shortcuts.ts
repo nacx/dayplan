@@ -25,8 +25,90 @@ export type Shortcut = { keys: string[]; label: string };
 /** A group of shortcuts under a heading, in the order the panel shows them. */
 export type ShortcutGroup = { name: "Move" | "Edit" | "Status" | "View"; items: Shortcut[] };
 
+/** The keys every view shares, last in the panel. */
+const VIEW: ShortcutGroup = {
+  name: "View",
+  items: [
+    { keys: ["L", "w", "m"], label: "view" },
+    { keys: ["/"], label: "filter" },
+    { keys: ["3", "2", "1", "0"], label: "filter priority" },
+    { keys: ["?"], label: "shortcuts" },
+  ],
+};
+
+/** The day list's shortcuts. */
+const LIST: ShortcutGroup[] = [
+  {
+    name: "Move",
+    items: [
+      { keys: ["↑", "↓"], label: "select" },
+      { keys: ["←", "→"], label: "day" },
+      { keys: ["⌥", "↑", "↓"], label: "move" },
+      { keys: ["⇥", "⇧⇥"], label: "nest" },
+      { keys: ["c"], label: "subtasks" },
+    ],
+  },
+  {
+    name: "Edit",
+    items: [
+      { keys: ["↵"], label: "edit" },
+      { keys: ["⇧", "↵"], label: "notes" },
+      { keys: ["l"], label: "link" },
+      { keys: ["r"], label: "reminder" },
+      { keys: ["⇧", "R"], label: "repeat" },
+    ],
+  },
+  {
+    name: "Status",
+    items: [
+      { keys: ["␣"], label: "next status" },
+      { keys: ["x"], label: "done" },
+      { keys: ["s"], label: "start" },
+      { keys: ["⇧", "S"], label: "pick status" },
+      { keys: ["p"], label: "priority" },
+    ],
+  },
+  VIEW,
+];
+
+/** The week's or the month's shortcuts: the month also steps a week with Shift+↑/↓. */
+function grid(mode: "week" | "month"): ShortcutGroup[] {
+  return [
+    {
+      name: "Move",
+      items: [
+        { keys: ["↑", "↓"], label: "select" },
+        { keys: ["⇧", "←", "→"], label: "day" },
+        ...(mode === "month" ? [{ keys: ["⇧", "↑", "↓"], label: "week" }] : []),
+        { keys: ["←", "→"], label: mode },
+        { keys: ["t"], label: "today" },
+        { keys: ["⌥", "↑", "↓"], label: "move" },
+      ],
+    },
+    {
+      name: "Edit",
+      items: [
+        { keys: ["↵"], label: "edit" },
+        { keys: ["n"], label: "new" },
+        { keys: ["l"], label: "link" },
+        { keys: ["r"], label: "reminder" },
+        { keys: ["⇧", "R"], label: "repeat" },
+      ],
+    },
+    {
+      name: "Status",
+      items: [
+        { keys: ["␣"], label: "next status" },
+        { keys: ["x"], label: "done" },
+        { keys: ["⇧", "S"], label: "pick status" },
+        { keys: ["p"], label: "priority" },
+      ],
+    },
+    VIEW,
+  ];
+}
+
 /** The shortcuts of view `mode`, grouped by purpose. */
 export function shortcutsFor(mode: ViewMode): ShortcutGroup[] {
-  void mode;
-  return [];
+  return mode === "list" ? LIST : grid(mode);
 }

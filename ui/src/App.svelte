@@ -41,6 +41,7 @@
   import PriorityCounter from "./lib/components/PriorityCounter.svelte";
   import Notice from "./lib/components/Notice.svelte";
   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
+  import ShortcutHelp from "./lib/components/ShortcutHelp.svelte";
   import { errors } from "./lib/errors.svelte";
 
   // Notes links open in the system's default handler, through the shell (ADR 0023).
@@ -113,6 +114,9 @@
     void tick().then(top);
     void fitted.then(top);
   });
+
+  /** Whether the shortcuts panel is open: never at launch. */
+  let help = $state(false);
 
   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
   // `h` toggles show completed, `3`/`2`/`1`/`0` select (or clear) the high, medium, low or no
@@ -217,6 +221,12 @@
       </TaskList>
     {/if}
   {/if}
+  <ShortcutHelp
+    mode={view.mode}
+    open={help}
+    ontoggle={() => (help = !help)}
+    onclose={() => (help = false)}
+  />
 </main>
 
 <!-- The header: ‹ the day or period ›, Today when away from it, the counts by status (whose
