@@ -1,0 +1,267 @@
+<title>Shortcut help options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a switcher of three options above a mock of the dayplan window, built from the app's tokens. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-2xs: 11px; --text-xs: 11.5px; --text-sm: 13px; --text-md: 14px; --text-lg: 18px;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+  --radius: 6px; --radius-row: 8px; --radius-bar: 14px; --glyph-stroke: 1.5px;
+  --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+  --bg: #f4f4f5; --surface: #ffffff;
+  --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+  --surface-hover: rgb(0 0 0 / 3.5%); --surface-selected: rgb(242 84 27 / 9%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%); --accent: #f2541b; --focus: rgb(242 84 27 / 45%);
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --page: #e9e9ec; --frame: rgb(0 0 0 / 12%);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%); --accent: #ff7a45; --focus: rgb(255 122 69 / 50%);
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --page: #0c0c0e; --frame: rgb(255 255 255 / 10%); color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%); --accent: #ff7a45; --focus: rgb(255 122 69 / 50%);
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --page: #0c0c0e; --frame: rgb(255 255 255 / 10%); color-scheme: dark; }
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+:root.reduced { --motion-fast: 0ms; --motion: 0ms; }
+
+html, body { background: var(--page); color: var(--text); font-family: var(--font); font-size: var(--text-md); -webkit-font-smoothing: antialiased; }
+body { padding-block: 20px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.page { max-width: 1000px; margin: 0 auto; display: grid; gap: 14px; }
+h1.title { font-size: var(--text-lg); margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+.lede { margin: 0; color: var(--text-muted); font-size: var(--text-sm); max-width: 70ch; line-height: 1.5; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.seg { display: inline-flex; background: var(--surface); border-radius: 9px; padding: 3px; box-shadow: var(--bar-shadow); gap: 2px; }
+.seg button { all: unset; padding: 5px 11px; border-radius: 6px; font-size: var(--text-sm); color: var(--text-muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--accent); font-weight: 600; }
+.seg button:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.note { background: var(--surface); border-radius: var(--radius-row); padding: 12px 14px; font-size: var(--text-sm); line-height: 1.5; box-shadow: var(--bar-shadow); }
+.note b { font-weight: 600; }
+.note ul { margin: 6px 0 0; padding-left: 18px; }
+.note .pros { color: var(--text); } .note .cons { color: var(--text-muted); }
+.try { font-size: var(--text-xs); color: var(--text-muted); }
+.try kbd { margin: 0 1px; }
+
+/* The mock window. */
+.scroller { overflow-x: auto; border-radius: 12px; }
+.win { position: relative; width: 960px; height: 600px; background: var(--bg); border-radius: 12px; box-shadow: 0 0 0 1px var(--frame), 0 20px 50px -20px rgb(0 0 0 / 35%); overflow: hidden; display: flex; flex-direction: column; align-items: center; }
+.win:focus { outline: none; }
+.traffic { position: absolute; top: 14px; left: 14px; display: flex; gap: 8px; }
+.traffic i { width: 12px; height: 12px; border-radius: 50%; background: var(--frame); }
+.col { box-sizing: border-box; width: 720px; max-width: 100%; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 40px 0 32px; }
+.col.grid { width: 920px; }
+.bar { background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--bar-shadow); padding: 11px 16px; color: var(--text-faint); font-size: var(--text-md); }
+.head { display: flex; align-items: center; gap: 14px; margin: 18px 0 8px; padding: 0 6px; }
+.head .day { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text); }
+.head .count { font-size: var(--text-sm); color: var(--text-muted); }
+.head .count u { text-decoration: underline dotted var(--text-faint); text-underline-offset: 3px; }
+.prio { display: inline-flex; gap: 9px; font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.prio span { display: inline-flex; align-items: center; gap: 4px; }
+.prio i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.views { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.icon { all: unset; display: grid; place-items: center; width: 26px; height: 24px; border-radius: var(--radius); color: var(--text-muted); cursor: default; transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+.icon:hover { background: var(--surface-hover); color: var(--text); }
+.icon:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.icon[aria-selected="true"], .icon[aria-expanded="true"] { background: var(--surface-selected); color: var(--accent); }
+.icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.sep { width: 1px; height: 14px; background: var(--separator); margin: 0 4px; }
+
+.content { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--radius-row); font-size: var(--text-md); }
+.row.sel { background: var(--surface-selected); }
+.row .chk { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--text-faint); flex: none; }
+.row .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.row.done { color: var(--text-muted); } .row.done .chk { background: var(--text-faint); }
+.week { display: flex; gap: 4px; height: 100%; }
+.week .cell { flex: 1 1 0; background: var(--surface); border-radius: var(--radius-row); padding: 8px; font-size: var(--text-xs); color: var(--text-muted); box-shadow: 0 0 0 1px var(--separator); }
+.week .cell.wide { flex-grow: 3.2; color: var(--text); }
+.week .cell h4 { margin: 0 0 6px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+.week .cell .row { padding: 4px 6px; font-size: var(--text-sm); }
+
+kbd { display: inline-block; min-width: 18px; padding: 2px 5px; margin: 0 1px; border: 1px solid var(--separator); border-radius: 4px; font: 500 11px/1.2 var(--font-mono); text-align: center; color: var(--text-muted); box-sizing: border-box; }
+
+/* Shared panel content: groups, key column right-aligned, labels after. */
+.groups { display: grid; gap: 14px 22px; }
+.group h5 { margin: 0 0 6px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); }
+.group dl { margin: 0; display: grid; grid-template-columns: minmax(86px, max-content) max-content; column-gap: 10px; row-gap: 4px; align-items: center; }
+.group dt { justify-self: end; white-space: nowrap; }
+.group dd { margin: 0; font-size: 12.5px; color: var(--text); white-space: nowrap; }
+
+/* Option A: header popover. */
+.pop { position: absolute; z-index: 4; background: var(--surface); border-radius: var(--radius-row); box-shadow: var(--popover-shadow); padding: 14px 16px 12px; animation: appear var(--motion-fast) var(--ease); }
+.pop .groups { grid-template-columns: repeat(2, max-content); }
+.pop .ttl { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-size: 12px; font-weight: 600; color: var(--text); }
+.pop .ttl span { font-weight: 400; color: var(--text-faint); font-size: 11px; }
+@keyframes appear { from { opacity: 0; } }
+
+/* Option B: footer drawer, in place. */
+.foot { flex: none; display: flex; flex-direction: column; align-items: center; margin-top: 8px; padding-bottom: 12px; }
+.foot .toggle { all: unset; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 12px; color: var(--text-muted); cursor: default; }
+.foot .toggle:hover { background: var(--surface-hover); color: var(--text); }
+.foot .toggle:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.foot .toggle[aria-expanded="true"] { color: var(--accent); }
+.foot .toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.drawer { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--motion) var(--ease); width: 100%; }
+.drawer.open { grid-template-rows: 1fr; }
+.drawer > div { overflow: hidden; }
+.drawer .groups { grid-template-columns: repeat(4, max-content); justify-content: center; padding: 10px 0 6px; border-top: 1px solid var(--separator); margin-top: 8px; }
+
+/* Option C: corner button and a tall card. */
+.corner { position: absolute; right: 16px; bottom: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--surface); box-shadow: var(--bar-shadow); font: 600 13px/1 var(--font); color: var(--text-muted); }
+.corner:hover { color: var(--text); }
+.corner[aria-expanded="true"] { color: var(--accent); }
+.card { position: absolute; right: 16px; bottom: 34px; max-height: calc(100% - 50px); overflow: auto; z-index: 4; background: var(--surface); border-radius: var(--radius-row); box-shadow: var(--popover-shadow); padding: 14px 16px 12px; transform-origin: bottom right; animation: rise var(--motion-fast) var(--ease); }
+.card .groups { grid-template-columns: repeat(2, max-content); }
+.card.narrow { width: 250px; } .card.narrow .groups { grid-template-columns: 1fr; gap: 12px; } .card.narrow .group dl { grid-template-columns: 86px 1fr; } .card.narrow .ttl { display: none; }
+.corner.old { bottom: 16px; width: 26px; height: 26px; }
+.card .ttl { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-size: 12px; font-weight: 600; color: var(--text); }
+.card .ttl span { font-weight: 400; color: var(--text-faint); font-size: 11px; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+
+.toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); font-size: 11px; color: var(--text-faint); pointer-events: none; }
+</style>
+
+<div class="page">
+  <h1 class="title">Shortcut help: three options</h1>
+  <p class="lede">The key hints footer goes away. Each option reveals the current view's shortcuts on demand, grouped and aligned. Click into the window, then try <kbd>?</kbd>, <kbd>Esc</kbd>, <kbd>↑</kbd> <kbd>↓</kbd> (the panel stays open), <kbd>L</kbd> <kbd>w</kbd> <kbd>m</kbd> (switching view closes it), and a click outside.</p>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Option">
+      <button type="button" data-opt="A" aria-pressed="true">A · Header popover</button>
+      <button type="button" data-opt="B" aria-pressed="false">B · Footer drawer</button>
+      <button type="button" data-opt="C" aria-pressed="false">C · Corner card</button>
+      <button type="button" data-opt="CA" aria-pressed="false">Chosen · C placement, A popover</button>
+    </div>
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-btn="light" aria-pressed="false">Light</button>
+      <button type="button" data-theme-btn="dark" aria-pressed="false">Dark</button>
+      <button type="button" data-theme-btn="system" aria-pressed="true">System</button>
+    </div>
+    <div class="seg" role="group" aria-label="Motion">
+      <button type="button" id="motion" aria-pressed="false">Reduced motion</button>
+    </div>
+  </div>
+  <div class="note" id="note"></div>
+  <div class="scroller"><div class="win" id="win" tabindex="0" aria-label="dayplan mock window"></div></div>
+</div>
+
+<script>
+const LIST = [
+  ["Move", [[["↑","↓"],"select"],[["←","→"],"day"],[["⌥","↑","↓"],"move"],[["⇥","⇧⇥"],"nest"],[["c"],"subtasks"]]],
+  ["Edit", [[["↵"],"edit"],[["⇧","↵"],"notes"],[["l"],"link"],[["r"],"reminder"],[["⇧","R"],"repeat"]]],
+  ["Status", [[["␣"],"next status"],[["x"],"done"],[["s"],"start"],[["⇧","S"],"pick status"],[["p"],"priority"]]],
+  ["View", [[["L","w","m"],"view"],[["/"],"filter"],[["3","2","1","0"],"filter priority"],[["?"],"shortcuts"]]],
+];
+const grid = (m) => [
+  ["Move", [[["↑","↓"],"select"],[["⇧","←","→"],"day"], ...(m==="month"?[[["⇧","↑","↓"],"week"]]:[]), [["←","→"],m],[["t"],"today"],[["⌥","↑","↓"],"move"]]],
+  ["Edit", [[["↵"],"edit"],[["n"],"new"],[["l"],"link"],[["r"],"reminder"],[["⇧","R"],"repeat"]]],
+  ["Status", [[["␣"],"next status"],[["x"],"done"],[["⇧","S"],"pick status"],[["p"],"priority"]]],
+  ["View", [[["L","w","m"],"view"],[["/"],"filter"],[["3","2","1","0"],"filter priority"],[["?"],"shortcuts"]]],
+];
+const NOTES = {
+  A: `<b>A · Header popover.</b> A <kbd>?</kbd> glyph after the view tabs (same 26×24 button and 15px stroke glyph). It opens the shared anchored popover below it, right-aligned, with the four groups in two columns.
+      <ul><li class="pros">Reuses Popover (look, placement, outside click). The icon sits beside the view tabs, which the shortcuts depend on.</li>
+      <li class="pros">The view's bottom edge becomes fully clean.</li>
+      <li class="cons">It's an overlay that doesn't edit anything, so tenet 2's wording ("popovers anchored to the thing they edit") needs a small amendment. It covers the top-right rows while open.</li></ul>`,
+  B: `<b>B · Footer drawer.</b> The footer shrinks to one quiet "<kbd>?</kbd> Shortcuts" pill where the hints were. Opening it expands the footer in place: four aligned groups side by side, and the content region gives up the height.
+      <ul><li class="pros">No overlay. It's an in-place expansion (tenets 1 and 2 hold as written), and it never covers a row.</li>
+      <li class="pros">Keeps the hints where users have learned to look. Wide and short, so it reads at a glance.</li>
+      <li class="cons">The list's visible height changes while it's open. The bottom isn't fully clean: one small pill stays.</li></ul>`,
+  CA: `<b>Chosen: C placement with A's popover.</b> A small round <kbd>?</kbd> sits in the window's bottom-right corner, inside the window's 32px bottom margin, so it never covers content. It opens the shared anchored popover (A's look: title, four groups in two columns) above itself, right-aligned to the window edge.`,
+  C: `<b>C · Corner card.</b> A small round <kbd>?</kbd> floats in the window's bottom-right corner. The card rises above it in one narrow column (a cheat sheet), scrolling if the window is short.
+      <ul><li class="pros">Most out of the way. The familiar help-button convention, and narrow, so it rarely covers the selected row in the list view.</li>
+      <li class="cons">A floating button is new chrome that sits over the content (the week view's last column). The single column is long (about 20 rows) and is the least scannable.</li>
+      <li class="cons">Like A, it's an overlay that needs tenet 2 amended.</li></ul>`,
+};
+const ROWS = [["Draft the Q1 roadmap","high"],["Review onboarding PR","med"],["Reply to Marta about the offsite","none"],["Book flights for the summit","low"],["Write release notes","med"],["Renew the domain","none"],["Call the bank","done"]];
+const DOT = {high:"var(--priority-high)",med:"var(--priority-med)",low:"var(--priority-low)",none:"transparent",done:"transparent"};
+
+let opt = "A", mode = "list", open = false, sel = 1;
+const win = document.getElementById("win");
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const keys = (ks) => ks.map((k) => `<kbd>${esc(k)}</kbd>`).join("");
+const groupsHTML = () => `<div class="groups">${(mode==="list"?LIST:grid(mode)).map(([h, items]) =>
+  `<div class="group"><h5>${h}</h5><dl>${items.map(([k,l]) => `<dt>${keys(k)}</dt><dd>${l}</dd>`).join("")}</dl></div>`).join("")}</div>`;
+const Q = `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M6.3 6.3a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3v.2"/><path d="M8 11.6v.01" stroke-width="2"/></svg>`;
+const TABS = [["list","List (L)",'<path d="M3 4.5h10M3 8h10M3 11.5h10"/>'],["week","Week (w)",'<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.2 3v10M9.8 3v10"/>'],["month","Month (m)",'<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M2.5 9.8h11M6.2 3v10M9.8 3v10"/>']];
+
+function content() {
+  if (mode === "list") return ROWS.map(([t,p],i) => `<div class="row ${i===sel?"sel":""} ${p==="done"?"done":""}"><span class="chk"></span><span class="dot" style="background:${DOT[p]}"></span>${esc(t)}</div>`).join("");
+  const days = ["Mon 30","Tue 1","Wed 2","Thu 3","Fri 4","Sat 5","Sun 6"];
+  return `<div class="week">${days.map((d,i) => `<div class="cell ${i===1?"wide":""}"><h4>${d}</h4>${i===1?ROWS.slice(0,5).map(([t],j)=>`<div class="row ${j===sel?"sel":""}">${esc(t)}</div>`).join(""):(i<5?"Standup":"")}</div>`).join("")}</div>`;
+}
+
+function render() {
+  const tabs = TABS.map(([m,t,p]) => `<button class="icon" role="tab" aria-selected="${m===mode}" title="${t}" data-mode="${m}"><svg viewBox="0 0 16 16" aria-hidden="true">${p}</svg></button>`).join("");
+  const help = `<button class="icon" id="help" aria-label="Keyboard shortcuts" aria-expanded="${open}" title="Keyboard shortcuts (?)">${Q}</button>`;
+  let foot = "", over = "";
+  if (opt === "B") foot = `<div class="foot"><button class="toggle" id="help" aria-label="Keyboard shortcuts" aria-expanded="${open}" title="Keyboard shortcuts (?)">${Q}Shortcuts</button><div class="drawer ${open?"open":""}" id="panel"><div>${groupsHTML()}</div></div></div>`;
+  if (opt === "C" || opt === "CA") over = `<button class="icon corner" id="help" aria-label="Keyboard shortcuts" aria-expanded="${open}" title="Keyboard shortcuts (?)">?</button>${open?`<div class="card ${opt==="CA"?"":"narrow"}" id="panel" role="dialog" aria-label="Keyboard shortcuts"><div class="ttl">Keyboard shortcuts <span>${mode==="list"?"Day list":mode==="week"?"Week":"Month"}</span></div>${groupsHTML()}</div>`:""}`;
+  win.innerHTML = `<div class="traffic"><i></i><i></i><i></i></div>
+    <div class="col ${mode==="list"?"":"grid"}">
+      <div class="bar">Add a task, or / to filter</div>
+      <div class="head"><span class="day">${mode==="list"?"Tuesday, Dec 1":mode==="week"?"Nov 30 – Dec 6":"December 2026"}</span>
+        <span class="count">5 open · <u>1 done</u></span>
+        <span class="prio"><span><i style="background:var(--priority-high)"></i>1</span><span><i style="background:var(--priority-med)"></i>2</span><span><i style="background:var(--priority-low)"></i>1</span></span>
+        <div class="views">${tabs}${opt==="A"?`<span class="sep"></span>${help}`:""}</div></div>
+      <div class="content">${content()}</div>
+      ${foot}
+    </div>${over}`;
+  if (opt === "A" && open) {
+    const b = win.querySelector("#help").getBoundingClientRect(), w = win.getBoundingClientRect();
+    const pop = document.createElement("div");
+    pop.className = "pop"; pop.id = "panel"; pop.setAttribute("role","dialog"); pop.setAttribute("aria-label","Keyboard shortcuts");
+    pop.innerHTML = `<div class="ttl">Keyboard shortcuts <span>${mode==="list"?"Day list":mode==="week"?"Week":"Month"}</span></div>${groupsHTML()}`;
+    win.appendChild(pop);
+    pop.style.top = (b.bottom - w.top + 6) + "px";
+    pop.style.left = Math.min(b.right - w.left - pop.offsetWidth, w.width - 6 - pop.offsetWidth) + "px";
+  }
+  document.getElementById("note").innerHTML = NOTES[opt];
+}
+
+win.addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (t && t.id === "help") { open = !open; render(); return; }
+  if (t && t.dataset.mode) { mode = t.dataset.mode; open = false; sel = 1; render(); return; }
+  if (open && !e.target.closest("#panel")) { open = false; render(); }
+});
+win.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const n = mode === "list" ? ROWS.length : 5;
+  if (e.key === "?") { open = !open; }
+  else if (e.key === "Escape" && open) { open = false; }
+  else if (e.key === "ArrowDown") { sel = Math.min(n - 1, sel + 1); }
+  else if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); }
+  else if (e.key === "L" || e.key === "w" || e.key === "m") { const m = {L:"list",w:"week",m:"month"}[e.key]; if (m !== mode) { mode = m; open = false; sel = 1; } }
+  else return;
+  e.preventDefault(); render(); win.focus();
+});
+document.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", () => {
+  opt = b.dataset.opt; open = false;
+  document.querySelectorAll("[data-opt]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  render(); win.focus();
+}));
+document.querySelectorAll("[data-theme-btn]").forEach((b) => b.addEventListener("click", () => {
+  const v = b.dataset.themeBtn;
+  if (v === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", v);
+  document.querySelectorAll("[data-theme-btn]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+}));
+document.getElementById("motion").addEventListener("click", (e) => {
+  const on = document.documentElement.classList.toggle("reduced");
+  e.currentTarget.setAttribute("aria-pressed", on);
+});
+render();
+</script>

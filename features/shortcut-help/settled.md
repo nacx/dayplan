@@ -2,3 +2,5 @@
 - [spec] It closes on Esc, `?`, the icon again, or a click elsewhere; other keys keep acting on the view while it is open — user picked the recommended option.
 - [spec] Always hidden at launch; switching view (list/week/month) closes it, since each view has its own keys — user picked the recommended option.
 - [spec] Grouped by purpose, keys in one aligned column and labels in the next; the exact visual comes from 3 prototype options at the design gate — user picked the recommended option.
+- [design] Visual: C's placement (round ? in the window's bottom-right corner) with A's popover look (title, four groups in two columns, keys right-aligned) — user's pick from the prototype.
+- [design] Panel labels: ␣ "next status", ⇧S "pick status" — user approved clarifying the two "status" labels.

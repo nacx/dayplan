@@ -1,0 +1,1 @@
+- [design] [project] Brain recipe/conventions name Hints/HINTS; after shortcut-help they must point at shortcutsFor + ShortcutHelp, Esc gains App as first owner, Popover keys gets the informational exception — evidence: design critique ARCH-4
