@@ -1,0 +1,51 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 3,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-shortcut-help",
+  "range": "b685d2279a8d72ff550c04ebe6603da181418cc5..a536ac6003beda45ba7946fc152c2a967672ef3f",
+  "full_range": "fc71b51..a536ac6003beda45ba7946fc152c2a967672ef3f",
+  "head": "a536ac6003beda45ba7946fc152c2a967672ef3f",
+  "stats": {
+    "files": 4,
+    "added": 35,
+    "deleted": 33,
+    "tier": "small"
+  },
+  "triggers": {
+    "ui": [
+      "frontend UI files: ui/src/lib/components/ShortcutHelp.svelte, ui/src/styles/tokens.css"
+    ],
+    "ux": [
+      "a user-facing surface (CLI or UI): ui/src/lib/components/ShortcutHelp.svelte"
+    ],
+    "security": [
+      "security-sensitive paths: ui/src/styles/tokens.css"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "security-sensitive paths: ui/src/styles/tokens.css"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "a user-facing surface (CLI or UI): ui/src/lib/components/ShortcutHelp.svelte"
+    },
+    {
+      "name": "ui",
+      "agent": "factory:ui-reviewer",
+      "why": "frontend UI files: ui/src/lib/components/ShortcutHelp.svelte, ui/src/styles/tokens.css"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/shortcut-help/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/shortcut-help/review/round-2/diff.patch"
+}

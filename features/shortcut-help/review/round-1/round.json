@@ -1,0 +1,51 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 3,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-shortcut-help",
+  "range": "fc71b51..b685d2279a8d72ff550c04ebe6603da181418cc5",
+  "full_range": "fc71b51..b685d2279a8d72ff550c04ebe6603da181418cc5",
+  "head": "b685d2279a8d72ff550c04ebe6603da181418cc5",
+  "stats": {
+    "files": 28,
+    "added": 1136,
+    "deleted": 194,
+    "tier": "large"
+  },
+  "triggers": {
+    "ui": [
+      "frontend UI files: ui/src/App.svelte, ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/Hints.svelte, ui/src/lib/components/ScrollRegion.svelte \u2026"
+    ],
+    "ux": [
+      "a user-facing surface (CLI or UI): ui/src/App.svelte, ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/Hints.svelte, ui/src/lib/components/ScrollRegion.svelte \u2026"
+    ],
+    "security": [
+      "security-sensitive paths: ui/src/styles/tokens.css"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "security-sensitive paths: ui/src/styles/tokens.css"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "a user-facing surface (CLI or UI): ui/src/App.svelte, ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/Hints.svelte, ui/src/lib/components/ScrollRegion.svelte \u2026"
+    },
+    {
+      "name": "ui",
+      "agent": "factory:ui-reviewer",
+      "why": "frontend UI files: ui/src/App.svelte, ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/Hints.svelte, ui/src/lib/components/ScrollRegion.svelte \u2026"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/shortcut-help/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/shortcut-help/review/round-1/diff.patch"
+}

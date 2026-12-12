@@ -23,8 +23,8 @@ wraps into several lines, and is visual noise once the keys are learned (tenet: 
   the current view. It lists exactly the shortcuts the footer lists today for that view (the month
   view's extra "⇧ ↑ ↓ week", the ← → label naming the view's step), plus `?` for "shortcuts",
   grouped under short headings by purpose, keys aligned in one column and labels in another.
-- The panel is not modal: while it is open every other shortcut and click still acts on the view
-  as usual, and the panel stays open.
+- The panel is not modal: while it is open every other shortcut still acts on the view as usual,
+  and the panel stays open. A click outside the panel closes it (and still acts on what it hits).
 - It closes on Esc, `?`, a click on the icon, or a click outside the panel. Esc that closes the
   panel does nothing else.
 - Switching view (L / w / m or the view tabs) closes it. Every launch starts with it closed.

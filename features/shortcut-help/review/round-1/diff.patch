@@ -1,0 +1,1827 @@
+diff --git a/docs/adr/0026-shortcut-help-popover.md b/docs/adr/0026-shortcut-help-popover.md
+new file mode 100644
+index 0000000..5cf4a76
+--- /dev/null
++++ b/docs/adr/0026-shortcut-help-popover.md
+@@ -0,0 +1,50 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++# 26. The shortcuts behind a ? popover
++
++**Status:** accepted (2026-12-12), amends tenet 2 (`docs/tenets.md`)
++
++**Context.** Every view ended in a footer of about 18 key hints (#57). It was always on screen,
++wrapped into several lines in the list, and was noise once the keys were learned (tenet 7). The
++keys still need to be discoverable from the app (tenet 3). Tenet 2 allowed only "small popovers
++anchored to the thing they edit", and every popover so far took the focus and kept the keys to
++itself while open (`StatusMenu`, `LinkPopover`, the reminder and repeat popovers).
++
++**Decision.**
++- **A ? in the window's corner shows the shortcuts.** A small round `?` button is fixed to the
++  window's bottom-right corner, in the strip `main`'s bottom padding keeps free in every view, so
++  it never covers content. A click or the `?` key (outside a text field) opens the shared
++  `Popover` above it, listing the shown view's keys grouped as Move, Edit, Status and View, keys
++  right-aligned in one column and labels in the next. Its data is `shortcutsFor(mode)`
++  (`ui/src/lib/shortcuts.ts`): a new key updates it together with `docs/design.md`'s Keys.
++- **It informs, so it is not modal.** It takes no focus, holds no controls and stops no keys:
++  every key and click keeps acting on the view while it is open. It is the one exception to the
++  rule that a popover keeps the keys while it has the focus; a click inside it focuses its root,
++  and keys still pass through.
++- **App owns it.** The open state lives in `App.svelte`, since a view's header remounts on a
++  switch between the list and a grid. App's window `keydown` toggles it on `?` and closes it on
++  Esc, and only closes it: Esc does nothing else then. This relies on App's window listener being
++  added before the views' (they mount after the store is ready) and on the views skipping a key
++  whose default was prevented. A row popover's Esc still closes that popover first. A press
++  outside closes it (and still acts on what it hits), as does a switch of view. It always starts
++  closed.
++
++**Consequences.** Tenet 2 now reads "small popovers anchored to the thing they edit, or to the
++control that shows them (the shortcuts)". The views' content runs down to the bottom padding
++where the footer was. In WebKit a native drag fires no `dragover` in the last ~40 px above the
++window's bottom, so a column's drag auto-scroll works in the upper part of its edge zone only.
++Tests that read the footer read the panel instead.
+diff --git a/docs/design.md b/docs/design.md
+index 1c0cd60..feddfc2 100644
+--- a/docs/design.md
++++ b/docs/design.md
+@@ -12,7 +12,9 @@ components use tokens, never raw values.
+ - **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
+   leading `/` filters the list in place. Below it, a small uppercase date header with the counts
+   ("5 open · 1 in progress · 2 done"), the open tasks per priority (high, medium, low and none,
+-  as dots with numbers), then the rows and a footer of key hints. "N done" is the
++  as dots with numbers), then the rows. A small round `?` in the window's bottom-right corner (or
++  the `?` key) shows the view's keyboard shortcuts in a popover, grouped by purpose; it doesn't
++  take the keys, so the view keeps working while it shows. "N done" is the
+   show-completed toggle: a dotted underline at rest, the accent while completed tasks show. The
+   per-priority counter is also the priority filter: a click on a level (or its key, `3` `2` `1`
+   `0`) shows only that level's rows in every view, and a second one clears it. The active level
+@@ -84,8 +86,8 @@ components use tokens, never raw values.
+   traffic lights), the header and the month's weekday row stay put, and so do the week's day
+   headings. Only the content between them scrolls: the list's rows, the month's weeks, and each
+   week column on its own (the busy focus column scrolls while the other days stay in place; the
+-  columns are as tall as the window allows). The key hints sit right below a short list and at
+-  the bottom of the window once the content scrolls. A drag near a scrolling area's top or
++  columns are as tall as the window allows). The content runs down to the window's bottom margin,
++  where the shortcuts `?` sits. A drag near a scrolling area's top or
+   bottom edge scrolls it.
+ 
+ ## Views
+@@ -212,6 +214,7 @@ Everywhere, outside a text field:
+ | ← / → or a two-finger swipe | Previous / next day, week or month                         |
+ | `t`                         | Back to today                                              |
+ | `h`                         | Show or hide completed tasks                               |
++| `?`                         | Show or hide the keyboard shortcuts                        |
+ | `3` / `2` / `1` / `0`       | Filter by high / medium / low / no priority (again clears) |
+ | ⌘Z / ⌘⇧Z                    | Undo / redo                                                |
+ 
+@@ -236,7 +239,7 @@ rows (the list has a few more, below):
+ | `Shift+R`             | Repeat the task: open the repeat popover (top-level tasks)                                                        |
+ | ⌘⌫                    | Delete the task                                                                                                   |
+ | `/`                   | Filter, across every view                                                                                         |
+-| `Esc`                 | Collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar; with no row selected, also clear the `/` and priority filters (as Esc in the bar does, unless it holds a new task's text) |
++| `Esc`                 | Close the keyboard shortcuts if they show (and nothing else), else collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar; with no row selected, also clear the `/` and priority filters (as Esc in the bar does, unless it holds a new task's text) |
+ 
+ The list also has:
+ 
+diff --git a/docs/tenets.md b/docs/tenets.md
+index 2a22df2..9190962 100644
+--- a/docs/tenets.md
++++ b/docs/tenets.md
+@@ -10,7 +10,7 @@ and engineering trade-off. A change that breaks one needs an explicit decision (
+    user never loses sight of the surrounding list or calendar.
+ 2. **One screen.** List, week and month are views of the same tasks on one screen, switched
+    with a key or tab. The only overlays allowed are small popovers anchored to the thing they
+-   edit (a date, a link), closed with Esc.
++   edit (a date, a link), or to the control that shows them (the shortcuts), closed with Esc.
+ 3. **Minimum clicks, keyboard parity.** Every action is at most one click or one key away from
+    where the user is looking. Clicking the empty line below the list adds a task; Enter adds
+    a sibling; Tab / Shift+Tab nest and un-nest; single keys cycle priority and phase; `x` or a
+diff --git a/test/acceptance/calendar-views/README.md b/test/acceptance/calendar-views/README.md
+index 6219037..5f6aeae 100644
+--- a/test/acceptance/calendar-views/README.md
++++ b/test/acceptance/calendar-views/README.md
+@@ -57,4 +57,4 @@ app, since the e2e browser has no window to resize. Each test carries a `// AC-n
+ | AC-26 | Show completed in every view | Given completed and unfinished tasks in the current week, When the user toggles `h` in week view, then switches to month and list, Then completed tasks show dimmed in place in each view, and hiding them hides them in each view. A task completed in a cell with the setting off stays visible for the grace period, then hides. | e2e: `test/e2e/calendar-views.spec.ts`; unit: `ui/src/lib/grace.test.ts` |
+ | AC-27 | Filter in every view | Given tasks "buy milk" on Monday and "write report" on Wednesday, When the user types `/milk` in week view and then switches to month and list (on Monday), Then only "buy milk" shows in each view, Wednesday's cell is empty, and clearing the filter brings every task back. "+N more" counts only matching tasks. | e2e: `test/e2e/calendar-views.spec.ts`; unit: `ui/src/lib/filter.test.ts` |
+ | AC-28 | The window fits the view | Given the window at any size, When the user switches to the list, week or month view (by key or tab), or the app launches in one, Then the window resizes to that view's fitted size: the list about as wide as its 720 px column plus gutters, the week wide enough for readable compact rows, the month wide and tall enough for every week of its grid (5 or 6) with its capped rows. The resize keeps the window's centre, stays inside the screen's visible area and is capped to it. A manual resize lasts only until the next switch, and the resize never delays the switch. | unit (sizing, placement, no refit of the view already fitted, no-op without the runtime): `ui/src/lib/windowfit.test.ts`; e2e (a switch starts at the top, not at the last view's scroll): `test/e2e/calendar-views.spec.ts`. The e2e browser has no Wails runtime, so App's wiring (the fit on launch before `Window.Show`, on a change of view and on a change in the month's week count) is verified by hand in the real app. |
+-| AC-29 | Only the content scrolls | Given any view with more content than fits, When the user scrolls (wheel, trackpad, keyboard selection, drag near an edge), Then only the content region moves: the list's rows, the week's day columns, the month's week rows. The command bar, the period header with the day/period selector and view tabs, and the week/month weekday row stay fixed and never slide under the window's traffic-light buttons. The footer key hints are always visible: right below the last row when the content is short, pinned to the bottom of the window when it scrolls. A view switch starts the content at the top with the selected row in view. | e2e (wheel and keyboard in each view, each week column on its own, a short list, the reset on a switch): `test/e2e/calendar-views.spec.ts`; e2e (a drag near the bottom edge: list, a week column, month): `test/e2e/calendar-drag.spec.ts`; unit (the edge-scroll speed): `ui/src/lib/dnd.test.ts`. The traffic lights are checked by hand in the real app. |
++| AC-29 | Only the content scrolls | Given any view with more content than fits, When the user scrolls (wheel, trackpad, keyboard selection, drag near an edge), Then only the content region moves: the list's rows, the week's day columns, the month's week rows. The command bar, the period header with the day/period selector and view tabs, and the week/month weekday row stay fixed and never slide under the window's traffic-light buttons. The shortcuts ? (which replaced the footer key hints in shortcut-help) stays at the bottom of the window. A view switch starts the content at the top with the selected row in view. | e2e (wheel and keyboard in each view, each week column on its own, the reset on a switch): `test/e2e/calendar-views.spec.ts`; e2e (a drag near the bottom edge: list, a week column, month): `test/e2e/calendar-drag.spec.ts`; unit (the edge-scroll speed): `ui/src/lib/dnd.test.ts`. The traffic lights are checked by hand in the real app. |
+diff --git a/test/acceptance/link-ui/README.md b/test/acceptance/link-ui/README.md
+index d60ce14..7697475 100644
+--- a/test/acceptance/link-ui/README.md
++++ b/test/acceptance/link-ui/README.md
+@@ -39,5 +39,5 @@ Every criterion is observed in the UI, so the tests drive the real UI against th
+ | AC-13 | Glyph click in the calendar | Given the week view with linked task A in a cell, When the user clicks A's link glyph, Then A is selected and the link popover opens on A. | e2e: `test/e2e/link-click.spec.ts` |
+ | AC-14 | Compact rows stay clean | Given the month view with linked, unselected task A in a compact cell row, When the row is hovered or not, Then no link glyph is shown; When A is selected, Then its glyph shows and can be clicked. | e2e: `test/e2e/link-click.spec.ts` |
+ | AC-15 | Calendar popover closes with its row | Given the link popover is open on A in a calendar view, When its task goes away (deleted by another client) or the period changes, Then the popover closes. | e2e: `test/e2e/link-click.spec.ts` |
+-| AC-16 | Calendar hints | Given the week or month view, Then the key hints include `l` → link. | e2e: `test/e2e/link-click.spec.ts` |
++| AC-16 | Calendar hints | Given the week or month view, Then the keyboard shortcuts (the shortcuts panel since shortcut-help) include `l` → link. | e2e: `test/e2e/link-click.spec.ts` |
+ | AC-17 | Tokens in both themes | Given light and dark themes, Then the blocked and linked glyph colors come from named tokens defined for both themes, and each has at least 3:1 contrast against the row, selected-row and hover backgrounds. | e2e: `test/e2e/link-click.spec.ts` |
+diff --git a/test/acceptance/priority/README.md b/test/acceptance/priority/README.md
+index c7707ef..f69c503 100644
+--- a/test/acceptance/priority/README.md
++++ b/test/acceptance/priority/README.md
+@@ -37,4 +37,4 @@ in `test/e2e`. AC-14 is a UI unit test (vitest), with an extra e2e check.
+ | AC-12 | Glyph is accessible and distinct | Given tasks at low, med and high, Then the dots have the accessible names "Priority: low", "Priority: medium" and "Priority: high", and three different colors. | `test/e2e/priority.spec.ts` |
+ | AC-13 | Undo from the UI | Given a selected task with no priority, When the user presses `p` three times and then Cmd+Z, Then no dot shows; When Cmd+Shift+Z is pressed, Then the high dot shows. | `test/e2e/priority.spec.ts`; undo mirror in `ui/src/lib/stores/tasks.test.ts` |
+ | AC-14 | Optimistic with rollback | Given a SetPriority call that fails, When the user presses `p`, Then the dot changes at once, and reverts with the quiet rollback notice once the failure arrives. | unit (vitest): `ui/src/lib/stores/tasks.test.ts`; also `test/e2e/priority.spec.ts` |
+-| AC-15 | Footer hint | The key-hints footer lists `p` for priority. | `test/e2e/priority.spec.ts` |
++| AC-15 | Shortcut listed | The keyboard shortcuts (the key-hints footer, the shortcuts panel since shortcut-help) list `p` for priority. | `test/e2e/priority.spec.ts` |
+diff --git a/test/acceptance/shortcut-help/README.md b/test/acceptance/shortcut-help/README.md
+new file mode 100644
+index 0000000..5e8f006
+--- /dev/null
++++ b/test/acceptance/shortcut-help/README.md
+@@ -0,0 +1,35 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++# Hide the keyboard shortcuts behind a ? help icon: acceptance criteria
++
++Every acceptance criterion of the shortcut-help feature (the footer of key hints goes away; a `?`
++button in the window's corner, or the `?` key, opens a non-modal panel listing the current view's
++shortcuts, grouped by purpose and aligned) and where it is tested. It is a UI-only change, so every
++criterion is tested end to end in `test/e2e/shortcut-help.spec.ts`, driving the real UI against the
++real core (each test with a `// AC-n:` comment). The e2e clock is fixed at Tuesday 2026-12-01.
++
++| AC | Name | Given / When / Then | Tested in |
++|----|------|---------------------|-----------|
++| AC-1 | Hidden by default | Given the app just launched, When the day list, week or month view is shown, Then no key hints are visible and a `?` help icon is visible without scrolling. | e2e: `test/e2e/shortcut-help.spec.ts` (list, week, month) |
++| AC-2 | Click reveals the current view's shortcuts | Given the day list, When the user clicks the `?` icon, Then a panel shows every shortcut the day list supports (each key combination with its label, same set as the former footer) plus `?` "shortcuts", under group headings, with every key cell aligned in one column. | e2e: `test/e2e/shortcut-help.spec.ts` |
++| AC-3 | Week and month content | Given the week view, When the panel is opened, Then it lists the week's shortcuts and "← → week"; Given the month view, Then it lists "⇧ ↑ ↓ week" and "← → month". | e2e: `test/e2e/shortcut-help.spec.ts` |
++| AC-4 | `?` key toggles | Given no text field has focus and the panel is closed, When the user presses `?`, Then the panel opens; When they press `?` again, Then it closes. | e2e: `test/e2e/shortcut-help.spec.ts` |
++| AC-5 | `?` in a text field types | Given focus is in the command bar (or a title/notes/new-task field), When the user presses `?`, Then a `?` is typed and the panel does not open. | e2e: `test/e2e/shortcut-help.spec.ts` (command bar, title edit, notes, a week cell's new-task line) |
++| AC-6 | Dismissal | Given the panel is open, When the user presses Esc, Then it closes and nothing else happens (an active filter, selection or priority filter is unchanged); When instead they click the icon or click outside the panel, Then it closes. | e2e: `test/e2e/shortcut-help.spec.ts` |
++| AC-7 | Not modal | Given the panel is open and a row is selected, When the user presses ↓ (or another shortcut), Then the action happens on the view and the panel stays open. | e2e: `test/e2e/shortcut-help.spec.ts` |
++| AC-8 | View switch closes it | Given the panel is open in the day list, When the user switches to week or month, Then the panel is closed in the new view. | e2e: `test/e2e/shortcut-help.spec.ts` (list → week by key, week → month by tab) |
++| AC-9 | Accessible toggle | Given any view, Then the `?` icon is a button named "Keyboard shortcuts" whose expanded state is false while closed and true while open. | e2e: `test/e2e/shortcut-help.spec.ts` (list, week, month) |
+diff --git a/test/acceptance/task-statuses/README.md b/test/acceptance/task-statuses/README.md
+index 14cbab0..681708c 100644
+--- a/test/acceptance/task-statuses/README.md
++++ b/test/acceptance/task-statuses/README.md
+@@ -44,5 +44,5 @@ starts with an empty undo history. AC-12..AC-21 are UI behaviour, tested end to
+ | AC-17 | Distinct accessible descriptions and tooltips | Given tasks in each of the six statuses, When their checks are inspected, Then each check's accessible description and tooltip name its full status (e.g. "Waiting for feedback"). The three waiting rows show different tags, and none of them shows the blocked glyph. | e2e: `test/e2e/task-statuses.spec.ts` (slice 3); TaskRow and `status.ts` unit tests |
+ | AC-18 | Week and month views | Given the week view with a task selected, When the user presses Shift+S and 5, Then the cell shows the task as Needs follow-up (glyph). The same works in the month view, and right-clicking a cell task's check opens the picker there. | e2e: `test/e2e/task-statuses.spec.ts` (slice 6) |
+ | AC-19 | Optimistic with rollback | Given the server will reject the change, When the user picks a waiting status, Then the row shows it within one frame, then reverts, and the quiet rollback notice shows. | e2e: `test/e2e/task-statuses.spec.ts` (slice 5); `ui/src/lib/stores/tasks.test.ts` |
+-| AC-20 | Hints list the picker key | Given the day list, the week view or the month view, When the key hints show, Then they include `⇧S` (status). | e2e: `test/e2e/task-statuses.spec.ts` (day list: slice 5; week and month: slice 6) |
++| AC-20 | Hints list the picker key | Given the day list, the week view or the month view, When the keyboard shortcuts show (the shortcuts panel since shortcut-help), Then they include `⇧S` (pick status). | e2e: `test/e2e/task-statuses.spec.ts` (day list: slice 5; week and month: slice 6) |
+ | AC-21 | Shift+S with nothing selected, or while typing | Given no task is selected, or a text field (the bar, a title editor, notes) has focus, When the user presses Shift+S, Then no picker opens. While typing, an "S" is inserted as usual. | e2e: `test/e2e/task-statuses.spec.ts` (slice 5) |
+diff --git a/test/e2e/calendar-drag.spec.ts b/test/e2e/calendar-drag.spec.ts
+index d813367..5121e23 100644
+--- a/test/e2e/calendar-drag.spec.ts
++++ b/test/e2e/calendar-drag.spec.ts
+@@ -300,12 +300,14 @@ test("a drag after a cancelled one still lands in a cell", async ({ page }) => {
+ 
+ /**
+  * Presses on `row` and holds it near the bottom edge of `scroller` (default: the content region,
+- * AC-29) until it has scrolled to its end, without dropping.
++ * AC-29) until it has scrolled to its end, without dropping. It holds 20 px inside the edge zone:
++ * the regions reach 32 px from the window's bottom, and WebKit fires no dragover in the last
++ * ~40 px above it (shortcut-help).
+  */
+ async function holdAtBottom(page: Page, row: Locator, scroller = region(page)) {
+   const at = await press(page, row);
+   const box = (await scroller.boundingBox())!;
+-  await moveTo(page, { x: at.x, y: box.y + box.height - 10 });
++  await moveTo(page, { x: at.x, y: box.y + box.height - 20 });
+   await expect
+     .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), {
+       timeout: 10_000,
+diff --git a/test/e2e/calendar-views.spec.ts b/test/e2e/calendar-views.spec.ts
+index 0ab1615..4fe58cf 100644
+--- a/test/e2e/calendar-views.spec.ts
++++ b/test/e2e/calendar-views.spec.ts
+@@ -31,7 +31,7 @@ import {
+   FRI,
+   greyed,
+   header,
+-  hints,
++  helpButton,
+   inflight,
+   listRows,
+   longDay,
+@@ -199,58 +199,43 @@ async function wheelDown(page: Page, dy: number, scroller = region(page)): Promi
+     .toBe(true);
+ }
+ 
+-/** The key hints are on screen in full, at the bottom of the window. */
+-async function hintsAtBottom(page: Page): Promise<void> {
+-  const box = (await hints(page).boundingBox())!;
++/** The shortcuts ? is on screen in full, at the bottom of the window. */
++async function helpAtBottom(page: Page): Promise<void> {
++  const box = (await helpButton(page).boundingBox())!;
+   const height = page.viewportSize()!.height;
+   expect(box.y + box.height).toBeLessThanOrEqual(height);
+   expect(box.y + box.height).toBeGreaterThan(height - 60);
+ }
+ 
+ // AC-29: with more rows than fit, the wheel scrolls only the list: the bar and the header keep
+-// their places, the key hints stay at the bottom of the window, and the document never scrolls.
++// their places, the shortcuts ? stays at the bottom of the window, and the document never scrolls.
+ // A keyboard selection below the fold scrolls the list to it.
+ test("only the list's rows scroll", async ({ page }) => {
+   await page.setViewportSize({ width: 784, height: 560 });
+   for (let i = 1; i <= 40; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
+   await open(page);
+   await expect(listRows(page)).toHaveCount(40);
+-  const before = await tops(bar(page), header(page), hints(page));
+-  await hintsAtBottom(page);
++  const before = await tops(bar(page), header(page), helpButton(page));
++  await helpAtBottom(page);
+   await expect(listRows(page).last()).not.toBeInViewport();
+ 
+   await wheelDown(page, 400);
+-  expect(await tops(bar(page), header(page), hints(page))).toEqual(before);
+-  await hintsAtBottom(page);
++  expect(await tops(bar(page), header(page), helpButton(page))).toEqual(before);
++  await helpAtBottom(page);
+   expect(await documentScrolls(page)).toBe(false);
+ 
+   await region(page).evaluate((el) => el.scrollTo(0, 0));
+   for (let i = 0; i < 38; i++) await page.keyboard.press("j");
+   await expect(selectedRow(page)).toHaveText("Task 38");
+-  await expect(selectedRow(page)).toBeInViewport({ ratio: 1 });
+-  expect(await tops(bar(page), header(page), hints(page))).toEqual(before);
+-  expect(await documentScrolls(page)).toBe(false);
+-});
+-
+-// AC-29: a short list has its key hints right below its last row, not at the window's bottom.
+-test("a short list has its key hints right below the last row", async ({ page }) => {
+-  await page.setViewportSize({ width: 784, height: 720 });
+-  await seedTask(page, "One", TUE);
+-  await seedTask(page, "Two", TUE);
+-  await seedTask(page, "Three", TUE);
+-  await open(page);
+-  await expect(listRows(page)).toHaveCount(3);
+-  const last = (await listRows(page).last().boundingBox())!;
+-  const footer = (await hints(page).boundingBox())!;
+-  expect(footer.y).toBeGreaterThan(last.y + last.height);
+-  expect(footer.y - (last.y + last.height)).toBeLessThan(40);
+-  expect(footer.y + footer.height).toBeLessThan(page.viewportSize()!.height - 200);
++  // In full, but for sub-pixel layout rounding at the region's bottom edge.
++  await expect(selectedRow(page)).toBeInViewport({ ratio: 0.98 });
++  expect(await tops(bar(page), header(page), helpButton(page))).toEqual(before);
+   expect(await documentScrolls(page)).toBe(false);
+ });
+ 
+ // AC-29: in the week, each column scrolls on its own under its heading: scrolling the busy focus
+ // column leaves the other days' rows where they are, and the bar, the header, the headings and
+-// the key hints stay put. A keyboard selection below the fold scrolls its own column.
++// the shortcuts ? stay put. A keyboard selection below the fold scrolls its own column.
+ test("each week column scrolls on its own", async ({ page }) => {
+   await page.setViewportSize({ width: 1280, height: 560 });
+   for (let i = 1; i <= 30; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
+@@ -259,10 +244,17 @@ test("each week column scrolls on its own", async ({ page }) => {
+   await page.keyboard.press("w");
+   await expect(cellRows(page, TUE)).toHaveCount(30);
+   const heading = (day: string) => cell(page, day).getByRole("button", { name: longDay(day) });
+-  const fixed = [bar(page), header(page), heading(TUE), heading(THU), heading(SUN), hints(page)];
++  const fixed = [
++    bar(page),
++    header(page),
++    heading(TUE),
++    heading(THU),
++    heading(SUN),
++    helpButton(page),
++  ];
+   const before = await tops(...fixed);
+   const rows = await tops(cellRow(page, TUE, "Task 10"), cellRow(page, THU, "Thu 10"));
+-  await hintsAtBottom(page);
++  await helpAtBottom(page);
+ 
+   await wheelDown(page, 200, columnRegion(page, TUE));
+   const moved = await columnRegion(page, TUE).evaluate((el) => el.scrollTop);
+@@ -272,7 +264,7 @@ test("each week column scrolls on its own", async ({ page }) => {
+     rows[1],
+   ]);
+   expect(await columnRegion(page, THU).evaluate((el) => el.scrollTop)).toBe(0);
+-  await hintsAtBottom(page);
++  await helpAtBottom(page);
+   expect(await documentScrolls(page)).toBe(false);
+ 
+   // A keyboard selection below the fold scrolls its own column, not the others.
+@@ -286,8 +278,8 @@ test("each week column scrolls on its own", async ({ page }) => {
+   expect(await tops(...fixed)).toEqual(before);
+ });
+ 
+-// AC-29: in the month, the weeks scroll under the bar, the header and the weekday row; the key
+-// hints stay at the bottom, and "+N more" on a low week comes into view by keyboard.
++// AC-29: in the month, the weeks scroll under the bar, the header and the weekday row; the
++// shortcuts ? stays at the bottom, and "+N more" on a low week comes into view by keyboard.
+ test("only the month's weeks scroll", async ({ page }) => {
+   await page.setViewportSize({ width: 1280, height: 480 });
+   const last = "2026-12-31";
+@@ -297,14 +289,14 @@ test("only the month's weeks scroll", async ({ page }) => {
+   await page.keyboard.press("m");
+   await expect(cellRows(page, TUE)).toHaveCount(4);
+   const weekday = page.locator(".weekday").first();
+-  const fixed = [bar(page), header(page), weekday, hints(page)];
++  const fixed = [bar(page), header(page), weekday, helpButton(page)];
+   const before = await tops(...fixed);
+-  await hintsAtBottom(page);
++  await helpAtBottom(page);
+   await expect(cell(page, last)).not.toBeInViewport();
+ 
+   await wheelDown(page, 300);
+   expect(await tops(...fixed)).toEqual(before);
+-  await hintsAtBottom(page);
++  await helpAtBottom(page);
+   expect(await documentScrolls(page)).toBe(false);
+ 
+   // Selecting a low week's day and stepping to its "+N more" brings them into view.
+@@ -346,11 +338,11 @@ test("a row selected upward in a scrolled month clears the weekday row", async (
+   await expect(selectedRow(page)).toHaveText(`${weds[4]} 4`);
+   const weekday = page.locator(".weekday").first();
+ 
+-  /** The selected row's top is at or below the weekday row's bottom. */
++  /** The selected row's top is at or below the weekday row's bottom (within sub-pixel rounding). */
+   async function clear() {
+     const row = (await selectedRow(page).boundingBox())!;
+     const names = (await weekday.boundingBox())!;
+-    expect(row.y).toBeGreaterThanOrEqual(names.y + names.height);
++    expect(row.y).toBeGreaterThanOrEqual(names.y + names.height - 0.5);
+   }
+   let scrolled = false;
+   for (let week = 3; week >= 0; week--) {
+diff --git a/test/e2e/calendar.ts b/test/e2e/calendar.ts
+index 5dbe434..93f63ce 100644
+--- a/test/e2e/calendar.ts
++++ b/test/e2e/calendar.ts
+@@ -33,8 +33,10 @@
+ // - rows keep the list's names: checkbox "Done", textbox "Title", button "Priority: …", image
+ //   "Carried over", and the new-task line is the textbox "New task";
+ // - the parts of the window that scroll carry `data-region`: the list's rows and the month's
+-//   weeks are each in one, and each week column's rows are in their own inside the cell; the key
+-//   hints are the one `footer`, and the month's weekday names carry the class `weekday`;
++//   weeks are each in one, and each week column's rows are in their own inside the cell; the
++//   month's weekday names carry the class `weekday`;
++// - the keyboard shortcuts are in the dialog "Keyboard shortcuts", shown by the button of the
++//   same name in the window's corner, one `dt` of key caps and its `dd` label per shortcut;
+ // - the shown page (the list's rows, the week's columns, the month's weeks) is the element
+ //   `[data-page="live"]`. While a page slides, its neighbour is rendered beside it (inert) with
+ //   the same days and rows, so the helpers below that find cells, rows or regions look inside the
+@@ -160,9 +162,30 @@ export function scrollTops(page: Page): Promise<number[]> {
+     .evaluateAll((els) => els.map((e) => e.scrollTop));
+ }
+ 
+-/** The key hints below the view. */
+-export function hints(page: Page): Locator {
+-  return page.locator("footer");
++/** The ? button in the window's corner that shows the keyboard shortcuts. */
++export function helpButton(page: Page): Locator {
++  return page.getByRole("button", { name: "Keyboard shortcuts", exact: true });
++}
++
++/**
++ * The shown view's keyboard shortcuts as "keys label" (e.g. "⇧S pick status"), read from the
++ * shortcuts panel, which is opened for it and closed again.
++ */
++export async function shortcuts(page: Page): Promise<string[]> {
++  const panel = page.getByRole("dialog", { name: "Keyboard shortcuts", exact: true });
++  await helpButton(page).click();
++  await expect(panel).toBeVisible();
++  const list = await panel
++    .locator("dt")
++    .evaluateAll((dts) =>
++      dts.map(
++        (dt) =>
++          `${dt.textContent!.replace(/\s/g, "")} ${dt.nextElementSibling!.textContent!.trim()}`,
++      ),
++    );
++  await helpButton(page).click();
++  await expect(panel).toHaveCount(0);
++  return list;
+ }
+ 
+ /** The days of the shown page's cells, in grid order. */
+diff --git a/test/e2e/link-click.spec.ts b/test/e2e/link-click.spec.ts
+index 6ed9a8e..228334d 100644
+--- a/test/e2e/link-click.spec.ts
++++ b/test/e2e/link-click.spec.ts
+@@ -30,7 +30,7 @@ import {
+   cell,
+   cellRow,
+   header,
+-  hints,
++  shortcuts,
+   listRows,
+   open,
+   selectedRow,
+@@ -873,13 +873,14 @@ test("AC-15: the calendar popover closes when the period changes", async ({ page
+   await expect(p.dialog).toHaveCount(0);
+ });
+ 
+-// AC-16: the week and month views' key hints list `l` → link.
+-test("AC-16: the calendar key hints list l for link", async ({ page }) => {
++// AC-16: the week and month views' shortcuts list `l` → link (in the shortcuts panel since
++// shortcut-help).
++test("AC-16: the calendar shortcuts list l for link", async ({ page }) => {
+   await open(page);
+   await page.keyboard.press("w");
+   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+-  await expect(hints(page)).toContainText("l link");
++  expect(await shortcuts(page)).toContain("l link");
+   await page.keyboard.press("m");
+   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+-  await expect(hints(page)).toContainText("l link");
++  expect(await shortcuts(page)).toContain("l link");
+ });
+diff --git a/test/e2e/markdown-notes.spec.ts b/test/e2e/markdown-notes.spec.ts
+index 372f1c2..490aa1d 100644
+--- a/test/e2e/markdown-notes.spec.ts
++++ b/test/e2e/markdown-notes.spec.ts
+@@ -28,7 +28,7 @@
+ // `{object: 9 (Browser), method: 0 (OpenURL), args: {url}}` to /wails/runtime, which the specs
+ // intercept and answer, so nothing leaves the test.
+ import type { Locator, Page } from "@playwright/test";
+-import { cell, cellRow, hints, listRows, open, tab, TUE } from "./calendar";
++import { cell, cellRow, header, listRows, open, tab, TUE } from "./calendar";
+ import {
+   disclosure,
+   expect,
+@@ -67,9 +67,11 @@ async function caretToEnd(f: Locator): Promise<void> {
+   });
+ }
+ 
+-/** Leaves the focused field with a click on the key hints (static text, outside any row). */
++/** Leaves the focused field with a click on the header's "N open" (static text, outside any row). */
+ async function clickElsewhere(page: Page): Promise<void> {
+-  await hints(page).click();
++  await header(page)
++    .locator(".count")
++    .click({ position: { x: 4, y: 6 } });
+ }
+ 
+ /**
+diff --git a/test/e2e/priority-filter.spec.ts b/test/e2e/priority-filter.spec.ts
+index 9ba7eac..5aa0d15 100644
+--- a/test/e2e/priority-filter.spec.ts
++++ b/test/e2e/priority-filter.spec.ts
+@@ -38,7 +38,7 @@ import {
+   counterLevel,
+   FRI,
+   greyed,
+-  hints,
++  shortcuts,
+   levelName,
+   listRow,
+   listRows,
+@@ -142,12 +142,12 @@ test("AC-1: clicking a counter filters the day list", async ({ page }) => {
+ });
+ 
+ // AC-2: with focus on the rows, 2, 1, 0 and 3 each show only that level's rows and press its
+-// counter; the key-hint footer lists them.
++// counter; the shortcuts panel lists them.
+ test("AC-2: digit keys mirror the counters", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
+   await selectRow(page, HIGH[0]); // focus on the rows
+-  await expect(hints(page)).toContainText("3210 filter priority");
++  expect(await shortcuts(page)).toContain("3210 filter priority");
+ 
+   const steps: [string, Level, string[]][] = [
+     ["2", "medium", MEDIUM],
+@@ -498,7 +498,7 @@ test("AC-5: the filter applies to the week and month views", async ({ page }) =>
+   await expectTitles(cellRows(page, THU), thuMedium);
+   await expect(counterLevel(page, "high")).toHaveAccessibleName(levelName(3, "high"));
+   await expect(counterLevel(page, "medium")).toHaveAccessibleName(levelName(7, "medium"));
+-  await expect(hints(page)).toContainText("3210 filter priority");
++  expect(await shortcuts(page)).toContain("3210 filter priority");
+ 
+   await page.keyboard.press("m");
+   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+diff --git a/test/e2e/priority.spec.ts b/test/e2e/priority.spec.ts
+index e2fcdbc..df63d76 100644
+--- a/test/e2e/priority.spec.ts
++++ b/test/e2e/priority.spec.ts
+@@ -14,9 +14,10 @@
+  * limitations under the License.
+  */
+ 
+-// Priority: the dot after the checkbox, `p` / Shift+P, a click on the dot, undo and the footer
+-// hint.
++// Priority: the dot after the checkbox, `p` / Shift+P, a click on the dot, undo and the
++// shortcuts panel's entry.
+ import type { Locator, Page } from "@playwright/test";
++import { open, shortcuts } from "./calendar";
+ import { addTasks, expect, failNextWrites, setDelay, test } from "./fixtures";
+ 
+ /** The priority dot of the row titled `title`. */
+@@ -182,8 +183,8 @@ test("a failed priority change is rolled back with the quiet notice", async ({ p
+   await expect(priority).toHaveAccessibleName("Priority: none");
+ });
+ 
+-// AC-15: the key-hints footer lists `p` for priority.
+-test("the footer lists p for priority", async ({ page }) => {
+-  await page.goto("/");
+-  await expect(page.locator("footer.hints")).toContainText("p priority");
++// AC-15: the shortcuts lists `p` for priority (in the shortcuts panel since shortcut-help).
++test("the shortcuts list p for priority", async ({ page }) => {
++  await open(page);
++  expect(await shortcuts(page)).toContain("p priority");
+ });
+diff --git a/test/e2e/shortcut-help.spec.ts b/test/e2e/shortcut-help.spec.ts
+new file mode 100644
+index 0000000..dc8b04b
+--- /dev/null
++++ b/test/e2e/shortcut-help.spec.ts
+@@ -0,0 +1,475 @@
++/**
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++// Keyboard shortcuts behind a ? help icon (shortcut-help): no view shows a footer of key hints
++// any more; a round ? button in the window's corner opens a panel listing the current view's
++// shortcuts, grouped by purpose, keys in one column and labels in the next. `?` toggles it
++// outside text fields; Esc, the icon and a click outside close it; switching view closes it. The
++// panel isn't modal: every other key keeps acting on the view.
++//
++// What these specs rely on in the UI, besides calendar.ts's contract:
++// - the icon is the button "Keyboard shortcuts" with `aria-expanded`, fixed in the window;
++// - the panel is the dialog "Keyboard shortcuts"; each group is a heading text (Move, Edit,
++//   Status, View) plus a `<dl>` whose `<dt>` holds the key caps and `<dd>` the label;
++// - there is no `footer` (the former key hints) in any view.
++import type { Locator, Page } from "@playwright/test";
++import {
++  bar,
++  cell,
++  cellRows,
++  counterLevel,
++  listRows,
++  open,
++  selectedRow,
++  tab,
++  TUE,
++} from "./calendar";
++import { expect, expectTitles, seedTask, seedWith, selectRow, test } from "./fixtures";
++
++/** The ? help icon. */
++function helpButton(page: Page): Locator {
++  return page.getByRole("button", { name: "Keyboard shortcuts", exact: true });
++}
++
++/** The shortcuts panel. */
++function panel(page: Page): Locator {
++  return page.getByRole("dialog", { name: "Keyboard shortcuts", exact: true });
++}
++
++/** Asserts the panel is open (shown, the icon expanded). */
++async function expectOpen(page: Page): Promise<void> {
++  await expect(panel(page)).toBeVisible();
++  await expect(helpButton(page)).toHaveAttribute("aria-expanded", "true");
++}
++
++/** Asserts the panel is closed (gone, the icon collapsed). */
++async function expectClosed(page: Page): Promise<void> {
++  await expect(panel(page)).toHaveCount(0);
++  await expect(helpButton(page)).toHaveAttribute("aria-expanded", "false");
++}
++
++/** One shortcut as the panel shows it: its key caps (whitespace dropped), then its label. */
++type Item = [keys: string, label: string];
++
++const VIEW_GROUP: Item[] = [
++  ["Lwm", "view"],
++  ["/", "filter"],
++  ["3210", "filter priority"],
++  ["?", "shortcuts"],
++];
++
++/** The day list's groups, in the panel's order (the former footer's set, plus ?). */
++const LIST: Item[][] = [
++  [
++    ["↑↓", "select"],
++    ["←→", "day"],
++    ["⌥↑↓", "move"],
++    ["⇥⇧⇥", "nest"],
++    ["c", "subtasks"],
++  ],
++  [
++    ["↵", "edit"],
++    ["⇧↵", "notes"],
++    ["l", "link"],
++    ["r", "reminder"],
++    ["⇧R", "repeat"],
++  ],
++  [
++    ["␣", "next status"],
++    ["x", "done"],
++    ["s", "start"],
++    ["⇧S", "pick status"],
++    ["p", "priority"],
++  ],
++  VIEW_GROUP,
++];
++
++/** The week's or the month's groups: ← → steps by the view's period; the month adds ⇧ ↑ ↓. */
++function grid(mode: "week" | "month"): Item[][] {
++  return [
++    [
++      ["↑↓", "select"],
++      ["⇧←→", "day"],
++      ...(mode === "month" ? [["⇧↑↓", "week"] as Item] : []),
++      ["←→", mode],
++      ["t", "today"],
++      ["⌥↑↓", "move"],
++    ],
++    [
++      ["↵", "edit"],
++      ["n", "new"],
++      ["l", "link"],
++      ["r", "reminder"],
++      ["⇧R", "repeat"],
++    ],
++    [
++      ["␣", "next status"],
++      ["x", "done"],
++      ["⇧S", "pick status"],
++      ["p", "priority"],
++    ],
++    VIEW_GROUP,
++  ];
++}
++
++/** The panel's groups as shown: each `<dl>`'s items, in order. */
++function shownGroups(page: Page): Promise<Item[][]> {
++  return panel(page)
++    .locator("dl")
++    .evaluateAll((dls) =>
++      dls.map((dl) => {
++        const dts = [...dl.querySelectorAll("dt")];
++        const dds = [...dl.querySelectorAll("dd")];
++        return dts.map(
++          (dt, i) =>
++            [
++              (dt.textContent ?? "").replace(/\s+/g, ""),
++              (dds[i]?.textContent ?? "").trim(),
++            ] as Item,
++        );
++      }),
++    );
++}
++
++/** Sorts a group's items, so groups compare as sets. */
++const sorted = (g: Item[]) => [...g].sort((a, b) => (a.join(" ") < b.join(" ") ? -1 : 1));
++
++/**
++ * Asserts the panel lists exactly `want`: four groups under the headings Move, Edit, Status and
++ * View, in that order, each holding exactly its shortcuts.
++ */
++async function expectGroups(page: Page, want: Item[][]): Promise<void> {
++  for (const name of ["Move", "Edit", "Status", "View"]) {
++    await expect(panel(page).getByText(name, { exact: true })).toBeVisible();
++  }
++  const shown = await shownGroups(page);
++  expect(shown.map(sorted)).toEqual(want.map(sorted));
++}
++
++/** Asserts `el` lies wholly inside the window. */
++async function expectInWindow(page: Page, el: Locator): Promise<void> {
++  const box = (await el.boundingBox())!;
++  const win = page.viewportSize()!;
++  expect(box.x).toBeGreaterThanOrEqual(0);
++  expect(box.y).toBeGreaterThanOrEqual(0);
++  expect(box.x + box.width).toBeLessThanOrEqual(win.width);
++  expect(box.y + box.height).toBeLessThanOrEqual(win.height);
++}
++
++/** Asserts no key hints are on screen: no footer, no hint label. */
++async function expectNoHints(page: Page): Promise<void> {
++  await expect(page.locator("footer")).toHaveCount(0);
++  await expect(page.getByText("filter priority")).toHaveCount(0);
++}
++
++/** Seeds enough tasks today that the list scrolls. */
++async function seedLongList(page: Page): Promise<void> {
++  for (let i = 1; i <= 40; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
++}
++
++// AC-1: right after launch, the list, week and month views show no key hints and the ? icon is
++// on screen without scrolling (the list long enough to scroll), closed.
++test("AC-1: the key hints are hidden by default and the ? icon is visible", async ({ page }) => {
++  await seedLongList(page);
++  await open(page);
++
++  // The list.
++  await expect(listRows(page)).toHaveCount(40);
++  await expectNoHints(page);
++  await expect(helpButton(page)).toBeVisible();
++  await expectInWindow(page, helpButton(page));
++  await expectClosed(page);
++
++  // The week.
++  await page.keyboard.press("w");
++  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
++  await expectNoHints(page);
++  await expect(helpButton(page)).toBeVisible();
++  await expectInWindow(page, helpButton(page));
++  await expectClosed(page);
++
++  // The month.
++  await page.keyboard.press("m");
++  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
++  await expectNoHints(page);
++  await expect(helpButton(page)).toBeVisible();
++  await expectInWindow(page, helpButton(page));
++  await expectClosed(page);
++
++  // A reload (a new launch) starts closed too.
++  await page.reload();
++  await expect(page.getByRole("tablist", { name: "View" })).toBeVisible();
++  await expectNoHints(page);
++  await expectClosed(page);
++});
++
++// AC-2: a click on the ? icon in the day list shows every list shortcut plus ? "shortcuts", under
++// the group headings, keys right-aligned in one column and labels starting in the next.
++test("AC-2: a click shows the day list's shortcuts, grouped and aligned", async ({ page }) => {
++  await seedTask(page, "Buy milk", TUE);
++  await open(page);
++
++  await helpButton(page).click();
++  await expectOpen(page);
++  await expectInWindow(page, panel(page));
++  await expectGroups(page, LIST);
++
++  // Alignment: within each column of groups, every key cell ends at one right edge and every
++  // label starts at one left edge, right of the keys.
++  const cells = await panel(page)
++    .locator("dl")
++    .evaluateAll((dls) => {
++      // Where an element's content is drawn (its key caps or its label), not its box.
++      const drawn = (e: Element) => {
++        const r = document.createRange();
++        r.selectNodeContents(e);
++        return r.getBoundingClientRect();
++      };
++      return dls.map((dl) => ({
++        column: Math.round(dl.getBoundingClientRect().left),
++        keys: [...dl.querySelectorAll("dt")].map((e) => drawn(e).right),
++        labels: [...dl.querySelectorAll("dd")].map((e) => drawn(e).left),
++      }));
++    });
++  const columns = new Map<number, { keys: number[]; labels: number[] }>();
++  for (const c of cells) {
++    const col = columns.get(c.column) ?? { keys: [], labels: [] };
++    col.keys.push(...c.keys);
++    col.labels.push(...c.labels);
++    columns.set(c.column, col);
++  }
++  expect(columns.size).toBeLessThanOrEqual(2);
++  for (const { keys, labels } of columns.values()) {
++    expect(Math.max(...keys) - Math.min(...keys)).toBeLessThanOrEqual(1);
++    expect(Math.max(...labels) - Math.min(...labels)).toBeLessThanOrEqual(1);
++    expect(Math.min(...labels)).toBeGreaterThanOrEqual(Math.max(...keys));
++  }
++});
++
++// AC-3: the week's panel lists the week's shortcuts with "← → week"; the month's adds
++// "⇧ ↑ ↓ week" and steps with "← → month".
++test("AC-3: the week and month panels list their own shortcuts", async ({ page }) => {
++  await seedTask(page, "Buy milk", TUE);
++  await open(page);
++
++  await page.keyboard.press("w");
++  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
++  await helpButton(page).click();
++  await expectOpen(page);
++  await expectInWindow(page, panel(page));
++  await expectGroups(page, grid("week"));
++  await helpButton(page).click();
++  await expectClosed(page);
++
++  await page.keyboard.press("m");
++  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
++  await helpButton(page).click();
++  await expectOpen(page);
++  await expectInWindow(page, panel(page));
++  await expectGroups(page, grid("month"));
++});
++
++// AC-4: with no text field focused, ? opens the panel and ? again closes it; it doesn't start a
++// filter, and / alone still does.
++test("AC-4: the ? key toggles the panel", async ({ page }) => {
++  await seedTask(page, "Buy milk", TUE);
++  await open(page);
++  await expectClosed(page);
++
++  await page.keyboard.press("?");
++  await expectOpen(page);
++  await expect(bar(page)).not.toBeFocused();
++  await expect(bar(page)).toHaveValue("");
++
++  await page.keyboard.press("?");
++  await expectClosed(page);
++
++  await page.keyboard.press("/");
++  await expect(bar(page)).toBeFocused();
++  await expectClosed(page);
++});
++
++// AC-5: with focus in the command bar, a title edit, the notes or a cell's new-task line, ? types
++// a ? and the panel doesn't open.
++test("AC-5: ? in a text field types a ?", async ({ page }) => {
++  await seedTask(page, "Buy milk", TUE);
++  await open(page);
++
++  // The command bar.
++  await bar(page).focus();
++  await page.keyboard.type("why");
++  await page.keyboard.press("?");
++  await expect(bar(page)).toHaveValue("why?");
++  await expectClosed(page);
++  await bar(page).fill("");
++  await bar(page).blur();
++
++  // A title edit.
++  await selectRow(page, "Buy milk");
++  await page.keyboard.press("Enter");
++  const title = page.getByRole("textbox", { name: "Title" });
++  await expect(title).toBeFocused();
++  await page.keyboard.press("End");
++  await page.keyboard.press("?");
++  await expect(title).toHaveValue("Buy milk?");
++  await expectClosed(page);
++  await page.keyboard.press("Escape"); // cancels the edit
++
++  // The notes.
++  await selectRow(page, "Buy milk");
++  await page.keyboard.press("Shift+Enter");
++  const notes = page.getByRole("textbox", { name: "Notes", exact: true });
++  await expect(notes).toBeFocused();
++  await page.keyboard.press("?");
++  await expect(notes).toHaveValue("?");
++  await expectClosed(page);
++  await page.keyboard.press("Escape");
++  await page.keyboard.press("Escape");
++  await bar(page).blur();
++
++  // A week cell's new-task line.
++  await page.keyboard.press("w");
++  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
++  await page.keyboard.press("n");
++  const line = cell(page, TUE).getByRole("textbox", { name: "New task" });
++  await expect(line).toBeFocused();
++  await page.keyboard.press("?");
++  await expect(line).toHaveValue("?");
++  await expectClosed(page);
++});
++
++// AC-6: with the high priority filter and a `/` filter on, no row selected and focus off the
++// bar, Esc closes the panel and nothing else (both filters stay); with a row selected, Esc keeps
++// the selection; a click on the icon or outside the panel closes it.
++test("AC-6: Esc, the icon and a click outside close the panel", async ({ page }) => {
++  await seedWith(page, "Deploy api", "high", TUE);
++  await seedWith(page, "Deploy ui", "medium", TUE);
++  await seedWith(page, "Lunch", "high", TUE);
++  await open(page);
++
++  // Esc with both filters on and no row selected.
++  await page.keyboard.press("3");
++  await page.keyboard.press("/");
++  await page.keyboard.type("deploy");
++  await bar(page).blur();
++  await expectTitles(listRows(page), ["Deploy api"]);
++  await expect(selectedRow(page)).toHaveCount(0);
++  await page.keyboard.press("?");
++  await expectOpen(page);
++  await page.keyboard.press("Escape");
++  await expectClosed(page);
++  await expect(bar(page)).toHaveValue("deploy");
++  await expect(bar(page)).not.toBeFocused();
++  await expect(counterLevel(page, "high")).toHaveAttribute("aria-pressed", "true");
++  await expectTitles(listRows(page), ["Deploy api"]);
++  await expect(selectedRow(page)).toHaveCount(0);
++
++  // Esc with a row selected.
++  await selectRow(page, "Deploy api");
++  await page.keyboard.press("?");
++  await expectOpen(page);
++  await page.keyboard.press("Escape");
++  await expectClosed(page);
++  await expect(selectedRow(page)).toHaveAccessibleName("Deploy api");
++  await expect(bar(page)).not.toBeFocused();
++  await expect(bar(page)).toHaveValue("deploy");
++  await expect(counterLevel(page, "high")).toHaveAttribute("aria-pressed", "true");
++
++  // A click on the icon.
++  await helpButton(page).click();
++  await expectOpen(page);
++  await helpButton(page).click();
++  await expectClosed(page);
++
++  // A click outside the panel (the day's heading).
++  await helpButton(page).click();
++  await expectOpen(page);
++  await page.getByRole("heading", { level: 1 }).click();
++  await expectClosed(page);
++});
++
++// AC-7: with the panel open and a row selected, ↓ moves the selection and the panel stays open;
++// after a click inside the panel, ↓ still moves it, and Esc then closes the panel.
++test("AC-7: the panel isn't modal", async ({ page }) => {
++  await seedTask(page, "First", TUE);
++  await seedTask(page, "Second", TUE);
++  await seedTask(page, "Third", TUE);
++  await open(page);
++
++  await selectRow(page, "First");
++  await page.keyboard.press("?");
++  await expectOpen(page);
++  await page.keyboard.press("ArrowDown");
++  await expect(selectedRow(page)).toHaveAccessibleName("Second");
++  await expectOpen(page);
++
++  await panel(page).getByText("Move", { exact: true }).click();
++  await expectOpen(page);
++  await page.keyboard.press("ArrowDown");
++  await expect(selectedRow(page)).toHaveAccessibleName("Third");
++  await expectOpen(page);
++
++  await page.keyboard.press("Escape");
++  await expectClosed(page);
++  await expect(selectedRow(page)).toHaveAccessibleName("Third");
++});
++
++// AC-8: the panel open in the day list is closed after switching to the week (by key); open in
++// the week, it is closed after switching to the month (by tab).
++test("AC-8: switching view closes the panel", async ({ page }) => {
++  await seedTask(page, "Buy milk", TUE);
++  await open(page);
++
++  await page.keyboard.press("?");
++  await expectOpen(page);
++  await page.keyboard.press("w");
++  await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
++  await expectClosed(page);
++  await expect(cellRows(page, TUE)).toHaveCount(1);
++
++  await helpButton(page).click();
++  await expectOpen(page);
++  await tab(page, "Month view").click();
++  await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
++  await expectClosed(page);
++});
++
++// AC-9: in every view the icon is a button named "Keyboard shortcuts", aria-expanded false while
++// closed and true while open, and the open panel's shortcuts are exposed to assistive tech.
++test("AC-9: the icon is an accessible toggle", async ({ page }) => {
++  await seedTask(page, "Buy milk", TUE);
++  await open(page);
++
++  for (const key of ["L", "w", "m"]) {
++    await page.keyboard.press(key);
++    const name = { L: "List view", w: "Week view", m: "Month view" }[key] as
++      "List view" | "Week view" | "Month view";
++    await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
++    await expect(helpButton(page)).toHaveCount(1);
++    await expect(helpButton(page)).toHaveAttribute("aria-expanded", "false");
++
++    await helpButton(page).click();
++    await expect(helpButton(page)).toHaveAttribute("aria-expanded", "true");
++    await expect(panel(page)).toBeVisible();
++    await expect(panel(page).getByRole("term").first()).toBeVisible();
++    await expect(panel(page).getByRole("definition").filter({ hasText: "shortcuts" })).toHaveCount(
++      1,
++    );
++
++    await helpButton(page).click();
++    await expect(helpButton(page)).toHaveAttribute("aria-expanded", "false");
++  }
++});
+diff --git a/test/e2e/task-statuses.spec.ts b/test/e2e/task-statuses.spec.ts
+index 9b70106..3be5d8e 100644
+--- a/test/e2e/task-statuses.spec.ts
++++ b/test/e2e/task-statuses.spec.ts
+@@ -17,7 +17,7 @@
+ // Task statuses: the waiting glyphs, tags and descriptions on rows, the keys on a waiting task, and
+ // the status picker in the day list and in the week and month views.
+ import type { Locator, Page } from "@playwright/test";
+-import { cell, cellRow, hints, open as openCalendar, tab, THU, TUE } from "./calendar";
++import { cell, cellRow, open as openCalendar, shortcuts, tab, THU, TUE } from "./calendar";
+ import {
+   expect,
+   failNextWrites,
+@@ -320,10 +320,11 @@ test("a failed picker choice is rolled back with the quiet notice", async ({ pag
+   await expect(c).toHaveAccessibleDescription("To do");
+ });
+ 
+-// AC-20: the day list's key hints list Shift+S for the status picker.
+-test("the day list's hints list Shift+S", async ({ page }) => {
+-  await page.goto("/");
+-  await expect(page.locator("footer.hints")).toContainText("⇧S status");
++// AC-20: the day list's shortcuts list Shift+S for the status picker (in the shortcuts panel
++// since shortcut-help, as "pick status").
++test("the day list's shortcuts list Shift+S", async ({ page }) => {
++  await openCalendar(page);
++  expect(await shortcuts(page)).toContain("⇧S pick status");
+ });
+ 
+ // AC-21: Shift+S opens no picker with no task selected, nor while typing, where it types an "S".
+@@ -420,12 +421,12 @@ test("the picker in the month view", async ({ page }) => {
+   await expect(statusMenu(page)).toHaveCount(0);
+ });
+ 
+-// AC-20: the week and month views' key hints list Shift+S for the status picker.
+-test("the week and month hints list Shift+S", async ({ page }) => {
++// AC-20: the week and month views' shortcuts list Shift+S for the status picker.
++test("the week and month shortcuts list Shift+S", async ({ page }) => {
+   await openCalendar(page);
+   await page.keyboard.press("w");
+-  await expect(hints(page)).toContainText("⇧S status");
++  expect(await shortcuts(page)).toContain("⇧S pick status");
+   await page.keyboard.press("m");
+   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
+-  await expect(hints(page)).toContainText("⇧S status");
++  expect(await shortcuts(page)).toContain("⇧S pick status");
+ });
+diff --git a/ui/src/App.svelte b/ui/src/App.svelte
+index 2444fb5..1b14afa 100644
+--- a/ui/src/App.svelte
++++ b/ui/src/App.svelte
+@@ -41,6 +41,7 @@
+   import PriorityCounter from "./lib/components/PriorityCounter.svelte";
+   import Notice from "./lib/components/Notice.svelte";
+   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
++  import ShortcutHelp from "./lib/components/ShortcutHelp.svelte";
+   import { errors } from "./lib/errors.svelte";
+ 
+   // Notes links open in the system's default handler, through the shell (ADR 0023).
+@@ -114,13 +115,29 @@
+     void fitted.then(top);
+   });
+ 
++  /** Whether the shortcuts panel is open: never at launch, and a view switch closes it. */
++  let help = $state(false);
++  $effect(() => {
++    void view.mode;
++    help = false;
++  });
++
+   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
+   // `h` toggles show completed, `3`/`2`/`1`/`0` select (or clear) the high, medium, low or no
+   // priority filter like a click on the counter, ←/→ (without Shift, which selects days in a
+   // grid) step to the previous or next day, week or month, `t` back to today, `L`/`w`/`m` show
+-  // the list, week or month, Cmd+Z undoes and Cmd+Shift+Z redoes.
++  // the list, week or month, `?` shows or hides the shortcuts, Esc closes them, Cmd+Z undoes
++  // and Cmd+Shift+Z redoes.
+   function keydown(e: KeyboardEvent) {
+     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
++    // Esc closes the shortcuts and does nothing else. This relies on App's window listener being
++    // added before the views' (they mount after store.ready) and on the views skipping a
++    // defaultPrevented key. A row popover's Esc never gets here: it stops it itself.
++    if (e.key === "Escape" && help) {
++      e.preventDefault();
++      help = false;
++      return;
++    }
+     if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z") {
+       e.preventDefault();
+       if (e.shiftKey) store.redo();
+@@ -136,6 +153,7 @@
+     else if (e.key === "L") view.switchTo("list");
+     else if (e.key === "w") view.switchTo("week");
+     else if (e.key === "m") view.switchTo("month");
++    else if (e.key === "?") help = !help;
+     else return;
+     e.preventDefault();
+   }
+@@ -217,6 +235,12 @@
+       </TaskList>
+     {/if}
+   {/if}
++  <ShortcutHelp
++    mode={view.mode}
++    open={help}
++    ontoggle={() => (help = !help)}
++    onclose={() => (help = false)}
++  />
+ </main>
+ 
+ <!-- The header: ‹ the day or period ›, Today when away from it, the counts by status (whose
+@@ -285,8 +309,9 @@
+ 
+ <style>
+   /*
+-    A window-high column that never scrolls itself (AC-29): the bar, the header and the key hints
+-    stay put, and only the view's content region between them scrolls (ScrollRegion).
++    A window-high column that never scrolls itself (AC-29): the bar and the header stay put, and
++    only the view's content region below them scrolls (ScrollRegion). Its bottom padding is the
++    strip the shortcuts ? sits in (ShortcutHelp).
+   */
+   main {
+     box-sizing: border-box;
+diff --git a/ui/src/lib/components/CalendarGrid.svelte b/ui/src/lib/components/CalendarGrid.svelte
+index e0d00e1..d05b966 100644
+--- a/ui/src/lib/components/CalendarGrid.svelte
++++ b/ui/src/lib/components/CalendarGrid.svelte
+@@ -55,7 +55,6 @@
+   import { capRows, dayName, dayStep, echoes, MONTH_CAP, periodOf, rowStep } from "../view.svelte";
+   import CommandBar from "./CommandBar.svelte";
+   import DayCell from "./DayCell.svelte";
+-  import Hints, { type Hint } from "./Hints.svelte";
+   import LinkPopover from "./LinkPopover.svelte";
+   import ReminderPopover from "./ReminderPopover.svelte";
+   import PageTrack from "./PageTrack.svelte";
+@@ -216,27 +215,6 @@
+       ).values(),
+     ),
+   );
+-  /** The key hints below the grid. */
+-  const hints = $derived<Hint[]>([
+-    { keys: ["↑", "↓"], label: "select" },
+-    { keys: ["⇧", "←", "→"], label: "day" },
+-    ...(view.mode === "month" ? [{ keys: ["⇧", "↑", "↓"], label: "week" }] : []),
+-    { keys: ["↵"], label: "edit" },
+-    { keys: ["␣"], label: "status" },
+-    { keys: ["x"], label: "done" },
+-    { keys: ["⇧", "S"], label: "status" },
+-    { keys: ["p"], label: "priority" },
+-    { keys: ["r"], label: "reminder" },
+-    { keys: ["l"], label: "link" },
+-    { keys: ["n"], label: "new" },
+-    { keys: ["⌥", "↑", "↓"], label: "move" },
+-    { keys: ["⇧", "R"], label: "repeat" },
+-    { keys: ["←", "→"], label: view.mode },
+-    { keys: ["t"], label: "today" },
+-    { keys: ["L", "w", "m"], label: "view" },
+-    { keys: ["/"], label: "filter" },
+-    { keys: ["3", "2", "1", "0"], label: "filter priority" },
+-  ]);
+ 
+   /** Expands the week starting `monday`, or collapses it if it is the expanded one. */
+   function toggleWeek(monday: string) {
+@@ -1021,8 +999,6 @@
+   />
+ {/if}
+ 
+-<Hints items={hints} />
+-
+ <style>
+   /*
+     The week: seven columns, the focused one wide. Its width follows the focus with a flex-grow
+diff --git a/ui/src/lib/components/Hints.svelte b/ui/src/lib/components/Hints.svelte
+deleted file mode 100644
+index 5245eeb..0000000
+--- a/ui/src/lib/components/Hints.svelte
++++ /dev/null
+@@ -1,52 +0,0 @@
+-<!--
+-  Copyright 2026 Ignasi Barrera
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-      http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+--->
+-
+-<!--
+-  The key hints below a view: one item per action, its key caps then a short label. Decorative
+-  (the keys are in docs/design.md and the controls' titles), so hidden from screen readers.
+--->
+-<script lang="ts" module>
+-  /** One hint: its key caps (pressed together, or alternatives like ↑ ↓), then what it does. */
+-  export type Hint = { keys: string[]; label: string };
+-</script>
+-
+-<script lang="ts">
+-  let { items }: { items: Hint[] } = $props();
+-</script>
+-
+-<footer class="hints" aria-hidden="true">
+-  {#each items as h, i (i)}
+-    <span>
+-      {#each h.keys as k, j (j)}<kbd>{k}</kbd>{/each}
+-      {h.label}
+-    </span>
+-  {/each}
+-</footer>
+-
+-<style>
+-  .hints {
+-    display: flex;
+-    flex-wrap: wrap;
+-    justify-content: center;
+-    gap: var(--space-1) 12px;
+-    margin-top: 20px;
+-    font-size: 12px;
+-    color: var(--text-muted);
+-  }
+-  .hints span {
+-    white-space: nowrap;
+-  }
+-</style>
+diff --git a/ui/src/lib/components/ScrollRegion.svelte b/ui/src/lib/components/ScrollRegion.svelte
+index cfbe3a6..d51e0a0 100644
+--- a/ui/src/lib/components/ScrollRegion.svelte
++++ b/ui/src/lib/components/ScrollRegion.svelte
+@@ -16,9 +16,8 @@
+ 
+ <!--
+   A view's content region (calendar-views AC-29): the one part of the window that scrolls. The
+-  bar and the header above it and the key hints below it stay put: the app's layout is a
+-  window-high column, and the region takes what is left, no more than its content needs, so a
+-  short list has its hints right below its last row. A region with a sticky header inside it
++  bar and the header above it stay put: the app's layout is a window-high column, and the region
++  takes what is left, no more than its content needs. A region with a sticky header inside it
+   is given the header's height as `--sticky-top` (`<ScrollRegion --sticky-top="17px">`), so a row
+   focused or scrolled into view stops below the header, not under it. A week column is a region of its own
+   (`fill`), so the busy focus column scrolls without moving the other days. A task dragged near
+diff --git a/ui/src/lib/components/ShortcutHelp.svelte b/ui/src/lib/components/ShortcutHelp.svelte
+new file mode 100644
+index 0000000..debd6fb
+--- /dev/null
++++ b/ui/src/lib/components/ShortcutHelp.svelte
+@@ -0,0 +1,188 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++<!--
++  The shortcuts help: a round ? fixed in the window's bottom-right corner, in the strip main's
++  bottom padding keeps free in every view, and, while open, the shared popover above it listing
++  the view's keyboard shortcuts by group, keys right-aligned in one column and labels in the next.
++  App owns whether it is open (? and Esc are App keys; a view switch closes it). The popover takes
++  no focus, so every key keeps acting on the view: it holds no controls, so it stops none (ADR 0026).
++-->
++<script lang="ts">
++  import { shortcutsFor } from "../shortcuts";
++  import type { ViewMode } from "../view.svelte";
++  import Popover from "./Popover.svelte";
++
++  let {
++    mode,
++    open,
++    ontoggle,
++    onclose,
++  }: {
++    /** The view whose shortcuts the panel lists. */
++    mode: ViewMode;
++    /** Whether the panel is shown. */
++    open: boolean;
++    /** The ? button was pressed. */
++    ontoggle: () => void;
++    /** Esc inside the panel, or a press outside it and the button. */
++    onclose: () => void;
++  } = $props();
++
++  let button = $state<HTMLButtonElement>();
++  const groups = $derived(shortcutsFor(mode));
++  const NAMES: Record<ViewMode, string> = { list: "Day list", week: "Week", month: "Month" };
++</script>
++
++<button
++  bind:this={button}
++  type="button"
++  class="help"
++  aria-label="Keyboard shortcuts"
++  aria-haspopup="dialog"
++  aria-expanded={open}
++  title="Keyboard shortcuts (?)"
++  onclick={ontoggle}
++>
++  ?
++</button>
++
++{#if open && button}
++  <!-- A press on the ? itself isn't outside: its click toggles the panel closed. -->
++  <Popover
++    anchor={button}
++    {onclose}
++    label="Keyboard shortcuts"
++    inside={(t) => !!button?.contains(t)}
++  >
++    <div class="shortcuts">
++      <div class="title">Keyboard shortcuts <span>{NAMES[mode]}</span></div>
++      <div class="groups">
++        {#each groups as g (g.name)}
++          <section>
++            <h2>{g.name}</h2>
++            <dl>
++              {#each g.items as s (s.keys.join() + s.label)}
++                <dt>
++                  {#each s.keys as k, i (i)}<kbd>{k}</kbd>{/each}
++                </dt>
++                <dd>{s.label}</dd>
++              {/each}
++            </dl>
++          </section>
++        {/each}
++      </div>
++    </div>
++  </Popover>
++{/if}
++
++<style>
++  /*
++    Fixed to the window's corner (not to main, a centred column in the list), inside the 32px
++    strip main's bottom padding keeps free: 24px plus a 4px offset. Below every popover.
++  */
++  .help {
++    all: unset;
++    position: fixed;
++    right: var(--space-4);
++    bottom: var(--space-1);
++    z-index: calc(var(--z-popover) - 1);
++    display: grid;
++    place-items: center;
++    width: 24px;
++    height: 24px;
++    border-radius: 50%;
++    background: var(--surface);
++    box-shadow: var(--bar-shadow);
++    font: 600 13px/1 var(--font);
++    color: var(--text-muted);
++    cursor: default;
++    transition: color var(--motion-fast) var(--ease);
++  }
++  .help:hover {
++    color: var(--text);
++  }
++  .help:focus-visible {
++    box-shadow:
++      var(--bar-shadow),
++      inset 0 0 0 1px var(--focus);
++  }
++  .help[aria-expanded="true"] {
++    color: var(--accent);
++  }
++  .shortcuts {
++    padding: 14px var(--space-4) 12px;
++  }
++  .title {
++    display: flex;
++    justify-content: space-between;
++    align-items: baseline;
++    gap: var(--space-4);
++    margin-bottom: var(--space-3);
++    font-size: 12px;
++    font-weight: 600;
++  }
++  .title span {
++    font-size: var(--text-2xs);
++    font-weight: 400;
++    color: var(--text-faint);
++  }
++  /*
++    Two columns of groups. Each column is a key track and a label track that every group in it
++    shares (subgrid), so keys right-align and labels start on one edge down the whole column.
++  */
++  .groups {
++    display: grid;
++    grid-template-columns: repeat(4, max-content);
++    gap: 14px var(--space-3);
++  }
++  section {
++    grid-column: span 2;
++    display: grid;
++    grid-template-columns: subgrid;
++    align-content: start;
++  }
++  /* The gap between the two columns of groups. */
++  section:nth-child(even) {
++    padding-left: 12px;
++  }
++  h2 {
++    grid-column: 1 / -1;
++    margin: 0 0 var(--space-2);
++    font-size: 10.5px;
++    font-weight: 600;
++    text-transform: uppercase;
++    letter-spacing: 0.07em;
++    color: var(--text-faint);
++  }
++  dl {
++    grid-column: 1 / -1;
++    display: grid;
++    grid-template-columns: subgrid;
++    row-gap: var(--space-1);
++    align-items: center;
++    margin: 0;
++  }
++  dt {
++    justify-self: end;
++    white-space: nowrap;
++  }
++  dd {
++    margin: 0;
++    font-size: 12.5px;
++    white-space: nowrap;
++  }
++</style>
+diff --git a/ui/src/lib/components/ShortcutHelp.test.ts b/ui/src/lib/components/ShortcutHelp.test.ts
+new file mode 100644
+index 0000000..5b73ab3
+--- /dev/null
++++ b/ui/src/lib/components/ShortcutHelp.test.ts
+@@ -0,0 +1,79 @@
++/**
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
++import { afterEach, describe, expect, it, vi } from "vitest";
++import ShortcutHelp from "./ShortcutHelp.svelte";
++
++describe("ShortcutHelp", () => {
++  afterEach(cleanup);
++
++  const button = () => screen.getByRole("button", { name: "Keyboard shortcuts" });
++  const panel = () => screen.queryByRole("dialog", { name: "Keyboard shortcuts" });
++  const show = (open: boolean, mode: "list" | "week" | "month" = "list") => {
++    const ontoggle = vi.fn();
++    const onclose = vi.fn();
++    render(ShortcutHelp, { mode, open, ontoggle, onclose });
++    return { ontoggle, onclose };
++  };
++
++  // AC-1, AC-9: closed, only the button shows, collapsed.
++  it("shows only the collapsed button while closed", () => {
++    show(false);
++    expect(button().getAttribute("aria-expanded")).toBe("false");
++    expect(panel()).toBeNull();
++  });
++
++  // AC-2, AC-9: open, the panel lists the view's groups and the button is expanded.
++  it("shows the view's groups while open", () => {
++    show(true);
++    expect(button().getAttribute("aria-expanded")).toBe("true");
++    const p = panel()!;
++    const headings = within(p)
++      .getAllByRole("heading")
++      .map((h) => h.textContent);
++    expect(headings).toEqual(["Move", "Edit", "Status", "View"]);
++    const terms = [...p.querySelectorAll("dt")].map((d) => d.textContent);
++    const labels = [...p.querySelectorAll("dd")].map((d) => d.textContent);
++    expect(labels[terms.indexOf("⇧S")]).toBe("pick status");
++    expect(labels[terms.indexOf("?")]).toBe("shortcuts");
++  });
++
++  // AC-3: the month lists Shift+↑/↓ and names its step.
++  it("lists the month's keys in the month", () => {
++    show(true, "month");
++    const p = panel()!;
++    expect(p.textContent).toContain("Month");
++    const labels = [...p.querySelectorAll("dd")].map((d) => d.textContent);
++    expect(labels).toContain("week");
++    expect(labels).toContain("month");
++  });
++
++  it("toggles on a click of the button", async () => {
++    const { ontoggle } = show(false);
++    await fireEvent.click(button());
++    expect(ontoggle).toHaveBeenCalledOnce();
++  });
++
++  // AC-6: a press outside closes it; a press on the button is its own toggle, not outside.
++  it("closes on a press outside, not on the button", async () => {
++    const { onclose } = show(true);
++    await fireEvent.pointerDown(button());
++    expect(onclose).not.toHaveBeenCalled();
++    await fireEvent.pointerDown(document.body);
++    expect(onclose).toHaveBeenCalledOnce();
++  });
++});
+diff --git a/ui/src/lib/components/TaskList.svelte b/ui/src/lib/components/TaskList.svelte
+index 271da16..2ae6f01 100644
+--- a/ui/src/lib/components/TaskList.svelte
++++ b/ui/src/lib/components/TaskList.svelte
+@@ -49,32 +49,8 @@
+   sideways (flip.ts).
+ -->
+ <script lang="ts" module>
+-  import type { Hint } from "./Hints.svelte";
+-
+   /** The list has shown once: a later mount is a switch back from another view. */
+   let shown = false;
+-
+-  /** The key hints below the list. */
+-  const HINTS: Hint[] = [
+-    { keys: ["↑", "↓"], label: "select" },
+-    { keys: ["↵"], label: "edit" },
+-    { keys: ["␣"], label: "status" },
+-    { keys: ["x"], label: "done" },
+-    { keys: ["s"], label: "start" },
+-    { keys: ["⇧", "S"], label: "status" },
+-    { keys: ["p"], label: "priority" },
+-    { keys: ["⇧", "↵"], label: "notes" },
+-    { keys: ["⌥", "↑", "↓"], label: "move" },
+-    { keys: ["l"], label: "link" },
+-    { keys: ["r"], label: "reminder" },
+-    { keys: ["⇧", "R"], label: "repeat" },
+-    { keys: ["⇥", "⇧⇥"], label: "nest" },
+-    { keys: ["c"], label: "subtasks" },
+-    { keys: ["←", "→"], label: "day" },
+-    { keys: ["L", "w", "m"], label: "view" },
+-    { keys: ["/"], label: "filter" },
+-    { keys: ["3", "2", "1", "0"], label: "filter priority" },
+-  ];
+ </script>
+ 
+ <script lang="ts">
+@@ -107,7 +83,6 @@
+     type Row,
+   } from "../tree";
+   import CommandBar from "./CommandBar.svelte";
+-  import Hints from "./Hints.svelte";
+   import LinkPopover from "./LinkPopover.svelte";
+   import NewTaskLine from "./NewTaskLine.svelte";
+   import PageTrack from "./PageTrack.svelte";
+@@ -1145,8 +1120,6 @@
+   />
+ {/if}
+ 
+-<Hints items={HINTS} />
+-
+ <style>
+   .list {
+     list-style: none;
+diff --git a/ui/src/lib/shortcuts.test.ts b/ui/src/lib/shortcuts.test.ts
+new file mode 100644
+index 0000000..4e10fc8
+--- /dev/null
++++ b/ui/src/lib/shortcuts.test.ts
+@@ -0,0 +1,55 @@
++/**
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import { describe, expect, it } from "vitest";
++import { shortcutsFor, type ShortcutGroup } from "./shortcuts";
++
++/** Each shortcut as "keys label", e.g. "⇧S pick status", per group. */
++const flat = (groups: ShortcutGroup[]) =>
++  Object.fromEntries(
++    groups.map((g) => [g.name, g.items.map((s) => `${s.keys.join("")} ${s.label}`)]),
++  );
++
++describe("shortcutsFor", () => {
++  it("groups every view's keys as Move, Edit, Status, View", () => {
++    for (const mode of ["list", "week", "month"] as const) {
++      expect(shortcutsFor(mode).map((g) => g.name)).toEqual(["Move", "Edit", "Status", "View"]);
++    }
++  });
++
++  it("lists the day list's keys", () => {
++    expect(flat(shortcutsFor("list"))).toEqual({
++      Move: ["↑↓ select", "←→ day", "⌥↑↓ move", "⇥⇧⇥ nest", "c subtasks"],
++      Edit: ["↵ edit", "⇧↵ notes", "l link", "r reminder", "⇧R repeat"],
++      Status: ["␣ next status", "x done", "s start", "⇧S pick status", "p priority"],
++      View: ["Lwm view", "/ filter", "3210 filter priority", "? shortcuts"],
++    });
++  });
++
++  it("lists the week's keys, ← → stepping a week", () => {
++    expect(flat(shortcutsFor("week"))).toEqual({
++      Move: ["↑↓ select", "⇧←→ day", "←→ week", "t today", "⌥↑↓ move"],
++      Edit: ["↵ edit", "n new", "l link", "r reminder", "⇧R repeat"],
++      Status: ["␣ next status", "x done", "⇧S pick status", "p priority"],
++      View: ["Lwm view", "/ filter", "3210 filter priority", "? shortcuts"],
++    });
++  });
++
++  it("adds Shift+↑/↓ to the month, and ← → steps a month", () => {
++    const move = flat(shortcutsFor("month")).Move;
++    expect(move).toEqual(["↑↓ select", "⇧←→ day", "⇧↑↓ week", "←→ month", "t today", "⌥↑↓ move"]);
++  });
++});
+diff --git a/ui/src/lib/shortcuts.ts b/ui/src/lib/shortcuts.ts
+new file mode 100644
+index 0000000..e3ea510
+--- /dev/null
++++ b/ui/src/lib/shortcuts.ts
+@@ -0,0 +1,114 @@
++/**
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++// The keyboard shortcuts each view lists in the shortcuts panel (the ? in the window's corner),
++// grouped by purpose. docs/design.md's Keys tables are the full reference; a new key updates both.
++
++import type { ViewMode } from "./view.svelte";
++
++/** One shortcut: its key caps (pressed together, or alternatives like ↑ ↓), then what it does. */
++export type Shortcut = { keys: string[]; label: string };
++
++/** A group of shortcuts under a heading, in the order the panel shows them. */
++export type ShortcutGroup = { name: "Move" | "Edit" | "Status" | "View"; items: Shortcut[] };
++
++/** The keys every view shares, last in the panel. */
++const VIEW: ShortcutGroup = {
++  name: "View",
++  items: [
++    { keys: ["L", "w", "m"], label: "view" },
++    { keys: ["/"], label: "filter" },
++    { keys: ["3", "2", "1", "0"], label: "filter priority" },
++    { keys: ["?"], label: "shortcuts" },
++  ],
++};
++
++/** The day list's shortcuts. */
++const LIST: ShortcutGroup[] = [
++  {
++    name: "Move",
++    items: [
++      { keys: ["↑", "↓"], label: "select" },
++      { keys: ["←", "→"], label: "day" },
++      { keys: ["⌥", "↑", "↓"], label: "move" },
++      { keys: ["⇥", "⇧⇥"], label: "nest" },
++      { keys: ["c"], label: "subtasks" },
++    ],
++  },
++  {
++    name: "Edit",
++    items: [
++      { keys: ["↵"], label: "edit" },
++      { keys: ["⇧", "↵"], label: "notes" },
++      { keys: ["l"], label: "link" },
++      { keys: ["r"], label: "reminder" },
++      { keys: ["⇧", "R"], label: "repeat" },
++    ],
++  },
++  {
++    name: "Status",
++    items: [
++      { keys: ["␣"], label: "next status" },
++      { keys: ["x"], label: "done" },
++      { keys: ["s"], label: "start" },
++      { keys: ["⇧", "S"], label: "pick status" },
++      { keys: ["p"], label: "priority" },
++    ],
++  },
++  VIEW,
++];
++
++/** The week's or the month's shortcuts: the month also steps a week with Shift+↑/↓. */
++function grid(mode: "week" | "month"): ShortcutGroup[] {
++  return [
++    {
++      name: "Move",
++      items: [
++        { keys: ["↑", "↓"], label: "select" },
++        { keys: ["⇧", "←", "→"], label: "day" },
++        ...(mode === "month" ? [{ keys: ["⇧", "↑", "↓"], label: "week" }] : []),
++        { keys: ["←", "→"], label: mode },
++        { keys: ["t"], label: "today" },
++        { keys: ["⌥", "↑", "↓"], label: "move" },
++      ],
++    },
++    {
++      name: "Edit",
++      items: [
++        { keys: ["↵"], label: "edit" },
++        { keys: ["n"], label: "new" },
++        { keys: ["l"], label: "link" },
++        { keys: ["r"], label: "reminder" },
++        { keys: ["⇧", "R"], label: "repeat" },
++      ],
++    },
++    {
++      name: "Status",
++      items: [
++        { keys: ["␣"], label: "next status" },
++        { keys: ["x"], label: "done" },
++        { keys: ["⇧", "S"], label: "pick status" },
++        { keys: ["p"], label: "priority" },
++      ],
++    },
++    VIEW,
++  ];
++}
++
++/** The shortcuts of view `mode`, grouped by purpose. */
++export function shortcutsFor(mode: ViewMode): ShortcutGroup[] {
++  return mode === "list" ? LIST : grid(mode);
++}
+diff --git a/ui/src/lib/windowfit.ts b/ui/src/lib/windowfit.ts
+index 42b7ac1..5f9cdbf 100644
+--- a/ui/src/lib/windowfit.ts
++++ b/ui/src/lib/windowfit.ts
+@@ -47,9 +47,9 @@ export const WEEK_SIZE: Size = { width: 1520, height: 860 };
+ export const MONTH_WIDTH = 1600;
+ /**
+  * The month's height around its weeks: the title bar strip, the bar, the header, the weekday
+- * names, and the key hints below the grid.
++ * names, and main's bottom padding (where the shortcuts ? sits).
+  */
+-export const MONTH_CHROME = 250;
++export const MONTH_CHROME = 188;
+ /** One busy week of month cards: a heading, MONTH_CAP 22 px rows, "+N more", and the gap. */
+ export const MONTH_WEEK = 150;
+ 
+diff --git a/ui/src/styles/tokens.css b/ui/src/styles/tokens.css
+index 5001aab..e89cd43 100644
+--- a/ui/src/styles/tokens.css
++++ b/ui/src/styles/tokens.css
+@@ -18,7 +18,7 @@
+ :root {
+   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+-  --text-2xs: 11px; /* small caps headers, key hints, day toggles */
++  --text-2xs: 11px; /* small caps headers, the shortcuts panel, day toggles */
+   --text-xs: 11.5px; /* row tags and labels */
+   --text-sm: 13px;
+   --text-md: 14px;
+@@ -143,7 +143,7 @@ body {
+   -webkit-font-smoothing: antialiased;
+ }
+ 
+-/* A key cap: the key hints, the command bar and the link popover. */
++/* A key cap: the shortcuts panel, the command bar and the link popover. */
+ kbd {
+   display: inline-block;
+   min-width: 18px;

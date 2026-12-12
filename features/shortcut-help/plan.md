@@ -51,12 +51,12 @@ No separate extraction slice: the design's one **Extract** (the views' `HINTS`/`
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |---|---|
-| AC-1 | 2 |
-| AC-2 | 1 |
-| AC-3 | 1 |
-| AC-4 | 3 |
-| AC-5 | 3 |
-| AC-6 | 3 (icon and outside-press parts already pass after 1) |
-| AC-7 | 3 |
-| AC-8 | 3 |
-| AC-9 | 1 |
+| AC-1 | 2 ✓ (0315be1) |
+| AC-2 | 1 ✓ (8bf3d2f) |
+| AC-3 | 1 ✓ (8bf3d2f) |
+| AC-4 | 3 ✓ (f275f7c) |
+| AC-5 | 3 ✓ (f275f7c) |
+| AC-6 | 3 ✓ (f275f7c) |
+| AC-7 | 3 ✓ (f275f7c) |
+| AC-8 | 3 ✓ (f275f7c) |
+| AC-9 | 1 ✓ (8bf3d2f) |

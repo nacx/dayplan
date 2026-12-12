@@ -171,7 +171,7 @@ Contents (the data contract, from today's footers; the test writer may rely on i
 | Status | ␣ next status · x done · s start · ⇧ S pick status · p priority | ␣ next status · x done · ⇧ S pick status · p priority |
 | View | L w m view · / filter · 3 2 1 0 filter priority · ? shortcuts | same |
 
-DOM contract for tests: the button is `getByRole("button", { name: "Keyboard shortcuts" })`; the panel is `getByRole("dialog", { name: "Keyboard shortcuts" })`; each group is a heading text plus a `<dl>` whose `<dt>` holds the key caps and `<dd>` the label; all `<dt>` of the panel share one left edge per column and one right edge (keys right-aligned in a fixed-width column, `minmax(86px, max-content)`).
+DOM contract for tests: the button is `getByRole("button", { name: "Keyboard shortcuts" })`; the panel is `getByRole("dialog", { name: "Keyboard shortcuts" })`; each group is a heading text plus a `<dl>` whose `<dt>` holds the key caps and `<dd>` the label; the `<dt>`s of each column of groups share one right edge and the `<dd>`s one left edge (a key track and a label track shared by every group in the column, through CSS subgrid).
 
 ## Data model & migrations
 None.

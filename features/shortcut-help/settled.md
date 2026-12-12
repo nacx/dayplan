@@ -4,3 +4,5 @@
 - [spec] Grouped by purpose, keys in one aligned column and labels in the next; the exact visual comes from 3 prototype options at the design gate — user picked the recommended option.
 - [design] Visual: C's placement (round ? in the window's bottom-right corner) with A's popover look (title, four groups in two columns, keys right-aligned) — user's pick from the prototype.
 - [design] Panel labels: ␣ "next status", ⇧S "pick status" — user approved clarifying the two "status" labels.
+- [build] Spec Behavior wording: 'every other shortcut and click' → 'every other shortcut'; a click outside closes the panel and still acts on its target (as AC-6 and the design already said) — test writer found the contradiction.
+- [build] Content uses the footer's space (regions reach main's 32px bottom padding). Accepted cost: in WebKit a drag held in the last ~40px above the window bottom fires no dragover, so a column's drag auto-scroll fires only in the upper part of its edge zone; calendar-drag's holdAtBottom holds 20px inside the edge (was 10), and two AC-29 layout checks allow sub-pixel rounding — user chose "use the space" over keeping a footer-height band.
