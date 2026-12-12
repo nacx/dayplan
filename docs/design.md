@@ -12,7 +12,9 @@ components use tokens, never raw values.
 - **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
   leading `/` filters the list in place. Below it, a small uppercase date header with the counts
   ("5 open · 1 in progress · 2 done"), the open tasks per priority (high, medium, low and none,
-  as dots with numbers), then the rows and a footer of key hints. "N done" is the
+  as dots with numbers), then the rows. A small round `?` in the window's bottom-right corner (or
+  the `?` key) shows the view's keyboard shortcuts in a popover, grouped by purpose; it doesn't
+  take the keys, so the view keeps working while it shows. "N done" is the
   show-completed toggle: a dotted underline at rest, the accent while completed tasks show. The
   per-priority counter is also the priority filter: a click on a level (or its key, `3` `2` `1`
   `0`) shows only that level's rows in every view, and a second one clears it. The active level
@@ -84,8 +86,8 @@ components use tokens, never raw values.
   traffic lights), the header and the month's weekday row stay put, and so do the week's day
   headings. Only the content between them scrolls: the list's rows, the month's weeks, and each
   week column on its own (the busy focus column scrolls while the other days stay in place; the
-  columns are as tall as the window allows). The key hints sit right below a short list and at
-  the bottom of the window once the content scrolls. A drag near a scrolling area's top or
+  columns are as tall as the window allows). The content runs down to the window's bottom margin,
+  where the shortcuts `?` sits. A drag near a scrolling area's top or
   bottom edge scrolls it.
 
 ## Views
@@ -212,6 +214,7 @@ Everywhere, outside a text field:
 | ← / → or a two-finger swipe | Previous / next day, week or month                         |
 | `t`                         | Back to today                                              |
 | `h`                         | Show or hide completed tasks                               |
+| `?`                         | Show or hide the keyboard shortcuts                        |
 | `3` / `2` / `1` / `0`       | Filter by high / medium / low / no priority (again clears) |
 | ⌘Z / ⌘⇧Z                    | Undo / redo                                                |
 
@@ -236,7 +239,7 @@ rows (the list has a few more, below):
 | `Shift+R`             | Repeat the task: open the repeat popover (top-level tasks)                                                        |
 | ⌘⌫                    | Delete the task                                                                                                   |
 | `/`                   | Filter, across every view                                                                                         |
-| `Esc`                 | Collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar; with no row selected, also clear the `/` and priority filters (as Esc in the bar does, unless it holds a new task's text) |
+| `Esc`                 | Close the keyboard shortcuts if they show (and nothing else), else collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar; with no row selected, also clear the `/` and priority filters (as Esc in the bar does, unless it holds a new task's text) |
 
 The list also has:
 

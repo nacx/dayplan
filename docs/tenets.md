@@ -10,7 +10,7 @@ and engineering trade-off. A change that breaks one needs an explicit decision (
    user never loses sight of the surrounding list or calendar.
 2. **One screen.** List, week and month are views of the same tasks on one screen, switched
    with a key or tab. The only overlays allowed are small popovers anchored to the thing they
-   edit (a date, a link), closed with Esc.
+   edit (a date, a link), or to the control that shows them (the shortcuts), closed with Esc.
 3. **Minimum clicks, keyboard parity.** Every action is at most one click or one key away from
    where the user is looking. Clicking the empty line below the list adds a task; Enter adds
    a sibling; Tab / Shift+Tab nest and un-nest; single keys cycle priority and phase; `x` or a
