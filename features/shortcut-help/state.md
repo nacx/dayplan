@@ -4,7 +4,7 @@ title: Hide the keyboard shortcuts behind a ? help icon
 source: https://github.com/nacx/dayplan/issues/57
 size: small
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: shortcut-help
 base: fc71b51
@@ -30,3 +30,4 @@ updated: 2026-12-12
 - 2026-12-12 review: r1 FIX (FX-1 shared e2e locators, FX-2 tokenise ShortcutHelp sizes); deferred PRAC-1, UX-2
 - 2026-12-12 review: r2 DONE
 - 2026-12-12 review: summary written; real app launch ok → learn
+- 2026-12-12 learn: promoted 8 items (architecture recipe, abstractions x2, conventions x5, project learning, plugin feedback) → done

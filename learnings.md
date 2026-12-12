@@ -9,6 +9,12 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Source: features/<slug> (<YYYY-MM-DD>)
 -->
 
+## A scratch checkout for e2e comparisons gets its own npm ci <!-- confirmed: shortcut-help learn 2026-12-12 -->
+- To compare e2e runs against an earlier commit (or main) in a scratch `git worktree`, run `make test-e2e` there with its own dependencies; never symlink `ui/node_modules` or `test/e2e/node_modules` from the feature worktree. `make test-e2e` runs `npm ci`, which follows the link and empties the real worktree's folders (restore with `make ui-deps e2e-deps`). Remove the scratch worktree with `git worktree remove --force` when done.
+- Why: shortcut-help's test writer emptied the feature worktree's node_modules this way; the build's later base comparison (main vs feature, perf and layout specs) used a plain scratch worktree and worked.
+- Applies to: build, review
+- Source: features/shortcut-help (2026-12-12)
+
 ## A rule change greps every test layer and every doc of the rule <!-- confirmed: blocker-reason learn 2026-12-06 -->
 - When a design changes an existing rule (a transition such as "reopen goes to To do") or appends an enum value, its "tests that change on purpose" list comes from a grep of **every** layer for the old rule: earlier features' `test/acceptance/` assertions, unit tests of every key path through it (cycle, toggleDone, store and subtask helpers), and `test/e2e` paths (click-click-click, `x` after start), plus "outside the enum" literals (`Phase(N)`/`Priority(N)`). It lists the Go `core.Planner` port doc comments beside the proto doc rewrites. Unit-test helpers that "predict as the store does" call the `phase.ts` mirrors instead of hand-copying rules.
 - Why: blocker-reason's design listed only its own e2e/unit changes; slice 1 stopped on a deviation for 3 acceptance tests of task-statuses/today-list, slice 3 hit 2 e2e specs and a unit cycle test, slice 0 hit `Phase(7)`, and review r1 found the Planner port docs stale (ARCH-1).
