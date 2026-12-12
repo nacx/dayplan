@@ -1,0 +1,19 @@
+- [spec] Size medium, lean spec — API enum values + UI glyphs; storage stays an integer column.
+- [spec] New statuses extend phase: one status at a time (To do, In progress, Waiting for feedback, Waiting for review, Needs follow-up, Done) — simplest to show and set.
+- [spec] Fixed built-in set, not user-defined — minimal; free text overlaps #28.
+- [spec] Waiting values: Waiting for feedback, Waiting for review, Needs follow-up (no generic "waiting on someone").
+- [spec] #35 and #28 stay separate: #35 = named waiting statuses (not blocked, no free text); #28 later = external hard block with free-text reason; distinct glyphs.
+- [spec] Waiting statuses are set from a status picker (not a cycle key) — user choice.
+- [spec] Space from a waiting status → In progress (then Done); cycle otherwise unchanged (To do → In progress → Done → To do). Waiting statuses are only entered via the picker.
+- [spec] Row shows a distinct glyph treatment + short quiet tag, like "In progress" today; exact look from the 3 visual options in design.
+- [spec] Week/month cells show the waiting status too. NOT in scope: `/` filter matching status; restoring subtask statuses on parent reopen (stays To do as today).
+- [spec] Picker key: Shift+S (pairs with `s`), in the day list and week/month.
+- [spec] Mouse: right-click (Ctrl+click) on the check, or click on the status tag, opens the picker; plain click on the check still cycles.
+- [spec] Picker lists all 6 statuses, current marked, number keys 1–6, arrows+Enter, Esc closes.
+- [spec] On a waiting task: `s` → In progress, `x` → Done. Reopening a done task goes to To do; the earlier waiting status is not restored.
+- [design] Visual option A chosen: per-status glyph (speech bubble / eye / return arrow) inside a dashed muted check, muted inline tag button, plain vertical picker; no new color token — user pick from design-options.html.
+- [design] AC-17 amended: the check keeps accessible name "Done" (checkbox); the status goes in aria-description + tooltip — avoids migrating ~31 e2e locators.
+- [design] Store read check stays on the wide int (bound raised to PhaseFollowUp), not Phase.Valid() — architecture critique ARCH-1 (narrowing conversion wraps).
+- [design] No Go Phase.Waiting() (no caller); UI isWaiting lives in lib/status.ts (or priority-marker's lib/phase.ts if it merges first).
+- [build] To do tooltip must name the status per AC-17: "To do · click to start · right-click for status" (design text lacked it; spec wins) — fixed in slice 4.
+- [review] Real-app checks (Shift+S, right-click/Ctrl+click, tag click, week/month picker, option A light/dark) passed — user confirmed.

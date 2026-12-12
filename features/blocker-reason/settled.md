@@ -1,0 +1,29 @@
+- [spec] Size medium, lean spec (new intent RPC, nullable column migration, row/popover UI).
+- [spec] Completing keeps the reason; the done row shows it dimmed like links today; reopening shows it as blocked again — user choice.
+- [spec] The `/` filter does NOT match the reason (title + notes only, unchanged) — user choice.
+- [spec] Reason limit 200 code points, trimmed; empty/whitespace-only clears it — user choice.
+- [spec] User wants to consider generalizing the reason beyond blockers ("to any of the current states, more generic, less custom code"); 3 model prototypes published (A Blocked status + note on any status, B one shared reason field, C blocker only) for the user to pick before the spec is written.
+- [spec] Model A chosen from the prototype: "Blocked" becomes a 7th status (phase) in the Shift+S picker; any status can carry one optional one-line note. No blocker-specific UI, no `b` key, no Reason kind in the link popover — user pick. This lifts the #35 boundary (waiting statuses may now carry free text).
+- [spec] Changing status clears the note in the same undo step (the note belongs to the status it was written for) — user choice.
+- [spec] Completing keeps the note; reopening (x, Space, click on the check) restores the status held before completion, with its note. This also applies to In progress and waiting (changes task-statuses' "reopen → To do"); tasks with no recorded earlier status reopen to To do — user choice ("restore status + note").
+- [spec] Every status can carry a note, To do and Done included — user choice.
+- [spec] The picker's note line takes focus by itself only after picking Blocked; other picks apply and close at once; Tab reaches the note — user choice.
+- [spec] Supersedes the earlier "done row shows it dimmed like links" wording: the note shows on the done row dimmed with the row.
+- [spec] Defaults (to confirm at the gate): picking a status in the picker on a done task sets it and clears the note (explicit, not a restore); picker order To do, In progress, Feedback, Review, Follow-up, Blocked, Done (keys 1–7, Done moves from 6 to 7); a subtask reopened by its parent's reopen restores its own earlier status and note too (one reopen rule); the note isn't copied by recurring occurrences; the exact row/glyph look of Blocked and the note is chosen among 3 visual options in design.
+- [spec] Spec approved as is, including the defaults (explicit status on done clears note, Done on key 7, parent cascade restores, no recurrence copy).
+- [design] Visual option 1 · Inline note chosen: muted note after the tag ('Blocked · …', truncating ~34ch), To do note alone; Blocked = dashed rose check (--link-blocked) with the circle-slash glyph; picker note line at the bottom under a separator; expanded-row status line at the top — user pick from visual-options.html.
+- [design] Design approved as is: option 1 inline note; SetPhase optional note + SetStatusNote (note required, optional+required); Task.status_note=20, reopen_phase=21 (output only); migration 0006; TS mirrors extracted into lib/phase.ts; ADR 0025 amending 0018/0019/0022.
+- [design] Spec AC-7 amended (line breaks \r \n \v \f U+0085 U+2028 U+2029 → INVALID_ARGUMENT) and AC-22 amended (omitted SetStatusNote note → INVALID_ARGUMENT) — user approval at the design gate.
+- [design] A done parent reopened by its subtask (tree.go:191) also restores its earlier status and note (one reopen rule) — user approval.
+- [design] An outside press while Blocked is staged in the picker applies Blocked with no note, like Esc — user approval.
+- [design] ADR 0025 is written as a committed docs/adr file in the build's docs slice (project convention: BRAIN/decisions/ is not used).
+- [plan] Plan approved as is (8 slices: 0, E1, 1–6).
+- [build] CEL one-line rule uses \u escapes ('[\\r\\n\\v\\f\\u0085\\u2028\\u2029]'); the design's \x{..} form doesn't compile in CEL (slice 0 deviation, minor; same meaning).
+- [build] test/acceptance/task-statuses/errors_test.go "phase outside the enum" literal moved from Phase(7) to Phase(8): forced by the approved PHASE_BLOCKED = 7, assertion unchanged (not weaker).
+- [build] AC-11 amended: a done task with no recorded earlier status (saved before this change) reopens To do keeping any note (one reopen rule); 'created done' dropped (unreachable via the API) — user choice. AC-22 'malformed request' = invalid client/task IDs (generated client can't send malformed bodies).
+- [build] Slice 1: earlier acceptance tests asserting reopen → To do are updated to the approved restore rule, with assertions kept as strict (task-statuses TestAC7 'UncompleteTask restores Waiting for feedback', TestAC10 cascade restores each subtask's status, today-list TestInProgressCycle doing→done→doing) — user choice.
+- [build] Slice 3: e2e complete.spec AC-17 and show-completed.spec AC-18 (earlier features) updated to the restore rule, same strictness — falls under the slice-1 user decision on earlier tests asserting reopen → To do.
+- [build] Slice 5: the row's note click reuses onstatus(anchor, note?: boolean) instead of a new prop (minor deviation; same behaviour).
+- [build] Merge origin/main (2a69f65: #48, #46, #49) into blocker-reason with a merge commit before review (no rebase); statusCounts counts Blocked as open — user choice.
+- [design] (recorded during review) Clicking the row's note opens the picker with the note line focused — part of the approved design's UI section (option 1), approved at the design gate.
+- [post-PR] Promoted: conventions E2E practice — Linux CI rule (ControlOrMeta+a) confirmed, with a grep-before-commit check — user approval.

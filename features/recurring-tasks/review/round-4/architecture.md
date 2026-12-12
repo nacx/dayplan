@@ -1,0 +1,14 @@
+## Reviewer: architecture
+## Scope checked
+Round 4, focused on the integration with main (f0728f6b..HEAD, mainly 6a18ca2, 8d1ef85 and 0add19b): `SetPhase(Done)` delegating to `CompleteTask`, the series carried on SetPhase/SetReminder/ClearReminder responses, the server handlers, the UI store's `#expected` for setPhase and reminders, migration 0005, the Shift+R hint, the dedup of acceptance helpers into the harness, ADR 0022 against ADR 0024, and the docs. I compared these with design.md, implementation-notes.md ("Integration with main", both parts), settled.md [integration] and the brain. I only used git show/diff, grep and reads. I did not rerun the checks (see checks.md).
+
+## Findings
+### ARCH-1 [minor] ADR 0022 and design.md still name only CompleteTask/DeleteTask as the places that generate
+- Where: /Users/nacx/src/git-worktrees/dayplan-recurring-tasks/docs/adr/0022-recurring-series.md:41; /Users/nacx/src/dayplan/.factory/features/recurring-tasks/design.md:27, :248, :366
+- Rule: Code mode, check 7. The code must match design.md, and deviations must be listed. ADRs must stay authoritative (check 5).
+- Evidence: `internal/core/planner.go:404-407` now sends `SetPhase{Phase: PhaseDone}` through `CompleteTask`, so the status picker's Done also generates. That is architecturally sound: there is one completion rule, `generate` stays in the intent and outside `apply`, waiting statuses never generate, and the no-op semantics match (`old.Done()` returns `s.result` at the current revision). It is recorded in implementation-notes.md, settled.md:40, docs/architecture.md:122-123, the Planner interface doc (core.go:68-71) and the proto RPC doc. But the ADR's "Generation in the intent" bullet still says "`CompleteTask` and `DeleteTask` on the open occurrence …", and design.md's generation bullet, component table and `generate` contract say the same. ADR 0022 is new on this branch, so it can still be corrected before merge.
+- Fix: In ADR 0022:41, add "(and `SetPhase` to Done, which delegates to `CompleteTask`; the waiting statuses never generate)". Make the matching one-line edit in design.md:27/366.
+
+## Learnings candidates
+- architecture.md (Recurrence rule) could add a general rule: any new command that can complete a task must go through `CompleteTask` (one completion rule), so a later status/phase feature can't skip generation without anyone noticing. #43 needed this handled by hand during the integration.
+- There is no brain convention for marking an older committed ADR as partly superseded. ADR 0022:71 says it supersedes ADR 0024's deprecation of `snoozed_until`, but ADR 0024:75-77 still says the field is deprecated and the column stays, with no back-reference. A convention, either "superseding ADRs add a one-line note to the superseded one" or "never edit committed ADRs", would settle this.

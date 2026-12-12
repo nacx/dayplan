@@ -1,0 +1,194 @@
+# Learnings (project)
+
+Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why, and the source feature.
+
+<!-- format:
+## <short rule>
+- Why: <what went wrong / right>
+- Applies to: <phase(s): spec|design|plan|build|review>
+- Source: features/<slug> (<YYYY-MM-DD>)
+-->
+
+## A rule change greps every test layer and every doc of the rule <!-- confirmed: blocker-reason learn 2026-12-06 -->
+- When a design changes an existing rule (a transition such as "reopen goes to To do") or appends an enum value, its "tests that change on purpose" list comes from a grep of **every** layer for the old rule: earlier features' `test/acceptance/` assertions, unit tests of every key path through it (cycle, toggleDone, store and subtask helpers), and `test/e2e` paths (click-click-click, `x` after start), plus "outside the enum" literals (`Phase(N)`/`Priority(N)`). It lists the Go `core.Planner` port doc comments beside the proto doc rewrites. Unit-test helpers that "predict as the store does" call the `phase.ts` mirrors instead of hand-copying rules.
+- Why: blocker-reason's design listed only its own e2e/unit changes; slice 1 stopped on a deviation for 3 acceptance tests of task-statuses/today-list, slice 3 hit 2 e2e specs and a unit cycle test, slice 0 hit `Phase(7)`, and review r1 found the Planner port docs stale (ARCH-1).
+- Applies to: design, plan
+- Source: features/blocker-reason (2026-12-06)
+
+## One e2e trigger per view call site, and required callback props <!-- confirmed: priority-filter learn 2026-12-06 -->
+- When the views wire a behaviour at separate call sites (TaskList `add`/`submitBelow`, CalendarGrid `add`/`submitLine`, a CommandBar callback passed by each view), the e2e map covers at least one trigger per view's call site, not one trigger overall. A callback prop that every caller must pass for a spec'd behaviour is required (`onclear: () => void`), never `cb?.()`, which turns a missing wiring into a silent no-op.
+- Why: priority-filter's only major review findings in both rounds were this gap: the grid add paths in r1 (AC-12) and the grid's bar Esc in r2 (AC-13).
+- Applies to: design, build, review
+- Source: features/priority-filter (2026-12-06)
+
+## A grace that keeps matches starts only for rows that matched <!-- confirmed: priority-filter learn 2026-12-06 -->
+- When a filter can show a row as tree "context" (a parent kept only for its matching subtasks), a grace period that keeps a changed row visible as a match starts only for rows shown as a match before the change. Otherwise the grace promotes a context parent to a full match, and its non-matching subtasks flash in. Each grace's `onhide` decides visibility by recomputing the rows with only its own `keep` minus the id (or an explicit predicate), never from the rendered rows: `onhide` runs while the id is still in `leaving`, and two graces can hold the same id.
+- Why: caught as blocking in priority-filter design r2 (ARCH-1), and an `onhide` that read the rendered rows was a design r1 finding (ARCH-3).
+- Applies to: design, build
+- Source: features/priority-filter (2026-12-06)
+
+## Design prototypes are checked at app scale before the user sees them <!-- confirmed: link-ui learn 2026-12-06 -->
+- Screenshot the prototype headless (Chrome is installed) at app scale and compare glyph sizes with the app before publishing. Resets use zero specificity (`:where(.row) :where(button) { all: unset }`) so the prototype's cascade behaves like Svelte's scoped CSS.
+- Why: link-ui's v1 prototype had a reset that beat `.glyph`, so the icons rendered at SVG default size and the user couldn't review it.
+- Applies to: design
+- Source: features/link-ui (2026-12-06)
+
+## Verify what a design leans on: named tests and in-flight branches <!-- confirmed: link-ui learn 2026-12-06 -->
+- When a design or note says an existing test guards behaviour being moved or removed, grep for that test first. Before taking a "Do NOT imitate" duty or adding a cross-view recipe, check the in-flight branches the brain names (`branch: …`) and reuse or reconcile with their version.
+- Why: link-ui removed a row guard on the strength of a notes-glyph blank-title test that didn't exist (r1 TEST-1); reminders had already done the same duty in another spelling, and task-statuses solved the trigger-toggle race differently (r1 ARCH-1/2).
+- Applies to: design, review
+- Source: features/link-ui (2026-12-06)
+
+## ACs about "while a popover is open" name triggers a user can perform <!-- confirmed: link-ui learn 2026-12-06 -->
+- While a popover is open its filter has the focus and keeps j/k/arrows, and no view moves the selection when another client deletes the selected task. ACs for what happens while a popover is open name real triggers (its task goes away, the period changes, a press elsewhere), not "the selection moves".
+- Why: link-ui AC-15 was untestable as designed (j/→) and its first test assumed a reselect the app never does; it was rewritten mid-build.
+- Applies to: spec
+- Source: features/link-ui (2026-12-06)
+
+## A core gate on structure lists every TS mirror and guards every UI entry point <!-- confirmed: recurring-tasks learn 2026-12-06 -->
+- A core rule that rejects a structural change (nest, move, set) lists every TS mirror of that gate (`mayNest`, `canDrop`, `cascade`, the store's `#expected`) in the design's reuse and compliance rows, and the same slice guards every UI entry point (Tab, drag make-child, store prediction), even when the Go rule lives in a new function (`checkSeries` beside `checkParent`).
+- A guard meant only for a row coming back (undo of a stop, redo of a first set) keys on "id seen before", not "not active now", or brand-new rows take the slow path too.
+- Why: recurring-tasks r1 ARCH-1/PRAC-1 (major): the UI still offered Tab and drag-under on a repeating task, which the core then rejected; r3 ARCH-1/PRAC-1: `checkMembers` scanned on every first SetRecurrence because it keyed on "not active".
+- Applies to: design, plan
+- Source: features/recurring-tasks (2026-12-06)
+
+## Designs say what a popover does with every key, and name tokens for small text <!-- confirmed: task-statuses learn 2026-12-06 -->
+- A design for a popover whose focus isn't on a text field states that every key except Esc stops at the popover (see conventions "Popover keys"), not just the keys it handles. A design that asks for small or muted text names an existing token (`--text-2xs`, `--text-xs`; added by recurring-tasks), or adds one: conventions forbid raw font-size literals.
+- Why: task-statuses' design listed only the menu's keys, so `x`/⌘⌫ reached the task behind it (r1's only blocking finding); its "muted mono" number had no token, so the build fell back to `--text-sm`.
+- Applies to: design
+- Source: features/task-statuses (2026-12-06)
+
+## @perf e2e specs flake under load: re-run before calling a regression <!-- confirmed: task-statuses learn 2026-12-06 -->
+- The frame-budget specs (`reorder-perf`, `swipe-perf`) can fail in a full `make test-e2e` on a busy machine (several worktrees building at once) and pass alone. Re-run the failing spec alone, and on the previous slice's UI if it still fails, before treating it as a regression; report the rerun in the slice report and checks. Compare `reorder-perf` against main before treating it as a regression: main itself fails it about 2 runs in 3 at load average 5–8 (parallel worktree sessions). <!-- confirmed: recurring-tasks learn 2026-12-06 -->
+- Why: task-statuses slices 3, 5 and r1 each saw one or more perf failures (33 ms vs 32.3 ms) that reproduced on the pre-slice UI and passed alone; recurring-tasks' full toolchain (2026-12-06) saw the same spec fail on main ca09ddf.
+- Applies to: build, review
+- Source: features/task-statuses (2026-12-06)
+
+## Numbers across parallel work: check what siblings plan, not only what they committed <!-- confirmed: reminders learn 2026-12-06 -->
+- Migrations, ADRs and proto field numbers: besides the highest number on main and every branch/worktree, grep sibling features' `plan.md`/`design.md` for numbers they intend to take. On a collision the later merger renumbers, never below a number already merged: `migrate` skips any version ≤ `user_version`, so a gap or duplicate silently skips a migration on databases that ran the higher one. Designs adding a `Task` field say "next free field number at build time" (see project.md, conventions API).
+- Why: reminders took migration 0004 while recurring-tasks and scheduling both planned `0004_*` in design text only; at the main merge `Task.remind_at = 16` collided with subtasks' `collapsed = 16`.
+- Applies to: design, plan, build
+- Source: features/reminders (2026-12-06)
+
+## Reuse analysis checks the twin mechanism in the other language <!-- confirmed: reminders learn 2026-12-06 -->
+- When a design extracts a helper in one language to avoid a second copy, it checks whether the same mechanism has a twin in the other language that needs the same extraction.
+- Why: reminders extracted Go `waitFor` for the day watcher and the scheduler, but copied TS `Today` into `Minute`; review r1 ARCH-1/CONS-2 (major) made it `Ticker` with `Today`/`Minute` instances.
+- Applies to: design, review
+- Source: features/reminders (2026-12-06)
+
+## Build discipline: lint last, sync before the docs slice <!-- confirmed: reminders learn 2026-12-06 -->
+- Run `make lint` after the last edit, right before committing, not only `make test` (svelte-check type errors in test files fail only lint). Sync the branch with main before the docs slice, or record the expected doc conflicts (ADR status lines, `docs/architecture.md` paragraphs, design.md key tables) and the intended combined text in implementation-notes for the merger.
+- Long make targets (`make test`, `make build`, `make test-e2e`, ~3 min or more): write output to a scratch log and wait for the background job's notification, or run in the foreground with a long timeout; never re-run a job that is still going, nor report "waiting" after it has ended. <!-- confirmed: recurring-tasks learn 2026-12-06 -->
+- Why: reminders slice 8 committed a svelte-check error (`view.step(3)` vs `-1 | 1`) and left `make lint` red; the docs slice, written behind main, conflicted with main's own doc changes at the merge.
+- Applies to: build
+- Source: features/reminders (2026-12-06)
+
+## Specs pin error codes, both homes of an affordance, and durations <!-- confirmed: subtasks learn 2026-12-06 -->
+- State error codes with the code split (NOT_FOUND only for the resource acted on; a referenced task that's missing is FAILED_PRECONDITION). When an affordance can live in two places (the new-task line below a row vs the command bar when Enter was on the last row), say what happens in each. Reduced-motion substitutes get a duration ("one frame" can't be seen).
+- Why: subtasks AC-4 was amended at the design gate; Tab in the bar was decided mid-build (slice 9); the nudge's reduced-motion ring was stretched to 220 ms.
+- Applies to: spec
+- Source: features/subtasks (2026-12-06)
+
+## Designs name every ADR they refine and say how cascade rules compose <!-- confirmed: subtasks learn 2026-12-06 -->
+- A proposed ADR names every ADR whose stated rules it changes (subtasks refined 0017's "rewrites one row", not only 0013). Cascade rules that can trigger each other say how they compose (a "caused by" guard: a parent reopened by its subtask doesn't reopen its other flagged subtasks). Sketches of changed functions start from the current signature. Drag mockups separate the static native drag image from the live in-list indicators (a DOM ghost label can't be built on a native drag).
+- Why: the design critique caught the missing 0017 refinement; slice 3 had to invent the cascade guard; slice 10 met a `-1 | 1` vs `"up" | "down"` mismatch; slice 11 dropped the mockup's live target label.
+- Applies to: design
+- Source: features/subtasks (2026-12-06)
+
+## Measure DOM-heavy renders inside the app, under load, with element counts <!-- confirmed: markdown-notes learn 2026-12-05 -->
+- Perf research for a renderer measures attach + style + layout of the real node count inside the app under typical machine load, not only parse + DOM in isolation. Report the element count. `content-visibility: auto` on top-level blocks is the standard fix, but it adds layout and paint containment: check absolutely positioned children outside the box (clipped) and margins that used to collapse through it.
+- Why: markdown-notes' pre-design "35 ms at 100k" became 54–58 ms in the app (8.8k elements; style ~18 ms + layout ~24 ms, nearly all intrinsic), so AC-20 failed until slice 5 added `content-visibility` (35–38 ms) and had to fix clipped task ticks.
+- Applies to: design, build
+- Source: features/markdown-notes (2026-12-05)
+
+## Tune gesture and motion feel with the user on real hardware, in the prototype <!-- confirmed: swipe-navigation learn 2026-12-05 -->
+- When a feature's feel depends on input timing (gesture thresholds, pauses, momentum), the design prototype exposes those values as live controls, and the user tunes them on their real device before the design gate. The tuned values become settled decisions and named constants.
+- Adding motion to an existing interaction path (keys and buttons sliding like a swipe) is a design-level change: the design lists every existing e2e helper whose locators can match the brief duplicate DOM, and scopes them to the live page.
+- Why: swipe-navigation prototype v2's re-arm heuristic passed every synthetic simulation, yet moved several pages per swipe on the user's trackpad. A 30 ms pause, tuned live in v3, was right. AC-17's slide would have broken the calendar specs' bare `[data-day]` locators.
+- Applies to: design
+- Source: features/swipe-navigation (2026-12-05)
+
+## Size layouts and perf budgets from measurements, not guesses <!-- confirmed: calendar-views learn 2026-12-02 -->
+- Designs derive window and layout sizes from components measured in the real app (window screencapture, pixel pitch ÷ backing scale); the common MacBook visible area is ~1728×994 pt. Perf budgets "with N tasks" account for carry-over: unfinished earlier tasks all land in today's list/cell, so the hot path is the worst single list (~500 rows of 1,000), not the cell count. Size the fallback against that. Budget the **step** path as well as the mount path: a mounted view stepping onto the worst list has to be capped too. `Reveal` capped only mounts, which hid a 57–64 ms ← onto a busy today on main until swipe-navigation's perf spec. <!-- swipe-navigation 2026-12-05 -->
+- Why: calendar-views' month estimate (820–940 pt) was ~110 pt short per grid and forced a mid-slice deviation; AC-6's designed fallback (virtualise month cells) targeted the wrong view.
+- Applies to: design, plan
+- Source: features/calendar-views (2026-12-02)
+
+## Spec precision: fixed clock, rollout lines, mid-build ACs <!-- confirmed: calendar-views learn 2026-12-02 -->
+- ACs about the current week account for the fixed e2e NOW (Tuesday 2026-12-01, so Monday's unfinished tasks carry into Tuesday). Rollout and observability bullets are requirements too: the spec reviewer traces them like ACs. An AC added mid-build gets its acceptance README row and `// AC-n:` comments in the same slice.
+- Why: calendar-views AC-14 wasn't testable as written; the footer-hints rollout line was missed until review; AC-28 had no README row in r1.
+- Applies to: spec, build, review
+- Source: features/calendar-views (2026-12-02)
+
+## Plan derived-on-read state by the RPCs that read it <!-- confirmed: dependencies learn 2026-12-02 -->
+- When derived state (e.g. relations/blocked) is split across slices, check which ACs read it through which RPCs: if an AC reads it via Undo/Redo, the mapping must land in that slice. Expect protovalidate rules in the contracts slice to turn pure INVALID_ARGUMENT ACs green early, and give contract stubs `_` params (revive flags unused named ones).
+- Why: dependencies slice 2 had to pull the live rule and Undo/Redo relations forward (AC-2/10/15 went green a slice early); AC-4 passed from slice 0.
+- Applies to: plan, build
+- Source: features/dependencies (2026-12-02)
+
+## Designs state the edge results of UI queries and adapter-only rules <!-- confirmed: dependencies learn 2026-12-02 -->
+- For every latest-wins UI query, the design says what a superseded or failed call resolves to (dependencies: `null` = keep the current list). Every adapter-only contract rule (e.g. "candidate notes are empty") gets an AC or a named acceptance test, since ADR 0010 allows no adapter unit tests. New ARIA names are checked against existing e2e locators.
+- Why: the build had to choose the superseded result itself; blank candidate notes were left untested; a listbox named "Tasks to link" broke unrelated specs.
+- Applies to: design
+- Source: features/dependencies (2026-12-02)
+
+## Specs read keys from the code <!-- confirmed: dependencies learn 2026-12-02 -->
+- The current key table lives in `TaskList.svelte` (and App.svelte), not in older specs: today-list's table is stale (Space now cycles status; Shift+Enter expands).
+- Why: the dependencies spec said Space expands a row; caught in design.
+- Applies to: spec
+- Source: features/dependencies (2026-12-02)
+
+## Real-app interaction checks are a human step <!-- confirmed -->
+- Agents can't drive the mouse in the real Wails app (synthetic events are dropped without macOS Accessibility trust). Plans mark real-app drag/click checks as a human step, and the review gate asks for them explicitly instead of leaving them as a footnote.
+- Why: drag-reorder slice 4 built and launched the app but could not drag a row; the check stayed open through review.
+- Applies to: plan, build, review
+- Source: features/drag-reorder (2026-12-02)
+
+## Re-read the brain at the build/review boundary <!-- confirmed -->
+- Parallel features promote conventions mid-flight. Before review, re-read conventions.md for rules newer than this feature's design (e.g. "the next feature extracts X"), and have the design's reuse analysis list any pending extraction duty in the area it touches.
+- Why: dock-badge's "shared acceptance helpers" rule landed after drag-reorder's design; the feature added a third copy, which became a blocking review finding.
+- Applies to: design, review
+- Source: features/drag-reorder (2026-12-02)
+
+## Verifying shell (Wails) features from an agent <!-- confirmed -->
+- Agents verify the worktree's own bundle, not `~/Applications/dayplan.app`: concurrent feature worktrees share that install path, and another session's `make install` replaced it mid-check. Launch with `open -n -a <worktree>/bin/dayplan.app --env DAYPLAN_DB=<scratch copy> --env DAYPLAN_LOG=<scratch>`, quit by path (`osascript -e 'tell application "<path>" to quit'`) or by PID, never by name (`quit app "Dayplan"` can quit the user's installed app; notes-icon-opens 2026-12-05). Read the Dock badge with `lsappinfo info -long <ASN>` (`-only StatusLabel` prints `[ NULL ]`). Window close/Cmd+W, Dock clicks and keyboard Cmd+Q can't be automated (no Accessibility permission, no TCP API port): plans mark them human-only from the start, and the human still runs them on the installed app before done.
+- Real-app recipe: seed a scratch DB with the e2e server (`TMPDIR=<scratch> go run ./test/e2e/server -addr 127.0.0.1:<port>`, `/__e2e/reset`, AddTask over HTTP, then `sqlite3 <db> ".backup <scratch>/dayplan.db"`), launch `bin/Dayplan.app/Contents/MacOS/dayplan` with `DAYPLAN_DB`/`DAYPLAN_LOG`. Keys need the app frontmost: activate it by pid and check the frontmost pid in the same osascript before each short batch (the user may be active). It opens with focus in the command bar, so keys are text until Esc/↓. Wails v3: `Screen.WorkArea` and `Window.Position`/`SetPosition` use global logical points (Y down); `SetSize` keeps the bottom-left corner, so size before position. <!-- calendar-views 2026-12-02 -->
+- `screencapture` captures the whole screen, including the user's unrelated private windows: capture only the app window (`-l <windowid>`) or delete the file at once, and never publish it. <!-- priority-phase 2026-12-02 -->
+- Wails shell recipe <!-- confirmed: reminders learn 2026-12-06 -->: wrap optional Wails services (notifications): a service whose `ServiceStartup` fails aborts `app.Run`, and on macOS notifications fail without a bundle id (a raw binary), after which every other call throws, so the wrapper logs the failure and gates **every later call** on "started" (`optionalNotifications` in `main.go`). Services start synchronously before the run loop, so slow startup work delays the window. The running bundle id is `mac.GetBundleID()` (`wails/v3/pkg/mac`; dev and prod share one binary). A launch by a notification click carries no `--env`: for real-app checks `launchctl setenv DAYPLAN_DB <scratch>` / `DAYPLAN_LOG` (then `unsetenv`) so every LaunchServices launch uses the scratch DB, and use a fresh notification identity: a copy of the dev bundle with `plutil -replace CFBundleIdentifier` + a distinct `CFBundleName`, ad-hoc re-signed (fresh first-prompt and Alerts default). The app logger is Info level (`DAYPLAN_DEBUG` only adds API timing), so a plan's "verify the Debug log line" can't be checked on a normal build, and events the shell handles silently (`shell:ready`) are only confirmed indirectly; plans say so.
+- When the user's installed `~/Applications/Dayplan.app` is running, activating the worktree process by pid brings the installed app forward (same bundle id), so agent key checks hit the wrong app. Use a bundle copy with a distinct `CFBundleIdentifier`, or hand the key checks to the human; never quit the user's app. <!-- confirmed: task-statuses learn 2026-12-06 --> Plans expect the real-app keyboard check to fall back to the human whenever the user's installed Dayplan is frontmost (it keeps or retakes focus, and the frontmost guard rightly refuses to type; recurring-tasks slice 7). <!-- confirmed: recurring-tasks learn 2026-12-06 -->
+- Recipe additions (recurring-tasks slice 9) <!-- confirmed: recurring-tasks learn 2026-12-06 -->: the window id for `screencapture -l` comes from a ~6-line Swift script over `CGWindowListCopyWindowInfo` filtered by owner pid and layer 0 (`swift wid.swift <pid>`); an AppleScript that takes the pid and key names and returns "ABORT" unless that pid is frontmost makes the per-batch frontmost guard one call. Seed with `/__e2e/reset?now=<today>` plus Connect-JSON AddTask (`curl -H 'Content-Type: application/json' -d '{…}' http://127.0.0.1:<port>/dayplan.v1.PlannerService/AddTask`).
+- Why: dock-badge slice 3 lost its installed-app check to another worktree's install, and close/reopen checks had to be handed back late.
+- Applies to: plan, build
+- Source: features/dock-badge (2026-12-02)
+
+## Spec where in-place affordances put their data <!-- confirmed -->
+- When the spec places a UI affordance somewhere (a new-task line below a row), it also says where the resulting data goes and stays (order, day), including edge cases (carried-over and later-day anchors, repeated inserts).
+- Why: "Enter opens a line below" vs "new tasks go to the end" forced a mid-build decision and an extra slice (7b) plus a new AC.
+- Applies to: spec, design
+- Source: features/today-list (2026-12-01)
+
+## Design precision: prose, diagrams and contracts must agree, and be checked <!-- confirmed -->
+- Run every CEL rule through `buf lint` while designing; make the sequence diagrams and the prose describe the same reconcile/ordering rule; when a contract (e.g. `apply(step, record)`) can't express a stated behaviour (AddTask uses Insert), say where it happens; update component props in design.md when a slice deviates.
+- Why: four implementer deviations in today-list (isUuid(), reconcile timing, Insert inside apply, TaskRow props) came from design text that couldn't hold literally.
+- Applies to: design, build
+- Also: a function returning null for two reasons the caller treats differently (no-op vs tie) must carry the distinction in its contract; table-test small view formulas against every group shape (alone in a group, another day above, own section below), not only the AC examples; an AC case the public API can't set up (no subtasks yet) names the unit test that covers it. <!-- drag-reorder 2026-12-02 -->
+- Source: features/today-list (2026-12-01), features/drag-reorder (2026-12-02)
+
+## Plan slices by real dependency <!-- confirmed -->
+- Give each AC part to the slice that builds its UI or API (not just the first slice that touches the AC). A test case that exercises paths from several slices goes to the **latest** of them, and the tracker says which cases of a multi-case AC go green in which slice (swipe-navigation: AC-17's key-vs-swipe cases waited for the gesture slice; AC-12's counter-case passed before its guard slice). <!-- swipe-navigation 2026-12-05 --> list the existing tests a new core check will break; and have test-writer prompts cross-check every case the plan assigns to `test/acceptance`.
+- Why: AC-13/AC-22 parts sat as fixmes for two slices; a core client check broke unlisted tests; the "used ID" acceptance case was missed and added separately.
+- Applies to: plan, build
+- Source: features/today-list (2026-12-01)
+
+## Design extractions list every helper the new folder would copy <!-- confirmed -->
+- When a design picks test helpers to extract into the harness, list every generic helper the new feature folder would otherwise copy (snapshot readers included), not only the ones an earlier note names.
+- The design's reuse table and every build slice that adds acceptance tests list the harness helpers to reuse or promote; reviewers grep feature `_test.go` helpers against other feature folders.
+- Why: priority-phase review round 1's only blocking finding was a copied snapshot reader that the extraction slice left out. It recurred as calendar-views' r1 blocking finding (`sameDay`, a move wrapper): the third feature in a row.
+- Applies to: design, plan
+- Source: features/priority-phase (2026-12-02)
+
+## Contract stubs name unused parameters `_` <!-- confirmed -->
+- Contract-only stub methods name their unused parameters `_` (revive `unused-parameter` fails `make lint` otherwise), and the slice that implements them renames them back. An unexported stub with no caller also needs `//nolint:unused // contract stub` (golangci `unused`), removed when wired. Plans say so in the contracts slice.
+- Why: priority-phase slice 0's first lint run failed on the stubs.
+- Applies to: plan, build
+- Source: features/priority-phase (2026-12-02)

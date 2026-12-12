@@ -1,0 +1,10 @@
+- [spec] Scope is priority only. Phase is not implemented in this feature (no SetPhase, no restore-previous-phase rule, existing phase RPCs/keys/badge unchanged) — user, 2026-12-02.
+- [spec] Keys: `p` cycles priority forward none → low → med → high → none; Shift+P cycles backward. Listed in the key-hints footer — user.
+- [spec] Glyph: a small colored dot whose color encodes the level — user.
+- [spec] Dot colors: low = muted grey, med = amber, high = red (palette tokens, light and dark). No priority = no dot, but a faint empty ring on hover and on the selected row; clicking it sets low. Accessible name "Priority: <level>"; same size at every level — user.
+- [spec] Undo: consecutive priority changes to the same task with no other action between form one undo step — user.
+- [spec] Priority has no other effect: no sorting, filtering or dock-badge change; completed tasks keep their priority — user.
+- [design] Critique fixes applied (2026-12-02): the store keeps its own int range check (Priority.Valid is core-only); ADR 0013 amended for kind-based coalescing + seal; merge predicate written as a per-kind `merges` absorbing drag-reorder's stepMove; UI Step.kind = Op["kind"]; harness gets Stack/Restart for AC-3; the mirror restores `sealed` on failed/no-op records.
+- [design] SetPriorityRequest.priority is `optional` + `required` + `defined_only`: an omitted priority is INVALID_ARGUMENT, while an explicit UNSPECIFIED clears it. AC-7 now names "priority omitted" (a clarification of the spec, made at design time).
+- [build] Slice 3: the UndoMirror seal restore is guarded by a #version counter (restore only if nothing changed since); undo/redo answers that are no-op or failed keep the mirror sealed — implementer deviation, prediction-only, accepted.
+- [build] AC-13 e2e does not reload between Cmd+Z and Cmd+Shift+Z (clientId is per page load, so undo history is per load) — implementer, accepted.

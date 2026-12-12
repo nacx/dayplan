@@ -1,0 +1,550 @@
+<title>Dayplan Subtask Looks</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one working day list in a mock Dayplan window, with an option switcher and the
+   trade-offs beside it. Tokens are the app's own (ui/src/styles/tokens.css). */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --text-sm: 13px; --text-md: 14px; --text-lg: 18px; --line: 1.45;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+  --radius: 6px; --radius-row: 8px; --glyph: 14px; --glyph-stroke: 1.5px;
+  --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1); --grace: 600ms;
+  --indent: 27px;
+
+  --page: #e7e7ea;
+  --bg: #f4f4f5;
+  --surface: #ffffff;
+  --window-shadow: 0 0 0 1px rgb(0 0 0 / 7%), 0 18px 48px -12px rgb(0 0 0 / 25%);
+  --surface-hover: rgb(0 0 0 / 3.5%);
+  --surface-selected: rgb(242 84 27 / 9%);
+  --group: rgb(0 0 0 / 2.6%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --done-check: #c55e3c; --focus: rgb(242 84 27 / 45%);
+  --priority-med: #d99a0b;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0b0b0d; --bg: #141416; --surface: #202024;
+    --window-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 18px 48px -12px rgb(0 0 0 / 70%);
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --group: rgb(255 255 255 / 3.5%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 9%);
+    --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+    --priority-med: #f2b33d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0b0b0d; --bg: #141416; --surface: #202024;
+  --window-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 18px 48px -12px rgb(0 0 0 / 70%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --group: rgb(255 255 255 / 3.5%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 9%);
+  --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+  --priority-med: #f2b33d;
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+
+body {
+  background: var(--page); color: var(--text); font-family: var(--font);
+  font-size: var(--text-md); -webkit-font-smoothing: antialiased;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.page { max-width: 1040px; margin: 0 auto; display: grid; gap: 22px; }
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px; }
+h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.lede { margin: 4px 0 0; color: var(--text-muted); max-width: 62ch; line-height: 1.5; }
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--separator); }
+.seg button { all: unset; padding: 6px 12px; border-radius: 7px; font-size: var(--text-sm); color: var(--text-muted); cursor: pointer; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 12%); }
+.seg button:focus-visible, .toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 24px; align-items: start; }
+@media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* The mock app window */
+.window { background: var(--bg); border-radius: 12px; box-shadow: var(--window-shadow); overflow: hidden; min-width: 0; }
+.titlebar { display: flex; align-items: center; gap: 7px; padding: 11px 14px; }
+.titlebar i { width: 11px; height: 11px; border-radius: 50%; background: var(--text-faint); opacity: .55; }
+.day { padding: 8px 22px 4px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.day h2 { margin: 0; font-size: var(--text-lg); font-weight: 650; }
+.day span { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.list { list-style: none; margin: 0; padding: 6px 12px 10px; outline: none; user-select: none; -webkit-user-select: none; }
+.status { min-height: 20px; padding: 0 22px 16px; font-size: var(--text-sm); color: var(--text-muted); }
+.status b { color: var(--text); font-weight: 600; }
+
+/* Rows: the app's row look */
+.row { position: relative; padding: 8px var(--space-3); border-radius: var(--radius-row); line-height: var(--line); }
+.row:hover { background: var(--surface-hover); }
+.row.selected { background: var(--surface-selected); }
+.row.selected::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--accent); }
+.row.d1 { padding-left: calc(var(--space-3) + var(--indent)); }
+.row.d1.selected::before { left: var(--indent); }
+.row.done .title { color: var(--text-muted); }
+.row.leaving { animation: leave var(--motion) var(--ease) calc(var(--grace) - var(--motion)) forwards; }
+@keyframes leave { to { opacity: 0; } }
+.row.dragging { opacity: .35; }
+.row.nudge { animation: nudge 220ms var(--ease); }
+@keyframes nudge { 20% { transform: translateX(-4px); } 50% { transform: translateX(3px); } 80% { transform: translateX(-1.5px); } }
+@media (prefers-reduced-motion: reduce) { .row.nudge { animation: none; box-shadow: inset 0 0 0 1px var(--focus); } }
+
+.line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.row button { all: unset; flex: none; cursor: pointer; }
+.check { display: grid; place-items: center; width: 17px; height: 17px; box-sizing: border-box; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px; color: transparent; transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+.check:hover { border-color: var(--accent); }
+.check.on { background: var(--done-check); border-color: var(--done-check); color: var(--surface); }
+.check svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+.title { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.glyph { display: flex; width: var(--glyph); height: var(--glyph); color: var(--text-faint); flex: none; }
+.glyph svg, .chev svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.chev { display: flex; width: 14px; height: 14px; color: var(--text-muted); }
+.chev svg { transition: transform var(--motion-fast) var(--ease); }
+.chev.open svg { transform: rotate(90deg); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--priority-med); flex: none; }
+.notes { margin: 4px 0 0; padding-left: calc(17px + var(--space-3)); font-size: var(--text-sm); color: var(--text); white-space: pre-wrap; }
+.row button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+
+/* Drop indicators: an accent line at the landing edge; "child" is indented one level */
+.row.drop-top::after, .row.drop-bottom::after, .row.drop-child::after { content: ""; position: absolute; right: var(--space-3); height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.row.drop-top::after { top: -1px; left: var(--space-3); }
+.row.drop-bottom::after { bottom: -1px; left: var(--space-3); }
+.row.d1.drop-top::after, .row.d1.drop-bottom::after { left: calc(var(--space-3) + var(--indent)); }
+.row.drop-child::after { bottom: -1px; left: calc(var(--space-3) + var(--indent)); }
+.ghost { position: fixed; z-index: 9; pointer-events: none; padding: 6px 10px; border-radius: 8px; background: var(--surface); box-shadow: var(--window-shadow); font-size: var(--text-sm); white-space: nowrap; }
+.ghost small { display: block; color: var(--accent); font-size: 11.5px; font-weight: 600; }
+
+/* ---- Option 1: Outline — hairline guide, "1/3" count that collapses ---- */
+.opt1 .guide { position: absolute; left: calc(var(--space-3) + 8px); top: 0; bottom: 0; width: 1px; background: var(--separator); }
+.opt1 .count { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 6px; margin: -1px 0; border-radius: 5px; font-size: 11.5px; font-weight: 550; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.opt1 .count:hover { background: var(--surface-hover); color: var(--text); }
+.opt1 .count.complete { color: var(--done-check); }
+
+/* ---- Option 2: Ring — the parent's check is a progress ring; chevron in the gutter ---- */
+.opt2 .row.d0.parent { }
+.opt2 .gutter { position: absolute; left: -9px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
+.opt2 .row:hover .gutter, .opt2 .row.selected .gutter, .opt2 .gutter.shut { opacity: 1; }
+.opt2 .ring { width: 17px; height: 17px; display: block; }
+.opt2 .ring circle { fill: none; stroke-width: 1.5px; }
+.opt2 .ring .track { stroke: var(--text-faint); }
+.opt2 .ring .arc { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dasharray var(--motion) var(--ease); }
+.opt2 .ring.full .track { fill: var(--done-check); stroke: var(--done-check); }
+.opt2 .ring path { fill: none; stroke: var(--surface); stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+.opt2 .row.d1 { padding-block: 5px; font-size: var(--text-sm); }
+.opt2 .row.d1 .check { width: 14px; height: 14px; border-radius: 4px; }
+.opt2 .row.d1 .check svg { width: 9px; height: 9px; }
+.opt2 .more { font-size: 11.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+/* ---- Option 3: Group — a faint panel, elbow connectors, "2 of 5" with segments ---- */
+.opt3 .row.g-top { background: var(--group); border-radius: 10px 10px 0 0; margin-top: 4px; }
+.opt3 .row.g-mid { background: var(--group); border-radius: 0; }
+.opt3 .row.g-last { background: var(--group); border-radius: 0 0 10px 10px; margin-bottom: 4px; }
+.opt3 .row.g-solo { background: var(--group); border-radius: 10px; margin-block: 4px; }
+.opt3 .row.selected.g-top, .opt3 .row.selected.g-mid, .opt3 .row.selected.g-last, .opt3 .row.selected.g-solo { background: var(--surface-selected); }
+.opt3 .elbow { position: absolute; left: calc(var(--space-3) + 8px); top: 0; height: 50%; width: 11px; border-left: 1px solid var(--text-faint); border-bottom: 1px solid var(--text-faint); border-bottom-left-radius: 5px; opacity: .7; }
+.opt3 .elbow.cont::after { content: ""; position: absolute; left: -1px; top: 100%; height: 100vh; max-height: 19px; border-left: 1px solid var(--text-faint); }
+.opt3 .prog { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 2px 4px 2px 8px; border-radius: 6px; font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.opt3 .prog:hover { background: var(--surface-hover); color: var(--text); }
+.opt3 .segs { display: inline-flex; gap: 2px; }
+.opt3 .segs i { width: 6px; height: 4px; border-radius: 2px; background: var(--text-faint); opacity: .6; }
+.opt3 .segs i.on { background: var(--done-check); opacity: 1; }
+
+/* Side panel */
+aside { display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--surface); border-radius: 12px; padding: 16px 18px; box-shadow: 0 0 0 1px var(--separator); }
+.card h3 { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
+.card .kicker { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); font-weight: 600; }
+.card p { margin: 6px 0 0; line-height: 1.5; color: var(--text); }
+.card ul { margin: 8px 0 0; padding-left: 18px; line-height: 1.5; }
+.card li + li { margin-top: 3px; }
+.pro::marker { color: var(--done-check); } .con::marker { color: var(--text-faint); }
+.keys { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; font-size: var(--text-sm); margin-top: 8px; }
+kbd { font: 600 11.5px var(--font); padding: 2px 6px; border-radius: 5px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--separator), 0 1px 0 var(--separator); white-space: nowrap; justify-self: start; }
+.keys span { color: var(--text-muted); }
+.toggle { all: unset; cursor: pointer; font-size: var(--text-sm); color: var(--text-muted); padding: 6px 10px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--separator); }
+.toggle[aria-pressed="true"] { color: var(--text); background: var(--surface); }
+</style>
+
+<div class="page">
+  <header>
+    <div>
+      <h1>Subtask looks for Dayplan</h1>
+      <p class="lede">Three ways to show subtasks in the day list. The list below is live: select rows, nest them with Tab, collapse with <kbd>c</kbd>, complete with <kbd>x</kbd>, and drag a row onto the right half of another to nest it. Pick the one that feels most like Dayplan.</p>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Option">
+        <button id="o1" data-opt="1" aria-pressed="true">1 · Outline</button>
+        <button id="o2" data-opt="2" aria-pressed="false">2 · Ring</button>
+        <button id="o3" data-opt="3" aria-pressed="false">3 · Group</button>
+      </div>
+      <div class="seg" role="group" aria-label="Theme">
+        <button id="th-system" data-theme-set="system" aria-pressed="true">System</button>
+        <button id="th-light" data-theme-set="light" aria-pressed="false">Light</button>
+        <button id="th-dark" data-theme-set="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div class="window">
+      <div class="titlebar"><i></i><i></i><i></i></div>
+      <div class="day"><h2>Saturday, Dec 5</h2><span id="counts"></span></div>
+      <ul class="list opt1" id="list" role="listbox" aria-label="Tasks" tabindex="0"></ul>
+      <div class="status" id="status" role="status"></div>
+    </div>
+
+    <aside>
+      <div class="card" id="about"></div>
+      <div class="card">
+        <div class="kicker">Try it</div>
+        <div class="keys">
+          <kbd>↑ ↓</kbd><span>select a row</span>
+          <kbd>Tab</kbd><span>nest under the task above</span>
+          <kbd>⇧ Tab</kbd><span>un-nest, lands right after its parent</span>
+          <kbd>c</kbd><span>collapse or expand subtasks</span>
+          <kbd>x</kbd><span>complete; a parent completes its open subtasks</span>
+          <kbd>⌥ ↑ ↓</kbd><span>reorder; subtasks stay inside their parent</span>
+          <kbd>⇧ ↵</kbd><span>notes, shown above the subtasks</span>
+          <kbd>h</kbd><span>show completed</span>
+          <kbd>⌘ Z</kbd><span>undo (⇧ to redo); collapse isn't undone</span>
+          <kbd>1 2 3</kbd><span>switch option</span>
+        </div>
+        <p style="margin-top:12px"><button class="toggle" id="showdone" aria-pressed="false">Show completed</button>
+        <button class="toggle" id="reset">Reset list</button></p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+const ABOUT = {
+  1: { name: "Outline", kicker: "Option 1",
+    what: "Subtasks sit one check-width in, joined to their parent by a hairline. The parent shows a quiet 1/3 after its title, and that count is also the collapse control.",
+    pros: ["Closest to today's rows: text first, one small glyph (tenet 7).", "The exact count is always readable, even collapsed.", "Count and chevron are one target, so collapsing is one click."],
+    cons: ["Every parent gains a bit of text.", "The hairline is a little extra chrome."] },
+  2: { name: "Ring", kicker: "Option 2",
+    what: "A parent's check becomes a ring that fills as its subtasks are done. Subtasks are a size smaller. The chevron lives in the left gutter and shows on hover or when collapsed.",
+    pros: ["No added text: progress lives in the glyph you already look at.", "Smaller subtasks make the parent read as the headline.", "Very compact; a long list stays calm."],
+    cons: ["The exact count needs a hover (or the collapsed +N).", "A ring reads differently from every other check, a new shape to learn.", "The gutter chevron is easy to miss at first."] },
+  3: { name: "Group", kicker: "Option 3",
+    what: "A parent and its subtasks share a faint panel with elbow connectors. The right edge shows “2 of 5” with a segment bar, which also collapses the group.",
+    pros: ["The strongest sense of what belongs together.", "Big, obvious drop targets when dragging.", "Progress is readable from across the room."],
+    cons: ["The most chrome: panels break the one flat list (tenet 7).", "Segments get busy past ~8 subtasks.", "The biggest visual change from today's list."] },
+};
+
+const SEED = () => [
+  { id: "t1", title: "Ship release 0.4", notes: "Freeze at noon. Changelog draft is in the repo.", prio: true, children: [
+    { id: "s1", title: "Tag v0.4.0", done: true },
+    { id: "s2", title: "Write the release notes" },
+    { id: "s3", title: "Post the announcement" } ] },
+  { id: "t2", title: "Reply to the design review comments" },
+  { id: "t3", title: "Plan next week", collapsed: true, children: [
+    { id: "s4", title: "Groceries list" },
+    { id: "s5", title: "Book the dentist" },
+    { id: "s6", title: "Call the bank" } ] },
+  { id: "t4", title: "Read chapter 4" },
+  { id: "t5", title: "Renew passport photo" },
+];
+const norm = (t) => ({ done: false, cwp: false, collapsed: false, notes: "", prio: false, children: [], ...t, children: (t.children || []).map(norm) });
+
+const S = { opt: 1, tasks: SEED().map(norm), sel: "t4", showDone: false, leaving: new Set(), notesOpen: null, undo: [], redo: [], drag: null };
+const list = document.getElementById("list");
+const statusEl = document.getElementById("status");
+
+const ICON = {
+  tick: '<svg viewBox="0 0 12 12"><path d="M2.6 6.3 5 8.6l4.4-5"/></svg>',
+  chev: '<svg viewBox="0 0 14 14"><path d="M5 3.5 8.5 7 5 10.5"/></svg>',
+  notes: '<svg viewBox="0 0 14 14"><path d="M3 4h8M3 7h8M3 10h5"/></svg>',
+};
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function find(id, tasks = S.tasks) {
+  for (let i = 0; i < tasks.length; i++) {
+    const t = tasks[i];
+    if (t.id === id) return { t, parent: null, list: tasks, index: i };
+    const j = t.children.findIndex((c) => c.id === id);
+    if (j >= 0) return { t: t.children[j], parent: t, list: t.children, index: j };
+  }
+  return null;
+}
+const hidden = (t) => t.done && !S.showDone && !S.leaving.has(t.id);
+function rows() {
+  const out = [];
+  for (const t of S.tasks) {
+    if (hidden(t)) continue;
+    out.push({ t, depth: 0 });
+    if (!t.collapsed) for (const c of t.children) if (!hidden(c) && !(t.done && !S.showDone && !S.leaving.has(t.id))) out.push({ t: c, depth: 1, parent: t });
+  }
+  return out;
+}
+
+// ---- undo: snapshots of the structure; collapse is a view preference and is kept ----
+function snap() { S.undo.push(JSON.stringify(S.tasks)); S.redo = []; if (S.undo.length > 100) S.undo.shift(); }
+function restore(from, to) {
+  if (!from.length) return say("Nothing to " + (from === S.undo ? "undo." : "redo."));
+  const view = new Map(); for (const t of S.tasks) view.set(t.id, t.collapsed);
+  to.push(JSON.stringify(S.tasks));
+  S.tasks = JSON.parse(from.pop());
+  for (const t of S.tasks) if (view.has(t.id)) t.collapsed = view.get(t.id);
+  S.leaving.clear();
+  if (!rows().some((r) => r.t.id === S.sel)) S.sel = rows()[0]?.t.id;
+  render();
+}
+
+// ---- rendering ----
+function check(t, depth, parent) {
+  if (S.opt === 2 && depth === 0 && t.children.length) {
+    const n = t.children.length, d = t.children.filter((c) => c.done).length, r = 7, L = 2 * Math.PI * r;
+    const full = t.done;
+    return `<button class="ckbtn" data-act="done" role="checkbox" aria-checked="${t.done}" aria-label="Done" title="${d} of ${n} subtasks done">
+      <svg class="ring${full ? " full" : ""}" viewBox="0 0 17 17"><circle class="track" cx="8.5" cy="8.5" r="${r}"/>${full ? '<path d="M5.2 8.8 7.6 11l4.3-4.8"/>' : `<circle class="arc" cx="8.5" cy="8.5" r="${r}" stroke-dasharray="${(d / n) * L} ${L}"/>`}</svg></button>`;
+  }
+  return `<button class="check${t.done ? " on" : ""}" data-act="done" role="checkbox" aria-checked="${t.done}" aria-label="Done">${ICON.tick}</button>`;
+}
+function rowHTML(r, i, all) {
+  const { t, depth, parent } = r;
+  const n = t.children.length, d = t.children.filter((c) => c.done).length;
+  const cls = ["row", "d" + depth];
+  if (t.id === S.sel) cls.push("selected");
+  if (t.done) cls.push("done");
+  if (S.leaving.has(t.id) || (parent && S.leaving.has(parent.id))) cls.push("leaving");
+  if (depth === 0 && n) cls.push("parent");
+  let pre = "", post = "";
+  if (S.opt === 1) {
+    if (depth === 1) pre += '<span class="guide"></span>';
+    if (depth === 0 && n) post += `<button class="count${d === n ? " complete" : ""}" data-act="collapse" aria-expanded="${!t.collapsed}" aria-label="${d} of ${n} subtasks done" title="${t.collapsed ? "Show" : "Hide"} subtasks (c)">${d}/${n}<span class="chev${t.collapsed ? "" : " open"}">${ICON.chev}</span></button>`;
+  }
+  if (S.opt === 2 && depth === 0 && n) {
+    pre += `<button class="chev gutter${t.collapsed ? " shut" : " open"}" data-act="collapse" aria-expanded="${!t.collapsed}" aria-label="Subtasks" title="${t.collapsed ? "Show" : "Hide"} subtasks (c)">${ICON.chev}</button>`;
+    if (t.collapsed) post += `<span class="more">+${n - d}</span>`;
+  }
+  if (S.opt === 3) {
+    const grouped = depth === 1 || (depth === 0 && n);
+    if (grouped) {
+      const next = all[i + 1];
+      const lastInGroup = !next || next.depth === 0;
+      if (depth === 0) cls.push(lastInGroup ? "g-solo" : "g-top"); else cls.push(lastInGroup ? "g-last" : "g-mid");
+      if (depth === 1) pre += `<span class="elbow${lastInGroup ? "" : " cont"}"></span>`;
+    }
+  }
+  const notesGlyph = t.notes && S.notesOpen !== t.id ? `<span class="glyph" title="Has notes">${ICON.notes}</span>` : "";
+  let tail = "";
+  if (S.opt === 3 && depth === 0 && n) {
+    tail = `<button class="prog" data-act="collapse" aria-expanded="${!t.collapsed}" aria-label="${d} of ${n} subtasks done" title="${t.collapsed ? "Show" : "Hide"} subtasks (c)">${d} of ${n}<span class="segs">${t.children.map((c) => `<i class="${c.done ? "on" : ""}"></i>`).join("")}</span><span class="chev${t.collapsed ? "" : " open"}">${ICON.chev}</span></button>`;
+  }
+  const notes = S.notesOpen === t.id && t.notes ? `<div class="notes">${esc(t.notes)}</div>` : "";
+  return `<li class="${cls.join(" ")}" data-id="${t.id}" data-depth="${depth}" role="option" aria-selected="${t.id === S.sel}">${pre}<div class="line">${check(t, depth, parent)}<span class="title">${esc(t.title)}</span>${t.prio ? '<span class="dot" title="Priority: medium"></span>' : ""}${post}${notesGlyph}${tail}</div>${notes}</li>`;
+}
+function render() {
+  const before = new Map();
+  for (const el of list.children) before.set(el.dataset.id, el.getBoundingClientRect());
+  const all = rows();
+  list.className = "list opt" + S.opt;
+  list.innerHTML = all.map(rowHTML).join("");
+  const open = S.tasks.filter((t) => !t.done).length;
+  document.getElementById("counts").textContent = `${open} open`;
+  // FLIP: slide rows from where they were (transform only, skipped at reduced motion)
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const el of list.children) {
+      const a = before.get(el.dataset.id); if (!a) continue;
+      const b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+      if (dx || dy) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+    }
+  }
+}
+let sayTimer;
+function say(html) { statusEl.innerHTML = html; clearTimeout(sayTimer); sayTimer = setTimeout(() => (statusEl.textContent = ""), 3200); }
+function nudge(id, why) {
+  const el = list.querySelector(`[data-id="${id}"]`);
+  if (el) { el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge"); }
+  say(why);
+}
+
+// ---- intents ----
+function nest(id) {
+  const f = find(id); if (!f) return;
+  if (f.parent) return nudge(id, "Already a subtask: subtasks nest <b>one level</b> deep.");
+  if (f.t.children.length) return nudge(id, "This task has subtasks, so it can't become one.");
+  const all = rows(), i = all.findIndex((r) => r.t.id === id);
+  let prev = null; for (let k = i - 1; k >= 0; k--) if (all[k].depth === 0) { prev = all[k].t; break; }
+  if (!prev) return nudge(id, "There's no task above to nest under.");
+  if (prev.done) return nudge(id, "The task above is done: reopen it to add subtasks.");
+  snap();
+  f.list.splice(f.index, 1);
+  f.t.cwp = false; prev.children.push(f.t); prev.collapsed = false;
+  render(); say(`Nested under <b>${esc(prev.title)}</b>.`);
+}
+function unnest(id) {
+  const f = find(id); if (!f) return;
+  if (!f.parent) return nudge(id, "Already a top-level task.");
+  snap();
+  f.list.splice(f.index, 1); f.t.cwp = false;
+  S.tasks.splice(S.tasks.indexOf(f.parent) + 1, 0, f.t);
+  render(); say(`Moved out of <b>${esc(f.parent.title)}</b>.`);
+}
+function collapse(id) {
+  const f = find(id); if (!f) return;
+  const p = f.parent || f.t; if (!p.children.length) return nudge(id, "No subtasks to collapse.");
+  p.collapsed = !p.collapsed;
+  if (p.collapsed && f.parent) S.sel = p.id;
+  render();
+}
+function hideLater(id) {
+  if (S.showDone) return;
+  S.leaving.add(id);
+  setTimeout(() => {
+    const before = rows().map((r) => r.t.id), idx = before.indexOf(S.sel);
+    S.leaving.delete(id);
+    const after = rows();
+    if (!after.some((r) => r.t.id === S.sel)) S.sel = after[Math.min(Math.max(idx, 0), after.length - 1)]?.t.id;
+    render();
+  }, 600);
+}
+function toggleDone(id) {
+  const f = find(id); if (!f) return;
+  const t = f.t; snap();
+  if (!t.done) {
+    t.done = true; t.cwp = false;
+    let c = 0; for (const s of t.children) if (!s.done) { s.done = true; s.cwp = true; c++; }
+    say(c ? `Done, with <b>${c}</b> open subtask${c > 1 ? "s" : ""}.` : "Done.");
+    hideLater(id);
+  } else {
+    t.done = false; t.cwp = false;
+    let c = 0; for (const s of t.children) if (s.cwp) { s.done = false; s.cwp = false; c++; }
+    if (f.parent && f.parent.done) { f.parent.done = false; say(`Reopened, and its parent <b>${esc(f.parent.title)}</b>.`); }
+    else say(c ? `Reopened, with the ${c} subtask${c > 1 ? "s" : ""} it had closed.` : "Reopened.");
+  }
+  render();
+}
+function reorder(id, dir) {
+  const f = find(id); if (!f) return;
+  let j = f.index + dir;
+  while (j >= 0 && j < f.list.length && hidden(f.list[j])) j += dir;
+  if (j < 0 || j >= f.list.length) return f.parent ? nudge(id, "Subtasks stay inside their parent; drag to move one out.") : undefined;
+  snap();
+  const [t] = f.list.splice(f.index, 1); f.list.splice(j, 0, t);
+  render();
+}
+
+// ---- keyboard ----
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest && e.target.closest("input, textarea")) return;
+  const all = rows(), i = all.findIndex((r) => r.t.id === S.sel);
+  const k = e.key;
+  if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? restore(S.redo, S.undo) : restore(S.undo, S.redo); return; }
+  if (e.metaKey || e.ctrlKey) return;
+  if (e.altKey && (k === "ArrowUp" || k === "ArrowDown")) { e.preventDefault(); return reorder(S.sel, k === "ArrowUp" ? -1 : 1); }
+  switch (k) {
+    case "ArrowDown": case "j": e.preventDefault(); S.sel = all[Math.min(i + 1, all.length - 1)]?.t.id; render(); break;
+    case "ArrowUp": case "k": e.preventDefault(); S.sel = all[Math.max(i - 1, 0)]?.t.id; render(); break;
+    case "Tab": e.preventDefault(); e.shiftKey ? unnest(S.sel) : nest(S.sel); break;
+    case "c": collapse(S.sel); break;
+    case "x": case " ": e.preventDefault(); toggleDone(S.sel); break;
+    case "Enter": if (e.shiftKey) { const f = find(S.sel); if (f && f.t.notes) { S.notesOpen = S.notesOpen === S.sel ? null : S.sel; render(); } else say("No notes on this task."); } break;
+    case "Escape": if (S.notesOpen) { S.notesOpen = null; render(); } break;
+    case "h": setShowDone(!S.showDone); break;
+    case "1": case "2": case "3": setOpt(+k); break;
+  }
+});
+
+// ---- pointer: select, buttons, drag to nest ----
+let press = null, ghost = null;
+list.addEventListener("pointerdown", (e) => {
+  const row = e.target.closest(".row"); if (!row || e.button !== 0) return;
+  const act = e.target.closest("[data-act]");
+  if (act) return;
+  S.sel = row.dataset.id; render();
+  press = { id: row.dataset.id, x: e.clientX, y: e.clientY };
+});
+list.addEventListener("click", (e) => {
+  const act = e.target.closest("[data-act]"); if (!act) return;
+  const id = act.closest(".row").dataset.id; S.sel = id;
+  if (act.dataset.act === "done") toggleDone(id); else collapse(id);
+});
+function clearDrop() { for (const el of list.querySelectorAll(".drop-top,.drop-bottom,.drop-child")) el.classList.remove("drop-top", "drop-bottom", "drop-child"); }
+function targetAt(x, y) {
+  const src = find(S.drag.id); if (!src) return null;
+  const el = document.elementFromPoint(x, y)?.closest(".row");
+  if (!el || el.dataset.id === S.drag.id) return null;
+  const tgt = find(el.dataset.id), depth = +el.dataset.depth, b = el.getBoundingClientRect();
+  const relY = (y - b.top) / b.height, relX = x - b.left;
+  const srcKids = src.t.children.length > 0;
+  if (depth === 0) {
+    if (!srcKids && !tgt.t.done && relX > b.width * 0.45 && relY > 0.2 && relY < 0.8) return { el, id: el.dataset.id, zone: "child", label: `Subtask of “${tgt.t.title}”` };
+    if (relY >= 0.5 && !tgt.t.collapsed && tgt.t.children.some((c) => !hidden(c)) && !srcKids) {
+      const first = tgt.t.children.find((c) => !hidden(c));
+      return { el, id: first.id, zone: "top", label: `First subtask of “${tgt.t.title}”`, drawOn: list.querySelector(`[data-id="${first.id}"]`) };
+    }
+    return { el, id: el.dataset.id, zone: relY < 0.5 ? "top" : "bottom", label: src.parent ? "Top level" : "Move" };
+  }
+  if (srcKids) return null;
+  return { el, id: el.dataset.id, zone: relY < 0.5 ? "top" : "bottom", label: `Subtask of “${tgt.parent.title}”` };
+}
+window.addEventListener("pointermove", (e) => {
+  if (!press) return;
+  if (!S.drag) {
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
+    S.drag = { id: press.id, target: null };
+    list.querySelector(`[data-id="${press.id}"]`)?.classList.add("dragging");
+    ghost = document.createElement("div"); ghost.className = "ghost"; document.body.append(ghost);
+  }
+  const f = find(S.drag.id);
+  const tg = targetAt(e.clientX, e.clientY);
+  clearDrop();
+  S.drag.target = tg;
+  if (tg) (tg.drawOn || tg.el).classList.add("drop-" + tg.zone);
+  ghost.innerHTML = `${esc(f.t.title)}${f.t.children.length ? ` <span style="color:var(--text-muted)">+${f.t.children.length}</span>` : ""}<small>${tg ? esc(tg.label) : "&nbsp;"}</small>`;
+  ghost.style.left = e.clientX + 14 + "px"; ghost.style.top = e.clientY + 10 + "px";
+});
+window.addEventListener("pointerup", () => {
+  if (S.drag) {
+    const tg = S.drag.target, id = S.drag.id;
+    clearDrop(); ghost?.remove(); ghost = null; S.drag = null;
+    if (tg) {
+      snap();
+      const src = find(id); src.list.splice(src.index, 1); src.t.cwp = false;
+      if (tg.zone === "child") { const p = find(tg.id).t; p.children.push(src.t); p.collapsed = false; }
+      else { const t = find(tg.id); t.list.splice(t.index + (tg.zone === "bottom" ? 1 : 0), 0, src.t); }
+      say(tg.label === "Move" ? "Moved." : esc(tg.label) + ".");
+    }
+    render();
+  }
+  press = null;
+});
+
+// ---- controls ----
+function setOpt(n) {
+  S.opt = n;
+  for (const b of document.querySelectorAll("[data-opt]")) b.setAttribute("aria-pressed", String(+b.dataset.opt === n));
+  const a = ABOUT[n];
+  document.getElementById("about").innerHTML = `<div class="kicker">${a.kicker}</div><h3>${a.name}</h3><p>${a.what}</p><ul>${a.pros.map((p) => `<li class="pro">${p}</li>`).join("")}${a.cons.map((p) => `<li class="con">${p}</li>`).join("")}</ul>`;
+  try { localStorage.setItem("subtask-look", String(n)); } catch {}
+  render();
+}
+function setShowDone(v) {
+  S.showDone = v; document.getElementById("showdone").setAttribute("aria-pressed", String(v));
+  if (!rows().some((r) => r.t.id === S.sel)) S.sel = rows()[0]?.t.id;
+  render();
+}
+for (const b of document.querySelectorAll("[data-opt]")) b.addEventListener("click", () => setOpt(+b.dataset.opt));
+for (const b of document.querySelectorAll("[data-theme-set]")) b.addEventListener("click", () => {
+  const v = b.dataset.themeSet;
+  if (v === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", v);
+  for (const o of document.querySelectorAll("[data-theme-set]")) o.setAttribute("aria-pressed", String(o === b));
+});
+document.getElementById("showdone").addEventListener("click", () => setShowDone(!S.showDone));
+document.getElementById("reset").addEventListener("click", () => { S.tasks = SEED().map(norm); S.undo = []; S.redo = []; S.leaving.clear(); S.sel = "t4"; S.notesOpen = null; render(); say("List reset."); });
+
+let start = 1; try { start = +localStorage.getItem("subtask-look") || 1; } catch {}
+setOpt([1, 2, 3].includes(start) ? start : 1);
+say("Try it: <b>Read chapter 4</b> is selected. Press Tab to nest it under <b>Plan next week</b>.");
+})();
+</script>

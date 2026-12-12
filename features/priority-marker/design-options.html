@@ -1,0 +1,597 @@
+<title>Priority Marker Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Layout: a control strip and option notes above a faithful dayplan window mock; the mock is the subject. */
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --text-sm: 13px; --text-md: 14px; --text-xl: 22px; --line: 1.45;
+    --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+    --radius: 6px; --radius-row: 8px; --radius-bar: 14px;
+    --glyph: 14px; --glyph-stroke: 1.5px; --grid-gap: 6px;
+    --motion-fast: 120ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+    --bg: #f4f4f5; --surface: #ffffff;
+    --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+    --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+    --window-shadow: 0 0 0 1px rgb(0 0 0 / 8%), 0 18px 50px -12px rgb(0 0 0 / 25%);
+    --surface-weekend: #fafafa;
+    --surface-hover: rgb(0 0 0 / 3.5%);
+    --surface-selected: rgb(242 84 27 / 9%);
+    --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+    --separator: rgb(0 0 0 / 8%);
+    --accent: #f2541b; --done-check: #c55e3c;
+    --mark: rgb(242 84 27 / 18%); --focus: rgb(242 84 27 / 45%);
+    --error: #c4322b;
+    --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+    --page: #e9e9ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141416; --surface: #202024;
+      --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+      --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+      --window-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 18px 50px -12px rgb(0 0 0 / 70%);
+      --surface-weekend: #1b1b1e;
+      --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+      --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+      --separator: rgb(255 255 255 / 8%);
+      --accent: #ff7a45; --done-check: #d68061;
+      --mark: rgb(255 122 69 / 28%); --focus: rgb(255 122 69 / 50%);
+      --error: #ff6b61;
+      --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+      --page: #0c0c0e;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141416; --surface: #202024;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --window-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 18px 50px -12px rgb(0 0 0 / 70%);
+    --surface-weekend: #1b1b1e;
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061;
+    --mark: rgb(255 122 69 / 28%); --focus: rgb(255 122 69 / 50%);
+    --error: #ff6b61;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --page: #0c0c0e;
+    color-scheme: dark;
+  }
+  @media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; } }
+
+  body {
+    background: var(--page); color: var(--text); font-family: var(--font); font-size: var(--text-md);
+    -webkit-font-smoothing: antialiased;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 20px 40px;
+  }
+  .page { max-width: 1280px; margin: 0 auto; display: grid; gap: 16px; }
+  h1.doc { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
+  .lede { margin: 4px 0 0; color: var(--text-muted); max-width: 70ch; line-height: 1.5; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  .seg { display: inline-flex; background: var(--surface); border-radius: 9px; padding: 3px; box-shadow: var(--card-shadow); }
+  .seg button {
+    all: unset; padding: 5px 11px; border-radius: 6px; font-size: 13px; color: var(--text-muted); cursor: pointer;
+    display: inline-flex; gap: 6px; align-items: center;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--text); font-weight: 600; }
+  .seg button:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+  .seg kbd, .keys kbd {
+    display: inline-block; min-width: 14px; padding: 1px 4px; border: 1px solid var(--separator); border-radius: 4px;
+    font: 500 10.5px/1.2 var(--mono); text-align: center; color: var(--text-muted);
+  }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-muted); font-weight: 600; margin-right: 6px; }
+
+  .notes-card {
+    background: var(--surface); border-radius: 10px; box-shadow: var(--card-shadow);
+    padding: 14px 16px; display: grid; gap: 8px; line-height: 1.5;
+  }
+  .notes-card h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .notes-card p { margin: 0; max-width: 90ch; }
+  .tradeoffs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 24px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+  .tradeoffs li { padding-left: 18px; position: relative; min-width: 0; }
+  .tradeoffs li::before { position: absolute; left: 0; font-weight: 700; }
+  .tradeoffs li.pro::before { content: "+"; color: var(--priority-med); }
+  .tradeoffs li.con::before { content: "−"; color: var(--text-muted); }
+  .keys { font-size: 12px; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+  .stage { overflow-x: auto; padding: 6px 4px 14px; }
+  /* ——— The app window, built from the real tokens and TaskRow styles ——— */
+  .win {
+    background: var(--bg); border-radius: 12px; box-shadow: var(--window-shadow);
+    margin: 0 auto; overflow: hidden; color: var(--text);
+  }
+  .win.list { width: 720px; }
+  .win.grid { width: 1180px; }
+  .titlebar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; }
+  .titlebar i { width: 11px; height: 11px; border-radius: 50%; background: var(--text-faint); opacity: 0.5; }
+  .inner { padding: 0 var(--space-4) var(--space-4); }
+  .bar {
+    display: flex; align-items: center; gap: 8px; background: var(--surface); border-radius: var(--radius-bar);
+    box-shadow: var(--bar-shadow); padding: 8px 12px; margin: 2px 0 14px; color: var(--text-muted); font-size: 13px;
+  }
+  .bar input { all: unset; flex: 1; color: var(--text); font-size: 13.5px; }
+  .bar input::placeholder { color: var(--text-faint); }
+
+  .head {
+    position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+    padding: 0 var(--space-3) var(--space-2); margin-bottom: var(--space-1);
+    border-bottom: 1px solid var(--separator); font-size: 12px;
+  }
+  .days { display: flex; align-items: center; gap: 2px; margin-left: -6px; }
+  .step { width: 22px; height: 22px; display: grid; place-items: center; color: var(--text-muted); border-radius: var(--radius); }
+  .step svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+  .period { margin: 0; padding: 0 2px; font-size: var(--text-sm); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; }
+  .count { color: var(--text-muted); white-space: nowrap; }
+  .count .doing { color: var(--accent); }
+  .spacer { flex: 1; }
+  .tabs { display: flex; gap: 2px; color: var(--text-muted); }
+  .tabs span { padding: 2px 7px; border-radius: var(--radius); }
+  .tabs span.on { background: var(--surface-hover); color: var(--text); }
+  .toggle { display: inline-flex; gap: 6px; align-items: center; color: var(--text-muted); white-space: nowrap; }
+  .switch { width: 22px; height: 13px; border-radius: 7px; background: var(--accent); position: relative; opacity: 0.85; }
+  .switch i { position: absolute; right: 2px; top: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--surface); }
+
+  /* Counter, option 1: dots and numbers inline after the open count. */
+  .pc1 { display: inline-flex; gap: 9px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .pc1 span { display: inline-flex; align-items: center; gap: 4px; }
+  .pc1 i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  /* Counter, option 2: coloured numerals at the right end, above the dot column. */
+  .pc2 { display: inline-flex; gap: 2px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pc2 span { min-width: 16px; text-align: center; }
+  .pc2 .z { opacity: 0.45; }
+  /* Counter, option 3: the header's hairline becomes a proportional strip, numbers beside the count. */
+  .pc3 { display: inline-flex; gap: 7px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pc3 .z { opacity: 0.45; }
+  .strip { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; display: flex; gap: 2px; }
+  .strip i { display: block; height: 100%; border-radius: 1px; }
+  .head.has-strip { border-bottom-color: transparent; }
+  .c-high { color: var(--priority-high); } .c-medium { color: var(--priority-med); } .c-low { color: var(--priority-low); }
+  .b-high { background: var(--priority-high); } .b-medium { background: var(--priority-med); } .b-low { background: var(--priority-low); }
+
+  ul.rows { list-style: none; margin: 0; padding: 0; }
+  .row { position: relative; padding: 8px var(--space-3); border-radius: var(--radius-row); line-height: var(--line); outline: none; cursor: default; }
+  .row:hover { background: var(--surface-hover); }
+  .row.selected { background: var(--surface-selected); }
+  .row.selected::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .row.compact { padding: 4px 6px; font-size: var(--text-sm); }
+  .row.compact.selected::before { top: 6px; bottom: 6px; }
+  .row.done .title { color: var(--text-muted); }
+  .line { display: flex; align-items: center; gap: var(--space-3); }
+  .compact .line { gap: 6px; }
+  /* Zero specificity, like the app's scoped reset, so .check / .glyph / .priority sizing wins. */
+  :where(.line button) { all: unset; flex: none; cursor: default; }
+  .check {
+    display: grid; place-items: center; width: 17px; height: 17px; box-sizing: border-box;
+    border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px; color: transparent;
+  }
+  .check:hover { border-color: var(--accent); }
+  .check[aria-checked="true"] { background: var(--done-check); border-color: var(--done-check); color: var(--surface); }
+  .check[aria-checked="mixed"] { border-color: var(--accent); border-width: 1.75px; }
+  .check[aria-checked="mixed"]::after { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent); }
+  .check[aria-checked="mixed"] svg { display: none; }
+  .check svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+  .tag { flex: none; font-size: 11.5px; font-weight: 550; color: var(--accent); white-space: nowrap; }
+  .title { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; cursor: text; }
+  .compact .title { flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  input.title { all: unset; flex: 1; color: var(--text); min-width: 0; }
+  mark { background: var(--mark); color: inherit; border-radius: 2px; }
+  .glyph { display: flex; width: var(--glyph); height: var(--glyph); color: var(--text-faint); }
+  .glyph.blocked { color: var(--text-muted); }
+  .glyph svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+  .quiet, .priority { padding: 3px; margin: -3px; border-radius: var(--radius); }
+  .quiet { color: var(--text-muted); opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
+  .quiet:hover, .priority:hover { background: var(--surface-hover); }
+  .disclosure { margin-left: auto; }
+  .row:hover .quiet, .row.selected .quiet { opacity: 1; }
+  .priority circle, .priority rect { stroke: none; }
+  .priority[data-priority="low"] :is(circle, rect) { fill: var(--priority-low); }
+  .priority[data-priority="medium"] :is(circle, rect) { fill: var(--priority-med); }
+  .priority[data-priority="high"] :is(circle, rect) { fill: var(--priority-high); }
+  .priority.quiet :is(circle, rect) { stroke: var(--text-faint); }
+  .row.done .priority:not(.quiet) :is(circle, rect) { opacity: 0.5; }
+  .priority.hold { visibility: hidden; }
+  /* Chosen: option 1 always shows the empty ring for tasks without a priority. */
+  .o1 .priority.quiet { opacity: 1; }
+  /* Option 2: the dot is the row's last column, a step apart from the quiet controls. */
+  .o2 .priority { margin-left: 1px; }
+  /* Option 3: a slim stripe in front of the checkbox. */
+  .o3 .priority { width: 6px; }
+  .o3 .line { gap: 8px; }
+  .o3 .compact .line { gap: 5px; }
+  .o3 .line > .check + * { margin-left: 2px; }
+
+  /* Week and month grids. */
+  .grid-week { display: grid; grid-template-columns: repeat(3, 1fr) 2.3fr repeat(3, 1fr); gap: 0; }
+  .col { min-width: 0; padding: 0 4px; border-left: 1px solid var(--separator); }
+  .col:first-child { border-left: 0; }
+  .col h3 { margin: 4px 0 6px; padding: 0 6px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; display: flex; gap: 6px; }
+  .col h3 .n { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-faint); margin-left: auto; }
+  .col.today h3 { color: var(--accent); }
+  .grid-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--grid-gap); }
+  .wk { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); font-weight: 600; padding: 0 8px 2px; }
+  .cell { background: var(--surface); border-radius: 8px; box-shadow: var(--card-shadow); min-height: 118px; padding: 4px 3px; min-width: 0; }
+  .cell.weekend { background: var(--surface-weekend); }
+  .cell.out { opacity: 0.55; }
+  .cell .d { font-size: 12px; color: var(--text-muted); padding: 2px 6px 3px; font-variant-numeric: tabular-nums; }
+  .cell.today .d { color: var(--accent); font-weight: 650; }
+  .cell .row.compact { padding: 2px 6px; line-height: 18px; }
+  .more { font-size: 11.5px; color: var(--text-muted); padding: 1px 6px; }
+  .empty { color: var(--text-faint); font-size: 13px; padding: 14px var(--space-3); }
+
+  .hint { display: flex; gap: 14px; flex-wrap: wrap; color: var(--text-faint); font-size: 11.5px; padding: 12px var(--space-3) 0; }
+  @media (max-width: 520px) { .tradeoffs { grid-template-columns: 1fr; } }
+</style>
+
+<div class="page">
+  <div>
+    <h1 class="doc">Where should the priority dot live?</h1>
+    <p class="lede">Three placements for the dot, each with its own counter. The mock is the real app's tokens and row styles with sample tasks. Click a row, hover it, click a dot, use the keys, type a filter: the counter follows. Pick the option you want at the design gate.</p>
+  </div>
+
+  <div class="controls" role="toolbar" aria-label="Prototype controls">
+    <div><span class="label">Option</span><span class="seg" id="opt"></span></div>
+    <div><span class="label">View</span><span class="seg" id="view"></span></div>
+    <div><span class="label">Theme</span><span class="seg" id="theme"></span></div>
+  </div>
+
+  <section class="notes-card" id="notes" aria-live="polite"></section>
+
+  <div class="stage"><div id="app"></div></div>
+</div>
+
+<script>
+(() => {
+  const P = ["none", "low", "medium", "high"];
+  const OPTIONS = {
+    1: {
+      name: "Leading dot",
+      summary: "The dot moves to the front, right after the checkbox, so it lines up in one column with the checks. The counter sits in the header after “N open”, as small dots with numbers.",
+      pros: [
+        "Read in one glance down the left edge: status, then priority, then title",
+        "Same spot in full and compact rows, at any title length or window width",
+        "Glyphs after the title (tag, links, notes) keep their place",
+      ],
+      cons: [
+        "Titles start one glyph further right (about 24 px) on every row, priority or not",
+        "Two small marks side by side at the left edge make that edge busier",
+      ],
+    },
+    2: {
+      name: "Trailing column",
+      summary: "The dot moves to the far right edge, after the quiet controls, as the row's last column. The counter is coloured numerals at the right end of the header, above that column.",
+      pros: [
+        "Titles don't move: the row reads exactly as it does today",
+        "The counter sits right above the dots it counts",
+        "Compact cells already end with the dot today, so they barely change",
+      ],
+      cons: [
+        "In the wide list, a short title leaves a long gap before its dot",
+        "The dot sits next to delete and the disclosure: a click needs a little more care",
+      ],
+    },
+    3: {
+      name: "Gutter stripe",
+      summary: "Priority becomes a slim vertical stripe in front of the checkbox, like a margin mark. The counter is the header's hairline, turned into a proportional strip, plus numbers.",
+      pros: [
+        "Reads as a column even when scanning fast: colour bands, not dots",
+        "Takes the least width (6 px), so titles move only slightly",
+        "The strip summarises the mix of priorities with no extra chrome",
+      ],
+      cons: [
+        "A new glyph shape: the round dot becomes a bar",
+        "The thin stripe is a smaller click target, and grey “low” is quiet in dark mode",
+        "The strip shows the mix but not exact numbers, which need the numerals",
+      ],
+    },
+  };
+
+  const S = {
+    opt: 1, view: "list", theme: "system", sel: "t1", editing: null, filter: "",
+  };
+
+  // Sample tasks. The fixed today is Tuesday 2026-12-01; unfinished Monday tasks carry into today.
+  const T = (id, title, day, pr, extra = {}) => ({ id, title, day, pr, status: "open", notes: false, blocked: false, linked: false, ...extra });
+  const tasks = [
+    T("t1", "Review Q4 roadmap with design", "2026-12-01", 3, { notes: true }),
+    T("t2", "Fix flaky sync test", "2026-12-01", 3, { status: "doing", blocked: true }),
+    T("t3", "Email Marta about the offsite budget and the travel dates for January's planning week", "2026-12-01", 2),
+    T("t4", "Lunch", "2026-12-01", 0),
+    T("t5", "Prepare slides for Thursday's demo", "2026-12-01", 2, { linked: true, notes: true }),
+    T("t6", "Water plants", "2026-12-01", 1),
+    T("t7", "Ship 0.4 release notes", "2026-12-01", 1, { notes: true }),
+    T("t8", "Book dentist", "2026-12-01", 3, { status: "done" }),
+    T("c1", "Renew passport", "2026-11-30", 1),
+    T("c2", "Read the RFC on calendar sync", "2026-11-30", 0, { notes: true }),
+    T("m1", "Standup notes", "2026-11-30", 0, { status: "done" }),
+    T("w1", "Thursday demo dry run", "2026-12-03", 3, { linked: true }),
+    T("w2", "Order team lunch", "2026-12-03", 0),
+    T("w3", "1:1 with Jordi", "2026-12-02", 2, { notes: true }),
+    T("w4", "Update onboarding doc", "2026-12-02", 1),
+    T("w5", "Demo", "2026-12-03", 3),
+    T("w6", "Write retro", "2026-12-04", 2),
+    T("w7", "Pay invoices", "2026-12-04", 3),
+    T("w8", "Groceries", "2026-12-05", 0),
+    T("w9", "Bike service", "2026-12-06", 1),
+  ];
+  // A spread of month tasks (deterministic).
+  const monthTitles = ["Plan sprint", "Budget review", "Call bank", "Dentist", "Gym", "Interview", "Design crit", "Taxes", "Board prep", "Release 0.5", "Gift shopping", "Team dinner", "Write blog post", "Car insurance", "Fix laptop", "Hiring sync"];
+  let k = 0;
+  for (let d = 7; d <= 31; d++) {
+    const n = [0, 2, 1, 3, 2, 5, 1, 0, 2, 4][d % 10];
+    for (let i = 0; i < n; i++) {
+      const title = monthTitles[(d * 3 + i * 5) % monthTitles.length];
+      tasks.push(T("x" + (k++), title, "2026-12-" + String(d).padStart(2, "0"), (d + i * 2) % 4));
+    }
+  }
+
+  const TODAY = "2026-12-01";
+  const byId = (id) => tasks.find((t) => t.id === id);
+  const matches = (t) => !S.filter || t.title.toLowerCase().includes(S.filter.toLowerCase());
+  const open = (t) => t.status !== "done";
+  const carriedTo = (t) => t.day < TODAY && open(t);
+
+  // A cell's (or the list's) rows for one day: own tasks plus, on today, the carried ones.
+  function dayRows(day) {
+    const own = tasks.filter((t) => t.day === day);
+    const carried = day === TODAY ? tasks.filter(carriedTo).map((t) => ({ t, carried: true })) : [];
+    return [...own.filter((t) => !carriedTo(t) || day !== t.day || true).map((t) => ({ t, carried: false })), ...carried]
+      .filter((r) => matches(r.t));
+  }
+  const weekDays = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
+  function monthDays() {
+    const out = [];
+    const start = new Date(2026, 10, 30);
+    for (let i = 0; i < 35; i++) {
+      const d = new Date(start); d.setDate(start.getDate() + i);
+      out.push(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"));
+    }
+    return out;
+  }
+  // The counter: open tasks shown in the view, each task once, after the filter.
+  function counted() {
+    let days;
+    if (S.view === "list") days = [TODAY];
+    else if (S.view === "week") days = weekDays;
+    else days = monthDays();
+    const seen = new Map();
+    for (const d of days) for (const r of dayRows(d)) seen.set(r.t.id, r.t);
+    const c = { high: 0, medium: 0, low: 0 };
+    for (const t of seen.values()) if (open(t) && t.pr > 0) c[P[t.pr]]++;
+    return c;
+  }
+
+  const ICON = {
+    check: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 7.2 6 9.5l4.5-5"/></svg>',
+    carried: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5"/></svg>',
+    blocked: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="M3.65 10.35l6.7-6.7"/></svg>',
+    linked: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M6 8a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.6.6M8 6a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.6-.6"/></svg>',
+    notes: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5"/></svg>',
+    disclosure: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5"/></svg>',
+    del: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5"/></svg>',
+    prev: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.8 5.8 8l4.2 4.2"/></svg>',
+    next: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.8 10.2 8 6 12.2"/></svg>',
+  };
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+  function titleHTML(t) {
+    const s = t.title;
+    if (!S.filter) return esc(s);
+    const i = s.toLowerCase().indexOf(S.filter.toLowerCase());
+    if (i < 0) return esc(s);
+    return esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + S.filter.length)) + "</mark>" + esc(s.slice(i + S.filter.length));
+  }
+
+  function dotHTML(t, key) {
+    const pri = P[t.pr];
+    const shape = S.opt === 3
+      ? '<svg viewBox="0 0 6 14" aria-hidden="true"><rect x="1.25" y="1.5" width="3.5" height="11" rx="1.75"/></svg>'
+      : '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4"/></svg>';
+    const hold = S.editing === key ? " hold" : "";
+    return `<button type="button" class="glyph priority${t.pr ? "" : " quiet"}${hold}" data-act="pri" data-key="${key}" aria-label="Priority: ${pri}" title="Priority: ${pri} (p)" data-priority="${pri}" tabindex="-1">${shape}</button>`;
+  }
+
+  function rowHTML(r, compact, key) {
+    const t = r.t;
+    const selected = S.sel === key;
+    const full = !compact || selected;
+    const editing = S.editing === key;
+    const done = t.status === "done", doing = t.status === "doing";
+    const dot = dotHTML(t, key);
+    let h = `<li class="row${compact ? " compact" : ""}${selected ? " selected" : ""}${done ? " done" : ""}" role="option" aria-selected="${selected}" data-key="${key}"><div class="line">`;
+    if (S.opt === 3) h += dot;
+    h += `<button type="button" class="check" role="checkbox" aria-checked="${done ? "true" : doing ? "mixed" : "false"}" aria-label="Done" data-act="check" data-key="${key}" tabindex="-1">${ICON.check}</button>`;
+    if (S.opt === 1) h += dot;
+    h += editing
+      ? `<input class="title" id="edit" value="${esc(t.title)}" aria-label="Title">`
+      : `<span class="title">${titleHTML(t)}</span>`;
+    if (full) {
+      if (doing && !editing) h += `<span class="tag">In progress</span>`;
+      if (r.carried) h += `<span class="glyph" role="img" aria-label="Carried over">${ICON.carried}</span>`;
+      if (t.blocked) h += `<span class="glyph blocked" role="img" aria-label="Blocked">${ICON.blocked}</span>`;
+      else if (t.linked) h += `<span class="glyph" role="img" aria-label="Linked">${ICON.linked}</span>`;
+      if (t.notes) h += `<span class="glyph" role="img" aria-label="Has notes">${ICON.notes}</span>`;
+      h += `<button type="button" class="glyph quiet disclosure" aria-label="Notes" tabindex="-1">${ICON.disclosure}</button>`;
+      h += `<button type="button" class="glyph quiet delete" aria-label="Delete" tabindex="-1">${ICON.del}</button>`;
+    }
+    if (S.opt === 2) h += dot;
+    return h + "</div></li>";
+  }
+
+  function counterHTML(c) {
+    const total = c.high + c.medium + c.low;
+    if (!total) return { inline: "", right: "", strip: "" };
+    const lv = ["high", "medium", "low"];
+    const name = (l) => `${c[l]} ${l} priority open task${c[l] === 1 ? "" : "s"}`;
+    if (S.opt === 1) {
+      return { inline: `<span class="pc1" role="group" aria-label="Open tasks by priority">${lv.map((l) => `<span aria-label="${name(l)}" title="${name(l)}"><i class="b-${l}"></i>${c[l]}</span>`).join("")}</span>`, right: "", strip: "" };
+    }
+    if (S.opt === 2) {
+      return { inline: "", right: `<span class="pc2" role="group" aria-label="Open tasks by priority">${lv.map((l) => `<span class="c-${l}${c[l] ? "" : " z"}" aria-label="${name(l)}" title="${name(l)}">${c[l]}</span>`).join("")}</span>`, strip: "" };
+    }
+    return {
+      inline: `<span class="pc3" role="group" aria-label="Open tasks by priority">${lv.map((l) => `<span class="c-${l}${c[l] ? "" : " z"}" aria-label="${name(l)}" title="${name(l)}">${c[l]}</span>`).join("")}</span>`,
+      right: "",
+      strip: `<span class="strip" aria-hidden="true">${lv.filter((l) => c[l]).map((l) => `<i class="b-${l}" style="flex:${c[l]}"></i>`).join("")}</span>`,
+    };
+  }
+
+  function headHTML() {
+    const c = counterHTML(counted());
+    const label = S.view === "list" ? "Today · Tue, Dec 1" : S.view === "week" ? "Nov 30 – Dec 6" : "December 2026";
+    let counts = "";
+    if (S.view === "list") {
+      const rows = dayRows(TODAY).map((r) => r.t).filter(open);
+      const doing = rows.filter((t) => t.status === "doing").length;
+      counts = `<span class="count">${rows.length} open${doing ? ` · <span class="doing">${doing} in progress</span>` : ""}</span>`;
+    }
+    return `<header class="head${c.strip ? " has-strip" : ""}">
+      <nav class="days"><span class="step">${ICON.prev}</span><span class="period">${label}</span><span class="step">${ICON.next}</span></nav>
+      ${counts}${c.inline}<span class="spacer"></span>
+      <span class="tabs"><span class="${S.view === "list" ? "on" : ""}">List</span><span class="${S.view === "week" ? "on" : ""}">Week</span><span class="${S.view === "month" ? "on" : ""}">Month</span></span>
+      <span class="toggle"><span class="switch"><i></i></span>Show completed</span>
+      ${c.right}${c.strip}
+    </header>`;
+  }
+
+  function render() {
+    const app = document.getElementById("app");
+    let body = "";
+    if (S.view === "list") {
+      const rows = dayRows(TODAY);
+      body = rows.length
+        ? `<ul class="rows" role="listbox" aria-label="Tasks">${rows.map((r) => rowHTML(r, false, "L:" + r.t.id)).join("")}</ul>`
+        : `<p class="empty">No tasks match “${esc(S.filter)}”.</p>`;
+    } else if (S.view === "week") {
+      const cols = weekDays.map((d) => (d === TODAY ? "minmax(0, 2.3fr)" : "minmax(0, 1fr)")).join(" ");
+      body = `<div class="grid-week" style="grid-template-columns: ${cols}">${weekDays.map((d) => {
+        const wide = d === TODAY;
+        const rows = dayRows(d);
+        const dn = new Date(d + "T12:00");
+        const name = dn.toLocaleDateString("en-US", { weekday: "short", day: "numeric" });
+        return `<section class="col${wide ? " today" : ""}"><h3>${name}<span class="n">${rows.filter((r) => open(r.t)).length} open</span></h3>
+          <ul class="rows" role="listbox" aria-label="${name}">${rows.map((r) => rowHTML(r, !wide, "W" + d + ":" + r.t.id)).join("")}</ul></section>`;
+      }).join("")}</div>`;
+    } else {
+      const days = monthDays();
+      body = `<div class="grid-month">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => `<div class="wk">${w}</div>`).join("")}
+        ${days.map((d, i) => {
+          const rows = dayRows(d);
+          const cap = 4, shown = rows.length > cap ? rows.slice(0, cap - 1) : rows;
+          const more = rows.length - shown.length;
+          const dt = new Date(d + "T12:00");
+          return `<div class="cell${i % 7 >= 5 ? " weekend" : ""}${dt.getMonth() !== 11 ? " out" : ""}${d === TODAY ? " today" : ""}">
+            <div class="d">${dt.getDate()}</div>
+            <ul class="rows" role="listbox" aria-label="${d}">${shown.map((r) => rowHTML(r, true, "M" + d + ":" + r.t.id)).join("")}</ul>
+            ${more > 0 ? `<div class="more">+${more} more</div>` : ""}</div>`;
+        }).join("")}</div>`;
+    }
+    app.innerHTML = `<div class="win o${S.opt} ${S.view === "list" ? "list" : "grid"}">
+      <div class="titlebar"><i></i><i></i><i></i></div>
+      <div class="inner">
+        <label class="bar"><span aria-hidden="true">⌘K</span><input id="filter" placeholder="Add a task, or / to filter" value="${esc(S.filter)}" autocomplete="off"></label>
+        ${headHTML()}
+        ${body}
+        <div class="hint"><span>↑↓ move</span><span>p / ⇧P priority</span><span>space done</span><span>enter edit</span><span>/ filter</span><span>1 2 3 option</span><span>L w m view</span></div>
+      </div></div>`;
+    const f = document.getElementById("filter");
+    f.oninput = () => { S.filter = f.value; const pos = f.selectionStart; render(); const g = document.getElementById("filter"); g.focus(); g.setSelectionRange(pos, pos); };
+    const ed = document.getElementById("edit");
+    if (ed) {
+      ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length);
+      ed.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === "Escape") {
+          if (e.key === "Enter" && ed.value.trim()) byId(S.editing.split(":").pop()).title = ed.value.trim();
+          S.editing = null; render(); e.preventDefault(); e.stopPropagation();
+        }
+      };
+      ed.onblur = () => { if (S.editing) { S.editing = null; render(); } };
+    }
+    renderControls();
+  }
+
+  function renderNotes() {
+    const o = OPTIONS[S.opt];
+    document.getElementById("notes").innerHTML = `<h2>Option ${S.opt} · ${o.name}</h2><p>${o.summary}</p>
+      <ul class="tradeoffs">${o.pros.map((p) => `<li class="pro">${p}</li>`).join("")}${o.cons.map((p) => `<li class="con">${p}</li>`).join("")}</ul>`;
+  }
+
+  function seg(id, items, cur, set) {
+    const el = document.getElementById(id);
+    el.innerHTML = items.map(([v, label, key]) => `<button type="button" aria-pressed="${v === cur}" data-v="${v}">${label}${key ? ` <kbd>${key}</kbd>` : ""}</button>`).join("");
+    el.querySelectorAll("button").forEach((b) => (b.onclick = () => set(b.dataset.v)));
+  }
+  function renderControls() {
+    seg("opt", [["1", "Leading dot", "1"], ["2", "Trailing column", "2"], ["3", "Gutter stripe", "3"]], String(S.opt), (v) => { S.opt = +v; renderNotes(); render(); });
+    seg("view", [["list", "List", "L"], ["week", "Week", "w"], ["month", "Month", "m"]], S.view, (v) => setView(v));
+    seg("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], S.theme, (v) => {
+      S.theme = v;
+      if (v === "system") document.documentElement.removeAttribute("data-theme");
+      else document.documentElement.setAttribute("data-theme", v);
+      renderControls();
+    });
+  }
+  function setView(v) {
+    S.view = v; S.editing = null;
+    const keys = visibleKeys();
+    if (!keys.includes(S.sel)) S.sel = keys.find((k) => k.endsWith(":t1")) || keys[0] || null;
+    render();
+  }
+  const visibleKeys = () => [...document.querySelectorAll("#app .row")].map((r) => r.dataset.key)
+    .concat(S.view === "list" ? [] : []);
+
+  function cycle(key, dir) {
+    const t = byId(key.split(":").pop());
+    t.pr = (t.pr + dir + 4) % 4; render();
+  }
+  function toggleDone(key) {
+    const t = byId(key.split(":").pop());
+    t.status = t.status === "open" ? "doing" : t.status === "doing" ? "done" : "open"; render();
+  }
+
+  document.addEventListener("click", (e) => {
+    const act = e.target.closest("[data-act]");
+    if (act) {
+      e.stopPropagation();
+      if (act.dataset.act === "pri") cycle(act.dataset.key, 1);
+      if (act.dataset.act === "check") toggleDone(act.dataset.key);
+      return;
+    }
+    const row = e.target.closest("#app .row");
+    if (row && !e.target.closest("input")) {
+      if (e.target.closest(".title") && S.sel === row.dataset.key) { S.editing = row.dataset.key; }
+      S.sel = row.dataset.key; render();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    const inField = e.target.matches("input");
+    if (inField) {
+      if (e.key === "Escape" && e.target.id === "filter") { S.filter = ""; e.target.blur(); render(); }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const keys = [...document.querySelectorAll("#app .row")].map((r) => r.dataset.key);
+    const i = keys.indexOf(S.sel);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = e.key === "ArrowDown" ? Math.min(keys.length - 1, i + 1) : Math.max(0, i - 1);
+      S.sel = keys[n < 0 ? 0 : n]; render();
+    } else if ((e.key === "p" || e.key === "P") && S.sel) { cycle(S.sel, e.shiftKey ? -1 : 1); }
+    else if (e.key === " " && S.sel) { e.preventDefault(); toggleDone(S.sel); }
+    else if (e.key === "Enter" && S.sel) { e.preventDefault(); S.editing = S.sel; render(); }
+    else if (e.key === "/") { e.preventDefault(); document.getElementById("filter").focus(); }
+    else if (["1", "2", "3"].includes(e.key)) { S.opt = +e.key; renderNotes(); render(); }
+    else if (e.key === "l" || e.key === "L") setView("list");
+    else if (e.key === "w") setView("week");
+    else if (e.key === "m") setView("month");
+  });
+
+  renderNotes();
+  render();
+})();
+</script>

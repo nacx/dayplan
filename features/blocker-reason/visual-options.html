@@ -1,0 +1,496 @@
+<title>Dayplan Blocked Status</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a working Dayplan day list in an app frame (720px column, as in the app), one visual option at a time; controls switch option, theme and motion; a side panel explains trade-offs. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-2xs: 11px; --text-xs: 11.5px; --text-sm: 13px; --text-md: 14px; --text-lg: 18px;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+  --radius: 6px; --radius-row: 8px; --radius-bar: 14px;
+  --glyph: 14px; --glyph-stroke: 1.5px;
+  --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+  --bg: #f4f4f5; --surface: #ffffff;
+  --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --surface-hover: rgb(0 0 0 / 3.5%); --surface-selected: rgb(242 84 27 / 9%);
+  --chip: rgb(0 0 0 / 5%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --done-check: #c55e3c; --focus: rgb(242 84 27 / 45%);
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --link-blocked: #e11d48; --link-linked: #2563eb;
+  --blocked-bg: rgb(225 29 72 / 10%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141416; --surface: #202024;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --chip: rgb(255 255 255 / 7%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --link-blocked: #fb7185; --link-linked: #6ea8fe; --blocked-bg: rgb(251 113 133 / 14%);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --link-blocked: #fb7185; --link-linked: #6ea8fe; --blocked-bg: rgb(251 113 133 / 14%);
+  color-scheme: dark;
+}
+:root.reduced { --motion-fast: 0ms; --motion: 0ms; }
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: var(--text-md); -webkit-font-smoothing: antialiased; }
+.page { max-width: 1100px; margin: 0 auto; padding-block: var(--space-4) var(--space-6);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: var(--space-4); }
+h1 { font-size: var(--text-lg); font-weight: 650; margin: 0; text-wrap: balance; }
+.lede { margin: 0; color: var(--text-muted); font-size: var(--text-sm); max-width: 80ch; line-height: 1.55; }
+kbd { display: inline-block; min-width: 18px; padding: 2px 5px; margin: 0 1px; border: 1px solid var(--separator); border-radius: 4px;
+  font: 500 var(--text-2xs)/1.2 var(--font-mono); text-align: center; color: var(--text-muted); box-sizing: border-box; }
+.controls { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.seg { display: inline-flex; flex-wrap: wrap; background: var(--surface); box-shadow: var(--card-shadow); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg button { font: inherit; font-size: var(--text-sm); border: 0; background: none; color: var(--text-muted); padding: 5px 10px; border-radius: 6px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--text); font-weight: 600; }
+.seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.stage { display: grid; grid-template-columns: minmax(0, 720px) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+@media (max-width: 960px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+.win { background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--bar-shadow); padding: var(--space-4); display: grid; gap: var(--space-3); min-width: 0; }
+.dayhead { display: flex; align-items: baseline; gap: var(--space-3); padding: 0 var(--space-2); }
+.dayhead b { font-size: var(--text-lg); font-weight: 650; }
+.dayhead span { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+ul.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; outline: none; }
+
+:where(.row, .pop, .exp) :where(button) { all: unset; box-sizing: border-box; }
+:where(.pop, .exp, .row) :where(input) { all: unset; box-sizing: border-box; }
+
+.row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); align-items: center; padding: 7px var(--space-2); border-radius: var(--radius-row); cursor: default; min-width: 0; }
+.row:hover { background: var(--surface-hover); }
+.row.sel { background: var(--surface-selected); }
+.line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.row .title { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.row.done .title { color: var(--text-muted); }
+.row.compact { padding: 3px var(--space-1); column-gap: var(--space-2); font-size: var(--text-sm); }
+.row.compact .line { gap: var(--space-2); }
+.row.compact .title { flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.check { flex: none; width: 17px; height: 17px; box-sizing: border-box; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px;
+  display: grid; place-items: center; color: transparent; cursor: pointer; transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+.check:hover { border-color: var(--accent); }
+.check svg { width: 11px; height: 11px; display: none; }
+.check[data-s="done"] { background: var(--done-check); border-color: var(--done-check); color: var(--surface); }
+.check[data-s="done"] svg.tick { display: block; }
+.check[data-s="doing"] { border-color: var(--accent); border-width: 1.75px; }
+.check[data-s="doing"]::after { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent); }
+.check.wait { border-style: dashed; border-color: var(--text-muted); color: var(--text-muted); }
+.check.wait svg.w { display: block; }
+/* Blocked check per option */
+.o1 .check[data-s="blocked"] { border: var(--glyph-stroke) dashed var(--link-blocked); color: var(--link-blocked); }
+.o1 .check[data-s="blocked"] svg.b1 { display: block; }
+.o2 .check[data-s="blocked"] { border: var(--glyph-stroke) solid var(--link-blocked); color: var(--link-blocked); }
+.o2 .check[data-s="blocked"] svg.b2 { display: block; }
+.o3 .check[data-s="blocked"] { border: var(--glyph-stroke) solid transparent; background: var(--blocked-bg); color: var(--link-blocked); }
+.o3 .check[data-s="blocked"] svg.b1 { display: block; }
+.check[data-s="blocked"]:hover { border-color: var(--accent); }
+
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.dot.none { background: none; } .dot.low { background: var(--priority-low); } .dot.med { background: var(--priority-med); } .dot.high { background: var(--priority-high); }
+
+.tag { flex: none; font-size: var(--text-xs); font-weight: 550; white-space: nowrap; color: var(--accent); cursor: pointer; }
+.tag:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tag.waiting { color: var(--text-muted); }
+.tag.blocked { color: var(--link-blocked); }
+.row.done .tag, .row.done .note1, .row.done .chip, .row.done .sub { opacity: 0.6; }
+
+/* Option 1: inline note after the tag, truncating */
+.note1 { flex: 0 1 auto; min-width: 2em; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--text-muted); cursor: pointer; }
+.note1::before { content: "· "; color: var(--text-faint); }
+.note1.alone::before { content: ""; }
+/* Option 2: a quiet chip */
+.chip { flex: 0 1 auto; min-width: 3em; max-width: 30ch; display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 6px; border-radius: 999px; background: var(--chip);
+  font-size: var(--text-xs); color: var(--text-muted); cursor: pointer; }
+.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.chip svg { flex: none; width: 10px; height: 10px; }
+.chip.blocked { background: var(--blocked-bg); color: var(--link-blocked); }
+/* Option 3: a second line under the title */
+.sub { grid-column: 2; display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--text-xs); color: var(--text-muted); margin-top: 1px; cursor: pointer; }
+.sub svg { flex: none; width: 11px; height: 11px; color: var(--text-faint); }
+.sub span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sub.blocked span { color: var(--link-blocked); }
+.row.compact .sub { font-size: var(--text-2xs); }
+
+.glyph { flex: none; display: flex; width: var(--glyph); height: var(--glyph); color: var(--text-faint); }
+.glyph svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.link { padding: 3px; margin: -3px; border-radius: var(--radius); cursor: pointer; }
+.link.quiet { opacity: 0; } .row:hover .link.quiet, .row.sel .link.quiet { opacity: 1; }
+.link.blocked { color: var(--link-blocked); } .link.linked { color: var(--link-linked); }
+
+/* Expanded row */
+.exp { padding: 2px 0 8px calc(17px + var(--space-3) + var(--space-2)); display: grid; gap: 8px; font-size: var(--text-sm); color: var(--text-muted); }
+.stline { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.stline .ic { flex: none; width: var(--glyph); height: var(--glyph); }
+.stline .ic.blocked { color: var(--link-blocked); }
+.stline .nm { flex: none; color: var(--text); }
+.stline .nm.blocked { color: var(--link-blocked); }
+.stline input { flex: 1; min-width: 0; color: var(--text); padding: 2px 6px; margin: -2px 0; border-radius: 4px; }
+.stline input::placeholder { color: var(--text-faint); }
+.stline input:hover { background: var(--surface-hover); }
+.stline input:focus { background: var(--surface-hover); box-shadow: 0 0 0 1px var(--separator); }
+.o2 .stline input { border-radius: 999px; background: var(--chip); padding: 2px 10px; }
+.o3 .stline input { border-bottom: 1px dashed var(--separator); border-radius: 0; padding: 2px 0; }
+.exp .notes { line-height: 1.5; }
+.exp .lnk { display: flex; gap: 6px; align-items: center; }
+.count { font: 500 var(--text-2xs)/1 var(--font-mono); color: var(--text-faint); flex: none; }
+
+/* Popover / picker */
+.pop { position: fixed; z-index: 4; background: var(--surface); box-shadow: var(--popover-shadow); border-radius: 10px; outline: none; font-size: var(--text-sm); line-height: 1.45;
+  padding: 4px; min-width: 260px; max-width: calc(100vw - 12px); box-sizing: border-box; transform-origin: top left; animation: menu-in var(--motion-fast) var(--ease); }
+@keyframes menu-in { from { opacity: 0; transform: scale(0.97) translateY(-2px); } }
+.pop .item { display: flex; align-items: center; gap: var(--space-3); padding: 5px 10px 5px 8px; border-radius: var(--radius); cursor: default; white-space: nowrap; }
+.pop .item.hi { background: var(--surface-selected); }
+.pop .item .num { font: 500 var(--text-2xs)/1 var(--font-mono); color: var(--text-faint); width: 10px; text-align: right; }
+.pop .item .mark { margin-left: auto; padding-left: 12px; color: var(--accent); font-size: 12px; }
+.pop .item .check { pointer-events: none; }
+.pop .sep { height: 1px; background: var(--separator); margin: 4px 6px; }
+.pop .noteline { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: var(--radius); }
+.pop .noteline.focus { background: var(--surface-hover); }
+.pop .noteline .lab { color: var(--text-muted); flex: none; }
+.pop .noteline input { flex: 1; min-width: 0; color: var(--text); }
+.pop .noteline input::placeholder { color: var(--text-faint); }
+.pop .foot { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 4px 10px 3px; color: var(--text-faint); font-size: var(--text-2xs); }
+/* Option 2: the note field heads the picker, like the link popover's filter */
+.o2pop .noteline { padding: 6px 8px 4px; }
+.o2pop .noteline input { font-size: var(--text-md); }
+/* Option 3: the note line sits under the current status item, indented */
+.o3pop .noteline { padding: 2px 10px 6px 50px; }
+.o3pop .noteline input { font-size: var(--text-xs); border-bottom: 1px dashed var(--separator); padding: 2px 0; }
+
+.hints { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); color: var(--text-muted); font-size: var(--text-xs); padding: var(--space-2) var(--space-2) 0; border-top: 1px solid var(--separator); }
+.hints span { display: inline-flex; align-items: center; gap: 4px; }
+.side { display: grid; gap: var(--space-4); min-width: 0; }
+.card { background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--card-shadow); padding: var(--space-4); display: grid; gap: var(--space-2); }
+.card h2 { margin: 0; font-size: var(--text-sm); font-weight: 650; }
+.card h3 { margin: 4px 0 0; font-size: var(--text-2xs); letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-faint); font-weight: 650; }
+.card p, .card li { margin: 0; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; }
+.card ul, .card ol { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.cell { border: 1px solid var(--separator); border-radius: var(--radius-row); padding: var(--space-1); display: grid; gap: 1px; max-width: 230px; }
+.cell .cellhead { font-size: var(--text-xs); color: var(--text-muted); padding: 2px var(--space-1) 4px; }
+.log { font: var(--text-xs)/1.5 var(--font-mono); color: var(--text-muted); min-height: 1.5em; overflow-wrap: anywhere; }
+</style>
+
+<div class="page">
+  <header style="display:grid;gap:6px">
+    <h1>Blocked status and notes: three looks</h1>
+    <p class="lede">This prototype covers model A: Blocked is a status, and any status can carry a one-line note. All three options behave the same and differ only in how they look. To try them, select a row with <kbd>j</kbd>/<kbd>k</kbd> or a click and press <kbd>⇧</kbd><kbd>S</kbd> to open the picker. The other ways in are a right-click on the check and a click on the tag or the note. In the picker, <kbd>6</kbd> picks Blocked and moves focus to the note. <kbd>⇥</kbd> edits the note of the current status, and <kbd>↩</kbd> saves it. <kbd>⇧</kbd><kbd>↩</kbd> expands a row, where the note can be edited in place. <kbd>x</kbd> keeps the note when it completes a task, and when it reopens one it restores the earlier status. <kbd>Space</kbd> and <kbd>s</kbd> change the status and clear the note. <kbd>⌘Z</kbd>/<kbd>⇧⌘Z</kbd> undo and redo. Hover a tag or a note to see the full text.</p>
+  </header>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Option">
+      <button data-opt="1" aria-pressed="true">1 · Inline note</button>
+      <button data-opt="2" aria-pressed="false">2 · Note chip</button>
+      <button data-opt="3" aria-pressed="false">3 · Second line</button>
+    </div>
+    <div class="seg" role="group" aria-label="Theme">
+      <button data-theme-set="" aria-pressed="true">System</button>
+      <button data-theme-set="light" aria-pressed="false">Light</button>
+      <button data-theme-set="dark" aria-pressed="false">Dark</button>
+    </div>
+    <div class="seg"><button id="m-red" aria-pressed="false">Reduced motion</button></div>
+    <div class="seg"><button id="reset">Reset tasks</button></div>
+  </div>
+  <div class="stage">
+    <section class="win o1" id="win" aria-label="Day list">
+      <div class="dayhead"><b>Today</b><span id="count"></span></div>
+      <ul class="rows" id="rows" role="listbox" aria-label="Tasks" tabindex="0"></ul>
+      <div class="hints" id="hints"></div>
+    </section>
+    <aside class="side o1" id="side">
+      <div class="card" id="about"></div>
+      <div class="card">
+        <h2>Week cell (compact rows)</h2>
+        <div class="cell" id="cell"><div class="cellhead">Tue 1</div></div>
+        <p>Compact rows show the tag and note only on the selected row.</p>
+      </div>
+      <div class="card"><h2>Last action</h2><div class="log" id="log">—</div></div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  const MAX = 200;
+  const STATUSES = [
+    { k: "todo", name: "To do", tag: "" },
+    { k: "doing", name: "In progress", tag: "In progress" },
+    { k: "feedback", name: "Waiting for feedback", tag: "Feedback", wait: true },
+    { k: "review", name: "Waiting for review", tag: "Review", wait: true },
+    { k: "followup", name: "Needs follow-up", tag: "Follow-up", wait: true },
+    { k: "blocked", name: "Blocked", tag: "Blocked" },
+    { k: "done", name: "Done", tag: "" },
+  ];
+  const BY = Object.fromEntries(STATUSES.map((s) => [s.k, s]));
+  const P = {
+    feedback: '<path d="M2.5 3.5h9v6h-5l-2.5 2v-2h-1.5z"/>',
+    review: '<path d="M1.5 7s2-3.5 5.5-3.5S12.5 7 12.5 7 10.5 10.5 7 10.5 1.5 7 1.5 7z"/><circle cx="7" cy="7" r="1.4"/>',
+    followup: '<path d="M5 3.5 2.5 6 5 8.5"/><path d="M2.5 6H9a2.5 2.5 0 0 1 0 5H7"/>',
+    b1: '<circle cx="7" cy="7" r="4.75"/><path d="M3.65 10.35l6.7-6.7"/>',
+    b2: '<circle cx="7" cy="7" r="4.75"/><path d="M4.4 7h5.2"/>',
+    link: '<path d="M6 8a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.6.6M8 6a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.6-.6"/>',
+    quote: '<path d="M3 4.5h8M3 7h8M3 9.5h5"/>',
+    sub: '<path d="M3.5 2.5v4.5a2 2 0 0 0 2 2h5"/><path d="m8.5 7 2 2-2 2"/>',
+  };
+  const s14 = (inner, cls = "", sw = 1.6) => `<svg class="${cls}" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  const TICK = '<svg class="tick" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2 6 9.5l4.5-5"/></svg>';
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const blockedGlyph = () => (opt === "2" ? P.b2 : P.b1);
+
+  const ABOUT = {
+    "1": { h: "1 · Inline note", p: "The note follows the status tag as quiet muted text after a middle dot (“Blocked · Legal sign-off”) and truncates at about 34 characters. Blocked uses the waiting statuses' dashed check, in the rose blocked color, with the same circle-slash glyph as a task blocker. The picker puts the note line at the bottom, under a separator.",
+      pros: ["Reads as one phrase and adds no new shapes. It's the closest to how tags look today (tenet 7).", "Blocked looks the same whether a status or a link blocks the task, as issue #28 asked."],
+      cons: ["Long titles push the note far right, where it truncates early.", "A rose check plus a rose link glyph on a task blocked both ways doubles the signal."] },
+    "2": { h: "2 · Note chip", p: "The note sits in a soft pill with a small lines glyph; on Blocked the pill takes a rose tint. Blocked uses a solid rose check with a “no entry” bar, so it reads apart from the link blocker's circle-slash. The note field heads the picker, like the link popover's filter, and the statuses sit below it.",
+      pros: ["Easy to spot from across the list, and the pill clearly marks the note as one clickable object.", "Telling status-blocked from link-blocked apart avoids the double signal."],
+      cons: ["Adds a filled shape to the row: more chrome than any row element today.", "With the field at the top of the picker, the eye jumps up after pressing 6."] },
+    "3": { h: "3 · Second line", p: "The note gets its own small line under the title, after a ↳ glyph, and is rose when the task is Blocked. Only rows with a note grow taller. Blocked shows a tinted check with the circle-slash. In the picker, the note line sits right under the current status, indented under its name.",
+      pros: ["The note never competes with the title for width, and long notes stay readable.", "The picker places the note next to the status it belongs to."],
+      cons: ["Rows change height when a note is added, which makes the list less even and moves rows.", "A list with many notes looks busy, closer to a document than a list (tenet 7)."] },
+  };
+
+  const SEED = () => [
+    { id: 1, title: "Ship 2.4 release", s: "doing", p: "high", note: "", reopen: "todo", notes: "Cut from main once the migration PR lands.", by: [] },
+    { id: 2, title: "Migrate billing to the new ledger", s: "todo", p: "med", note: "", reopen: "todo", notes: "", by: [6] },
+    { id: 3, title: "PR #412: retry budget for webhooks", s: "review", p: "none", note: "Ana's review", reopen: "todo", notes: "", by: [] },
+    { id: 4, title: "Sign the Acme order form", s: "blocked", p: "med", note: "Waiting on their legal team's redlines of the DPA", reopen: "todo", notes: "", by: [] },
+    { id: 5, title: "Book flights for the offsite", s: "todo", p: "none", note: "after budget OK", reopen: "todo", notes: "", by: [] },
+    { id: 6, title: "Finish ledger schema", s: "doing", p: "low", note: "", reopen: "todo", notes: "", by: [] },
+    { id: 7, title: "Reply to Dana's interview feedback", s: "done", p: "none", note: "sent Monday", reopen: "feedback", notes: "", by: [] },
+  ];
+  let tasks = SEED(), opt = "1", sel = 1, expanded = new Set(), pop = null, undo = [], redo = [];
+  const $ = (id) => document.getElementById(id);
+  const T = (id) => tasks.find((x) => x.id === id);
+  const log = (m) => { $("log").textContent = m; };
+
+  function checkHTML(s, attrs = "") {
+    const st = BY[s];
+    const inner = TICK + (st.wait ? s14(P[s], "w") : "") + (s === "blocked" ? s14(P.b1, "b1") + s14(P.b2, "b2") : "");
+    return `<button class="check${st.wait ? " wait" : ""}" data-s="${st.wait ? "x" : s}" tabindex="-1" role="checkbox" aria-label="Done" aria-description="${st.name}" ${attrs}>${inner}</button>`;
+  }
+  const linkBlocked = (t) => t.by.some((id) => T(id) && T(id).s !== "done");
+  function statusBits(t, full) {
+    if (!full) return { inline: "", sub: "" };
+    const st = BY[t.s], n = t.note;
+    const desc = esc(st.name + (n ? ": " + n : ""));
+    const cls = t.s === "blocked" ? "tag blocked" : st.wait ? "tag waiting" : "tag";
+    const tag = st.tag ? `<button class="${cls}" data-tag="${t.id}" tabindex="-1" title="${desc} · click to change" aria-description="${esc(n)}">${st.tag}</button>` : "";
+    let inline = tag, sub = "";
+    if (n) {
+      const tip = `title="${desc} · click to change"`;
+      if (opt === "1") inline += `<button class="note1${st.tag ? "" : " alone"}" data-tag="${t.id}" tabindex="-1" ${tip}>${esc(n)}</button>`;
+      if (opt === "2") inline += `<button class="chip${t.s === "blocked" ? " blocked" : ""}" data-tag="${t.id}" tabindex="-1" ${tip}>${s14(P.quote, "", 1.5)}<span>${esc(n)}</span></button>`;
+      if (opt === "3") sub = `<button class="sub${t.s === "blocked" ? " blocked" : ""}" data-tag="${t.id}" tabindex="-1" ${tip}>${s14(P.sub, "", 1.5)}<span>${esc(n)}</span></button>`;
+    }
+    return { inline, sub };
+  }
+  function linkGlyph(t, full) {
+    if (!full) return "";
+    const b = linkBlocked(t), linked = t.by.length > 0 || tasks.some((o) => o.by.includes(t.id));
+    const n = t.by.filter((id) => T(id).s !== "done").length;
+    return `<button class="glyph link ${b ? "blocked" : linked ? "linked" : "quiet"}" tabindex="-1" title="${b ? `Blocked by ${n} task${n > 1 ? "s" : ""}` : linked ? "Linked" : "Link"} · link (l)">${s14(b ? P.b1 : P.link)}</button>`;
+  }
+  function expHTML(t) {
+    const st = BY[t.s];
+    const ic = st.wait ? s14(P[t.s], "ic") : t.s === "blocked" ? s14(blockedGlyph(), "ic blocked") : t.s === "done" ? s14('<path d="M3.5 7.2 6 9.5l4.5-5"/>', "ic") : t.s === "doing" ? s14('<rect x="4" y="4" width="6" height="6" rx="1.5"/>', "ic") : s14('<rect x="2.5" y="2.5" width="9" height="9" rx="2.5"/>', "ic");
+    const ph = t.s === "blocked" ? "What is it blocked on?" : "Add a note";
+    let h = `<div class="stline">${ic}<span class="nm${t.s === "blocked" ? " blocked" : ""}">${st.name}</span><input id="er-${t.id}" data-er="${t.id}" value="${esc(t.note)}" maxlength="${MAX}" placeholder="${ph}" spellcheck="false" autocomplete="off" aria-label="Status note"></div>`;
+    if (t.notes) h += `<div class="notes">${esc(t.notes)}</div>`;
+    if (t.by.length) h += `<div class="lnk">${s14(P.link, "", 1.5).replace("<svg", '<svg style="width:12px;height:12px"')}Blocked by <span style="color:var(--text)">${esc(T(t.by[0]).title)}</span></div>`;
+    return `<li class="exp">${h}</li>`;
+  }
+  function rowHTML(t, compact) {
+    const full = !compact || t.id === sel;
+    const { inline, sub } = statusBits(t, full);
+    return `<li class="row${compact ? " compact" : ""}${t.id === sel ? " sel" : ""}${t.s === "done" ? " done" : ""}" role="option" aria-selected="${t.id === sel}" data-id="${t.id}" id="${compact ? "c" : "r"}${t.id}">
+      ${checkHTML(t.s, `data-check="${t.id}"`)}
+      <div class="line"><span class="dot ${t.p}"></span><span class="title">${esc(t.title)}</span>${inline}${linkGlyph(t, full)}</div>
+      ${sub}
+    </li>` + (!compact && expanded.has(t.id) ? expHTML(t) : "");
+  }
+  function render() {
+    const active = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.er;
+    $("win").className = "win o" + opt; $("side").className = "side o" + opt;
+    $("rows").innerHTML = tasks.map((x) => rowHTML(x, false)).join("");
+    const open = tasks.filter((x) => x.s !== "done");
+    const nb = open.filter((x) => x.s === "blocked" || linkBlocked(x)).length;
+    $("count").textContent = `${open.length} open${nb ? ` · ${nb} blocked` : ""}`;
+    const cell = $("cell"); cell.querySelectorAll(".row").forEach((r) => r.remove());
+    cell.insertAdjacentHTML("beforeend", tasks.slice(0, 5).map((x) => rowHTML(x, true)).join(""));
+    const H = [[["j", "k"], "move"], [["Space"], "status"], [["x"], "done"], [["⇧", "S"], "status · note"], [["l"], "link"], [["⇧", "↩"], "expand"], [["⌘", "Z"], "undo"]];
+    $("hints").innerHTML = H.map(([k, l]) => `<span>${k.map((c) => `<kbd>${c}</kbd>`).join("")} ${l}</span>`).join("");
+    const a = ABOUT[opt];
+    $("about").innerHTML = `<h2>${a.h}</h2><p>${a.p}</p><h3>Gains</h3><ul>${a.pros.map((x) => `<li>${x}</li>`).join("")}</ul><h3>Costs</h3><ul>${a.cons.map((x) => `<li>${x}</li>`).join("")}</ul>`;
+    if (pop) { drawPop(); placePop(); }
+    if (active && $("er-" + active)) { const el = $("er-" + active); el.focus(); }
+  }
+
+  // Model A rules (same in every option)
+  function mutate(label, fn) { undo.push({ label, data: JSON.stringify(tasks) }); redo = []; fn(); log(label); render(); }
+  function setStatus(id, s, how, note) {
+    const t = T(id);
+    const same = t.s === s, noteChange = note !== undefined && note.trim() !== t.note;
+    if (same && !noteChange) { log(`${how}: unchanged`); return; }
+    mutate(`${how}: ${t.title.slice(0, 24)} → ${BY[s].name}${note !== undefined && note.trim() ? ` · “${note.trim().slice(0, 30)}”` : ""}`, () => {
+      if (!same) {
+        if (s === "done") { t.reopen = t.s; } // completing keeps the note
+        else { t.note = ""; t.reopen = "todo"; } // explicit status clears it
+        t.s = s;
+      }
+      if (note !== undefined) t.note = note.trim().slice(0, MAX);
+    });
+  }
+  function reopen(id, how) {
+    const t = T(id);
+    mutate(`${how}: reopened → ${BY[t.reopen].name}${t.note ? ` · “${t.note.slice(0, 30)}”` : ""}`, () => { t.s = t.reopen; t.reopen = "todo"; });
+  }
+  function setNote(id, v, how) {
+    const t = T(id); v = v.trim().slice(0, MAX);
+    if (t.note === v) { log(`${how}: unchanged`); return; }
+    mutate(v ? `${how}: note = “${v.slice(0, 40)}”` : `${how}: note cleared`, () => { t.note = v; });
+  }
+
+  // Picker
+  function openPicker(id, how, toNote = false) {
+    closePop(); sel = id; render();
+    pop = { id, how, hi: STATUSES.findIndex((s) => s.k === T(id).s), inNote: false };
+    const el = document.createElement("div"); el.id = "pop"; el.tabIndex = -1; el.setAttribute("role", "menu");
+    el.setAttribute("aria-label", "Status of " + T(id).title);
+    document.body.appendChild(el); drawPop(); placePop();
+    if (toNote) focusNote(); else el.focus();
+    log(`${how}: picker open`);
+  }
+  function drawPop() {
+    const el = $("pop"); if (!el || !pop) return;
+    const t = T(pop.id);
+    const keep = document.activeElement && document.activeElement.id === "pop-n" ? document.activeElement.value : null;
+    el.className = "pop o" + opt + "pop";
+    const items = STATUSES.map((s, i) => `<div class="item${i === pop.hi && !pop.inNote ? " hi" : ""}" role="menuitemradio" aria-checked="${s.k === t.s}" data-i="${i}"><span class="num">${i + 1}</span><span class="o${opt}" style="display:contents">${checkHTML(s.k)}</span><span>${s.name}</span><span class="mark">${s.k === t.s ? "✓" : ""}</span></div>`);
+    const ph = t.s === "blocked" ? "What is it blocked on?" : `Note for ${BY[t.s].name}`;
+    const note = `<div class="noteline${pop.inNote ? " focus" : ""}"><span class="lab">${opt === "3" ? "" : "Note"}</span><input id="pop-n" value="${esc(keep ?? t.note)}" maxlength="${MAX}" placeholder="${ph}" aria-label="Status note" spellcheck="false" autocomplete="off"><span class="count" id="pop-c"></span></div>`;
+    const foot = `<div class="foot"><span><kbd>1</kbd>–<kbd>7</kbd> pick</span><span><kbd>⇥</kbd> note</span><span><kbd>↩</kbd> save</span><span><kbd>esc</kbd> close</span></div>`;
+    if (opt === "1") el.innerHTML = items.join("") + `<div class="sep"></div>` + note + foot;
+    else if (opt === "2") el.innerHTML = note + `<div class="sep"></div>` + items.join("") + foot;
+    else { const cur = STATUSES.findIndex((s) => s.k === t.s); items.splice(cur + 1, 0, note); el.innerHTML = items.join("") + foot; }
+    count();
+  }
+  function count() { const i = $("pop-n"), c = $("pop-c"); if (i && c) c.textContent = [...i.value].length > 170 ? `${[...i.value].length}/${MAX}` : ""; }
+  function placePop() {
+    const el = $("pop"); if (!el || !pop) return;
+    const a = document.querySelector(`#r${pop.id} .check`); if (!a) return;
+    const r = a.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    let top = r.bottom + 6; if (top + h > innerHeight - 8) top = Math.max(8, r.top - 6 - h);
+    el.style.top = top + "px"; el.style.left = Math.min(Math.max(8, r.left - 4), innerWidth - w - 8) + "px";
+  }
+  function focusNote() { pop.inNote = true; drawPop(); const i = $("pop-n"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  function closePop(why) { const el = $("pop"); if (el) el.remove(); const had = !!pop; pop = null; if (had) $("rows").focus({ preventScroll: true }); if (why) log(why); }
+  function choose(i) {
+    const s = STATUSES[i].k, id = pop.id, how = pop.how;
+    if (s === "blocked") { // Blocked asks for the note; Enter saves both, Esc keeps it Blocked with no new note
+      if (T(id).s !== "blocked") setStatus(id, "blocked", `${how} → 6`);
+      pop.hi = i; focusNote(); return;
+    }
+    if (s === T(id).s) { closePop(`${how}: same status, closed`); return; }
+    closePop(); setStatus(id, s, `${how} → ${i + 1}`);
+  }
+
+  document.addEventListener("keydown", (e) => {
+    const meta = e.metaKey || e.ctrlKey;
+    if (pop) {
+      if (pop.inNote) {
+        if (e.key === "Enter") { e.preventDefault(); const v = $("pop-n").value, id = pop.id; closePop(); setNote(id, v, "Picker note"); }
+        else if (e.key === "Escape") { e.preventDefault(); closePop("Esc: note unchanged"); }
+        else if (e.key === "Tab") { e.preventDefault(); pop.inNote = false; drawPop(); $("pop").focus(); }
+        e.stopPropagation(); return;
+      }
+      e.stopPropagation();
+      if (e.key >= "1" && e.key <= "7") { e.preventDefault(); choose(+e.key - 1); return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); pop.hi = Math.min(6, pop.hi + 1); drawPop(); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); pop.hi = Math.max(0, pop.hi - 1); drawPop(); return; }
+      if (e.key === "Enter") { e.preventDefault(); choose(pop.hi); return; }
+      if (e.key === "Tab") { e.preventDefault(); focusNote(); return; }
+      if (e.key === "Escape") { e.preventDefault(); closePop("Esc: picker closed"); return; }
+      e.preventDefault(); return;
+    }
+    const er = e.target.dataset && e.target.dataset.er;
+    if (er) {
+      if (e.key === "Enter") { e.preventDefault(); setNote(+er, e.target.value, "In place"); $("rows").focus(); }
+      if (e.key === "Escape") { e.preventDefault(); e.target.value = T(+er).note; e.target.dataset.cancel = "1"; $("rows").focus(); log("Esc: in-place edit reverted"); }
+      return;
+    }
+    if (e.target.closest && e.target.closest(".seg") && (e.key === " " || e.key === "Enter")) return;
+    if (meta && (e.key === "z" || e.key === "Z")) {
+      e.preventDefault();
+      const [from, to] = e.shiftKey ? [redo, undo] : [undo, redo];
+      const s = from.pop(); if (s) { to.push({ label: s.label, data: JSON.stringify(tasks) }); tasks = JSON.parse(s.data); log(`${e.shiftKey ? "Redo" : "Undo"}: ${s.label}`); render(); }
+      return;
+    }
+    if (meta || e.altKey) return;
+    const i = tasks.findIndex((x) => x.id === sel), t = T(sel);
+    switch (e.key) {
+      case "j": case "ArrowDown": e.preventDefault(); sel = tasks[Math.min(tasks.length - 1, i + 1)].id; render(); break;
+      case "k": case "ArrowUp": e.preventDefault(); sel = tasks[Math.max(0, i - 1)].id; render(); break;
+      case " ": e.preventDefault(); t.s === "done" ? reopen(sel, "Space") : setStatus(sel, t.s === "doing" ? "done" : "doing", "Space"); break;
+      case "x": t.s === "done" ? reopen(sel, "x") : setStatus(sel, "done", "x"); break;
+      case "s": setStatus(sel, t.s === "doing" ? "todo" : "doing", "s"); break;
+      case "S": e.preventDefault(); openPicker(sel, "⇧S"); break;
+      case "Enter": if (e.shiftKey) { e.preventDefault(); expanded.has(sel) ? expanded.delete(sel) : expanded.add(sel); render(); } break;
+    }
+  });
+  document.addEventListener("input", (e) => { if (e.target.id === "pop-n") count(); });
+  document.addEventListener("focusout", (e) => {
+    const er = e.target.dataset && e.target.dataset.er;
+    if (er && !e.target.dataset.cancel && T(+er) && e.target.value.trim() !== T(+er).note) { const v = e.target.value; setTimeout(() => setNote(+er, v, "In place (blur)"), 0); }
+    if (er) delete e.target.dataset.cancel;
+  });
+  document.addEventListener("pointerdown", (e) => { if (pop && !e.target.closest("#pop")) closePop("Outside press: closed"); }, true);
+  document.addEventListener("click", (e) => {
+    const it = e.target.closest("#pop [data-i]"); if (it) { choose(+it.dataset.i); return; }
+    if (e.target.id === "pop-n" && pop) { focusNote(); return; }
+    const tag = e.target.closest("[data-tag]"); if (tag) { e.stopPropagation(); openPicker(+tag.dataset.tag, "Tag click", e.target.closest(".note1, .chip, .sub") != null); return; }
+    const ck = e.target.closest("[data-check]");
+    if (ck && !e.target.closest("#pop")) { const id = +ck.dataset.check, t = T(id); if (e.ctrlKey) { openPicker(id, "Ctrl+click"); return; } t.s === "done" ? reopen(id, "Click") : setStatus(id, t.s === "doing" ? "done" : "doing", "Click on check"); return; }
+    if (e.target.dataset && e.target.dataset.er) return;
+    const row = e.target.closest(".row[data-id]"); if (row && !e.target.closest("#pop")) { sel = +row.dataset.id; render(); $("rows").focus({ preventScroll: true }); }
+  });
+  document.addEventListener("contextmenu", (e) => { const ck = e.target.closest("[data-check]"); if (ck) { e.preventDefault(); openPicker(+ck.dataset.check, "Right-click"); } });
+  document.addEventListener("mousemove", (e) => { const it = e.target.closest("#pop [data-i]"); if (it && pop && !pop.inNote && pop.hi !== +it.dataset.i) { pop.hi = +it.dataset.i; drawPop(); } });
+  addEventListener("resize", () => pop && placePop());
+  addEventListener("scroll", () => pop && placePop(), true);
+  document.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation(); closePop(); opt = b.dataset.opt;
+    document.querySelectorAll("[data-opt]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    render(); $("rows").focus({ preventScroll: true }); log(`Option ${opt}`);
+  }));
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation(); const v = b.dataset.themeSet;
+    if (v) document.documentElement.setAttribute("data-theme", v); else document.documentElement.removeAttribute("data-theme");
+    document.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  }));
+  $("m-red").addEventListener("click", (e) => { e.stopPropagation(); const on = document.documentElement.classList.toggle("reduced"); $("m-red").setAttribute("aria-pressed", on); });
+  $("reset").addEventListener("click", (e) => { e.stopPropagation(); closePop(); tasks = SEED(); undo = []; redo = []; expanded.clear(); sel = 1; render(); log("Tasks reset"); });
+  render();
+  $("rows").focus({ preventScroll: true });
+})();
+</script>

@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Link Glyph Options</title>
+<style>
+  /* Real dayplan tokens (ui/src/styles/tokens.css), light then dark. */
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --text-sm: 13px; --text-md: 14px; --line: 1.45;
+    --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+    --radius: 6px; --radius-row: 8px; --radius-bar: 14px;
+    --glyph: 14px; --glyph-stroke: 1.5px;
+    --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+    --bg: #f4f4f5; --surface: #ffffff;
+    --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+    --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+    --surface-hover: rgb(0 0 0 / 3.5%);
+    --surface-selected: rgb(242 84 27 / 9%);
+    --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+    --separator: rgb(0 0 0 / 8%);
+    --accent: #f2541b; --done-check: #c55e3c;
+    --error: #c4322b;
+    --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141416; --surface: #202024;
+      --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+      --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+      --surface-hover: rgb(255 255 255 / 4.5%);
+      --surface-selected: rgb(255 122 69 / 13%);
+      --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+      --separator: rgb(255 255 255 / 8%);
+      --accent: #ff7a45; --done-check: #d68061; --error: #ff6b61;
+      --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141416; --surface: #202024;
+    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --surface-hover: rgb(255 255 255 / 4.5%);
+    --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061; --error: #ff6b61;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    color-scheme: dark;
+  }
+
+  /* Candidate link palettes (new semantic tokens). Light / dark pairs. */
+  :root[data-palette="rose-blue"]     { --link-blocked: #e11d48; --link-linked: #2563eb; }
+  :root[data-palette="red-teal"]      { --link-blocked: #dc2626; --link-linked: #0f8a80; }
+  :root[data-palette="crimson-violet"]{ --link-blocked: #be123c; --link-linked: #7c3aed; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"])[data-palette="rose-blue"]      { --link-blocked: #fb7185; --link-linked: #6ea8fe; }
+    :root:not([data-theme="light"])[data-palette="red-teal"]       { --link-blocked: #f87171; --link-linked: #2dd4bf; }
+    :root:not([data-theme="light"])[data-palette="crimson-violet"] { --link-blocked: #fb6f92; --link-linked: #a78bfa; }
+  }
+  :root[data-theme="dark"][data-palette="rose-blue"]      { --link-blocked: #fb7185; --link-linked: #6ea8fe; }
+  :root[data-theme="dark"][data-palette="red-teal"]       { --link-blocked: #f87171; --link-linked: #2dd4bf; }
+  :root[data-theme="dark"][data-palette="crimson-violet"] { --link-blocked: #fb6f92; --link-linked: #a78bfa; }
+
+  @media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: var(--font); font-size: var(--text-md); line-height: var(--line);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: var(--space-6) var(--space-4); }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  .lede { color: var(--text-muted); margin: 0 0 var(--space-4); max-width: 760px; }
+  kbd {
+    font: 11.5px var(--font); padding: 1px 5px; border-radius: 4px;
+    background: var(--surface); box-shadow: var(--card-shadow); color: var(--text-muted);
+  }
+
+  /* Controls */
+  .controls { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); align-items: center; margin-bottom: var(--space-4); }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface); box-shadow: var(--card-shadow); }
+  .seg button {
+    all: unset; padding: 4px 10px; border-radius: 6px; font-size: var(--text-sm); color: var(--text-muted); cursor: default;
+  }
+  .seg button:hover { background: var(--surface-hover); color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--accent); font-weight: 550; }
+  .ctl-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin-right: 6px; font-weight: 550; }
+
+  .option-card { background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--card-shadow); padding: var(--space-4); margin-bottom: var(--space-4); }
+  .option-card h2 { font-size: 15px; margin: 0 0 4px; }
+  .option-card p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+  .tradeoffs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); margin-top: var(--space-3); font-size: var(--text-sm); }
+  .tradeoffs ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-muted); }
+  .tradeoffs b { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 720px) 210px 250px; gap: var(--space-6); align-items: start; }
+  @media (max-width: 1240px) { .stage { grid-template-columns: minmax(0, 720px) 210px; } .stage > .side:last-child { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); } }
+  @media (max-width: 860px) { .stage { grid-template-columns: 1fr; } .tradeoffs { grid-template-columns: 1fr; } }
+
+  .pane-title { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); margin: 0 0 6px 10px; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .cell { background: var(--surface); border-radius: 10px; box-shadow: var(--card-shadow); padding: 6px 4px; }
+
+  /* Row (mirrors TaskRow) */
+  .row { position: relative; padding: 8px var(--space-3); border-radius: var(--radius-row); outline: none; }
+  .row:hover { background: var(--surface-hover); }
+  .row.selected { background: var(--surface-selected); }
+  .row.selected::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .row.compact { padding: 4px 6px; font-size: var(--text-sm); }
+  .row.compact.selected::before { top: 6px; bottom: 6px; }
+  .line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+  .compact .line { gap: 6px; }
+  /* Zero-specificity reset, so .glyph sizes win as they do in the app's scoped CSS. */
+  :where(.row) :where(button) { all: unset; flex: none; cursor: default; }
+  svg { display: block; flex: none; }
+  .check { display: grid; place-items: center; width: 17px; height: 17px; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px; color: transparent; }
+  .compact .check { width: 15px; height: 15px; border-radius: 4px; }
+  .check.done { background: var(--done-check); border-color: var(--done-check); color: var(--surface); }
+  .check svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+  .title { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .compact .title { flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .row.done .title { color: var(--text-muted); }
+  .glyph { display: flex; width: var(--glyph); height: var(--glyph); color: var(--text-faint); }
+  .glyph svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .hit { padding: 3px; margin: -3px; border-radius: var(--radius); }
+  .hit:hover { background: var(--surface-hover); }
+  .priority circle { stroke: none; }
+  .priority[data-p="low"] circle { fill: var(--priority-low); }
+  .priority[data-p="med"] circle { fill: var(--priority-med); }
+  .priority[data-p="high"] circle { fill: var(--priority-high); }
+  .priority[data-p="none"] circle { stroke: var(--text-faint); fill: none; }
+  .row.done .priority:not([data-p="none"]) circle { opacity: .5; }
+  .quiet { opacity: 0; transition: opacity var(--motion-fast) var(--ease); color: var(--text-muted); }
+  .row:hover .quiet, .row.selected .quiet { opacity: 1; }
+  .quiet:hover { color: var(--text); }
+  .trail { margin-left: auto; display: flex; gap: var(--space-3); align-items: center; }
+  .delete:hover { color: var(--error); }
+
+  /* ---- Option A: colored ink, in place ---- */
+  [data-opt="a"] .link.blocked { color: var(--link-blocked); }
+  [data-opt="a"] .link.linked { color: var(--link-linked); }
+  [data-opt="a"] .link.blocked svg, [data-opt="a"] .link.linked svg { stroke-width: 1.6px; }
+
+  /* ---- Option B: tinted disc ---- */
+  [data-opt="b"] .link { width: 20px; height: 20px; padding: 3px; margin: -3px 0; border-radius: 999px; }
+  [data-opt="b"] .link.blocked { color: var(--link-blocked); background: color-mix(in srgb, var(--link-blocked) 14%, transparent); }
+  [data-opt="b"] .link.linked { color: var(--link-linked); background: color-mix(in srgb, var(--link-linked) 13%, transparent); }
+  [data-opt="b"] .link.blocked:hover { background: color-mix(in srgb, var(--link-blocked) 22%, transparent); }
+  [data-opt="b"] .link.linked:hover { background: color-mix(in srgb, var(--link-linked) 21%, transparent); }
+  [data-opt="b"] .link.none:hover { background: var(--surface-hover); }
+  [data-opt="b"] .compact .link { width: 18px; height: 18px; padding: 2.5px; }
+
+  /* ---- Option C: count chip, like the subtasks count ---- */
+  [data-opt="c"] .link { width: auto; height: auto; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 4px; margin: -1px 0; border-radius: 5px; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  [data-opt="c"] .link svg { width: var(--glyph); height: var(--glyph); }
+  [data-opt="c"] .link:hover { background: var(--surface-hover); }
+  [data-opt="c"] .link.blocked { color: var(--link-blocked); }
+  [data-opt="c"] .link.linked { color: var(--link-linked); }
+  [data-opt="c"] .link.none { padding: 3px; margin: -3px; }
+
+  .row.done .link.blocked, .row.done .link.linked { opacity: .5; }
+  .row.done .link.blocked:hover, .row.done .link.linked:hover { opacity: .8; }
+
+  /* Popover (mirrors Popover + LinkPopover) */
+  .popover {
+    position: fixed; z-index: 4; width: 300px; background: var(--surface); border-radius: 10px;
+    box-shadow: var(--popover-shadow); padding: 8px; font-size: var(--text-sm);
+    animation: pop var(--motion-fast) var(--ease);
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(-2px); } }
+  .kinds { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--bg); margin-bottom: 6px; }
+  .kinds button { all: unset; flex: 1; text-align: center; padding: 3px 0; border-radius: 5px; color: var(--text-muted); cursor: default; }
+  .kinds button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: var(--card-shadow); font-weight: 550; }
+  .kinds button .sw { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .popover input { all: unset; display: block; width: 100%; padding: 5px 6px; border-bottom: 1px solid var(--separator); margin-bottom: 4px; color: var(--text); }
+  .popover input::placeholder { color: var(--text-faint); }
+  .cands { list-style: none; margin: 0; padding: 0; max-height: 210px; overflow: auto; }
+  .cands li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 6px; border-radius: 5px; cursor: default; }
+  .cands li.active { background: var(--surface-hover); }
+  .cands li .role { font-size: 11.5px; color: var(--accent); white-space: nowrap; }
+  .cands li .day { font-size: 11.5px; color: var(--text-faint); white-space: nowrap; }
+  .empty { padding: 6px; color: var(--text-faint); }
+
+  /* Side info */
+  .side { font-size: var(--text-sm); color: var(--text-muted); }
+  .side .box { background: var(--surface); border-radius: 10px; box-shadow: var(--card-shadow); padding: 10px 12px; margin-bottom: var(--space-3); }
+  .side h3 { margin: 0 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+  .side table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  .side td { padding: 2px 0; white-space: nowrap; }
+  .side td:last-child { text-align: right; }
+  .sw2 { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+  .bad { color: var(--error); font-weight: 600; }
+  .log { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; min-height: 1.4em; }
+  .hints { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: var(--space-3) 0 0 10px; font-size: 11.5px; color: var(--text-muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Link glyphs: three options</h1>
+  <p class="lede">
+    Click a row's link glyph to open the link popover (the same one as <kbd>l</kbd>). Rows with no
+    links show a faint chain only on hover or when selected. Choose a task in the popover to link
+    it; choose it again to unlink. Use <kbd>↑</kbd><kbd>↓</kbd>, <kbd>l</kbd>, <kbd>Esc</kbd> and
+    <kbd>Tab</kbd> (switches the kind). Try light and dark, and the palettes.
+  </p>
+
+  <div class="controls">
+    <div><span class="ctl-label">Option</span><span class="seg" id="opt-seg">
+      <button data-v="a">A · Colored ink</button><button data-v="b">B · Tinted disc</button><button data-v="c">C · Count chip</button>
+    </span></div>
+    <div><span class="ctl-label">Palette</span><span class="seg" id="pal-seg">
+      <button data-v="rose-blue">Rose + blue</button><button data-v="red-teal">Red + teal</button><button data-v="crimson-violet">Crimson + violet</button>
+    </span></div>
+    <div><span class="ctl-label">Theme</span><span class="seg" id="theme-seg">
+      <button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button>
+    </span></div>
+  </div>
+
+  <div class="option-card" id="desc"></div>
+
+  <div class="stage" id="stage">
+    <div>
+      <div class="pane-title">Day list · Tuesday, Dec 1</div>
+      <ul class="list" id="list" role="listbox" aria-label="Tasks"></ul>
+      <div class="hints"><span><kbd>↑</kbd><kbd>↓</kbd> select</span><span><kbd>l</kbd> link</span><span><kbd>Esc</kbd> close</span></div>
+    </div>
+    <div class="side">
+      <div class="pane-title">Week cell (compact)</div>
+      <div class="cell"><ul class="list" id="cell"></ul></div>
+      <p style="margin:6px 10px 14px">An unselected compact row shows no link glyph; select one to see it.</p>
+    </div>
+    <div class="side">
+      <div class="box">
+        <h3>Contrast (≥ 3:1)</h3>
+        <table id="contrast"></table>
+      </div>
+      <div class="box">
+        <h3>Last action</h3>
+        <div class="log" id="log">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="pop-root"></div>
+
+<script>
+(() => {
+  const ICON = {
+    blocked: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="M3.65 10.35l6.7-6.7"/></svg>',
+    linked: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M6 8a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.6.6M8 6a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.6-.6"/></svg>',
+    check: '<svg viewBox="0 0 14 14"><path d="M3 7.5 6 10.5 11 4"/></svg>',
+    dot: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4"/></svg>',
+    trash: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5"/></svg>',
+  };
+  const OPTIONS = {
+    a: { name: "A · Colored ink", palette: "rose-blue",
+      text: "The glyph stays exactly where it is today, after the title, and only gains color: a rose slashed circle for blocked and a blue chain for linked. The glyph itself is the button.",
+      pros: ["Smallest change: same shapes, same place, same size", "No new chrome; meets “quiet glyphs, never badges”", "Done rows dim like the priority dot"],
+      cons: ["Still a 14px stroke: color helps, but it's the least eye-catching", "Hit area is the shared 3px pad (20px)"] },
+    b: { name: "B · Tinted disc", palette: "red-teal",
+      text: "The glyph sits on a soft tinted disc of its own color (like a quiet status chip without text). Blocked reads as a small red token at a glance; linked as a teal one. The disc darkens on hover.",
+      pros: ["Most noticeable without text: the tint is a larger color field", "Clear click target (20px disc)", "Shape + tint + name: never color alone"],
+      cons: ["Heavier: a filled shape beside the title competes a little with the text (tenet 11)", "The disc next to a high-priority red dot is the busiest combination"] },
+    c: { name: "C · Count chip", palette: "crimson-violet",
+      text: "The glyph becomes a chip like the subtasks count: icon plus a number. Blocked shows the unfinished blockers (⊘ 2); linked shows how many links the task has (chain 3). Same hover tint as the count.",
+      pros: ["Most informative: you see how many without hovering", "Reuses the existing .count look, so it feels native", "Wide, easy click target"],
+      cons: ["Adds digits to rows, bending “glyphs, never badges with text”", "Widest: can push titles in narrow week cells"] },
+  };
+
+  const DAYS = { mon: "Mon", tue: "Today", wed: "Wed", thu: "Thu" };
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const state = {
+    opt: hash.get("opt") || "a", palette: hash.get("pal") || "rose-blue", theme: hash.get("theme") || "system",
+    tasks: [
+      { id: 1, title: "Ship the release notes", p: "high", done: false, day: "tue" },
+      { id: 2, title: "Review PR #41", p: "none", done: false, day: "tue" },
+      { id: 3, title: "Book flights to Lisbon", p: "med", done: false, day: "tue" },
+      { id: 4, title: "Renew passport", p: "none", done: false, day: "wed" },
+      { id: 5, title: "Write the quarterly report", p: "low", done: false, day: "tue" },
+      { id: 6, title: "Call the bank about the card", p: "med", done: true, day: "tue" },
+      { id: 7, title: "Plan the team offsite", p: "none", done: false, day: "tue" },
+      { id: 8, title: "Fix flaky e2e spec", p: "high", done: false, day: "thu" },
+    ],
+    // dep = the dependent task; pre = the prerequisite. kind: blocks | depends
+    links: [
+      { dep: 1, pre: 2, kind: "blocks" },
+      { dep: 1, pre: 8, kind: "blocks" },
+      { dep: 3, pre: 4, kind: "depends" },
+      { dep: 6, pre: 5, kind: "depends" },
+    ],
+    selected: null, // { id, pane }
+    pop: null,      // { id, pane, kind, q, active }
+  };
+  const byId = (id) => state.tasks.find((t) => t.id === id);
+  const linksOf = (id) => state.links.filter((l) => l.dep === id || l.pre === id);
+  const blockers = (id) => state.links.filter((l) => l.dep === id && l.kind === "blocks" && !byId(l.pre).done);
+  const stateOf = (id) => (blockers(id).length ? "blocked" : linksOf(id).length ? "linked" : "none");
+  const visibleRows = () => state.tasks.filter((t) => t.day === "tue");
+
+  const log = (s) => (document.getElementById("log").textContent = s);
+
+  function glyphHtml(t, pane) {
+    const st = stateOf(t.id);
+    const nb = blockers(t.id).length, nl = linksOf(t.id).length;
+    const name = st === "blocked" ? `Blocked by ${nb} task${nb > 1 ? "s" : ""}` : st === "linked" ? `Linked to ${nl} task${nl > 1 ? "s" : ""}` : "Link";
+    const tip = `${name}: click to link (l)`;
+    const quiet = st === "none" ? " quiet" : "";
+    const count = state.opt === "c" && st !== "none" ? `<span>${st === "blocked" ? nb : nl}</span>` : "";
+    const icon = st === "blocked" ? ICON.blocked : ICON.linked;
+    return `<button type="button" class="glyph hit link ${st}${quiet}" data-link="${t.id}" data-pane="${pane}" aria-label="${name}" title="${tip}" aria-haspopup="dialog" aria-expanded="${state.pop && state.pop.id === t.id && state.pop.pane === pane}" tabindex="-1">${icon}${count}</button>`;
+  }
+
+  function rowHtml(t, pane) {
+    const compact = pane === "cell";
+    const sel = state.selected && state.selected.id === t.id && state.selected.pane === pane;
+    const full = !compact || sel;
+    const pr = t.p !== "none" || full ? `<button type="button" class="glyph hit priority${t.p === "none" ? " quiet" : ""}" data-p="${t.p}" tabindex="-1" aria-label="Priority">${ICON.dot}</button>` : "";
+    const link = full ? glyphHtml(t, pane) : "";
+    const trail = full ? `<span class="trail"><button type="button" class="glyph hit quiet delete" tabindex="-1" aria-label="Delete" title="Delete (⌘⌫)">${ICON.trash}</button></span>` : "";
+    return `<li class="row${compact ? " compact" : ""}${sel ? " selected" : ""}${t.done ? " done" : ""}" role="option" aria-selected="${sel}" data-row="${t.id}" data-pane="${pane}" id="row-${pane}-${t.id}">
+      <div class="line">
+        <span class="check${t.done ? " done" : ""}">${ICON.check}</span>
+        ${pr}
+        <span class="title">${t.title}</span>
+        ${link}${trail}
+      </div></li>`;
+  }
+
+  function render() {
+    const rows = visibleRows();
+    document.getElementById("list").innerHTML = rows.map((t) => rowHtml(t, "list")).join("");
+    document.getElementById("cell").innerHTML = rows.map((t) => rowHtml(t, "cell")).join("");
+    document.querySelectorAll("#stage").forEach((s) => (s.dataset.opt = state.opt));
+    renderPop();
+  }
+
+  function renderDesc() {
+    const o = OPTIONS[state.opt];
+    document.getElementById("desc").innerHTML = `<h2>${o.name}</h2><p>${o.text}</p>
+      <div class="tradeoffs"><div><b>For</b><ul>${o.pros.map((x) => `<li>${x}</li>`).join("")}</ul></div>
+      <div><b>Against</b><ul>${o.cons.map((x) => `<li>${x}</li>`).join("")}</ul></div></div>`;
+  }
+
+  // ---- Popover ----
+  function candidates() {
+    const p = state.pop;
+    const q = p.q.trim().toLowerCase();
+    return state.tasks.filter((t) => t.id !== p.id && !t.done && t.title.toLowerCase().includes(q));
+  }
+  function linkBetween(a, b) {
+    return state.links.find((l) => (l.dep === a && l.pre === b) || (l.dep === b && l.pre === a));
+  }
+  function roleOf(p, c) {
+    const l = linkBetween(p.id, c.id);
+    if (!l) return "";
+    if (l.dep === p.id) return l.kind === "blocks" ? "blocked by" : "depends on";
+    return l.kind === "blocks" ? "blocks" : "needed by";
+  }
+  function choose(c) {
+    const p = state.pop;
+    const want = p.kind === 0 ? "blocks" : "depends";
+    const existing = linkBetween(p.id, c.id);
+    if (existing && existing.dep === p.id && existing.kind === want) {
+      state.links = state.links.filter((l) => l !== existing);
+      log(`Unlinked “${c.title}”`);
+    } else {
+      state.links = state.links.filter((l) => l !== existing);
+      state.links.push({ dep: p.id, pre: c.id, kind: want });
+      log(`${byId(p.id).title} → ${p.kind === 0 ? "blocked by" : "depends on"} “${c.title}”`);
+    }
+    p.q = ""; p.active = 0;
+    render();
+    const inp = document.querySelector(".popover input");
+    if (inp) inp.focus();
+  }
+
+  function renderPop() {
+    const root = document.getElementById("pop-root");
+    const p = state.pop;
+    if (!p) { root.innerHTML = ""; return; }
+    const anchor = document.getElementById(`row-${p.pane}-${p.id}`);
+    if (!anchor) { closePop(); return; }
+    const cs = candidates();
+    p.active = Math.min(p.active, Math.max(cs.length - 1, 0));
+    const hadFocus = document.activeElement && document.activeElement.closest && document.activeElement.closest(".popover");
+    root.innerHTML = `<div class="popover" role="dialog" aria-label="Link ${byId(p.id).title}">
+      <div class="kinds" role="radiogroup" aria-label="Link kind">
+        <button role="radio" aria-checked="${p.kind === 0}" data-kind="0"><span class="sw" style="background:var(--link-blocked)"></span>Blocked by</button>
+        <button role="radio" aria-checked="${p.kind === 1}" data-kind="1"><span class="sw" style="background:var(--link-linked)"></span>Depends on</button>
+      </div>
+      <input role="combobox" aria-label="Find a task" placeholder="Find a task…" value="${p.q.replace(/"/g, "&quot;")}" />
+      <ul class="cands" role="listbox" aria-label="Candidates">
+        ${cs.length ? cs.map((c, i) => `<li role="option" data-cand="${c.id}" class="${i === p.active ? "active" : ""}"><span>${c.title}</span>${roleOf(p, c) ? `<span class="role">${roleOf(p, c)}</span>` : `<span class="day">${DAYS[c.day]}</span>`}</li>`).join("") : `<li class="empty">No matching tasks</li>`}
+      </ul></div>`;
+    const el = root.firstElementChild;
+    const r = anchor.getBoundingClientRect();
+    const h = el.offsetHeight;
+    let top = r.bottom + 4;
+    if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 4);
+    const left = Math.min(Math.max(8, r.left + (p.pane === "cell" ? 0 : 28)), innerWidth - el.offsetWidth - 8);
+    el.style.top = top + "px"; el.style.left = left + "px";
+    const inp = el.querySelector("input");
+    if (hadFocus || p.fresh) { inp.focus(); inp.setSelectionRange(p.q.length, p.q.length); p.fresh = false; }
+  }
+  function openPop(id, pane) {
+    state.selected = { id, pane };
+    state.pop = { id, pane, kind: 0, q: "", active: 0, fresh: true };
+    log(`Opened link popover on “${byId(id).title}”`);
+    render();
+  }
+  function closePop(why) {
+    if (!state.pop) return;
+    state.pop = null;
+    if (why) log(why);
+    render();
+  }
+
+  // Outside press closes, except a press on the open row's own glyph: its click toggles it
+  // closed instead (otherwise pointerdown closes and the click would reopen it).
+  addEventListener("pointerdown", (e) => {
+    if (!state.pop) return;
+    if (e.target.closest(".popover")) return;
+    const g = e.target.closest("[data-link]");
+    if (g && +g.dataset.link === state.pop.id && g.dataset.pane === state.pop.pane) return;
+    closePop("Closed (outside press)");
+  }, true);
+
+  document.addEventListener("click", (e) => {
+    const k = e.target.closest("[data-kind]");
+    if (k) { state.pop.kind = +k.dataset.kind; render(); document.querySelector(".popover input").focus(); return; }
+    const c = e.target.closest("[data-cand]");
+    if (c) { choose(byId(+c.dataset.cand)); return; }
+    const g = e.target.closest("[data-link]");
+    if (g) {
+      e.stopPropagation();
+      const id = +g.dataset.link, pane = g.dataset.pane;
+      if (state.pop && state.pop.id === id && state.pop.pane === pane) closePop("Closed (glyph clicked again)");
+      else openPop(id, pane);
+      return;
+    }
+    const row = e.target.closest("[data-row]");
+    if (row && !e.target.closest(".priority, .delete")) {
+      const id = +row.dataset.row, pane = row.dataset.pane;
+      if (state.pop && (state.pop.id !== id || state.pop.pane !== pane)) state.pop = null;
+      state.selected = { id, pane };
+      render();
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    if (e.target.matches(".popover input")) { state.pop.q = e.target.value; state.pop.active = 0; renderPop(); }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (state.pop) {
+      const cs = candidates();
+      if (e.key === "Escape") { e.preventDefault(); closePop("Closed (Esc): focus back on the row"); return; }
+      if (e.key === "Tab") { e.preventDefault(); state.pop.kind = 1 - state.pop.kind; renderPop(); return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); state.pop.active = Math.min(state.pop.active + 1, cs.length - 1); renderPop(); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); state.pop.active = Math.max(state.pop.active - 1, 0); renderPop(); return; }
+      if (e.key === "Enter") { e.preventDefault(); if (cs[state.pop.active]) choose(cs[state.pop.active]); return; }
+      return;
+    }
+    const rows = visibleRows();
+    const pane = state.selected ? state.selected.pane : "list";
+    const i = state.selected ? rows.findIndex((t) => t.id === state.selected.id) : -1;
+    if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); state.selected = { id: rows[Math.min(i + 1, rows.length - 1)].id, pane }; render(); }
+    else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); state.selected = { id: rows[Math.max(i - 1, 0)].id, pane }; render(); }
+    else if (e.key === "l" && !e.shiftKey && state.selected) { e.preventDefault(); openPop(state.selected.id, state.selected.pane); }
+    else if (e.key === "Escape") { state.selected = null; render(); }
+  });
+
+  // ---- Contrast readout ----
+  function parse(c) {
+    const m = c.match(/rgba?\(([^)]+)\)/);
+    if (m) { const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 }; }
+    const h = c.trim().replace("#", "");
+    return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16), a: 1 };
+  }
+  const resolve = (v) => { const d = document.createElement("div"); d.style.color = `var(${v})`; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return parse(c); };
+  const over = (fg, bg) => ({ r: fg.r * fg.a + bg.r * (1 - fg.a), g: fg.g * fg.a + bg.g * (1 - fg.a), b: fg.b * fg.a + bg.b * (1 - fg.a), a: 1 });
+  const lum = ({ r, g, b }) => { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  function renderContrast() {
+    const bg = resolve("--bg"), surf = resolve("--surface");
+    const sel = over(resolve("--surface-selected"), bg), hov = over(resolve("--surface-hover"), bg);
+    const rows = [];
+    for (const [label, tok] of [["Blocked", "--link-blocked"], ["Linked", "--link-linked"]]) {
+      const c = resolve(tok);
+      const vals = [["page", bg], ["selected", sel], ["hover", hov], ["cell", surf]].map(([n, b]) => [n, ratio(c, b)]);
+      const min = Math.min(...vals.map((v) => v[1]));
+      rows.push(`<tr><td><span class="sw2" style="background:var(${tok})"></span>${label}</td><td class="${min < 3 ? "bad" : ""}">min ${min.toFixed(1)}:1</td></tr>`);
+    }
+    const ph = resolve("--priority-high"), lb = resolve("--link-blocked");
+    const dist = Math.hypot(ph.r - lb.r, ph.g - lb.g, ph.b - lb.b);
+    rows.push(`<tr><td>Blocked vs high-priority dot</td><td>Δ ${dist.toFixed(0)}</td></tr>`);
+    document.getElementById("contrast").innerHTML = rows.join("");
+  }
+
+  // ---- Controls ----
+  function seg(id, key, after) {
+    const s = document.getElementById(id);
+    const sync = () => s.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === state[key]));
+    s.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state[key] = b.dataset.v; after && after(); sync(); apply(); });
+    sync();
+    return sync;
+  }
+  let syncPal;
+  function apply() {
+    const r = document.documentElement;
+    r.dataset.palette = state.palette;
+    if (state.theme === "system") delete r.dataset.theme; else r.dataset.theme = state.theme;
+    renderDesc(); render();
+    requestAnimationFrame(renderContrast);
+  }
+  seg("opt-seg", "opt", () => { state.palette = OPTIONS[state.opt].palette; syncPal && syncPal(); });
+  syncPal = seg("pal-seg", "palette");
+  seg("theme-seg", "theme");
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", apply);
+  addEventListener("resize", renderPop);
+  apply();
+})();
+</script>
+</body>
+</html>

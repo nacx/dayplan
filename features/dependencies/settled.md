@@ -1,0 +1,15 @@
+- [spec] Link popover picker: type-to-filter over unfinished tasks from any day, searched by the core; links work across days — user choice, links are useless if limited to one day.
+- [spec] The selected task is the dependent: popover kinds are "Blocked by…" and "Depends on…"; the expanded row shows Blocked by, Blocks, Depends on, Needed by — user choice.
+- [spec] Blocked tasks still count toward the Dock badge (badge unchanged) — blocked is still today's work.
+- [spec] Blocked is informational only: blocked tasks can still be started, completed, edited — no friction (tenets 5, 7).
+- [spec] Links to/from a deleted task are hidden and ignored (no blocking) while it is deleted; undoing the delete restores them and the blocked state — user choice.
+- [spec] At most one link between two tasks (either direction, either kind); linking again with another kind/direction replaces it in one undo step; self-links rejected — user choice.
+- [spec] Glyphs: blocked glyph on tasks with an unfinished blocker; a quiet link glyph on tasks with any other live link; at most one per row, blocked wins — user choice.
+- [spec] `l` opens the link popover on the selected task — user choice (no collision with today-list/drag-reorder keys).
+- [spec] Spec wording: expand is Shift+Enter (Space now cycles status, TaskList.svelte:360), not Space — corrected in design, no AC change.
+- [design] AC-19 revised to an indirect cycle (A→B→C, C disabled on A) — the original direct case (A blocks B, B disabled on A) contradicts the settled replace rule: linking A blocked by B replaces A→B, so no cycle. Found by the API critic.
+- [design] LinkKind values read from the dependent (`LINK_KIND_BLOCKED_BY`, `LINK_KIND_DEPENDS_ON`); LinkTasksRequest names the other end `prerequisite_task_id` — the same word never flips direction between request and read model.
+- [design] SearchLinkCandidates: page_size clamped (never rejected) to 20, no page token — recorded as a bounded type-ahead exception in ADR 0017; candidate tasks carry empty notes.
+- [design] Extract TaskStore.#loadRange (start/cover/#resync) so `related` survives a resync.
+- [design] Design approved as is, including the AC-19 revision and ADR 0017 (refines 0011/0013), written to docs/adr in the contracts slice.
+- [learn] Promoted all recommended items: conventions (enum direction + clamp, bounded type-ahead, peer-ID NOT_FOUND exception, cancelled calls at Debug, ADR refs not in proto, Svelte I/O effects, E2E practice, harness list), project.md ADR numbering, architecture runtime (task links), abstractions entries, 3 project learnings. Dropped: global UI-freshness learning, proto comment-width lint, benchmark naming, make breaking in worktrees.

@@ -1,0 +1,9 @@
+- [spec] Size small, lean spec format. Reason: one component, no API or data change.
+- [spec] Clicking the notes glyph toggles the row exactly like the disclosure: it selects the row, expands it with the caret in the notes, and a second click collapses it with the notes saved. Reason: user choice, one behaviour on two targets.
+- [spec] Rows without notes still show no notes glyph, so there is no "add notes" affordance. Reason: user choice, keeps glyphs quiet.
+- [spec] The glyph is clickable wherever it is shown: the list, the wide week column, and a selected compact calendar row. Compact unselected rows are unchanged. Reason: user choice.
+- [spec] The glyph is not a Tab stop, like the other row glyphs. Keyboard parity is the existing Shift+Enter. Reason: tenets (keyboard parity already exists) and the existing glyph pattern.
+- [design] Visual option A (Quiet button) chosen: faint at rest and when open, hover pad + text colour on direct hover, tooltip 'Notes (⇧↩)'. Reason: user choice; quietest, reuses the priority-dot hover pattern.
+- [build] The reorder-perf @perf e2e budget failure (33–34 vs 32) also fails on the parent commit under concurrent load. It is not caused by this feature and is accepted. Reason: the dataset has no notes; pre-existing flake.
+- [build] If the glyph is clicked while the row's title is being edited, the click commits the title through the existing Shift+Enter path (`end("notes")`), and `mousedown` is prevented while editing. This settles the design risk. Reason: the priority dot comes back when the edit ends, shifts the layout, and moves the glyph out from under the pointer. The behaviour matches the spec's edge case.
+- [build] The e2e flake in priority.spec.ts "Cmd+Z undoes a run of p presses" (the reload races an in-flight request) is not caused by this feature. It passes alone. Reason: unrelated to the notes glyph.

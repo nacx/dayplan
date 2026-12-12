@@ -1,0 +1,444 @@
+<title>Dayplan Swipe Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: the app window mock on the left, the option picker and controls beside it; stacks on narrow screens.
+   Tokens copied from dayplan ui/src/styles/tokens.css so the options look like the app. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-sm: 13px; --text-md: 14px; --text-lg: 18px; --text-xl: 22px;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+  --radius: 6px; --radius-row: 8px; --radius-bar: 14px; --grid-gap: 6px;
+  --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+  --bg: #f4f4f5; --surface: #ffffff; --page: #e9e9ec;
+  --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --window-shadow: 0 0 0 1px rgb(0 0 0 / 8%), 0 20px 50px -12px rgb(0 0 0 / 30%);
+  --surface-weekend: #fafafa; --surface-hover: rgb(0 0 0 / 3.5%); --surface-selected: rgb(242 84 27 / 9%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --accent-ink: #ffffff; --focus: rgb(242 84 27 / 45%);
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141416; --surface: #202024; --page: #0c0c0d;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --window-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 20px 50px -12px rgb(0 0 0 / 70%);
+    --surface-weekend: #1b1b1e; --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --accent-ink: #141416; --focus: rgb(255 122 69 / 50%);
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141416; --surface: #202024; --page: #0c0c0d;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --window-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 20px 50px -12px rgb(0 0 0 / 70%);
+  --surface-weekend: #1b1b1e; --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --accent-ink: #141416; --focus: rgb(255 122 69 / 50%);
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  color-scheme: dark;
+}
+.rm { --motion-fast: 0ms; --motion: 0ms; }
+
+html, body { overscroll-behavior-x: none; }
+body {
+  background: var(--page); color: var(--text); font: var(--text-md)/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 40px;
+}
+.layout { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 24px; align-items: start; }
+@media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+h1 { font-size: var(--text-xl); font-weight: 600; margin: 0 0 4px; text-wrap: balance; }
+.lede { color: var(--text-muted); margin: 0 0 16px; max-width: 70ch; }
+
+/* ---------- app window mock ---------- */
+.window { background: var(--bg); border-radius: 12px; box-shadow: var(--window-shadow); overflow: hidden; display: flex; flex-direction: column; height: 600px; min-width: 0; }
+.titlebar { display: flex; gap: 8px; padding: 12px 14px 0; }
+.titlebar i { width: 12px; height: 12px; border-radius: 50%; background: var(--separator); }
+.bar { margin: 10px auto 0; width: min(560px, calc(100% - 32px)); background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--bar-shadow); padding: 8px 14px; color: var(--text-faint); font-size: var(--text-sm); }
+.head { display: flex; align-items: center; gap: var(--space-3); padding: 14px 20px 8px; }
+.head .label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); font-weight: 600; }
+.head .label.big { font-size: var(--text-xl); text-transform: none; letter-spacing: 0; color: var(--text); }
+.head .label .yr { color: var(--text-muted); font-weight: 400; }
+.head .spacer { flex: 1; }
+.iconbtn { border: 0; background: none; color: var(--text-muted); width: 26px; height: 26px; border-radius: var(--radius); font: 16px/1 var(--font); cursor: pointer; }
+.iconbtn:hover { background: var(--surface-hover); color: var(--text); }
+.iconbtn:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.tabs { display: flex; gap: 2px; }
+.tab { border: 0; background: none; color: var(--text-muted); width: 26px; height: 24px; border-radius: var(--radius); cursor: pointer; display: grid; place-items: center; }
+.tab[aria-selected="true"] { background: var(--surface-selected); color: var(--accent); }
+.tab svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+
+.vp { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.track { position: absolute; inset: 0; will-change: transform; }
+.pane { position: absolute; top: 0; bottom: 0; width: 100%; overflow: auto; overscroll-behavior: contain; }
+.pane.prev { left: -100%; } .pane.cur { left: 0; } .pane.next { left: 100%; }
+.track:not(.neighbours) .pane.prev, .track:not(.neighbours) .pane.next { visibility: hidden; }
+
+/* list */
+.list { max-width: 720px; margin: 0 auto; padding: 0 20px 24px; }
+.list h2 { font-size: var(--text-xl); font-weight: 600; margin: 4px 0 8px; }
+.row { display: flex; align-items: center; gap: var(--space-3); padding: 7px 10px; border-radius: var(--radius-row); }
+.row:hover { background: var(--surface-hover); }
+.check { width: 14px; height: 14px; flex: none; border: 1.5px solid var(--text-faint); border-radius: 50%; }
+.row.done .check { background: var(--accent); border-color: var(--accent); opacity: .6; }
+.row.done .t { color: var(--text-muted); }
+.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.p1 { background: var(--priority-low); } .p2 { background: var(--priority-med); } .p3 { background: var(--priority-high); }
+.hints { color: var(--text-faint); font-size: 12px; padding: 14px 10px 0; display: flex; gap: 14px; flex-wrap: wrap; }
+kbd { display: inline-block; min-width: 18px; padding: 2px 5px; border: 1px solid var(--separator); border-radius: 4px; font: 500 11px/1.2 var(--mono); text-align: center; color: var(--text-muted); }
+
+/* week */
+.week { display: flex; gap: 8px; padding: 0 14px 14px; height: 100%; box-sizing: border-box; }
+.col { flex: 1 1 0; min-width: 0; padding: 8px 6px; border-radius: var(--radius-row); }
+.col.focus { flex-grow: 3.2; background: var(--surface); box-shadow: var(--bar-shadow); }
+.col h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); display: flex; gap: 6px; }
+.col.today h3 { color: var(--accent); }
+.col .row { padding: 3px 4px; gap: 6px; font-size: 12.5px; }
+.col.focus .row { padding: 6px 8px; font-size: var(--text-md); }
+
+/* month */
+.month { padding: 0 14px 14px; }
+.wd { display: grid; grid-template-columns: repeat(5, 1fr) .7fr .7fr; gap: var(--grid-gap); font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; padding: 0 4px 4px; }
+.mgrid { display: grid; grid-template-columns: repeat(5, 1fr) .7fr .7fr; gap: var(--grid-gap); }
+.card { background: var(--surface); border-radius: var(--radius-row); box-shadow: var(--card-shadow); padding: 5px 6px; min-height: 70px; min-width: 0; }
+.card.we { background: var(--surface-weekend); }
+.card.out { background: none; box-shadow: inset 0 0 0 1px var(--separator); color: var(--text-faint); }
+.card.today { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.card .n { font-size: 12px; font-weight: 600; }
+.card.today .n { color: var(--accent); }
+.card .row { padding: 1px 2px; gap: 5px; font-size: 11.5px; }
+.card .check { width: 11px; height: 11px; }
+
+/* option C: the edge hint */
+.hint { position: absolute; top: 50%; display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; background: var(--surface); box-shadow: var(--bar-shadow); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; pointer-events: none; opacity: 0; translate: 0 -50%; }
+.hint.right { right: 12px; } .hint.left { left: 12px; }
+.hint.armed { background: var(--accent); color: var(--accent-ink); }
+
+/* ---------- side panel ---------- */
+.panel { display: grid; gap: 16px; min-width: 0; }
+.box { background: var(--bg); border-radius: 10px; padding: 14px; box-shadow: var(--card-shadow); display: grid; gap: 10px; }
+.box h2 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.opts { display: grid; gap: 8px; }
+.opt { text-align: left; border: 0; background: var(--surface); color: var(--text); border-radius: var(--radius-row); padding: 10px 12px; cursor: pointer; box-shadow: var(--card-shadow); font: inherit; display: grid; gap: 2px; }
+.opt b { font-weight: 600; }
+.opt span { color: var(--text-muted); font-size: var(--text-sm); }
+.opt[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.opt[aria-pressed="true"] b { color: var(--accent); }
+.tradeoffs { font-size: var(--text-sm); color: var(--text-muted); margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.tradeoffs strong { color: var(--text); font-weight: 600; }
+.ctl { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: var(--text-sm); }
+.ctl input[type=range] { width: 140px; accent-color: var(--accent); }
+.ctl select { font: inherit; background: var(--surface); color: var(--text); border: 1px solid var(--separator); border-radius: var(--radius); padding: 3px 6px; }
+.ctl input[type=checkbox] { accent-color: var(--accent); }
+.sim { display: flex; gap: 6px; flex-wrap: wrap; }
+.sim button { font: inherit; font-size: var(--text-sm); border: 1px solid var(--separator); background: var(--surface); color: var(--text); padding: 5px 9px; border-radius: var(--radius); cursor: pointer; }
+.sim button:hover { background: var(--surface-hover); }
+.readout { font: 12px/1.5 var(--mono); color: var(--text-muted); background: var(--surface); border-radius: var(--radius); padding: 8px 10px; white-space: pre; overflow-x: auto; font-variant-numeric: tabular-nums; }
+.note { font-size: 12px; color: var(--text-muted); margin: 0; }
+</style>
+
+<div class="layout">
+  <main style="min-width:0">
+    <h1>Swipe between days, weeks and months</h1>
+    <p class="lede">Swipe sideways with two fingers on the trackpad over the window below, the way you would in Dayplan. ←/→ and ‹ › move too. Pick an option on the right. Every option uses the same gesture rules: one swipe moves one page, mostly vertical swipes scroll as usual, and the page changes once the swipe passes the threshold.</p>
+    <div class="window" id="app">
+      <div class="titlebar"><i></i><i></i><i></i></div>
+      <div class="bar">Add a task, or / to filter</div>
+      <div class="head">
+        <span class="label" id="label"></span>
+        <span class="spacer"></span>
+        <button class="iconbtn" id="prevBtn" aria-label="Previous">‹</button>
+        <button class="iconbtn" id="todayBtn" aria-label="Today" style="width:auto;padding:0 8px;font-size:12px">Today</button>
+        <button class="iconbtn" id="nextBtn" aria-label="Next">›</button>
+        <div class="tabs" role="tablist" aria-label="View">
+          <button class="tab" role="tab" data-view="list" title="List view (L)"><svg viewBox="0 0 14 14"><path d="M2 3.5h10M2 7h10M2 10.5h10"/></svg></button>
+          <button class="tab" role="tab" data-view="week" title="Week view (w)"><svg viewBox="0 0 14 14"><rect x="1.5" y="2" width="11" height="10" rx="1.5"/><path d="M5.2 2v10M8.8 2v10"/></svg></button>
+          <button class="tab" role="tab" data-view="month" title="Month view (m)"><svg viewBox="0 0 14 14"><rect x="1.5" y="2" width="11" height="10" rx="1.5"/><path d="M1.5 5.5h11M1.5 8.8h11M5.2 5.5v6.5M8.8 5.5v6.5"/></svg></button>
+        </div>
+      </div>
+      <div class="vp" id="vp">
+        <div class="track" id="track">
+          <div class="pane prev"></div><div class="pane cur"></div><div class="pane next"></div>
+        </div>
+        <div class="hint left" id="hintL"></div>
+        <div class="hint right" id="hintR"></div>
+      </div>
+    </div>
+  </main>
+
+  <aside class="panel">
+    <section class="box">
+      <h2>Option</h2>
+      <div class="opts" id="opts">
+        <button class="opt" data-opt="A"><b>A · Follow and snap</b><span>The page moves with your fingers. The neighbouring page slides in beside it, like Calendar.</span></button>
+        <button class="opt" data-opt="B"><b>B · Nudge, then slide</b><span>The page leans a few pixels towards the swipe. Past the threshold the new page slides in.</span></button>
+        <button class="opt" data-opt="C"><b>C · Edge hint</b><span>The page stays still. A pill at the edge names where you're going and fills when you'll get there.</span></button>
+      </div>
+      <ul class="tradeoffs" id="tradeoffs"></ul>
+    </section>
+    <section class="box">
+      <h2>Try it</h2>
+      <div class="ctl"><label for="thr">Threshold</label><span><input type="range" id="thr" min="30" max="200" step="5" value="80"> <span id="thrv">80</span> px</span></div>
+      <div class="ctl"><label for="gap">Pause that ends a swipe</label><span><input type="range" id="gap" min="20" max="200" step="5" value="60"> <span id="gapv">60</span> ms</span></div>
+      <div class="ctl"><label for="view">View</label><select id="view"><option value="list">List · day</option><option value="week">Week</option><option value="month">Month</option></select></div>
+      <div class="ctl"><label for="rm">Reduced motion</label><input type="checkbox" id="rm"></div>
+      <div class="ctl"><label for="theme">Theme</label><select id="theme"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+      <div class="ctl"><label for="keysAnim">←/→ and ‹ › use the same transition</label><input type="checkbox" id="keysAnim" checked></div>
+      <p class="note">No trackpad? These play a recorded-style swipe with momentum:</p>
+      <div class="sim">
+        <button data-sim="1">Swipe → next</button><button data-sim="-1">Swipe → previous</button><button data-sim="2">Three quick swipes</button><button data-sim="0.6">Short swipe</button><button data-sim="v">Diagonal, mostly vertical</button>
+      </div>
+      <div class="readout" id="readout">waiting for a swipe…</div>
+    </section>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const NOW = new Date(2026, 11, 1); // Tuesday, like the e2e clock
+  const AXIS = 6;  // px travelled before the axis locks
+  const $ = (s) => document.querySelector(s);
+  const app = $('#app'), vp = $('#vp'), track = $('#track');
+  const panes = { prev: track.children[0], cur: track.children[1], next: track.children[2] };
+  const hints = { 1: $('#hintR'), [-1]: $('#hintL') };
+  const st = { view: 'list', focus: new Date(NOW), opt: 'A', thr: 80, gap: 60, keysAnim: true };
+  try { const o = localStorage.getItem('swipe-opt'); if (o && 'ABC'.includes(o)) st.opt = o; } catch {}
+
+  // ---------- days ----------
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const addMonths = (d, n) => { const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate(); return new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last)); };
+  const monday = (d) => addDays(d, -((d.getDay() + 6) % 7));
+  const same = (a, b) => a.toDateString() === b.toDateString();
+  const fmt = (d, o) => d.toLocaleDateString('en-US', o);
+  function step(d, dir) {
+    if (st.view === 'month') return addMonths(d, dir);
+    return addDays(d, st.view === 'week' ? 7 * dir : dir);
+  }
+  function label(d) {
+    if (st.view === 'list') return { big: false, html: fmt(d, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · ' + tasks(d).filter(t => !t.done).length + ' open' };
+    if (st.view === 'week') { const m = monday(d), s = addDays(m, 6); return { big: true, html: fmt(m, { month: 'short', day: 'numeric' }) + ' – ' + fmt(s, { month: 'short', day: 'numeric' }) + ' <span class="yr">' + s.getFullYear() + '</span>' }; }
+    return { big: true, html: fmt(d, { month: 'long' }) + ' <span class="yr">' + d.getFullYear() + '</span>' };
+  }
+  function shortLabel(d) {
+    if (st.view === 'list') return same(d, NOW) ? 'Today' : fmt(d, { weekday: 'short', month: 'short', day: 'numeric' });
+    if (st.view === 'week') { const m = monday(d); return 'Week of ' + fmt(m, { month: 'short', day: 'numeric' }); }
+    return fmt(d, { month: 'long', year: 'numeric' });
+  }
+
+  // ---------- sample tasks (deterministic per day) ----------
+  const TITLES = ['Review the Q1 roadmap draft', 'Reply to Marta about the offsite', 'Book dentist appointment', 'Write release notes for 0.4', 'Fix flaky calendar e2e test', 'Groceries: coffee, oats, lemons', 'Call the bank about the card', 'Prepare the 1:1 agenda', 'Read the WebKit gesture notes', 'Water the plants', 'Pay the electricity bill', 'Sketch the onboarding flow', 'Renew the passport', 'Plan the weekend hike', 'Update the design tokens doc', 'Send invoice #2041', 'Back up the photo library', 'Pick up the parcel'];
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+  const cache = new Map();
+  function tasks(d) {
+    const k = d.toDateString(); if (cache.has(k)) return cache.get(k);
+    const r = rng(d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate());
+    const n = 2 + Math.floor(r() * 6), out = [];
+    for (let i = 0; i < n; i++) out.push({ t: TITLES[Math.floor(r() * TITLES.length)], p: Math.floor(r() * 4), done: d < NOW && r() < 0.7 });
+    cache.set(k, out); return out;
+  }
+  const row = (x) => `<div class="row${x.done ? ' done' : ''}"><span class="check"></span><span class="t">${x.t}</span>${x.p ? `<span class="dot p${x.p}"></span>` : ''}</div>`;
+
+  // ---------- pages ----------
+  function page(d) {
+    if (st.view === 'list') {
+      const name = same(d, NOW) ? 'Today' : fmt(d, { weekday: 'long' });
+      return `<div class="list"><h2>${name}</h2>${tasks(d).map(row).join('')}<div class="hints"><span><kbd>←</kbd><kbd>→</kbd> or swipe: day</span><span><kbd>t</kbd> today</span><span><kbd>n</kbd> new task</span></div></div>`;
+    }
+    if (st.view === 'week') {
+      const m = monday(d); let cols = '';
+      for (let i = 0; i < 7; i++) { const x = addDays(m, i); const ts = tasks(x);
+        cols += `<div class="col${same(x, d) ? ' focus' : ''}${same(x, NOW) ? ' today' : ''}"><h3>${fmt(x, { weekday: 'short' })} ${x.getDate()}${same(x, d) ? '' : ` <span>${ts.filter(t => !t.done).length}</span>`}</h3>${ts.map(row).join('')}</div>`; }
+      return `<div class="week">${cols}</div>`;
+    }
+    const first = new Date(d.getFullYear(), d.getMonth(), 1); let x = monday(first), cells = '';
+    const lastWeek = monday(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+    while (x <= addDays(lastWeek, 6)) { const out = x.getMonth() !== d.getMonth(); const we = x.getDay() % 6 === 0;
+      cells += `<div class="card${out ? ' out' : ''}${we && !out ? ' we' : ''}${same(x, NOW) ? ' today' : ''}"><div class="n">${x.getDate() === 1 ? fmt(x, { month: 'short' }) + ' ' : ''}${x.getDate()}</div>${out ? '' : tasks(x).slice(0, 3).map(row).join('')}</div>`; x = addDays(x, 1); }
+    return `<div class="month"><div class="wd"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div><div class="mgrid">${cells}</div></div>`;
+  }
+  function render() {
+    const l = label(st.focus); $('#label').className = 'label' + (l.big ? ' big' : ''); $('#label').innerHTML = l.html;
+    panes.cur.innerHTML = page(st.focus);
+    if (st.opt === 'A') { panes.prev.innerHTML = page(step(st.focus, -1)); panes.next.innerHTML = page(step(st.focus, 1)); }
+    track.classList.toggle('neighbours', st.opt === 'A');
+    document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.view === st.view)));
+    $('#view').value = st.view;
+  }
+
+  // ---------- motion helpers ----------
+  const reduced = () => app.classList.contains('rm');
+  const ms = (name) => reduced() ? 0 : parseFloat(getComputedStyle(app).getPropertyValue(name)) || 0;
+  const EASE = 'cubic-bezier(0.2, 0, 0, 1)';
+  let running = null; // the commit animation, finished early when a new page change starts
+  function finishRunning() { if (running) { running.finish(); running = null; } }
+  function anim(el, frames, dur) { if (!dur) return null; const a = el.animate(frames, { duration: dur, easing: EASE, fill: 'none' }); return a; }
+
+  // ---------- the three options ----------
+  // Each option: track(dx, dir, progress) while the gesture is live; commit(dir, fromGesture); cancel(); reset().
+  const W = () => vp.clientWidth;
+  const options = {
+    A: {
+      track(dx) { if (reduced()) return; track.style.transform = `translateX(${-dx}px)`; },
+      commit(dir, live) {
+        finishRunning();
+        const from = live && !reduced() ? -parseFloat(track.style.transform.replace(/[^-\d.]/g, '') || 0) : 0;
+        st.focus = step(st.focus, dir);
+        const dur = ms('--motion');
+        if (!dur) { track.style.transform = ''; render(); return; }
+        // Animate the track from where the fingers left it to the neighbour, then re-centre on the new page.
+        track.style.transform = '';
+        const a = anim(track, [{ transform: `translateX(${-from}px)` }, { transform: `translateX(${-dir * W()}px)` }], dur);
+        running = a;
+        a.onfinish = () => { if (running === a) running = null; render(); };
+        const l = label(st.focus); $('#label').className = 'label' + (l.big ? ' big' : ''); $('#label').innerHTML = l.html;
+      },
+      cancel() { const cur = track.style.transform; track.style.transform = ''; anim(track, [{ transform: cur || 'none' }, { transform: 'none' }], ms('--motion')); },
+      reset() { track.style.transform = ''; }
+    },
+    B: {
+      track(dx, dir, p) { if (reduced()) return; const n = -dir * Math.min(1, p) * 14; panes.cur.style.transform = `translateX(${n}px)`; panes.cur.style.opacity = String(1 - 0.18 * Math.min(1, p)); },
+      commit(dir) {
+        finishRunning();
+        panes.cur.style.transform = ''; panes.cur.style.opacity = '';
+        st.focus = step(st.focus, dir); render();
+        running = anim(panes.cur, [{ transform: `translateX(${dir * 28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], ms('--motion'));
+      },
+      cancel() { const t = panes.cur.style.transform, o = panes.cur.style.opacity; panes.cur.style.transform = ''; panes.cur.style.opacity = ''; anim(panes.cur, [{ transform: t || 'none', opacity: o || 1 }, { transform: 'none', opacity: 1 }], ms('--motion-fast')); },
+      reset() { panes.cur.style.transform = ''; panes.cur.style.opacity = ''; }
+    },
+    C: {
+      track(dx, dir, p) {
+        const h = hints[dir], o = hints[-dir]; o.style.opacity = '0';
+        h.textContent = dir > 0 ? shortLabel(step(st.focus, 1)) + '  ›' : '‹  ' + shortLabel(step(st.focus, -1));
+        h.classList.toggle('armed', p >= 1);
+        h.style.opacity = String(Math.min(1, p * 1.4));
+        h.style.transform = reduced() ? 'none' : `translateX(${dir * (1 - Math.min(1, p)) * 28}px)`;
+      },
+      commit(dir, live) {
+        finishRunning();
+        const h = hints[dir];
+        if (!live) h.textContent = dir > 0 ? shortLabel(step(st.focus, 1)) + '  ›' : '‹  ' + shortLabel(step(st.focus, -1));
+        h.classList.add('armed'); h.style.transform = 'none';
+        st.focus = step(st.focus, dir); render();
+        const dur = ms('--motion-fast');
+        running = anim(panes.cur, [{ opacity: 0.25, transform: `translateX(${dir * 10}px)` }, { opacity: 1, transform: 'none' }], dur);
+        if (!dur) { h.style.opacity = '0'; h.classList.remove('armed'); return; }
+        h.style.opacity = '0';
+        const a = anim(h, [{ opacity: 1 }, { opacity: 0 }], ms('--motion') * 2);
+        if (a) a.onfinish = () => h.classList.remove('armed');
+      },
+      cancel() { for (const d of [1, -1]) { const h = hints[d]; const o = h.style.opacity; h.style.opacity = '0'; h.classList.remove('armed'); anim(h, [{ opacity: o || 0 }, { opacity: 0 }], ms('--motion-fast')); } },
+      reset() { for (const d of [1, -1]) { hints[d].style.opacity = '0'; hints[d].classList.remove('armed'); hints[d].style.transform = ''; } }
+    }
+  };
+  const opt = () => options[st.opt];
+
+  // ---------- the gesture (shared by every option) ----------
+  let g = null, endTimer = 0;
+  const show = (s) => { $('#readout').textContent = s; };
+  function onWheel(e) {
+    let dx = e.deltaX, dy = e.deltaY;
+    if (e.deltaMode === 1) { dx *= 16; dy *= 16; }
+    const now = performance.now();
+    const gap = g ? now - g.last : Infinity;
+    if (!g || gap > st.gap) { if (g) lastEndGap = gap; g = { dx: 0, dy: 0, axis: null, done: false, last: now, events: 0, maxGap: 0 }; }
+    else g.maxGap = Math.max(g.maxGap, gap);
+    g.last = now; g.events++;
+    clearTimeout(endTimer); endTimer = setTimeout(endGesture, st.gap);
+    if (!g.axis) {
+      g.dx += dx; g.dy += dy;
+      if (Math.abs(g.dx) + Math.abs(g.dy) >= AXIS) g.axis = Math.abs(g.dx) > Math.abs(g.dy) ? 'x' : 'y';
+      else { if (Math.abs(dx) > Math.abs(dy)) e.preventDefault(); return; }
+    } else { g.dx += dx; g.dy += dy; }
+    if (g.axis === 'y') { show(`axis y · vertical scroll as usual\nΔx ${g.dx.toFixed(0)}  Δy ${g.dy.toFixed(0)}`); return; }
+    e.preventDefault();
+    if (g.done) { show(`axis x · moved one page; ignoring the\nrest of this swipe (${g.events} events)\nlongest gap inside it: ${g.maxGap.toFixed(0)} ms\npause that started it: ${fmtGap(lastEndGap)}`); return; }
+    const dir = Math.sign(g.dx) || 1, p = Math.abs(g.dx) / st.thr;
+    opt().track(g.dx, dir, p);
+    show(`axis x · ${dir > 0 ? 'next' : 'previous'}\nΔx ${g.dx.toFixed(0)} / ${st.thr} px  (${Math.round(p * 100)}%)`);
+    if (p >= 1) { g.done = true; opt().commit(dir, true); }
+  }
+  // A swipe is one uninterrupted run of wheel events: finger movement, then momentum, one event per frame.
+  // Touching the trackpad again stops the momentum, so the next swipe always starts after a short pause.
+  let lastEndGap = Infinity;
+  const fmtGap = (x) => isFinite(x) ? x.toFixed(0) + ' ms' : 'first swipe';
+  function endGesture() {
+    if (g && g.axis === 'x' && !g.done) { opt().cancel(); show(`released before the threshold\nΔx ${g.dx.toFixed(0)} / ${st.thr} px: page stays`); }
+    g = null;
+  }
+  vp.addEventListener('wheel', onWheel, { passive: false });
+
+  // Synthetic swipes: a ramp up, then a decaying momentum tail, like a trackpad.
+  function simulate(kind) {
+    const r = vp.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const seq = [];
+    const swipe = (s, tail) => { for (let i = 0; i < 6; i++) seq.push([s * 26 * (i + 1) / 6, 0]); for (let i = 0; i < tail; i++) seq.push([s * 26 * Math.exp(-i / 7), 0]); };
+    // Touching the trackpad stops the momentum: a ~90 ms pause, then the next swipe.
+    if (kind === '2') { swipe(1, 10); seq.push('pause'); swipe(1, 10); seq.push('pause'); swipe(1, 30); }
+    else if (kind === 'v') { for (let i = 0; i < 24; i++) seq.push([i < 8 ? 2 : 0.8, 4 + 18 * Math.exp(-i / 8)]); }
+    else { const k = Number(kind); const s = Math.sign(k), amp = Math.abs(k);
+      const peak = amp < 1 ? 5 : 26;
+      for (let i = 0; i < 6; i++) seq.push([s * peak * (i + 1) / 6, (i % 2 ? 0.6 : -0.4)]);
+      if (amp >= 1) for (let i = 0; i < 30; i++) seq.push([s * peak * Math.exp(-i / 7), 0]); }
+    let i = 0; const tick = () => { if (i >= seq.length) return; if (seq[i] === 'pause') { i++; setTimeout(tick, 90); return; } const [dx, dy] = seq[i++];
+      vp.dispatchEvent(new WheelEvent('wheel', { deltaX: dx, deltaY: dy, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+      if (!(kind === 'v' && Math.abs(dy) > 0)) {} setTimeout(tick, 16); };
+    tick();
+  }
+
+  // ---------- controls ----------
+  function keyStep(dir) { if (st.keysAnim) opt().commit(dir, false); else { finishRunning(); opt().reset(); st.focus = step(st.focus, dir); render(); } }
+  $('#prevBtn').onclick = () => keyStep(-1);
+  $('#nextBtn').onclick = () => keyStep(1);
+  $('#todayBtn').onclick = () => { finishRunning(); st.focus = new Date(NOW); render(); };
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); keyStep(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); keyStep(1); }
+    else if (e.key === 't') { finishRunning(); st.focus = new Date(NOW); render(); }
+    else if (e.key === 'L' || e.key === 'w' || e.key === 'm') { st.view = { L: 'list', w: 'week', m: 'month' }[e.key]; render(); }
+  });
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => { st.view = t.dataset.view; finishRunning(); opt().reset(); render(); });
+  $('#view').onchange = (e) => { st.view = e.target.value; finishRunning(); opt().reset(); render(); };
+  $('#thr').oninput = (e) => { st.thr = Number(e.target.value); $('#thrv').textContent = st.thr; };
+  $('#gap').oninput = (e) => { st.gap = Number(e.target.value); $('#gapv').textContent = st.gap; };
+  $('#rm').onchange =(e) => app.classList.toggle('rm', e.target.checked);
+  $('#keysAnim').onchange = (e) => { st.keysAnim = e.target.checked; };
+  $('#theme').onchange = (e) => { if (e.target.value) document.documentElement.setAttribute('data-theme', e.target.value); else document.documentElement.removeAttribute('data-theme'); };
+  document.querySelectorAll('[data-sim]').forEach(b => b.onclick = () => simulate(b.dataset.sim));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { $('#rm').checked = true; app.classList.add('rm'); }
+
+  const TRADE = {
+    A: ['<strong>Most direct</strong> (tenet 4): the page is under your fingers, and you can see the neighbouring page before you commit.',
+        '<strong>Cost:</strong> renders the previous and next page off screen, which means up to 3× the rows in the month view. Today the views can\'t render a second, inert copy of a page (each one owns keys and drop targets), so this needs a new static page renderer and a perf check against the 50 ms view-switch budget. It is clearly the largest build.',
+        'The page commits at the threshold while your fingers are still moving, then finishes the slide on its own (160 ms).',
+        'Reduced motion: nothing follows. The page switches instantly at the threshold.'],
+    B: ['<strong>Lightest</strong>: renders one page, as today. The lean gives feedback in the first frame.',
+        'The new page slides in 28 px with a fade over 160 ms, the same motion family as row moves.',
+        '<strong>Cost:</strong> you only see where you\'re going once you get there.',
+        'Reduced motion: no lean, no slide. The page switches instantly at the threshold.'],
+    C: ['<strong>Calmest</strong>: the content never moves while you swipe, so a stray sideways nudge can\'t disturb reading.',
+        'The pill names the destination ("Wed, Dec 2", "Week of Dec 7") and fills with the accent when releasing will get you there. On commit the content fades in from 10 px (120 ms).',
+        '<strong>Cost:</strong> adds a floating element (minimal chrome, tenet 7), and the gesture feels less like moving the page.',
+        'Reduced motion: the pill fades in place, and the page switches instantly.']
+  };
+  function pick(o) {
+    st.opt = o; try { localStorage.setItem('swipe-opt', o); } catch {}
+    document.querySelectorAll('.opt').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.opt === o)));
+    $('#tradeoffs').innerHTML = TRADE[o].map(x => `<li>${x}</li>`).join('');
+    finishRunning(); for (const k in options) options[k].reset(); render();
+  }
+  document.querySelectorAll('.opt').forEach(b => b.onclick = () => pick(b.dataset.opt));
+  pick(st.opt);
+})();
+</script>

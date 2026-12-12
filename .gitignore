@@ -1,0 +1,8 @@
+# software factory: machine-local state, never shared (managed by factory.py)
+sessions/
+features/*/events.jsonl
+features/*/agents/
+features/*/herdr.json
+features/*/.usage-cache.json
+*.local.md
+*.local.json

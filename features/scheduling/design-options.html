@@ -1,0 +1,752 @@
+<title>Dayplan Scheduling Looks</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one working day list in a mock Dayplan window with the date popover live, an option
+   switcher above, and the trade-offs plus a compact week cell beside it. Tokens are the app's
+   own (ui/src/styles/tokens.css). */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-sm: 13px; --text-md: 14px; --text-lg: 18px; --line: 1.45;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px;
+  --radius: 6px; --radius-row: 8px; --glyph: 14px; --glyph-stroke: 1.5px;
+  --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1); --grace: 600ms;
+
+  --page: #e7e7ea; --bg: #f4f4f5; --surface: #ffffff;
+  --window-shadow: 0 0 0 1px rgb(0 0 0 / 7%), 0 18px 48px -12px rgb(0 0 0 / 25%);
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --surface-hover: rgb(0 0 0 / 3.5%); --surface-selected: rgb(242 84 27 / 9%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --done-check: #c55e3c; --focus: rgb(242 84 27 / 45%);
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0b0b0d; --bg: #141416; --surface: #202024;
+    --window-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 18px 48px -12px rgb(0 0 0 / 70%);
+    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0b0b0d; --bg: #141416; --surface: #202024;
+  --window-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 18px 48px -12px rgb(0 0 0 / 70%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+
+body {
+  background: var(--page); color: var(--text); font-family: var(--font);
+  font-size: var(--text-md); -webkit-font-smoothing: antialiased;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.page { max-width: 1080px; margin: 0 auto; display: grid; gap: 22px; }
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px; }
+h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.lede { margin: 4px 0 0; color: var(--text-muted); max-width: 64ch; line-height: 1.5; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--separator); }
+.seg button { all: unset; padding: 6px 12px; border-radius: 7px; font-size: var(--text-sm); color: var(--text-muted); cursor: pointer; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 12%); }
+.seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 370px); gap: 24px; align-items: start; }
+@media (max-width: 880px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+kbd { display: inline-block; min-width: 18px; box-sizing: border-box; padding: 1px 5px; border: 1px solid var(--separator); border-radius: 4px; font: 500 11px/1.3 var(--mono); text-align: center; color: var(--text-muted); white-space: nowrap; }
+
+/* The mock app window */
+.window { background: var(--bg); border-radius: 12px; box-shadow: var(--window-shadow); overflow: hidden; min-width: 0; }
+.titlebar { display: flex; align-items: center; gap: 7px; padding: 11px 14px; }
+.titlebar i { width: 11px; height: 11px; border-radius: 50%; background: var(--text-faint); opacity: .55; }
+.day { padding: 6px 22px 2px; display: flex; align-items: baseline; gap: 8px; }
+.day h2 { margin: 0; font-size: var(--text-lg); font-weight: 650; }
+.day span { color: var(--text-muted); font-size: var(--text-sm); }
+.lists { padding: 6px 12px 8px; outline: none; user-select: none; -webkit-user-select: none; }
+.lists:focus-visible .row.selected { box-shadow: inset 0 0 0 1px var(--focus); }
+.sec-h { display: flex; gap: 8px; align-items: baseline; margin: 14px 10px 2px; padding-top: 10px; border-top: 1px solid var(--separator); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.sec-h span + span { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text-faint); }
+.sub { margin: 6px 10px 0; font-size: 11.5px; color: var(--text-faint); }
+.empty { margin: 4px 10px; font-size: var(--text-sm); color: var(--text-faint); }
+.legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; min-height: 18px; padding: 0 22px 10px; font-size: 12px; color: var(--text-muted); }
+.legend .dbg { color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+.hints { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 22px 14px; border-top: 1px solid var(--separator); font-size: 12px; color: var(--text-muted); }
+
+/* Rows: the app's row look */
+.row { position: relative; padding: 7px var(--space-3); border-radius: var(--radius-row); line-height: var(--line); }
+.row:hover { background: var(--surface-hover); }
+.row.selected { background: var(--surface-selected); }
+.row.done .title { color: var(--text-muted); }
+.row.done { animation: leave var(--motion) var(--ease) calc(var(--grace) - var(--motion)) forwards; }
+@keyframes leave { to { opacity: 0; } }
+.row.out { animation: out var(--motion-fast) var(--ease) forwards; }
+@keyframes out { to { opacity: 0; transform: translateY(6px); } }
+.arrive, .flash { animation: arrive var(--motion) var(--ease); }
+@keyframes arrive { from { opacity: 0; transform: translateY(-4px); } }
+.line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+:where(.row button) { all: unset; flex: none; cursor: pointer; }
+.row button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.check { display: grid; place-items: center; width: 17px; height: 17px; box-sizing: border-box; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px; color: transparent; transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+.check:hover { border-color: var(--accent); }
+.check[aria-checked="true"] { background: var(--done-check); border-color: var(--done-check); color: var(--surface); }
+.check[aria-checked="mixed"] { border-color: var(--accent); border-width: 1.75px; }
+.check[aria-checked="mixed"]::after { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent); }
+.check[aria-checked="mixed"] svg { display: none; }
+.check svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+.title { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.tag { flex: none; font-size: 11.5px; font-weight: 550; color: var(--accent); white-space: nowrap; }
+.glyph { display: flex; flex: none; width: var(--glyph); height: var(--glyph); color: var(--text-faint); }
+svg.i { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.prio circle { fill: var(--priority-med); stroke: none; }
+.push { margin-left: auto; }
+.quiet { display: flex; width: var(--glyph); height: var(--glyph); padding: 3px; margin: -3px; border-radius: var(--radius); color: var(--text-muted); opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
+.quiet:hover { background: var(--surface-hover); color: var(--text); }
+.row:hover .quiet, .row.selected .quiet { opacity: 1; }
+
+/* Option A: the cadence reads like the In progress tag, right after the title */
+.rep { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11.5px; font-weight: 550; color: var(--text-muted); white-space: nowrap; }
+.rep svg.i, .pill svg.i { width: 12px; height: 12px; }
+/* Option B: a soft pill, and the day chip at the trailing edge */
+.pill { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 0 7px 0 5px; border-radius: 999px; background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--separator); font-size: 11.5px; font-weight: 550; line-height: 18px; color: var(--text-muted); white-space: nowrap; }
+.row .chip { padding: 0 7px; border-radius: var(--radius); background: var(--surface-hover); font-size: 11.5px; line-height: 20px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.row .chip:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--separator); }
+/* Option C: the glyph by the title, the label in a right-aligned tabular column */
+.row .col { min-width: 76px; text-align: right; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .col:hover { color: var(--text); }
+
+/* The popover (Popover.svelte + LinkPopover.svelte) */
+.popover { position: fixed; z-index: 20; top: 0; left: 0; box-sizing: border-box; max-width: calc(100vw - 12px); padding: var(--space-2); border-radius: var(--radius-row); background: var(--surface); box-shadow: var(--popover-shadow); font-size: var(--text-sm); line-height: var(--line); outline: none; animation: appear var(--motion-fast) var(--ease); }
+@keyframes appear { from { opacity: 0; } }
+.pop-a { width: 240px; } .pop-b { width: 420px; } .pop-c { width: 286px; }
+.popover button { font: inherit; }
+.opt { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 4px var(--space-2); border-radius: var(--radius); color: var(--text); cursor: default; }
+.opt:hover { background: var(--surface-hover); }
+.opt:focus { background: var(--surface-selected); }
+.opt small { color: var(--text-muted); font-size: 12px; }
+.opt kbd, .sh kbd { margin-left: auto; color: var(--text-faint); }
+.opt[aria-expanded] small { color: var(--text-faint); }
+.sep { height: 1px; margin: 5px 2px; background: var(--separator); }
+.sh { display: flex; align-items: center; gap: 6px; padding: 4px var(--space-2) 2px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text-muted); }
+.now, .now2 { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
+.now svg.i, .now2 svg.i { width: 12px; height: 12px; }
+.rd { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-faint); }
+[aria-checked="true"] > .rd { box-shadow: inset 0 0 0 3px var(--accent); }
+.ed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px var(--space-2) 6px 22px; color: var(--text-muted); }
+.wds { display: inline-flex; gap: 2px; }
+.wds button, .step button, .nav { all: unset; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; font-size: 11px; font-weight: 600; color: var(--text-muted); cursor: pointer; }
+.wds button { box-shadow: inset 0 0 0 1px var(--separator); }
+.wds button[aria-pressed="true"] { background: var(--accent); color: var(--surface); box-shadow: none; }
+.step { display: inline-flex; align-items: center; border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--separator); }
+.step button { width: 20px; font-size: 13px; }
+.num { all: unset; box-sizing: border-box; width: 34px; padding: 1px 0; text-align: center; font-variant-numeric: tabular-nums; color: var(--text); border-radius: 4px; box-shadow: inset 0 0 0 1px var(--separator); }
+.step .num { box-shadow: none; width: 32px; }
+.num:focus { box-shadow: inset 0 0 0 1.5px var(--focus); }
+.num:disabled { color: var(--text-faint); }
+.set { all: unset; display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 1px 3px 1px 8px; border-radius: var(--radius); background: var(--surface-hover); color: var(--text); cursor: pointer; }
+.set[disabled] { color: var(--text-faint); cursor: default; }
+.popover button:focus-visible, .nav:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.opt:focus-visible { outline: none; }
+/* Month grid */
+.cal { padding: 2px 2px 4px; }
+.cal-h { display: flex; align-items: center; gap: 4px; padding: 2px 0 4px; }
+.cal-h b { font-weight: 600; margin-right: auto; padding-left: 4px; }
+.nav { font-size: 15px; }
+.nav:hover, .wds button:hover, .step button:hover { background: var(--surface-hover); color: var(--text); }
+.cal-w, .cal-r { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.cal-w span { text-align: center; font-size: 10.5px; font-weight: 600; color: var(--text-faint); }
+.cal-r + .cal-r, .cal-w + .cal-r { margin-top: 2px; }
+.cal-r button { all: unset; position: relative; display: grid; place-items: center; height: 25px; border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); cursor: pointer; }
+.cal-r button:hover { background: var(--surface-hover); }
+.cal-r button.past { color: var(--text-faint); }
+.cal-r button.today { color: var(--accent); font-weight: 700; }
+.cal-r button.cur { box-shadow: inset 0 0 0 1px var(--text-faint); }
+.cal-r button:focus { background: var(--surface-selected); outline: 2px solid var(--focus); outline-offset: -2px; }
+.cal-r button.dot::after { content: ""; position: absolute; bottom: 2px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
+/* B: two panes */
+.pb { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 196px); gap: 8px; }
+.pb .right { padding-left: 8px; border-left: 1px solid var(--separator); }
+.pb .ed { padding-left: 6px; }
+.hint { padding: 2px 4px; font-size: 11.5px; color: var(--text-muted); }
+@media (max-width: 480px) { .pb { grid-template-columns: minmax(0, 1fr); } .pb .right { border: 0; padding: 0; } }
+/* C: tabs and the sentence */
+.tabs { display: flex; gap: 2px; padding: 2px; margin-bottom: 4px; border-radius: var(--radius); background: var(--surface-hover); }
+.tabs button { all: unset; flex: 1; display: flex; justify-content: center; align-items: center; gap: 6px; padding: 2px var(--space-2); border-radius: var(--radius); color: var(--text-muted); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--separator); }
+.tabs kbd { padding: 0 4px; color: var(--text-faint); }
+.now2 { display: flex; margin: 2px var(--space-2) 6px; }
+.pres { display: flex; gap: 6px; padding: 0 var(--space-2); }
+.pre { all: unset; display: inline-flex; align-items: center; gap: 6px; padding: 2px 3px 2px 8px; border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--separator); cursor: pointer; }
+.pre:hover, .pre:focus { background: var(--surface-hover); }
+.pre kbd { color: var(--text-faint); }
+.sent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px var(--space-2) 2px; }
+.sent select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--separator); border-radius: var(--radius); padding: 1px 2px; }
+.sent kbd { margin-left: auto; color: var(--text-faint); }
+.next { padding: 4px var(--space-2); font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pf { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--separator); }
+.pf .opt { width: auto; }
+
+/* Side panel */
+aside { display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--surface); border-radius: 12px; padding: 16px 18px; box-shadow: 0 0 0 1px var(--separator); }
+.card h3 { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
+.card h4 { margin: 12px 0 0; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); font-weight: 600; }
+.kicker { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); font-weight: 600; }
+.card p { margin: 6px 0 0; line-height: 1.5; font-size: var(--text-sm); }
+.card ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.45; font-size: var(--text-sm); }
+.card li + li { margin-top: 3px; }
+.pro::marker { color: var(--done-check); } .con::marker { color: var(--text-faint); }
+.keys { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; margin-top: 6px; font-size: 12.5px; align-items: baseline; }
+.keys kbd { justify-self: start; }
+.keys span { color: var(--text-muted); }
+/* Compact week cells */
+.cells { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 8px; border-radius: 10px; background: var(--bg); }
+.cell { width: 170px; max-width: 100%; box-sizing: border-box; padding: 6px 4px; border-radius: var(--radius-row); background: var(--surface); box-shadow: var(--card-shadow); }
+.cell-h { display: flex; gap: 4px; padding: 0 6px 4px; font-size: 12px; color: var(--text-muted); }
+.cell-h b { color: var(--text); font-weight: 600; }
+.crow { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 5px; border-radius: 5px; font-size: 12px; line-height: 1.5; }
+.crow .ck { flex: none; width: 11px; height: 11px; box-sizing: border-box; border: 1.25px solid var(--text-faint); border-radius: 3.5px; }
+.crow .ck.ip { border-color: var(--accent); }
+.crow .ct { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crow .rep, .crow .pill { font-size: 10.5px; }
+.crow .pill { padding: 0 5px 0 3px; line-height: 15px; }
+.crow .rep svg.i, .crow .pill svg.i { width: 10px; height: 10px; }
+.crow .glyph { width: 11px; height: 11px; }
+.crow .col { flex: none; margin-left: auto; font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.note { margin-top: 8px; font-size: 12.5px; color: var(--text-muted); line-height: 1.45; }
+</style>
+
+<div class="page">
+  <header>
+    <div>
+      <h1>Scheduling looks for Dayplan</h1>
+      <p class="lede">Three takes on the date popover and the repeat label. The window is live: select with <kbd>j</kbd> <kbd>k</kbd>, press <kbd>d</kbd> for the date popover or <kbd>r</kbd> to land on its repeat section, <kbd>x</kbd> to complete (a recurring task's next one shows up a beat later), and <kbd>⌘Z</kbd> to undo. Today is Tue, Dec 1.</p>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Option">
+        <button id="oa" data-opt="a" aria-pressed="true">A · Menu</button>
+        <button id="ob" data-opt="b" aria-pressed="false">B · Calendar-first</button>
+        <button id="oc" data-opt="c" aria-pressed="false">C · Sentence</button>
+      </div>
+      <div class="seg" role="group" aria-label="Theme">
+        <button id="th-system" data-theme-set="system" aria-pressed="true">System</button>
+        <button id="th-light" data-theme-set="light" aria-pressed="false">Light</button>
+        <button id="th-dark" data-theme-set="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div class="window">
+      <div class="titlebar"><i></i><i></i><i></i></div>
+      <div class="day"><h2>Today</h2><span>Tue, Dec 1</span></div>
+      <div class="lists" id="lists" role="listbox" aria-label="Tasks" tabindex="0"></div>
+      <div class="legend" id="legend" role="status"></div>
+      <div class="hints"><span><kbd>j</kbd> <kbd>k</kbd> select</span><span><kbd>d</kbd> date</span><span><kbd>r</kbd> repeat</span><span><kbd>x</kbd> done</span><span><kbd>⌘Z</kbd> undo</span><span><kbd>⇧⌘Z</kbd> redo</span></div>
+    </div>
+    <aside>
+      <div class="card" id="about"></div>
+      <div class="card">
+        <div class="kicker">In a week cell</div>
+        <div class="cells" id="cells"></div>
+        <p class="note" id="cnote"></p>
+      </div>
+    </aside>
+  </div>
+</div>
+<div id="pop" class="popover" role="dialog" tabindex="-1" hidden></div>
+
+<script>
+"use strict";
+const DAY = 86400000, BASE = Date.UTC(2026, 11, 1);
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const MONF = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const WD = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const WDL = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const dt = (o) => new Date(BASE + o * DAY);
+const wd = (o) => (((o + 1) % 7) + 7) % 7;
+const dom = (o) => dt(o).getUTCDate();
+const fmt = (o) => WD[wd(o)] + ", " + MON[dt(o).getUTCMonth()] + " " + dom(o);
+const offOf = (y, m, d) => Math.round((Date.UTC(y, m, d) - BASE) / DAY);
+const monthInfo = (vm) => { const d = new Date(Date.UTC(2026, 11 + vm, 1)); const y = d.getUTCFullYear(), m = d.getUTCMonth();
+  return { first: offOf(y, m, 1), len: new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), name: MONF[m] + " " + y }; };
+const vmOf = (o) => { const d = dt(o); return (d.getUTCFullYear() - 2026) * 12 + d.getUTCMonth() - 11; };
+const nextMon = (v) => v + 7 - wd(v);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const REDUCE = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const svg = (p) => `<svg class="i" viewBox="0 0 14 14" aria-hidden="true">${p}</svg>`;
+const CHECK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 7.2 6 9.5l4.5-5"/></svg>';
+const REP = '<path d="M11.25 7.5A4.25 4.25 0 1 1 9.9 3.6"/><path d="M10.25 1.4v2.85H7.4"/>';
+const CAL = '<rect x="2.25" y="3" width="9.5" height="8.75" rx="1.75"/><path d="M2.25 6.25h9.5M5 1.75v2.5M9 1.75v2.5"/>';
+const CARRY = '<path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5"/>';
+const NOTES = '<path d="M3 4.5h8M3 7h8M3 9.5h5"/>';
+const glyph = (p, label, cls = "") => `<span class="glyph ${cls}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${svg(p)}</span>`;
+
+/* Cadences */
+const KINDS = [["daily", "Daily"], ["weekdays", "Weekdays"], ["weekly", "Weekly on…"], ["everyNd", "Every N days"], ["everyNw", "Every N weeks"], ["monthly", "Monthly on day"]];
+function matches(r, a, o) {
+  switch (r.kind) {
+    case "daily": return true;
+    case "weekdays": return wd(o) < 5;
+    case "weekly": return r.days.includes(wd(o));
+    case "everyNd": return (((o - a) % r.n) + r.n) % r.n === 0;
+    case "everyNw": { const p = 7 * r.n; return (((o - a) % p) + p) % p === 0; }
+    case "monthly": return dom(o) === Math.min(r.dom, monthInfo(vmOf(o)).len);
+  }
+  return false;
+}
+function nextOcc(r, a, after, count = 1) { const out = []; for (let o = after + 1; o < after + 900 && out.length < count; o++) if (matches(r, a, o)) out.push(o); return out; }
+function label(r) {
+  switch (r.kind) {
+    case "daily": return "daily";
+    case "weekdays": return "weekdays";
+    case "weekly": return r.days.slice().sort((x, y) => x - y).map((i) => WD[i]).join(" ");
+    case "everyNd": return "every " + r.n + "d";
+    case "everyNw": return "every " + r.n + "w";
+    case "monthly": return "monthly " + r.dom;
+  }
+  return "";
+}
+function norm(r) {
+  if (r && r.kind === "weekly") { const d = r.days.slice().sort((x, y) => x - y).join(); if (d === "0,1,2,3,4") return { kind: "weekdays" }; if (d === "0,1,2,3,4,5,6") return { kind: "daily" }; }
+  if (r && r.kind === "everyNd" && r.n === 1) return { kind: "daily" };
+  if (r && r.kind === "everyNw" && r.n === 1) return null;
+  return r;
+}
+function valid(r) {
+  if (!r) return false;
+  if (r.kind === "weekly") return r.days.length > 0;
+  if (r.kind === "everyNd") return r.n >= 1 && r.n <= 365;
+  if (r.kind === "everyNw") return r.n >= 2 && r.n <= 52;
+  if (r.kind === "monthly") return r.dom >= 1 && r.dom <= 31;
+  return true;
+}
+
+/* Tasks: day is an offset from today (Tue, Dec 1); a past day shows on today, carried over. */
+const START = { seq: 20, tasks: [
+  { id: "t1", title: "Reply to Marta about the offsite", day: -3, order: 1 },
+  { id: "t2", title: "Draft the Q1 roadmap", day: 0, order: 2, phase: "progress" },
+  { id: "t3", title: "Stand-up notes for the platform team", day: 0, order: 3, rule: { kind: "daily" }, anchor: -20 },
+  { id: "t4", title: "Water the plants", day: 0, order: 4, rule: { kind: "weekly", days: [0, 3] }, anchor: -1 },
+  { id: "t5", title: "Review Jordi's sync design doc", day: 0, order: 5, notes: "Focus on conflict handling." },
+  { id: "t6", title: "Book the dentist", day: 0, order: 6, prio: "medium" },
+  { id: "t7", title: "Pay the electricity bill", day: 1, order: 7 },
+  { id: "t8", title: "Team lunch at Can Culleretes", day: 6, order: 8 },
+].map((t) => Object.assign({ rule: null, anchor: 0, done: false, doneAt: 0, postpones: 0, phase: null, prio: null, notes: "" }, t)) };
+let S = JSON.parse(JSON.stringify(START));
+let OPT = "a", sel = "t1", order = [], msg = "", arrive = null, flash = null, pend = null;
+let U = [], R = [];
+const byId = (id) => S.tasks.find((t) => t.id === id);
+const vis = (t) => Math.max(t.day, 0);
+const snap = () => JSON.stringify(S);
+function push() { U.push(snap()); R = []; }
+function undo() { if (pend) { clearTimeout(pend); pend = null; } if (!U.length) return; R.push(snap()); S = JSON.parse(U.pop()); msg = "Undone"; render(); }
+function redo() { if (!R.length) return; U.push(snap()); S = JSON.parse(R.pop()); msg = "Redone"; render(); }
+
+const lists = document.getElementById("lists"), pop = document.getElementById("pop");
+
+/* Rows */
+function rowHtml(t) {
+  const r = t.rule && !t.done ? t.rule : null, lab = r ? label(r) : "", carried = t.day < 0 && !t.done;
+  let h = `<div class="row${t.done ? " done" : ""}${t.id === sel ? " selected" : ""}" role="option" id="row-${t.id}" data-id="${t.id}" aria-selected="${t.id === sel}"><div class="line">`;
+  h += `<button class="check" role="checkbox" aria-checked="${t.done ? "true" : t.phase === "progress" ? "mixed" : "false"}" aria-label="Complete" tabindex="-1" data-act="check">${CHECK}</button>`;
+  h += `<span class="title">${esc(t.title)}</span>`;
+  if (r && OPT === "c") h += glyph(REP, "Repeats " + lab);
+  if (t.prio) h += `<span class="glyph prio" role="img" aria-label="Priority ${t.prio}"><svg class="i" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4"/></svg></span>`;
+  if (t.phase === "progress" && !t.done) h += `<span class="tag">In progress</span>`;
+  if (r && OPT === "a") h += `<span class="rep lab" title="Repeats ${lab}">${svg(REP)}${lab}</span>`;
+  if (r && OPT === "b") h += `<span class="pill lab" title="Repeats ${lab}">${svg(REP)}${lab}</span>`;
+  if (carried) h += glyph(CARRY, "Carried over from " + WD[wd(t.day)]);
+  if (t.notes) h += glyph(NOTES, "Has notes");
+  h += `<span class="push"></span>`;
+  const cal = `<button class="quiet" data-act="date" tabindex="-1" aria-label="Schedule" title="Schedule (d)">${svg(CAL)}</button>`;
+  if (OPT === "a") h += cal;
+  if (OPT === "b") h += t.day !== 0 && !t.done ? `<button class="chip" data-act="date" tabindex="-1" aria-label="On ${fmt(t.day)}, schedule">${WD[wd(t.day)]} ${dom(t.day)}</button>` : cal;
+  if (OPT === "c") h += `<button class="col lab" data-act="repeat" tabindex="-1" aria-label="${r ? "Repeats " + lab + ", change" : "Repeat"}">${lab}</button>` + cal;
+  return h + "</div></div>";
+}
+function crow(t) {
+  const r = t.rule, l = r ? label(r) : "";
+  let h = `<div class="crow"><i class="ck${t.phase === "progress" ? " ip" : ""}"></i><span class="ct">${esc(t.title)}</span>`;
+  if (r) h += OPT === "a" ? `<span class="rep">${svg(REP)}${l}</span>` : OPT === "b" ? `<span class="pill">${svg(REP)}${l}</span>` : `<span class="glyph">${svg(REP)}</span><span class="col">${l}</span>`;
+  return h + "</div>";
+}
+const by = (a, b) => vis(a) - vis(b) || a.order - b.order;
+
+function render() {
+  const now = Date.now(), pi = order.indexOf(sel);
+  const shown = S.tasks.filter((t) => !t.done || now - t.doneAt < 600);
+  const today = shown.filter((t) => vis(t) === 0).sort(by), tom = shown.filter((t) => vis(t) === 1).sort(by), later = shown.filter((t) => vis(t) > 1).sort(by);
+  order = [...today, ...tom, ...later].map((t) => t.id);
+  if (!order.includes(sel)) sel = order[Math.max(0, Math.min(pi, order.length - 1))] || null;
+  let h = `<div role="group" aria-label="Today">${today.map(rowHtml).join("") || '<p class="empty">Nothing left today</p>'}</div>`;
+  h += `<div class="sec-h" id="h-tom"><span>Tomorrow</span><span>${fmt(1)}</span></div><div role="group" aria-labelledby="h-tom">${tom.map(rowHtml).join("") || '<p class="empty">Nothing yet</p>'}</div>`;
+  h += `<div class="sec-h" id="h-later"><span>Later</span></div><div role="group" aria-labelledby="h-later">`;
+  let last = null;
+  for (const t of later) { if (vis(t) !== last) { last = vis(t); h += `<div class="sub">${fmt(last)}</div>`; } h += rowHtml(t); }
+  if (!later.length) h += '<p class="empty">Nothing yet</p>';
+  lists.innerHTML = h + "</div>";
+  lists.setAttribute("aria-activedescendant", sel ? "row-" + sel : "");
+  if (arrive) { const el = document.getElementById("row-" + arrive); if (el) { el.classList.add("arrive"); el.scrollIntoView({ block: "nearest" }); } arrive = null; }
+  if (flash) { const el = document.querySelector("#row-" + flash + " .lab"); if (el) el.classList.add("flash"); flash = null; }
+  const pc = S.tasks.filter((t) => t.postpones > 0).map((t) => `${esc(t.title.split(" ").slice(0, 3).join(" "))} ×${t.postpones}`);
+  document.getElementById("legend").innerHTML = `<span>${msg}</span><span class="dbg">${pc.length ? "postponed: " + pc.join(" · ") : "postponed ×0"}</span>`;
+  const cell = (o) => `<div class="cell"><div class="cell-h"><b>${WD[wd(o)]}</b><span>${dom(o)}</span></div>${S.tasks.filter((t) => !t.done && vis(t) === o).sort(by).map(crow).join("")}</div>`;
+  document.getElementById("cells").innerHTML = cell(0) + cell(1);
+}
+function updateSel() {
+  for (const r of lists.querySelectorAll(".row")) { const on = r.dataset.id === sel; r.classList.toggle("selected", on); r.setAttribute("aria-selected", on); }
+  lists.setAttribute("aria-activedescendant", sel ? "row-" + sel : "");
+  const el = document.getElementById("row-" + sel); if (el) el.scrollIntoView({ block: "nearest" });
+}
+function step(d) { const i = order.indexOf(sel); const j = Math.max(0, Math.min(order.length - 1, i + d)); sel = order[j]; updateSel(); }
+
+/* Actions (each one undo step) */
+function moveTask(id, off) {
+  const t = byId(id); if (!t || t.done) return;
+  const v = vis(t), post = off > v;
+  push();
+  const i = order.indexOf(id), el = document.getElementById("row-" + id);
+  const commit = () => {
+    const tt = byId(id); if (!tt) return;
+    tt.day = off; if (post) tt.postpones++; tt.order = ++S.seq;
+    if (vis(tt) !== v) { const sameDay = order.filter((x) => x !== id && vis(byId(x)) === v); sel = order.slice(i + 1).find((x) => sameDay.includes(x)) || sameDay[sameDay.length - 1] || id; }
+    msg = `Moved to ${fmt(Math.max(off, 0))}${off < 0 ? " (past: stays on today, carried over)" : ""}${post ? " · postpone" : ""}`;
+    arrive = id; render();
+  };
+  if (el && !REDUCE && vis({ day: off }) !== v) { el.classList.add("out"); setTimeout(commit, 140); } else commit();
+}
+function setRule(id, rule) {
+  const t = byId(id); if (!t) return;
+  push(); t.rule = rule; t.anchor = vis(t);
+  msg = rule ? "Repeats " + label(rule) : "Stopped repeating"; flash = id; render();
+}
+function complete(id) {
+  const t = byId(id); if (!t) return;
+  push();
+  if (t.done) { t.done = false; msg = "Reopened"; render(); return; }
+  t.done = true; t.doneAt = Date.now(); msg = "Done"; render();
+  setTimeout(render, 640);
+  if (t.rule) pend = setTimeout(() => {
+    pend = null;
+    const d = byId(id); if (!d || !d.done) return;
+    const day = nextOcc(d.rule, d.anchor, Math.max(0, d.day))[0];
+    const n = Object.assign({}, d, { id: "o" + ++S.seq, day, order: ++S.seq, done: false, doneAt: 0, phase: null, postpones: 0 });
+    S.tasks.push(n); arrive = n.id; msg = `Done · next on ${fmt(day)}`; render();
+  }, 80);
+}
+
+/* The popover */
+let P = null;
+function draftFrom(t) {
+  const r = t.rule, v = vis(t);
+  const d = { kind: r ? r.kind : null, days: [wd(v)], nd: "3", nw: "2", dom: String(dom(v)), unit: "day", n: "1" };
+  if (r) {
+    if (r.kind === "weekly") { d.days = r.days.slice(); d.unit = "week"; }
+    if (r.kind === "weekdays") { d.days = [0, 1, 2, 3, 4]; d.unit = "week"; }
+    if (r.kind === "everyNd") { d.nd = d.n = String(r.n); }
+    if (r.kind === "everyNw") { d.nw = d.n = String(r.n); d.unit = "week"; }
+    if (r.kind === "monthly") { d.dom = String(r.dom); d.unit = "month"; }
+  }
+  return d;
+}
+function ruleAB() {
+  const d = P.dr;
+  switch (d.kind) {
+    case "daily": case "weekdays": return { kind: d.kind };
+    case "weekly": return norm({ kind: "weekly", days: d.days.slice() });
+    case "everyNd": return norm({ kind: "everyNd", n: parseInt(d.nd, 10) });
+    case "everyNw": return { kind: "everyNw", n: parseInt(d.nw, 10) };
+    case "monthly": return { kind: "monthly", dom: parseInt(d.dom, 10) };
+  }
+  return null;
+}
+function ruleC() {
+  const d = P.dr, n = parseInt(d.n, 10);
+  if (d.unit === "day") return n === 1 ? { kind: "daily" } : { kind: "everyNd", n };
+  if (d.unit === "week") return n === 1 ? norm({ kind: "weekly", days: d.days.slice() }) : { kind: "everyNw", n };
+  return { kind: "monthly", dom: parseInt(d.dom, 10) };
+}
+const draftRule = () => (OPT === "c" ? ruleC() : ruleAB());
+
+function openPop(id, sect) {
+  const t = byId(id); if (!t || t.done) return;
+  const row = document.getElementById("row-" + id); if (!row) return;
+  const v = vis(t);
+  P = { id, tab: sect === "cad" ? "repeat" : "date", grid: false, vm: vmOf(v), fd: v, dr: draftFrom(t) };
+  pop.className = "popover pop-" + OPT; pop.hidden = false;
+  pop.setAttribute("aria-label", "Schedule " + t.title);
+  let fk = "tom";
+  if (sect === "cad") fk = OPT === "c" ? "pre-d" : "cad-" + (P.dr.kind || "daily");
+  renderPop(fk);
+}
+function closePop() { if (!P) return; P = null; pop.hidden = true; pop.innerHTML = ""; lists.focus(); }
+function place() {
+  if (!P) return;
+  const a = document.getElementById("row-" + P.id); if (!a) return closePop();
+  const r = a.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  const left = Math.max(6, Math.min(r.left + 30, innerWidth - w - 6));
+  let top = r.bottom + 4;
+  if (top + h > innerHeight - 6 && r.top - h - 4 >= 6) top = r.top - h - 4;
+  pop.style.left = left + "px"; pop.style.top = top + "px";
+}
+const opt = (k, lab, sub, key, extra = "") => `<button class="opt" data-k="${k}" data-act="${k}"${extra}><span>${lab}</span>${sub ? `<small>${sub}</small>` : ""}<kbd>${key}</kbd></button>`;
+function quick(t) { const v = vis(t); return opt("tom", "Tomorrow", fmt(v + 1).replace(/^\w+, /, WD[wd(v + 1)] + " "), "t") + opt("nw", "Next week", WD[0] + " " + MON[dt(nextMon(v)).getUTCMonth()] + " " + dom(nextMon(v)), "n"); }
+function grid(t, dots, gkey) {
+  const mi = monthInfo(P.vm), v = vis(t);
+  let h = `<div class="cal"><div class="cal-h"><b id="cal-l">${mi.name}</b>${gkey ? "<kbd>g</kbd>" : ""}<button class="nav" data-act="prev" data-k="prev" aria-label="Previous month" tabindex="-1">‹</button><button class="nav" data-act="next" data-k="next" aria-label="Next month" tabindex="-1">›</button></div>`;
+  h += `<div role="grid" aria-labelledby="cal-l"><div class="cal-w" role="row">${"MTWTFSS".split("").map((c, i) => `<span role="columnheader" aria-label="${WDL[i]}">${c}</span>`).join("")}</div>`;
+  const cells = [];
+  for (let i = 0; i < wd(mi.first); i++) cells.push('<span role="gridcell"></span>');
+  for (let d = 0; d < mi.len; d++) {
+    const o = mi.first + d, f = o === P.fd;
+    const cls = [o < 0 && "past", o === 0 && "today", o === v && "cur", dots.has(o) && "dot"].filter(Boolean).join(" ");
+    cells.push(`<button role="gridcell" class="${cls}" data-act="day" data-off="${o}" data-k="${f ? "grid" : "gc"}" tabindex="${f ? 0 : -1}" aria-selected="${o === v}" aria-label="${fmt(o)}${o === 0 ? ", today" : ""}${dots.has(o) ? ", repeats" : ""}">${d + 1}</button>`);
+  }
+  while (cells.length % 7) cells.push('<span role="gridcell"></span>');
+  for (let i = 0; i < cells.length; i += 7) h += `<div class="cal-r" role="row">${cells.slice(i, i + 7).join("")}</div>`;
+  return h + "</div></div>";
+}
+const setBtn = (ok) => `<button class="set" data-act="set" data-k="set"${ok ? "" : " disabled"}>Set<kbd>↵</kbd></button>`;
+const stepper = (f) => `<span class="step"><button data-act="dec" data-f="${f}" aria-label="One less" tabindex="-1">−</button><input class="num" id="pop-${f}" data-k="${f}" data-f="${f}" inputmode="numeric" maxlength="3" autocomplete="off" value="${P.dr[f]}" aria-label="Every how many"><button data-act="inc" data-f="${f}" aria-label="One more" tabindex="-1">+</button></span>`;
+const wdToggles = () => `<span class="wds" role="group" aria-label="Days of the week">${"MTWTFSS".split("").map((c, i) => `<button data-act="wd" data-i="${i}" data-k="wd-${i}" aria-pressed="${P.dr.days.includes(i)}" aria-label="${WDL[i]}">${c}</button>`).join("")}</span>`;
+const domField = () => `<input class="num" id="pop-dom" data-k="dom" data-f="dom" inputmode="numeric" maxlength="2" autocomplete="off" value="${P.dr.dom}" aria-label="Day of the month">`;
+function editor(t) {
+  const k = P.dr.kind; let h = '<div class="ed">';
+  if (k === "daily") h += "Every day";
+  if (k === "weekdays") h += "Monday to Friday";
+  if (k === "weekly") h += wdToggles();
+  if (k === "everyNd") h += `Every ${stepper("nd")} days`;
+  if (k === "everyNw") h += `Every ${stepper("nw")} weeks, ${WD[wd(vis(t))]}`;
+  if (k === "monthly") h += `On day ${domField()}`;
+  return h + setBtn(valid(ruleAB())) + "</div>";
+}
+function cadList(t) {
+  const cur = t.rule;
+  let h = `<div class="sh"><span id="rep-l">Repeat</span><span class="now">${cur ? svg(REP) + label(cur) : "Not repeating"}</span></div><div role="radiogroup" aria-labelledby="rep-l">`;
+  KINDS.forEach(([k, lab], i) => {
+    const on = P.dr.kind === k, tab = on || (!P.dr.kind && i === 0);
+    h += `<button class="opt" role="radio" aria-checked="${on}" data-act="kind" data-kind="${k}" data-k="cad-${k}" tabindex="${tab ? 0 : -1}"><i class="rd"></i><span>${lab}</span><kbd>${i + 1}</kbd></button>`;
+    if (on && (OPT === "b" || i > 1)) h += editor(t);
+  });
+  h += "</div>";
+  if (cur) h += opt("stop", "Stop repeating", "", "s");
+  return h;
+}
+function previewDots(t) {
+  const v = vis(t), d = draftRule(), r = valid(d) ? d : t.rule;
+  if (!r) return new Set();
+  return new Set(nextOcc(r, r === t.rule ? t.anchor : v, v, 6));
+}
+function buildA(t) {
+  let h = quick(t) + opt("pick", "Pick date…", "", "g", ` aria-expanded="${P.grid}"`);
+  if (P.grid) h += grid(t, new Set(), false);
+  return h + '<div class="sep"></div>' + cadList(t);
+}
+function buildB(t) {
+  const dots = previewDots(t), r = valid(draftRule()) ? draftRule() : t.rule;
+  return `<div class="pb"><div class="left">${quick(t)}<div class="sep"></div>${cadList(t)}</div><div class="right">${grid(t, dots, true)}<div class="hint">${r ? `Dots: next ${dots.size} of ${svg(REP).replace('class="i"', 'class="i" style="width:11px;height:11px;vertical-align:-1px"')} ${label(r)}` : "Pick a cadence to see its days"}</div></div></div>`;
+}
+function buildC(t) {
+  const isD = P.tab === "date";
+  let h = `<div class="tabs" role="tablist" aria-label="Schedule"><button role="tab" id="tab-date" data-act="tab" data-tab="date" data-k="tab-date" aria-selected="${isD}" aria-controls="panel" tabindex="${isD ? 0 : -1}">Date<kbd>g</kbd></button><button role="tab" id="tab-repeat" data-act="tab" data-tab="repeat" data-k="tab-repeat" aria-selected="${!isD}" aria-controls="panel" tabindex="${isD ? -1 : 0}">Repeat<kbd>r</kbd></button></div><div id="panel" role="tabpanel" aria-labelledby="tab-${P.tab}">`;
+  if (isD) return h + quick(t) + '<div class="sep"></div>' + grid(t, new Set(), false) + "</div>";
+  const d = P.dr, cur = t.rule, r = ruleC(), ok = valid(r), v = vis(t), n = parseInt(d.n, 10);
+  h += `<div class="now2">${cur ? svg(REP) + "Repeats " + label(cur) : "Not repeating"}</div>`;
+  h += `<div class="pres"><button class="pre" data-act="pre-d" data-k="pre-d">Daily<kbd>d</kbd></button><button class="pre" data-act="pre-w" data-k="pre-w">Weekdays<kbd>w</kbd></button></div>`;
+  const pl = n === 1 ? "" : "s";
+  h += `<div class="sent"><span>Every</span><input class="num" id="pop-n" data-k="n" data-f="n" inputmode="numeric" maxlength="3" autocomplete="off" value="${d.unit === "month" ? "1" : d.n}" aria-label="Every how many"${d.unit === "month" ? " disabled" : ""}><select id="pop-unit" data-k="unit" aria-label="Unit"><option value="day"${d.unit === "day" ? " selected" : ""}>day${pl}</option><option value="week"${d.unit === "week" ? " selected" : ""}>week${pl}</option><option value="month"${d.unit === "month" ? " selected" : ""}>month</option></select><kbd>e</kbd></div>`;
+  if (d.unit === "week") h += `<div class="sent"><span>on</span>${n === 1 ? wdToggles() : `<span>${WDL[wd(v)]}s</span>`}</div>`;
+  if (d.unit === "month") h += `<div class="sent"><span>on day</span>${domField()}</div>`;
+  const msgC = ok ? `Next after this one: ${fmt(nextOcc(r, v, v)[0])}` : d.unit === "week" && n === 1 ? "Pick at least one day" : d.unit === "month" ? "Day 1 to 31" : d.unit === "week" ? "Every 1 to 52 weeks" : "Every 1 to 365 days";
+  h += `<div class="next" aria-live="polite">${msgC}</div>`;
+  h += `<div class="pf">${cur ? opt("stop", "Stop repeating", "", "s") : ""}${setBtn(ok)}</div>`;
+  return h + "</div>";
+}
+function renderPop(fk) {
+  const a = document.activeElement;
+  const pos = a && a.tagName === "INPUT" && pop.contains(a) ? a.selectionStart : null;
+  const t = byId(P.id);
+  pop.innerHTML = OPT === "a" ? buildA(t) : OPT === "b" ? buildB(t) : buildC(t);
+  const el = pop.querySelector(`[data-k="${fk}"]`) || pop.querySelector("button:not([disabled])");
+  if (el) { el.focus(); if (el.tagName === "INPUT") { const p = pos == null ? el.value.length : Math.min(pos, el.value.length); el.setSelectionRange(p, p); } }
+  place();
+}
+function applyRule(r) { const id = P.id; closePop(); setRule(id, r); }
+function applyDraft() { const r = draftRule(); if (valid(r)) applyRule(r); }
+function scheduleTo(off) { const id = P.id; closePop(); moveTask(id, off); }
+function editorKey() { const k = P.dr.kind; return k === "weekly" ? "wd-0" : k === "everyNd" ? "nd" : k === "everyNw" ? "nw" : k === "monthly" ? "dom" : "set"; }
+function chooseKind(k) {
+  if (OPT === "a" && (k === "daily" || k === "weekdays")) return applyRule({ kind: k });
+  P.dr.kind = k;
+  renderPop(OPT === "a" ? editorKey() : "cad-" + k);
+}
+function moveFocus(o) { P.fd = o; P.vm = vmOf(o); renderPop("grid"); }
+function shiftMonth(d) { const day = dom(P.fd); P.vm += d; const mi = monthInfo(P.vm); P.fd = mi.first + Math.min(day, mi.len) - 1; renderPop("grid"); }
+function goGrid() {
+  if (OPT === "a") P.grid = true;
+  if (OPT === "c") P.tab = "date";
+  renderPop("grid");
+}
+
+pop.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"); if (!b || !P) return;
+  const t = byId(P.id), v = vis(t), act = b.dataset.act;
+  switch (act) {
+    case "tom": return scheduleTo(v + 1);
+    case "nw": return scheduleTo(nextMon(v));
+    case "pick": P.grid = !P.grid; return renderPop(P.grid ? "grid" : "pick");
+    case "prev": return shiftMonth(-1);
+    case "next": return shiftMonth(1);
+    case "day": return scheduleTo(Number(b.dataset.off));
+    case "kind": return chooseKind(b.dataset.kind);
+    case "wd": { const i = Number(b.dataset.i), d = P.dr.days; P.dr.days = d.includes(i) ? d.filter((x) => x !== i) : d.concat(i); return renderPop("wd-" + i); }
+    case "dec": case "inc": {
+      const f = b.dataset.f, max = f === "nw" ? 52 : 365, min = f === "nw" ? 2 : 1;
+      P.dr[f] = String(Math.max(min, Math.min(max, (parseInt(P.dr[f], 10) || min) + (act === "inc" ? 1 : -1)))); return renderPop(f);
+    }
+    case "set": return applyDraft();
+    case "stop": return applyRule(null);
+    case "tab": P.tab = b.dataset.tab; return renderPop("tab-" + P.tab);
+    case "pre-d": return applyRule({ kind: "daily" });
+    case "pre-w": return applyRule({ kind: "weekdays" });
+  }
+});
+pop.addEventListener("input", (e) => {
+  const f = e.target.dataset.f; if (!f || !P) return;
+  P.dr[f] = e.target.value.replace(/\D/g, "");
+  renderPop(e.target.dataset.k);
+});
+pop.addEventListener("change", (e) => {
+  if (e.target.id !== "pop-unit" || !P) return;
+  P.dr.unit = e.target.value;
+  if (P.dr.unit === "month") P.dr.n = "1";
+  renderPop("unit");
+});
+pop.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (!P) return;
+  const k = e.key, tg = e.target, role = tg.getAttribute && tg.getAttribute("role");
+  if (k === "Escape") { e.preventDefault(); e.stopPropagation(); return closePop(); }
+  if (k === "Tab") {
+    const f = [...pop.querySelectorAll("button:not([disabled]),input:not([disabled]),select")].filter((x) => x.tabIndex >= 0);
+    const i = f.indexOf(tg);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    return;
+  }
+  if (tg.tagName === "INPUT" || tg.tagName === "SELECT") { if (k === "Enter") { e.preventDefault(); applyDraft(); } return; }
+  if (role === "gridcell") {
+    const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[k];
+    if (d) { e.preventDefault(); return moveFocus(P.fd + d); }
+    if (k === "PageUp" || k === "PageDown") { e.preventDefault(); return shiftMonth(k === "PageUp" ? -1 : 1); }
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (role === "radio" && (k === "ArrowDown" || k === "ArrowUp")) {
+    e.preventDefault();
+    const i = KINDS.findIndex((x) => x[0] === tg.dataset.kind), j = (i + (k === "ArrowDown" ? 1 : 5)) % 6;
+    P.dr.kind = KINDS[j][0]; return renderPop("cad-" + KINDS[j][0]);
+  }
+  if (role === "radio" && k === "Enter" && OPT === "b") { e.preventDefault(); return tg.dataset.kind === P.dr.kind ? applyDraft() : chooseKind(tg.dataset.kind); }
+  if (role === "tab" && (k === "ArrowLeft" || k === "ArrowRight")) { e.preventDefault(); P.tab = P.tab === "date" ? "repeat" : "date"; return renderPop("tab-" + P.tab); }
+  const t = byId(P.id), v = vis(t);
+  const go = (fn) => { e.preventDefault(); fn(); };
+  if (k === "t") return go(() => scheduleTo(v + 1));
+  if (k === "n") return go(() => scheduleTo(nextMon(v)));
+  if (k === "g") return go(goGrid);
+  if (k === "s" && t.rule) return go(() => applyRule(null));
+  if (OPT !== "c" && /^[1-6]$/.test(k)) return go(() => chooseKind(KINDS[Number(k) - 1][0]));
+  if (OPT === "c") {
+    if (k === "r") return go(() => { P.tab = "repeat"; renderPop("pre-d"); });
+    if (k === "d") return go(() => applyRule({ kind: "daily" }));
+    if (k === "w") return go(() => applyRule({ kind: "weekdays" }));
+    if (k === "e") return go(() => { P.tab = "repeat"; renderPop(P.dr.unit === "month" ? "dom" : "n"); });
+    if (k === "Enter" && P.tab === "repeat" && tg.tagName !== "BUTTON") return go(applyDraft);
+  }
+});
+document.addEventListener("pointerdown", (e) => { if (P && !pop.contains(e.target)) closePop(); }, true);
+addEventListener("resize", place);
+addEventListener("scroll", place, true);
+
+/* The list */
+lists.addEventListener("click", (e) => {
+  const row = e.target.closest(".row"); if (!row) return;
+  sel = row.dataset.id; lists.focus();
+  const b = e.target.closest("[data-act]"), act = b && b.dataset.act;
+  if (act === "check") return complete(sel);
+  updateSel();
+  if (act === "date") openPop(sel, "date");
+  if (act === "repeat") openPop(sel, "cad");
+});
+document.addEventListener("keydown", (e) => {
+  if (P) return;
+  const tg = e.target;
+  if (tg.closest && tg.closest("input,select,textarea")) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+  if (mod || e.altKey) return;
+  if (tg.closest && tg.closest(".controls") && (e.key === " " || e.key === "Enter")) return;
+  switch (e.key) {
+    case "j": case "ArrowDown": step(1); break;
+    case "k": case "ArrowUp": step(-1); break;
+    case "d": lists.focus(); openPop(sel, "date"); break;
+    case "r": lists.focus(); openPop(sel, "cad"); break;
+    case "x": if (sel) complete(sel); break;
+    default: return;
+  }
+  e.preventDefault();
+});
+
+/* Trade-offs */
+const OPTS = {
+  a: { name: "Menu", sum: "A narrow menu, about 240px. Quick days on top; the month grid unfolds under Pick date…; cadences are a vertical list with a one-line editor under the chosen kind. On the row, the cadence reads like the In progress tag right after the title, and the date button is a quiet calendar glyph on hover.",
+    pros: ["Smallest overlay: it covers two or three rows, so the list stays in sight (tenets 1, 2).", "Daily and Weekdays apply on one key (1, 2); the rest is key, value, ↵ (3).", "The label reuses the tag's type, so rows gain no new shape (7, 11)."],
+    cons: ["Any other date is g, then arrows: the grid is one step away.", "Labels trail titles of different lengths, so cadences don't line up down the list.", "With the grid and an editor both open the menu gets tall and may flip above the row."],
+    keys: [["t", "Tomorrow (the postpone)"], ["n", "Next week, Monday"], ["g", "Pick date: unfold the grid"], ["1  2", "Daily, Weekdays: apply at once"], ["3–6", "Weekly, every N days, every N weeks, monthly: open the editor"], ["↵", "Set the edited cadence"], ["s", "Stop repeating"], ["← → ↑ ↓", "Grid: day, week"], ["PgUp PgDn", "Grid: month"], ["Esc", "Close, focus back on the row"]],
+    compact: "The label never shrinks and sits right after the title, so the title ellipsizes first. ↻ Mon Thu leaves about 12 title characters in a 170px cell." },
+  b: { name: "Calendar-first", sum: "A wider two-pane popover, about 420px. Quick days and the cadence list on the left, an always-visible month grid on the right that dots the next six occurrences as you change the rule. On the row, the cadence is a soft pill, and the date affordance is a day chip at the trailing edge whenever the task lives on another day (carried over, Tomorrow, Later); otherwise the quiet glyph.",
+    pros: ["Any date is g, arrows, ↵ with no unfolding; the dots show what a rule means before it's set (3, 5).", "The day chip says where a row really lives and doubles as the button (4, 7).", "Everything is visible at once: no hidden steps or modes."],
+    cons: ["Twice as wide: covers more of the list and stacks to one column on narrow windows (1, 2).", "Cadences preview first, so even Daily is two keys (1 ↵) where A takes one.", "Pills and chips put filled shapes on many rows; busier than small glyphs (7)."],
+    keys: [["t", "Tomorrow (the postpone)"], ["n", "Next week, Monday"], ["g", "Focus the grid"], ["1–6", "Choose a cadence and preview it on the grid"], ["↑ ↓", "Move through cadences, previewing"], ["↵", "Set the previewed cadence"], ["s", "Stop repeating"], ["← → ↑ ↓", "Grid: day, week"], ["PgUp PgDn", "Grid: month"], ["Esc", "Close, focus back on the row"]],
+    compact: "The pill keeps its outline at 10.5px and stays whole; the title ellipsizes, but the pill takes about 60px of a 170px cell." },
+  c: { name: "Sentence", sum: "A compact popover, about 290px, with Date and Repeat tabs; r opens Repeat. Repeat is a sentence (Every [1] [week] on [M T W T F S S], or on day [15]) with Daily and Weekdays presets and a line that says when the next one comes. On the row, only the ↻ glyph sits by the title; the short label lives in a right-aligned tabular column before the quiet controls.",
+    pros: ["One grammar covers every cadence, and the Next line answers 'when does it come back?' before you set it.", "Titles keep their left edge and cadences form a column you can scan (7, 11).", "r lands on Repeat; Daily and Weekdays are one more key (r d, r w)."],
+    cons: ["Tabs are a mode: the date and the cadence aren't visible together (2).", "Custom rules need field hops (e, 3, Tab, unit, ↵): more keys than A for every 3 days.", "On a wide window the label sits far from its title."],
+    keys: [["t", "Tomorrow (the postpone)"], ["n", "Next week, Monday"], ["g", "Date tab, focus the grid"], ["r", "Repeat tab"], ["d  w", "Daily, Weekdays: apply at once"], ["e", "Edit the Every… sentence"], ["↵", "Set the sentence"], ["s", "Stop repeating"], ["← →", "Switch tab (on the tabs); grid: day"], ["PgUp PgDn", "Grid: month"], ["Esc", "Close, focus back on the row"]],
+    compact: "The glyph stays by the title and the label pins to the right edge, so only the title ellipsizes between them: the most legible of the three in narrow cells." },
+};
+function renderAbout() {
+  const o = OPTS[OPT];
+  document.getElementById("about").innerHTML = `<div class="kicker">Option ${OPT.toUpperCase()}</div><h3>${o.name}</h3><p>${o.sum}</p><ul>${o.pros.map((x) => `<li class="pro">${x}</li>`).join("")}${o.cons.map((x) => `<li class="con">${x}</li>`).join("")}</ul><h4>In the popover</h4><div class="keys">${o.keys.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join("")}</div>`;
+  document.getElementById("cnote").textContent = o.compact;
+}
+for (const b of document.querySelectorAll("[data-opt]")) b.addEventListener("click", () => {
+  closePop(); OPT = b.dataset.opt;
+  for (const x of document.querySelectorAll("[data-opt]")) x.setAttribute("aria-pressed", String(x === b));
+  renderAbout(); render();
+});
+for (const b of document.querySelectorAll("[data-theme-set]")) b.addEventListener("click", () => {
+  const v = b.dataset.themeSet;
+  if (v === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", v);
+  for (const o of document.querySelectorAll("[data-theme-set]")) o.setAttribute("aria-pressed", String(o === b));
+});
+renderAbout(); render();
+</script>

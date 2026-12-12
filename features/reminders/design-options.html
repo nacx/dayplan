@@ -1,0 +1,490 @@
+<title>Dayplan Reminders</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: an options bar on top, then the app window (list + a month-cell strip) beside a macOS alert mock. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-sm: 13px; --text-md: 14px; --text-lg: 18px;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+  --radius: 6px; --radius-row: 8px; --radius-bar: 14px;
+  --glyph: 14px; --glyph-stroke: 1.5px;
+  --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  --bg: #f4f4f5; --surface: #ffffff;
+  --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --surface-hover: rgb(0 0 0 / 3.5%);
+  --surface-selected: rgb(242 84 27 / 9%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --focus: rgb(242 84 27 / 45%);
+  --chip: rgb(0 0 0 / 5%);
+  --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --alert-bg: rgb(246 246 246 / 92%); --alert-edge: rgb(0 0 0 / 10%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141416; --surface: #202024;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 8%); --accent: #ff7a45; --focus: rgb(255 122 69 / 50%);
+    --chip: rgb(255 255 255 / 7%);
+    --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --alert-bg: rgb(44 44 48 / 92%); --alert-edge: rgb(255 255 255 / 12%);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%); --accent: #ff7a45; --focus: rgb(255 122 69 / 50%);
+  --chip: rgb(255 255 255 / 7%);
+  --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --alert-bg: rgb(44 44 48 / 92%); --alert-edge: rgb(255 255 255 / 12%);
+  color-scheme: dark;
+}
+:root.reduced { --motion-fast: 0ms; --motion: 0ms; }
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: var(--text-md);
+  -webkit-font-smoothing: antialiased; }
+.page { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 40px; max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+kbd { display: inline-block; min-width: 18px; padding: 2px 5px; margin: 0 1px; border: 1px solid var(--separator);
+  border-radius: 4px; font: 500 11px/1.2 var(--mono); text-align: center; color: var(--text-muted); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* Options bar */
+header { display: grid; gap: 12px; }
+h1 { font-size: var(--text-lg); margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+.sub { color: var(--text-muted); font-size: var(--text-sm); margin: 0; max-width: 75ch; line-height: 1.45; }
+.bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.tabs { display: inline-flex; background: var(--surface); box-shadow: var(--card-shadow); border-radius: 10px; padding: 3px; gap: 2px; }
+.tabs button { border: 0; background: none; padding: 6px 12px; border-radius: 7px; cursor: pointer; font-size: var(--text-sm); color: var(--text-muted); }
+.tabs button[aria-selected="true"] { background: var(--surface-selected); color: var(--text); font-weight: 600; }
+.toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+.toggles button { border: 1px solid var(--separator); background: var(--surface); border-radius: 999px; padding: 4px 10px;
+  font-size: 12px; color: var(--text-muted); cursor: pointer; }
+.toggles button[aria-pressed="true"] { color: var(--text); border-color: var(--focus); }
+.clock { font: 12px var(--mono); color: var(--text-muted); }
+.about { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.about div { background: var(--surface); box-shadow: var(--card-shadow); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); min-width: 0; }
+.about b { color: var(--text); font-weight: 600; }
+.about ul { margin: 4px 0 0; padding-left: 16px; }
+
+/* Stage */
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; align-items: start; }
+@media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+.win { background: var(--bg); border-radius: 12px; box-shadow: var(--card-shadow); padding: 14px 14px 10px; min-width: 0; position: relative; }
+.win h2 { margin: 2px 6px 10px; font-size: var(--text-lg); font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+.win h2 span { font-size: var(--text-sm); color: var(--text-muted); font-weight: 400; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.row { border-radius: var(--radius-row); cursor: default; }
+.row:hover { background: var(--surface-hover); }
+.row[aria-selected="true"] { background: var(--surface-selected); }
+.line { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; }
+.check { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--text-faint); flex: none; }
+.title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.glyph { width: var(--glyph); height: var(--glyph); flex: none; color: var(--text-faint); display: inline-grid; place-items: center; }
+.glyph svg, .ico { width: var(--glyph); height: var(--glyph); fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.dot svg circle { fill: currentColor; stroke: none; }
+.dot.med { color: var(--priority-med); } .dot.high { color: var(--priority-high); }
+.spacer { flex: 1 1 auto; }
+.quiet { color: var(--text-faint); opacity: 0; }
+.row[aria-selected="true"] .quiet, .row:hover .quiet { opacity: 1; }
+.rbtn { border: 0; background: none; padding: 3px; margin: -3px; border-radius: 5px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.rbtn:hover { background: var(--surface-hover); }
+.expanded { padding: 2px 8px 10px 32px; display: grid; gap: 6px; font-size: var(--text-sm); color: var(--text-muted); }
+.expanded .notes { color: var(--text-faint); }
+.remline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.remline .when { color: var(--text); }
+.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font-size: var(--text-sm); }
+
+/* Option A: bell + time inline after the title */
+.a-rem { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.a-rem .ico { color: var(--text-faint); }
+.a-rem.soon, .a-rem.soon .ico { color: var(--accent); }
+/* Option B: right-aligned chip */
+.b-chip { background: var(--chip); color: var(--text-muted); border-radius: 999px; padding: 2px 8px 2px 6px; margin: 0;
+  font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 16px; }
+.b-chip .ico { width: var(--glyph); height: var(--glyph); }
+.b-chip.unset { background: none; padding: 2px 6px; }
+.b-chip.unset.quiet { opacity: 0; }
+.row:hover .b-chip.unset.quiet, .row[aria-selected="true"] .b-chip.unset.quiet, .cell .line:hover .b-chip.unset.quiet { opacity: 1; }
+.b-chip.unset:hover { background: var(--chip); color: var(--text); }
+.b-chip.soon { background: var(--surface-selected); color: var(--accent); }
+/* Option C: agenda gutter */
+.c-gutter { width: 40px; flex: none; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); margin-left: -4px; }
+.c-gutter.soon { color: var(--accent); font-weight: 600; }
+.c-gutter.day { font-size: 10.5px; line-height: 1.15; }
+.c-gutter.empty { color: transparent; }
+.c-prefix { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--accent); flex: none; }
+
+/* Month cell strip (compact rows) */
+.cells { margin-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cell { background: var(--surface); box-shadow: var(--card-shadow); border-radius: 10px; padding: 6px 6px 8px; min-width: 0; }
+.cell h3 { margin: 0 4px 4px; font-size: 11.5px; color: var(--text-muted); font-weight: 600; }
+.cell .line { min-height: 22px; gap: 5px; padding: 0 4px; font-size: 12.5px; }
+.cell .check { width: 12px; height: 12px; }
+.cell .title { flex: 1 1 auto; }
+.cell .a-rem { font-size: 11px; }
+.cell .b-chip { font-size: 10.5px; padding: 0 6px; }
+.caption { font-size: 11.5px; color: var(--text-faint); margin: 8px 6px 0; }
+
+.hints { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 12px 6px 0; font-size: 12px; color: var(--text-muted); }
+
+/* Popover (shared look) */
+.pop { position: absolute; z-index: 4; background: var(--surface); box-shadow: var(--popover-shadow); border-radius: var(--radius-row);
+  padding: 6px; font-size: var(--text-sm); animation: fade var(--motion-fast) var(--ease); }
+@keyframes fade { from { opacity: 0; transform: translateY(-2px); } }
+.pop .head { display: flex; align-items: center; gap: 6px; padding: 4px 8px 6px; color: var(--text-muted); font-size: 12px; }
+.opts { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.opts li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.opts li[data-active="true"] { background: var(--surface-selected); }
+.opts .lbl { flex: 1; }
+.opts .at { color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.opts li.remove .lbl { color: var(--text-muted); }
+.sep { height: 1px; background: var(--separator); margin: 4px 2px; }
+.custom { display: flex; gap: 6px; align-items: center; padding: 4px 8px 6px; flex-wrap: wrap; }
+.custom input { font: inherit; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--separator); border-radius: 5px; padding: 3px 6px; }
+.custom .go { border: 0; background: var(--accent); color: #fff; border-radius: 5px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+.custom .go:disabled { opacity: .4; cursor: default; }
+.hint { margin: 4px 2px 0; padding: 6px 8px 2px; border-top: 1px solid var(--separator); font-size: 11.5px; color: var(--text-muted); line-height: 1.4; }
+.foot { display: flex; gap: 10px; padding: 6px 8px 2px; color: var(--text-faint); font-size: 11px; flex-wrap: wrap; }
+/* B: chips grid + mini calendar */
+.chips { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 2px; }
+.chips button { border: 1px solid var(--separator); background: var(--bg); border-radius: 7px; padding: 6px 8px; text-align: left; cursor: pointer; display: grid; gap: 1px; }
+.chips button[data-active="true"] { border-color: var(--accent); background: var(--surface-selected); }
+.chips .k { float: right; } .chips .at { color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.mini { display: grid; grid-template-columns: repeat(7, 26px); gap: 2px; padding: 6px 4px 2px; justify-content: center; }
+.mini span { font-size: 10px; color: var(--text-faint); text-align: center; }
+.mini button { height: 24px; border: 0; border-radius: 5px; background: none; cursor: pointer; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.mini button:hover { background: var(--surface-hover); }
+.mini button:disabled { color: var(--text-faint); opacity: .5; cursor: default; }
+.mini button.today { color: var(--accent); font-weight: 600; }
+.mini button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.timerow { display: flex; gap: 6px; align-items: center; justify-content: space-between; padding: 6px 8px 2px; }
+.steps { display: flex; gap: 3px; }
+.steps button { border: 1px solid var(--separator); background: var(--bg); border-radius: 5px; padding: 2px 7px; cursor: pointer; font-size: 11.5px; }
+/* C: type-ahead */
+.typein { width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--separator); border-radius: 6px; padding: 6px 8px; }
+.parsed { padding: 6px 8px 2px; font-size: 12px; color: var(--text-muted); min-height: 18px; }
+.parsed b { color: var(--text); font-weight: 600; }
+.parsed.bad { color: var(--priority-high); }
+
+/* macOS alert mock */
+aside { display: grid; gap: 10px; min-width: 0; }
+.alert { background: var(--alert-bg); border: 1px solid var(--alert-edge); border-radius: 16px; box-shadow: 0 10px 30px -8px rgb(0 0 0 / 30%);
+  display: grid; grid-template-columns: 1fr auto; overflow: visible; backdrop-filter: blur(20px); position: relative; }
+.alert .body { display: flex; gap: 10px; padding: 12px; min-width: 0; cursor: pointer; }
+.appicon { width: 34px; height: 34px; border-radius: 8px; flex: none; background: linear-gradient(160deg, #ffb27a, #f2541b); display: grid; place-items: center; color: #fff; }
+.appicon svg { width: 20px; height: 20px; stroke: #fff; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.alert .txt { min-width: 0; display: grid; gap: 1px; font-size: 12.5px; }
+.alert .app { color: var(--text-muted); font-size: 11px; }
+.alert .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alert .b { color: var(--text-muted); }
+.alert .btns { display: grid; border-left: 1px solid var(--alert-edge); }
+.alert .btns button { border: 0; background: none; padding: 0 16px; font-size: 12.5px; cursor: pointer; }
+.alert .btns button + button { border-top: 1px solid var(--alert-edge); }
+.menu { position: absolute; right: 6px; top: calc(100% - 4px); background: var(--surface); box-shadow: var(--popover-shadow); border-radius: 8px; padding: 4px; display: grid; z-index: 5; min-width: 150px; }
+.menu button { border: 0; background: none; text-align: left; padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12.5px; }
+.menu button:hover { background: var(--accent); color: #fff; }
+.side-note { font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+.fire { border: 1px solid var(--separator); background: var(--surface); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12.5px; justify-self: start; }
+.log { font: 11.5px/1.5 var(--mono); color: var(--text-muted); background: var(--surface); box-shadow: var(--card-shadow); border-radius: 10px; padding: 8px 10px; min-height: 60px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+
+<div class="page">
+  <header>
+    <h1>Reminders · three visual options</h1>
+    <p class="sub">Interactive prototype on dayplan's real tokens. Select a task with <kbd>j</kbd>/<kbd>k</kbd> or a click, press <kbd>r</kbd> (or click its reminder) to open the picker. In the picker: <kbd>↑</kbd><kbd>↓</kbd> <kbd>↩</kbd> pick, <kbd>⌫</kbd> remove, <kbd>esc</kbd> close. <kbd>⇧↩</kbd> expands the row. Pretend now is Tue, Dec 1, 14:20.</p>
+    <div class="bar">
+      <div class="tabs" role="tablist" aria-label="Option">
+        <button role="tab" data-opt="A" aria-selected="true">A · Inline bell</button>
+        <button role="tab" data-opt="B" aria-selected="false">B · Chip + calendar</button>
+        <button role="tab" data-opt="C" aria-selected="false">C · Agenda gutter + type-in</button>
+      </div>
+      <div class="toggles">
+        <button id="t-theme" aria-pressed="false">Theme: system</button>
+        <button id="t-motion" aria-pressed="false">Reduced motion</button>
+        <button id="t-perm" aria-pressed="false">Notifications off</button>
+        <button id="t-late" aria-pressed="false">Now: 14:20</button>
+      </div>
+    </div>
+    <div class="about" id="about"></div>
+  </header>
+
+  <div class="stage">
+    <div class="win" id="win">
+      <h2>Today <span>Tue, Dec 1</span></h2>
+      <ul class="list" id="list" role="listbox" aria-label="Tasks"></ul>
+      <div class="cells" id="cells"></div>
+      <p class="caption">Month-view cells (compact rows): the same tasks as unselected compact rows.</p>
+      <div class="hints" id="hints"></div>
+    </div>
+    <aside>
+      <button class="fire" id="fire">Deliver the selected task's reminder now</button>
+      <div id="alertwrap"></div>
+      <p class="side-note">The macOS alert is the same for every option: the task title, "Was due …" only when late, a click opens dayplan on the task, and the Options menu snoozes. Snooze doesn't bring the window forward.</p>
+      <div class="log" id="log" aria-live="polite"></div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  const BELL = '<svg class="ico" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.6 9.6V6.6a3.4 3.4 0 0 1 6.8 0v3l1 1.1H2.6z"/><path d="M5.9 12a1.2 1.2 0 0 0 2.2 0"/></svg>';
+  const DOT = '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4"/></svg>';
+  const NOTES = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5"/></svg>';
+  const CHEV = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5"/></svg>';
+
+  const BASE = new Date(2026, 11, 1, 14, 20);
+  let now = new Date(BASE);
+  const at = (d, h, m = 0, dd = 0) => { const x = new Date(d); x.setDate(x.getDate() + dd); x.setHours(h, m, 0, 0); return x; };
+  const tasks = [
+    { id: 1, title: "Call the bank about the mortgage offer", prio: "high", rem: at(BASE, 15, 0), notes: "Ask for the fixed-rate quote" },
+    { id: 2, title: "Review Marta's design doc", prio: "", rem: null, notes: "" },
+    { id: 3, title: "Check the nightly build", prio: "med", rem: at(BASE, 9, 0, 1), notes: "" },
+    { id: 4, title: "Book flights for the offsite", prio: "", rem: at(BASE, 9, 0, 6), notes: "Prefer morning flights" },
+    { id: 5, title: "Water the plants", prio: "", rem: null, notes: "" },
+    { id: 6, title: "Send the invoice to the client before the end of the month", prio: "", rem: at(BASE, 18, 0), notes: "" },
+  ];
+  let opt = "A", sel = 1, expanded = new Set(), pop = null, permOff = false, alertTask = null, menuOpen = false;
+  const $ = (s) => document.querySelector(s);
+  const fmtT = (d) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const sameDay = (a, b) => a.toDateString() === b.toDateString();
+  const dayDiff = (d) => Math.round((at(d, 0) - at(now, 0)) / 864e5);
+  const shortWhen = (d) => { const n = dayDiff(d); if (n === 0) return fmtT(d); if (n === 1) return "Tmrw " + fmtT(d);
+    if (n > 1 && n < 7) return d.toLocaleDateString("en-GB", { weekday: "short" }) + " " + fmtT(d);
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " " + fmtT(d); };
+  const longWhen = (d) => d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + " at " + fmtT(d);
+  const soon = (d) => d - now <= 60 * 6e4 && d > now;
+  const log = (s) => { const el = $("#log"); el.textContent = (fmtT(now) + "  " + s + "\n" + el.textContent).slice(0, 900); };
+
+  const quick = () => {
+    const q = [{ key: "hour", label: "In 1 hour", at: new Date(now.getTime() + 36e5) }];
+    if (now.getHours() < 17) q.push({ key: "later", label: "Later today", at: at(now, 18) });
+    q.push({ key: "tomorrow", label: "Tomorrow", at: at(now, 9, 0, 1) });
+    const dow = now.getDay(); const toMon = ((8 - dow) % 7) || 7;
+    q.push({ key: "week", label: "Next week", at: at(now, 9, 0, toMon) });
+    return q;
+  };
+
+  const ABOUT = {
+    A: `<div><b>A · Inline bell.</b> A bell and the time sit right after the title, like the other metadata glyphs. The picker is a plain list (the link popover's look): quick choices with their resulting time, then "Custom…" which opens native date and time fields in place.<ul><li>+ Closest to today's glyph language (tenet 7); nothing new to learn.</li><li>+ Shows on compact rows at no extra width cost beyond the time.</li><li>− The time sits at a different x on every row, so it's harder to scan the day's reminders.</li></ul></div>`,
+    B: `<div><b>B · Chip + calendar (chosen, v2).</b> Hovering any row shows a bell at the row's right edge: the same spot as the chip, so setting and opening a reminder are the same click. Full-size 14 px bell. A quiet pill on the row's right edge (accent within the next hour). The picker shows quick choices as a 2×2 grid of chips with number keys <kbd>1</kbd>–<kbd>4</kbd>, and a mini month calendar with a time stepper for custom.<ul><li>+ Times line up on the right edge: easy to scan.</li><li>+ Fastest by keyboard: <kbd>r</kbd> <kbd>3</kbd> is two keys.</li><li>− A chip adds chrome (tenet 7); a busy row gets heavier. The calendar makes the popover taller.</li></ul></div>`,
+    C: `<div><b>C · Agenda gutter + type-in.</b> The list grows a narrow time gutter left of the check, only while any task of the day has a reminder; compact rows show the time as a prefix. The picker is a text field: type "15:30", "tomorrow 9", "fri 14:00" or "in 2h", with the quick choices below.<ul><li>+ Reads like an agenda: the day's timed tasks stand out.</li><li>+ Typing is the fastest custom entry.</li><li>− The gutter shifts the whole list right when the first reminder is set (a layout change); parsing has to be learned and localised.</li></ul></div>`,
+  };
+
+  function remHTML(t, compact) {
+    if (!t.rem) return "";
+    const s = soon(t.rem) ? " soon" : "";
+    const tip = `title="Reminder: ${longWhen(t.rem)} (r)" aria-label="Reminder ${longWhen(t.rem)}"`;
+    if (opt === "A") return `<button class="rbtn a-rem${s}" data-rem="${t.id}" ${tip} tabindex="-1">${BELL}<span>${shortWhen(t.rem)}</span></button>`;
+    if (opt === "B") return `<button class="rbtn b-chip${s}" data-rem="${t.id}" ${tip} tabindex="-1">${BELL}<span>${compact ? (dayDiff(t.rem) === 0 ? fmtT(t.rem) : shortWhen(t.rem).replace("Tmrw ", "")) : shortWhen(t.rem)}</span></button>`;
+    if (compact) return `<span class="c-prefix" ${tip}>${shortWhen(t.rem).replace("Tmrw ", "")}</span>`;
+    return "";
+  }
+  function gutter(t, any) {
+    if (opt !== "C" || !any) return "";
+    if (!t.rem) return `<span class="c-gutter empty">--:--</span>`;
+    const n = dayDiff(t.rem);
+    const txt = n === 0 ? fmtT(t.rem) : `${n === 1 ? "Tmrw" : t.rem.toLocaleDateString("en-GB", { weekday: "short" })}<br>${fmtT(t.rem)}`;
+    return `<button class="rbtn c-gutter${n ? " day" : ""}${soon(t.rem) ? " soon" : ""}" data-rem="${t.id}" title="Reminder: ${longWhen(t.rem)} (r)" tabindex="-1" style="margin:0;padding:0 2px">${txt}</button>`;
+  }
+
+  function render() {
+    const any = tasks.some((t) => t.rem);
+    $("#list").innerHTML = tasks.map((t) => {
+      const on = t.id === sel;
+      const prio = t.prio ? `<span class="glyph dot ${t.prio}">${DOT}</span>` : "";
+      const notes = t.notes ? `<span class="glyph">${NOTES}</span>` : "";
+      const right = opt === "B" ? `<span class="spacer"></span>${remHTML(t)}` : `${remHTML(t)}<span class="spacer"></span>`;
+      const quietBell = opt === "B" && !t.rem ? `<button class="rbtn b-chip unset quiet" data-rem="${t.id}" title="Set reminder (r)" aria-label="Set reminder" tabindex="-1">${BELL}</button>` : !t.rem && on ? `<button class="rbtn glyph quiet" data-rem="${t.id}" title="Set reminder (r)" aria-label="Set reminder" tabindex="-1">${BELL}</button>` : "";
+      const exp = expanded.has(t.id) ? `<div class="expanded"><div class="notes">${t.notes || "Notes…"}</div>
+        <div class="remline">${BELL}${t.rem ? `<span>Reminder</span><span class="when">${longWhen(t.rem)}</span><button class="link" data-rem="${t.id}">Change</button><button class="link" data-clear="${t.id}">Remove</button>` : `<button class="link" data-rem="${t.id}">Add reminder</button>`}</div></div>` : "";
+      return `<li class="row" role="option" id="row-${t.id}" data-id="${t.id}" aria-selected="${on}"><div class="line">${gutter(t, any)}<span class="check"></span><span class="title">${t.title}</span>${prio}${opt !== "B" ? "" : ""}${notes}${right}${quietBell}<span class="glyph quiet">${CHEV}</span></div>${exp}</li>`;
+    }).join("");
+    const days = [["Tue 1", 0], ["Wed 2", 1], ["Mon 7", 6]];
+    $("#cells").innerHTML = days.map(([label, off]) => {
+      const rows = tasks.filter((t) => (off === 0 ? !t.rem || dayDiff(t.rem) === 0 : t.rem && dayDiff(t.rem) === off)).slice(0, 4);
+      return `<div class="cell"><h3>${label}</h3>${rows.map((t) => `<div class="line"><span class="check"></span>${opt === "C" ? remHTML(t, true) : ""}<span class="title">${t.title}</span>${t.prio ? `<span class="glyph dot ${t.prio}">${DOT}</span>` : ""}${opt !== "C" ? remHTML(t, true) : ""}${opt === "B" && !t.rem ? `<button class="rbtn b-chip unset quiet" data-rem="${t.id}" title="Set reminder (r)" aria-label="Set reminder" tabindex="-1">${BELL}</button>` : ""}</div>`).join("")}</div>`;
+    }).join("");
+    $("#hints").innerHTML = [["j k", "select"], ["r", "reminder"], ["⇧↩", "expand"], ["x", "done"], ["p", "priority"]]
+      .map(([k, l]) => `<span>${k.split(" ").map((x) => `<kbd>${x}</kbd>`).join("")} ${l}</span>`).join("");
+    $("#about").innerHTML = ABOUT[opt];
+    renderPop();
+    renderAlert();
+  }
+
+  // ---------- picker ----------
+  function openPop(id) { pop = { id, active: 0, custom: false, text: "", cdate: null, ctime: "09:00" }; render(); focusPop(); }
+  function closePop() { pop = null; render(); }
+  function setRem(id, d, how) { const t = tasks.find((x) => x.id === id); t.rem = d; log(`${how}: "${t.title.slice(0, 28)}" → ${d ? longWhen(d) : "no reminder"}`); }
+  function items() { const t = tasks.find((x) => x.id === pop.id); const q = quick(); const list = q.map((x) => ({ ...x }));
+    list.push({ key: "custom", label: opt === "C" ? "" : "Custom date & time…" }); if (t.rem) list.push({ key: "remove", label: "Remove reminder" });
+    return list.filter((x) => x.label); }
+  function choose(it) {
+    if (!it) return;
+    if (it.key === "custom") { pop.custom = true; render(); focusPop(); return; }
+    if (it.key === "remove") { setRem(pop.id, null, "cleared"); closePop(); return; }
+    setRem(pop.id, it.at, "set"); closePop();
+  }
+  function parse(s) {
+    s = s.trim().toLowerCase(); if (!s) return null;
+    let m, base = new Date(now), day = null;
+    if ((m = s.match(/^in\s+(\d+)\s*(m|min|mins|minutes?|h|hours?|d|days?)$/))) {
+      const n = +m[1], u = m[2][0]; return new Date(now.getTime() + n * (u === "m" ? 6e4 : u === "h" ? 36e5 : 864e5)); }
+    const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    if (s.startsWith("today")) { day = 0; s = s.slice(5).trim(); }
+    else if (s.startsWith("tomorrow") || s.startsWith("tmrw")) { day = 1; s = s.replace(/^(tomorrow|tmrw)/, "").trim(); }
+    else { const w = days.findIndex((d) => s.startsWith(d)); if (w >= 0) { day = ((w - now.getDay() + 7) % 7) || 7; s = s.replace(/^[a-z]+/, "").trim(); } }
+    let h = 9, mi = 0;
+    if (s) { if ((m = s.match(/^(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/))) { h = +m[1]; mi = +(m[2] || 0); if (m[3] === "pm" && h < 12) h += 12; if (m[3] === "am" && h === 12) h = 0; if (h > 23 || mi > 59) return null; } else return null; }
+    else if (day === null) return null;
+    let d = at(base, h, mi, day || 0);
+    if (day === null && d <= now) d = at(base, h, mi, 1);
+    return d;
+  }
+  function popItemsHTML(list) {
+    return `<ul class="opts" role="listbox" aria-label="Reminder choices">${list.map((it, i) =>
+      `${it.key === "remove" ? '<div class="sep"></div>' : ""}<li role="option" data-i="${i}" data-active="${i === pop.active}" class="${it.key}"><span class="lbl">${it.label}</span><span class="at">${it.at ? shortWhen(it.at) : ""}</span></li>`).join("")}</ul>`;
+  }
+  const hintHTML = () => permOff ? `<div class="hint">Notifications are off for dayplan, so reminders won't show. <button class="link" style="font-size:11.5px">Open Notifications settings</button></div>` : "";
+  function renderPop() {
+    const host = $("#win"); host.querySelector(".pop")?.remove();
+    if (!pop) return;
+    const row = $("#row-" + pop.id); if (!row) return;
+    const el = document.createElement("div"); el.className = "pop"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Reminder");
+    const t = tasks.find((x) => x.id === pop.id);
+    const list = items();
+    let html = `<div class="head">${BELL}<span>${t.rem ? "Remind me · " + longWhen(t.rem) : "Remind me"}</span></div>`;
+    if (opt === "A") {
+      html += popItemsHTML(list);
+      if (pop.custom) { const v = pop.cdate || at(now, 9, 0, 1); const iso = `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}`;
+        html += `<div class="custom"><input type="date" id="cd" value="${iso}"><input type="time" id="ct" value="${pop.ctime}"><button class="go" id="cgo">Set</button></div>`; }
+      html += `<div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd><kbd>↩</kbd> pick</span>${t.rem ? "<span><kbd>⌫</kbd> remove</span>" : ""}<span><kbd>esc</kbd></span></div>`;
+      el.style.width = "270px";
+    } else if (opt === "B") {
+      const q = list.filter((x) => x.at);
+      html += `<div class="chips">${q.map((it, i) => `<button data-i="${i}" data-active="${i === pop.active}"><span>${it.label}<kbd class="k">${i + 1}</kbd></span><span class="at">${shortWhen(it.at)}</span></button>`).join("")}</div>`;
+      const first = new Date(now.getFullYear(), now.getMonth(), 1); const lead = (first.getDay() + 6) % 7; const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      const pick = pop.cdate;
+      html += `<div class="mini">${"MTWTFSS".split("").map((d) => `<span>${d}</span>`).join("")}${"<i></i>".repeat(lead)}${Array.from({ length: dim }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth(), i + 1);
+        return `<button data-day="${i + 1}" class="${sameDay(d, now) ? "today" : ""}" ${d < at(now, 0) ? "disabled" : ""} aria-pressed="${pick && sameDay(pick, d)}">${i + 1}</button>`; }).join("")}</div>`;
+      html += `<div class="timerow"><div class="custom" style="padding:0"><input type="time" id="ct" value="${pop.ctime}"></div><div class="steps"><button data-step="-15">−15m</button><button data-step="15">+15m</button></div><button class="go" id="cgo" style="border:0;background:var(--accent);color:#fff;border-radius:5px;padding:4px 10px;font-size:12px;cursor:pointer" ${pick ? "" : "disabled"}>Set</button></div>`;
+      if (t.rem) html += `<div class="sep"></div><ul class="opts"><li class="remove" data-remove="1"><span class="lbl">Remove reminder</span><kbd>⌫</kbd></li></ul>`;
+      el.style.width = "250px";
+    } else {
+      const p = parse(pop.text);
+      html += `<div style="padding:2px 4px"><input class="typein" id="ti" placeholder="15:30, tomorrow 9, fri 14:00, in 2h" value="${pop.text.replace(/"/g, "&quot;")}" aria-label="When" autocomplete="off"></div>`;
+      html += pop.text ? `<div class="parsed ${p && p > now ? "" : "bad"}">${p && p > now ? `↩ remind <b>${longWhen(p)}</b>` : "Type a time in the future"}</div>` : "";
+      html += popItemsHTML(list);
+      html += `<div class="foot"><span>type a time · <kbd>↑</kbd><kbd>↓</kbd><kbd>↩</kbd></span>${t.rem ? "<span><kbd>⌫</kbd> on empty: remove</span>" : ""}</div>`;
+      el.style.width = "290px";
+    }
+    html += hintHTML();
+    el.innerHTML = html;
+    host.appendChild(el);
+    const hr = host.getBoundingClientRect(), rr = row.getBoundingClientRect();
+    const glyph = row.querySelector("[data-rem]") || row.querySelector(".title");
+    const gr = glyph.getBoundingClientRect();
+    let left = Math.min(Math.max(8, gr.left - hr.left - 10), hr.width - el.offsetWidth - 8);
+    let top = rr.bottom - hr.top + 6;
+    if (top + el.offsetHeight > hr.height + 140) top = rr.top - hr.top - el.offsetHeight - 6;
+    el.style.left = left + "px"; el.style.top = top + "px";
+  }
+  function focusPop() { requestAnimationFrame(() => { const el = $("#ti") || ($("#cd") && pop.custom ? $("#cd") : null); if (el) { el.focus(); if (el.id === "ti") el.setSelectionRange(el.value.length, el.value.length); } }); }
+
+  // ---------- alert ----------
+  function renderAlert() {
+    const w = $("#alertwrap");
+    if (!alertTask) { w.innerHTML = `<div class="side-note" style="padding:12px;border:1px dashed var(--separator);border-radius:14px">No notification on screen.</div>`; return; }
+    const t = tasks.find((x) => x.id === alertTask.id);
+    w.innerHTML = `<div class="alert" role="alert"><div class="body" id="aclick"><div class="appicon"><svg viewBox="0 0 20 20"><path d="M5.5 10.3 8.6 13l6-6.5"/></svg></div>
+      <div class="txt"><span class="app">DAYPLAN · now</span><span class="t">${alertTask.title}</span>${alertTask.late ? `<span class="b">Was due ${alertTask.late}</span>` : ""}</div></div>
+      <div class="btns"><button id="aclose">Close</button><button id="aopt">Snooze ▾</button></div>
+      ${menuOpen ? `<div class="menu"><button data-snz="10">10 minutes</button><button data-snz="60">1 hour</button><button data-snz="tmrw">Until tomorrow</button></div>` : ""}</div>`;
+  }
+
+  // ---------- events ----------
+  document.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-opt]"); if (tab) { opt = tab.dataset.opt; document.querySelectorAll("[data-opt]").forEach((b) => b.setAttribute("aria-selected", b === tab)); pop = null; render(); return; }
+    const rem = e.target.closest("[data-rem]"); if (rem) { e.stopPropagation(); sel = +rem.dataset.rem; openPop(sel); return; }
+    const clr = e.target.closest("[data-clear]"); if (clr) { setRem(+clr.dataset.clear, null, "cleared"); render(); return; }
+    const p = e.target.closest(".pop");
+    if (p) {
+      const li = e.target.closest("li[data-i]"); if (li) { choose(items()[+li.dataset.i]); return; }
+      const chip = e.target.closest(".chips button"); if (chip) { choose(items().filter((x) => x.at)[+chip.dataset.i]); return; }
+      const dayb = e.target.closest("[data-day]"); if (dayb) { pop.cdate = new Date(now.getFullYear(), now.getMonth(), +dayb.dataset.day); render(); return; }
+      const st = e.target.closest("[data-step]"); if (st) { const [h, m] = pop.ctime.split(":").map(Number); let t = h * 60 + m + +st.dataset.step; t = (t + 1440) % 1440; pop.ctime = String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); render(); return; }
+      if (e.target.closest("[data-remove]")) { choose({ key: "remove" }); return; }
+      if (e.target.id === "cgo") { commitCustom(); return; }
+      return;
+    }
+    if (pop) { closePop(); }
+    const row = e.target.closest(".row"); if (row) { sel = +row.dataset.id; render(); return; }
+    if (e.target.id === "fire") { const t = tasks.find((x) => x.id === sel); alertTask = { id: t.id, title: t.title, late: t.rem && t.rem < now ? shortWhen(t.rem) : "" }; t.rem = null; menuOpen = false; log(`delivered "${t.title.slice(0, 28)}" (reminder consumed)`); render(); return; }
+    if (e.target.id === "aopt") { menuOpen = !menuOpen; renderAlert(); return; }
+    if (e.target.id === "aclose") { alertTask = null; menuOpen = false; log("alert closed"); renderAlert(); return; }
+    const snz = e.target.closest("[data-snz]"); if (snz) { const v = snz.dataset.snz; const d = v === "tmrw" ? at(now, 9, 0, 1) : new Date(now.getTime() + +v * 6e4); setRem(alertTask.id, d, "snoozed"); alertTask = null; menuOpen = false; render(); return; }
+    if (e.target.closest("#aclick")) { sel = alertTask.id; log(`clicked: window to front, list on its day, task selected`); alertTask = null; render(); $("#row-" + sel)?.scrollIntoView({ block: "nearest" }); return; }
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "ti") { pop.text = e.target.value; pop.active = 0; const pos = e.target.selectionStart; render(); const el = $("#ti"); el.focus(); el.setSelectionRange(pos, pos); }
+    if (e.target.id === "ct") pop.ctime = e.target.value;
+    if (e.target.id === "cd") { const [y, m, d] = e.target.value.split("-").map(Number); pop.cdate = new Date(y, m - 1, d); }
+  });
+  function commitCustom() {
+    const [h, m] = pop.ctime.split(":").map(Number); const base = pop.cdate || at(now, 9, 0, 1);
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), h, m);
+    if (d <= now) { log("custom time is in the past: not set"); return; }
+    setRem(pop.id, d, "set"); closePop();
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (pop) {
+      const typing = e.target.id === "ti";
+      const list = opt === "B" ? items().filter((x) => x.at) : items();
+      if (e.key === "Escape") { e.preventDefault(); closePop(); return; }
+      if (opt === "B" && /^[1-4]$/.test(e.key) && list[+e.key - 1]) { e.preventDefault(); choose(list[+e.key - 1]); return; }
+      if (e.target.tagName === "INPUT" && e.target.id !== "ti") { if (e.key === "Enter") { e.preventDefault(); commitCustom(); } return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || (opt === "B" && (e.key === "ArrowRight" || e.key === "ArrowLeft"))) {
+        e.preventDefault(); const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+        const step = opt === "B" && (e.key === "ArrowDown" || e.key === "ArrowUp") ? 2 : 1;
+        pop.active = Math.max(0, Math.min(list.length - 1, pop.active + d * step)); render(); focusPop(); return; }
+      if (e.key === "Enter") { e.preventDefault();
+        if (typing && pop.text) { const p = parse(pop.text); if (p && p > now) { setRem(pop.id, p, "set"); closePop(); } return; }
+        choose(list[pop.active]); return; }
+      if (e.key === "Backspace" && (!typing || !pop.text)) { const t = tasks.find((x) => x.id === pop.id); if (t.rem) { e.preventDefault(); choose({ key: "remove" }); } return; }
+      return;
+    }
+    if (e.target.tagName === "INPUT") return;
+    const i = tasks.findIndex((t) => t.id === sel);
+    if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); sel = tasks[Math.min(tasks.length - 1, i + 1)].id; render(); }
+    else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); sel = tasks[Math.max(0, i - 1)].id; render(); }
+    else if (e.key === "r") { e.preventDefault(); openPop(sel); }
+    else if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); expanded.has(sel) ? expanded.delete(sel) : expanded.add(sel); render(); }
+  });
+
+  // toggles
+  const themes = ["system", "light", "dark"]; let ti = 0;
+  $("#t-theme").onclick = (e) => { ti = (ti + 1) % 3; const th = themes[ti]; if (th === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", th); e.target.textContent = "Theme: " + th; e.target.setAttribute("aria-pressed", th !== "system"); };
+  $("#t-motion").onclick = (e) => { const on = document.documentElement.classList.toggle("reduced"); e.target.setAttribute("aria-pressed", on); };
+  $("#t-perm").onclick = (e) => { permOff = !permOff; e.target.setAttribute("aria-pressed", permOff); render(); };
+  $("#t-late").onclick = (e) => { const late = now.getHours() === 14; now = late ? at(BASE, 17, 40) : new Date(BASE); e.target.textContent = "Now: " + fmtT(now); e.target.setAttribute("aria-pressed", late); log(late ? "clock at 17:40: 'Later today' is hidden" : "clock back at 14:20"); render(); };
+  window.addEventListener("resize", () => pop && renderPop());
+  render();
+  log("ready");
+})();
+</script>

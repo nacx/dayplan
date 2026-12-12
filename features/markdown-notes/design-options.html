@@ -1,0 +1,453 @@
+<title>Markdown Notes Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: the app's own list (720px column) beside a week focus cell, one option at a time. Tokens mirror ui/src/styles/tokens.css. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-sm: 13px; --text-md: 14px; --text-lg: 18px; --text-xl: 22px; --line: 1.45;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+  --radius: 6px; --radius-row: 8px; --radius-bar: 14px; --glyph: 14px; --glyph-stroke: 1.5px;
+  --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+  --bg: #f4f4f5; --surface: #ffffff;
+  --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --surface-hover: rgb(0 0 0 / 3.5%); --surface-selected: rgb(242 84 27 / 9%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --done-check: #c55e3c; --mark: rgb(242 84 27 / 18%); --focus: rgb(242 84 27 / 45%);
+  --priority-med: #d99a0b;
+  --code-bg: rgb(0 0 0 / 4.5%);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --done-check: #d68061; --mark: rgb(255 122 69 / 28%); --focus: rgb(255 122 69 / 50%);
+  --priority-med: #f2b33d; --code-bg: rgb(255 255 255 / 6%);
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --done-check: #d68061; --mark: rgb(255 122 69 / 28%); --focus: rgb(255 122 69 / 50%);
+  --priority-med: #f2b33d; --code-bg: rgb(255 255 255 / 6%);
+  color-scheme: dark;
+}
+:root.reduced { --motion-fast: 0ms; --motion: 0ms; }
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: var(--text-md); -webkit-font-smoothing: antialiased; }
+.page { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 48px; max-width: 1100px; margin: 0 auto; display: grid; gap: 20px; }
+h1 { font-size: var(--text-xl); font-weight: 600; margin: 0; text-wrap: balance; }
+.lede { color: var(--text-muted); margin: 4px 0 0; max-width: 70ch; line-height: var(--line); }
+kbd { display: inline-block; min-width: 18px; padding: 2px 5px; margin: 0 1px; border: 1px solid var(--separator); border-radius: 4px; font: 500 11px/1.2 var(--mono); text-align: center; color: var(--text-muted); }
+
+/* Controls */
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.seg { display: inline-flex; background: var(--surface); box-shadow: var(--card-shadow); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button { all: unset; padding: 6px 12px; border-radius: 7px; font-size: var(--text-sm); color: var(--text-muted); cursor: default; }
+.seg button:hover { background: var(--surface-hover); color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--accent); font-weight: 550; }
+.seg button:focus-visible { outline: 2px solid var(--focus); }
+.opt-info { background: var(--surface); box-shadow: var(--card-shadow); border-radius: var(--radius-row); padding: 14px 16px; display: grid; gap: 8px; line-height: var(--line); }
+.opt-info h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; }
+.opt-info p { margin: 0; color: var(--text-muted); }
+.opt-info ul { margin: 0; padding-left: 18px; font-size: var(--text-sm); display: grid; gap: 3px; }
+.opt-info .tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); }
+.pro { color: var(--text); } .con { color: var(--text-muted); }
+
+/* Stage: list + week cell */
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 270px); gap: 20px; align-items: start; }
+@media (max-width: 760px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+.panel { display: grid; gap: 8px; min-width: 0; }
+.panel-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.list { list-style: none; margin: 0; padding: 0; max-width: 720px; }
+.cell { background: var(--surface); box-shadow: var(--bar-shadow); border-radius: var(--radius-row); padding: 8px 6px; }
+.cell .day { font-size: var(--text-sm); font-weight: 600; padding: 2px 6px 6px; }
+.cell .list { max-width: none; }
+
+/* TaskRow (copied from the app) */
+.row { position: relative; padding: 8px var(--space-3); border-radius: var(--radius-row); line-height: var(--line); outline: none; }
+.row:hover { background: var(--surface-hover); }
+.row.selected { background: var(--surface-selected); }
+.row.selected::before { content: ""; position: absolute; left: 0; top: 9px; height: 17px; width: 2px; border-radius: 2px; background: var(--accent); }
+.row.compact { padding: 4px 6px; font-size: var(--text-sm); }
+.line { display: flex; align-items: center; gap: var(--space-3); }
+.compact .line { gap: 6px; }
+.check { display: grid; place-items: center; width: 17px; height: 17px; box-sizing: border-box; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px; flex: none; }
+.check.on { background: var(--done-check); border-color: var(--done-check); }
+.title { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.compact .title { flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.glyph { display: flex; width: var(--glyph); height: var(--glyph); color: var(--text-faint); flex: none; }
+.glyph svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.dot circle { fill: var(--priority-med); stroke: none; }
+.disclosure { all: unset; margin-left: auto; padding: 3px; margin-right: -3px; border-radius: var(--radius); color: var(--text-muted); display: flex; width: var(--glyph); height: var(--glyph); opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
+.row:hover .disclosure, .row.selected .disclosure, .disclosure[aria-expanded="true"] { opacity: 1; }
+.disclosure:hover { background: var(--surface-hover); color: var(--text); }
+.disclosure svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; transition: transform var(--motion-fast) var(--ease); }
+.disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+
+/* The notes area: shared base */
+.notes-wrap { margin-top: var(--space-1); padding-left: calc(17px + var(--space-3)); min-width: 0; }
+.compact .notes-wrap { padding-left: calc(17px + 6px); }
+.md, textarea.raw { display: block; box-sizing: border-box; width: 100%; font-size: var(--text-sm); line-height: var(--line); color: var(--text); outline: none; }
+textarea.raw { all: unset; display: block; box-sizing: border-box; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: var(--line); color: var(--text); }
+textarea.raw::placeholder { color: var(--text-faint); }
+.md { cursor: text; overflow-wrap: anywhere; min-width: 0; }
+.md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md .table-scroll, .md hr { margin: 0 0 var(--space-2); }
+.md ul, .md ol { padding-left: 18px; }
+.md li + li { margin-top: 1px; }
+.md li > ul, .md li > ol { margin: 1px 0 0; }
+.md a, .md .deadlink { overflow-wrap: anywhere; }
+.md .deadlink { color: var(--text-muted); }
+.md code { font-family: var(--mono); font-size: 0.92em; background: var(--code-bg); border-radius: 4px; padding: 1px 4px; }
+.md pre { overflow-x: auto; background: var(--code-bg); border-radius: var(--radius); padding: 8px 10px; }
+.md pre code { background: none; padding: 0; white-space: pre; overflow-wrap: normal; }
+.md .table-scroll { overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: var(--text-sm); }
+.md th, .md td { text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--separator); white-space: nowrap; }
+.md th { font-weight: 600; }
+.md blockquote { padding-left: 10px; border-left: 2px solid var(--separator); color: var(--text-muted); }
+.md hr { border: none; border-top: 1px solid var(--separator); }
+.md del { color: var(--text-muted); }
+.md li.task { list-style: none; position: relative; }
+.md li.task > input { position: absolute; left: -18px; top: 3px; margin: 0; }
+.md input.tick { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; box-sizing: border-box; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 3.5px; cursor: default; background: transparent; display: grid; place-items: center; }
+.md input.tick:hover { border-color: var(--accent); }
+.md input.tick:checked { background: var(--done-check); border-color: var(--done-check); }
+.md input.tick:checked::after { content: ""; width: 5px; height: 3px; border: solid var(--surface); border-width: 0 0 1.6px 1.6px; transform: translateY(-1px) rotate(-45deg); }
+.md input.tick:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.md li.task.done > .tasktext { color: var(--text-muted); }
+
+/* ---------- Option A: Quiet prose ---------- */
+.opt-a .md h1, .opt-a .md h2, .opt-a .md h3, .opt-a .md h4 { font-size: var(--text-sm); font-weight: 650; margin: var(--space-2) 0 2px; }
+.opt-a .md a { color: var(--accent); text-decoration: none; }
+.opt-a .md a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.opt-a .swap { animation: none; }
+
+/* ---------- Option B: Inset sheet ---------- */
+.opt-b .notes-wrap > .md, .opt-b .notes-wrap > textarea.raw { background: var(--surface); box-shadow: var(--card-shadow); border-radius: var(--radius); padding: 10px 12px; }
+.opt-b .md h1 { font-size: 15px; font-weight: 650; margin: 2px 0 4px; }
+.opt-b .md h2 { font-size: var(--text-md); font-weight: 650; margin: var(--space-2) 0 3px; }
+.opt-b .md h3, .opt-b .md h4 { font-size: var(--text-sm); font-weight: 650; margin: var(--space-2) 0 2px; }
+.opt-b .md a { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.opt-b .md a:hover { color: var(--accent); }
+.opt-b textarea.raw { font-family: var(--mono); font-size: 12px; }
+.opt-b .md.swap, .opt-b textarea.swap { animation: fadein var(--motion-fast) var(--ease); }
+
+/* ---------- Option C: Margin rule ---------- */
+.opt-c .notes-wrap { position: relative; }
+.opt-c .notes-wrap::before { content: ""; position: absolute; left: 8px; top: 2px; bottom: 2px; width: 1.5px; border-radius: 2px; background: var(--separator); transition: background var(--motion-fast) var(--ease); }
+.opt-c .compact .notes-wrap::before, .opt-c .row.compact .notes-wrap::before { left: 8px; }
+.opt-c .notes-wrap.editing::before { background: var(--accent); }
+.opt-c .md h1, .opt-c .md h2, .opt-c .md h3, .opt-c .md h4 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--text-muted); margin: var(--space-3) 0 3px; }
+.opt-c .md a { color: var(--text); text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 2px; }
+.opt-c .md a:hover { color: var(--accent); text-decoration-color: var(--accent); }
+.opt-c .md li.task > input { left: -21px; top: 2px; }
+.opt-c .md input.tick { width: 14px; height: 14px; border-radius: 4.5px; }
+.opt-c .md input.tick:checked::after { width: 6px; height: 3.5px; }
+.opt-c .md li.task.done > .tasktext { text-decoration: line-through; text-decoration-color: var(--text-faint); }
+.opt-c textarea.raw { font-family: var(--mono); font-size: 12px; }
+.opt-c .md.swap, .opt-c textarea.swap { animation: fadein var(--motion-fast) var(--ease); }
+@keyframes fadein { from { opacity: .4; } to { opacity: 1; } }
+
+/* Toast + hints */
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--surface); box-shadow: var(--bar-shadow); border-radius: 10px; padding: 8px 14px; font-size: var(--text-sm); color: var(--text-muted); max-width: calc(100% - 48px); overflow-wrap: anywhere; opacity: 0; transition: opacity var(--motion) var(--ease); pointer-events: none; }
+.toast.show { opacity: 1; }
+.toast b { color: var(--text); font-weight: 550; }
+.hints { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--text-muted); }
+.try { font-size: var(--text-sm); color: var(--text-muted); line-height: 1.6; }
+.try ol { margin: 4px 0 0; padding-left: 18px; }
+</style>
+
+<div class="page">
+  <header>
+    <h1>Markdown in task notes: three looks</h1>
+    <p class="lede">Each option renders the same note with the app's tokens. Try it: click the notes to edit the raw text, click outside or press <kbd>Esc</kbd> to render again, tick a checkbox, click a link. Pick the one that should ship.</p>
+  </header>
+
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Option" id="optSeg">
+      <button id="optA" data-opt="a" aria-pressed="true">A · Quiet prose</button>
+      <button id="optB" data-opt="b" aria-pressed="false">B · Inset sheet</button>
+      <button id="optC" data-opt="c" aria-pressed="false">C · Margin rule</button>
+    </div>
+    <div class="seg" role="group" aria-label="Theme" id="themeSeg">
+      <button id="thSys" data-theme="" aria-pressed="true">System</button>
+      <button id="thLight" data-theme="light" aria-pressed="false">Light</button>
+      <button id="thDark" data-theme="dark" aria-pressed="false">Dark</button>
+    </div>
+    <div class="seg" role="group" aria-label="Motion">
+      <button id="motionBtn" aria-pressed="false">Reduced motion</button>
+    </div>
+  </div>
+
+  <section class="opt-info" id="optInfo" aria-live="polite"></section>
+
+  <div class="stage" id="stage">
+    <div class="panel">
+      <span class="panel-label">List view</span>
+      <ul class="list" id="listView" role="listbox" aria-label="Tasks"></ul>
+    </div>
+    <div class="panel">
+      <span class="panel-label">Week · focused cell</span>
+      <div class="cell"><div class="day">Tue 1</div><ul class="list" id="cellView" role="listbox" aria-label="Tuesday"></ul></div>
+    </div>
+  </div>
+
+  <div class="hints">
+    <span><kbd>⇧↵</kbd> notes</span><span><kbd>↵</kbd> edit notes</span><span><kbd>esc</kbd> render · collapse</span><span><kbd>↑</kbd><kbd>↓</kbd> rows</span><span><kbd>⌘Z</kbd> undo a tick</span>
+  </div>
+  <div class="try">Things to try:
+    <ol>
+      <li>Select "Plan Q1 review" and press <kbd>⇧↵</kbd>: the notes open rendered, with focus on them. Press <kbd>↵</kbd> to edit, then <kbd>Esc</kbd> to render again.</li>
+      <li>Drag across rendered text: it selects and stays rendered.</li>
+      <li>The last line of the note is a <code>&lt;script&gt;</code> tag. It shows as text. <code>javascript:</code> and relative links show as plain text.</li>
+      <li>"Call the bank" has no notes: expanding it goes straight to the empty field.</li>
+    </ol>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"></script>
+<script>
+(() => {
+  const OPTIONS = {
+    a: { name: "A · Quiet prose", pitch: "The notes read like the rest of the row: same 13px text, headings only bolder, accent links, small check glyphs. Editing swaps to the raw text in the same place and the same font, so the only cue is the caret.",
+      pros: ["Least chrome (tenet 7). Nothing moves when you switch modes.", "The densest option. Fits narrow week cells best."],
+      cons: ["Rendered and raw look almost alike. Short notes may not show which mode you're in.", "Headings carry little hierarchy in long notes."] },
+    b: { name: "B · Inset sheet", pitch: "The notes sit on a soft raised sheet under the title, with a small heading scale and underlined links. Editing keeps the sheet and switches to monospace raw text, so the mode is obvious.",
+      pros: ["Notes read as a document, and long notes get real hierarchy.", "The monospace source makes the edit mode unmistakable."],
+      cons: ["Adds a surface inside the row (more chrome). Close to a card inside a card in the week's raised column.", "The sheet's padding costs width in narrow cells."] },
+    c: { name: "C · Margin rule", pitch: "A hairline rule under the check column ties the notes to their task. Headings are small uppercase labels like the date header. Larger checks match the row's own check. The rule turns accent while editing in monospace.",
+      pros: ["The tie to the task is clear without a surface. Echoes the app's header and check glyph.", "The edit mode is visible but quiet: an accent rule and monospace."],
+      cons: ["Uppercase headings flatten the levels (#, ##, ### look alike).", "The rule adds a vertical line next to the selection bar."] },
+  };
+
+  const SAMPLE = [
+    "## Agenda",
+    "Prep for the **Q1 planning** call with Ann. See the [planning doc](https://example.com/plan) and www.example.com/okrs.",
+    "",
+    "- [x] Collect last quarter's numbers",
+    "- [ ] Draft the ~~three~~ two goals",
+    "- [ ] Send the invite to ops@example.com",
+    "",
+    "> Keep it under 30 minutes.",
+    "",
+    "| Item | Owner | Due |",
+    "|------|-------|-----|",
+    "| Budget | Ann | Fri |",
+    "| Hiring | Joe | Mon |",
+    "",
+    "Run `make bench` first:",
+    "",
+    "```sh",
+    "git log --since=2.weeks --oneline -- ui/src/lib/components/TaskRow.svelte",
+    "```",
+    "",
+    "Links that stay text: [bad](javascript:alert(1)) and [rel](./notes.md). Image: ![chart](https://example.com/q4.png)",
+    "",
+    "<script>alert('nope')<\/script>",
+  ].join("\n");
+
+  const tasks = [
+    { id: "t1", title: "Reply to Marta about the offsite", notes: "", prio: false },
+    { id: "t2", title: "Plan Q1 review", notes: SAMPLE, prio: true },
+    { id: "t3", title: "Call the bank", notes: "", prio: false },
+  ];
+
+  // ----- Markdown: html disabled, linkify, scheme filter, images -> links, task lists with source lines.
+  const DENY = /^(javascript|vbscript|data|file|blob):/i;
+  const md = window.markdownit({ html: false, linkify: true, typographer: false });
+  const allowed = (url) => /^[a-z][a-z0-9+.-]*:/i.test(url.trim()) && !DENY.test(url.trim());
+  // Parse every link; decide at render time, so a denied link keeps its text (muted, not clickable).
+  md.validateLink = () => true;
+  const dead = [];
+  md.renderer.rules.link_open = (tokens, idx, o, env, self) => {
+    const t = tokens[idx];
+    // A bare "www." autolink gets https, not linkify's http default.
+    if (t.markup === "linkify" && t.info === "auto" && /^http:\/\/www\./i.test(t.attrGet("href") || "")) t.attrSet("href", t.attrGet("href").replace(/^http:/i, "https:"));
+    const ok = allowed(t.attrGet("href") || "");
+    dead.push(!ok);
+    return ok ? self.renderToken(tokens, idx, o) : '<span class="deadlink">';
+  };
+  md.renderer.rules.link_close = (tokens, idx, o, env, self) => (dead.pop() ? "</span>" : self.renderToken(tokens, idx, o));
+  md.renderer.rules.image = (tokens, idx) => {
+    const t = tokens[idx];
+    const src = t.attrGet("src") || "";
+    const alt = t.children && t.children.length ? md.renderer.renderInlineAsText(t.children, md.options, {}) : "";
+    const label = md.utils.escapeHtml(alt || src);
+    return allowed(src) ?`<a href="${md.utils.escapeHtml(src)}">${label}</a>` : `<span class="deadlink">${label}</span>`;
+  };
+  md.renderer.rules.table_open = () => '<div class="table-scroll"><table>';
+  md.renderer.rules.table_close = () => "</table></div>";
+  md.core.ruler.push("tasks", (state) => {
+    const toks = state.tokens;
+    for (let i = 2; i < toks.length; i++) {
+      const t = toks[i];
+      if (t.type !== "inline" || toks[i - 1].type !== "paragraph_open" || toks[i - 2].type !== "list_item_open") continue;
+      const m = /^\[([ xX])\][ \t]/.exec(t.content);
+      if (!m) continue;
+      const li = toks[i - 2];
+      const done = m[1] !== " ";
+      li.attrJoin("class", done ? "task done" : "task");
+      const first = t.children[0];
+      if (first && first.type === "text") first.content = first.content.replace(/^\[[ xX]\][ \t]/, "");
+      const box = new state.Token("html_inline", "", 0);
+      box.content = `<input type="checkbox" class="tick" data-line="${li.map[0]}"${done ? " checked" : ""} aria-label="Done"><span class="tasktext">`;
+      const close = new state.Token("html_inline", "", 0);
+      close.content = "</span>";
+      t.children.unshift(box);
+      t.children.push(close);
+    }
+  });
+  // Denied links: markdown-it leaves "[bad](javascript:...)" as literal text; render it as muted text.
+  const render = (src) => md.render(src);
+
+  function toggleLine(src, line) {
+    const lines = src.split("\n");
+    lines[line] = lines[line].replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]/, (_, p, c) => p + (c === " " ? "[x]" : "[ ]"));
+    return lines.join("\n");
+  }
+
+  // ----- State
+  let opt = "a";
+  const undo = [];
+  const views = {
+    list: { el: document.getElementById("listView"), compact: false, selected: "t2", expanded: "t2", editing: null },
+    cell: { el: document.getElementById("cellView"), compact: true, selected: "t2", expanded: "t2", editing: null },
+  };
+
+  const chevron = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5"/></svg>';
+  const notesGlyph = '<span class="glyph" role="img" aria-label="Has notes"><svg viewBox="0 0 14 14"><path d="M3 4.5h8M3 7h8M3 9.5h5"/></svg></span>';
+  const dot = '<span class="glyph dot"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="4"/></svg></span>';
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+  function rowHTML(v, t) {
+    const sel = v.selected === t.id, exp = v.expanded === t.id, full = !v.compact || sel;
+    const hasNotes = t.notes.trim() !== "";
+    let notes = "";
+    if (exp) {
+      const editing = v.editing === t.id || !hasNotes;
+      notes = `<div class="notes-wrap${editing ? " editing" : ""}">` +
+        (editing
+          ? `<textarea class="raw swap" rows="1" placeholder="Notes" aria-label="Notes" data-id="${t.id}">${esc(t.notes)}</textarea>`
+          : `<div class="md swap" tabindex="-1" role="document" aria-label="Notes" data-id="${t.id}">${render(t.notes)}</div>`) +
+        `</div>`;
+    }
+    return `<li class="row${v.compact ? " compact" : ""}${sel ? " selected" : ""}" role="option" aria-selected="${sel}" tabindex="${sel ? 0 : -1}" data-id="${t.id}">
+      <div class="line"><span class="check"></span><span class="title">${esc(t.title)}</span>
+      ${t.prio ? dot : ""}${hasNotes && full ? notesGlyph : ""}
+      ${full ? `<button class="disclosure" aria-label="Notes" aria-expanded="${exp}" tabindex="-1">${chevron}</button>` : ""}</div>${notes}</li>`;
+  }
+
+  function draw(v, focus) {
+    v.el.innerHTML = tasks.map((t) => rowHTML(v, t)).join("");
+    v.el.querySelectorAll("textarea.raw").forEach(autosize);
+    if (focus === "notes") {
+      const n = v.el.querySelector(".md, textarea.raw");
+      if (n) { n.focus(); if (n.tagName === "TEXTAREA") n.setSelectionRange(n.value.length, n.value.length); }
+    } else if (focus === "row") {
+      v.el.querySelector(`.row[data-id="${v.selected}"]`)?.focus();
+    }
+  }
+  function drawAll(except) { for (const k in views) if (views[k] !== except) draw(views[k]); }
+  function autosize(ta) { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; }
+
+  function toast(html) {
+    const el = document.getElementById("toast");
+    el.innerHTML = html; el.classList.add("show");
+    clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function wire(v) {
+    v.el.addEventListener("click", (e) => {
+      const row = e.target.closest(".row"); if (!row) return;
+      const id = row.dataset.id, t = tasks.find((x) => x.id === id);
+      const a = e.target.closest("a");
+      if (a) { e.preventDefault(); toast(`Opens in the default app: <b>${esc(a.getAttribute("href"))}</b>`); return; }
+      if (e.target.matches("input.tick")) {
+        undo.push({ id, notes: t.notes });
+        t.notes = toggleLine(t.notes, +e.target.dataset.line);
+        draw(v); drawAll(v);
+        v.el.querySelector(`input.tick[data-line="${e.target.dataset.line}"]`)?.focus();
+        toast("Saved. <b>⌘Z</b> undoes it.");
+        return;
+      }
+      if (e.target.closest(".disclosure")) { v.selected = id; v.expanded = v.expanded === id ? null : id; v.editing = null; draw(v, "row"); return; }
+      if (e.target.closest(".md")) {
+        if (String(window.getSelection())) return; // a drag-selection stays rendered
+        v.editing = id; draw(v, "notes"); return;
+      }
+      if (e.target.closest("textarea")) return;
+      if (v.selected !== id) { v.selected = id; if (v.expanded && v.expanded !== id) { v.expanded = null; v.editing = null; } draw(v, "row"); }
+    });
+    v.el.addEventListener("input", (e) => {
+      if (!e.target.matches("textarea.raw")) return;
+      tasks.find((x) => x.id === e.target.dataset.id).notes = e.target.value; autosize(e.target);
+    });
+    v.el.addEventListener("focusout", (e) => {
+      if (!e.target.matches("textarea.raw")) return;
+      const id = e.target.dataset.id;
+      setTimeout(() => { // leaving the field renders the notes again
+        if (v.editing !== id) return;
+        if (v.el.contains(document.activeElement) && document.activeElement === e.target) return;
+        v.editing = null; draw(v); drawAll(v);
+      });
+    });
+    v.el.addEventListener("keydown", (e) => {
+      const ta = e.target.matches("textarea.raw"), mdEl = e.target.matches(".md");
+      if (ta) { if (e.key === "Escape") { e.preventDefault(); const t = tasks.find((x) => x.id === e.target.dataset.id); v.editing = null; draw(v, t.notes.trim() ? "notes" : "row"); if (!t.notes.trim()) { v.expanded = null; draw(v, "row"); } drawAll(v); } return; }
+      if (e.target.matches("input.tick")) { if (e.key === "Escape") { e.preventDefault(); v.el.querySelector(".md")?.focus(); } return; }
+      if (mdEl) {
+        if (e.key === "Enter") { e.preventDefault(); v.editing = e.target.dataset.id; draw(v, "notes"); }
+        else if (e.key === "Escape") { e.preventDefault(); v.expanded = null; draw(v, "row"); }
+        return;
+      }
+      const i = tasks.findIndex((x) => x.id === v.selected);
+      if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); v.expanded = v.expanded === v.selected ? null : v.selected; v.editing = null; draw(v, v.expanded ? "notes" : "row"); }
+      else if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); v.selected = tasks[Math.min(i + 1, tasks.length - 1)].id; draw(v, "row"); }
+      else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); v.selected = tasks[Math.max(i - 1, 0)].id; draw(v, "row"); }
+      else if (e.key === "Escape" && v.expanded) { e.preventDefault(); v.expanded = null; draw(v, "row"); }
+    });
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.target.matches("textarea")) {
+      const u = undo.pop(); if (!u) return;
+      e.preventDefault(); tasks.find((x) => x.id === u.id).notes = u.notes; drawAll(); toast("Undone.");
+    }
+  });
+
+  function setOpt(o) {
+    opt = o;
+    document.getElementById("stage").className = "stage opt-" + o;
+    document.querySelectorAll("#optSeg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.opt === o)));
+    const d = OPTIONS[o];
+    document.getElementById("optInfo").innerHTML = `<span class="tag">Option</span><h2>${d.name}</h2><p>${d.pitch}</p>
+      <ul>${d.pros.map((p) => `<li class="pro">+ ${p}</li>`).join("")}${d.cons.map((c) => `<li class="con">− ${c}</li>`).join("")}</ul>`;
+    try { localStorage.setItem("mdopt", o); } catch {}
+  }
+  document.getElementById("optSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt(b.dataset.opt); });
+  document.getElementById("themeSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.theme) document.documentElement.setAttribute("data-theme", b.dataset.theme); else document.documentElement.removeAttribute("data-theme");
+    document.querySelectorAll("#themeSeg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  });
+  document.getElementById("motionBtn").addEventListener("click", (e) => {
+    const on = document.documentElement.classList.toggle("reduced"); e.currentTarget.setAttribute("aria-pressed", String(on));
+  });
+
+  Object.values(views).forEach(wire);
+  let saved = "a"; try { saved = localStorage.getItem("mdopt") || "a"; } catch {}
+  setOpt(OPTIONS[saved] ? saved : "a");
+  draw(views.list); draw(views.cell);
+})();
+</script>

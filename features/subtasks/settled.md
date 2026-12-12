@@ -1,0 +1,34 @@
+- [spec] Completing a parent cascades: it also completes its open subtasks in one undo step. Reopening the parent reopens only the subtasks that the cascade completed. Finishing the last subtask does not auto-complete the parent. — user choice
+- [spec] One level of nesting only: a subtask cannot have subtasks. — user choice
+- [spec] Subtasks are visible (expanded) by default, indented under the parent. The parent shows done/total. When the parent's notes are open, they appear above its subtask list. — user choice (amended the recommended collapsed-by-default option)
+- [spec] Collapse with a chevron next to the count, or the key `c`. The collapsed state is persisted per task, survives restarts and is not an undo step. Nesting into a collapsed parent expands it. — user choice
+- [spec] Deleting a parent deletes its whole subtree in one undo step, with no confirmation. — user choice
+- [spec] Reopening a subtask of a done parent also reopens the parent, in the same undo step. A done parent never has open subtasks. — user choice
+- [spec] Tab on a task that has subtasks, on a subtask, or on the first task of a day (no previous sibling) is a no-op with a subtle nudge. — user choice
+- [spec] Shift+Tab places the subtask as a top-level task directly after its parent. Its sibling subtasks stay under the parent. — user choice
+- [spec] Tab and Shift+Tab also work while typing, in the new-task line and in the title editor. Enter on a subtask's line adds a sibling subtask. — user choice
+- [spec] The `/` filter shows a matching subtask under its parent, with the parent dimmed as context. A matching parent shows all of its subtasks. — user choice
+- [spec] Alt+Up/Down keeps a subtask within its parent and stops at the edges. Drag and drop can re-parent a subtask or un-nest it. — user choice
+- [spec] Defaults accepted: the dock badge counts top-level tasks only; what happens to a recurring task's subtasks is deferred to scheduling (#9); done/total counts all direct subtasks, completed ones included; a parent's own phase and priority stay independent of its subtasks. — user choice
+- [spec] Enter on a parent opens the new-task line below its whole block and creates a top-level task; Tab in that line nests it as the parent's last subtask. Nesting under a done parent is rejected (key nudge, no drop zone, API failed precondition). — accepted at the spec gate
+- [design] MoveTask.parent_task_id has explicit presence: unset keeps the current parent, "" = top level, UUID = that parent. — design critique (API-4/ARCH-7); presence can't be added later without a buf break
+- [design] Unknown/deleted parent → FAILED_PRECONDITION (code split); spec AC-4 and API bullet amended. "Create as first subtask" → "as last subtask". — design critique (API-1/ARCH-8/API-5), approved at the design gate
+- [design] Tree invariants are enforced in apply for commands, undo and redo (checkTree, like #27's checkCycles); a refused undo keeps its step. tree() widening runs in apply for recorded commands. — design critique ARCH-2
+- [design] Result carries the applied ChangeEvent (Result.Change) instead of a Changed copy; responses' upserted carry link state. — ARCH-3/API-3
+- [design] ADR 0019 refines ADR 0017 and amends ADR 0013. — ARCH-1
+- [plan] Base synced to f81452d (dependencies #27 merged); the design holds as written against #27. — user, after the plan gate
+- [design] Visual option 1 (Outline) chosen for the UI slices; count+chevron is one collapse button labelled 'N of M subtasks done'. — user, 2026-12-05
+- [build] SetCollapsed does not bump UpdatedAt (view preference, not an edit). — implementer default, slice 1; user may override
+- [build] Add an in-memory parent → children index (kept by New and apply) in slice 3; `children` reads it instead of scanning; checkTree uses it too. Reverses the design's "children = siblings wrapper" reuse choice. — user, 2026-12-05 (writes regressed ~60x, still in budget)
+- [build] Fix BenchmarkSearchLinkCandidates' non-UUID seed IDs in this branch as its own small commit (pre-existing on main). — user, 2026-12-05
+- [build] Responses' `upserted` may include link neighbours whose blocked state changed (Result.Change is the full event); proto docs are amended to say so, not narrowed. — conductor, slice 2 deviation
+- [build] The done-parent check applies only when a move changes the task's parent (nesting into a done parent). Reordering a subtask among its siblings under a done parent is allowed; checkTree still guards the invariants. — conductor, slice 5 open question (spec AC-5 is about nesting); done as the first commit of slice 6
+- [build] Tab in the top bar (when Enter on the last row lands there) moves the text into an inline new-task line nested under the last task's block; the caret stays in a text field with the same text. — implementer interpretation, slice 9; flagged to the user
+- [build] When filtering, a collapsed non-matching parent still shows its matching subtasks under it as context; the grace period keeps only subtasks completed with the parent; 'N matching' counts matches only. — implementer, slice 12; flagged to the user
+- [build] Merge origin/main (#29, #37, #38) into subtasks with a merge commit (no rebase) before review; keep both features. — user, 2026-12-05
+- [build] Merged origin/main twice (cc9a7bc: #29 week/month, #37 notes icon, #38 swipe; 50315dc: #39 markdown notes). Week/month cells show top-level tasks only; no nesting by drag in calendar cells; a parent moved to another day carries its subtasks (core); Tab nests only in the list. ↓ from the bar with a filter selects the first match. — merge decisions, flagged to the user
+- [build] The two @perf drag tests miss the 32 ms gap budget on this loaded machine (40–53 ms); main's own drag test misses it the same way (38–47 ms). CI excludes @perf. A quiet-machine perf check is a human step before merge, not a review finding. — conductor
+- [review] Accepted: Alt+↑/↓ at a subtask's sibling edge plays the nudge (no state change), like Tab no-ops. — approver r1 (SPEC-1)
+- [review] Accepted: key hints `⇥ nest` / `c subtasks`, and `Task.completed_with_parent` as an informational, core-set field needed for reopen semantics. — approver r1 (SPEC-2)
+- [review] Known limitation: no screen-reader depth cue for subtasks (option rows can't carry aria-level). — approver r1 (UX-3), to report to the user
+- [review] Deferred: AddTask/MoveTask don't expand a collapsed parent (only NestTask does); documented in the proto instead (FX-3). — approver r1 (API-1)

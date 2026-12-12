@@ -1,0 +1,566 @@
+<title>Priority Filter Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Layout: a control strip and option notes above a faithful dayplan window mock; the mock is the subject. Tokens are the app's tokens.css. */
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --text-sm: 13px; --text-md: 14px; --line: 1.45;
+    --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px;
+    --radius: 6px; --radius-row: 8px; --radius-bar: 14px;
+    --glyph: 14px; --glyph-stroke: 1.5px;
+    --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+    --bg: #f4f4f5; --surface: #ffffff;
+    --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+    --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+    --window-shadow: 0 0 0 1px rgb(0 0 0 / 8%), 0 18px 50px -12px rgb(0 0 0 / 25%);
+    --surface-hover: rgb(0 0 0 / 3.5%);
+    --surface-selected: rgb(242 84 27 / 9%);
+    --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+    --separator: rgb(0 0 0 / 8%);
+    --accent: #f2541b; --done-check: #c55e3c;
+    --mark: rgb(242 84 27 / 18%); --focus: rgb(242 84 27 / 45%);
+    --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+    --page: #e9e9ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141416; --surface: #202024;
+      --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+      --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+      --window-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 18px 50px -12px rgb(0 0 0 / 70%);
+      --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+      --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+      --separator: rgb(255 255 255 / 8%);
+      --accent: #ff7a45; --done-check: #d68061;
+      --mark: rgb(255 122 69 / 28%); --focus: rgb(255 122 69 / 50%);
+      --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+      --page: #0c0c0e;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141416; --surface: #202024;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --window-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 18px 50px -12px rgb(0 0 0 / 70%);
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061;
+    --mark: rgb(255 122 69 / 28%); --focus: rgb(255 122 69 / 50%);
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --page: #0c0c0e;
+    color-scheme: dark;
+  }
+  :root.reduced { --motion-fast: 0ms; --motion: 0ms; }
+  @media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+
+  body {
+    background: var(--page); color: var(--text); font-family: var(--font); font-size: var(--text-md);
+    -webkit-font-smoothing: antialiased;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 20px 40px;
+  }
+  .page { max-width: 1280px; margin: 0 auto; display: grid; gap: 16px; }
+  h1.doc { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
+  .lede { margin: 4px 0 0; color: var(--text-muted); max-width: 78ch; line-height: 1.5; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  .seg { display: inline-flex; background: var(--surface); border-radius: 9px; padding: 3px; box-shadow: var(--card-shadow); }
+  .seg button {
+    all: unset; padding: 5px 11px; border-radius: 6px; font-size: 13px; color: var(--text-muted); cursor: pointer;
+    display: inline-flex; gap: 6px; align-items: center;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--text); font-weight: 600; }
+  .seg button:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+  kbd {
+    display: inline-block; min-width: 14px; padding: 1px 4px; border: 1px solid var(--separator); border-radius: 4px;
+    font: 500 10.5px/1.2 var(--mono); text-align: center; color: var(--text-muted);
+  }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-muted); font-weight: 600; margin-right: 6px; }
+
+  .notes-card {
+    background: var(--surface); border-radius: 10px; box-shadow: var(--card-shadow);
+    padding: 14px 16px; display: grid; gap: 8px; line-height: 1.5;
+  }
+  .notes-card h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .notes-card p { margin: 0; max-width: 90ch; }
+  .tradeoffs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 24px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+  .tradeoffs li { padding-left: 18px; position: relative; min-width: 0; }
+  .tradeoffs li::before { position: absolute; left: 0; font-weight: 700; }
+  .tradeoffs li.pro::before { content: "+"; color: var(--priority-med); }
+  .tradeoffs li.con::before { content: "−"; color: var(--text-muted); }
+  .keys { font-size: 12px; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .log { font-size: 12px; color: var(--text-muted); min-height: 18px; }
+
+  .stage { overflow-x: auto; padding: 6px 4px 14px; }
+  .win { background: var(--bg); border-radius: 12px; box-shadow: var(--window-shadow); margin: 0 auto; overflow: hidden; color: var(--text); }
+  .win.list { width: 720px; }
+  .win.grid { width: 1180px; }
+  .win:focus { outline: none; }
+  .titlebar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; }
+  .titlebar i { width: 11px; height: 11px; border-radius: 50%; background: var(--text-faint); opacity: 0.5; }
+  .inner { padding: 0 var(--space-4) var(--space-4); }
+
+  /* Command bar */
+  .bar {
+    display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: var(--radius-bar);
+    box-shadow: var(--bar-shadow); padding: 9px 14px; margin: 2px 0 0; color: var(--text-muted); font-size: 13px;
+  }
+  .bar .icon { width: 18px; height: 18px; color: var(--accent); flex: none; display: grid; place-items: center; }
+  .bar .icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6px; stroke-linecap: round; }
+  .bar input { all: unset; flex: 1; min-width: 0; color: var(--text); font-size: 14.5px; }
+  .bar input::placeholder { color: var(--text-faint); }
+  .preview { display: flex; gap: var(--space-2); margin: var(--space-2) var(--space-2) 0; font-size: var(--text-sm); color: var(--text-muted); min-height: 19px; }
+  .preview b { color: var(--text); font-weight: 550; }
+  .preview .hint { margin-left: auto; }
+  .cmd { margin-bottom: 16px; }
+  /* Option 3: the active priority echoed as a token in the bar. */
+  .token {
+    all: unset; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 7px;
+    border-radius: 99px; font-size: 12.5px; font-weight: 550; color: var(--text); background: var(--surface-hover);
+    box-shadow: inset 0 0 0 1px var(--separator); cursor: default;
+  }
+  .token .x { width: 14px; height: 14px; display: grid; place-items: center; border-radius: 50%; color: var(--text-muted); }
+  .token .x:hover { background: var(--surface-hover); color: var(--text); }
+  .token .x svg { width: 8px; height: 8px; stroke: currentColor; stroke-width: 1.6px; fill: none; stroke-linecap: round; }
+  .token:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+
+  /* Header */
+  .head {
+    position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+    padding: 0 var(--space-3) var(--space-2); margin-bottom: var(--space-1);
+    border-bottom: 1px solid var(--separator); font-size: var(--text-sm);
+  }
+  .days { display: flex; align-items: center; gap: 2px; margin-left: -6px; }
+  .step { width: 22px; height: 22px; display: grid; place-items: center; color: var(--text-muted); border-radius: var(--radius); }
+  .step svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; }
+  .period { margin: 0; padding: 0 2px; font-size: var(--text-sm); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; }
+  .count { color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .count .doing { color: var(--accent); }
+  .spacer { flex: 1; }
+  .tabs { display: flex; gap: 2px; color: var(--text-muted); }
+  .tabs button { all: unset; padding: 2px 7px; border-radius: var(--radius); cursor: default; }
+  .tabs button:hover { background: var(--surface-hover); }
+  .tabs button.on { background: var(--surface-selected); color: var(--accent); }
+  .toggle { all: unset; display: inline-flex; gap: 7px; align-items: center; color: var(--text-muted); white-space: nowrap; padding: var(--space-1) 6px; border-radius: var(--radius); }
+  .toggle:hover { background: var(--surface-hover); color: var(--text); }
+  .toggle[aria-pressed="true"] { color: var(--text); }
+  .switch { width: 22px; height: 13px; border-radius: 99px; background: var(--text-faint); position: relative; transition: background var(--motion); }
+  .switch i { position: absolute; left: 2px; top: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--surface); transition: transform var(--motion); }
+  .toggle[aria-pressed="true"] .switch { background: var(--accent); }
+  .toggle[aria-pressed="true"] .switch i { transform: translateX(9px); }
+
+  /* ——— The counter as the filter control (shared base) ——— */
+  .pf { display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+  .pf .lvl {
+    all: unset; display: inline-flex; align-items: center; gap: 4px; cursor: default; border-radius: var(--radius);
+    transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease), opacity var(--motion-fast) var(--ease);
+  }
+  .pf .lvl:hover { background: var(--surface-hover); color: var(--text); }
+  .pf .lvl:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+  .pf i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; box-sizing: border-box; flex: none; }
+  .pf [data-p="high"] i { background: var(--priority-high); }
+  .pf [data-p="medium"] i { background: var(--priority-med); }
+  .pf [data-p="low"] i { background: var(--priority-low); }
+  .pf [data-p="none"] i { border: 1.5px solid var(--text-faint); }
+
+  /* Option 1 · Pressed counter: the active level becomes a quiet pill, the rest fade. */
+  .o1 .pf { gap: 1px; margin-left: -5px; }
+  .o1 .pf .lvl { padding: 2px 5px; }
+  .o1 .pf.active .lvl { opacity: 0.4; }
+  .o1 .pf.active .lvl:hover { opacity: 0.8; }
+  .o1 .pf .lvl[aria-pressed="true"] { opacity: 1; background: var(--surface-selected); color: var(--text); font-weight: 600; }
+
+  /* Option 2 · Segmented filter: an "All" segment plus one per level, like the view tabs. */
+  .o2 .pf { gap: 0; background: var(--surface-hover); border-radius: 7px; padding: 1px; }
+  .o2 .pf .lvl { padding: 1px 6px; border-radius: 5px; }
+  .o2 .pf .lvl[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--card-shadow); }
+  .o2 .pf .all { font-size: 12px; }
+  .o2 .pf .zero:not([aria-pressed="true"]) { opacity: 0.45; }
+
+  /* Option 3 · Counter + bar token: option 1's pill, and the filter is also echoed in the command bar. */
+  .o3 .pf { gap: 1px; margin-left: -5px; }
+  .o3 .pf .lvl { padding: 2px 5px; }
+  .o3 .pf.active .lvl { opacity: 0.4; }
+  .o3 .pf.active .lvl:hover { opacity: 0.8; }
+  .o3 .pf .lvl[aria-pressed="true"] { opacity: 1; background: var(--surface-selected); color: var(--text); font-weight: 600; }
+
+  /* Rows (TaskRow, priority-marker option 1: leading dot, empty ring visible) */
+  ul.rows { list-style: none; margin: 0; padding: 0; }
+  .row { position: relative; padding: 8px var(--space-3); border-radius: var(--radius-row); line-height: var(--line); outline: none; cursor: default; transition: opacity var(--motion) var(--ease); }
+  .row:hover { background: var(--surface-hover); }
+  .row.selected { background: var(--surface-selected); }
+  .row.selected::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .row.compact { padding: 3px 6px; font-size: var(--text-sm); }
+  .row.compact.selected::before { top: 5px; bottom: 5px; }
+  .row.done .title { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--text-faint); }
+  .row.leaving { opacity: 0.55; }
+  .line { display: flex; align-items: center; gap: var(--space-3); }
+  .compact .line { gap: 6px; }
+  :where(.line button) { all: unset; flex: none; cursor: default; }
+  .check {
+    display: grid; place-items: center; width: 17px; height: 17px; box-sizing: border-box;
+    border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px; color: transparent;
+  }
+  .compact .check { width: 14px; height: 14px; border-radius: 4px; }
+  .check:hover { border-color: var(--accent); }
+  .check[aria-checked="true"] { background: var(--done-check); border-color: var(--done-check); color: var(--surface); }
+  .check svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+  .title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .compact .title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  input.title { all: unset; flex: 1; color: var(--text); min-width: 0; }
+  mark { background: var(--mark); color: inherit; border-radius: 2px; }
+  .priority { display: flex; width: var(--glyph); height: var(--glyph); padding: 3px; margin: -3px; border-radius: var(--radius); }
+  .priority:hover { background: var(--surface-hover); }
+  .priority svg { width: 100%; height: 100%; }
+  .priority circle { stroke: none; }
+  .priority[data-p="low"] circle { fill: var(--priority-low); }
+  .priority[data-p="medium"] circle { fill: var(--priority-med); }
+  .priority[data-p="high"] circle { fill: var(--priority-high); }
+  .priority[data-p="none"] circle { fill: none; stroke: var(--text-faint); stroke-width: 1.5px; }
+  .row.done .priority:not([data-p="none"]) circle { opacity: 0.5; }
+  .nomatch { color: var(--text-faint); font-size: 13px; padding: 14px var(--space-3); }
+
+  /* Week */
+  .grid-week { display: grid; grid-template-columns: repeat(2, 1fr) 2.2fr repeat(4, 1fr); }
+  .col { min-width: 0; padding: 0 4px; border-left: 1px solid var(--separator); min-height: 300px; }
+  .col:first-child { border-left: 0; }
+  .col h3 { margin: 4px 0 6px; padding: 0 6px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; display: flex; gap: 6px; }
+  .col h3 .n { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-faint); margin-left: auto; }
+  .col.today h3 { color: var(--accent); }
+
+  .hint { display: flex; gap: 14px; flex-wrap: wrap; color: var(--text-faint); font-size: 11.5px; padding: 12px var(--space-3) 0; }
+  @media (max-width: 520px) { .tradeoffs { grid-template-columns: 1fr; } }
+</style>
+
+<div class="page">
+  <div>
+    <h1 class="doc">How should the priority counter filter?</h1>
+    <p class="lede">Three treatments for the per-priority counter from priority-marker (#32) when it becomes the filter. All three behave the same; they differ in how the control looks and where you see that a filter is on. Click a count or press <kbd>3</kbd> <kbd>2</kbd> <kbd>1</kbd> <kbd>0</kbd> (click the window first). Then try <kbd>/</kbd> text, <kbd>p</kbd> on a filtered row, <kbd>n</kbd>, <kbd>x</kbd>, <kbd>h</kbd>, <kbd>Esc</kbd>, and the week view.</p>
+  </div>
+
+  <div class="controls" role="toolbar" aria-label="Prototype controls">
+    <div><span class="label">Option</span><span class="seg" id="opt"></span></div>
+    <div><span class="label">View</span><span class="seg" id="view"></span></div>
+    <div><span class="label">Theme</span><span class="seg" id="theme"></span></div>
+    <div><span class="label">Motion</span><span class="seg" id="motion"></span></div>
+  </div>
+
+  <section class="notes-card" id="notes" aria-live="polite"></section>
+  <div class="log" id="log" aria-live="polite"></div>
+
+  <div class="stage"><div id="app"></div></div>
+</div>
+
+<script>
+(() => {
+  const P = ["none", "low", "medium", "high"];
+  const ORDER = ["high", "medium", "low", "none"];
+  const KEY = { "3": "high", "2": "medium", "1": "low", "0": "none" };
+  const NAME = { high: "High", medium: "Medium", low: "Low", none: "No priority" };
+  const GRACE = 600;
+  const OPTIONS = {
+    1: {
+      name: "Pressed counter",
+      summary: "The counter keeps priority-marker's look: dots with numbers after “N open”. Each level is a button. The active one becomes a quiet pill (the selection tint) and the others fade, but stay clickable.",
+      pros: [
+        "No new chrome: the filter is the counter you already read",
+        "One glance shows both the counts and what is filtered",
+        "Closest to tenet 7, minimal chrome",
+      ],
+      cons: [
+        "The only sign of a filter is in the header; the bar says nothing",
+        "A faded counter is easy to miss when the list is long",
+      ],
+    },
+    2: {
+      name: "Segmented filter",
+      summary: "The counter becomes a small segmented control with an “All” segment first, like a quiet version of the view tabs. All is pressed by default; picking a level moves the pressed segment.",
+      pros: [
+        "It reads as a filter at first sight: obviously clickable",
+        "“All” makes the way back explicit, besides Esc and a second click",
+        "Zero counts dim, so empty levels are visible at a glance",
+      ],
+      cons: [
+        "Always-on chrome in the header, even when you never filter",
+        "Heavier than priority-marker's chosen counter: it changes that design",
+        "“All” needs its own count (or none), one more number to read",
+      ],
+    },
+    3: {
+      name: "Counter + bar token",
+      summary: "Option 1's pressed counter, and the active priority also shows as a removable token at the start of the command bar, where the / filter already lives. The preview line says what is filtered.",
+      pros: [
+        "Both filters are visible in one place, the bar, combined with / text",
+        "The token's × is a second, obvious way to clear",
+        "Hard to forget a filter is on, even scrolled down a long list",
+      ],
+      cons: [
+        "Two places show the same state",
+        "Touches CommandBar too, which widens the change",
+        "The bar changes shape while you add tasks with a filter on",
+      ],
+    },
+  };
+
+  // Sample week: Mon 30 Nov … Sun 6 Dec 2026, today is Tue 1 Dec.
+  const DAYS = ["Mon 30", "Tue 1", "Wed 2", "Thu 3", "Fri 4", "Sat 5", "Sun 6"];
+  const TODAY = 1;
+  let nextId = 1;
+  const T = (title, day, pri, done = false) => ({ id: nextId++, title, day, pri, done });
+  const tasks = [
+    T("Review Q4 budget draft", 1, "high"),
+    T("Ship the release notes", 1, "high"),
+    T("Reply to Marta about the offsite", 1, "medium"),
+    T("Deploy api to staging", 1, "medium"),
+    T("Book dentist", 1, "low"),
+    T("Water the plants", 1, "none"),
+    T("Read the design doc for sync", 1, "none"),
+    T("Deploy ui preview", 1, "low"),
+    T("Pay the electricity bill", 1, "high", true),
+    T("Draft blog post outline", 1, "medium", true),
+    T("Standup notes", 0, "low"),
+    T("Fix flaky e2e test", 0, "high"),
+    T("Plan sprint", 2, "high"),
+    T("1:1 with Alex", 2, "medium"),
+    T("Groceries", 2, "none"),
+    T("Customer call prep", 3, "high"),
+    T("Update roadmap", 3, "medium"),
+    T("Expense report", 3, "low"),
+    T("Team lunch", 4, "none"),
+    T("Write retro", 4, "medium"),
+    T("Run", 5, "none"),
+    T("Call parents", 6, "low"),
+  ];
+
+  const S = {
+    opt: 1, view: "list", theme: "system", reduced: false,
+    q: "", filtering: false, pri: null, sel: null, showCompleted: false,
+    leaving: new Map(), editing: null, log: "",
+  };
+
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+  const textMatch = (t) => !S.q || t.title.toLowerCase().includes(S.q.toLowerCase());
+  const shownDone = (t) => !t.done || S.showCompleted || S.leaving.has(t.id);
+  const rowsOf = (day) => tasks.filter((t) => t.day === day && shownDone(t) && textMatch(t) && (!S.pri || t.pri === S.pri || S.leaving.has(t.id)));
+  const periodDays = () => (S.view === "list" ? [TODAY] : DAYS.map((_, i) => i));
+  const counts = () => {
+    const c = { high: 0, medium: 0, low: 0, none: 0 };
+    for (const t of tasks) if (periodDays().includes(t.day) && !t.done && textMatch(t)) c[t.pri]++;
+    return c;
+  };
+  const visibleAll = () => periodDays().flatMap((d) => rowsOf(d));
+
+  function leave(id) {
+    clearTimeout(S.leaving.get(id));
+    S.leaving.set(id, setTimeout(() => { S.leaving.delete(id); if (S.sel === id && !visibleAll().some((t) => t.id === id)) S.sel = null; render(); }, GRACE));
+  }
+  function say(msg) { S.log = msg; }
+
+  function setPri(level) {
+    S.pri = S.pri === level ? null : level;
+    say(S.pri ? `Filter: ${NAME[S.pri].toLowerCase()} priority` : "Priority filter cleared");
+    if (S.sel && !visibleAll().some((t) => t.id === S.sel)) S.sel = visibleAll()[0]?.id ?? null;
+    render();
+  }
+  function cycle(t, dir) {
+    t.pri = P[(P.indexOf(t.pri) + dir + 4) % 4];
+    if (S.pri && t.pri !== S.pri) { leave(t.id); say(`Priority → ${t.pri}; the row leaves the filtered view after ${GRACE} ms`); }
+    else { clearTimeout(S.leaving.get(t.id)); S.leaving.delete(t.id); say(`Priority → ${t.pri}`); }
+    render();
+  }
+  function complete(t) {
+    t.done = !t.done;
+    if (t.done && !S.showCompleted) leave(t.id);
+    say(t.done ? "Completed" : "Reopened");
+    render();
+  }
+
+  function counterHTML() {
+    const c = counts();
+    const total = c.high + c.medium + c.low + c.none;
+    if (!total && !S.pri && S.opt !== 2) return "";
+    const lvl = (p) => `<button type="button" class="lvl${c[p] ? "" : " zero"}" data-p="${p}" aria-pressed="${S.pri === p}"
+        aria-label="Filter by ${p === "none" ? "no" : p} priority: ${c[p]} open task${c[p] === 1 ? "" : "s"}"
+        title="${NAME[p]} (${Object.keys(KEY).find((k) => KEY[k] === p)})"><i></i>${c[p]}</button>`;
+    const all = S.opt === 2 ? `<button type="button" class="lvl all" data-p="" aria-pressed="${!S.pri}" title="All priorities (Esc)">All</button>` : "";
+    return `<span class="pf${S.pri ? " active" : ""}" role="group" aria-label="Filter by priority">${all}${ORDER.map(lvl).join("")}</span>`;
+  }
+
+  const CHECK = `<svg viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg>`;
+  function rowHTML(t, compact) {
+    const sel = S.sel === t.id;
+    const title = S.editing === t.id
+      ? `<input class="title" id="edit" value="${esc(t.title)}" aria-label="Task title">`
+      : `<span class="title">${S.q ? esc(t.title).replace(new RegExp(S.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), (m) => `<mark>${m}</mark>`) : esc(t.title)}</span>`;
+    return `<li class="row${compact ? " compact" : ""}${sel ? " selected" : ""}${t.done ? " done" : ""}${S.leaving.has(t.id) && !t.done ? " leaving" : ""}" data-id="${t.id}" role="option" aria-selected="${sel}">
+      <div class="line">
+        <button class="check" role="checkbox" aria-checked="${t.done}" aria-label="Complete">${CHECK}</button>
+        <button class="priority" data-p="${t.pri}" aria-label="Priority: ${t.pri}" title="Priority: ${t.pri} (p)"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="4"/></svg></button>
+        ${title}
+      </div></li>`;
+  }
+
+  function barHTML() {
+    const token = S.opt === 3 && S.pri
+      ? `<span class="token" data-p="${S.pri}"><span class="pf"><span class="lvl" data-p="${S.pri}" style="padding:0"><i></i></span></span>${NAME[S.pri]}<button type="button" class="x" id="tokx" aria-label="Clear priority filter"><svg viewBox="0 0 8 8"><path d="M1 1l6 6M7 1L1 7"/></svg></button></span>`
+      : "";
+    const filtering = S.filtering || (S.opt === 3 && S.pri);
+    const icon = filtering
+      ? `<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3 3"/></svg>`
+      : `<svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>`;
+    const n = visibleAll().length;
+    let preview = "";
+    if (S.opt === 3 && S.pri) {
+      preview = `<span>${n} ${NAME[S.pri].toLowerCase()} priority task${n === 1 ? "" : "s"}${S.q ? ` matching “${esc(S.q)}”` : ""}</span><span class="hint"><kbd>Esc</kbd> clear</span>`;
+    } else if (S.filtering) {
+      preview = `<span>${S.q ? `${n} matching “${esc(S.q)}”` : "Filter: type to narrow the list"}</span><span class="hint"><kbd>Esc</kbd> clear</span>`;
+    }
+    const ph = filtering ? (S.opt === 3 && S.pri ? `Filter ${NAME[S.pri].toLowerCase()} priority tasks` : "Filter tasks") : "Add a task, or / to filter";
+    return `<div class="cmd"><form class="bar" id="bar"><span class="icon">${icon}</span>${token}<input id="q" autocomplete="off" placeholder="${ph}" value="${esc(S.filtering ? S.q : "")}" aria-label="Command bar"></form><p class="preview">${preview}</p></div>`;
+  }
+
+  function headHTML() {
+    const steps = `<span class="step"><svg viewBox="0 0 14 14"><path d="M8.5 3.5L5 7l3.5 3.5"/></svg></span>`;
+    const stepr = `<span class="step"><svg viewBox="0 0 14 14"><path d="M5.5 3.5L9 7l-3.5 3.5"/></svg></span>`;
+    const label = S.view === "list" ? "Tuesday, Dec 1" : "Nov 30 – Dec 6";
+    const open = tasks.filter((t) => t.day === TODAY && !t.done).length;
+    const count = S.view === "list" ? `<span class="count">${open} open</span>` : "";
+    return `<header class="head">
+      <nav class="days">${steps}<span class="period">${label}</span>${stepr}</nav>
+      ${count}${counterHTML()}
+      <span class="spacer"></span>
+      <span class="tabs"><button class="${S.view === "list" ? "on" : ""}" data-view="list">List</button><button class="${S.view === "week" ? "on" : ""}" data-view="week">Week</button></span>
+      <button type="button" class="toggle" id="sc" aria-pressed="${S.showCompleted}"><span class="switch"><i></i></span>Show completed</button>
+    </header>`;
+  }
+
+  function bodyHTML() {
+    if (S.view === "list") {
+      const rows = rowsOf(TODAY);
+      if (!rows.length) return `<div class="nomatch">No matches.</div>`;
+      return `<ul class="rows" role="listbox" aria-label="Tasks">${rows.map((t) => rowHTML(t, false)).join("")}</ul>`;
+    }
+    return `<div class="grid-week">${DAYS.map((d, i) => {
+      const rows = rowsOf(i);
+      return `<section class="col${i === TODAY ? " today" : ""}"><h3>${d}<span class="n">${rows.filter((t) => !t.done).length || ""}</span></h3>
+        <ul class="rows" role="listbox">${rows.map((t) => rowHTML(t, i !== TODAY)).join("")}</ul></section>`;
+    }).join("")}</div>`;
+  }
+
+  function seg(id, items, cur, onpick) {
+    const el = document.getElementById(id);
+    el.innerHTML = items.map(([v, l]) => `<button type="button" aria-pressed="${String(v) === String(cur)}" data-v="${v}">${l}</button>`).join("");
+    el.onclick = (e) => { const b = e.target.closest("button"); if (b) onpick(b.dataset.v); };
+  }
+
+  function render() {
+    const o = OPTIONS[S.opt];
+    seg("opt", [[1, `1 · ${OPTIONS[1].name}`], [2, `2 · ${OPTIONS[2].name}`], [3, `3 · ${OPTIONS[3].name}`]], S.opt, (v) => { S.opt = +v; render(); });
+    seg("view", [["list", "List"], ["week", "Week"]], S.view, (v) => { S.view = v; S.sel = null; render(); });
+    seg("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], S.theme, (v) => {
+      S.theme = v; if (v === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = v; render();
+    });
+    seg("motion", [["full", "Full"], ["reduced", "Reduced"]], S.reduced ? "reduced" : "full", (v) => {
+      S.reduced = v === "reduced"; document.documentElement.classList.toggle("reduced", S.reduced); render();
+    });
+    $("#notes").innerHTML = `<h2>Option ${S.opt} · ${o.name}</h2><p>${o.summary}</p>
+      <ul class="tradeoffs">${o.pros.map((p) => `<li class="pro">${p}</li>`).join("")}${o.cons.map((c) => `<li class="con">${c}</li>`).join("")}</ul>
+      <div class="keys"><span><kbd>3</kbd> <kbd>2</kbd> <kbd>1</kbd> <kbd>0</kbd> filter high / medium / low / none</span><span>again or <kbd>Esc</kbd> clears</span><span><kbd>/</kbd> text</span><span><kbd>p</kbd> <kbd>⇧P</kbd> priority</span><span><kbd>x</kbd> complete</span><span><kbd>n</kbd> new</span><span><kbd>h</kbd> show completed</span><span><kbd>L</kbd> <kbd>w</kbd> view</span></div>`;
+    $("#log").textContent = S.log;
+
+    const hadFocus = document.activeElement?.id;
+    $("#app").innerHTML = `<div class="win ${S.view === "list" ? "list" : "grid"} o${S.opt}" id="win" tabindex="0">
+      <div class="titlebar"><i></i><i></i><i></i></div>
+      <div class="inner">${barHTML()}${headHTML()}${bodyHTML()}
+        <div class="hint"><span>3 2 1 0 priority filter</span><span>/ filter</span><span>n new</span><span>x complete</span><span>p priority</span><span>h show completed</span></div>
+      </div></div>`;
+    wire();
+    if (S.editing) { const i = $("#edit"); i.focus(); i.select(); }
+    else if (hadFocus === "q") { const q = $("#q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    else if (hadFocus === "win" || hadFocus === "") $("#win").focus();
+  }
+
+  function wire() {
+    const win = $("#win");
+    win.addEventListener("click", (e) => {
+      const lvl = e.target.closest(".head .pf .lvl");
+      if (lvl) { lvl.dataset.p ? setPri(lvl.dataset.p) : (S.pri = null, say("Priority filter cleared"), render()); return; }
+      if (e.target.closest("#tokx")) { setPri(S.pri); return; }
+      if (e.target.closest("#sc")) { S.showCompleted = !S.showCompleted; render(); return; }
+      const tab = e.target.closest("[data-view]");
+      if (tab) { S.view = tab.dataset.view; S.sel = null; render(); return; }
+      const row = e.target.closest(".row");
+      if (row) {
+        const t = tasks.find((x) => x.id === +row.dataset.id);
+        if (e.target.closest(".priority")) { cycle(t, 1); return; }
+        if (e.target.closest(".check")) { complete(t); return; }
+        S.sel = t.id; render(); $("#win").focus();
+      }
+    });
+    const q = $("#q");
+    q.addEventListener("input", () => {
+      let v = q.value;
+      if (!S.filtering && v.startsWith("/")) { S.filtering = true; v = v.slice(1); }
+      if (S.filtering) { S.q = v; render(); }
+    });
+    q.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); S.filtering = false; S.q = ""; q.value = ""; render(); $("#win").focus(); }
+      else if (e.key === "Backspace" && S.filtering && !q.value) { S.filtering = false; S.q = ""; render(); }
+    });
+    $("#bar").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (S.filtering) { S.sel = visibleAll()[0]?.id ?? null; render(); $("#win").focus(); return; }
+      if (q.value.trim()) { add(q.value.trim()); q.value = ""; }
+    });
+    const ed = $("#edit");
+    if (ed) ed.addEventListener("keydown", (e) => {
+      const t = tasks.find((x) => x.id === S.editing);
+      if (e.key === "Enter") { t.title = ed.value.trim() || t.title; S.editing = null; render(); $("#win").focus(); }
+      if (e.key === "Escape") { if (!ed.value.trim()) tasks.splice(tasks.indexOf(t), 1); S.editing = null; render(); $("#win").focus(); }
+      e.stopPropagation();
+    });
+  }
+
+  function add(title) {
+    const t = T(title, TODAY, S.pri || "none");
+    tasks.push(t);
+    S.sel = t.id;
+    say(S.pri ? `New task takes the active filter's priority: ${t.pri}` : "Task added");
+    return t;
+  }
+
+  document.addEventListener("keydown", (e) => {
+    const typing = e.target.matches("input, textarea");
+    if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!e.target.closest("#win")) return;
+    const rows = visibleAll();
+    const i = rows.findIndex((t) => t.id === S.sel);
+    const t = rows[i];
+    if (KEY[e.key]) { e.preventDefault(); setPri(KEY[e.key]); }
+    else if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); S.sel = rows[Math.min(rows.length - 1, i + 1)]?.id ?? null; render(); }
+    else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); S.sel = rows[Math.max(0, i - 1)]?.id ?? null; render(); }
+    else if (e.key === "/") { e.preventDefault(); S.filtering = true; render(); $("#q").focus(); }
+    else if (e.key === "p" && t) cycle(t, 1);
+    else if (e.key === "P" && t) cycle(t, -1);
+    else if (e.key === "x" && t) complete(t);
+    else if (e.key === "h") { S.showCompleted = !S.showCompleted; render(); }
+    else if (e.key === "L") { S.view = "list"; render(); }
+    else if (e.key === "w") { S.view = "week"; render(); }
+    else if (e.key === "n") { e.preventDefault(); S.view = "list"; const nt = add(""); nt.title = ""; S.editing = nt.id; render(); }
+    else if (e.key === "Escape") {
+      if (S.sel) { S.sel = null; render(); }
+      else if (S.pri || S.filtering) { S.pri = null; S.filtering = false; S.q = ""; say("Esc cleared both filters"); render(); }
+    }
+  });
+
+  render();
+  $("#win").focus({ preventScroll: true });
+})();
+</script>

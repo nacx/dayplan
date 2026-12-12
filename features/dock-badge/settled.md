@@ -1,0 +1,12 @@
+- [spec] Snoozed tasks (snoozed_until after today) are excluded from the count now; covered by core unit tests because no API command can snooze yet — the field exists but snooze isn't built (user, 2026-12-02)
+- [spec] The badge shows the exact count, no "99+" cap (user, 2026-12-02)
+- [spec] Reopening from the Dock shows the window exactly as left (day, selection, show-completed, undo history); if the user was on today and midnight passed, it follows the existing rollover to the new today (user, 2026-12-02)
+- [spec] Any unfinished task counts (Todo and Doing); only Done is excluded (user, 2026-12-02)
+- [spec] Only top-level tasks count; subtasks never do (issue #13)
+- [spec] The count is owned by the core and exposed through the API with change notifications, including at local midnight; the exact RPC/message shape is a design decision (issue #13 notes, tenet 13)
+- [design] AC-3 no longer lists "moved to another day": no command changes a task's day yet (no Move RPC; UpdateTask edits title/notes only). A future move command updates the count through the same change stream with no extra work (found in design, 2026-12-02)
+- [design] Pending-count wire type is int32; path /v1/pendingCount (lowerCamelCase); the count's day is not on the wire yet (deferred, non-breaking to add) — API review, 2026-12-02
+- [design] dockbadge.Run takes the count channel (not core.Planner), so it's stdlib-only and testable with a plain channel — architecture review ARCH-3, 2026-12-02
+- [build] AC-1/AC-2 subtask cases are tested at the domain/core level (Task.Pending table test, core PendingCount test), like AC-5: no API command sets parent_id yet (test-writer, 2026-12-02)
+- 2026-12-02 (user): snooze is removed from the product (merged into #9's scope, which removes the `snoozed_until` field). The badge count must not reference snooze: it is carried-over unfinished + today's unfinished top-level tasks, excluding completed ones.
+- [review] Deferred from r1 (approver): CONS-1 shared settable test clock (needs internal/testutil + e2e change, separate refactor); CONS-2 shared acceptance helpers in test/acceptance/harness (separate harness cleanup); SPEC-1 residual race (UI first Show after fallback/Dock-show + close) — revisit only if seen in manual checks; UX-1 full-screen/minimized reopen → manual checklist; PRAC-5 bounded poll accepted

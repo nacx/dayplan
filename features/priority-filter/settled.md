@@ -1,0 +1,29 @@
+- [spec] The control is a per-priority counter that is clickable to filter. There is no `/` token syntax and no separate dropdown. — user choice; one filter, not two (overlaps #32's optional counter)
+- [spec] The filter selects exactly one priority at a time. — user choice
+- [spec] Filtering is done through the counters. The user rejected the proposed digit shortcuts and the `f` cycle; keyboard parity is still to be settled. — user answer "counters filter"
+- [spec] 'No priority' is a filterable value, with its own counter. — user choice
+- [spec] priority-marker (#32) builds the per-priority counter (display). This feature makes it clickable/keyboard-operable to filter, and builds on #32's branch/merge. — user choice
+- [spec] Counter placement and what it counts follow priority-marker's spec/design (track that branch); this spec does not redefine them. — user answer "track the priority-marker branch"
+- [spec] Keyboard: digits 3/2/1/0 on the rows act exactly like clicking the high/medium/low/none counter (select, or clear if already active). — user choice
+- [spec] The active counter is highlighted and the others dim. Clicking it or pressing its key again clears it. Esc on the rows with no selection clears it. It persists across days and views and ANDs with the `/` text filter. — user choice
+- [spec] This feature adds a fourth "none" counter for open tasks without priority, clickable like the others. Its key is 0. — user choice (revises #32: 3 levels)
+- [spec] The counts follow the `/` text filter but ignore the active priority filter, so each counter shows what switching to it would give. — user choice
+- [spec] When a filtered row's priority changes so it no longer matches, it stays visible for the completion grace (~600 ms) with its new dot, then hides. Undo brings it back. — user choice
+- [spec] The priority filter applies to every row the view shows: done tasks are included when show completed is on, and stay dimmed. While a filter is active the counter is always shown, even when every count is 0. — user choice (revises #32 AC-12 hiding)
+- [spec] Conductor defaults, open to change at the gate:
+  - Counters become buttons with aria-pressed (this revises #32 AC-13, "not interactive").
+  - Esc on the rows with no selection clears both the priority and the `/` filter.
+  - The filter is in memory only, like `/`.
+  - A task added while a priority filter is active gets that priority, so it doesn't vanish.
+  - Digit keys work in the list, week and month views, are ignored while typing, and are listed in the hint footers and the key table.
+- [spec] Spec approved as written, conductor defaults included. — user, spec gate
+- [design] Visual option 1, "Pressed counter": the counter keeps #32's look, each level is a button, the active level becomes a quiet `--surface-selected` pill (text colour, weight 600), and the other levels fade to 0.4 but stay clickable. CommandBar is unchanged. — user choice from design-options.html v1
+- [design] AC-12 is implemented as an optional `priority` on AddTaskRequest (one RPC, one undo step). This revises the spec's "no API change" non-goal into a small additive API/core change, and AC-16 is added for it (acceptance-tested). — user choice; the alternative (AddTask + SetPriority) made two undo steps
+- [design] Design approved as written. — user, design gate
+- [plan] Plan approved as written. — user, plan gate
+- [build] Wait for #32 to merge to main before the build starts. Then resume: sync --ff onto main and start slice 0. — user choice
+- [spec] (2026-12-06, after #32/#40 merged) Subtasks follow the `/` rule. A matching subtask under a non-matching parent shows, with the parent as a dimmed context row. A matching parent shows with all its subtasks. Combined with `/`, a row "matches" when it satisfies both filters. The counts stay top-level only (#32 AC-14). The grids show top-level tasks only, as with `/`. — user choice "Mirror `/`"
+- [spec] A reminder that opens a task also clears the priority filter when that filter would hide the task, like `/`. Swipe previews show filtered rows, like the live page. — user accepted defaults
+- [plan] Revised plan approved (2026-12-06). — user, plan gate
+- [review] Esc in the command bar, when it is filtering or empty, also clears the priority filter, so Esc from a selected row clears everything in two presses. This extends AC-13 (bar-side Esc). — user, review round 1
+- [pr] Rebase onto the latest main before opening the PR, then open it (not draft). — user

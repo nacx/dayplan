@@ -1,0 +1,323 @@
+<title>Dayplan Notes Glyph</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a working day list and a week cell in a mock Dayplan window, with an option switcher
+   and the trade-offs beside it. Tokens are the app's own (ui/src/styles/tokens.css). */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --text-sm: 13px; --text-md: 14px; --text-lg: 18px; --line: 1.45;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px;
+  --radius: 6px; --radius-row: 8px; --glyph: 14px; --glyph-stroke: 1.5px;
+  --motion-fast: 120ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+  --page: #e7e7ea; --bg: #f4f4f5; --surface: #ffffff;
+  --window-shadow: 0 0 0 1px rgb(0 0 0 / 7%), 0 18px 48px -12px rgb(0 0 0 / 25%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --surface-hover: rgb(0 0 0 / 3.5%); --surface-selected: rgb(242 84 27 / 9%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%); --accent: #f2541b; --focus: rgb(242 84 27 / 45%);
+  --priority-med: #d99a0b; --tip-bg: #18181b; --tip-fg: #f4f4f5;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0b0b0d; --bg: #141416; --surface: #202024;
+    --window-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 18px 48px -12px rgb(0 0 0 / 70%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 9%); --accent: #ff7a45; --focus: rgb(255 122 69 / 50%);
+    --priority-med: #f2b33d; --tip-bg: #f4f4f5; --tip-fg: #18181b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0b0b0d; --bg: #141416; --surface: #202024;
+  --window-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 18px 48px -12px rgb(0 0 0 / 70%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 9%); --accent: #ff7a45; --focus: rgb(255 122 69 / 50%);
+  --priority-med: #f2b33d; --tip-bg: #f4f4f5; --tip-fg: #18181b;
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; } }
+:root.reduced { --motion-fast: 0ms; }
+
+body {
+  background: var(--page); color: var(--text); font-family: var(--font);
+  font-size: var(--text-md); -webkit-font-smoothing: antialiased;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.page { max-width: 1040px; margin: 0 auto; display: grid; gap: 22px; }
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px; }
+h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.lede { margin: 4px 0 0; color: var(--text-muted); max-width: 62ch; line-height: 1.5; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--separator); }
+.seg button { all: unset; padding: 6px 12px; border-radius: 7px; font-size: var(--text-sm); color: var(--text-muted); cursor: pointer; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 12%); }
+.seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 24px; align-items: start; }
+@media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+.window { background: var(--bg); border-radius: 12px; box-shadow: var(--window-shadow); overflow: hidden; min-width: 0; }
+.titlebar { display: flex; align-items: center; gap: 7px; padding: 11px 14px; }
+.titlebar i { width: 11px; height: 11px; border-radius: 50%; background: var(--text-faint); opacity: .55; }
+.day { padding: 8px 22px 4px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.day h2 { margin: 0; font-size: var(--text-lg); font-weight: 650; }
+.day span { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.list { list-style: none; margin: 0; padding: 6px 12px 10px; outline: none; user-select: none; -webkit-user-select: none; }
+.sub { padding: 10px 22px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.week { padding: 4px 12px 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cell { background: var(--surface); border-radius: 10px; box-shadow: var(--card-shadow); padding: 6px 4px; min-width: 0; }
+.cell h3 { margin: 0 6px 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.cell ul { list-style: none; margin: 0; padding: 0; }
+.status { min-height: 20px; padding: 0 22px 16px; font-size: var(--text-sm); color: var(--text-muted); }
+.status b { color: var(--text); font-weight: 600; }
+
+/* Rows: the app's row look (TaskRow.svelte) */
+.row { position: relative; padding: 8px var(--space-3); border-radius: var(--radius-row); line-height: var(--line); outline: none; }
+.row:hover { background: var(--surface-hover); }
+.row.selected { background: var(--surface-selected); }
+.row.selected::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--accent); }
+.row.compact { padding: 4px 6px; font-size: var(--text-sm); }
+.row.compact.selected::before { top: 6px; bottom: 6px; }
+.line { display: flex; align-items: center; gap: var(--space-3); }
+.compact .line { gap: 6px; }
+.compact .title { flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.row button { all: unset; flex: none; cursor: default; }
+.check { display: grid; place-items: center; width: 17px; height: 17px; box-sizing: border-box; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px; }
+.compact .check { width: 15px; height: 15px; }
+.title { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; cursor: text; }
+.glyph { position: relative; display: flex; width: var(--glyph); height: var(--glyph); color: var(--text-faint); }
+.glyph svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.quiet, .priority { padding: 3px; margin: -3px; border-radius: var(--radius); }
+.quiet { color: var(--text-muted); opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
+.quiet:hover, .priority:hover { background: var(--surface-hover); }
+.quiet:hover { color: var(--text); }
+.disclosure { margin-left: auto; }
+.disclosure svg { transition: transform var(--motion-fast) var(--ease); }
+.row:hover .quiet, .row.selected .quiet, .disclosure[aria-expanded="true"] { opacity: 1; }
+.disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+.priority circle { stroke: none; fill: var(--priority-med); }
+.notes-field { all: unset; display: block; box-sizing: border-box; width: 100%; margin-top: var(--space-1); padding-left: calc(17px + var(--space-3)); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: var(--line); color: var(--text); user-select: text; -webkit-user-select: text; }
+.compact .notes-field { padding-left: calc(15px + 6px); font-size: 12.5px; }
+.notes-field::placeholder { color: var(--text-faint); }
+
+/* The notes glyph as a button: shared hit area, like the priority dot */
+.notes-btn { padding: 3px; margin: -3px; border-radius: var(--radius); transition: color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease); }
+
+/* Option A: quiet button. Faint at rest, lifts only under the pointer. */
+.opt-a .notes-btn:hover { background: var(--surface-hover); color: var(--text); }
+
+/* Option B: paired with the disclosure. Hovering either lights both; open = muted glyph. */
+.opt-b .notes-btn:hover, .opt-b .row.pair-hot .notes-btn { background: var(--surface-hover); color: var(--text); }
+.opt-b .row.pair-hot .disclosure { background: var(--surface-hover); color: var(--text); }
+.opt-b .notes-btn[aria-expanded="true"] { color: var(--text-muted); }
+
+/* Option C: row-aware toggle. Wakes on the row you're on; open = a pressed accent chip. */
+.opt-c .row:hover .notes-btn, .opt-c .row.selected .notes-btn { color: var(--text-muted); }
+.opt-c .notes-btn:hover { background: var(--surface-hover); color: var(--text); }
+.opt-c .notes-btn[aria-expanded="true"] { background: var(--surface-selected); color: var(--accent); }
+
+/* Tooltip, standing in for the native title */
+.tip { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); padding: 4px 8px; border-radius: 6px; background: var(--tip-bg); color: var(--tip-fg); font-size: 11.5px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--motion-fast) var(--ease) 0ms; z-index: 3; }
+.notes-btn:hover .tip { opacity: 1; transition-delay: 450ms; }
+.tip kbd { font: 500 10.5px/1 ui-monospace, "SF Mono", Menlo, monospace; opacity: .75; margin-left: 4px; }
+
+/* Side panel */
+aside { display: grid; gap: 14px; min-width: 0; }
+.card { background: var(--surface); border-radius: 12px; padding: 16px 18px; box-shadow: var(--card-shadow); display: grid; gap: 8px; }
+.card h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.card p { margin: 0; line-height: 1.5; color: var(--text-muted); font-size: var(--text-sm); }
+.card ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--text-sm); line-height: 1.45; }
+.pro::marker { content: "+  "; color: var(--accent); font-weight: 700; }
+.con::marker { content: "−  "; color: var(--text-muted); font-weight: 700; }
+.keys { font-size: var(--text-sm); color: var(--text-muted); line-height: 1.7; }
+.keys kbd { display: inline-block; min-width: 18px; padding: 1px 5px; border: 1px solid var(--separator); border-radius: 4px; font: 500 11px/1.4 ui-monospace, "SF Mono", Menlo, monospace; text-align: center; color: var(--text); }
+label.chk { display: inline-flex; gap: 6px; align-items: center; font-size: var(--text-sm); color: var(--text-muted); cursor: pointer; }
+</style>
+
+<div class="page">
+  <header>
+    <div>
+      <h1>Clicking the notes glyph</h1>
+      <p class="lede">The notes glyph opens and closes the notes, like the chevron. Three ways to show that it is clickable. Hover a row, click the lined glyph after a title, and use the keys on the right.</p>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Option">
+        <button id="opt-a" data-opt="a" aria-pressed="true">A · Quiet button</button>
+        <button id="opt-b" data-opt="b" aria-pressed="false">B · Paired</button>
+        <button id="opt-c" data-opt="c" aria-pressed="false">C · Row-aware</button>
+      </div>
+      <div class="seg" role="group" aria-label="Theme">
+        <button id="th-sys" data-theme-set="" aria-pressed="true">System</button>
+        <button id="th-light" data-theme-set="light" aria-pressed="false">Light</button>
+        <button id="th-dark" data-theme-set="dark" aria-pressed="false">Dark</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="reduced"> Reduced motion</label>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div class="window opt-a" id="win">
+      <div class="titlebar"><i></i><i></i><i></i></div>
+      <div class="day"><h2>Saturday</h2><span>5 Dec</span></div>
+      <ul class="list" id="list" role="listbox" aria-label="Tasks" tabindex="0"></ul>
+      <div class="sub">Week view · compact cells</div>
+      <div class="week" id="week"></div>
+      <div class="status" id="status">Click a notes glyph to open the notes.</div>
+    </div>
+
+    <aside>
+      <div class="card" id="desc"></div>
+      <div class="card">
+        <h2>Same in every option</h2>
+        <ul>
+          <li>A click toggles the row like the chevron: it opens with the caret in the notes, and a second click closes and saves.</li>
+          <li>The glyph is a button named “Show notes” that reports expanded. The tooltip reads <i>Notes ⇧↩</i>.</li>
+          <li>It is not a Tab stop. The keys stay as they are.</li>
+        </ul>
+        <div class="keys"><kbd>↑</kbd><kbd>↓</kbd> select · <kbd>⇧</kbd><kbd>↩</kbd> open/close · <kbd>Esc</kbd> close from the notes</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const OPTS = {
+  a: { name: "A · Quiet button",
+       body: "The glyph keeps its faint colour at rest and when open. Under the pointer it gets the same hover pad as the priority dot and the chevron, and turns to text colour.",
+       pros: ["Nothing changes at rest. Quietest option (tenet: quiet glyphs).", "Reuses the existing hover-pad pattern exactly."],
+       cons: ["You only find out it is clickable by hovering it.", "When open, nothing links the glyph to the open notes."] },
+  b: { name: "B · Paired",
+       body: "The glyph and the chevron read as one control. Hovering either one lights both pads. While the row is open, the glyph is muted, a step darker than faint.",
+       pros: ["Shows that the two targets do the same thing.", "When open, a quiet hint ties the glyph to the notes."],
+       cons: ["Two pads light up at once, which is a little busier on hover.", "On a long title the glyph and the chevron are far apart."] },
+  c: { name: "C · Row-aware",
+       body: "The glyph turns muted when its row is hovered or selected, so it shows it is live before you point at it. While the row is open, it sits on an accent-tinted chip, like a pressed toggle.",
+       pros: ["Easiest to discover: the glyph wakes up with its row.", "The open state is clear at a glance, even in compact cells."],
+       cons: ["Adds accent to the row while open, which is louder.", "Its open look differs from the chevron, which only rotates."] },
+};
+
+const tasks = [
+  { id: 1, title: "Draft Q1 roadmap", notes: "Cover onboarding, calendar sync and the reminders work.\nShare with the team on Monday.", prio: true },
+  { id: 2, title: "Book dentist", notes: "" },
+  { id: 3, title: "Review subtasks PR", notes: "Check the indent rules and the drag behaviour across days." },
+  { id: 4, title: "Groceries", notes: "Oat milk, lemons, rye bread" },
+];
+const weekTasks = [
+  { id: 11, cell: 0, title: "Gym", notes: "Legs day" },
+  { id: 12, cell: 0, title: "Call bank", notes: "" },
+  { id: 13, cell: 1, title: "Plan offsite agenda", notes: "Two days, one workshop slot each afternoon." },
+  { id: 14, cell: 2, title: "Pay rent", notes: "" },
+];
+const days = ["Fri 4", "Sat 5", "Sun 6"];
+
+let selected = 1, expanded = null, opt = "a";
+
+const svg = {
+  check: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 7.2 6 9.5l4.5-5" style="stroke:transparent"/></svg>',
+  notes: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 4.5h8M3 7h8M3 9.5h5"/></svg>',
+  chev: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3.5 8.5 7 5 10.5"/></svg>',
+  del: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 4h9M5.5 4V2.5h3V4M3.75 4l.6 7.5h5.3l.6-7.5"/></svg>',
+  prio: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4"/></svg>',
+};
+
+function rowHTML(t, compact) {
+  const sel = t.id === selected, open = t.id === expanded, full = !compact || sel;
+  let h = `<li class="row${compact ? " compact" : ""}${sel ? " selected" : ""}" data-id="${t.id}" role="option" aria-selected="${sel}" tabindex="${sel ? 0 : -1}"><div class="line">`;
+  h += `<button class="check" tabindex="-1" aria-label="Done">${svg.check}</button>`;
+  h += `<span class="title">${t.title}</span>`;
+  if (t.prio && full) h += `<button class="glyph priority" tabindex="-1" aria-label="Priority: medium">${svg.prio}</button>`;
+  if (t.notes && full) h += `<button class="glyph notes-btn" data-act="notes" tabindex="-1" aria-label="Show notes" aria-expanded="${open}">${svg.notes}<span class="tip" aria-hidden="true">Notes<kbd>⇧↩</kbd></span></button>`;
+  if (full) {
+    h += `<button class="glyph quiet disclosure" data-act="chev" tabindex="-1" aria-label="Notes" aria-expanded="${open}">${svg.chev}</button>`;
+    h += `<button class="glyph quiet" tabindex="-1" aria-label="Delete">${svg.del}</button>`;
+  }
+  h += `</div>`;
+  if (open) h += `<textarea class="notes-field" rows="1" aria-label="Notes" placeholder="Notes" data-id="${t.id}">${t.notes}</textarea>`;
+  return h + `</li>`;
+}
+
+const all = () => tasks.concat(weekTasks);
+const find = (id) => all().find((t) => t.id === id);
+
+function render(focusNotes) {
+  document.getElementById("list").innerHTML = tasks.map((t) => rowHTML(t, false)).join("");
+  document.getElementById("week").innerHTML = days.map((d, i) =>
+    `<div class="cell"><h3>${d}</h3><ul role="listbox" aria-label="${d}">${weekTasks.filter((t) => t.cell === i).map((t) => rowHTML(t, true)).join("")}</ul></div>`).join("");
+  document.querySelectorAll(".notes-field").forEach((ta) => {
+    const grow = () => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; };
+    grow();
+    ta.addEventListener("input", () => { find(+ta.dataset.id).notes = ta.value; grow(); });
+    ta.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); toggle(+ta.dataset.id, "Esc"); } });
+    if (focusNotes) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  });
+  if (!focusNotes) document.querySelector(`.row[data-id="${selected}"]`)?.focus();
+}
+
+function toggle(id, via) {
+  selected = id;
+  const opening = expanded !== id;
+  expanded = opening ? id : null;
+  const t = find(id);
+  say(opening ? `Opened <b>${t.title}</b> via ${via}. The caret is in the notes.` : `Closed <b>${t.title}</b> via ${via}. Notes saved.`);
+  render(opening);
+}
+function say(html) { document.getElementById("status").innerHTML = html; }
+
+document.addEventListener("click", (e) => {
+  const row = e.target.closest(".row");
+  if (!row) return;
+  const id = +row.dataset.id;
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "notes") return toggle(id, "the notes glyph");
+  if (act === "chev") return toggle(id, "the chevron");
+  if (e.target.closest("textarea, button")) return;
+  if (selected !== id) { selected = id; if (expanded !== id) expanded = null; render(false); say(`Selected <b>${find(id).title}</b>.`); }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("textarea")) return;
+  const row = e.target.closest?.(".row");
+  if (!row) return;
+  const ids = row.closest(".list") ? tasks.map((t) => t.id) : weekTasks.map((t) => t.id);
+  const i = ids.indexOf(selected);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const n = ids[Math.max(0, Math.min(ids.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
+    if (n !== selected) { selected = n; if (expanded !== n) expanded = null; render(false); }
+  } else if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); toggle(selected, "Shift+Enter"); }
+  else if (e.key === "Escape" && expanded === selected) { e.preventDefault(); toggle(selected, "Esc"); }
+});
+
+/* Option B: hovering either the glyph or the chevron lights both. */
+document.addEventListener("pointerover", (e) => {
+  document.querySelectorAll(".row.pair-hot").forEach((r) => r.classList.remove("pair-hot"));
+  const hit = e.target.closest?.('[data-act="notes"], [data-act="chev"]');
+  if (hit) hit.closest(".row").classList.add("pair-hot");
+});
+
+function setOpt(o) {
+  opt = o;
+  const win = document.getElementById("win");
+  win.className = "window opt-" + o;
+  document.querySelectorAll("[data-opt]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.opt === o)));
+  const d = OPTS[o];
+  document.getElementById("desc").innerHTML = `<h2>${d.name}</h2><p>${d.body}</p><ul>${d.pros.map((p) => `<li class="pro">${p}</li>`).join("")}${d.cons.map((c) => `<li class="con">${c}</li>`).join("")}</ul>`;
+}
+document.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", () => setOpt(b.dataset.opt)));
+document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", () => {
+  const v = b.dataset.themeSet;
+  if (v) document.documentElement.setAttribute("data-theme", v); else document.documentElement.removeAttribute("data-theme");
+  document.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+}));
+document.getElementById("reduced").addEventListener("change", (e) => document.documentElement.classList.toggle("reduced", e.target.checked));
+
+setOpt("a");
+render(false);
+</script>

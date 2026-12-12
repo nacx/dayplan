@@ -1,0 +1,685 @@
+<title>Dayplan Blocker Reasons</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a working Dayplan day list in an app frame, one model at a time; the controls bar switches model, theme and motion; a side panel explains the model and its trade-offs. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-sm: 13px; --text-md: 14px; --text-lg: 18px;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+  --radius: 6px; --radius-row: 8px; --radius-bar: 14px;
+  --glyph: 14px; --glyph-stroke: 1.5px;
+  --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+  --bg: #f4f4f5; --surface: #ffffff;
+  --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --surface-hover: rgb(0 0 0 / 3.5%);
+  --surface-selected: rgb(242 84 27 / 9%);
+  --chip: rgb(0 0 0 / 5%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --done-check: #c55e3c;
+  --focus: rgb(242 84 27 / 45%);
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --link-blocked: #e11d48; --link-linked: #2563eb;
+  --tip-bg: #18181b; --tip-fg: #f4f4f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141416; --surface: #202024;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --chip: rgb(255 255 255 / 7%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --link-blocked: #fb7185; --link-linked: #6ea8fe;
+    --tip-bg: #f4f4f5; --tip-fg: #18181b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --link-blocked: #fb7185; --link-linked: #6ea8fe;
+  --tip-bg: #f4f4f5; --tip-fg: #18181b;
+  color-scheme: dark;
+}
+:root.reduced { --motion-fast: 0ms; --motion: 0ms; }
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: var(--text-md); -webkit-font-smoothing: antialiased; }
+.page { max-width: 1100px; margin: 0 auto; padding-block: var(--space-4) var(--space-6);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: var(--space-4); }
+h1 { font-size: var(--text-lg); font-weight: 650; margin: 0; text-wrap: balance; }
+.lede { margin: 0; color: var(--text-muted); font-size: var(--text-sm); max-width: 78ch; line-height: 1.55; }
+kbd { display: inline-block; min-width: 18px; padding: 2px 5px; margin: 0 1px; border: 1px solid var(--separator); border-radius: 4px;
+  font: 500 11px/1.2 var(--font-mono); text-align: center; color: var(--text-muted); box-sizing: border-box; }
+
+.controls { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.seg { display: inline-flex; flex-wrap: wrap; background: var(--surface); box-shadow: var(--card-shadow); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg button { font: inherit; font-size: var(--text-sm); border: 0; background: none; color: var(--text-muted); padding: 5px 10px; border-radius: 6px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--text); font-weight: 600; }
+.seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-4); align-items: start; }
+@media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+
+.win { background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--bar-shadow); padding: var(--space-4); display: grid; gap: var(--space-3); min-width: 0; max-width: 720px; }
+.dayhead { display: flex; align-items: baseline; gap: var(--space-3); padding: 0 var(--space-2); }
+.dayhead b { font-size: var(--text-lg); font-weight: 650; }
+.dayhead span { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+ul.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; outline: none; }
+
+/* Zero-specificity resets so component rules win, as with Svelte's scoped CSS. */
+:where(.row, .pop, .exp) :where(button) { all: unset; box-sizing: border-box; }
+:where(.pop, .exp) :where(input) { all: unset; box-sizing: border-box; }
+
+.row { display: flex; align-items: center; gap: var(--space-3); padding: 7px var(--space-2); border-radius: var(--radius-row); cursor: default; min-width: 0; }
+.row:hover { background: var(--surface-hover); }
+.row.sel { background: var(--surface-selected); }
+.row .title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.done .title { color: var(--text-muted); }
+.row .spacer { flex: 1 1 auto; }
+.row.compact { padding: 3px var(--space-1); gap: var(--space-2); font-size: var(--text-sm); }
+
+.check { flex: none; width: 17px; height: 17px; box-sizing: border-box; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px;
+  display: grid; place-items: center; color: var(--surface); cursor: pointer; }
+.check:hover { border-color: var(--accent); }
+.check svg { width: 11px; height: 11px; display: none; }
+.check[data-s="done"] { background: var(--done-check); border-color: var(--done-check); }
+.check[data-s="done"] svg.tick { display: block; }
+.check[data-s="doing"] { border-color: var(--accent); border-width: 1.75px; }
+.check[data-s="doing"]::after { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent); }
+.check.wait { border-style: dashed; border-color: var(--text-muted); color: var(--text-muted); }
+.check.wait svg.w { display: block; }
+.check.blk { border-style: dashed; border-color: var(--link-blocked); color: var(--link-blocked); }
+.check.blk svg.w { display: block; }
+
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.dot.none { background: none; }
+.dot.low { background: var(--priority-low); } .dot.med { background: var(--priority-med); } .dot.high { background: var(--priority-high); }
+
+.tag { font-size: 11.5px; font-weight: 550; white-space: nowrap; color: var(--accent); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+button.tag { cursor: pointer; }
+button.tag:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tag.waiting { color: var(--text-muted); }
+.tag.blocked { color: var(--link-blocked); }
+.tag .why { font-weight: 400; color: var(--text-muted); }
+.row.done .tag { opacity: 0.6; }
+
+.glyph { flex: none; display: flex; width: var(--glyph); height: var(--glyph); color: var(--text-faint); }
+.glyph svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.link { padding: 3px; margin: -3px; border-radius: var(--radius); cursor: pointer; }
+.link:hover { background: var(--surface-hover); }
+.link.quiet { opacity: 0; }
+.row:hover .link.quiet, .row.sel .link.quiet { opacity: 1; }
+.link.blocked { color: var(--link-blocked); }
+.link.linked { color: var(--link-linked); }
+.row.done .link:not(.quiet) svg { opacity: 0.5; }
+
+/* Expanded row */
+.exp { margin: 0 0 6px 44px; padding: 4px 0 6px; display: grid; gap: 8px; font-size: var(--text-sm); }
+.exp .notes { color: var(--text-muted); line-height: 1.5; }
+.exp .grp { display: grid; gap: 2px; }
+.exp .lbl { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-faint); font-weight: 600; }
+.exp .lnk { display: flex; gap: 6px; align-items: center; }
+.exp .lnk.blocker .t { color: var(--text); }
+.exp .lnk .t { color: var(--text-muted); }
+.reasonline { display: flex; align-items: center; gap: 8px; }
+.reasonline .ic { width: 14px; height: 14px; color: var(--link-blocked); flex: none; }
+.reasonline .ic.muted { color: var(--text-muted); }
+.reasonline input { flex: 1; min-width: 0; color: var(--text); padding: 2px 4px; margin: -2px -4px; border-radius: 4px; }
+.reasonline input:hover { background: var(--surface-hover); }
+.reasonline input:focus { background: var(--surface-hover); box-shadow: 0 0 0 1px var(--separator); }
+.reasonline input::placeholder { color: var(--text-faint); }
+.reasonline .pre { color: var(--text-muted); flex: none; }
+.count { font: 500 11px/1 var(--font-mono); color: var(--text-faint); flex: none; }
+
+/* Tooltip */
+.tip { position: fixed; z-index: 6; max-width: 280px; background: var(--tip-bg); color: var(--tip-fg); font-size: 12px; line-height: 1.4;
+  padding: 5px 8px; border-radius: 6px; pointer-events: none; opacity: 0; transition: opacity var(--motion-fast) var(--ease); }
+.tip.on { opacity: 0.95; }
+.tip b { font-weight: 600; }
+
+/* Popovers */
+.pop { position: fixed; z-index: 4; background: var(--surface); box-shadow: var(--popover-shadow); border-radius: var(--radius-row); outline: none;
+  font-size: var(--text-sm); line-height: 1.45; animation: appear var(--motion-fast) var(--ease); max-width: calc(100vw - 12px); box-sizing: border-box; }
+@keyframes appear { from { opacity: 0; } }
+.pop.menu { border-radius: 10px; padding: 4px; transform-origin: top left; animation-name: menu-in; min-width: 250px; }
+@keyframes menu-in { from { opacity: 0; transform: scale(0.97) translateY(-2px); } }
+.pop .item { display: flex; align-items: center; gap: var(--space-3); padding: 5px 10px 5px 8px; border-radius: var(--radius); cursor: default; white-space: nowrap; }
+.pop .item.hi { background: var(--surface-selected); }
+.pop .item .num { font: 500 11px/1 var(--font-mono); color: var(--text-faint); width: 10px; text-align: right; }
+.pop .item .mark { margin-left: auto; width: 12px; color: var(--accent); font-size: 12px; text-align: center; }
+.pop .item .check { pointer-events: none; }
+.pop .sep { height: 1px; background: var(--separator); margin: 4px 6px; }
+.pop .rsn { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 10px; border-radius: var(--radius); }
+.pop .rsn.focus { background: var(--surface-hover); }
+.pop .rsn input { flex: 1; min-width: 0; color: var(--text); font-size: var(--text-sm); padding: 2px 0; }
+.pop .rsn input::placeholder { color: var(--text-faint); }
+.pop .rsn input:disabled::placeholder { color: var(--text-faint); opacity: 0.6; }
+.pop .rsn .lab { color: var(--text-muted); flex: none; }
+.pop .foot { display: flex; gap: 10px; padding: 4px 10px 2px; color: var(--text-faint); font-size: 11px; }
+
+.pop.linkp { width: 340px; padding: var(--space-2); display: flex; flex-direction: column; }
+.linkp .head { display: flex; align-items: center; gap: var(--space-2); }
+.linkp .kinds { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius); background: var(--surface-hover); }
+.linkp .kinds button { padding: 2px var(--space-2); border-radius: var(--radius); color: var(--text-muted); cursor: pointer; }
+.linkp .kinds button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--separator); }
+.linkp .head kbd { margin: 0 0 0 auto; padding: 1px 5px; color: var(--text-faint); }
+.linkp input { margin: var(--space-2) var(--space-1) var(--space-1); color: var(--text); font-size: var(--text-md); }
+.linkp input::placeholder { color: var(--text-faint); }
+.linkp ul { list-style: none; margin: 0; padding: 0; }
+.linkp li { display: flex; align-items: baseline; gap: var(--space-2); padding: 5px var(--space-2); border-radius: var(--radius); cursor: default; }
+.linkp li.active { background: var(--surface-selected); }
+.linkp li .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linkp li .note { margin-left: auto; font-size: 11.5px; color: var(--accent); flex: none; }
+.linkp .help { margin: 2px var(--space-2) var(--space-1); color: var(--text-muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.linkp .help .count { margin-left: auto; }
+
+.hints { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); color: var(--text-muted); font-size: 11.5px; padding: var(--space-2) var(--space-2) 0; border-top: 1px solid var(--separator); }
+.hints span { display: inline-flex; align-items: center; gap: 4px; }
+.hints span.new { color: var(--text); }
+
+.side { display: grid; gap: var(--space-4); min-width: 0; }
+.card { background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--card-shadow); padding: var(--space-4); display: grid; gap: var(--space-2); }
+.card h2 { margin: 0; font-size: var(--text-sm); font-weight: 650; }
+.card h3 { margin: 4px 0 0; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-faint); font-weight: 650; }
+.card p, .card li { margin: 0; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; }
+.card ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.card code { font: 12px var(--font-mono); color: var(--text); }
+.cell { border: 1px solid var(--separator); border-radius: var(--radius-row); padding: var(--space-1); display: grid; gap: 1px; }
+.cell .cellhead { font-size: 11.5px; color: var(--text-muted); padding: 2px var(--space-1) 4px; }
+.log { font: 11.5px/1.5 var(--font-mono); color: var(--text-muted); min-height: 1.5em; overflow-wrap: anywhere; }
+.try { font-size: var(--text-sm); color: var(--text-muted); display: grid; gap: 4px; }
+.try ol { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+</style>
+
+<div class="page">
+  <header style="display:grid;gap:6px">
+    <h1>Blocker reasons: three models</h1>
+    <p class="lede">Each tab is a working model of how a short "why" could attach to a task. Select a row with <kbd>j</kbd>/<kbd>k</kbd> or a click. <kbd>⇧</kbd><kbd>↩</kbd> expands it, <kbd>x</kbd> completes and reopens it, and <kbd>⌘Z</kbd>/<kbd>⇧⌘Z</kbd> undo and redo. Hover the rose blocked glyph to see the tooltip. The side panel lists the keys that are new in each model, a short script to try, and what the model changes in the spec and the API. The reason is capped at 200 code points.</p>
+  </header>
+
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Model">
+      <button id="o-A" data-opt="A" aria-pressed="true">A · Blocked is a status</button>
+      <button id="o-B" data-opt="B" aria-pressed="false">B · One reason, two homes</button>
+      <button id="o-C" data-opt="C" aria-pressed="false">C · Blocker only (the issue)</button>
+    </div>
+    <div class="seg" role="group" aria-label="Theme">
+      <button id="t-sys" data-theme-set="" aria-pressed="true">System</button>
+      <button id="t-light" data-theme-set="light" aria-pressed="false">Light</button>
+      <button id="t-dark" data-theme-set="dark" aria-pressed="false">Dark</button>
+    </div>
+    <div class="seg" role="group" aria-label="Motion"><button id="m-red" aria-pressed="false">Reduced motion</button></div>
+    <div class="seg" role="group" aria-label="Reset"><button id="reset">Reset tasks</button></div>
+  </div>
+
+  <div class="stage">
+    <section class="win" id="win" aria-label="Day list">
+      <div class="dayhead"><b>Today</b><span id="count"></span></div>
+      <ul class="rows" id="rows" role="listbox" aria-label="Tasks" tabindex="0"></ul>
+      <div class="hints" id="hints"></div>
+    </section>
+    <aside class="side">
+      <div class="card" id="about"></div>
+      <div class="card try" id="try"></div>
+      <div class="card">
+        <h2>Week cell (compact rows)</h2>
+        <div class="cell" id="cell"><div class="cellhead">Tue 1</div></div>
+        <p>Compact rows show glyphs and tags only on the selected row, as they do today.</p>
+      </div>
+      <div class="card"><h2>Last action</h2><div class="log" id="log">—</div></div>
+    </aside>
+  </div>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+(() => {
+  const MAX = 200;
+  const STATUSES = [
+    { k: "todo", name: "To do", tag: "" },
+    { k: "doing", name: "In progress", tag: "In progress" },
+    { k: "feedback", name: "Waiting for feedback", tag: "Feedback", wait: true },
+    { k: "review", name: "Waiting for review", tag: "Review", wait: true },
+    { k: "followup", name: "Needs follow-up", tag: "Follow-up", wait: true },
+    { k: "blocked", name: "Blocked", tag: "Blocked", blk: true, only: "A" },
+    { k: "done", name: "Done", tag: "" },
+  ];
+  const statuses = () => STATUSES.filter((s) => !s.only || s.only === opt);
+  const BY = Object.fromEntries(STATUSES.map((s) => [s.k, s]));
+  const P = {
+    feedback: '<path d="M2.5 3.5h9v6h-5l-2.5 2v-2h-1.5z"/>',
+    review: '<path d="M1.5 7s2-3.5 5.5-3.5S12.5 7 12.5 7 10.5 10.5 7 10.5 1.5 7 1.5 7z"/><circle cx="7" cy="7" r="1.4"/>',
+    followup: '<path d="M5 3.5 2.5 6 5 8.5"/><path d="M2.5 6H9a2.5 2.5 0 0 1 0 5H7"/>',
+    blocked: '<circle cx="7" cy="7" r="4.75"/><path d="M3.65 10.35l6.7-6.7"/>',
+    link: '<path d="M6 8a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.6.6M8 6a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.6-.6"/>',
+  };
+  const s14 = (inner, cls = "", sw = 1.6) => `<svg class="${cls}" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  const TICK = '<svg class="tick" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2 6 9.5l4.5-5"/></svg>';
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+  const ABOUT = {
+    A: {
+      h: "A · Blocked is a status",
+      p: "Blocked becomes a 7th status in the <kbd>⇧</kbd><kbd>S</kbd> picker. Any status can carry one optional reason line, typed in the same picker right after you pick the status. The row tag reads “Blocked · vendor contract” or “Review · Ana's PR”.",
+      model: "One new phase value (<code>BLOCKED</code>) and one generic <code>status_note</code> column. The status picker and SetPhase are reused (SetPhase gains an optional note), and there is no blocker-specific RPC. A task is blocked if its status is Blocked or one of its blockers is unfinished.",
+      pros: ["One place for every state and its reason: the least new UI and code.", "Waiting statuses get their “on whom” for free.", "The reason is visible in the row, so you don't need to hover."],
+      cons: ["Blocked can't be combined with another status, so a task can't be In progress and blocked at the same time.", "Reopening goes to To do, so the Blocked status (not the note) is lost. This conflicts with the earlier “kept, shows again” answer unless reopening restores the previous status.", "Reopens the #35 decision that waiting statuses have no free text.", "Blocked by a status and blocked by a link look the same but are cleared in different places."],
+    },
+    B: {
+      h: "B · One reason, two homes",
+      p: "One shared reason field. On a waiting task it says what you are waiting for, edited in the status picker. On any other task it is an external blocker, set with <kbd>b</kbd> or the link popover's third kind, Reason. The blocker shows the quiet rose glyph, and the reason appears on hover and in the expanded row.",
+      model: "One <code>reason</code> column and one <code>SetReason</code> intent RPC, used from two places. The blocked state comes from a reason on a non-waiting task, or from an unfinished blocker.",
+      pros: ["Blocked stays independent of status: an In progress task can be blocked.", "Waiting statuses can name what they wait on.", "One field to store and undo."],
+      cons: ["One field with two meanings. Move a waiting task with a note to In progress and the note silently turns into a blocker; try it with Space on row 3.", "Two entry points for the same field.", "Also reopens the #35 decision of no free text on waiting statuses."],
+    },
+    C: {
+      h: "C · Blocker only (the issue as written)",
+      p: "A blocker reason, separate from the status. Set it with <kbd>b</kbd> or the link popover's third kind, Reason. It shows the same quiet rose glyph as a task blocker, with the reason on hover and at the top of the expanded row's links, editable in place. Waiting statuses don't change.",
+      model: "A nullable <code>blocker</code> column and a <code>SetBlocker</code> intent RPC (ADR 0011). The blocked state is a blocker reason or an unfinished blocker task.",
+      pros: ["Clear meaning: a blocker is a blocker, whatever the status.", "Keeps the #35 boundary (waiting = named status, blocked = free text).", "The row stays as quiet as today (tenet 7)."],
+      cons: ["The reason is hidden until you hover or expand the row.", "Waiting statuses still can't say on whom.", "Two systems: status for waiting, and a blocker for hard blocks."],
+    },
+  };
+  const TRY = {
+    A: ["Select “Ship 2.4 release” and press <kbd>⇧</kbd><kbd>S</kbd>, then <kbd>6</kbd> (Blocked). The reason line takes focus.", "Type “Legal sign-off” and press <kbd>↩</kbd>. Hover the tag or the glyph.", "On “PR #412”, press <kbd>⇧</kbd><kbd>S</kbd>, then <kbd>⇥</kbd> to edit only its note.", "Press <kbd>x</kbd> twice on a blocked task: it comes back as To do, and the note is kept but not shown."],
+    B: ["Select “Ship 2.4 release” and press <kbd>b</kbd>. Type a reason and press <kbd>↩</kbd>.", "Hover the rose glyph. Press <kbd>⇧</kbd><kbd>↩</kbd> to edit the reason in place.", "On “PR #412” (Review · Ana's PR), press <kbd>Space</kbd>: it goes to In progress and turns blocked.", "In <kbd>l</kbd>, press <kbd>⇥</kbd> to cycle Blocked by → Depends on → Reason."],
+    C: ["Select “Ship 2.4 release” and press <kbd>b</kbd>. Type a reason and press <kbd>↩</kbd>.", "Hover the rose glyph, or press <kbd>⇧</kbd><kbd>↩</kbd> to see and edit it at the top of the links.", "Empty the text and press <kbd>↩</kbd> to clear it. <kbd>⌘Z</kbd> brings it back.", "Click the glyph or press <kbd>l</kbd>, then <kbd>⇥</kbd> to reach the Reason kind."],
+  };
+
+  const SEED = () => [
+    { id: 1, title: "Ship 2.4 release", s: "doing", p: "high", reason: "", notes: "Cut from main once the migration PR lands.", by: [] },
+    { id: 2, title: "Migrate billing to the new ledger", s: "todo", p: "med", reason: "", notes: "", by: [6] },
+    { id: 3, title: "PR #412: retry budget for webhooks", s: "review", p: "none", reason: "Ana's review", notes: "", by: [] },
+    { id: 4, title: "Sign the Acme order form", s: "todo", p: "med", reason: "Waiting on their legal team's redlines", notes: "", by: [] },
+    { id: 5, title: "Book flights for the offsite", s: "todo", p: "none", reason: "", notes: "", by: [] },
+    { id: 6, title: "Finish ledger schema", s: "doing", p: "low", reason: "", notes: "", by: [] },
+    { id: 7, title: "Reply to Dana's interview feedback", s: "done", p: "none", reason: "", notes: "", by: [] },
+  ];
+  let tasks = SEED();
+  let opt = "A", sel = 1, expanded = new Set(), pop = null, undo = [], redo = [];
+  const $ = (id) => document.getElementById(id);
+  const T = (id) => tasks.find((x) => x.id === id);
+  const log = (m) => { $("log").textContent = m; };
+
+  // Model rules
+  const isWait = (s) => !!BY[s].wait;
+  const linkBlocked = (t) => t.by.some((id) => T(id) && T(id).s !== "done");
+  const reasonBlocks = (t) => {
+    if (opt === "A") return t.s === "blocked";
+    if (opt === "B") return !!t.reason && !isWait(t.s) && !(t.s === "done" && t.wasWait);
+    return !!t.reason;
+  };
+  const blocked = (t) => reasonBlocks(t) || linkBlocked(t);
+  const shownReason = (t) => (opt === "A" ? (t.s !== "todo" ? t.reason : "") : t.reason);
+  function tipText(t) {
+    const parts = [];
+    if (opt === "A") { if (t.s === "blocked") parts.push(t.reason ? `<b>Blocked:</b> ${esc(t.reason)}` : "<b>Blocked</b>"); }
+    else if (reasonBlocks(t)) parts.push(`<b>Blocked:</b> ${esc(t.reason)}`);
+    const n = t.by.filter((id) => T(id) && T(id).s !== "done").length;
+    if (n) parts.push(`Blocked by ${n} task${n > 1 ? "s" : ""}`);
+    if (!parts.length) return t.by.length ? "Linked" : "Link (l)";
+    return parts.join(" · ") + (opt === "A" ? "" : " · <span style='opacity:.7'>b to edit</span>");
+  }
+
+  function snapshot(label) { undo.push({ label, data: JSON.stringify(tasks) }); redo = []; }
+  function mutate(label, fn) { snapshot(label); fn(); log(label); render(); }
+
+  function checkHTML(s, attrs = "") {
+    const st = BY[s];
+    const cls = st.blk ? "check blk" : st.wait ? "check wait" : "check";
+    const inner = TICK + (st.wait || st.blk ? s14(P[s], "w") : "");
+    return `<button class="${cls}" data-s="${st.wait || st.blk ? "x" : s}" tabindex="-1" role="checkbox" aria-label="Done" aria-description="${st.name}" ${attrs}>${inner}</button>`;
+  }
+  function tagHTML(t, full) {
+    if (!full) return "";
+    const st = BY[t.s];
+    const r = shownReason(t);
+    if (opt === "A") {
+      if (!st.tag && !(r && t.s !== "done")) return "";
+      const cls = st.blk ? "tag blocked" : st.wait ? "tag waiting" : "tag";
+      const label = st.tag || "";
+      const why = r ? `<span class="why">${label ? " · " : ""}${esc(r)}</span>` : "";
+      return `<button class="${cls}" data-tag="${t.id}" tabindex="-1" title="${esc(st.name + (r ? ": " + r : ""))} · click to change">${label}${why}</button>`;
+    }
+    if (t.s === "doing") return `<span class="tag">In progress</span>`;
+    if (st.wait) {
+      const why = opt === "B" && t.reason ? `<span class="why"> · ${esc(t.reason)}</span>` : "";
+      return `<button class="tag waiting" data-tag="${t.id}" tabindex="-1" title="${esc(st.name + (opt === "B" && t.reason ? ": " + t.reason : ""))} · click to change">${st.tag}${why}</button>`;
+    }
+    return "";
+  }
+  function linkGlyph(t, full) {
+    if (!full) return "";
+    const b = blocked(t), linked = t.by.length > 0 || tasks.some((o) => o.by.includes(t.id));
+    const cls = b ? "blocked" : linked ? "linked" : "quiet";
+    return `<button class="glyph link ${cls}" data-link="${t.id}" tabindex="-1" aria-label="${b ? "Blocked" : linked ? "Linked" : "Link"}">${s14(b ? P.blocked : P.link)}</button>`;
+  }
+  function expHTML(t) {
+    const rows = [];
+    if (t.notes) rows.push(`<div class="notes">${esc(t.notes)}</div>`);
+    const groups = [];
+    // Reason line
+    const ph = opt === "A" ? (t.s === "todo" ? "" : "Add a note for this status") : opt === "B" && isWait(t.s) ? "What are you waiting for?" : "Blocked because… (b)";
+    let reasonLine = "";
+    if (opt === "A") {
+      if (t.s !== "todo" && t.s !== "done") {
+        const st = BY[t.s];
+        reasonLine = `<div class="reasonline">${st.blk || st.wait ? s14(P[t.s], "ic" + (st.blk ? "" : " muted")) : '<span style="width:14px"></span>'}<span class="pre">${st.name}</span>
+          <input id="er-${t.id}" data-er="${t.id}" value="${esc(t.reason)}" maxlength="${MAX}" placeholder="${ph}" spellcheck="false" autocomplete="off"></div>`;
+      }
+    } else {
+      const wait = opt === "B" && isWait(t.s);
+      if (opt === "C" || !isWait(t.s) || wait) {
+        reasonLine = `<div class="reasonline">${s14(wait ? P[t.s] : P.blocked, "ic" + (wait || !t.reason ? " muted" : ""))}<span class="pre">${wait ? BY[t.s].name : "Blocked"}</span>
+          <input id="er-${t.id}" data-er="${t.id}" value="${esc(t.reason)}" maxlength="${MAX}" placeholder="${ph}" spellcheck="false" autocomplete="off"></div>`;
+      }
+    }
+    if (opt === "A") { if (reasonLine) rows.push(reasonLine); }
+    else groups.push(reasonLine);
+    if (t.by.length) groups.push(`<div class="grp"><span class="lbl">Blocked by</span>${t.by.map((id) => { const o = T(id); return `<div class="lnk ${o.s !== "done" ? "blocker" : ""}">${s14(P.link, "", 1.5).replace("<svg", '<svg style="width:12px;height:12px;color:var(--text-faint)"')}<span class="t">${esc(o.title)}</span></div>`; }).join("")}</div>`);
+    const blocks = tasks.filter((o) => o.by.includes(t.id));
+    if (blocks.length) groups.push(`<div class="grp"><span class="lbl">Blocks</span>${blocks.map((o) => `<div class="lnk"><span class="t">${esc(o.title)}</span></div>`).join("")}</div>`);
+    if (groups.filter(Boolean).length) rows.push(`<div class="grp" style="gap:6px">${opt !== "A" ? '<span class="lbl">Links</span>' : ""}${groups.join("")}</div>`);
+    if (!rows.length) rows.push(`<div class="notes" style="color:var(--text-faint)">No notes</div>`);
+    return `<li class="exp" data-exp="${t.id}">${rows.join("")}</li>`;
+  }
+  function rowHTML(t, compact) {
+    const full = !compact || t.id === sel;
+    return `<li class="row${compact ? " compact" : ""}${t.id === sel ? " sel" : ""}${t.s === "done" ? " done" : ""}" role="option" aria-selected="${t.id === sel}" data-id="${t.id}" id="${compact ? "c" : "r"}${t.id}">
+      ${checkHTML(t.s, `data-check="${t.id}"`)}
+      <span class="dot ${t.p}"></span>
+      <span class="title">${esc(t.title)}</span>
+      ${tagHTML(t, full)}
+      ${linkGlyph(t, full)}
+      <span class="spacer"></span>
+    </li>` + (!compact && expanded.has(t.id) ? expHTML(t) : "");
+  }
+
+  function render() {
+    const active = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.er;
+    $("rows").innerHTML = tasks.map((x) => rowHTML(x, false)).join("");
+    const open = tasks.filter((x) => x.s !== "done");
+    const nb = open.filter(blocked).length;
+    $("count").textContent = `${open.length} open${nb ? ` · ${nb} blocked` : ""}`;
+    const cell = $("cell");
+    cell.querySelectorAll(".row").forEach((r) => r.remove());
+    cell.insertAdjacentHTML("beforeend", tasks.slice(0, 5).map((x) => rowHTML(x, true)).join(""));
+    const H = opt === "A"
+      ? [[["j", "k"], "move"], [["Space"], "status"], [["x"], "done"], [["⇧", "S"], "status + note", 1], [["l"], "link"], [["⇧", "↩"], "expand"], [["⌘", "Z"], "undo"]]
+      : opt === "B"
+      ? [[["j", "k"], "move"], [["Space"], "status"], [["x"], "done"], [["⇧", "S"], "status + wait note", 1], [["b"], "blocker", 1], [["l"], "link"], [["⇧", "↩"], "expand"], [["⌘", "Z"], "undo"]]
+      : [[["j", "k"], "move"], [["Space"], "status"], [["x"], "done"], [["⇧", "S"], "status"], [["b"], "blocker", 1], [["l"], "link"], [["⇧", "↩"], "expand"], [["⌘", "Z"], "undo"]];
+    $("hints").innerHTML = H.map(([k, l, n]) => `<span class="${n ? "new" : ""}">${k.map((c) => `<kbd>${c}</kbd>`).join("")} ${l}${n ? " ·new" : ""}</span>`).join("");
+    const a = ABOUT[opt];
+    $("about").innerHTML = `<h2>${a.h}</h2><p>${a.p}</p><h3>Model and API</h3><p>${a.model}</p><h3>Gains</h3><ul>${a.pros.map((x) => `<li>${x}</li>`).join("")}</ul><h3>Costs</h3><ul>${a.cons.map((x) => `<li>${x}</li>`).join("")}</ul>`;
+    $("try").innerHTML = `<h2>Try it</h2><ol>${TRY[opt].map((x) => `<li>${x}</li>`).join("")}</ol>`;
+    if (pop) placePop();
+    if (active && $("er-" + active)) { const el = $("er-" + active); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  }
+
+  function setStatus(id, s, how) {
+    const t = T(id);
+    if (!t || t.s === s) { log(`${how}: unchanged`); return; }
+    mutate(`${how}: ${t.title.slice(0, 26)} → ${BY[s].name}`, () => {
+      if (s === "done") t.wasWait = isWait(t.s);
+      t.s = s;
+    });
+  }
+  function setReason(id, v, how) {
+    const t = T(id); v = v.trim().slice(0, MAX);
+    if (!t || t.reason === v) { log(`${how}: unchanged`); return; }
+    mutate(v ? `${how}: reason = “${v.slice(0, 40)}”` : `${how}: reason cleared`, () => { t.reason = v; });
+  }
+  const cycleNext = (s) => (s === "todo" ? "doing" : s === "doing" ? "done" : s === "done" ? "todo" : "doing");
+
+  // Popovers
+  function anchorFor(id, kind) {
+    const sel = kind === "link" ? ".link" : ".check";
+    return document.querySelector(`#r${id} ${sel}`) || document.querySelector(`#r${id}`);
+  }
+  function openStatus(id, how, focusReason = false) {
+    closePop(); sel = id; render();
+    const list = statuses();
+    pop = { kind: "status", id, how, hi: Math.max(0, list.findIndex((s) => s.k === T(id).s)), inReason: false };
+    const el = document.createElement("div"); el.id = "pop"; el.tabIndex = -1; el.setAttribute("role", "menu");
+    document.body.appendChild(el);
+    drawPop(); placePop();
+    if (focusReason && reasonEnabled()) focusPopReason(); else el.focus();
+    log(`${how}: status picker open`);
+  }
+  function reasonEnabled() {
+    const s = T(pop.id).s;
+    if (opt === "A") return s !== "todo";
+    if (opt === "B") return isWait(s);
+    return false;
+  }
+  function focusPopReason() { pop.inReason = true; drawPop(); const i = $("pop-r"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+  function openLink(id, how, reasonMode) {
+    closePop(); sel = id; render();
+    const kinds = opt === "A" ? ["Blocked by", "Depends on"] : ["Blocked by", "Depends on", "Reason"];
+    pop = { kind: "link", id, how, kinds, k: reasonMode ? 2 : 0, q: "", hi: 0, rv: T(id).reason };
+    const el = document.createElement("div"); el.id = "pop"; el.tabIndex = -1; el.setAttribute("role", "dialog");
+    document.body.appendChild(el);
+    drawPop(); placePop(); $("pop-in").focus();
+    log(`${how}: link popover open${reasonMode ? " (Reason)" : ""}`);
+  }
+  function candidates() {
+    const q = pop.q.toLowerCase();
+    return tasks.filter((o) => o.id !== pop.id && o.s !== "done" && o.title.toLowerCase().includes(q));
+  }
+  function drawPop() {
+    const el = $("pop"); if (!el || !pop) return;
+    const t = T(pop.id);
+    if (pop.kind === "status") {
+      const list = statuses();
+      el.className = "pop menu";
+      const items = list.map((s, i) => `<div class="item${i === pop.hi && !pop.inReason ? " hi" : ""}" role="menuitemradio" aria-checked="${s.k === t.s}" data-i="${i}"><span class="num">${i + 1}</span>${checkHTML(s.k)}<span>${s.name}</span><span class="mark">${s.k === t.s ? "✓" : ""}</span></div>`).join("");
+      let foot = "";
+      if (opt !== "C") {
+        const en = reasonEnabled();
+        const ph = !en ? (opt === "A" ? "Pick a status to add a note" : "Notes are for waiting statuses") : opt === "A" ? (t.s === "blocked" ? "What is it blocked on?" : "Add a note (optional)") : "What are you waiting for?";
+        const cur = document.activeElement && document.activeElement.id === "pop-r" ? document.activeElement.value : t.reason;
+        foot = `<div class="sep"></div><div class="rsn${pop.inReason ? " focus" : ""}"><span class="lab">Note</span><input id="pop-r" value="${esc(en ? cur : "")}" maxlength="${MAX}" placeholder="${ph}" ${en ? "" : "disabled"} spellcheck="false" autocomplete="off"><span class="count" id="pop-rc"></span></div>
+          <div class="foot"><span><kbd>1</kbd>–<kbd>${list.length}</kbd> pick</span><span><kbd>⇥</kbd> note</span><span><kbd>↩</kbd> save</span><span><kbd>esc</kbd> close</span></div>`;
+      }
+      el.innerHTML = items + foot;
+      return;
+    }
+    el.className = "pop linkp";
+    const rmode = pop.kinds[pop.k] === "Reason";
+    const head = `<div class="head"><div class="kinds" role="radiogroup" aria-label="Link kind">${pop.kinds.map((k, i) => `<button role="radio" aria-checked="${i === pop.k}" data-kind="${i}" tabindex="-1">${k}</button>`).join("")}</div><kbd aria-hidden="true">⇥</kbd></div>`;
+    const val = rmode ? pop.rv : pop.q;
+    const ph = rmode ? (opt === "B" && isWait(t.s) ? "What are you waiting for?" : "What is it blocked on?") : "Find a task";
+    let body;
+    if (rmode) {
+      const warn = opt === "B" && isWait(t.s) ? `<span style="color:var(--text-faint)">On a waiting task this is its wait note.</span>` : "";
+      body = `<div class="help"><span><kbd>↩</kbd> ${t.reason ? "save" : "block"}</span><span>empty <kbd>↩</kbd> clears</span><span><kbd>esc</kbd> close</span><span class="count" id="pop-lc"></span></div>${warn ? `<div class="help">${warn}</div>` : ""}`;
+    } else {
+      const c = candidates();
+      body = `<ul role="listbox" aria-label="Candidates">${c.map((o, i) => `<li class="${i === pop.hi ? "active" : ""}" data-cand="${o.id}"><span class="t">${esc(o.title)}</span>${t.by.includes(o.id) && pop.k === 0 ? '<span class="note">blocks this</span>' : ""}</li>`).join("") || '<li style="color:var(--text-muted)">No matching tasks</li>'}</ul>`;
+    }
+    el.innerHTML = head + `<input id="pop-in" value="${esc(val)}" maxlength="${rmode ? MAX : 1000}" placeholder="${ph}" spellcheck="false" autocomplete="off">` + body;
+    updateCounts();
+  }
+  function updateCounts() {
+    const pr = $("pop-r"), pc = $("pop-rc"); if (pr && pc) pc.textContent = pr.value.length > 170 ? `${[...pr.value].length}/${MAX}` : "";
+    const li = $("pop-in"), lc = $("pop-lc"); if (li && lc) lc.textContent = li.value.length > 170 ? `${[...li.value].length}/${MAX}` : "";
+  }
+  function placePop() {
+    const el = $("pop"); if (!el || !pop) return;
+    const a = anchorFor(pop.id, pop.kind); if (!a) return;
+    const r = a.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    let top = r.bottom + 6; if (top + h > innerHeight - 8) top = Math.max(8, r.top - 6 - h);
+    const left = Math.min(Math.max(8, r.left - 4), innerWidth - w - 8);
+    el.style.top = top + "px"; el.style.left = left + "px";
+  }
+  function closePop(why) { const el = $("pop"); if (el) el.remove(); const had = !!pop; pop = null; if (had) $("rows").focus({ preventScroll: true }); if (why) log(why); }
+  function chooseStatus(i) {
+    const list = statuses(), s = list[i].k, id = pop.id, how = pop.how;
+    setStatus(id, s, `${how} → ${i + 1}`);
+    pop.hi = i;
+    if (opt !== "C" && reasonEnabled()) { focusPopReason(); }
+    else closePop();
+  }
+
+  // Tooltip
+  let tipFor = null;
+  function showTip(el, html) { const tip = $("tip"); tip.innerHTML = html; const r = el.getBoundingClientRect(); tip.classList.add("on");
+    const w = tip.offsetWidth; tip.style.left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8) + "px"; tip.style.top = r.bottom + 8 + "px"; }
+  function hideTip() { $("tip").classList.remove("on"); tipFor = null; }
+  document.addEventListener("mouseover", (e) => {
+    const g = e.target.closest("[data-link]");
+    if (g) { if (tipFor !== g) { tipFor = g; showTip(g, tipText(T(+g.dataset.link))); } return; }
+    const tg = e.target.closest("[data-tag]");
+    if (tg && opt === "A") { const t = T(+tg.dataset.tag); if (t.reason && t.s !== "todo") { if (tipFor !== tg) { tipFor = tg; showTip(tg, `<b>${BY[t.s].name}:</b> ${esc(t.reason)}`); } return; } }
+    if (tipFor) hideTip();
+  });
+
+  // Keys
+  document.addEventListener("keydown", (e) => {
+    const meta = e.metaKey || e.ctrlKey;
+    if (pop && pop.kind === "status") {
+      const list = statuses();
+      if (pop.inReason) {
+        if (e.key === "Enter") { e.preventDefault(); const v = $("pop-r").value, id = pop.id; closePop(); setReason(id, v, "Picker note"); return; }
+        if (e.key === "Escape") { e.preventDefault(); closePop("Esc: note unchanged"); return; }
+        if (e.key === "Tab") { e.preventDefault(); pop.inReason = false; drawPop(); $("pop").focus(); return; }
+        return;
+      }
+      if (e.key >= "1" && e.key <= String(list.length)) { e.preventDefault(); chooseStatus(+e.key - 1); return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); pop.hi = Math.min(list.length - 1, pop.hi + 1); drawPop(); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); pop.hi = Math.max(0, pop.hi - 1); drawPop(); return; }
+      if (e.key === "Enter") { e.preventDefault(); chooseStatus(pop.hi); return; }
+      if (e.key === "Tab") { e.preventDefault(); if (reasonEnabled()) focusPopReason(); return; }
+      if (e.key === "Escape") { e.preventDefault(); closePop("Esc: picker closed"); return; }
+      return;
+    }
+    if (pop && pop.kind === "link") {
+      const rmode = pop.kinds[pop.k] === "Reason";
+      if (e.key === "Tab") { e.preventDefault(); pop.k = (pop.k + (e.shiftKey ? pop.kinds.length - 1 : 1)) % pop.kinds.length; pop.hi = 0; drawPop(); $("pop-in").focus(); return; }
+      if (e.key === "Escape") { e.preventDefault(); closePop("Esc: link popover closed"); return; }
+      if (rmode) {
+        if (e.key === "Enter") { e.preventDefault(); const v = $("pop-in").value, id = pop.id; closePop(); setReason(id, v, "Reason"); }
+        return;
+      }
+      const c = candidates();
+      if (e.key === "ArrowDown") { e.preventDefault(); pop.hi = Math.min(c.length - 1, pop.hi + 1); drawPop(); $("pop-in").focus(); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); pop.hi = Math.max(0, pop.hi - 1); drawPop(); $("pop-in").focus(); return; }
+      if (e.key === "Enter" && c[pop.hi]) { e.preventDefault(); toggleLink(c[pop.hi].id); return; }
+      return;
+    }
+    const er = e.target.dataset && e.target.dataset.er;
+    if (er) {
+      if (e.key === "Enter") { e.preventDefault(); setReason(+er, e.target.value, "In place"); $("rows").focus(); }
+      if (e.key === "Escape") { e.preventDefault(); e.target.value = T(+er).reason; $("rows").focus(); log("Esc: in-place edit reverted"); }
+      return;
+    }
+    if (e.target.closest && e.target.closest(".seg") && (e.key === " " || e.key === "Enter")) return;
+    if (meta && (e.key === "z" || e.key === "Z")) {
+      e.preventDefault();
+      if (e.shiftKey) { const s = redo.pop(); if (s) { undo.push({ label: s.label, data: JSON.stringify(tasks) }); tasks = JSON.parse(s.data); log(`Redo: ${s.label}`); render(); } }
+      else { const s = undo.pop(); if (s) { redo.push({ label: s.label, data: JSON.stringify(tasks) }); tasks = JSON.parse(s.data); log(`Undo: ${s.label}`); render(); } }
+      return;
+    }
+    if (meta || e.altKey) return;
+    const i = tasks.findIndex((x) => x.id === sel), t = T(sel);
+    switch (e.key) {
+      case "j": case "ArrowDown": e.preventDefault(); sel = tasks[Math.min(tasks.length - 1, i + 1)].id; render(); break;
+      case "k": case "ArrowUp": e.preventDefault(); sel = tasks[Math.max(0, i - 1)].id; render(); break;
+      case " ": e.preventDefault(); setStatus(sel, cycleNext(t.s), "Space"); break;
+      case "x": setStatus(sel, t.s === "done" ? "todo" : "done", "x"); break;
+      case "s": setStatus(sel, t.s === "doing" ? "todo" : "doing", "s"); break;
+      case "S": e.preventDefault(); openStatus(sel, "⇧S"); break;
+      case "l": e.preventDefault(); openLink(sel, "l", false); break;
+      case "b": if (opt !== "A") { e.preventDefault(); openLink(sel, "b", true); } else log("b: not used in model A (use ⇧S → Blocked)"); break;
+      case "Enter": if (e.shiftKey) { e.preventDefault(); expanded.has(sel) ? expanded.delete(sel) : expanded.add(sel); render(); } break;
+    }
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "pop-in" && pop && pop.kind === "link") {
+      if (pop.kinds[pop.k] === "Reason") { pop.rv = e.target.value; updateCounts(); }
+      else { pop.q = e.target.value; pop.hi = 0; const pos = e.target.selectionStart; drawPop(); const i = $("pop-in"); i.focus(); i.setSelectionRange(pos, pos); }
+    }
+    if (e.target.id === "pop-r") updateCounts();
+  });
+  function toggleLink(oid) {
+    const t = T(pop.id);
+    if (pop.k === 1) { log("Depends on is a soft link; not modelled in this prototype"); return; }
+    const has = t.by.includes(oid);
+    mutate(`${has ? "Unlink" : "Blocked by"}: ${T(oid).title.slice(0, 30)}`, () => { t.by = has ? t.by.filter((x) => x !== oid) : [...t.by, oid]; });
+    drawPop(); $("pop-in").focus();
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (pop && !e.target.closest("#pop")) {
+      const lk = e.target.closest("[data-link]");
+      if (lk && pop.kind === "link" && +lk.dataset.link === pop.id) { e.preventDefault(); closePop("Glyph click again: closed"); skipClick = true; return; }
+      closePop("Outside press: closed");
+    }
+  }, true);
+  let skipClick = false;
+  document.addEventListener("click", (e) => {
+    if (skipClick) { skipClick = false; return; }
+    const it = e.target.closest("#pop [data-i]"); if (it) { chooseStatus(+it.dataset.i); return; }
+    const kd = e.target.closest("#pop [data-kind]"); if (kd) { pop.k = +kd.dataset.kind; pop.hi = 0; drawPop(); $("pop-in").focus(); return; }
+    const cd = e.target.closest("#pop [data-cand]"); if (cd) { toggleLink(+cd.dataset.cand); return; }
+    if (e.target.id === "pop-r" && pop) { pop.inReason = true; drawPop(); focusPopReason(); return; }
+    const tag = e.target.closest("[data-tag]"); if (tag) { openStatus(+tag.dataset.tag, "Tag click", opt === "A"); return; }
+    const lk = e.target.closest("[data-link]"); if (lk) { hideTip(); openLink(+lk.dataset.link, "Glyph click", false); return; }
+    const ck = e.target.closest("[data-check]");
+    if (ck && !e.target.closest("#pop")) { const id = +ck.dataset.check; if (e.ctrlKey) { openStatus(id, "Ctrl+click"); return; } setStatus(id, cycleNext(T(id).s), "Click on check"); return; }
+    if (e.target.dataset && e.target.dataset.er) return;
+    const row = e.target.closest(".row[data-id]");
+    if (row && !e.target.closest("#pop")) { sel = +row.dataset.id; render(); $("rows").focus({ preventScroll: true }); }
+  });
+  document.addEventListener("contextmenu", (e) => { const ck = e.target.closest("[data-check]"); if (ck) { e.preventDefault(); openStatus(+ck.dataset.check, "Right-click"); } });
+  document.addEventListener("focusout", (e) => {
+    const er = e.target.dataset && e.target.dataset.er;
+    if (er && T(+er) && e.target.value.trim() !== T(+er).reason) setTimeout(() => setReason(+er, e.target.value, "In place (blur)"), 0);
+  });
+  document.addEventListener("mousemove", (e) => {
+    const it = e.target.closest("#pop [data-i]");
+    if (it && pop && !pop.inReason && pop.hi !== +it.dataset.i) { pop.hi = +it.dataset.i; drawPop(); }
+  });
+  addEventListener("resize", () => pop && placePop());
+  addEventListener("scroll", () => { if (pop) placePop(); hideTip(); }, true);
+
+  document.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation(); closePop(); opt = b.dataset.opt;
+    // A Blocked status only exists in model A: map it back to To do elsewhere.
+    normalize();
+    document.querySelectorAll("[data-opt]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    render(); $("rows").focus({ preventScroll: true }); log(`Model ${opt}`);
+  }));
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation(); const v = b.dataset.themeSet;
+    if (v) document.documentElement.setAttribute("data-theme", v); else document.documentElement.removeAttribute("data-theme");
+    document.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  }));
+  $("m-red").addEventListener("click", (e) => { e.stopPropagation(); const on = document.documentElement.classList.toggle("reduced"); $("m-red").setAttribute("aria-pressed", on); });
+  $("reset").addEventListener("click", (e) => { e.stopPropagation(); closePop(); tasks = SEED(); normalize(); undo = []; redo = []; expanded.clear(); sel = 1; render(); log("Tasks reset"); });
+
+  // Model A has a Blocked status: a to-do task with a blocker reason starts there; other models map it back.
+  function normalize() { tasks.forEach((t) => { if (opt === "A" && t.s === "todo" && t.reason) t.s = "blocked"; if (opt !== "A" && t.s === "blocked") t.s = "todo"; }); }
+  normalize();
+  render();
+  $("rows").focus({ preventScroll: true });
+})();
+</script>

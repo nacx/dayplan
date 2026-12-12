@@ -1,0 +1,449 @@
+<title>Dayplan Waiting Statuses</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a working Dayplan day list in an app frame, one option at a time; the controls bar on top switches option, theme and motion. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-sm: 13px; --text-md: 14px; --text-lg: 18px;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+  --radius: 6px; --radius-row: 8px; --radius-bar: 14px;
+  --glyph: 14px; --glyph-stroke: 1.5px;
+  --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  --bg: #f4f4f5; --surface: #ffffff;
+  --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --surface-hover: rgb(0 0 0 / 3.5%);
+  --surface-selected: rgb(242 84 27 / 9%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --done-check: #c55e3c;
+  --focus: rgb(242 84 27 / 45%);
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  /* candidate new token for options B and C: a cool slate that avoids accent, amber, red and link-ui's hues */
+  --waiting: #5f6f8f; --waiting-bg: rgb(95 111 143 / 11%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141416; --surface: #202024;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --surface-hover: rgb(255 255 255 / 4.5%);
+    --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+    --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --waiting: #98a6c4; --waiting-bg: rgb(152 166 196 / 14%);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --surface-hover: rgb(255 255 255 / 4.5%);
+  --surface-selected: rgb(255 122 69 / 13%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --waiting: #98a6c4; --waiting-bg: rgb(152 166 196 / 14%);
+  color-scheme: dark;
+}
+:root.reduced { --motion-fast: 0ms; --motion: 0ms; }
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: var(--text-md); -webkit-font-smoothing: antialiased; }
+.page { max-width: 1060px; margin: 0 auto; padding-block: var(--space-4) var(--space-6);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: var(--space-4); }
+h1 { font-size: var(--text-lg); font-weight: 650; margin: 0; text-wrap: balance; }
+.lede { margin: 0; color: var(--text-muted); font-size: var(--text-sm); max-width: 70ch; line-height: 1.5; }
+kbd { display: inline-block; min-width: 18px; padding: 2px 5px; margin: 0 1px; border: 1px solid var(--separator); border-radius: 4px;
+  font: 500 11px/1.2 var(--font-mono); text-align: center; color: var(--text-muted); }
+
+.controls { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.seg { display: inline-flex; background: var(--surface); box-shadow: var(--card-shadow); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg button { font: inherit; font-size: var(--text-sm); border: 0; background: none; color: var(--text-muted); padding: 5px 10px; border-radius: 6px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--text); font-weight: 600; }
+.seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--space-4); align-items: start; }
+@media (max-width: 820px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+
+.win { background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--bar-shadow); padding: var(--space-4); display: grid; gap: var(--space-3); min-width: 0; }
+.dayhead { display: flex; align-items: baseline; gap: var(--space-3); padding: 0 var(--space-2); }
+.dayhead b { font-size: var(--text-lg); font-weight: 650; }
+.dayhead span { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+ul.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; outline: none; }
+.row { display: flex; align-items: center; gap: var(--space-3); padding: 7px var(--space-2); border-radius: var(--radius-row); cursor: default; min-width: 0; }
+.row:hover { background: var(--surface-hover); }
+.row.sel { background: var(--surface-selected); }
+.row .title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.done .title { color: var(--text-muted); }
+.row .spacer { flex: 1 1 auto; }
+.row.compact { padding: 3px var(--space-1); gap: var(--space-2); font-size: var(--text-sm); }
+
+/* check */
+.check { flex: none; width: 17px; height: 17px; box-sizing: border-box; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px;
+  background: none; padding: 0; display: grid; place-items: center; color: var(--surface); cursor: pointer; position: relative;
+  transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
+.check:hover { border-color: var(--accent); }
+.check svg { width: 11px; height: 11px; display: none; }
+.check[data-s="done"] { background: var(--done-check); border-color: var(--done-check); }
+.check[data-s="done"] svg.tick { display: block; }
+.check[data-s="doing"] { border-color: var(--accent); border-width: 1.75px; }
+.check[data-s="doing"]::after { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent); }
+
+/* Option A: per-status glyph inside the check, muted, dashed edge */
+.optA .check.wait { border-style: dashed; border-color: var(--text-muted); color: var(--text-muted); }
+.optA .check.wait svg.w { display: block; width: 11px; height: 11px; }
+.optA .tag.wait { color: var(--text-muted); }
+/* Option B: one hourglass check, colored pill carries the meaning */
+.optB .check.wait { border-color: var(--waiting); color: var(--waiting); }
+.optB .check.wait svg.hg { display: block; }
+.optB .tag.wait { color: var(--waiting); background: var(--waiting-bg); padding: 1px 7px 1px 5px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
+.optB .tag.wait svg { width: 11px; height: 11px; }
+/* Option C: clock check in the waiting colour, label at the row's end in small caps */
+.optC .check.wait { border-color: var(--waiting); border-radius: 50%; color: var(--waiting); }
+.optC .check.wait svg.clk { display: block; width: 13px; height: 13px; }
+.optC .tag.wait { color: var(--waiting); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; }
+
+.tag { font-size: 11.5px; font-weight: 550; white-space: nowrap; color: var(--accent); background: none; border: 0; padding: 0; font-family: inherit; }
+button.tag { cursor: pointer; }
+button.tag:hover { text-decoration: underline; text-underline-offset: 2px; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.dot.low { background: var(--priority-low); } .dot.med { background: var(--priority-med); } .dot.high { background: var(--priority-high); }
+.dot.none { background: none; }
+.blocked { flex: none; width: var(--glyph); height: var(--glyph); color: var(--text-muted); }
+
+.hints { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); color: var(--text-muted); font-size: 11.5px; padding: var(--space-2) var(--space-2) 0; border-top: 1px solid var(--separator); }
+.hints span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* side panel */
+.side { display: grid; gap: var(--space-4); min-width: 0; }
+.card { background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--card-shadow); padding: var(--space-4); display: grid; gap: var(--space-2); }
+.card h2 { margin: 0; font-size: var(--text-sm); font-weight: 650; }
+.card p, .card li { margin: 0; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; }
+.card ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.cell { border: 1px solid var(--separator); border-radius: var(--radius-row); padding: var(--space-1); display: grid; gap: 1px; }
+.cell .cellhead { font-size: 11.5px; color: var(--text-muted); padding: 2px var(--space-1) 4px; display: flex; justify-content: space-between; }
+.log { font: 11.5px/1.5 var(--font-mono); color: var(--text-muted); min-height: 1.5em; }
+
+/* picker */
+.picker { position: fixed; z-index: 4; background: var(--surface); box-shadow: var(--popover-shadow); border-radius: 10px; padding: 4px; outline: none;
+  transform-origin: top left; animation: pop var(--motion-fast) var(--ease); }
+@keyframes pop { from { opacity: 0; transform: scale(0.97) translateY(-2px); } }
+.picker .item { display: flex; align-items: center; gap: var(--space-3); padding: 5px 10px 5px 8px; border-radius: var(--radius); font-size: var(--text-sm); cursor: default; white-space: nowrap; }
+.picker .item.hi { background: var(--surface-selected); }
+.picker .item .num { font: 500 11px/1 var(--font-mono); color: var(--text-faint); width: 10px; text-align: right; }
+.picker .item .mark { width: 12px; color: var(--accent); font-size: 12px; text-align: center; }
+.picker .item .check { pointer-events: none; }
+.picker .item kbd { margin-left: auto; }
+.picker .grp { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); padding: 6px 10px 2px; font-weight: 600; }
+.picker .sep { height: 1px; background: var(--separator); margin: 4px 6px; }
+/* Option B picker: a strip of glyph chips with the hovered name below */
+.picker.strip { padding: 6px; display: grid; gap: 4px; }
+.picker.strip .chips { display: flex; gap: 2px; }
+.picker.strip .chip { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; position: relative; cursor: default; }
+.picker.strip .chip.hi { background: var(--surface-selected); }
+.picker.strip .chip.cur::after { content: ""; position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.picker.strip .chip .num { position: absolute; top: 2px; right: 4px; font: 500 9px/1 var(--font-mono); color: var(--text-faint); }
+.picker.strip .name { font-size: 12px; color: var(--text-muted); text-align: center; padding-bottom: 2px; }
+
+.notice { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--text); color: var(--surface);
+  font-size: var(--text-sm); padding: 6px 12px; border-radius: 8px; opacity: 0; transition: opacity var(--motion) var(--ease); pointer-events: none; }
+.notice.on { opacity: 0.92; }
+</style>
+
+<div class="page">
+  <header style="display:grid;gap:6px">
+    <h1>Waiting statuses: three directions</h1>
+    <p class="lede">Every row below works. Select it with <kbd>j</kbd>/<kbd>k</kbd> or a click. <kbd>⇧</kbd><kbd>S</kbd>, a right-click (or Ctrl+click) on the check, or a click on a waiting tag opens the status picker. In the picker, press <kbd>1</kbd>–<kbd>6</kbd>, or use <kbd>↑</kbd><kbd>↓</kbd> and <kbd>↵</kbd>, or click; <kbd>Esc</kbd> closes it. <kbd>Space</kbd>, <kbd>s</kbd> and <kbd>x</kbd> follow the spec: from a waiting status, Space and s go to In progress and x goes to Done. <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> undo and redo. The priority dot sits right after the check, as in the open priority-marker PR.</p>
+  </header>
+
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Option">
+      <button id="o-A" data-opt="A" aria-pressed="true">A · Glyph in the check</button>
+      <button id="o-B" data-opt="B" aria-pressed="false">B · Colored pill</button>
+      <button id="o-C" data-opt="C" aria-pressed="false">C · Clock and edge label</button>
+    </div>
+    <div class="seg" role="group" aria-label="Theme">
+      <button id="t-sys" data-theme-set="" aria-pressed="true">System</button>
+      <button id="t-light" data-theme-set="light" aria-pressed="false">Light</button>
+      <button id="t-dark" data-theme-set="dark" aria-pressed="false">Dark</button>
+    </div>
+    <div class="seg" role="group" aria-label="Motion">
+      <button id="m-red" aria-pressed="false">Reduced motion</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <section class="win" id="win" aria-label="Day list">
+      <div class="dayhead"><b>Today</b><span id="count"></span></div>
+      <ul class="rows" id="rows" role="listbox" aria-label="Tasks" tabindex="0"></ul>
+      <div class="hints" id="hints"></div>
+    </section>
+    <aside class="side">
+      <div class="card" id="about"></div>
+      <div class="card">
+        <h2>Week cell (compact rows)</h2>
+        <div class="cell" id="cell"><div class="cellhead"><span>Wed 2</span><span id="cellcount"></span></div></div>
+        <p>Compact rows show the tag only on the selected row, as they do today.</p>
+      </div>
+      <div class="card"><h2>Last action</h2><div class="log" id="log">—</div></div>
+    </aside>
+  </div>
+</div>
+<div class="notice" id="notice" role="status"></div>
+
+<script>
+(() => {
+  const STATUSES = [
+    { k: "todo", name: "To do", tag: "" },
+    { k: "doing", name: "In progress", tag: "In progress" },
+    { k: "feedback", name: "Waiting for feedback", tag: "Feedback", wait: true },
+    { k: "review", name: "Waiting for review", tag: "Review", wait: true },
+    { k: "followup", name: "Needs follow-up", tag: "Follow-up", wait: true },
+    { k: "done", name: "Done", tag: "" },
+  ];
+  const BY = Object.fromEntries(STATUSES.map((s) => [s.k, s]));
+  const ICON = {
+    tick: '<svg class="tick" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2 6 9.5l4.5-5"/></svg>',
+    feedback: '<path d="M2.5 3.5h9v6h-5l-2.5 2v-2h-1.5z"/>',
+    review: '<path d="M1.5 7s2-3.5 5.5-3.5S12.5 7 12.5 7 10.5 10.5 7 10.5 1.5 7 1.5 7z"/><circle cx="7" cy="7" r="1.4"/>',
+    followup: '<path d="M5 3.5 2.5 6 5 8.5"/><path d="M2.5 6H9a2.5 2.5 0 0 1 0 5H7"/>',
+    hg: '<path d="M4 2.5h6M4 11.5h6M4.8 2.5c0 2.6 4.4 2.6 4.4 4.5S4.8 8.9 4.8 11.5M9.2 2.5c0 2.6-4.4 2.6-4.4 4.5s4.4 1.9 4.4 4.5"/>',
+    clk: '<path d="M7 4.2V7l2 1.3"/>',
+  };
+  const svg = (cls, inner, sw = 1.6) => `<svg class="${cls}" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+  const ABOUT = {
+    A: { h: "A · Glyph in the check", p: "Each waiting status draws its own glyph inside a dashed, muted check: a speech bubble, an eye, a return arrow. The tag is the same muted text in the place where \"In progress\" shows. The picker is a plain vertical menu.",
+      pros: ["No new color. Waiting reads as quiet, and In progress stays the one accent (tenet 7).", "You can tell the three apart from the glyph alone, even in compact cells."],
+      cons: ["Three new glyphs to learn, drawn at 11 px.", "The dashed edge is subtle in dark mode."] },
+    B: { h: "B · Colored pill", p: "Every waiting status shares one hourglass check in a new cool slate color. The meaning is in a soft pill after the title, with that status's glyph. The picker is a compact strip of six glyph chips, with the hovered name shown below.",
+      pros: ["You can see what is waiting from across the list.", "The strip picker is the smallest popover and fits a narrow cell."],
+      cons: ["Adds a token and a pill: more chrome than today's plain tag.", "The strip only shows the name of the hovered chip, so the keys matter more."] },
+    C: { h: "C · Clock and edge label", p: "A round clock check in the slate color marks any waiting task, and a small-caps label sits at the row's right edge so it never crowds the title. The picker groups items under Active, Waiting and Finished, with key caps.",
+      pros: ["Titles keep the full width, and the labels line up down the list.", "The round check sets waiting apart from to-do and in-progress at a glance."],
+      cons: ["The label at the far edge is farther from the eye than an inline tag.", "The three waiting statuses look alike until you read the label."] },
+  };
+
+  let tasks = [
+    { id: 1, title: "Draft Q1 roadmap for the platform team", s: "doing", p: "high" },
+    { id: 2, title: "Send pricing proposal to Acme", s: "feedback", p: "med" },
+    { id: 3, title: "PR #412: retry budget for webhooks", s: "review", p: "none" },
+    { id: 4, title: "Chase legal about the DPA redlines", s: "followup", p: "low", blocked: true },
+    { id: 5, title: "Book flights for the offsite", s: "todo", p: "none" },
+    { id: 6, title: "Update on-call runbook", s: "todo", p: "med" },
+    { id: 7, title: "Reply to Dana's interview feedback", s: "done", p: "none" },
+  ];
+  let opt = "A", sel = 1, picker = null, skipClick = false, undo = [], redo = [];
+  const $ = (id) => document.getElementById(id);
+  const t = (id) => tasks.find((x) => x.id === id);
+  const log = (m) => { $("log").textContent = m; };
+  const reduced = () => document.documentElement.classList.contains("reduced");
+
+  function checkHTML(s, extra = "") {
+    const st = BY[s];
+    const cls = st.wait ? "check wait" : "check";
+    let inner = ICON.tick;
+    if (st.wait) {
+      inner += svg("w", ICON[s]) + svg("hg", ICON.hg, 1.4) + `<svg class="clk" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">${ICON.clk}</svg>`;
+    }
+    return `<button class="${cls}" data-s="${st.wait ? "wait" : s}" tabindex="-1" role="checkbox" aria-checked="${s === "done" ? "true" : s === "todo" ? "false" : "mixed"}" aria-label="Done" aria-description="${st.name}" title="${tip(s)}" ${extra}>${inner}</button>`;
+  }
+  function tip(s) {
+    if (s === "done") return "Done · click to reopen";
+    if (s === "doing") return "In progress · click to complete";
+    if (BY[s].wait) return `${BY[s].name} · click to start · right-click for status`;
+    return "Click to start · right-click for status";
+  }
+  function tagHTML(task, full) {
+    const st = BY[task.s];
+    if (!st.tag || !full) return "";
+    if (!st.wait) return `<span class="tag">${st.tag}</span>`;
+    const ic = opt === "B" ? svg("", ICON[task.s], 1.5) : "";
+    return `<button class="tag wait" data-tag="${task.id}" tabindex="-1" title="${st.name} · click to change">${ic}${st.tag}</button>`;
+  }
+  const blockedSVG = '<svg class="blocked" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" role="img" aria-label="Blocked"><circle cx="7" cy="7" r="5.2"/><path d="m3.4 10.6 7.2-7.2"/></svg>';
+
+  function rowHTML(task, compact) {
+    const full = !compact || task.id === sel;
+    const tagFirst = opt !== "C";
+    const tag = tagHTML(task, full);
+    return `<li class="row${compact ? " compact" : ""}${task.id === sel ? " sel" : ""}${task.s === "done" ? " done" : ""}" role="option" aria-selected="${task.id === sel}" data-id="${task.id}" id="${compact ? "c" : "r"}${task.id}">
+      ${checkHTML(task.s, `data-check="${task.id}"`)}
+      <span class="dot ${task.p}"></span>
+      <span class="title">${task.title}</span>
+      ${tagFirst ? tag : ""}
+      ${task.blocked && full ? blockedSVG : ""}
+      <span class="spacer"></span>
+      ${tagFirst ? "" : tag}
+    </li>`;
+  }
+
+  function render() {
+    $("win").className = "win opt" + opt;
+    document.querySelector(".side").className = "side opt" + opt;
+    $("rows").innerHTML = tasks.map((x) => rowHTML(x, false)).join("");
+    const open = tasks.filter((x) => x.s !== "done");
+    const doing = tasks.filter((x) => x.s === "doing").length;
+    const waiting = tasks.filter((x) => BY[x.s].wait).length;
+    $("count").textContent = `${open.length} open · ${doing} in progress${waiting ? ` · ${waiting} waiting` : ""}`;
+    const cell = $("cell");
+    cell.querySelectorAll(".row").forEach((r) => r.remove());
+    cell.insertAdjacentHTML("beforeend", tasks.slice(0, 5).map((x) => rowHTML(x, true)).join(""));
+    $("cellcount").textContent = `${tasks.slice(0, 5).filter((x) => x.s !== "done").length} open`;
+    const H = [[["j", "k"], "move"], [["Space"], "status"], [["x"], "done"], [["s"], "start"], [["⇧", "S"], "waiting…"], [["p"], "priority"], [["l"], "link"], [["⌘", "Z"], "undo"]];
+    $("hints").innerHTML = H.map(([k, l]) => `<span>${k.map((c) => `<kbd>${c}</kbd>`).join("")} ${l}</span>`).join("");
+    const a = ABOUT[opt];
+    $("about").innerHTML = `<h2>${a.h}</h2><p>${a.p}</p><h2>Gains</h2><ul>${a.pros.map((x) => `<li>${x}</li>`).join("")}</ul><h2>Costs</h2><ul>${a.cons.map((x) => `<li>${x}</li>`).join("")}</ul>`;
+    if (picker) placePicker();
+  }
+
+  function setStatus(id, s, how) {
+    const task = t(id);
+    if (!task || task.s === s) { log(`${how}: unchanged (already ${BY[s].name})`); return; }
+    undo.push({ id, from: task.s, to: s }); redo = [];
+    task.s = s;
+    log(`${how}: ${task.title.slice(0, 28)}… → ${BY[s].name}`);
+    render();
+  }
+  const cycleNext = (s) => (s === "todo" ? "doing" : s === "doing" ? "done" : s === "done" ? "todo" : "doing");
+
+  // picker
+  function openPicker(id, how) {
+    sel = id; render();
+    const cur = STATUSES.findIndex((s) => s.k === t(id).s);
+    picker = { id, hi: cur, how };
+    const el = document.createElement("div");
+    el.id = "picker"; el.tabIndex = -1; el.setAttribute("role", "menu");
+    el.setAttribute("aria-label", `Status of ${t(id).title}`);
+    document.body.appendChild(el);
+    drawPicker(); placePicker(); el.focus();
+    log(`${how}: picker open`);
+  }
+  function drawPicker() {
+    const el = $("picker"); if (!el) return;
+    const cur = t(picker.id).s;
+    el.className = "picker" + (opt === "B" ? " strip" : "") + " opt" + opt;
+    if (opt === "B") {
+      el.innerHTML = `<div class="chips">${STATUSES.map((s, i) => `<div class="chip${i === picker.hi ? " hi" : ""}${s.k === cur ? " cur" : ""}" role="menuitemradio" aria-checked="${s.k === cur}" aria-label="${s.name}" data-i="${i}"><span class="num">${i + 1}</span>${checkHTML(s.k)}</div>`).join("")}</div><div class="name">${STATUSES[picker.hi].name}</div>`;
+      return;
+    }
+    const item = (s, i) => `<div class="item${i === picker.hi ? " hi" : ""}" role="menuitemradio" aria-checked="${s.k === cur}" data-i="${i}">
+        ${opt === "A" ? `<span class="num">${i + 1}</span>` : ""}${checkHTML(s.k)}<span>${s.name}</span>${opt === "C" ? `<kbd>${i + 1}</kbd>` : `<span class="mark">${s.k === cur ? "✓" : ""}</span>`}</div>`;
+    if (opt === "C") {
+      const g = (label, from, to) => `<div class="grp">${label}</div>` + STATUSES.slice(from, to).map((s, j) => item(s, from + j)).join("");
+      el.innerHTML = g("Active", 0, 2) + g("Waiting", 2, 5) + g("Finished", 5, 6);
+    } else {
+      el.innerHTML = STATUSES.map(item).join("");
+    }
+  }
+  function placePicker() {
+    const el = $("picker"); if (!el || !picker) return;
+    drawPicker();
+    const anchor = document.querySelector(`#r${picker.id} .check`) || document.querySelector(`#c${picker.id} .check`);
+    const r = anchor.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let top = r.bottom + 6; if (top + h > innerHeight - 8) top = r.top - 6 - h;
+    let left = Math.min(Math.max(8, r.left - 4), innerWidth - w - 8);
+    el.style.top = top + "px"; el.style.left = left + "px";
+  }
+  function closePicker(why) {
+    const el = $("picker"); if (el) el.remove();
+    picker = null; $("rows").focus();
+    if (why) log(why);
+  }
+  function choose(i) { const id = picker.id, how = picker.how; closePicker(); setStatus(id, STATUSES[i].k, `${how} → picker ${i + 1}`); }
+
+  // events
+  document.addEventListener("keydown", (e) => {
+    if (picker) {
+      const n = STATUSES.length;
+      if (e.key >= "1" && e.key <= "6") { e.preventDefault(); choose(+e.key - 1); return; }
+      const prev = opt === "B" ? "ArrowLeft" : "ArrowUp", next = opt === "B" ? "ArrowRight" : "ArrowDown";
+      if (e.key === next || e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); picker.hi = Math.min(n - 1, picker.hi + 1); drawPicker(); return; }
+      if (e.key === prev || e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); picker.hi = Math.max(0, picker.hi - 1); drawPicker(); return; }
+      if (e.key === "Enter") { e.preventDefault(); choose(picker.hi); return; }
+      if (e.key === "Escape") { e.preventDefault(); closePicker("Esc: picker closed, unchanged"); return; }
+      if (e.key === "Tab") e.preventDefault();
+      return;
+    }
+    if (e.target.closest && e.target.closest(".seg")) { if (e.key === " " || e.key === "Enter") return; }
+    const meta = e.metaKey || e.ctrlKey;
+    if (meta && (e.key === "z" || e.key === "Z")) {
+      e.preventDefault();
+      if (e.shiftKey) { const s = redo.pop(); if (s) { t(s.id).s = s.to; undo.push(s); log(`Redo → ${BY[s.to].name}`); render(); } }
+      else { const s = undo.pop(); if (s) { t(s.id).s = s.from; redo.push(s); log(`Undo → ${BY[s.from].name}`); render(); } }
+      return;
+    }
+    if (meta || e.altKey) return;
+    const i = tasks.findIndex((x) => x.id === sel), task = t(sel);
+    switch (e.key) {
+      case "j": case "ArrowDown": e.preventDefault(); sel = tasks[Math.min(tasks.length - 1, i + 1)].id; render(); break;
+      case "k": case "ArrowUp": e.preventDefault(); sel = tasks[Math.max(0, i - 1)].id; render(); break;
+      case " ": e.preventDefault(); setStatus(sel, cycleNext(task.s), "Space"); break;
+      case "x": setStatus(sel, task.s === "done" ? "todo" : "done", "x"); break;
+      case "s": setStatus(sel, task.s === "doing" ? "todo" : "doing", "s"); break;
+      case "S": e.preventDefault(); openPicker(sel, "⇧S"); break;
+    }
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (picker && !e.target.closest("#picker")) {
+      const isTag = e.target.closest("[data-tag]");
+      if (isTag && +isTag.dataset.tag === picker.id) { e.preventDefault(); closePicker("Tag click again: picker closed"); skipClick = true; return; }
+      closePicker("Outside press: picker closed, unchanged");
+    }
+  }, true);
+  document.addEventListener("click", (e) => {
+    if (skipClick) { skipClick = false; return; }
+    const it = e.target.closest("#picker [data-i]");
+    if (it) { choose(+it.dataset.i); return; }
+    const tag = e.target.closest("[data-tag]");
+    if (tag) { e.stopPropagation(); openPicker(+tag.dataset.tag, "Tag click"); return; }
+    const ck = e.target.closest("[data-check]");
+    if (ck) {
+      const id = +ck.dataset.check;
+      if (e.ctrlKey) { openPicker(id, "Ctrl+click"); return; }
+      setStatus(id, cycleNext(t(id).s), "Click on check"); return;
+    }
+    const row = e.target.closest(".row[data-id]");
+    if (row && !e.target.closest("#picker")) { sel = +row.dataset.id; render(); $("rows").focus(); }
+  });
+  document.addEventListener("contextmenu", (e) => {
+    const ck = e.target.closest("[data-check]");
+    if (ck) { e.preventDefault(); openPicker(+ck.dataset.check, "Right-click"); }
+  });
+  document.addEventListener("mousemove", (e) => {
+    const it = e.target.closest("#picker [data-i]");
+    if (it && picker && picker.hi !== +it.dataset.i) { picker.hi = +it.dataset.i; drawPicker(); }
+  });
+  addEventListener("resize", () => picker && placePicker());
+  addEventListener("scroll", () => picker && placePicker(), true);
+
+  document.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation(); opt = b.dataset.opt;
+    document.querySelectorAll("[data-opt]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    if (picker) closePicker(); render(); $("rows").focus(); log(`Option ${opt}`);
+  }));
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation(); const v = b.dataset.themeSet;
+    if (v) document.documentElement.setAttribute("data-theme", v); else document.documentElement.removeAttribute("data-theme");
+    document.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  }));
+  $("m-red").addEventListener("click", (e) => {
+    e.stopPropagation(); const on = document.documentElement.classList.toggle("reduced");
+    $("m-red").setAttribute("aria-pressed", on);
+  });
+
+  render();
+  $("rows").focus({ preventScroll: true });
+})();
+</script>

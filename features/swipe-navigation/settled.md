@@ -1,0 +1,17 @@
+- [spec] One swipe moves exactly one page (day/week/month), however long or fast; the next move needs a new gesture after the previous one (including momentum) has stopped — predictable, no overshoot.
+- [spec] Visual feedback while swiping is left to the 3 design options (follow-fingers+snap, threshold+slide, edge hint…); the spec only requires feedback within one frame, one committed page, and no motion under reduced motion.
+- [spec] Direction: content follows the fingers, honouring the system scroll direction (natural scrolling: fingers left → next), like Calendar.app.
+- [spec] Swipes are ignored during a task drag, over a focused text field (it scrolls its text), over an open popover, and when the gesture is mostly vertical (axis locked at gesture start; vertical scrolling unchanged).
+- [spec] Size small, lean format.
+- [design] Consecutive swipes must each move a page, even during the previous swipe's momentum (no need to move the pointer away or wait): a new swipe is detected when deltas rise again after decaying, or reverse. Spec AC-7 rewritten. — user, testing prototype v1
+- [design] ←/→ and ‹ › play the same page transition as a swipe (instant under reduced motion). Spec AC-17 added. — user
+- [design] Visual option A (follow and snap) chosen. — user
+- [design] A swipe must never move more pages depending on its speed/length; the v2 "deltas rise again" re-arm heuristic over-fired on a real trackpad (one swipe → several pages) and is dropped. Gesture boundary = a short pause in wheel events (touching the trackpad stops momentum), tuned on the user's trackpad. — user, prototype v2
+- [design] Gesture pause = 30 ms (tuned by the user on their trackpad in prototype v3); threshold 80 px (prototype default, not objected to). — user
+- [design] Design r3 approved as is; ADR 0021-swipe-paging goes to docs/adr during build (re-check numbering). — user
+- [build] AC-13 is tested with the link popover only: the date popover doesn't exist yet (scheduling #9). Shift+mouse-wheel stays a human check (WebKit in Playwright doesn't map Shift+wheel). — test writer, slice T
+- [build] PageTrack clips only the x axis (overflow-x: clip), so the week card's shadow isn't cut. — slice 1 minor deviation, accepted
+- [build] watchDrags reports the drag start on onGenerateDragPreview, not onDragStart (pragmatic delays onDragStart a frame; AC-11 week failed). — slice 4 minor deviation, accepted. Known test gap for review: the AC-11 list e2e swipes there and back, so it can't catch a missed guard.
+- [build] Reveal's first-rows cap now applies on every page change (TaskList re-arms it per day), fixing a pre-existing 57–64 ms step onto a busy today; keep it. — user, slice 5 deviation
+- [build] Pager.follow shows the peek from the next frame (rAF), the design's budget fallback; keep it. — user, slice 5 deviation
+- [review] Real-app trackpad verification passed (user, 2026-12-05): swipes in all views, 3 quick swipes, long swipe on busy month, vertical scroll, ignored cases.
