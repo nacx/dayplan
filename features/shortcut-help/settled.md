@@ -1,0 +1,4 @@
+- [spec] `?` (outside a text field) toggles the shortcuts as well as the icon; `?` is listed in the sheet — keyboard-first app.
+- [spec] It closes on Esc, `?`, the icon again, or a click elsewhere; other keys keep acting on the view while it is open — user picked the recommended option.
+- [spec] Always hidden at launch; switching view (list/week/month) closes it, since each view has its own keys — user picked the recommended option.
+- [spec] Grouped by purpose, keys in one aligned column and labels in the next; the exact visual comes from 3 prototype options at the design gate — user picked the recommended option.
