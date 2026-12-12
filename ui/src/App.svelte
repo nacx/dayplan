@@ -295,8 +295,9 @@
 
 <style>
   /*
-    A window-high column that never scrolls itself (AC-29): the bar, the header and the key hints
-    stay put, and only the view's content region between them scrolls (ScrollRegion).
+    A window-high column that never scrolls itself (AC-29): the bar and the header stay put, and
+    only the view's content region below them scrolls (ScrollRegion). Its bottom padding is the
+    strip the shortcuts ? sits in (ShortcutHelp).
   */
   main {
     box-sizing: border-box;

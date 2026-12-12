@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-// Priority: the dot after the checkbox, `p` / Shift+P, a click on the dot, undo and the footer
-// hint.
+// Priority: the dot after the checkbox, `p` / Shift+P, a click on the dot, undo and the
+// shortcuts panel's entry.
 import type { Locator, Page } from "@playwright/test";
+import { open, shortcuts } from "./calendar";
 import { addTasks, expect, failNextWrites, setDelay, test } from "./fixtures";
 
 /** The priority dot of the row titled `title`. */
@@ -182,8 +183,8 @@ test("a failed priority change is rolled back with the quiet notice", async ({ p
   await expect(priority).toHaveAccessibleName("Priority: none");
 });
 
-// AC-15: the key-hints footer lists `p` for priority.
-test("the footer lists p for priority", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.locator("footer.hints")).toContainText("p priority");
+// AC-15: the shortcuts lists `p` for priority (in the shortcuts panel since shortcut-help).
+test("the shortcuts list p for priority", async ({ page }) => {
+  await open(page);
+  expect(await shortcuts(page)).toContain("p priority");
 });
