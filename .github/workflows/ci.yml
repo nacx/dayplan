@@ -106,12 +106,23 @@ jobs:
     # Run always to force-fail (and not skip) if any needed job has failed.
     # Otherwise, a skipped job would not fail the workflow. Skipped jobs
     # (e.g. `breaking` on push) are fine.
+    #
+    # A cancelled `build` is tolerated: hosted macOS runners are scarce, and GitHub
+    # cancels a job that gets no runner after 15 minutes ("not acquired by Runner of
+    # type hosted"), which says nothing about the code. The Linux jobs already compile
+    # the main package (purego). A `build` that runs and fails still fails CI.
     if: always()
     steps:
+      - if: needs.build.result == 'cancelled'
+        run: echo "::warning title=macOS build did not run::The build job was cancelled (usually no macOS runner within 15 minutes). Run 'make build' locally or re-run the job."
       - run: |
           echo "CI checks completed"
           [ "${{
               contains(needs.*.result, 'failure') ||
               contains(needs.*.result, 'abandoned') ||
-              contains(needs.*.result, 'cancelled')
+              needs.lint.result == 'cancelled' ||
+              needs.test.result == 'cancelled' ||
+              needs.e2e.result == 'cancelled' ||
+              needs.check.result == 'cancelled' ||
+              needs.breaking.result == 'cancelled'
             }}" == "false" ] || exit 1
