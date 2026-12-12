@@ -320,7 +320,7 @@
     height: 100vh;
     max-width: 720px;
     margin: 0 auto;
-    padding: 0 var(--space-4) var(--space-6);
+    padding: 0 var(--space-4) var(--corner-strip);
   }
   main > :global(*) {
     flex: none;

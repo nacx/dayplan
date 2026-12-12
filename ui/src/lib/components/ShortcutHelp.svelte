@@ -92,8 +92,8 @@
 <style>
   /*
     Fixed to the window's corner (not to main, a centred column in the list), the same inset from
-    the right and the bottom edge, inside the 32px strip main's bottom padding keeps free: 24px
-    plus the 8px inset. Below every popover.
+    the right and the bottom edge, inside the strip main's bottom padding keeps free
+    (--corner-strip: 24px plus the inset). Below every popover.
   */
   .help {
     all: unset;

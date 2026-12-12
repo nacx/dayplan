@@ -36,9 +36,10 @@
   --space-6: 32px;
   /*
     The shortcuts ?'s inset from the window's right and bottom edges (equal, so the corner reads
-    square); with its 24px it fills --space-6, main's bottom padding.
+    square), and main's bottom padding: the strip the 24px ? sits in, clear of the content.
   */
-  --space-corner: 8px;
+  --space-corner: 12px;
+  --corner-strip: calc(var(--space-corner) + 24px);
   /* The shortcuts panel's inset and the gap between its groups. */
   --space-panel: 14px;
   --radius: 6px;
