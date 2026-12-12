@@ -129,7 +129,7 @@ sequenceDiagram
 
 ## Interfaces & contracts
 ### Corner button CSS contract
-- `.help` button: `position: fixed`, `right: var(--space-4)`, `bottom: var(--space-1)`, 24×24 px round, so button + offset (28 px) ≤ `--space-6` (the 32 px strip `main`'s bottom padding keeps clear). Fixed to the viewport, not to `main` (in the list `main` is a centred 720 px column; the button still sits in the window's corner). Being fixed, it takes no row in `main`'s flex column.
+- `.help` button: `position: fixed`, `right` and `bottom` both `var(--space-corner)` (8 px, equal so the corner reads square; changed after the user found 16 px right vs 4 px bottom unbalanced), 24×24 px round, so button + offset (32 px) ≤ `--space-6` (the 32 px strip `main`'s bottom padding keeps clear). Fixed to the viewport, not to `main` (in the list `main` is a centred 720 px column; the button still sits in the window's corner). Being fixed, it takes no row in `main`'s flex column.
 - Look: `--surface` fill, `--bar-shadow`, `--text-muted` glyph, `--accent` while expanded, `:focus-visible` ring like the header buttons.
 - Layer: `z-index: calc(var(--z-popover) - 1)`, below its own panel and the row popovers (4) and the Notice (5).
 
