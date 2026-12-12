@@ -33,8 +33,10 @@
 // - rows keep the list's names: checkbox "Done", textbox "Title", button "Priority: …", image
 //   "Carried over", and the new-task line is the textbox "New task";
 // - the parts of the window that scroll carry `data-region`: the list's rows and the month's
-//   weeks are each in one, and each week column's rows are in their own inside the cell; the key
-//   hints are the one `footer`, and the month's weekday names carry the class `weekday`;
+//   weeks are each in one, and each week column's rows are in their own inside the cell; the
+//   month's weekday names carry the class `weekday`;
+// - the keyboard shortcuts are in the dialog "Keyboard shortcuts", shown by the button of the
+//   same name in the window's corner, one `dt` of key caps and its `dd` label per shortcut;
 // - the shown page (the list's rows, the week's columns, the month's weeks) is the element
 //   `[data-page="live"]`. While a page slides, its neighbour is rendered beside it (inert) with
 //   the same days and rows, so the helpers below that find cells, rows or regions look inside the
@@ -160,9 +162,35 @@ export function scrollTops(page: Page): Promise<number[]> {
     .evaluateAll((els) => els.map((e) => e.scrollTop));
 }
 
-/** The key hints below the view. */
-export function hints(page: Page): Locator {
-  return page.locator("footer");
+/** The ? button in the window's corner that shows the keyboard shortcuts. */
+export function helpButton(page: Page): Locator {
+  return page.getByRole("button", { name: "Keyboard shortcuts", exact: true });
+}
+
+/** The keyboard shortcuts panel the ? button shows. */
+export function shortcutsPanel(page: Page): Locator {
+  return page.getByRole("dialog", { name: "Keyboard shortcuts", exact: true });
+}
+
+/**
+ * The shown view's keyboard shortcuts as "keys label" (e.g. "⇧S pick status"), read from the
+ * shortcuts panel, which is opened for it and closed again.
+ */
+export async function shortcuts(page: Page): Promise<string[]> {
+  const panel = shortcutsPanel(page);
+  await helpButton(page).click();
+  await expect(panel).toBeVisible();
+  const list = await panel
+    .locator("dt")
+    .evaluateAll((dts) =>
+      dts.map(
+        (dt) =>
+          `${dt.textContent!.replace(/\s/g, "")} ${dt.nextElementSibling!.textContent!.trim()}`,
+      ),
+    );
+  await helpButton(page).click();
+  await expect(panel).toHaveCount(0);
+  return list;
 }
 
 /** The days of the shown page's cells, in grid order. */

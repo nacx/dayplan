@@ -47,9 +47,9 @@ export const WEEK_SIZE: Size = { width: 1520, height: 860 };
 export const MONTH_WIDTH = 1600;
 /**
  * The month's height around its weeks: the title bar strip, the bar, the header, the weekday
- * names, and the key hints below the grid.
+ * names, and main's bottom padding (where the shortcuts ? sits).
  */
-export const MONTH_CHROME = 250;
+export const MONTH_CHROME = 192;
 /** One busy week of month cards: a heading, MONTH_CAP 22 px rows, "+N more", and the gap. */
 export const MONTH_WEEK = 150;
 

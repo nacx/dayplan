@@ -26,7 +26,7 @@
 -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
-  import { placePopover } from "../popover";
+  import { placePopover, type Align } from "../popover";
 
   let {
     anchor,
@@ -35,6 +35,7 @@
     role = "dialog",
     restore,
     inside,
+    align = "start",
     children,
   }: {
     /**
@@ -52,6 +53,8 @@
     restore?: HTMLElement;
     /** A press on a target for which this is true isn't an outside press (the anchor's own toggle). */
     inside?: (target: Node) => boolean;
+    /** Line up with the anchor's left edge (start) or its right edge (end: an anchor at the right). */
+    align?: Align;
     children: Snippet;
   } = $props();
 
@@ -66,6 +69,7 @@
       anchor.getBoundingClientRect(),
       { width: el.offsetWidth, height: el.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight },
+      align,
     );
     top = p.top;
     left = p.left;

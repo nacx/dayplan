@@ -300,12 +300,14 @@ test("a drag after a cancelled one still lands in a cell", async ({ page }) => {
 
 /**
  * Presses on `row` and holds it near the bottom edge of `scroller` (default: the content region,
- * AC-29) until it has scrolled to its end, without dropping.
+ * AC-29) until it has scrolled to its end, without dropping. It holds 20 px inside the edge zone:
+ * the regions reach 32 px from the window's bottom, and WebKit fires no dragover in the last
+ * ~40 px above it (shortcut-help).
  */
 async function holdAtBottom(page: Page, row: Locator, scroller = region(page)) {
   const at = await press(page, row);
   const box = (await scroller.boundingBox())!;
-  await moveTo(page, { x: at.x, y: box.y + box.height - 10 });
+  await moveTo(page, { x: at.x, y: box.y + box.height - 20 });
   await expect
     .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), {
       timeout: 10_000,

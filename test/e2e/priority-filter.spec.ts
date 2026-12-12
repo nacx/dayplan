@@ -38,7 +38,7 @@ import {
   counterLevel,
   FRI,
   greyed,
-  hints,
+  shortcuts,
   levelName,
   listRow,
   listRows,
@@ -142,12 +142,12 @@ test("AC-1: clicking a counter filters the day list", async ({ page }) => {
 });
 
 // AC-2: with focus on the rows, 2, 1, 0 and 3 each show only that level's rows and press its
-// counter; the key-hint footer lists them.
+// counter; the shortcuts panel lists them.
 test("AC-2: digit keys mirror the counters", async ({ page }) => {
   await seedMix(page);
   await open(page);
   await selectRow(page, HIGH[0]); // focus on the rows
-  await expect(hints(page)).toContainText("3210 filter priority");
+  expect(await shortcuts(page)).toContain("3210 filter priority");
 
   const steps: [string, Level, string[]][] = [
     ["2", "medium", MEDIUM],
@@ -498,7 +498,7 @@ test("AC-5: the filter applies to the week and month views", async ({ page }) =>
   await expectTitles(cellRows(page, THU), thuMedium);
   await expect(counterLevel(page, "high")).toHaveAccessibleName(levelName(3, "high"));
   await expect(counterLevel(page, "medium")).toHaveAccessibleName(levelName(7, "medium"));
-  await expect(hints(page)).toContainText("3210 filter priority");
+  expect(await shortcuts(page)).toContain("3210 filter priority");
 
   await page.keyboard.press("m");
   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");

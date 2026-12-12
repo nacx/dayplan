@@ -18,8 +18,11 @@
 :root {
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-  --text-2xs: 11px; /* small caps headers, key hints, day toggles */
+  --text-3xs: 10.5px; /* the shortcuts panel's group headings (small caps) */
+  --text-2xs: 11px; /* small caps headers, day toggles, the shortcuts panel's view name */
   --text-xs: 11.5px; /* row tags and labels */
+  --text-popover-title: 12px; /* a popover's title line (the shortcuts panel) */
+  --text-popover: 12.5px; /* a popover's body text (the shortcuts panel's labels) */
   --text-sm: 13px;
   --text-md: 14px;
   --text-lg: 18px;
@@ -31,6 +34,14 @@
   --space-3: 10px;
   --space-4: 16px;
   --space-6: 32px;
+  /*
+    The shortcuts ?'s inset from the window's right and bottom edges (equal, so the corner reads
+    square), and main's bottom padding: the strip the 24px ? sits in, clear of the content.
+  */
+  --space-corner: 12px;
+  --corner-strip: calc(var(--space-corner) + 24px);
+  /* The shortcuts panel's inset and the gap between its groups. */
+  --space-panel: 14px;
   --radius: 6px;
   --radius-row: 8px;
   --radius-bar: 14px;
@@ -143,7 +154,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* A key cap: the key hints, the command bar and the link popover. */
+/* A key cap: the shortcuts panel, the command bar and the link popover. */
 kbd {
   display: inline-block;
   min-width: 18px;

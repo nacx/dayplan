@@ -37,4 +37,4 @@ in `test/e2e`. AC-14 is a UI unit test (vitest), with an extra e2e check.
 | AC-12 | Glyph is accessible and distinct | Given tasks at low, med and high, Then the dots have the accessible names "Priority: low", "Priority: medium" and "Priority: high", and three different colors. | `test/e2e/priority.spec.ts` |
 | AC-13 | Undo from the UI | Given a selected task with no priority, When the user presses `p` three times and then Cmd+Z, Then no dot shows; When Cmd+Shift+Z is pressed, Then the high dot shows. | `test/e2e/priority.spec.ts`; undo mirror in `ui/src/lib/stores/tasks.test.ts` |
 | AC-14 | Optimistic with rollback | Given a SetPriority call that fails, When the user presses `p`, Then the dot changes at once, and reverts with the quiet rollback notice once the failure arrives. | unit (vitest): `ui/src/lib/stores/tasks.test.ts`; also `test/e2e/priority.spec.ts` |
-| AC-15 | Footer hint | The key-hints footer lists `p` for priority. | `test/e2e/priority.spec.ts` |
+| AC-15 | Shortcut listed | The keyboard shortcuts (the key-hints footer, the shortcuts panel since shortcut-help) list `p` for priority. | `test/e2e/priority.spec.ts` |

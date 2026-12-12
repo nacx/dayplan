@@ -30,7 +30,7 @@ import {
   cell,
   cellRow,
   header,
-  hints,
+  shortcuts,
   listRows,
   open,
   selectedRow,
@@ -873,13 +873,14 @@ test("AC-15: the calendar popover closes when the period changes", async ({ page
   await expect(p.dialog).toHaveCount(0);
 });
 
-// AC-16: the week and month views' key hints list `l` → link.
-test("AC-16: the calendar key hints list l for link", async ({ page }) => {
+// AC-16: the week and month views' shortcuts list `l` → link (in the shortcuts panel since
+// shortcut-help).
+test("AC-16: the calendar shortcuts list l for link", async ({ page }) => {
   await open(page);
   await page.keyboard.press("w");
   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
-  await expect(hints(page)).toContainText("l link");
+  expect(await shortcuts(page)).toContain("l link");
   await page.keyboard.press("m");
   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
-  await expect(hints(page)).toContainText("l link");
+  expect(await shortcuts(page)).toContain("l link");
 });

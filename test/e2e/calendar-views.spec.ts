@@ -31,7 +31,7 @@ import {
   FRI,
   greyed,
   header,
-  hints,
+  helpButton,
   inflight,
   listRows,
   longDay,
@@ -199,58 +199,43 @@ async function wheelDown(page: Page, dy: number, scroller = region(page)): Promi
     .toBe(true);
 }
 
-/** The key hints are on screen in full, at the bottom of the window. */
-async function hintsAtBottom(page: Page): Promise<void> {
-  const box = (await hints(page).boundingBox())!;
+/** The shortcuts ? is on screen in full, at the bottom of the window. */
+async function helpAtBottom(page: Page): Promise<void> {
+  const box = (await helpButton(page).boundingBox())!;
   const height = page.viewportSize()!.height;
   expect(box.y + box.height).toBeLessThanOrEqual(height);
   expect(box.y + box.height).toBeGreaterThan(height - 60);
 }
 
 // AC-29: with more rows than fit, the wheel scrolls only the list: the bar and the header keep
-// their places, the key hints stay at the bottom of the window, and the document never scrolls.
+// their places, the shortcuts ? stays at the bottom of the window, and the document never scrolls.
 // A keyboard selection below the fold scrolls the list to it.
 test("only the list's rows scroll", async ({ page }) => {
   await page.setViewportSize({ width: 784, height: 560 });
   for (let i = 1; i <= 40; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
   await open(page);
   await expect(listRows(page)).toHaveCount(40);
-  const before = await tops(bar(page), header(page), hints(page));
-  await hintsAtBottom(page);
+  const before = await tops(bar(page), header(page), helpButton(page));
+  await helpAtBottom(page);
   await expect(listRows(page).last()).not.toBeInViewport();
 
   await wheelDown(page, 400);
-  expect(await tops(bar(page), header(page), hints(page))).toEqual(before);
-  await hintsAtBottom(page);
+  expect(await tops(bar(page), header(page), helpButton(page))).toEqual(before);
+  await helpAtBottom(page);
   expect(await documentScrolls(page)).toBe(false);
 
   await region(page).evaluate((el) => el.scrollTo(0, 0));
   for (let i = 0; i < 38; i++) await page.keyboard.press("j");
   await expect(selectedRow(page)).toHaveText("Task 38");
-  await expect(selectedRow(page)).toBeInViewport({ ratio: 1 });
-  expect(await tops(bar(page), header(page), hints(page))).toEqual(before);
-  expect(await documentScrolls(page)).toBe(false);
-});
-
-// AC-29: a short list has its key hints right below its last row, not at the window's bottom.
-test("a short list has its key hints right below the last row", async ({ page }) => {
-  await page.setViewportSize({ width: 784, height: 720 });
-  await seedTask(page, "One", TUE);
-  await seedTask(page, "Two", TUE);
-  await seedTask(page, "Three", TUE);
-  await open(page);
-  await expect(listRows(page)).toHaveCount(3);
-  const last = (await listRows(page).last().boundingBox())!;
-  const footer = (await hints(page).boundingBox())!;
-  expect(footer.y).toBeGreaterThan(last.y + last.height);
-  expect(footer.y - (last.y + last.height)).toBeLessThan(40);
-  expect(footer.y + footer.height).toBeLessThan(page.viewportSize()!.height - 200);
+  // In full, but for sub-pixel layout rounding at the region's bottom edge.
+  await expect(selectedRow(page)).toBeInViewport({ ratio: 0.98 });
+  expect(await tops(bar(page), header(page), helpButton(page))).toEqual(before);
   expect(await documentScrolls(page)).toBe(false);
 });
 
 // AC-29: in the week, each column scrolls on its own under its heading: scrolling the busy focus
 // column leaves the other days' rows where they are, and the bar, the header, the headings and
-// the key hints stay put. A keyboard selection below the fold scrolls its own column.
+// the shortcuts ? stay put. A keyboard selection below the fold scrolls its own column.
 test("each week column scrolls on its own", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   for (let i = 1; i <= 30; i++) await seedTask(page, `Task ${String(i).padStart(2, "0")}`, TUE);
@@ -259,10 +244,17 @@ test("each week column scrolls on its own", async ({ page }) => {
   await page.keyboard.press("w");
   await expect(cellRows(page, TUE)).toHaveCount(30);
   const heading = (day: string) => cell(page, day).getByRole("button", { name: longDay(day) });
-  const fixed = [bar(page), header(page), heading(TUE), heading(THU), heading(SUN), hints(page)];
+  const fixed = [
+    bar(page),
+    header(page),
+    heading(TUE),
+    heading(THU),
+    heading(SUN),
+    helpButton(page),
+  ];
   const before = await tops(...fixed);
   const rows = await tops(cellRow(page, TUE, "Task 10"), cellRow(page, THU, "Thu 10"));
-  await hintsAtBottom(page);
+  await helpAtBottom(page);
 
   await wheelDown(page, 200, columnRegion(page, TUE));
   const moved = await columnRegion(page, TUE).evaluate((el) => el.scrollTop);
@@ -272,7 +264,7 @@ test("each week column scrolls on its own", async ({ page }) => {
     rows[1],
   ]);
   expect(await columnRegion(page, THU).evaluate((el) => el.scrollTop)).toBe(0);
-  await hintsAtBottom(page);
+  await helpAtBottom(page);
   expect(await documentScrolls(page)).toBe(false);
 
   // A keyboard selection below the fold scrolls its own column, not the others.
@@ -286,8 +278,8 @@ test("each week column scrolls on its own", async ({ page }) => {
   expect(await tops(...fixed)).toEqual(before);
 });
 
-// AC-29: in the month, the weeks scroll under the bar, the header and the weekday row; the key
-// hints stay at the bottom, and "+N more" on a low week comes into view by keyboard.
+// AC-29: in the month, the weeks scroll under the bar, the header and the weekday row; the
+// shortcuts ? stays at the bottom, and "+N more" on a low week comes into view by keyboard.
 test("only the month's weeks scroll", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 480 });
   const last = "2026-12-31";
@@ -297,14 +289,14 @@ test("only the month's weeks scroll", async ({ page }) => {
   await page.keyboard.press("m");
   await expect(cellRows(page, TUE)).toHaveCount(4);
   const weekday = page.locator(".weekday").first();
-  const fixed = [bar(page), header(page), weekday, hints(page)];
+  const fixed = [bar(page), header(page), weekday, helpButton(page)];
   const before = await tops(...fixed);
-  await hintsAtBottom(page);
+  await helpAtBottom(page);
   await expect(cell(page, last)).not.toBeInViewport();
 
   await wheelDown(page, 300);
   expect(await tops(...fixed)).toEqual(before);
-  await hintsAtBottom(page);
+  await helpAtBottom(page);
   expect(await documentScrolls(page)).toBe(false);
 
   // Selecting a low week's day and stepping to its "+N more" brings them into view.
@@ -346,11 +338,11 @@ test("a row selected upward in a scrolled month clears the weekday row", async (
   await expect(selectedRow(page)).toHaveText(`${weds[4]} 4`);
   const weekday = page.locator(".weekday").first();
 
-  /** The selected row's top is at or below the weekday row's bottom. */
+  /** The selected row's top is at or below the weekday row's bottom (within sub-pixel rounding). */
   async function clear() {
     const row = (await selectedRow(page).boundingBox())!;
     const names = (await weekday.boundingBox())!;
-    expect(row.y).toBeGreaterThanOrEqual(names.y + names.height);
+    expect(row.y).toBeGreaterThanOrEqual(names.y + names.height - 0.5);
   }
   let scrolled = false;
   for (let week = 3; week >= 0; week--) {

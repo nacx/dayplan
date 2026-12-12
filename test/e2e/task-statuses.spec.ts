@@ -17,7 +17,7 @@
 // Task statuses: the waiting glyphs, tags and descriptions on rows, the keys on a waiting task, and
 // the status picker in the day list and in the week and month views.
 import type { Locator, Page } from "@playwright/test";
-import { cell, cellRow, hints, open as openCalendar, tab, THU, TUE } from "./calendar";
+import { cell, cellRow, open as openCalendar, shortcuts, tab, THU, TUE } from "./calendar";
 import {
   expect,
   failNextWrites,
@@ -320,10 +320,11 @@ test("a failed picker choice is rolled back with the quiet notice", async ({ pag
   await expect(c).toHaveAccessibleDescription("To do");
 });
 
-// AC-20: the day list's key hints list Shift+S for the status picker.
-test("the day list's hints list Shift+S", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.locator("footer.hints")).toContainText("⇧S status");
+// AC-20: the day list's shortcuts list Shift+S for the status picker (in the shortcuts panel
+// since shortcut-help, as "pick status").
+test("the day list's shortcuts list Shift+S", async ({ page }) => {
+  await openCalendar(page);
+  expect(await shortcuts(page)).toContain("⇧S pick status");
 });
 
 // AC-21: Shift+S opens no picker with no task selected, nor while typing, where it types an "S".
@@ -420,12 +421,12 @@ test("the picker in the month view", async ({ page }) => {
   await expect(statusMenu(page)).toHaveCount(0);
 });
 
-// AC-20: the week and month views' key hints list Shift+S for the status picker.
-test("the week and month hints list Shift+S", async ({ page }) => {
+// AC-20: the week and month views' shortcuts list Shift+S for the status picker.
+test("the week and month shortcuts list Shift+S", async ({ page }) => {
   await openCalendar(page);
   await page.keyboard.press("w");
-  await expect(hints(page)).toContainText("⇧S status");
+  expect(await shortcuts(page)).toContain("⇧S pick status");
   await page.keyboard.press("m");
   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
-  await expect(hints(page)).toContainText("⇧S status");
+  expect(await shortcuts(page)).toContain("⇧S pick status");
 });

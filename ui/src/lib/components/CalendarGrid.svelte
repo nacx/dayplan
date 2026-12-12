@@ -55,7 +55,6 @@
   import { capRows, dayName, dayStep, echoes, MONTH_CAP, periodOf, rowStep } from "../view.svelte";
   import CommandBar from "./CommandBar.svelte";
   import DayCell from "./DayCell.svelte";
-  import Hints, { type Hint } from "./Hints.svelte";
   import LinkPopover from "./LinkPopover.svelte";
   import ReminderPopover from "./ReminderPopover.svelte";
   import PageTrack from "./PageTrack.svelte";
@@ -216,27 +215,6 @@
       ).values(),
     ),
   );
-  /** The key hints below the grid. */
-  const hints = $derived<Hint[]>([
-    { keys: ["↑", "↓"], label: "select" },
-    { keys: ["⇧", "←", "→"], label: "day" },
-    ...(view.mode === "month" ? [{ keys: ["⇧", "↑", "↓"], label: "week" }] : []),
-    { keys: ["↵"], label: "edit" },
-    { keys: ["␣"], label: "status" },
-    { keys: ["x"], label: "done" },
-    { keys: ["⇧", "S"], label: "status" },
-    { keys: ["p"], label: "priority" },
-    { keys: ["r"], label: "reminder" },
-    { keys: ["l"], label: "link" },
-    { keys: ["n"], label: "new" },
-    { keys: ["⌥", "↑", "↓"], label: "move" },
-    { keys: ["⇧", "R"], label: "repeat" },
-    { keys: ["←", "→"], label: view.mode },
-    { keys: ["t"], label: "today" },
-    { keys: ["L", "w", "m"], label: "view" },
-    { keys: ["/"], label: "filter" },
-    { keys: ["3", "2", "1", "0"], label: "filter priority" },
-  ]);
 
   /** Expands the week starting `monday`, or collapses it if it is the expanded one. */
   function toggleWeek(monday: string) {
@@ -1020,8 +998,6 @@
     onclose={() => linking.close()}
   />
 {/if}
-
-<Hints items={hints} />
 
 <style>
   /*

@@ -49,32 +49,8 @@
   sideways (flip.ts).
 -->
 <script lang="ts" module>
-  import type { Hint } from "./Hints.svelte";
-
   /** The list has shown once: a later mount is a switch back from another view. */
   let shown = false;
-
-  /** The key hints below the list. */
-  const HINTS: Hint[] = [
-    { keys: ["↑", "↓"], label: "select" },
-    { keys: ["↵"], label: "edit" },
-    { keys: ["␣"], label: "status" },
-    { keys: ["x"], label: "done" },
-    { keys: ["s"], label: "start" },
-    { keys: ["⇧", "S"], label: "status" },
-    { keys: ["p"], label: "priority" },
-    { keys: ["⇧", "↵"], label: "notes" },
-    { keys: ["⌥", "↑", "↓"], label: "move" },
-    { keys: ["l"], label: "link" },
-    { keys: ["r"], label: "reminder" },
-    { keys: ["⇧", "R"], label: "repeat" },
-    { keys: ["⇥", "⇧⇥"], label: "nest" },
-    { keys: ["c"], label: "subtasks" },
-    { keys: ["←", "→"], label: "day" },
-    { keys: ["L", "w", "m"], label: "view" },
-    { keys: ["/"], label: "filter" },
-    { keys: ["3", "2", "1", "0"], label: "filter priority" },
-  ];
 </script>
 
 <script lang="ts">
@@ -107,7 +83,6 @@
     type Row,
   } from "../tree";
   import CommandBar from "./CommandBar.svelte";
-  import Hints from "./Hints.svelte";
   import LinkPopover from "./LinkPopover.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
   import PageTrack from "./PageTrack.svelte";
@@ -1144,8 +1119,6 @@
     onclose={() => (statusing = null)}
   />
 {/if}
-
-<Hints items={HINTS} />
 
 <style>
   .list {

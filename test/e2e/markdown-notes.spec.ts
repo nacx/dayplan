@@ -28,7 +28,7 @@
 // `{object: 9 (Browser), method: 0 (OpenURL), args: {url}}` to /wails/runtime, which the specs
 // intercept and answer, so nothing leaves the test.
 import type { Locator, Page } from "@playwright/test";
-import { cell, cellRow, hints, listRows, open, tab, TUE } from "./calendar";
+import { cell, cellRow, header, listRows, open, tab, TUE } from "./calendar";
 import {
   disclosure,
   expect,
@@ -67,9 +67,11 @@ async function caretToEnd(f: Locator): Promise<void> {
   });
 }
 
-/** Leaves the focused field with a click on the key hints (static text, outside any row). */
+/** Leaves the focused field with a click on the header's "N open" (static text, outside any row). */
 async function clickElsewhere(page: Page): Promise<void> {
-  await hints(page).click();
+  await header(page)
+    .locator(".count")
+    .click({ position: { x: 4, y: 6 } });
 }
 
 /**

@@ -41,6 +41,7 @@
   import PriorityCounter from "./lib/components/PriorityCounter.svelte";
   import Notice from "./lib/components/Notice.svelte";
   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
+  import ShortcutHelp from "./lib/components/ShortcutHelp.svelte";
   import { errors } from "./lib/errors.svelte";
 
   // Notes links open in the system's default handler, through the shell (ADR 0023).
@@ -114,13 +115,29 @@
     void fitted.then(top);
   });
 
+  /** Whether the shortcuts panel is open: never at launch, and a view switch closes it. */
+  let help = $state(false);
+  $effect(() => {
+    void view.mode;
+    help = false;
+  });
+
   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
   // `h` toggles show completed, `3`/`2`/`1`/`0` select (or clear) the high, medium, low or no
   // priority filter like a click on the counter, ←/→ (without Shift, which selects days in a
   // grid) step to the previous or next day, week or month, `t` back to today, `L`/`w`/`m` show
-  // the list, week or month, Cmd+Z undoes and Cmd+Shift+Z redoes.
+  // the list, week or month, `?` shows or hides the shortcuts, Esc closes them, Cmd+Z undoes
+  // and Cmd+Shift+Z redoes.
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
+    // Esc closes the shortcuts and does nothing else. This relies on App's window listener being
+    // added before the views' (they mount after store.ready) and on the views skipping a
+    // defaultPrevented key. A row popover's Esc never gets here: it stops it itself.
+    if (e.key === "Escape" && help) {
+      e.preventDefault();
+      help = false;
+      return;
+    }
     if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey) store.redo();
@@ -136,6 +153,7 @@
     else if (e.key === "L") view.switchTo("list");
     else if (e.key === "w") view.switchTo("week");
     else if (e.key === "m") view.switchTo("month");
+    else if (e.key === "?") help = !help;
     else return;
     e.preventDefault();
   }
@@ -217,6 +235,12 @@
       </TaskList>
     {/if}
   {/if}
+  <ShortcutHelp
+    mode={view.mode}
+    open={help}
+    ontoggle={() => (help = !help)}
+    onclose={() => (help = false)}
+  />
 </main>
 
 <!-- The header: ‹ the day or period ›, Today when away from it, the counts by status (whose
@@ -285,8 +309,9 @@
 
 <style>
   /*
-    A window-high column that never scrolls itself (AC-29): the bar, the header and the key hints
-    stay put, and only the view's content region between them scrolls (ScrollRegion).
+    A window-high column that never scrolls itself (AC-29): the bar and the header stay put, and
+    only the view's content region below them scrolls (ScrollRegion). Its bottom padding is the
+    strip the shortcuts ? sits in (ShortcutHelp).
   */
   main {
     box-sizing: border-box;
@@ -295,7 +320,7 @@
     height: 100vh;
     max-width: 720px;
     margin: 0 auto;
-    padding: 0 var(--space-4) var(--space-6);
+    padding: 0 var(--space-4) var(--corner-strip);
   }
   main > :global(*) {
     flex: none;
