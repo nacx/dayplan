@@ -115,16 +115,29 @@
     void fitted.then(top);
   });
 
-  /** Whether the shortcuts panel is open: never at launch. */
+  /** Whether the shortcuts panel is open: never at launch, and a view switch closes it. */
   let help = $state(false);
+  $effect(() => {
+    void view.mode;
+    help = false;
+  });
 
   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
   // `h` toggles show completed, `3`/`2`/`1`/`0` select (or clear) the high, medium, low or no
   // priority filter like a click on the counter, ←/→ (without Shift, which selects days in a
   // grid) step to the previous or next day, week or month, `t` back to today, `L`/`w`/`m` show
-  // the list, week or month, Cmd+Z undoes and Cmd+Shift+Z redoes.
+  // the list, week or month, `?` shows or hides the shortcuts, Esc closes them, Cmd+Z undoes
+  // and Cmd+Shift+Z redoes.
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || isTextField(e.target)) return;
+    // Esc closes the shortcuts and does nothing else. This relies on App's window listener being
+    // added before the views' (they mount after store.ready) and on the views skipping a
+    // defaultPrevented key. A row popover's Esc never gets here: it stops it itself.
+    if (e.key === "Escape" && help) {
+      e.preventDefault();
+      help = false;
+      return;
+    }
     if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey) store.redo();
@@ -140,6 +153,7 @@
     else if (e.key === "L") view.switchTo("list");
     else if (e.key === "w") view.switchTo("week");
     else if (e.key === "m") view.switchTo("month");
+    else if (e.key === "?") help = !help;
     else return;
     e.preventDefault();
   }
