@@ -31,33 +31,25 @@ import {
   cell,
   cellRows,
   counterLevel,
+  helpButton,
   listRows,
   open,
   selectedRow,
+  shortcutsPanel,
   tab,
   TUE,
 } from "./calendar";
 import { expect, expectTitles, seedTask, seedWith, selectRow, test } from "./fixtures";
 
-/** The ? help icon. */
-function helpButton(page: Page): Locator {
-  return page.getByRole("button", { name: "Keyboard shortcuts", exact: true });
-}
-
-/** The shortcuts panel. */
-function panel(page: Page): Locator {
-  return page.getByRole("dialog", { name: "Keyboard shortcuts", exact: true });
-}
-
 /** Asserts the panel is open (shown, the icon expanded). */
 async function expectOpen(page: Page): Promise<void> {
-  await expect(panel(page)).toBeVisible();
+  await expect(shortcutsPanel(page)).toBeVisible();
   await expect(helpButton(page)).toHaveAttribute("aria-expanded", "true");
 }
 
 /** Asserts the panel is closed (gone, the icon collapsed). */
 async function expectClosed(page: Page): Promise<void> {
-  await expect(panel(page)).toHaveCount(0);
+  await expect(shortcutsPanel(page)).toHaveCount(0);
   await expect(helpButton(page)).toHaveAttribute("aria-expanded", "false");
 }
 
@@ -127,7 +119,7 @@ function grid(mode: "week" | "month"): Item[][] {
 
 /** The panel's groups as shown: each `<dl>`'s items, in order. */
 function shownGroups(page: Page): Promise<Item[][]> {
-  return panel(page)
+  return shortcutsPanel(page)
     .locator("dl")
     .evaluateAll((dls) =>
       dls.map((dl) => {
@@ -153,7 +145,7 @@ const sorted = (g: Item[]) => [...g].sort((a, b) => (a.join(" ") < b.join(" ") ?
  */
 async function expectGroups(page: Page, want: Item[][]): Promise<void> {
   for (const name of ["Move", "Edit", "Status", "View"]) {
-    await expect(panel(page).getByText(name, { exact: true })).toBeVisible();
+    await expect(shortcutsPanel(page).getByText(name, { exact: true })).toBeVisible();
   }
   const shown = await shownGroups(page);
   expect(shown.map(sorted)).toEqual(want.map(sorted));
@@ -224,12 +216,12 @@ test("AC-2: a click shows the day list's shortcuts, grouped and aligned", async 
 
   await helpButton(page).click();
   await expectOpen(page);
-  await expectInWindow(page, panel(page));
+  await expectInWindow(page, shortcutsPanel(page));
   await expectGroups(page, LIST);
 
   // Alignment: within each column of groups, every key cell ends at one right edge and every
   // label starts at one left edge, right of the keys.
-  const cells = await panel(page)
+  const cells = await shortcutsPanel(page)
     .locator("dl")
     .evaluateAll((dls) => {
       // Where an element's content is drawn (its key caps or its label), not its box.
@@ -269,7 +261,7 @@ test("AC-3: the week and month panels list their own shortcuts", async ({ page }
   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
   await helpButton(page).click();
   await expectOpen(page);
-  await expectInWindow(page, panel(page));
+  await expectInWindow(page, shortcutsPanel(page));
   await expectGroups(page, grid("week"));
   await helpButton(page).click();
   await expectClosed(page);
@@ -278,7 +270,7 @@ test("AC-3: the week and month panels list their own shortcuts", async ({ page }
   await expect(tab(page, "Month view")).toHaveAttribute("aria-selected", "true");
   await helpButton(page).click();
   await expectOpen(page);
-  await expectInWindow(page, panel(page));
+  await expectInWindow(page, shortcutsPanel(page));
   await expectGroups(page, grid("month"));
 });
 
@@ -416,7 +408,7 @@ test("AC-7: the panel isn't modal", async ({ page }) => {
   await expect(selectedRow(page)).toHaveAccessibleName("Second");
   await expectOpen(page);
 
-  await panel(page).getByText("Move", { exact: true }).click();
+  await shortcutsPanel(page).getByText("Move", { exact: true }).click();
   await expectOpen(page);
   await page.keyboard.press("ArrowDown");
   await expect(selectedRow(page)).toHaveAccessibleName("Third");
@@ -463,11 +455,11 @@ test("AC-9: the icon is an accessible toggle", async ({ page }) => {
 
     await helpButton(page).click();
     await expect(helpButton(page)).toHaveAttribute("aria-expanded", "true");
-    await expect(panel(page)).toBeVisible();
-    await expect(panel(page).getByRole("term").first()).toBeVisible();
-    await expect(panel(page).getByRole("definition").filter({ hasText: "shortcuts" })).toHaveCount(
-      1,
-    );
+    await expect(shortcutsPanel(page)).toBeVisible();
+    await expect(shortcutsPanel(page).getByRole("term").first()).toBeVisible();
+    await expect(
+      shortcutsPanel(page).getByRole("definition").filter({ hasText: "shortcuts" }),
+    ).toHaveCount(1);
 
     await helpButton(page).click();
     await expect(helpButton(page)).toHaveAttribute("aria-expanded", "false");

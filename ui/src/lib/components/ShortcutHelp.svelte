@@ -107,7 +107,7 @@
     border-radius: 50%;
     background: var(--surface);
     box-shadow: var(--bar-shadow);
-    font: 600 13px/1 var(--font);
+    font: 600 var(--text-sm) / 1 var(--font);
     color: var(--text-muted);
     cursor: default;
     transition: color var(--motion-fast) var(--ease);
@@ -124,7 +124,7 @@
     color: var(--accent);
   }
   .shortcuts {
-    padding: 14px var(--space-4) 12px;
+    padding: var(--space-panel) var(--space-4) calc(2 * var(--space-2));
   }
   .title {
     display: flex;
@@ -132,7 +132,7 @@
     align-items: baseline;
     gap: var(--space-4);
     margin-bottom: var(--space-3);
-    font-size: 12px;
+    font-size: var(--text-popover-title);
     font-weight: 600;
   }
   .title span {
@@ -147,7 +147,7 @@
   .groups {
     display: grid;
     grid-template-columns: repeat(4, max-content);
-    gap: 14px var(--space-3);
+    gap: var(--space-panel) var(--space-3);
   }
   section {
     grid-column: span 2;
@@ -157,12 +157,12 @@
   }
   /* The gap between the two columns of groups. */
   section:nth-child(even) {
-    padding-left: 12px;
+    padding-left: calc(2 * var(--space-2));
   }
   h2 {
     grid-column: 1 / -1;
     margin: 0 0 var(--space-2);
-    font-size: 10.5px;
+    font-size: var(--text-3xs);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.07em;
@@ -182,7 +182,7 @@
   }
   dd {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--text-popover);
     white-space: nowrap;
   }
 </style>

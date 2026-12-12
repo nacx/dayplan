@@ -167,12 +167,17 @@ export function helpButton(page: Page): Locator {
   return page.getByRole("button", { name: "Keyboard shortcuts", exact: true });
 }
 
+/** The keyboard shortcuts panel the ? button shows. */
+export function shortcutsPanel(page: Page): Locator {
+  return page.getByRole("dialog", { name: "Keyboard shortcuts", exact: true });
+}
+
 /**
  * The shown view's keyboard shortcuts as "keys label" (e.g. "⇧S pick status"), read from the
  * shortcuts panel, which is opened for it and closed again.
  */
 export async function shortcuts(page: Page): Promise<string[]> {
-  const panel = page.getByRole("dialog", { name: "Keyboard shortcuts", exact: true });
+  const panel = shortcutsPanel(page);
   await helpButton(page).click();
   await expect(panel).toBeVisible();
   const list = await panel

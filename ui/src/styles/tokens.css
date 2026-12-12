@@ -18,8 +18,11 @@
 :root {
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-  --text-2xs: 11px; /* small caps headers, the shortcuts panel, day toggles */
+  --text-3xs: 10.5px; /* the shortcuts panel's group headings (small caps) */
+  --text-2xs: 11px; /* small caps headers, day toggles, the shortcuts panel's view name */
   --text-xs: 11.5px; /* row tags and labels */
+  --text-popover-title: 12px; /* a popover's title line (the shortcuts panel) */
+  --text-popover: 12.5px; /* a popover's body text (the shortcuts panel's labels) */
   --text-sm: 13px;
   --text-md: 14px;
   --text-lg: 18px;
@@ -31,6 +34,8 @@
   --space-3: 10px;
   --space-4: 16px;
   --space-6: 32px;
+  /* The shortcuts panel's inset and the gap between its groups. */
+  --space-panel: 14px;
   --radius: 6px;
   --radius-row: 8px;
   --radius-bar: 14px;
