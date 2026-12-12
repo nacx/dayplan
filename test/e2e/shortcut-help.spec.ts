@@ -219,6 +219,13 @@ test("AC-2: a click shows the day list's shortcuts, grouped and aligned", async 
   await expectInWindow(page, shortcutsPanel(page));
   await expectGroups(page, LIST);
 
+  // It opens above the ? with its right edge flush with the ?'s, so it keeps the ?'s margin to
+  // the window's right edge.
+  const button = (await helpButton(page).boundingBox())!;
+  const box = (await shortcutsPanel(page).boundingBox())!;
+  expect(Math.abs(box.x + box.width - (button.x + button.width))).toBeLessThanOrEqual(1);
+  expect(box.y + box.height).toBeLessThanOrEqual(button.y);
+
   // Alignment: within each column of groups, every key cell ends at one right edge and every
   // label starts at one left edge, right of the keys.
   const cells = await shortcutsPanel(page)

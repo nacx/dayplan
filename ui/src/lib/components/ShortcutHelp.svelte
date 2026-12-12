@@ -66,6 +66,7 @@
     anchor={button}
     {onclose}
     label="Keyboard shortcuts"
+    align="end"
     inside={(t) => !!button?.contains(t)}
   >
     <div class="shortcuts">
