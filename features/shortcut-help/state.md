@@ -11,7 +11,7 @@ base: fc71b51
 slice: 4
 review_round: 2
 max_rounds: 3
-pr:
+pr: https://github.com/nacx/dayplan/pull/58
 created: 2026-12-12
 updated: 2026-12-12
 ---
@@ -31,3 +31,4 @@ updated: 2026-12-12
 - 2026-12-12 review: r2 DONE
 - 2026-12-12 review: summary written; real app launch ok → learn
 - 2026-12-12 learn: promoted 8 items (architecture recipe, abstractions x2, conventions x5, project learning, plugin feedback) → done
+- 2026-12-12 pr: https://github.com/nacx/dayplan/pull/58
