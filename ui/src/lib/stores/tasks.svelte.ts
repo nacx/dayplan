@@ -222,6 +222,9 @@ export class TaskStore {
     savePref(SHOW_COMPLETED_PREF, on);
   }
 
+  /** Shows a quiet notice (a distinct value each time, so a repeat restarts its timer). */
+  notify(_text: string): void {}
+
   /**
    * Tasks in the view of the given day, in order: as domain.Task.InRange, the day's tasks,
    * unfinished ones carried over from earlier days and ones completed that day. Completed tasks

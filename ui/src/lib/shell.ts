@@ -21,6 +21,7 @@
 import type { Events } from "@wailsio/runtime";
 import { fromDayKey } from "./day";
 import { errors } from "./errors.svelte";
+import type { Theme } from "./theme";
 
 /** The shell's events, seen from the UI. */
 export interface ShellBridge {
@@ -34,6 +35,10 @@ export interface ShellBridge {
   openNotificationSettings(): void;
   /** Tells the shell the UI mounted, so it flushes a reveal kept from a launch by a click. */
   ready(): void;
+  /** Sets the native window's appearance (nil for "system", ADR 0027). */
+  setTheme(theme: Theme): void;
+  /** Calls cb with each macOS appearance the shell pushes (dark or not); returns the unsubscribe. */
+  onSystemTheme(cb: (dark: boolean) => void): () => void;
 }
 
 /** The shell's events (main.go's event names). */
@@ -42,6 +47,8 @@ const REVEAL = "reveal";
 const NOTIFICATIONS_CHECK = "notifications:check";
 const NOTIFICATIONS_STATUS = "notifications:status";
 const NOTIFICATIONS_SETTINGS = "notifications:settings";
+const THEME_SET = "theme:set";
+const THEME_SYSTEM = "theme:system";
 
 /** The runtime calls the bridge uses (`Events` from @wailsio/runtime, handed over by App). */
 export type ShellEvents = Pick<typeof Events, "On" | "Emit">;
@@ -65,6 +72,8 @@ export function wailsShell(events: ShellEvents): ShellBridge {
     checkNotifications: () => emit(NOTIFICATIONS_CHECK),
     openNotificationSettings: () => emit(NOTIFICATIONS_SETTINGS),
     ready: () => emit(SHELL_READY),
+    setTheme: () => {},
+    onSystemTheme: () => () => {},
   };
 }
 
@@ -84,6 +93,10 @@ export function revealOf(data: unknown): { id: string; day: Date } | undefined {
 export function fakeShell(): ShellBridge & {
   reveal(id: string, day: Date): void;
   setAllowed(allowed: boolean): void;
+  /** The last theme the UI set; none until set. */
+  theme: Theme | undefined;
+  /** Pushes a macOS appearance, as the shell does. */
+  systemTheme(dark: boolean): void;
 } {
   const listeners = new Set<(allowed: boolean) => void>();
   const reveals = new Set<(r: { id: string; day: Date }) => void>();
@@ -103,6 +116,10 @@ export function fakeShell(): ShellBridge & {
     },
     openNotificationSettings() {},
     ready() {},
+    theme: undefined,
+    setTheme() {},
+    onSystemTheme: () => () => {},
+    systemTheme() {},
     reveal(id, day) {
       for (const cb of reveals) cb({ id, day });
     },
