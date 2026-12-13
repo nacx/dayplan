@@ -16,8 +16,31 @@
 
 package main
 
+/*
+#cgo CFLAGS: -x objective-c
+#cgo LDFLAGS: -framework Cocoa
+#import <Cocoa/Cocoa.h>
+
+// setWindowAppearance sets an NSWindow's appearance: 0 nil (follow macOS), 1 Aqua, 2 DarkAqua.
+// Main thread only.
+static void setWindowAppearance(void *win, int mode) {
+	NSAppearance *appearance = nil;
+	if (mode == 1) appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+	if (mode == 2) appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+	[(NSWindow *)win setAppearance:appearance];
+}
+*/
+import "C"
+
 import "github.com/wailsapp/wails/v3/pkg/application"
 
-// setAppearance sets the native window's appearance (nil follows macOS). Wails has no public
-// setter, so it goes through the window's NSWindow (ADR 0027).
-func setAppearance(_ *application.WebviewWindow, _ appearance) {}
+// setAppearance sets the native window's appearance (nil follows macOS): the backdrop, the title
+// bar and the traffic lights repaint at once. Wails has no public setter, so it goes through the
+// window's NSWindow, on the main thread (ADR 0027).
+func setAppearance(w *application.WebviewWindow, a appearance) {
+	application.InvokeSync(func() {
+		if win := w.NativeWindow(); win != nil {
+			C.setWindowAppearance(win, C.int(a))
+		}
+	})
+}

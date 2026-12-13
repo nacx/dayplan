@@ -173,6 +173,8 @@ func run() error {
 	app.Event.On(eventThemeSet, func(e *application.CustomEvent) {
 		if a, ok := appearanceOf(e.Data); ok {
 			setAppearance(window, a)
+		} else {
+			logger.Warn("unknown theme", "data", e.Data)
 		}
 	})
 	app.Event.OnApplicationEvent(events.Common.ThemeChanged, func(*application.ApplicationEvent) { bridge.systemTheme() })
@@ -398,15 +400,17 @@ func (u *uiShell) ready() {
 	if r != nil {
 		u.app.Event.Emit(eventReveal, *r)
 	}
+	u.systemTheme()
 }
 
-// systemTheme sends the UI the macOS appearance, once it listens.
+// systemTheme sends the UI the macOS appearance, once it listens. It reads the system setting,
+// not the window's appearance, which a theme may force (and the webview then reports).
 func (u *uiShell) systemTheme() {
 	u.mu.Lock()
 	ready := u.isReady
 	u.mu.Unlock()
 	if ready {
-		u.app.Event.Emit(eventThemeSystem, systemThemeEvent{})
+		u.app.Event.Emit(eventThemeSystem, systemThemeEvent{Dark: u.app.Env.IsDarkMode()})
 	}
 }
 

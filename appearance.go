@@ -23,5 +23,19 @@ const (
 	appearanceDark                     // NSAppearanceNameDarkAqua
 )
 
+// appearances are the theme:set payloads, by the appearance they ask for.
+var appearances = map[string]appearance{
+	"system": appearanceSystem,
+	"light":  appearanceLight,
+	"dark":   appearanceDark,
+}
+
 // appearanceOf reads a theme:set payload: exactly "system", "light" or "dark".
-func appearanceOf(_ any) (appearance, bool) { return appearanceSystem, false }
+func appearanceOf(data any) (appearance, bool) {
+	s, ok := data.(string)
+	if !ok {
+		return appearanceSystem, false
+	}
+	a, ok := appearances[s]
+	return a, ok
+}

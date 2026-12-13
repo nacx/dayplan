@@ -57,8 +57,10 @@ export type ShellEvents = Pick<typeof Events, "On" | "Emit">;
 export function wailsShell(events: ShellEvents): ShellBridge {
   // Outside the desktop app (the browser, e2e) nothing answers an emit: the call fails and the
   // UI carries on without the shell.
-  const emit = (name: string) =>
-    void events.Emit(name).catch((err) => errors.warn(err, `Couldn't tell the shell ${name}`));
+  const emit = (name: string, data?: unknown) =>
+    void events
+      .Emit(name, data)
+      .catch((err) => errors.warn(err, `Couldn't tell the shell ${name}`));
   return {
     onReveal: (cb) =>
       events.On(REVEAL, (e) => {
@@ -72,8 +74,12 @@ export function wailsShell(events: ShellEvents): ShellBridge {
     checkNotifications: () => emit(NOTIFICATIONS_CHECK),
     openNotificationSettings: () => emit(NOTIFICATIONS_SETTINGS),
     ready: () => emit(SHELL_READY),
-    setTheme: () => {},
-    onSystemTheme: () => () => {},
+    setTheme: (t) => emit(THEME_SET, t),
+    onSystemTheme: (cb) =>
+      events.On(THEME_SYSTEM, (e) => {
+        const dark = (e.data as { dark?: unknown })?.dark;
+        if (typeof dark === "boolean") cb(dark);
+      }),
   };
 }
 
