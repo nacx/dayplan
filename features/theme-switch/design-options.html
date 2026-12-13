@@ -1,0 +1,378 @@
+<title>Dayplan theme switch</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Layout: a review page (options + simulated macOS) around one mock dayplan window built from the app's real tokens. */
+  :root {
+    --page-bg: #eceef1;
+    --page-fg: #1c1d21;
+    --page-muted: #62656e;
+    --page-line: rgb(0 0 0 / 10%);
+    --page-card: #ffffff;
+    --page-accent: #f2541b;
+    --desk-a: #b9c7d8;
+    --desk-b: #e2d3c4;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --page-bg: #111214;
+      --page-fg: #ececef;
+      --page-muted: #9a9ca4;
+      --page-line: rgb(255 255 255 / 10%);
+      --page-card: #1b1c1f;
+      --page-accent: #ff7a45;
+      --desk-a: #2b3442;
+      --desk-b: #3a3029;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --page-bg: #111214;
+    --page-fg: #ececef;
+    --page-muted: #9a9ca4;
+    --page-line: rgb(255 255 255 / 10%);
+    --page-card: #1b1c1f;
+    --page-accent: #ff7a45;
+    --desk-a: #2b3442;
+    --desk-b: #3a3029;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--page-bg);
+    color: var(--page-fg);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 24px 48px;
+  }
+  .page { max-width: 1040px; margin: 0 auto; display: grid; gap: 20px; }
+  h1 { font-size: 22px; margin: 0; text-wrap: balance; }
+  .lede { margin: 4px 0 0; color: var(--page-muted); max-width: 68ch; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--page-line); border-radius: 8px; padding: 2px; background: var(--page-card); gap: 2px; }
+  .seg button { all: unset; padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; color: var(--page-muted); }
+  .seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--page-accent) 14%, transparent); color: var(--page-accent); font-weight: 600; }
+  .seg button:focus-visible { outline: 2px solid var(--page-accent); outline-offset: 1px; }
+  .ctl-label { font-size: 12px; color: var(--page-muted); margin-right: 8px; letter-spacing: 0.02em; }
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+  .desk { border-radius: 14px; padding: 20px; min-width: 0; background: linear-gradient(135deg, var(--desk-a), var(--desk-b)); overflow-x: auto; }
+  .notes { background: var(--page-card); border: 1px solid var(--page-line); border-radius: 12px; padding: 16px 18px; display: grid; gap: 10px; min-width: 0; }
+  .notes h2 { font-size: 15px; margin: 0; }
+  .notes p, .notes li { margin: 0; color: var(--page-muted); font-size: 13px; }
+  .notes ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+  .notes .pro::marker { content: "+  "; color: #2f9e5b; }
+  .notes .con::marker { content: "−  "; color: #c4322b; }
+  .state { font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--page-muted); border-top: 1px solid var(--page-line); padding-top: 10px; }
+  .state b { color: var(--page-fg); font-weight: 600; }
+
+  /* ---------- The mock app window: real dayplan tokens, scoped to .app ---------- */
+  .win { width: 100%; min-width: 600px; max-width: 720px; margin: 0 auto; border-radius: 12px; overflow: hidden; position: relative; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 35%), 0 22px 60px -12px rgb(0 0 0 / 45%); }
+  .app {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --text-2xs: 11px; --text-xs: 11.5px; --text-popover-title: 12px; --text-popover: 12.5px;
+    --text-sm: 13px; --text-md: 14px; --text-lg: 18px;
+    --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-corner: 12px; --space-panel: 14px;
+    --radius: 6px; --radius-row: 8px; --radius-bar: 14px; --glyph-stroke: 1.5px;
+    --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+    --bg: #f4f4f5; --surface: #ffffff;
+    --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+    --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+    --surface-hover: rgb(0 0 0 / 3.5%); --surface-selected: rgb(242 84 27 / 9%);
+    --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: rgb(0 0 0 / 8%);
+    --accent: #f2541b; --done-check: #c55e3c; --focus: rgb(242 84 27 / 45%); --notice: #71717a;
+    --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+    --titlebar: rgb(246 246 247 / 82%);
+    color-scheme: light;
+    position: relative; height: 520px; background: var(--bg); color: var(--text);
+    font-family: var(--font); font-size: var(--text-md); -webkit-font-smoothing: antialiased;
+    transition: background var(--motion) var(--ease), color var(--motion) var(--ease);
+  }
+  .app[data-theme="dark"] {
+    --bg: #141416; --surface: #202024;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%); --notice: #8b8b94;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --titlebar: rgb(38 38 42 / 82%);
+    color-scheme: dark;
+  }
+  @media (prefers-reduced-motion: reduce) { .app { --motion-fast: 0ms; --motion: 0ms; } }
+  .app :where(button) { all: unset; cursor: default; }
+  .app svg.g { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke); stroke-linecap: round; stroke-linejoin: round; }
+  .app svg.g .fill { fill: currentColor; stroke: none; }
+
+  /* Native title bar strip (hidden inset): traffic lights over the translucent backdrop. */
+  .titlebar { height: 44px; display: flex; align-items: center; padding-left: 18px; gap: 8px; background: var(--titlebar); transition: background var(--motion) var(--ease); }
+  .tl { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 22%); }
+  .tl.r { background: #ff5f57; } .tl.y { background: #febc2e; } .tl.gr { background: #28c840; }
+  .app[data-theme="dark"] .tl { box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 14%); }
+
+  .main { max-width: 560px; margin: 0 auto; padding: 0 var(--space-4); }
+  .bar { display: flex; align-items: center; gap: 12px; padding: 14px var(--space-4); border-radius: var(--radius-bar); background: var(--surface); box-shadow: var(--bar-shadow); font-size: var(--text-lg); color: var(--text-faint); }
+  .head { display: flex; align-items: center; gap: var(--space-3); margin: 18px 2px 8px; font-size: var(--text-sm); color: var(--text-muted); }
+  .head h1 { font-size: var(--text-lg); color: var(--text); margin: 0 4px; font-weight: 600; }
+  .head .days { display: flex; align-items: center; }
+  .step { display: grid; place-items: center; width: 22px; height: 24px; border-radius: var(--radius); color: var(--text-muted); }
+  .count { flex: 1; }
+  .prio { display: inline-flex; gap: 8px; align-items: center; font-size: var(--text-xs); }
+  .prio i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 3px; vertical-align: 1px; }
+  .tabs, .themeSeg { display: inline-flex; align-items: center; gap: 2px; }
+  .tabs button, .themeSeg button { display: grid; place-items: center; width: 26px; height: 24px; border-radius: var(--radius); color: var(--text-muted); transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
+  .tabs button:hover, .themeSeg button:hover { background: var(--surface-hover); color: var(--text); }
+  .tabs button[aria-selected="true"], .themeSeg button[aria-checked="true"] { background: var(--surface-selected); color: var(--accent); }
+  .tabs button:focus-visible, .themeSeg button:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+  .vsep { width: 1px; height: 16px; background: var(--separator); margin: 0 4px; }
+  .rows { display: grid; gap: 1px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--radius-row); }
+  .row.sel { background: var(--surface-selected); }
+  .chk { width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-faint); flex: none; }
+  .chk.doing { box-shadow: inset 0 0 0 1.5px var(--accent); background: conic-gradient(var(--accent) 0 50%, transparent 0); }
+  .chk.done { background: var(--done-check); box-shadow: none; }
+  .row .t { flex: 1; }
+  .row.done .t { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--text-faint); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; }
+
+  /* Corner buttons (the real ? and option A's theme button). */
+  .corner { position: absolute; bottom: var(--space-corner); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--surface); box-shadow: var(--bar-shadow); color: var(--text-muted); font: 600 var(--text-sm) / 1 var(--font); transition: color var(--motion-fast) var(--ease); z-index: 3; }
+  .corner:hover { color: var(--text); }
+  .corner:focus-visible { box-shadow: var(--bar-shadow), inset 0 0 0 1px var(--focus); }
+  .corner[aria-expanded="true"] { color: var(--accent); }
+  .corner.help { right: var(--space-corner); }
+  .corner.theme { right: calc(var(--space-corner) + 24px + 8px); }
+  .corner svg.g { width: 14px; height: 14px; }
+
+  /* Popover (shared look). */
+  .pop { position: absolute; z-index: 4; border-radius: var(--radius-row); background: var(--surface); box-shadow: var(--popover-shadow); }
+  .menu { right: calc(var(--space-corner) + 32px - 4px); bottom: calc(var(--space-corner) + 24px + 6px); width: 168px; }
+  .menu .ttl { padding: 9px 12px 3px; font-size: var(--text-2xs); font-variant: all-small-caps; letter-spacing: 0.04em; color: var(--text-muted); font-weight: 600; }
+  .items { padding: var(--space-1); }
+  .item { display: flex; align-items: center; gap: 9px; padding: 5px var(--space-3) 5px 8px; border-radius: var(--radius); font-size: var(--text-sm); color: var(--text); }
+  .item.hi { background: var(--surface-hover); }
+  .item .ic { color: var(--text-muted); display: grid; }
+  .item[aria-checked="true"] .ic { color: var(--accent); }
+  .item .name { flex: 1; }
+  .item .mark { color: var(--accent); width: 12px; text-align: right; }
+  .item .sub { color: var(--text-faint); font-size: var(--text-2xs); }
+
+  /* Shortcuts panel (option C hosts the appearance row in its footer). */
+  .panel { right: var(--space-corner); bottom: calc(var(--space-corner) + 24px + 6px); width: 330px; padding: var(--space-panel) var(--space-4) 12px; }
+  .panel .title { display: flex; justify-content: space-between; font-size: var(--text-popover-title); font-weight: 600; margin-bottom: 10px; }
+  .panel .title span { color: var(--text-muted); font-weight: 500; }
+  .panel h2 { margin: 0 0 4px; font-size: 10.5px; font-variant: all-small-caps; letter-spacing: 0.05em; color: var(--text-muted); }
+  .panel dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0 0 10px; font-size: var(--text-popover); }
+  .panel dd { margin: 0; color: var(--text); } .panel dt { color: var(--text-muted); }
+  .app kbd { display: inline-block; min-width: 18px; padding: 2px 5px; margin: 0 1px; border: 1px solid var(--separator); border-radius: 4px; font: 500 11px/1.2 var(--font-mono); text-align: center; color: var(--text-muted); }
+  .appear { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--separator); padding-top: 10px; margin-top: 2px; }
+  .appear .lab { font-size: 10.5px; font-variant: all-small-caps; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 600; }
+  .appear .themeSeg button { width: auto; padding: 0 8px; gap: 5px; grid-auto-flow: column; font-size: var(--text-xs); }
+
+  /* Notice: bottom centre, quiet, self-dismissing. */
+  .notice { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); font-size: var(--text-sm); color: var(--notice); pointer-events: none; z-index: 5; white-space: nowrap; }
+  .notice.show { animation: appear var(--motion) var(--ease); }
+  @keyframes appear { from { opacity: 0; transform: translate(-50%, 3px); } }
+  .tip { position: absolute; z-index: 6; padding: 3px 7px; font-size: 11px; border-radius: 4px; background: #2a2a2e; color: #f4f4f5; pointer-events: none; white-space: nowrap; }
+</style>
+
+<div class="page">
+  <header>
+    <h1>Theme switch: three placements</h1>
+    <p class="lede">The mock window uses dayplan's real tokens. Set the simulated macOS appearance, then try each option. The title-bar strip and traffic-light rims stand in for the native window, which follows the choice too. Picking System shows the "Theme: System" notice.</p>
+  </header>
+
+  <div class="controls">
+    <div><span class="ctl-label">Option</span>
+      <span class="seg" id="optSeg">
+        <button id="optA" aria-pressed="true" data-opt="A">A · Corner menu</button>
+        <button id="optB" aria-pressed="false" data-opt="B">B · Header segment</button>
+        <button id="optC" aria-pressed="false" data-opt="C">C · In the shortcuts panel</button>
+      </span>
+    </div>
+    <div><span class="ctl-label">macOS appearance</span>
+      <span class="seg" id="osSeg">
+        <button id="osL" aria-pressed="true" data-os="light">Light</button>
+        <button id="osD" aria-pressed="false" data-os="dark">Dark</button>
+      </span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="desk">
+      <div class="win">
+        <div class="app" id="app" data-theme="light">
+          <div class="titlebar" aria-hidden="true"><span class="tl r"></span><span class="tl y"></span><span class="tl gr"></span></div>
+          <div class="main">
+            <div class="bar">
+              <svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+              Add a task for Tue, Dec 1…
+            </div>
+            <div class="head">
+              <div class="days">
+                <button class="step" aria-label="Previous day"><svg class="g" viewBox="0 0 16 16"><path d="M10 3.8 5.8 8l4.2 4.2"/></svg></button>
+                <h1>Tue, Dec 1</h1>
+                <button class="step" aria-label="Next day"><svg class="g" viewBox="0 0 16 16"><path d="M6 3.8 10.2 8 6 12.2"/></svg></button>
+              </div>
+              <span class="count">4 open · 1 in progress · 1 done</span>
+              <span class="prio"><span><i style="background:var(--priority-high)"></i>1</span><span><i style="background:var(--priority-med)"></i>2</span></span>
+              <div class="tabs" role="tablist" aria-label="View">
+                <button role="tab" aria-selected="true" aria-label="List view"><svg class="g" viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h10"/></svg></button>
+                <button role="tab" aria-selected="false" aria-label="Week view"><svg class="g" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.2 3v10M9.8 3v10"/></svg></button>
+                <button role="tab" aria-selected="false" aria-label="Month view"><svg class="g" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M2.5 9.8h11M6.2 3v10M9.8 3v10"/></svg></button>
+              </div>
+              <span id="segHost" hidden></span>
+            </div>
+            <div class="rows">
+              <div class="row sel"><span class="chk doing"></span><span class="t">Review the Q1 roadmap draft</span><span class="dot" style="background:var(--priority-high)"></span></div>
+              <div class="row"><span class="chk"></span><span class="t">Reply to Marta about the offsite</span><span class="dot" style="background:var(--priority-med)"></span></div>
+              <div class="row"><span class="chk"></span><span class="t">Book the dentist</span></div>
+              <div class="row"><span class="chk"></span><span class="t">Renew the passport</span><span class="dot" style="background:var(--priority-med)"></span></div>
+              <div class="row done"><span class="chk done"></span><span class="t">Send the invoice</span></div>
+            </div>
+          </div>
+          <button class="corner help" id="help" aria-label="Keyboard shortcuts" aria-haspopup="dialog" aria-expanded="false">?</button>
+          <button class="corner theme" id="themeBtn" aria-label="Appearance: System" aria-haspopup="menu" aria-expanded="false"></button>
+          <div id="popHost"></div>
+          <p class="notice" id="notice" role="status"></p>
+        </div>
+      </div>
+    </div>
+
+    <aside class="notes" id="notes"></aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  const GLYPH = {
+    system: '<svg class="g" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/></svg>',
+    light: '<svg class="g" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.6"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1"/></svg>',
+    dark: '<svg class="g" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.8 9.7A5.2 5.2 0 0 1 6.3 3.2a5.2 5.2 0 1 0 6.5 6.5z"/></svg>',
+  };
+  const NAMES = { system: "System", light: "Light", dark: "Dark" };
+  const ORDER = ["system", "light", "dark"];
+  const NOTES = {
+    A: { h: "A · Corner menu", p: "A round button beside the ?, showing the current choice's glyph. It opens a small Appearance menu with three radio items (↑↓, Enter, Esc). The menu reuses the status menu's look.",
+      pro: ["Sits with the other window-level control (the ?), so the header stays as it is", "Its glyph always shows the current choice", "Discoverable, and one menu that could later hold other appearance options"],
+      con: ["Two clicks to change the theme", "Adds a second corner button to the strip"] },
+    B: { h: "B · Header segment", p: "Three glyph radios (System, Light, Dark) after the view tabs, behind a hairline, styled exactly like the view tabs.",
+      pro: ["One click, always visible, no popover", "Reuses the view-tabs look, so no new visual language"],
+      con: ["Adds permanent chrome to a busy header for something changed rarely", "Sits next to the view tabs, so it can read as a fourth view", "Gets cramped in the narrow week and month headers"] },
+    C: { h: "C · In the shortcuts panel", p: "No new button. The ? panel gains an Appearance row in its footer with System, Light and Dark as small text-and-glyph radios.",
+      pro: ["Zero new chrome", "Keeps the 'window settings' in one place"],
+      con: ["Hard to find: who looks for the theme under keyboard shortcuts?", "Gives the panel controls and focus, which amends ADR 0026 (today it is a passive panel)"] },
+  };
+
+  const app = document.getElementById("app");
+  const popHost = document.getElementById("popHost");
+  const themeBtn = document.getElementById("themeBtn");
+  const helpBtn = document.getElementById("help");
+  const segHost = document.getElementById("segHost");
+  const notice = document.getElementById("notice");
+  const notes = document.getElementById("notes");
+  let opt = "A", os = "light", choice = "system", open = null, hi = 0, noticeTimer;
+
+  const effective = () => (choice === "system" ? os : choice);
+  function apply() {
+    app.dataset.theme = effective();
+    themeBtn.innerHTML = GLYPH[choice];
+    themeBtn.setAttribute("aria-label", `Appearance: ${NAMES[choice]}`);
+    themeBtn.title = `Appearance: ${NAMES[choice]}`;
+    renderNotes();
+    if (open) renderPop();
+    renderSeg();
+  }
+  function pick(t) {
+    if (t === choice) return;
+    choice = t;
+    apply();
+    if (t === "system") showNotice("Theme: System");
+  }
+  function showNotice(text) {
+    clearTimeout(noticeTimer);
+    notice.classList.remove("show"); void notice.offsetWidth;
+    notice.textContent = text; notice.classList.add("show");
+    noticeTimer = setTimeout(() => (notice.textContent = ""), 4000);
+  }
+  function segHTML(withLabels) {
+    return `<div class="themeSeg" role="radiogroup" aria-label="Appearance">${ORDER.map((t) =>
+      `<button role="radio" aria-checked="${t === choice}" aria-label="${NAMES[t]}" title="${t === "system" ? "Match macOS" : NAMES[t]}" tabindex="${t === choice ? 0 : -1}" data-t="${t}">${GLYPH[t]}${withLabels ? `<span>${NAMES[t]}</span>` : ""}</button>`).join("")}</div>`;
+  }
+  function renderSeg() {
+    if (opt !== "B") { segHost.hidden = true; segHost.innerHTML = ""; return; }
+    segHost.hidden = false;
+    segHost.style.display = "inline-flex"; segHost.style.alignItems = "center";
+    segHost.innerHTML = `<span class="vsep"></span>${segHTML(false)}`;
+    wireSeg(segHost);
+  }
+  function wireSeg(root) {
+    root.querySelectorAll(".themeSeg button").forEach((b) => {
+      b.onclick = () => { pick(b.dataset.t); root.querySelector(`[data-t="${choice}"]`)?.focus(); };
+      b.onkeydown = (e) => {
+        const i = ORDER.indexOf(choice);
+        if (["ArrowRight", "ArrowDown"].includes(e.key)) { e.preventDefault(); pick(ORDER[(i + 1) % 3]); root.querySelector(`[data-t="${choice}"]`)?.focus(); }
+        if (["ArrowLeft", "ArrowUp"].includes(e.key)) { e.preventDefault(); pick(ORDER[(i + 2) % 3]); root.querySelector(`[data-t="${choice}"]`)?.focus(); }
+      };
+    });
+  }
+  function renderPop() {
+    if (open === "menu") {
+      popHost.innerHTML = `<div class="pop menu" role="menu" aria-label="Appearance" tabindex="-1">
+        <div class="ttl">Appearance</div><div class="items">${ORDER.map((t, i) =>
+          `<div class="item${i === hi ? " hi" : ""}" role="menuitemradio" aria-checked="${t === choice}" data-i="${i}"><span class="ic">${GLYPH[t]}</span><span class="name">${NAMES[t]}${t === "system" ? ` <span class="sub">${os === "dark" ? "Dark" : "Light"} now</span>` : ""}</span><span class="mark">${t === choice ? "✓" : ""}</span></div>`).join("")}</div></div>`;
+      const m = popHost.firstElementChild;
+      m.querySelectorAll(".item").forEach((el) => {
+        el.onmousemove = () => { if (hi !== +el.dataset.i) { hi = +el.dataset.i; renderPop(); } };
+        el.onclick = () => { pick(ORDER[+el.dataset.i]); close(); };
+      });
+      m.onkeydown = (e) => {
+        if (e.key === "ArrowDown") { hi = (hi + 1) % 3; renderPop(); }
+        else if (e.key === "ArrowUp") { hi = (hi + 2) % 3; renderPop(); }
+        else if (e.key === "Enter" || e.key === " ") { pick(ORDER[hi]); close(); }
+        else if (e.key === "Escape") { close(); }
+        e.preventDefault(); e.stopPropagation();
+      };
+      m.focus({ preventScroll: true });
+    } else if (open === "panel") {
+      popHost.innerHTML = `<div class="pop panel" role="dialog" aria-label="Keyboard shortcuts">
+        <div class="title">Keyboard shortcuts <span>Day list</span></div>
+        <h2>Move</h2><dl><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Select</dd><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Previous / next day</dd></dl>
+        <h2>View</h2><dl><dt><kbd>L</kbd><kbd>w</kbd><kbd>m</kbd></dt><dd>List, week, month</dd><dt><kbd>?</kbd></dt><dd>Shortcuts</dd></dl>
+        <div class="appear"><span class="lab">Appearance</span>${segHTML(true)}</div></div>`;
+      wireSeg(popHost);
+    } else popHost.innerHTML = "";
+    themeBtn.setAttribute("aria-expanded", String(open === "menu"));
+    helpBtn.setAttribute("aria-expanded", String(open === "panel"));
+  }
+  function close() { const was = open; open = null; renderPop(); (was === "menu" ? themeBtn : helpBtn).focus({ preventScroll: true }); }
+  themeBtn.onclick = () => { if (open === "menu") return close(); open = "menu"; hi = ORDER.indexOf(choice); renderPop(); };
+  helpBtn.onclick = () => { if (open === "panel") return close(); open = "panel"; renderPop(); };
+  app.addEventListener("pointerdown", (e) => {
+    if (!open) return;
+    if (popHost.contains(e.target) || themeBtn.contains(e.target) || helpBtn.contains(e.target)) return;
+    open = null; renderPop();
+  });
+  app.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) close(); });
+
+  function renderNotes() {
+    const n = NOTES[opt];
+    notes.innerHTML = `<h2>${n.h}</h2><p>${n.p}</p><ul>${n.pro.map((x) => `<li class="pro">${x}</li>`).join("")}${n.con.map((x) => `<li class="con">${x}</li>`).join("")}</ul>
+      <div class="state">choice <b>${NAMES[choice]}</b> · macOS <b>${NAMES[os]}</b><br>effective <b>${NAMES[effective()]}</b> · NSWindow <b>${choice === "system" ? "nil (follows macOS)" : choice === "dark" ? "DarkAqua" : "Aqua"}</b></div>`;
+  }
+  function setOpt(o) {
+    opt = o; open = null; renderPop();
+    document.querySelectorAll("#optSeg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.opt === o)));
+    themeBtn.hidden = o !== "A";
+    apply();
+  }
+  document.querySelectorAll("#optSeg button").forEach((b) => (b.onclick = () => setOpt(b.dataset.opt)));
+  document.querySelectorAll("#osSeg button").forEach((b) => (b.onclick = () => {
+    os = b.dataset.os;
+    document.querySelectorAll("#osSeg button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.os === os)));
+    apply();
+  }));
+  setOpt("A");
+})();
+</script>

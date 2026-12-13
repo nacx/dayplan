@@ -19,4 +19,4 @@ lean (project default)
   and let the user pick before the design gate.
 
 ## First step
-Run the spec phase.
+Spec and design approved; run the plan phase.

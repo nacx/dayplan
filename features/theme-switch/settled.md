@@ -3,3 +3,5 @@
 - [spec] The native window (backdrop, title bar inset, traffic lights) follows the chosen theme live, with no restart — user choice; a forced theme on a mismatched vibrancy backdrop is not acceptable.
 - [spec] Choice persists locally with the other UI prefs and is applied before the window is shown (no flash of the wrong theme) — user choice.
 - [spec] Feedback: the change is its own feedback, except that choosing System shows a brief transient "Theme: System" label in the existing notice style (no modal) — user choice.
+- [design] Placement: option A, a round corner button beside the ? showing the current choice's glyph; it opens a small Appearance menu (System / Light / Dark radio items) — user picked from the 3-option prototype.
+- [design] Critique ARCH-1 accepted: the macOS appearance comes from Go (theme:system: Env.IsDarkMode on shell:ready + Common.ThemeChanged); matchMedia is only the startup value and browser/e2e fallback.
