@@ -32,6 +32,6 @@ export const THEME_NAMES: Record<Theme, string> = {
 };
 
 /** The theme the window shows: the choice, or the system's for "system". */
-export function effectiveTheme(_choice: Theme, _system: Effective): Effective {
-  throw new Error("not implemented");
+export function effectiveTheme(choice: Theme, system: Effective): Effective {
+  return choice === "system" ? system : choice;
 }

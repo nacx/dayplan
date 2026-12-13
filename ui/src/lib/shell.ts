@@ -100,6 +100,7 @@ export function fakeShell(): ShellBridge & {
 } {
   const listeners = new Set<(allowed: boolean) => void>();
   const reveals = new Set<(r: { id: string; day: Date }) => void>();
+  const systems = new Set<(dark: boolean) => void>();
   /** The status set by hand, answered to every check; none until set. */
   let allowed: boolean | undefined;
   return {
@@ -117,9 +118,16 @@ export function fakeShell(): ShellBridge & {
     openNotificationSettings() {},
     ready() {},
     theme: undefined,
-    setTheme() {},
-    onSystemTheme: () => () => {},
-    systemTheme() {},
+    setTheme(t) {
+      this.theme = t;
+    },
+    onSystemTheme(cb) {
+      systems.add(cb);
+      return () => systems.delete(cb);
+    },
+    systemTheme(dark) {
+      for (const cb of systems) cb(dark);
+    },
     reveal(id, day) {
       for (const cb of reveals) cb({ id, day });
     },

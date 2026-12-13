@@ -31,6 +31,7 @@
   import { Minute } from "./lib/minute.svelte";
   import { wailsShell } from "./lib/shell";
   import { swipeable } from "./lib/swipe";
+  import { ThemeState } from "./lib/theme.svelte";
   import { Today } from "./lib/today.svelte";
   import { dayName, ViewState } from "./lib/view.svelte";
   import { WindowFit } from "./lib/windowfit";
@@ -63,6 +64,14 @@
   // The desktop shell's events (a notification click, the notification permission), behind a
   // seam the views get.
   const shell = wailsShell(Events);
+  // The theme (ADR 0027): the user's choice, or the macOS appearance for System, written to the
+  // root before mount (the window shows only after the first paint) and handed to the shell so
+  // the native window follows.
+  const theme = new ThemeState({
+    root: document.documentElement,
+    scheme: matchMedia("(prefers-color-scheme: dark)"),
+    shell,
+  });
   // The view shown (list, week or month), its focused day as an offset from today (← and →
   // move it by a period; kept as an offset, so the view of today follows a rollover at midnight)
   // and the selection, shared by every view.
@@ -187,6 +196,7 @@
       store.stop();
       grace.dispose();
       prioGrace.dispose();
+      theme.destroy();
     };
   });
 </script>

@@ -188,12 +188,20 @@ function tokens(page: Page, names: string[]): Promise<Record<string, string>> {
   }, names);
 }
 
-/** Waits until the page has applied `scheme` (the body's background changes with it). */
+/**
+ * Waits until the page has applied `scheme`: the app follows the system's appearance through
+ * the root's data-theme (theme-switch, ADR 0027), set on the media query's change event; before
+ * the app is loaded, only the media query.
+ */
 async function useScheme(page: Page, scheme: Scheme): Promise<void> {
   await page.emulateMedia({ colorScheme: scheme });
   await expect
     .poll(() =>
-      page.evaluate(() => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")),
+      page.evaluate(
+        () =>
+          document.documentElement.dataset.theme ??
+          (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+      ),
     )
     .toBe(scheme);
 }
