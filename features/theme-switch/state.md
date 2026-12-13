@@ -1,0 +1,19 @@
+---
+slug: theme-switch
+title: Choose the light or dark theme from the app
+source: "add a way to change the theme light/dark from the app"
+size: small
+mode: lean
+phase: spec
+gates: { spec: pending, design: pending, plan: pending }
+branch: theme-switch
+base: 726162b7db78a79f903c225cade3bac325e75329
+slice:
+review_round: 0
+max_rounds: 3
+pr:
+created: 2026-12-13
+updated: 2026-12-13
+---
+## Log
+- 2026-12-13 spec: feature created, worktree from origin/main 726162b
