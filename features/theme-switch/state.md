@@ -4,7 +4,7 @@ title: Choose the light or dark theme from the app
 source: "add a way to change the theme light/dark from the app"
 size: small
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: theme-switch
 base: 726162b7db78a79f903c225cade3bac325e75329
@@ -28,3 +28,4 @@ updated: 2026-12-13
 - 2026-12-13 build: done (5 slices; @perf failures reproduce on main); review starts
 - 2026-12-13 review: round 1 DONE (combined + security/ux/ui; 4 minor deferred)
 - 2026-12-13 learn: start
+- 2026-12-13 learn: done (all 8 candidates promoted)

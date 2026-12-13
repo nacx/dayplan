@@ -198,3 +198,11 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Why: priority-phase slice 0's first lint run failed on the stubs.
 - Applies to: plan, build
 - Source: features/priority-phase (2026-12-02)
+
+## Native-window ACs are human checks from the plan; run one spec by its file name <!-- confirmed: theme-switch learn 2026-12-13 -->
+- The frontmost guard refuses keystrokes while the user works in another app, even for a LaunchServices-launched bundle copy with its own bundle ID, so anything only the native window shows (NSWindow appearance, backdrop, traffic lights) is planned as a human check on an isolated bundle copy (`plutil -replace CFBundleIdentifier`, scratch `DAYPLAN_DB`/`DAYPLAN_LOG`: its WebKit storage is separate too), with the launch command handed over ready to paste. Agents still verify the launch ("ui ready", no ui error) and a window-only screenshot.
+- Run one feature's e2e specs with `E2E_ARGS=<slug>.spec.ts`, never a bare slug: Playwright matches positional filters against the absolute path, and the worktree dir `dayplan-<slug>` contains the slug, so a bare slug runs the whole suite (~385 tests, ~9 min).
+- When an implementation note moves or renames a test file, the acceptance README's "Tested in" column changes in the same slice.
+- Why: theme-switch slice 3's keyboard checks were refused twice and went to the user late; the test writer's `E2E_ARGS=theme-switch` ran 385 tests instead of 18; r1 TEST-1 was a README pointing at `theme.svelte.test.ts`, which had become `theme.test.ts`.
+- Applies to: plan, build
+- Source: features/theme-switch (2026-12-13)
