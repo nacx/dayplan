@@ -26,7 +26,7 @@ tests of the shell bridge and `appearanceOf`, and checked on the installed app.
 
 | AC | Name | Given / When / Then | Tested in |
 |----|------|---------------------|-----------|
-| AC-1 | Default is System | Given no saved theme choice, When the app starts, Then the theme control shows System and the app renders in the macOS appearance. | e2e: `test/e2e/theme-switch.spec.ts`; unit: `ui/src/lib/theme.svelte.test.ts` |
+| AC-1 | Default is System | Given no saved theme choice, When the app starts, Then the theme control shows System and the app renders in the macOS appearance. | e2e: `test/e2e/theme-switch.spec.ts`; unit: `ui/src/lib/theme.test.ts` |
 | AC-2 | Choose Dark while macOS is light | Given macOS is light and the choice is System, When the user picks Dark, Then the app renders dark at once, without a reload, and the control shows Dark as selected. | e2e (list, week, month) |
 | AC-3 | Choose Light while macOS is dark | Given macOS is dark and the choice is System, When the user picks Light, Then the app renders light at once and the control shows Light as selected. | e2e |
 | AC-4 | Forced theme ignores macOS changes | Given the choice is Light (or Dark), When the macOS appearance changes, Then the app keeps rendering the chosen theme. | e2e; unit; installed app |
