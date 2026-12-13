@@ -717,6 +717,10 @@ test("AC-13: the counter is accessible", async ({ page }) => {
   const titles = { high: "High one", medium: "Medium one", low: "Low one" } as const;
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
+    // The app follows the system through the root's data-theme, set on the change event.
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+      .toBe(scheme);
     for (const l of ["high", "medium", "low"] as const) {
       const want = await dotColour(page, dot(listRows(page).filter({ hasText: titles[l] })));
       expect(await levelColour(page, counterLevel(page, l)), `${scheme} ${l}`).toBe(want);

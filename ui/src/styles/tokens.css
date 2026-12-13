@@ -107,34 +107,41 @@
   color-scheme: light dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141416;
-    --surface: #202024;
-    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
-    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
-    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
-    --surface-weekend: #1b1b1e;
-    --surface-hover: rgb(255 255 255 / 4.5%);
-    --surface-selected: rgb(255 122 69 / 13%);
-    --chip: rgb(255 255 255 / 7%);
-    --text: #f4f4f5;
-    --text-muted: #8b8b94;
-    --text-faint: #55555c;
-    --separator: rgb(255 255 255 / 8%);
-    --accent: #ff7a45;
-    --done-check: #d68061;
-    --mark: rgb(255 122 69 / 28%);
-    --focus: rgb(255 122 69 / 50%);
-    --notice: #8b8b94;
-    --error: #ff6b61;
-    --error-bg: rgb(255 107 97 / 12%);
-    --priority-low: #6b6b73;
-    --priority-med: #f2b33d;
-    --priority-high: #ff6b5e;
-    --link-blocked: #fb7185;
-    --link-linked: #6ea8fe;
-  }
+/*
+  The theme the window shows (ADR 0027): ThemeState sets data-theme on the root from the user's
+  choice, or from the macOS appearance for System. color-scheme follows, so the native controls do.
+*/
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #141416;
+  --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --surface-weekend: #1b1b1e;
+  --surface-hover: rgb(255 255 255 / 4.5%);
+  --surface-selected: rgb(255 122 69 / 13%);
+  --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5;
+  --text-muted: #8b8b94;
+  --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45;
+  --done-check: #d68061;
+  --mark: rgb(255 122 69 / 28%);
+  --focus: rgb(255 122 69 / 50%);
+  --notice: #8b8b94;
+  --error: #ff6b61;
+  --error-bg: rgb(255 107 97 / 12%);
+  --priority-low: #6b6b73;
+  --priority-med: #f2b33d;
+  --priority-high: #ff6b5e;
+  --link-blocked: #fb7185;
+  --link-linked: #6ea8fe;
+  color-scheme: dark;
 }
 
 @media (prefers-reduced-motion: reduce) {

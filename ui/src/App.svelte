@@ -31,6 +31,8 @@
   import { Minute } from "./lib/minute.svelte";
   import { wailsShell } from "./lib/shell";
   import { swipeable } from "./lib/swipe";
+  import { THEME_SYSTEM_NOTICE, ThemeState } from "./lib/theme.svelte";
+  import type { Theme } from "./lib/theme";
   import { Today } from "./lib/today.svelte";
   import { dayName, ViewState } from "./lib/view.svelte";
   import { WindowFit } from "./lib/windowfit";
@@ -42,6 +44,7 @@
   import Notice from "./lib/components/Notice.svelte";
   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
   import ShortcutHelp from "./lib/components/ShortcutHelp.svelte";
+  import ThemeMenu from "./lib/components/ThemeMenu.svelte";
   import { errors } from "./lib/errors.svelte";
 
   // Notes links open in the system's default handler, through the shell (ADR 0023).
@@ -63,6 +66,14 @@
   // The desktop shell's events (a notification click, the notification permission), behind a
   // seam the views get.
   const shell = wailsShell(Events);
+  // The theme (ADR 0027): the user's choice, or the macOS appearance for System, written to the
+  // root before mount (the window shows only after the first paint) and handed to the shell so
+  // the native window follows.
+  const theme = new ThemeState({
+    root: document.documentElement,
+    scheme: matchMedia("(prefers-color-scheme: dark)"),
+    shell,
+  });
   // The view shown (list, week or month), its focused day as an offset from today (← and →
   // move it by a period; kept as an offset, so the view of today follows a rollover at midnight)
   // and the selection, shared by every view.
@@ -115,12 +126,22 @@
     void fitted.then(top);
   });
 
-  /** Whether the shortcuts panel is open: never at launch, and a view switch closes it. */
+  /**
+   * Whether the shortcuts panel and the appearance menu are open: never at launch, at most one at
+   * a time, and a view switch closes them.
+   */
   let help = $state(false);
+  let appearance = $state(false);
   $effect(() => {
     void view.mode;
     help = false;
+    appearance = false;
   });
+
+  /** A theme picked in the appearance menu; going back to System says so (it may look the same). */
+  function chooseTheme(t: Theme) {
+    if (theme.choose(t) && t === "system") store.notify(THEME_SYSTEM_NOTICE);
+  }
 
   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
   // `h` toggles show completed, `3`/`2`/`1`/`0` select (or clear) the high, medium, low or no
@@ -153,8 +174,10 @@
     else if (e.key === "L") view.switchTo("list");
     else if (e.key === "w") view.switchTo("week");
     else if (e.key === "m") view.switchTo("month");
-    else if (e.key === "?") help = !help;
-    else return;
+    else if (e.key === "?") {
+      help = !help;
+      appearance = false;
+    } else return;
     e.preventDefault();
   }
 
@@ -187,6 +210,7 @@
       store.stop();
       grace.dispose();
       prioGrace.dispose();
+      theme.destroy();
     };
   });
 </script>
@@ -235,10 +259,24 @@
       </TaskList>
     {/if}
   {/if}
+  <ThemeMenu
+    choice={theme.choice}
+    system={theme.system}
+    open={appearance}
+    ontoggle={() => {
+      appearance = !appearance;
+      help = false;
+    }}
+    onclose={() => (appearance = false)}
+    onchoose={chooseTheme}
+  />
   <ShortcutHelp
     mode={view.mode}
     open={help}
-    ontoggle={() => (help = !help)}
+    ontoggle={() => {
+      help = !help;
+      appearance = false;
+    }}
     onclose={() => (help = false)}
   />
 </main>

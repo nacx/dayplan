@@ -50,18 +50,20 @@ describe("wailsShell", () => {
   function fakeEvents() {
     const listeners = new Map<string, (e: { data: unknown }) => void>();
     const emitted: string[] = [];
+    const data: unknown[] = [];
     const events = {
       On: (name: string, cb: (e: { data: unknown }) => void) => {
         listeners.set(name, cb);
         return () => listeners.delete(name);
       },
-      Emit: (name: string) => {
+      Emit: (name: string, d?: unknown) => {
         emitted.push(name);
+        data.push(d);
         return Promise.resolve();
       },
     } as unknown as ShellEvents;
-    const dispatch = (name: string, data: unknown) => listeners.get(name)?.({ data });
-    return { events, dispatch, emitted };
+    const dispatch = (name: string, d: unknown) => listeners.get(name)?.({ data: d });
+    return { events, dispatch, emitted, data };
   }
 
   it("passes the shell's reveal events on until unsubscribed", () => {
@@ -87,6 +89,29 @@ describe("wailsShell", () => {
     shell.ready();
     expect(seen).toEqual([true, false]);
     expect(emitted).toEqual(["notifications:check", "notifications:settings", "shell:ready"]);
+  });
+
+  // AC-11: the choice goes to the shell, which sets the native window's appearance.
+  it("emits the theme with its value", () => {
+    const { events, emitted, data } = fakeEvents();
+    const shell = wailsShell(events);
+    shell.setTheme("dark");
+    shell.setTheme("system");
+    expect(emitted).toEqual(["theme:set", "theme:set"]);
+    expect(data).toEqual(["dark", "system"]);
+  });
+
+  it("passes the macOS appearance on, ignoring anything but a boolean", () => {
+    const { events, dispatch } = fakeEvents();
+    const seen: boolean[] = [];
+    const stop = wailsShell(events).onSystemTheme((d) => seen.push(d));
+    dispatch("theme:system", { dark: true });
+    dispatch("theme:system", { dark: "yes" });
+    dispatch("theme:system", null);
+    dispatch("theme:system", { dark: false });
+    stop();
+    dispatch("theme:system", { dark: true });
+    expect(seen).toEqual([true, false]);
   });
 });
 

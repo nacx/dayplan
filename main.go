@@ -168,6 +168,16 @@ func run() error {
 	app.Event.On(eventShellReady, func(*application.CustomEvent) { bridge.ready() })
 	app.Event.On(eventNotificationsCheck, func(*application.CustomEvent) { go bridge.pushStatus() })
 	app.Event.On(eventNotificationsSettings, func(*application.CustomEvent) { go openNotificationSettings(logger) })
+	// The theme (ADR 0027): the UI's choice sets the window's appearance, and the shell tells the
+	// UI the macOS appearance, which a forced window hides from the webview.
+	app.Event.On(eventThemeSet, func(e *application.CustomEvent) {
+		if a, ok := appearanceOf(e.Data); ok {
+			setAppearance(window, a)
+		} else {
+			logger.Warn("unknown theme", "data", e.Data)
+		}
+	})
+	app.Event.OnApplicationEvent(events.Common.ThemeChanged, func(*application.ApplicationEvent) { bridge.systemTheme() })
 	// Set before Run: a click on a notification can be what launches the app.
 	notes.ns.OnNotificationResponse(func(r notifications.NotificationResult) {
 		if r.Error != nil {
@@ -334,6 +344,8 @@ const (
 	eventNotificationsCheck    = "notifications:check"    // UI → Go: send the status
 	eventNotificationsStatus   = "notifications:status"   // Go → UI: statusEvent
 	eventNotificationsSettings = "notifications:settings" // UI → Go: open System Settings
+	eventThemeSet              = "theme:set"              // UI → Go: "system" | "light" | "dark"
+	eventThemeSystem           = "theme:system"           // Go → UI: systemThemeEvent
 )
 
 // revealEvent asks the UI to show a task: the one of a clicked notification.
@@ -345,6 +357,11 @@ type revealEvent struct {
 // statusEvent tells the UI whether notifications are allowed.
 type statusEvent struct {
 	Allowed bool `json:"allowed"`
+}
+
+// systemThemeEvent tells the UI the macOS appearance (not the window's, which a theme may force).
+type systemThemeEvent struct {
+	Dark bool `json:"dark"`
 }
 
 // uiShell is the shell's side of the UI's ShellBridge. A reveal that arrives before the UI
@@ -382,6 +399,18 @@ func (u *uiShell) ready() {
 	u.mu.Unlock()
 	if r != nil {
 		u.app.Event.Emit(eventReveal, *r)
+	}
+	u.systemTheme()
+}
+
+// systemTheme sends the UI the macOS appearance, once it listens. It reads the system setting,
+// not the window's appearance, which a theme may force (and the webview then reports).
+func (u *uiShell) systemTheme() {
+	u.mu.Lock()
+	ready := u.isReady
+	u.mu.Unlock()
+	if ready {
+		u.app.Event.Emit(eventThemeSystem, systemThemeEvent{Dark: u.app.Env.IsDarkMode()})
 	}
 }
 
