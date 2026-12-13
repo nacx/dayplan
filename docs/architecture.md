@@ -31,7 +31,7 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 | `internal/adapter/connectapi` | `core.Planner` as the Connect API; the only importer of generated API code | `core`, `domain`, `api` |
 | `internal/adapter/dockbadge` | Keeps the app icon's badge in sync with the pending count; drives the `Badge` port that `main.go` implements over Wails ([ADR 0016](adr/0016-pending-count-and-background-lifetime.md)) | stdlib (it gets the count channel from `main.go`) |
 | `internal/adapter/notify` | Delivers due reminders as OS notifications, withdraws them when their task is completed or deleted, and turns Snooze answers into `SetReminder`; drives the `Notifier` port that `main.go` implements over Wails ([ADR 0024](adr/0024-reminders-and-notifications.md)) | stdlib, `core`, `domain` (no Wails, stores, API or other adapters) |
-| `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails | everything |
+| `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails. Platform code beyond Wails' API lives beside it in package main (`bundle_darwin.go`; `appearance_darwin.go`, the repo's only cgo, sets the window's `NSAppearance`, [ADR 0027](adr/0027-theme-choice.md)) | everything |
 | `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts` | generated TS in `ui/src/gen` |
 
 The rules in the last column are enforced by `depguard` in [`.golangci.yml`](../.golangci.yml).
@@ -41,8 +41,9 @@ The UI uses the Wails runtime only for shell concerns: the window, opening URLs
 custom events ([ADR 0024](adr/0024-reminders-and-notifications.md)), both amending ADR 0001. The
 shell facts are a task ID and day to reveal after a notification click (`reveal`, held by the
 shell until the UI emits `shell:ready`), the notification permission (`notifications:check` →
-`notifications:status`) and opening System Settings (`notifications:settings`); they never carry
-planner data, as tasks and reminders go through the API. Runtime values are imported only by
+`notifications:status`), opening System Settings (`notifications:settings`), the theme's
+window appearance (`theme:set`) and the macOS appearance (`theme:system`, pushed on `shell:ready`
+and on every system change, [ADR 0027](adr/0027-theme-choice.md)); they never carry planner data, as tasks and reminders go through the API. Runtime values are imported only by
 `App.svelte`, which hands them to the lib seams (`windowfit.ts`, `openurl.ts`, `shell.ts`); the
 seams import runtime types only.
 
@@ -76,7 +77,7 @@ Each seam has one implementation today; the interface exists because a second is
 - **Startup.** The core loads every live task into memory. The UI calls `WatchChanges`, waits
   for its baseline message (the subscription is live), then calls `GetSnapshot` for today ±6
   weeks and applies only events newer than the snapshot's revision. The window starts hidden
-  and is shown at the UI's first paint.
+  and is shown at the UI's first paint, already in the saved theme.
 - **Commands.** Each command validates, persists through `Store.Apply` in one transaction, then
   updates the in-memory graph and publishes a `ChangeEvent`. A store failure leaves state
   unchanged. Commands carry a `ClientID`: undo history is per client, and clients recognise

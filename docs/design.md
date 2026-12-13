@@ -14,14 +14,19 @@ components use tokens, never raw values.
   ("5 open · 1 in progress · 2 done"), the open tasks per priority (high, medium, low and none,
   as dots with numbers), then the rows. A small round `?` in the window's bottom-right corner (or
   the `?` key) shows the view's keyboard shortcuts in a popover, grouped by purpose; it doesn't
-  take the keys, so the view keeps working while it shows. "N done" is the
+  take the keys, so the view keeps working while it shows. Beside it, a round button with the
+  theme's glyph (half circle, sun or moon) opens the Appearance menu: System, Light or Dark, a tick
+  on the current one, and System's row saying what macOS shows now. It takes the keys while open
+  (↑↓, Enter, Esc), like the status menu. "N done" is the
   show-completed toggle: a dotted underline at rest, the accent while completed tasks show. The
   per-priority counter is also the priority filter: a click on a level (or its key, `3` `2` `1`
   `0`) shows only that level's rows in every view, and a second one clears it. The active level
   is a quiet `--surface-selected` pill and the others fade; the counts ignore it, so each tells
   what selecting it would show.
-- **Color.** Graphite neutrals, one orange accent, light and dark themes via
-  `prefers-color-scheme`. Hover is a tint, not a border; the selected row is a tint plus a short
+- **Color.** Graphite neutrals, one orange accent, light and dark themes. The theme follows macOS
+  (System, the default) or is forced from the Appearance menu; it applies at once to the content
+  and the native window (backdrop, title bar, traffic lights), is remembered, and choosing System
+  says so with the quiet notice "Theme: System" ([ADR 0027](adr/0027-theme-choice.md)). Hover is a tint, not a border; the selected row is a tint plus a short
   accent bar. No focus rings on the bar, rows, title edits or notes: the caret is the cue.
   Completed tasks get a toned-down orange check and a grey (still readable) title.
 - **Glyphs.** Priority, phase, blocked, carried-over and links are small, quiet glyphs beside the
@@ -87,7 +92,7 @@ components use tokens, never raw values.
   headings. Only the content between them scrolls: the list's rows, the month's weeks, and each
   week column on its own (the busy focus column scrolls while the other days stay in place; the
   columns are as tall as the window allows). The content runs down to the window's bottom margin,
-  where the shortcuts `?` sits. A drag near a scrolling area's top or
+  where the Appearance button and the shortcuts `?` sit. A drag near a scrolling area's top or
   bottom edge scrolls it.
 
 ## Views

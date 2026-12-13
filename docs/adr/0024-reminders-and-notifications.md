@@ -18,7 +18,8 @@
 # 24. Reminders and notifications
 
 **Status:** accepted (2026-12-06), amends [0001](0001-wails-as-shell.md) and extends
-[0016](0016-pending-count-and-background-lifetime.md)
+[0016](0016-pending-count-and-background-lifetime.md); amended by [0027](0027-theme-choice.md): the
+theme's shell facts, `theme:set` and `theme:system`
 
 **Context.** A task can carry a reminder: a date and time, on top of its day, at which macOS
 shows a notification with the task's title. The reminder must survive restarts, go away when the

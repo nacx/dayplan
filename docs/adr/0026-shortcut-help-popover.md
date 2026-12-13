@@ -16,7 +16,8 @@
 
 # 26. The shortcuts behind a ? popover
 
-**Status:** accepted (2026-12-12), amends tenet 2 (`docs/tenets.md`)
+**Status:** accepted (2026-12-12), amends tenet 2 (`docs/tenets.md`); amended by
+[0027](0027-theme-choice.md): the corner also holds the Appearance button, left of the `?`
 
 **Context.** Every view ended in a footer of about 18 key hints (#57). It was always on screen,
 wrapped into several lines in the list, and was noise once the keys were learned (tenet 7). The
