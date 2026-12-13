@@ -223,7 +223,9 @@ export class TaskStore {
   }
 
   /** Shows a quiet notice (a distinct value each time, so a repeat restarts its timer). */
-  notify(_text: string): void {}
+  notify(text: string): void {
+    this.notice = { text, id: ++this.#noticeId };
+  }
 
   /**
    * Tasks in the view of the given day, in order: as domain.Task.InRange, the day's tasks,
@@ -555,7 +557,7 @@ export class TaskStore {
   move(id: string, target: MoveTarget, session?: string): void {
     const { day, after, before, rank } = target;
     if (after && before && after.rank >= before.rank) {
-      this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
+      this.notify(ROLLBACK_NOTICE);
       return;
     }
     // A reorder among siblings leaves the parent unset (kept), as MoveTaskRequest allows; the
@@ -836,7 +838,7 @@ export class TaskStore {
       errors.warn(err, "A change couldn't be saved and was reverted");
       this.#pending = this.#pending.filter((q) => q !== p);
       p.recorded?.failed();
-      this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
+      this.notify(ROLLBACK_NOTICE);
     }
     this.#settle();
   }

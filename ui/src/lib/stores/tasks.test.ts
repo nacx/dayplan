@@ -431,6 +431,20 @@ describe("TaskStore mutations", () => {
     store.stop();
   });
 
+  it("notify shows a distinct notice each time, so a repeat restarts", () => {
+    const store = new TaskStore(
+      createClient(
+        PlannerService,
+        createRouterTransport(() => {}),
+      ),
+    );
+    store.notify("Theme: System");
+    const first = store.notice!;
+    store.notify("Theme: System");
+    expect(store.notice!.text).toBe("Theme: System");
+    expect(store.notice!.id).not.toBe(first.id);
+  });
+
   it("give each failure a distinct notice, so a repeated one shows again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { store } = await startedStore([task("a", "1")], {
