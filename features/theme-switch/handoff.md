@@ -19,4 +19,4 @@ lean (project default)
   and let the user pick before the design gate.
 
 ## First step
-Spec and design approved; run the plan phase.
+Build done (5 slices, c5f7aee); run the review phase. Pending: the user's live native-window checks (AC-11 etc.).

@@ -160,17 +160,17 @@ needs `make ui-build` once before `make lint`/`go build`.
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |----|-----------------------|
-| AC-1 | 1 |
-| AC-2 | 2 |
-| AC-3 | 2 |
-| AC-4 | 2 (in-app check in 3) |
-| AC-5 | 1 (in-app check in 3) |
-| AC-6 | 2 (in-app check in 3) |
-| AC-7 | 2 |
-| AC-8 | 2 |
-| AC-9 | 2 (in-app check in 3) |
-| AC-10 | 1 |
+| AC-1 | 2 (engine in 1; its e2e also checks the control) ✓ |
+| AC-2 | 2 ✓ |
+| AC-3 | 2 ✓ |
+| AC-4 | 2 (in-app check in 3) ✓ |
+| AC-5 | 2 (engine in 1; its e2e also checks the control) (in-app check in 3) ✓ |
+| AC-6 | 2 (in-app check in 3) ✓ |
+| AC-7 | 2 ✓ |
+| AC-8 | 2 ✓ |
+| AC-9 | 2 (in-app check in 3) ✓ |
+| AC-10 | 2 (engine in 1; its e2e also checks the control) ✓ |
 | AC-11 | 3 (installed app + unit) |
-| AC-12 | 1 (in-app check in 3) |
-| AC-13 | 2 |
-| AC-14 | 1 (existing specs stay green throughout) |
+| AC-12 | 2 (engine in 1; its e2e also checks the control) (in-app check in 3) ✓ |
+| AC-13 | 2 ✓ |
+| AC-14 | 1 ✓ (link-click/priority-marker sync on data-theme) |

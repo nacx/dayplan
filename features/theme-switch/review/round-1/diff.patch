@@ -1,0 +1,2143 @@
+diff --git a/appearance.go b/appearance.go
+new file mode 100644
+index 0000000..8b41400
+--- /dev/null
++++ b/appearance.go
+@@ -0,0 +1,41 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package main
++
++// appearance is the native window's appearance a theme:set asks for (ADR 0027).
++type appearance int
++
++const (
++	appearanceSystem appearance = iota // nil: follow macOS
++	appearanceLight                    // NSAppearanceNameAqua
++	appearanceDark                     // NSAppearanceNameDarkAqua
++)
++
++// appearances are the theme:set payloads, by the appearance they ask for.
++var appearances = map[string]appearance{
++	"system": appearanceSystem,
++	"light":  appearanceLight,
++	"dark":   appearanceDark,
++}
++
++// appearanceOf reads a theme:set payload: exactly "system", "light" or "dark".
++func appearanceOf(data any) (appearance, bool) {
++	s, ok := data.(string)
++	if !ok {
++		return appearanceSystem, false
++	}
++	a, ok := appearances[s]
++	return a, ok
++}
+diff --git a/appearance_darwin.go b/appearance_darwin.go
+new file mode 100644
+index 0000000..7a35b36
+--- /dev/null
++++ b/appearance_darwin.go
+@@ -0,0 +1,46 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//go:build darwin && cgo
++
++package main
++
++/*
++#cgo CFLAGS: -x objective-c
++#cgo LDFLAGS: -framework Cocoa
++#import <Cocoa/Cocoa.h>
++
++// setWindowAppearance sets an NSWindow's appearance: 0 nil (follow macOS), 1 Aqua, 2 DarkAqua.
++// Main thread only.
++static void setWindowAppearance(void *win, int mode) {
++	NSAppearance *appearance = nil;
++	if (mode == 1) appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
++	if (mode == 2) appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
++	[(NSWindow *)win setAppearance:appearance];
++}
++*/
++import "C"
++
++import "github.com/wailsapp/wails/v3/pkg/application"
++
++// setAppearance sets the native window's appearance (nil follows macOS): the backdrop, the title
++// bar and the traffic lights repaint at once. Wails has no public setter, so it goes through the
++// window's NSWindow, on the main thread (ADR 0027).
++func setAppearance(w *application.WebviewWindow, a appearance) {
++	application.InvokeSync(func() {
++		if win := w.NativeWindow(); win != nil {
++			C.setWindowAppearance(win, C.int(a))
++		}
++	})
++}
+diff --git a/appearance_other.go b/appearance_other.go
+new file mode 100644
+index 0000000..6fe69a2
+--- /dev/null
++++ b/appearance_other.go
+@@ -0,0 +1,22 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//go:build !darwin || !cgo
++
++package main
++
++import "github.com/wailsapp/wails/v3/pkg/application"
++
++// setAppearance does nothing off macOS or without cgo: the window keeps the system's appearance.
++func setAppearance(_ *application.WebviewWindow, _ appearance) {}
+diff --git a/appearance_test.go b/appearance_test.go
+new file mode 100644
+index 0000000..d11a693
+--- /dev/null
++++ b/appearance_test.go
+@@ -0,0 +1,44 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package main
++
++import "testing"
++
++func TestAppearanceOf(t *testing.T) {
++	tests := []struct {
++		name   string
++		data   any
++		want   appearance
++		wantOK bool
++	}{
++		{"system", "system", appearanceSystem, true},
++		{"light", "light", appearanceLight, true},
++		{"dark", "dark", appearanceDark, true},
++		{"empty", "", appearanceSystem, false},
++		{"wrong case", "Dark", appearanceSystem, false},
++		{"unknown", "sepia", appearanceSystem, false},
++		{"nil", nil, appearanceSystem, false},
++		{"number", 1, appearanceSystem, false},
++		{"object", map[string]any{"theme": "dark"}, appearanceSystem, false},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			got, ok := appearanceOf(tt.data)
++			if got != tt.want || ok != tt.wantOK {
++				t.Errorf("appearanceOf(%#v) = %v, %v; want %v, %v", tt.data, got, ok, tt.want, tt.wantOK)
++			}
++		})
++	}
++}
+diff --git a/docs/adr/0024-reminders-and-notifications.md b/docs/adr/0024-reminders-and-notifications.md
+index e17b8d5..677f98c 100644
+--- a/docs/adr/0024-reminders-and-notifications.md
++++ b/docs/adr/0024-reminders-and-notifications.md
+@@ -18,7 +18,8 @@
+ # 24. Reminders and notifications
+ 
+ **Status:** accepted (2026-12-06), amends [0001](0001-wails-as-shell.md) and extends
+-[0016](0016-pending-count-and-background-lifetime.md)
++[0016](0016-pending-count-and-background-lifetime.md); amended by [0027](0027-theme-choice.md): the
++theme's shell facts, `theme:set` and `theme:system`
+ 
+ **Context.** A task can carry a reminder: a date and time, on top of its day, at which macOS
+ shows a notification with the task's title. The reminder must survive restarts, go away when the
+diff --git a/docs/adr/0026-shortcut-help-popover.md b/docs/adr/0026-shortcut-help-popover.md
+index 5cf4a76..f0329c5 100644
+--- a/docs/adr/0026-shortcut-help-popover.md
++++ b/docs/adr/0026-shortcut-help-popover.md
+@@ -16,7 +16,8 @@
+ 
+ # 26. The shortcuts behind a ? popover
+ 
+-**Status:** accepted (2026-12-12), amends tenet 2 (`docs/tenets.md`)
++**Status:** accepted (2026-12-12), amends tenet 2 (`docs/tenets.md`); amended by
++[0027](0027-theme-choice.md): the corner also holds the Appearance button, left of the `?`
+ 
+ **Context.** Every view ended in a footer of about 18 key hints (#57). It was always on screen,
+ wrapped into several lines in the list, and was noise once the keys were learned (tenet 7). The
+diff --git a/docs/adr/0027-theme-choice.md b/docs/adr/0027-theme-choice.md
+new file mode 100644
+index 0000000..421747c
+--- /dev/null
++++ b/docs/adr/0027-theme-choice.md
+@@ -0,0 +1,63 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++# 27. Theme choice and the native window's appearance
++
++**Status:** accepted (2026-12-13), amends [0024](0024-reminders-and-notifications.md) and
++[0026](0026-shortcut-help-popover.md)
++
++**Context.** The UI followed the macOS appearance only: one `@media (prefers-color-scheme: dark)`
++block in `tokens.css`. Users want to pick light or dark from the app. The window has a translucent
++backdrop and a hidden-inset title bar, which follow the window's `NSAppearance`, not the CSS, so a
++theme forced in the CSS alone would sit on a mismatched backdrop and traffic lights. Wails 3.1
++applies `MacWindow.Appearance` only when the window is created, and has no public setter. It does
++export the window's `NSWindow` (`WebviewWindow.NativeWindow()`) and `application.InvokeSync`. The
++app supports macOS 13 (Safari 16), so CSS `light-dark()` isn't available.
++
++**Decision.**
++- **A local choice.** The theme is a UI preference, `dayplan.theme` = `system | light | dark`
++  (default `system`), kept through `prefs.ts` like the view. It is not part of the core or the API.
++- **The UI resolves the theme.** `ThemeState` (`ui/src/lib/theme.svelte.ts`) holds the choice and
++  the macOS appearance, and writes the effective theme to `<html data-theme="light|dark">`
++  synchronously: before mount (the window shows only after the first paint, so there is no flash)
++  and on every change. The dark palette and `color-scheme` key on `:root[data-theme="dark"]`, not on
++  the media query, so a forced choice overrides macOS and native web controls follow.
++- **The native window follows.** The UI emits `theme:set` (`"system" | "light" | "dark"`), a new
++  UI → shell fact (amends 0024). `main.go` sets the `NSWindow` appearance (nil, Aqua or DarkAqua) on
++  the main thread through `NativeWindow()`, in `appearance_darwin.go` (`//go:build darwin && cgo`,
++  with a stub `appearance_other.go`). It is the repo's first cgo, confined to package main. CI's
++  Linux purego jobs never compile it.
++- **The macOS appearance comes from the shell.** Once the window is forced, WebKit's
++  `prefers-color-scheme` reports the forced value, not macOS's. So `main.go` pushes `theme:system`
++  (`{dark}` from `Env.IsDarkMode()`) on `shell:ready` and on every `Common.ThemeChanged`, a new
++  shell → UI fact. `ThemeState` trusts it as soon as it arrives. The media query is only the
++  startup value and the browser/e2e source.
++- **The control sits in the window's corner** (amends 0026): a round button left of the `?`,
++  showing the current choice's glyph, opens an "Appearance" menu (`ThemeMenu`, the shared `Popover`
++  with three `menuitemradio`). Unlike the `?` panel it takes the focus and keeps every key but Esc,
++  like the status menu. Going back to System shows the quiet notice "Theme: System", because it may
++  look the same. There is no keyboard shortcut.
++
++**Consequences.**
++- Theme colours stay in one block in `tokens.css`, now keyed on `data-theme`. JS must run before the
++  dark palette applies, which it always does before the window is shown.
++- Tests that emulate a colour scheme wait for `data-theme` (it changes on the media query's
++  `change` event).
++- A dev build and the installed app share the saved theme, like the other UI prefs (they share the
++  bundle ID).
++- Native code beyond Wails' API follows this pattern: a `_darwin.go` file in package main with
++  `darwin && cgo`, a stub for everything else, the window reached through `NativeWindow()` on the
++  main thread.
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 1d95360..9eb0724 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -31,7 +31,7 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
+ | `internal/adapter/connectapi` | `core.Planner` as the Connect API; the only importer of generated API code | `core`, `domain`, `api` |
+ | `internal/adapter/dockbadge` | Keeps the app icon's badge in sync with the pending count; drives the `Badge` port that `main.go` implements over Wails ([ADR 0016](adr/0016-pending-count-and-background-lifetime.md)) | stdlib (it gets the count channel from `main.go`) |
+ | `internal/adapter/notify` | Delivers due reminders as OS notifications, withdraws them when their task is completed or deleted, and turns Snooze answers into `SetReminder`; drives the `Notifier` port that `main.go` implements over Wails ([ADR 0024](adr/0024-reminders-and-notifications.md)) | stdlib, `core`, `domain` (no Wails, stores, API or other adapters) |
+-| `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails | everything |
++| `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails. Platform code beyond Wails' API lives beside it in package main (`bundle_darwin.go`; `appearance_darwin.go`, the repo's only cgo, sets the window's `NSAppearance`, [ADR 0027](adr/0027-theme-choice.md)) | everything |
+ | `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts` | generated TS in `ui/src/gen` |
+ 
+ The rules in the last column are enforced by `depguard` in [`.golangci.yml`](../.golangci.yml).
+@@ -41,8 +41,9 @@ The UI uses the Wails runtime only for shell concerns: the window, opening URLs
+ custom events ([ADR 0024](adr/0024-reminders-and-notifications.md)), both amending ADR 0001. The
+ shell facts are a task ID and day to reveal after a notification click (`reveal`, held by the
+ shell until the UI emits `shell:ready`), the notification permission (`notifications:check` →
+-`notifications:status`) and opening System Settings (`notifications:settings`); they never carry
+-planner data, as tasks and reminders go through the API. Runtime values are imported only by
++`notifications:status`), opening System Settings (`notifications:settings`), the theme's
++window appearance (`theme:set`) and the macOS appearance (`theme:system`, pushed on `shell:ready`
++and on every system change, [ADR 0027](adr/0027-theme-choice.md)); they never carry planner data, as tasks and reminders go through the API. Runtime values are imported only by
+ `App.svelte`, which hands them to the lib seams (`windowfit.ts`, `openurl.ts`, `shell.ts`); the
+ seams import runtime types only.
+ 
+@@ -76,7 +77,7 @@ Each seam has one implementation today; the interface exists because a second is
+ - **Startup.** The core loads every live task into memory. The UI calls `WatchChanges`, waits
+   for its baseline message (the subscription is live), then calls `GetSnapshot` for today ±6
+   weeks and applies only events newer than the snapshot's revision. The window starts hidden
+-  and is shown at the UI's first paint.
++  and is shown at the UI's first paint, already in the saved theme.
+ - **Commands.** Each command validates, persists through `Store.Apply` in one transaction, then
+   updates the in-memory graph and publishes a `ChangeEvent`. A store failure leaves state
+   unchanged. Commands carry a `ClientID`: undo history is per client, and clients recognise
+diff --git a/docs/design.md b/docs/design.md
+index feddfc2..c665b17 100644
+--- a/docs/design.md
++++ b/docs/design.md
+@@ -14,14 +14,19 @@ components use tokens, never raw values.
+   ("5 open · 1 in progress · 2 done"), the open tasks per priority (high, medium, low and none,
+   as dots with numbers), then the rows. A small round `?` in the window's bottom-right corner (or
+   the `?` key) shows the view's keyboard shortcuts in a popover, grouped by purpose; it doesn't
+-  take the keys, so the view keeps working while it shows. "N done" is the
++  take the keys, so the view keeps working while it shows. Beside it, a round button with the
++  theme's glyph (half circle, sun or moon) opens the Appearance menu: System, Light or Dark, a tick
++  on the current one, and System's row saying what macOS shows now. It takes the keys while open
++  (↑↓, Enter, Esc), like the status menu. "N done" is the
+   show-completed toggle: a dotted underline at rest, the accent while completed tasks show. The
+   per-priority counter is also the priority filter: a click on a level (or its key, `3` `2` `1`
+   `0`) shows only that level's rows in every view, and a second one clears it. The active level
+   is a quiet `--surface-selected` pill and the others fade; the counts ignore it, so each tells
+   what selecting it would show.
+-- **Color.** Graphite neutrals, one orange accent, light and dark themes via
+-  `prefers-color-scheme`. Hover is a tint, not a border; the selected row is a tint plus a short
++- **Color.** Graphite neutrals, one orange accent, light and dark themes. The theme follows macOS
++  (System, the default) or is forced from the Appearance menu; it applies at once to the content
++  and the native window (backdrop, title bar, traffic lights), is remembered, and choosing System
++  says so with the quiet notice "Theme: System" ([ADR 0027](adr/0027-theme-choice.md)). Hover is a tint, not a border; the selected row is a tint plus a short
+   accent bar. No focus rings on the bar, rows, title edits or notes: the caret is the cue.
+   Completed tasks get a toned-down orange check and a grey (still readable) title.
+ - **Glyphs.** Priority, phase, blocked, carried-over and links are small, quiet glyphs beside the
+@@ -87,7 +92,7 @@ components use tokens, never raw values.
+   headings. Only the content between them scrolls: the list's rows, the month's weeks, and each
+   week column on its own (the busy focus column scrolls while the other days stay in place; the
+   columns are as tall as the window allows). The content runs down to the window's bottom margin,
+-  where the shortcuts `?` sits. A drag near a scrolling area's top or
++  where the Appearance button and the shortcuts `?` sit. A drag near a scrolling area's top or
+   bottom edge scrolls it.
+ 
+ ## Views
+diff --git a/main.go b/main.go
+index e6a9c82..048ff7e 100644
+--- a/main.go
++++ b/main.go
+@@ -168,6 +168,16 @@ func run() error {
+ 	app.Event.On(eventShellReady, func(*application.CustomEvent) { bridge.ready() })
+ 	app.Event.On(eventNotificationsCheck, func(*application.CustomEvent) { go bridge.pushStatus() })
+ 	app.Event.On(eventNotificationsSettings, func(*application.CustomEvent) { go openNotificationSettings(logger) })
++	// The theme (ADR 0027): the UI's choice sets the window's appearance, and the shell tells the
++	// UI the macOS appearance, which a forced window hides from the webview.
++	app.Event.On(eventThemeSet, func(e *application.CustomEvent) {
++		if a, ok := appearanceOf(e.Data); ok {
++			setAppearance(window, a)
++		} else {
++			logger.Warn("unknown theme", "data", e.Data)
++		}
++	})
++	app.Event.OnApplicationEvent(events.Common.ThemeChanged, func(*application.ApplicationEvent) { bridge.systemTheme() })
+ 	// Set before Run: a click on a notification can be what launches the app.
+ 	notes.ns.OnNotificationResponse(func(r notifications.NotificationResult) {
+ 		if r.Error != nil {
+@@ -334,6 +344,8 @@ const (
+ 	eventNotificationsCheck    = "notifications:check"    // UI → Go: send the status
+ 	eventNotificationsStatus   = "notifications:status"   // Go → UI: statusEvent
+ 	eventNotificationsSettings = "notifications:settings" // UI → Go: open System Settings
++	eventThemeSet              = "theme:set"              // UI → Go: "system" | "light" | "dark"
++	eventThemeSystem           = "theme:system"           // Go → UI: systemThemeEvent
+ )
+ 
+ // revealEvent asks the UI to show a task: the one of a clicked notification.
+@@ -347,6 +359,11 @@ type statusEvent struct {
+ 	Allowed bool `json:"allowed"`
+ }
+ 
++// systemThemeEvent tells the UI the macOS appearance (not the window's, which a theme may force).
++type systemThemeEvent struct {
++	Dark bool `json:"dark"`
++}
++
+ // uiShell is the shell's side of the UI's ShellBridge. A reveal that arrives before the UI
+ // listens (a click that launched the app) is kept until the UI says it is ready.
+ type uiShell struct {
+@@ -383,6 +400,18 @@ func (u *uiShell) ready() {
+ 	if r != nil {
+ 		u.app.Event.Emit(eventReveal, *r)
+ 	}
++	u.systemTheme()
++}
++
++// systemTheme sends the UI the macOS appearance, once it listens. It reads the system setting,
++// not the window's appearance, which a theme may force (and the webview then reports).
++func (u *uiShell) systemTheme() {
++	u.mu.Lock()
++	ready := u.isReady
++	u.mu.Unlock()
++	if ready {
++		u.app.Event.Emit(eventThemeSystem, systemThemeEvent{Dark: u.app.Env.IsDarkMode()})
++	}
+ }
+ 
+ // pushStatus sends the UI the current notification permission.
+diff --git a/test/acceptance/theme-switch/README.md b/test/acceptance/theme-switch/README.md
+new file mode 100644
+index 0000000..4467f0b
+--- /dev/null
++++ b/test/acceptance/theme-switch/README.md
+@@ -0,0 +1,42 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++# Choose the light or dark theme from the app: acceptance criteria
++
++Every acceptance criterion of the theme-switch feature (a System / Light / Dark choice in an
++Appearance menu at the window's corner, applied at once to the web content and the native window,
++remembered across launches) and where it is tested. It is a UI-only change with no API surface, so
++the web criteria are tested end to end in `test/e2e/theme-switch.spec.ts`, driving the real UI
++against the real core (each test with a `// AC-n:` comment; the macOS appearance is emulated with
++`page.emulateMedia`). The native window (AC-11) has no browser equivalent: it is covered by unit
++tests of the shell bridge and `appearanceOf`, and checked on the installed app.
++
++| AC | Name | Given / When / Then | Tested in |
++|----|------|---------------------|-----------|
++| AC-1 | Default is System | Given no saved theme choice, When the app starts, Then the theme control shows System and the app renders in the macOS appearance. | e2e: `test/e2e/theme-switch.spec.ts`; unit: `ui/src/lib/theme.svelte.test.ts` |
++| AC-2 | Choose Dark while macOS is light | Given macOS is light and the choice is System, When the user picks Dark, Then the app renders dark at once, without a reload, and the control shows Dark as selected. | e2e (list, week, month) |
++| AC-3 | Choose Light while macOS is dark | Given macOS is dark and the choice is System, When the user picks Light, Then the app renders light at once and the control shows Light as selected. | e2e |
++| AC-4 | Forced theme ignores macOS changes | Given the choice is Light (or Dark), When the macOS appearance changes, Then the app keeps rendering the chosen theme. | e2e; unit; installed app |
++| AC-5 | System follows macOS live | Given the choice is System, When the macOS appearance changes (and back), Then the app switches to match each time, without a reload. | e2e; unit; installed app |
++| AC-6 | Back to System | Given the choice is Dark and macOS is light, When the user picks System, Then the app renders light, the control shows System, and a transient "Theme: System" label appears and goes away by itself without taking the focus. | e2e; installed app |
++| AC-7 | No label for Light or Dark | Given any choice, When the user picks Light or Dark, Then no "Theme:" label appears. | e2e |
++| AC-8 | Choice survives a restart | Given the user picked a theme, When the app is reloaded or relaunched, Then the same choice is in effect and shown. | e2e; unit |
++| AC-9 | No flash of the wrong theme at startup | Given a saved choice that differs from the macOS appearance, When the app launches, Then the first frame is already in the saved theme. | e2e; installed app |
++| AC-10 | Invalid or missing saved value falls back to System | Given the saved value is missing, unreadable or not system, light or dark, When the app starts, Then the choice is System. | e2e; unit |
++| AC-11 | Native window follows the choice | Given macOS is light, When the user picks Dark, Then the native window's backdrop, title-bar area and traffic lights render dark with no restart (the reverse for Light; System returns them to macOS). | unit: `ui/src/lib/shell.test.ts`, `appearance_test.go`; installed app |
++| AC-12 | Native controls follow the effective theme | Given Dark while macOS is light (or the reverse), When a native web control is shown, Then it renders in that theme. | e2e (`color-scheme`); installed app |
++| AC-13 | Control is available and accessible in every view | Given the list, week or month view, Then the theme control is present, has an accessible name, exposes the current choice as checked, and works with the pointer. | e2e (list, week, month); unit: `ThemeMenu.test.ts` |
++| AC-14 | Existing views are unaffected | Given the choice is System, When the existing light and dark checks run, Then they pass unchanged. | e2e: `link-click`, `markdown-notes`, `priority-marker` specs |
+diff --git a/test/e2e/link-click.spec.ts b/test/e2e/link-click.spec.ts
+index 228334d..c584455 100644
+--- a/test/e2e/link-click.spec.ts
++++ b/test/e2e/link-click.spec.ts
+@@ -188,12 +188,20 @@ function tokens(page: Page, names: string[]): Promise<Record<string, string>> {
+   }, names);
+ }
+ 
+-/** Waits until the page has applied `scheme` (the body's background changes with it). */
++/**
++ * Waits until the page has applied `scheme`: the app follows the system's appearance through
++ * the root's data-theme (theme-switch, ADR 0027), set on the media query's change event; before
++ * the app is loaded, only the media query.
++ */
+ async function useScheme(page: Page, scheme: Scheme): Promise<void> {
+   await page.emulateMedia({ colorScheme: scheme });
+   await expect
+     .poll(() =>
+-      page.evaluate(() => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")),
++      page.evaluate(
++        () =>
++          document.documentElement.dataset.theme ??
++          (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
++      ),
+     )
+     .toBe(scheme);
+ }
+diff --git a/test/e2e/priority-marker.spec.ts b/test/e2e/priority-marker.spec.ts
+index e619dc4..3464d2a 100644
+--- a/test/e2e/priority-marker.spec.ts
++++ b/test/e2e/priority-marker.spec.ts
+@@ -717,6 +717,10 @@ test("AC-13: the counter is accessible", async ({ page }) => {
+   const titles = { high: "High one", medium: "Medium one", low: "Low one" } as const;
+   for (const scheme of ["light", "dark"] as const) {
+     await page.emulateMedia({ colorScheme: scheme });
++    // The app follows the system through the root's data-theme, set on the change event.
++    await expect
++      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
++      .toBe(scheme);
+     for (const l of ["high", "medium", "low"] as const) {
+       const want = await dotColour(page, dot(listRows(page).filter({ hasText: titles[l] })));
+       expect(await levelColour(page, counterLevel(page, l)), `${scheme} ${l}`).toBe(want);
+diff --git a/test/e2e/theme-switch.spec.ts b/test/e2e/theme-switch.spec.ts
+new file mode 100644
+index 0000000..98190b0
+--- /dev/null
++++ b/test/e2e/theme-switch.spec.ts
+@@ -0,0 +1,528 @@
++/**
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++// Choose the light or dark theme from the app (theme-switch AC-1..AC-14): a round Appearance
++// button in the window's corner, beside the ?, opens a small menu with System, Light and Dark.
++// The choice applies at once, is remembered across launches, and System follows the macOS
++// appearance live. macOS is emulated with page.emulateMedia({ colorScheme }). The native window
++// (AC-11) has no browser equivalent and is checked on the installed app.
++//
++// What these specs rely on in the UI (plan.md, "UI contract for tests"):
++// - the corner button is the button "Appearance: <System|Light|Dark>", with
++//   `aria-haspopup="menu"` and `aria-expanded`;
++// - the menu is the menu "Appearance"; its items are the menuitemradio "System", "Light" and
++//   "Dark" (exactly), with `aria-checked`;
++// - `<html data-theme="light|dark">` is the effective theme; the pref key is `dayplan.theme`;
++// - the notice is the existing status, text "Theme: System", gone after 4 s.
++import type { Locator, Page } from "@playwright/test";
++import { bar, open, tab, TUE } from "./calendar";
++import { expect, seedTask, test } from "./fixtures";
++
++type Effective = "light" | "dark";
++type Name = "System" | "Light" | "Dark";
++
++/** The pref the choice is stored under. */
++const PREF = "dayplan.theme";
++
++/** The window background (--bg) of each theme, as computed (tokens.css; unchanged by spec). */
++const BG: Record<Effective, string> = {
++  light: "rgb(244, 244, 245)",
++  dark: "rgb(20, 20, 22)",
++};
++
++/** The corner button that opens the Appearance menu, whatever the current choice. */
++function appearanceButton(page: Page): Locator {
++  return page.getByRole("button", { name: /^Appearance: / });
++}
++
++/** The open Appearance menu. */
++function appearanceMenu(page: Page): Locator {
++  return page.getByRole("menu", { name: "Appearance", exact: true });
++}
++
++/** The menu's item for `name`. */
++function themeItem(page: Page, name: Name): Locator {
++  return appearanceMenu(page).getByRole("menuitemradio", { name, exact: true });
++}
++
++/** The notice line (a rolled-back change, "Theme: System"). */
++function notice(page: Page): Locator {
++  return page.getByRole("status");
++}
++
++/** Emulates the macOS appearance. */
++async function macOS(page: Page, scheme: Effective): Promise<void> {
++  await page.emulateMedia({ colorScheme: scheme });
++}
++
++/** Picks `name` in the Appearance menu with the pointer. */
++async function pick(page: Page, name: Name): Promise<void> {
++  await appearanceButton(page).click();
++  await expect(appearanceMenu(page)).toBeVisible();
++  await themeItem(page, name).click();
++}
++
++/** Frees the keyboard (the focus goes back to the corner button after a pick). */
++async function blur(page: Page): Promise<void> {
++  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
++}
++
++/** The window background as the page resolves var(--bg) right now. */
++function bg(page: Page): Promise<string> {
++  return page.evaluate(() => {
++    const probe = document.createElement("div");
++    probe.style.backgroundColor = "var(--bg)";
++    document.body.append(probe);
++    const v = getComputedStyle(probe).backgroundColor;
++    probe.remove();
++    return v;
++  });
++}
++
++/** Asserts the app renders `t`: the effective theme on <html> and the theme's palette. */
++async function expectTheme(page: Page, t: Effective): Promise<void> {
++  await expect(page.locator("html")).toHaveAttribute("data-theme", t);
++  await expect.poll(() => bg(page)).toBe(BG[t]);
++}
++
++/**
++ * Asserts the control shows `name`: the button's name, and, in the opened menu, `name` checked
++ * and the other two not. The menu is closed again with Esc.
++ */
++async function expectChoice(page: Page, name: Name): Promise<void> {
++  await expect(appearanceButton(page)).toHaveAccessibleName(`Appearance: ${name}`);
++  await appearanceButton(page).click();
++  await expect(appearanceMenu(page)).toBeVisible();
++  await expect(appearanceMenu(page).getByRole("menuitemradio")).toHaveCount(3);
++  for (const n of ["System", "Light", "Dark"] as Name[]) {
++    await expect(themeItem(page, n)).toHaveAttribute("aria-checked", n === name ? "true" : "false");
++  }
++  await page.keyboard.press("Escape");
++  await expect(appearanceMenu(page)).toHaveCount(0);
++}
++
++/** Marks the current document, so a reload (a new document) can be told apart. */
++async function markDocument(page: Page): Promise<void> {
++  await page.evaluate(() => ((window as unknown as { __kept: boolean }).__kept = true));
++}
++
++/** Asserts the document marked by markDocument is still the one shown (no reload). */
++async function expectNoReload(page: Page): Promise<void> {
++  expect(
++    await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept === true),
++    "the page wasn't reloaded",
++  ).toBe(true);
++}
++
++/** Saves `value` as the theme pref before every document of the page loads. */
++async function seedPref(page: Page, value: string): Promise<void> {
++  await page.addInitScript(
++    ([key, value]) => {
++      try {
++        localStorage.setItem(key, value);
++      } catch {
++        // about:blank has no storage.
++      }
++    },
++    [PREF, value] as const,
++  );
++}
++
++/** Switches to `view` with its key and waits for it. */
++async function switchView(page: Page, view: "list" | "week" | "month"): Promise<void> {
++  const key = { list: "L", week: "w", month: "m" }[view];
++  const name = { list: "List view", week: "Week view", month: "Month view" }[view] as
++    "List view" | "Week view" | "Month view";
++  await blur(page);
++  await page.keyboard.press(key);
++  await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
++}
++
++const VIEWS = ["list", "week", "month"] as const;
++
++// AC-1: with no saved choice, the control shows System and the app renders in the macOS
++// appearance: light when macOS is light, dark when it is dark.
++test("AC-1: the default is System, in the macOS appearance", async ({ page }) => {
++  await macOS(page, "light");
++  await open(page);
++  await expectTheme(page, "light");
++  await expectChoice(page, "System");
++
++  await macOS(page, "dark");
++  await open(page); // a new launch, still with nothing saved
++  await expectTheme(page, "dark");
++  await expectChoice(page, "System");
++});
++
++// AC-2: with macOS light and System chosen, picking Dark renders dark at once, without a reload,
++// and the control shows Dark as selected; in the list, the week and the month.
++test("AC-2: choosing Dark while macOS is light, in every view", async ({ page }) => {
++  await macOS(page, "light");
++  for (const view of VIEWS) {
++    await page.evaluate((key) => localStorage.removeItem(key), PREF).catch(() => {});
++    await open(page);
++    if (view !== "list") await switchView(page, view);
++    await expectTheme(page, "light");
++    await expect(appearanceButton(page)).toHaveAccessibleName("Appearance: System");
++
++    await markDocument(page);
++    await pick(page, "Dark");
++    await expectTheme(page, "dark");
++    await expectNoReload(page);
++    await expectChoice(page, "Dark");
++    await switchView(page, "list"); // every round starts in the list, after a fresh open
++  }
++});
++
++// AC-3: with macOS dark and System chosen, picking Light renders light at once and the control
++// shows Light as selected.
++test("AC-3: choosing Light while macOS is dark", async ({ page }) => {
++  await macOS(page, "dark");
++  await open(page);
++  await expectTheme(page, "dark");
++
++  await markDocument(page);
++  await pick(page, "Light");
++  await expectTheme(page, "light");
++  await expectNoReload(page);
++  await expectChoice(page, "Light");
++});
++
++// AC-4: with Light (or Dark) chosen, the app keeps the chosen theme whatever macOS switches to.
++test("AC-4: a forced theme ignores macOS changes", async ({ page }) => {
++  await macOS(page, "dark");
++  await open(page);
++  await pick(page, "Light");
++  await expectTheme(page, "light");
++  await macOS(page, "light");
++  await expectTheme(page, "light");
++  await macOS(page, "dark");
++  await expectTheme(page, "light");
++  await expectChoice(page, "Light");
++
++  await macOS(page, "light");
++  await pick(page, "Dark");
++  await expectTheme(page, "dark");
++  await macOS(page, "dark");
++  await expectTheme(page, "dark");
++  await macOS(page, "light");
++  await expectTheme(page, "dark");
++  await expectChoice(page, "Dark");
++});
++
++// AC-5: with System chosen, the app follows macOS from light to dark and back each time, without
++// a reload.
++test("AC-5: System follows macOS live", async ({ page }) => {
++  await macOS(page, "light");
++  await open(page);
++  await expectTheme(page, "light");
++  await markDocument(page);
++
++  await macOS(page, "dark");
++  await expectTheme(page, "dark");
++  await macOS(page, "light");
++  await expectTheme(page, "light");
++  await macOS(page, "dark");
++  await expectTheme(page, "dark");
++  await expectNoReload(page);
++  await expectChoice(page, "System");
++});
++
++// AC-5 (edge case): when a theme was forced and System is chosen again, System follows macOS
++// live as before.
++test("AC-5: System follows macOS again after coming back from a forced theme", async ({ page }) => {
++  await macOS(page, "light");
++  await open(page);
++  await pick(page, "Dark");
++  await expectTheme(page, "dark");
++  await pick(page, "System");
++  await expectTheme(page, "light");
++
++  await macOS(page, "dark");
++  await expectTheme(page, "dark");
++  await macOS(page, "light");
++  await expectTheme(page, "light");
++});
++
++// AC-5 (edge case): a popover open while System is chosen and macOS flips stays open, repainted
++// in the new theme.
++test("AC-5: an open popover stays open while the theme follows macOS", async ({ page }) => {
++  await macOS(page, "light");
++  await open(page);
++  const help = page.getByRole("button", { name: "Keyboard shortcuts", exact: true });
++  const panel = page.getByRole("dialog", { name: "Keyboard shortcuts", exact: true });
++  await help.click();
++  await expect(panel).toBeVisible();
++
++  await macOS(page, "dark");
++  await expectTheme(page, "dark");
++  await expect(panel).toBeVisible();
++});
++
++// AC-6: with Dark chosen and macOS light, picking System renders light, the control shows System,
++// and "Theme: System" shows in the notice line, without the focus, and goes away by itself.
++test("AC-6: back to System shows a transient Theme: System label", async ({ page }) => {
++  await macOS(page, "light");
++  await open(page);
++  await pick(page, "Dark");
++  await expectTheme(page, "dark");
++  await expect(notice(page)).not.toContainText("Theme:");
++
++  await pick(page, "System");
++  await expectTheme(page, "light");
++  await expect(appearanceButton(page)).toHaveAccessibleName("Appearance: System");
++  await expect(notice(page)).toHaveText("Theme: System");
++  expect(
++    await notice(page).evaluate((n) => n.contains(document.activeElement)),
++    "the label doesn't take the focus",
++  ).toBe(false);
++  await expect(page.getByRole("dialog")).toHaveCount(0);
++  await expect(page.getByRole("alertdialog")).toHaveCount(0);
++
++  await page.clock.fastForward(5000);
++  await expect(notice(page)).toHaveText("");
++  await expectChoice(page, "System");
++});
++
++// AC-6 (edge case): picking System when System is already the choice changes nothing and shows
++// no label.
++test("AC-6: picking System again shows no label", async ({ page }) => {
++  await macOS(page, "light");
++  await open(page);
++  await expectChoice(page, "System");
++
++  await pick(page, "System");
++  await expect(appearanceMenu(page)).toHaveCount(0);
++  await expectTheme(page, "light");
++  await expect(appearanceButton(page)).toHaveAccessibleName("Appearance: System");
++  await page.clock.runFor(100);
++  await expect(notice(page)).not.toContainText("Theme:");
++});
++
++// AC-7: from any choice, picking Light or Dark shows no "Theme:" label.
++test("AC-7: no label for Light or Dark", async ({ page }) => {
++  await macOS(page, "light");
++  await open(page);
++
++  // System → Dark, Dark → Light, Light → Dark, and Dark → Dark (no change).
++  for (const [name, t] of [
++    ["Dark", "dark"],
++    ["Light", "light"],
++    ["Dark", "dark"],
++    ["Dark", "dark"],
++  ] as [Name, Effective][]) {
++    await pick(page, name);
++    await expectTheme(page, t);
++    await expect(appearanceButton(page)).toHaveAccessibleName(`Appearance: ${name}`);
++    await page.clock.runFor(100);
++    await expect(notice(page)).not.toContainText("Theme:");
++  }
++
++  // System → Light too.
++  await pick(page, "System");
++  await page.clock.fastForward(5000);
++  await expect(notice(page)).toHaveText("");
++  await pick(page, "Light");
++  await expectTheme(page, "light");
++  await page.clock.runFor(100);
++  await expect(notice(page)).not.toContainText("Theme:");
++});
++
++// AC-8: Dark, Light and System each survive a reload (a new launch), in effect and shown.
++test("AC-8: the choice survives a restart", async ({ page }) => {
++  await macOS(page, "light");
++  await open(page);
++
++  for (const [name, t] of [
++    ["Dark", "dark"],
++    ["Light", "light"],
++    ["System", "light"],
++  ] as [Name, Effective][]) {
++    // Light → System under a light macOS looks the same, so go through Dark first.
++    if (name === "System") await pick(page, "Dark");
++    await pick(page, name);
++    await expectTheme(page, t);
++
++    await open(page);
++    await expectTheme(page, t);
++    await expectChoice(page, name);
++  }
++
++  // System is still System, not the light it rendered: it follows macOS after the restart.
++  await macOS(page, "dark");
++  await expectTheme(page, "dark");
++});
++
++// AC-9: with a saved choice that differs from the macOS appearance, the app is in the saved theme
++// from the first frame: the effective theme on <html> never takes another value, and it is set
++// when the document has loaded.
++test("AC-9: no flash of the wrong theme at startup", async ({ page }) => {
++  // Records every value <html data-theme> takes, and its value at DOMContentLoaded.
++  await page.addInitScript(() => {
++    const w = window as unknown as { __themes: (string | null)[]; __atLoad?: string | null };
++    w.__themes = [];
++    new MutationObserver(() => {
++      const v = document.documentElement?.getAttribute("data-theme") ?? null;
++      if (w.__themes[w.__themes.length - 1] !== v) w.__themes.push(v);
++    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-theme"] });
++    document.addEventListener("DOMContentLoaded", () => {
++      w.__atLoad = document.documentElement.getAttribute("data-theme");
++    });
++  });
++  const recorded = () =>
++    page.evaluate(() => {
++      const w = window as unknown as { __themes: (string | null)[]; __atLoad?: string | null };
++      return { themes: w.__themes, atLoad: w.__atLoad };
++    });
++
++  for (const [saved, mac] of [
++    ["dark", "light"],
++    ["light", "dark"],
++  ] as [Effective, Effective][]) {
++    await macOS(page, mac);
++    await page.goto("/");
++    await page.evaluate(([key, v]) => localStorage.setItem(key, v), [PREF, saved] as const);
++
++    await open(page); // the launch with the choice saved
++    const { themes, atLoad } = await recorded();
++    expect(atLoad, `data-theme at DOMContentLoaded (saved ${saved}, macOS ${mac})`).toBe(saved);
++    expect(themes, `every data-theme value (saved ${saved}, macOS ${mac})`).toEqual([saved]);
++    await expectTheme(page, saved);
++  }
++});
++
++// AC-10: a missing, unreadable or unknown saved value means System, in the macOS appearance.
++test("AC-10: an unknown saved value falls back to System", async ({ page }) => {
++  await seedPref(page, "sepia");
++  await macOS(page, "dark");
++  await open(page);
++  await expectTheme(page, "dark");
++  await expectChoice(page, "System");
++  await macOS(page, "light");
++  await expectTheme(page, "light");
++});
++
++test("AC-10: a saved value in the wrong case falls back to System", async ({ page }) => {
++  await seedPref(page, "Dark");
++  await macOS(page, "light");
++  await open(page);
++  await expectTheme(page, "light");
++  await expectChoice(page, "System");
++});
++
++test("AC-10: an unreadable saved value falls back to System", async ({ page }) => {
++  // The stored value can't be read: reading the theme pref throws.
++  await page.addInitScript((key) => {
++    const get = Storage.prototype.getItem;
++    Storage.prototype.getItem = function (this: Storage, k: string) {
++      if (k === key) throw new Error("storage unavailable");
++      return get.call(this, k);
++    };
++  }, PREF);
++  await macOS(page, "dark");
++  await open(page);
++  await expectTheme(page, "dark");
++  await expectChoice(page, "System");
++});
++
++// Edge case (Behavior, AC-10): when saving fails, the theme still changes for the session, and
++// the next launch falls back to System.
++test("AC-10: a choice that can't be saved still applies for the session", async ({ page }) => {
++  await page.addInitScript((key) => {
++    const set = Storage.prototype.setItem;
++    Storage.prototype.setItem = function (this: Storage, k: string, v: string) {
++      if (k === key) throw new Error("storage full");
++      return set.call(this, k, v);
++    };
++  }, PREF);
++  await macOS(page, "light");
++  await open(page);
++
++  await pick(page, "Dark");
++  await expectTheme(page, "dark");
++  await expectChoice(page, "Dark");
++
++  await open(page);
++  await expectTheme(page, "light");
++  await expectChoice(page, "System");
++});
++
++// AC-12: native web controls (scrollbars, text fields, the reminder time picker) follow the
++// effective theme: dark with Dark while macOS is light, light with Light while macOS is dark.
++test("AC-12: native controls follow the effective theme", async ({ page }) => {
++  await seedTask(page, "Call Ann", TUE);
++  const picker = page.getByRole("dialog", { name: /^Reminder for / });
++  const scheme = (el: Locator) => el.evaluate((e) => getComputedStyle(e).colorScheme);
++  const root = page.locator("html");
++
++  for (const [mac, name, t] of [
++    ["light", "Dark", "dark"],
++    ["dark", "Light", "light"],
++  ] as [Effective, Name, Effective][]) {
++    await macOS(page, mac);
++    await open(page);
++    await pick(page, name);
++    await expectTheme(page, t);
++
++    // The page (its scrollbars) and a text field.
++    await expect.poll(() => scheme(root)).toBe(t);
++    await expect.poll(() => scheme(bar(page))).toBe(t);
++
++    // The reminder picker's time field.
++    await blur(page);
++    await page.keyboard.press("j");
++    await page.keyboard.press("r");
++    await expect(picker).toBeVisible();
++    await expect.poll(() => scheme(picker.getByLabel("Time"))).toBe(t);
++    await page.keyboard.press("Escape");
++    await expect(picker).toHaveCount(0);
++  }
++});
++
++// AC-13: in the list, the week and the month the control is there, named, a menu button that
++// exposes the current choice as checked, and works with the pointer.
++test("AC-13: the control is available and accessible in every view", async ({ page }) => {
++  await macOS(page, "light");
++  await open(page);
++
++  for (const [view, name, t] of [
++    ["list", "Dark", "dark"],
++    ["week", "Light", "light"],
++    ["month", "Dark", "dark"],
++  ] as [(typeof VIEWS)[number], Name, Effective][]) {
++    await switchView(page, view);
++    const button = appearanceButton(page);
++    await expect(button).toHaveCount(1);
++    await expect(button).toBeVisible();
++    await expect(button).toHaveAttribute("aria-haspopup", "menu");
++    await expect(button).toHaveAttribute("aria-expanded", "false");
++
++    await button.click();
++    await expect(button).toHaveAttribute("aria-expanded", "true");
++    await expect(appearanceMenu(page)).toBeVisible();
++    await expect(appearanceMenu(page).getByRole("menuitemradio")).toHaveCount(3);
++    await expect(appearanceMenu(page).getByRole("menuitemradio", { checked: true })).toHaveCount(1);
++
++    await themeItem(page, name).click();
++    await expect(appearanceMenu(page)).toHaveCount(0);
++    await expect(button).toHaveAttribute("aria-expanded", "false");
++    await expectTheme(page, t);
++    await expectChoice(page, name);
++  }
++});
++
++// AC-14 is covered by the existing light and dark checks, which must pass unchanged with System
++// chosen: link-click.spec.ts (AC-17), markdown-notes.spec.ts (AC-19) and priority-marker.spec.ts.
+diff --git a/ui/src/App.svelte b/ui/src/App.svelte
+index c4d8160..6d7370e 100644
+--- a/ui/src/App.svelte
++++ b/ui/src/App.svelte
+@@ -31,6 +31,8 @@
+   import { Minute } from "./lib/minute.svelte";
+   import { wailsShell } from "./lib/shell";
+   import { swipeable } from "./lib/swipe";
++  import { THEME_SYSTEM_NOTICE, ThemeState } from "./lib/theme.svelte";
++  import type { Theme } from "./lib/theme";
+   import { Today } from "./lib/today.svelte";
+   import { dayName, ViewState } from "./lib/view.svelte";
+   import { WindowFit } from "./lib/windowfit";
+@@ -42,6 +44,7 @@
+   import Notice from "./lib/components/Notice.svelte";
+   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
+   import ShortcutHelp from "./lib/components/ShortcutHelp.svelte";
++  import ThemeMenu from "./lib/components/ThemeMenu.svelte";
+   import { errors } from "./lib/errors.svelte";
+ 
+   // Notes links open in the system's default handler, through the shell (ADR 0023).
+@@ -63,6 +66,14 @@
+   // The desktop shell's events (a notification click, the notification permission), behind a
+   // seam the views get.
+   const shell = wailsShell(Events);
++  // The theme (ADR 0027): the user's choice, or the macOS appearance for System, written to the
++  // root before mount (the window shows only after the first paint) and handed to the shell so
++  // the native window follows.
++  const theme = new ThemeState({
++    root: document.documentElement,
++    scheme: matchMedia("(prefers-color-scheme: dark)"),
++    shell,
++  });
+   // The view shown (list, week or month), its focused day as an offset from today (← and →
+   // move it by a period; kept as an offset, so the view of today follows a rollover at midnight)
+   // and the selection, shared by every view.
+@@ -115,13 +126,23 @@
+     void fitted.then(top);
+   });
+ 
+-  /** Whether the shortcuts panel is open: never at launch, and a view switch closes it. */
++  /**
++   * Whether the shortcuts panel and the appearance menu are open: never at launch, at most one at
++   * a time, and a view switch closes them.
++   */
+   let help = $state(false);
++  let appearance = $state(false);
+   $effect(() => {
+     void view.mode;
+     help = false;
++    appearance = false;
+   });
+ 
++  /** A theme picked in the appearance menu; going back to System says so (it may look the same). */
++  function chooseTheme(t: Theme) {
++    if (theme.choose(t) && t === "system") store.notify(THEME_SYSTEM_NOTICE);
++  }
++
+   // App-wide keys, from anywhere but a text field (where they act on the text), like the list's:
+   // `h` toggles show completed, `3`/`2`/`1`/`0` select (or clear) the high, medium, low or no
+   // priority filter like a click on the counter, ←/→ (without Shift, which selects days in a
+@@ -153,8 +174,10 @@
+     else if (e.key === "L") view.switchTo("list");
+     else if (e.key === "w") view.switchTo("week");
+     else if (e.key === "m") view.switchTo("month");
+-    else if (e.key === "?") help = !help;
+-    else return;
++    else if (e.key === "?") {
++      help = !help;
++      appearance = false;
++    } else return;
+     e.preventDefault();
+   }
+ 
+@@ -187,6 +210,7 @@
+       store.stop();
+       grace.dispose();
+       prioGrace.dispose();
++      theme.destroy();
+     };
+   });
+ </script>
+@@ -235,10 +259,24 @@
+       </TaskList>
+     {/if}
+   {/if}
++  <ThemeMenu
++    choice={theme.choice}
++    system={theme.system}
++    open={appearance}
++    ontoggle={() => {
++      appearance = !appearance;
++      help = false;
++    }}
++    onclose={() => (appearance = false)}
++    onchoose={chooseTheme}
++  />
+   <ShortcutHelp
+     mode={view.mode}
+     open={help}
+-    ontoggle={() => (help = !help)}
++    ontoggle={() => {
++      help = !help;
++      appearance = false;
++    }}
+     onclose={() => (help = false)}
+   />
+ </main>
+diff --git a/ui/src/lib/components/ThemeMenu.svelte b/ui/src/lib/components/ThemeMenu.svelte
+new file mode 100644
+index 0000000..1b17418
+--- /dev/null
++++ b/ui/src/lib/components/ThemeMenu.svelte
+@@ -0,0 +1,264 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++<!--
++  The appearance menu (ADR 0027): a round button fixed in the window's bottom-right corner, beside
++  the shortcuts ?, showing the current theme's glyph, and, while open, the shared popover above it
++  with the three choices (System, Light, Dark), a tick on the current one. System's row also says
++  what macOS shows now, quietly. The focus roves over the items, starting on the current one; ↑/↓
++  (no wrap), Home and End move; Enter, Space or a click chooses; Esc or a press outside closes it
++  (Popover). While it is open no key but Esc reaches the rest of the app, not even a modified one.
++  Choosing hands the theme to the owner and closes the menu; the focus goes back to the button.
++-->
++<script lang="ts">
++  import { untrack } from "svelte";
++  import type { Attachment } from "svelte/attachments";
++  import { THEME_NAMES, THEMES, type Effective, type Theme } from "../theme";
++  import Popover from "./Popover.svelte";
++
++  let {
++    choice,
++    system,
++    open,
++    ontoggle,
++    onclose,
++    onchoose,
++  }: {
++    /** The current choice. */
++    choice: Theme;
++    /** The macOS appearance, for System's hint. */
++    system: Effective;
++    /** Whether the menu is open (App owns it). */
++    open: boolean;
++    /** A click on the button. */
++    ontoggle: () => void;
++    /** Esc inside the menu, or a press outside it and the button. */
++    onclose: () => void;
++    /** A choice other than the current one was picked: the owner applies it. */
++    onchoose: (t: Theme) => void;
++  } = $props();
++
++  let button = $state<HTMLButtonElement>();
++  let items: HTMLDivElement[] = $state([]);
++  /** The highlighted (and focused) item. */
++  let hi = $state(0);
++  const name = $derived(`Appearance: ${THEME_NAMES[choice]}`);
++
++  /**
++   * On open, the current choice takes the highlight and the focus. Untracked: an attachment
++   * re-runs when what it reads changes, and the highlight moves on from here.
++   */
++  const start: Attachment = () => {
++    untrack(() => highlight(THEMES.indexOf(choice)));
++  };
++
++  /** Highlights item `i` (clamped to the menu) and moves the focus to it. */
++  function highlight(i: number) {
++    hi = Math.max(0, Math.min(THEMES.length - 1, i));
++    items[hi]?.focus();
++  }
++
++  function choose(i: number) {
++    const t = THEMES[i];
++    if (t !== choice) onchoose(t);
++    onclose();
++  }
++
++  function keydown(e: KeyboardEvent) {
++    // Esc goes on to Popover's root, which closes the menu; every other key stops here, so the
++    // app's window keys never act behind the menu.
++    if (e.key === "Escape") return;
++    e.stopPropagation();
++    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
++    if (e.key === "ArrowDown") highlight(hi + 1);
++    else if (e.key === "ArrowUp") highlight(hi - 1);
++    else if (e.key === "Home") highlight(0);
++    else if (e.key === "End") highlight(THEMES.length - 1);
++    else if (e.key === "Enter" || e.key === " ") choose(hi);
++    else return;
++    e.preventDefault();
++  }
++</script>
++
++{#snippet glyph(t: Theme)}
++  <svg viewBox="0 0 16 16" aria-hidden="true">
++    {#if t === "system"}
++      <circle cx="8" cy="8" r="5.5" />
++      <path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z" />
++    {:else if t === "light"}
++      <circle cx="8" cy="8" r="2.6" />
++      <path
++        d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1"
++      />
++    {:else}
++      <path d="M12.8 9.7A5.2 5.2 0 0 1 6.3 3.2a5.2 5.2 0 1 0 6.5 6.5z" />
++    {/if}
++  </svg>
++{/snippet}
++
++<button
++  bind:this={button}
++  type="button"
++  class="appearance"
++  aria-label={name}
++  aria-haspopup="menu"
++  aria-expanded={open}
++  title={name}
++  onclick={ontoggle}
++>
++  {@render glyph(choice)}
++</button>
++
++{#if open && button}
++  <!-- A press on the button itself isn't outside: its click toggles the menu closed. -->
++  <Popover
++    anchor={button}
++    {onclose}
++    role="menu"
++    label="Appearance"
++    align="end"
++    inside={(t) => !!button?.contains(t)}
++  >
++    <div class="title" aria-hidden="true">Appearance</div>
++    <!-- The keys bubble up from the focused item; the menu (Popover's root) owns the items. -->
++    <!-- svelte-ignore a11y_no_static_element_interactions -->
++    <div class="items" onkeydown={keydown} onmousedown={(e) => e.preventDefault()} {@attach start}>
++      {#each THEMES as t, i (t)}
++        <!-- The keyboard equivalents of a click are the menu's keys (Enter, Space). -->
++        <!-- svelte-ignore a11y_click_events_have_key_events -->
++        <div
++          bind:this={items[i]}
++          class="item"
++          role="menuitemradio"
++          aria-checked={t === choice}
++          aria-label={THEME_NAMES[t]}
++          tabindex="-1"
++          onmousemove={() => {
++            if (hi !== i) highlight(i);
++          }}
++          onclick={() => choose(i)}
++        >
++          <span class="glyph">{@render glyph(t)}</span>
++          <span class="name">
++            {THEME_NAMES[t]}
++            {#if t === "system"}<span class="now">{THEME_NAMES[system]} now</span>{/if}
++          </span>
++          <span class="mark" aria-hidden="true">{t === choice ? "✓" : ""}</span>
++        </div>
++      {/each}
++    </div>
++  </Popover>
++{/if}
++
++<style>
++  /*
++    The shortcuts ?'s twin (ShortcutHelp's .help), fixed one button and a gap to its left, in the
++    same corner strip. Below every popover.
++  */
++  .appearance {
++    all: unset;
++    position: fixed;
++    right: calc(var(--space-corner) + 24px + var(--space-2));
++    bottom: var(--space-corner);
++    z-index: calc(var(--z-popover) - 1);
++    display: grid;
++    place-items: center;
++    width: 24px;
++    height: 24px;
++    border-radius: 50%;
++    background: var(--surface);
++    box-shadow: var(--bar-shadow);
++    color: var(--text-muted);
++    cursor: default;
++    transition: color var(--motion-fast) var(--ease);
++  }
++  .appearance:hover {
++    color: var(--text);
++  }
++  .appearance:focus-visible {
++    box-shadow:
++      var(--bar-shadow),
++      inset 0 0 0 1px var(--focus);
++  }
++  .appearance[aria-expanded="true"] {
++    color: var(--accent);
++  }
++  .appearance svg {
++    width: var(--glyph);
++    height: var(--glyph);
++  }
++  svg {
++    width: 15px;
++    height: 15px;
++    fill: none;
++    stroke: currentColor;
++    stroke-width: var(--glyph-stroke);
++    stroke-linecap: round;
++    stroke-linejoin: round;
++  }
++  svg .fill {
++    fill: currentColor;
++    stroke: none;
++  }
++  .title {
++    padding: var(--space-3) var(--space-3) 0;
++    font-size: var(--text-2xs);
++    font-weight: 600;
++    font-variant: all-small-caps;
++    letter-spacing: 0.04em;
++    color: var(--text-muted);
++  }
++  .items {
++    padding: var(--space-1);
++  }
++  .item {
++    display: flex;
++    align-items: center;
++    gap: var(--space-3);
++    min-width: 150px;
++    padding: 5px var(--space-3) 5px 8px;
++    border-radius: var(--radius);
++    font-size: var(--text-sm);
++    white-space: nowrap;
++    outline: none;
++    cursor: default;
++  }
++  /* The highlight is the focus (roving focus). */
++  .item:focus {
++    background: var(--surface-selected);
++  }
++  .glyph {
++    display: grid;
++    color: var(--text-muted);
++  }
++  .item[aria-checked="true"] .glyph {
++    color: var(--accent);
++  }
++  .name {
++    flex: 1;
++  }
++  .now {
++    margin-left: var(--space-2);
++    font-size: var(--text-2xs);
++    color: var(--text-faint);
++  }
++  .mark {
++    min-width: 1ch;
++    margin-left: var(--space-2);
++    color: var(--accent);
++    text-align: center;
++  }
++</style>
+diff --git a/ui/src/lib/components/ThemeMenu.test.ts b/ui/src/lib/components/ThemeMenu.test.ts
+new file mode 100644
+index 0000000..1e41bea
+--- /dev/null
++++ b/ui/src/lib/components/ThemeMenu.test.ts
+@@ -0,0 +1,124 @@
++/**
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
++import { afterEach, describe, expect, it, vi } from "vitest";
++import type { Effective, Theme } from "../theme";
++import ThemeMenu from "./ThemeMenu.svelte";
++
++describe("ThemeMenu", () => {
++  afterEach(cleanup);
++
++  const menu = () => screen.queryByRole("menu", { name: "Appearance" });
++  const item = (name: string) => screen.getByRole("menuitemradio", { name });
++  const show = (open: boolean, choice: Theme = "system", system: Effective = "light") => {
++    const ontoggle = vi.fn();
++    const onclose = vi.fn();
++    const onchoose = vi.fn();
++    render(ThemeMenu, { choice, system, open, ontoggle, onclose, onchoose });
++    return { ontoggle, onclose, onchoose };
++  };
++
++  // AC-13: the button names the current choice and is a collapsed menu button while closed.
++  it("names the current choice on the collapsed button", () => {
++    show(false, "dark");
++    const b = screen.getByRole("button", { name: "Appearance: Dark" });
++    expect(b.getAttribute("aria-haspopup")).toBe("menu");
++    expect(b.getAttribute("aria-expanded")).toBe("false");
++    expect(menu()).toBeNull();
++  });
++
++  it("toggles on a click of the button", async () => {
++    const { ontoggle } = show(false);
++    await fireEvent.click(screen.getByRole("button", { name: "Appearance: System" }));
++    expect(ontoggle).toHaveBeenCalledOnce();
++  });
++
++  // AC-13: open, three radio items, the current one checked and focused.
++  it("lists the three choices with the current one checked and focused", () => {
++    show(true, "light");
++    const items = within(menu()!).getAllByRole("menuitemradio");
++    expect(items.map((i) => i.getAttribute("aria-label"))).toEqual(["System", "Light", "Dark"]);
++    expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
++    expect(document.activeElement).toBe(item("Light"));
++  });
++
++  it("says what macOS shows now on System's row", () => {
++    show(true, "dark", "light");
++    expect(item("System").textContent).toContain("Light now");
++  });
++
++  it("moves with the arrows, Home and End, and chooses with Enter", async () => {
++    const { onchoose, onclose } = show(true, "system");
++    await fireEvent.keyDown(item("System"), { key: "ArrowDown" });
++    expect(document.activeElement).toBe(item("Light"));
++    await fireEvent.keyDown(item("Light"), { key: "End" });
++    expect(document.activeElement).toBe(item("Dark"));
++    await fireEvent.keyDown(item("Dark"), { key: "ArrowDown" }); // no wrap
++    expect(document.activeElement).toBe(item("Dark"));
++    await fireEvent.keyDown(item("Dark"), { key: "Home" });
++    await fireEvent.keyDown(item("System"), { key: "ArrowUp" });
++    expect(document.activeElement).toBe(item("System"));
++    await fireEvent.keyDown(item("System"), { key: "End" });
++    await fireEvent.keyDown(item("Dark"), { key: "Enter" });
++    expect(onchoose).toHaveBeenCalledExactlyOnceWith("dark");
++    expect(onclose).toHaveBeenCalledOnce();
++  });
++
++  it("chooses with Space and with a click", async () => {
++    const space = show(true, "system");
++    await fireEvent.keyDown(item("System"), { key: "ArrowDown" });
++    await fireEvent.keyDown(item("Light"), { key: " " });
++    expect(space.onchoose).toHaveBeenCalledExactlyOnceWith("light");
++    cleanup();
++    const click = show(true, "system");
++    await fireEvent.click(item("Dark"));
++    expect(click.onchoose).toHaveBeenCalledExactlyOnceWith("dark");
++    expect(click.onclose).toHaveBeenCalledOnce();
++  });
++
++  it("only closes when the current choice is picked", async () => {
++    const { onchoose, onclose } = show(true, "dark");
++    await fireEvent.click(item("Dark"));
++    expect(onchoose).not.toHaveBeenCalled();
++    expect(onclose).toHaveBeenCalledOnce();
++  });
++
++  it("keeps every key but Esc from the rest of the app", async () => {
++    const { onclose } = show(true);
++    const outside = vi.fn();
++    window.addEventListener("keydown", outside);
++    try {
++      for (const key of ["x", "?", "ArrowLeft", "Backspace"]) {
++        await fireEvent.keyDown(item("System"), { key });
++      }
++      await fireEvent.keyDown(item("System"), { key: "Backspace", metaKey: true });
++      expect(outside).not.toHaveBeenCalled();
++      await fireEvent.keyDown(item("System"), { key: "Escape" });
++      expect(onclose).toHaveBeenCalledOnce();
++    } finally {
++      window.removeEventListener("keydown", outside);
++    }
++  });
++
++  it("closes on a press outside, not on the button", async () => {
++    const { onclose } = show(true);
++    await fireEvent.pointerDown(screen.getByRole("button", { name: "Appearance: System" }));
++    expect(onclose).not.toHaveBeenCalled();
++    await fireEvent.pointerDown(document.body);
++    expect(onclose).toHaveBeenCalledOnce();
++  });
++});
+diff --git a/ui/src/lib/shell.test.ts b/ui/src/lib/shell.test.ts
+index c3f43f7..78414b9 100644
+--- a/ui/src/lib/shell.test.ts
++++ b/ui/src/lib/shell.test.ts
+@@ -50,18 +50,20 @@ describe("wailsShell", () => {
+   function fakeEvents() {
+     const listeners = new Map<string, (e: { data: unknown }) => void>();
+     const emitted: string[] = [];
++    const data: unknown[] = [];
+     const events = {
+       On: (name: string, cb: (e: { data: unknown }) => void) => {
+         listeners.set(name, cb);
+         return () => listeners.delete(name);
+       },
+-      Emit: (name: string) => {
++      Emit: (name: string, d?: unknown) => {
+         emitted.push(name);
++        data.push(d);
+         return Promise.resolve();
+       },
+     } as unknown as ShellEvents;
+-    const dispatch = (name: string, data: unknown) => listeners.get(name)?.({ data });
+-    return { events, dispatch, emitted };
++    const dispatch = (name: string, d: unknown) => listeners.get(name)?.({ data: d });
++    return { events, dispatch, emitted, data };
+   }
+ 
+   it("passes the shell's reveal events on until unsubscribed", () => {
+@@ -88,6 +90,29 @@ describe("wailsShell", () => {
+     expect(seen).toEqual([true, false]);
+     expect(emitted).toEqual(["notifications:check", "notifications:settings", "shell:ready"]);
+   });
++
++  // AC-11: the choice goes to the shell, which sets the native window's appearance.
++  it("emits the theme with its value", () => {
++    const { events, emitted, data } = fakeEvents();
++    const shell = wailsShell(events);
++    shell.setTheme("dark");
++    shell.setTheme("system");
++    expect(emitted).toEqual(["theme:set", "theme:set"]);
++    expect(data).toEqual(["dark", "system"]);
++  });
++
++  it("passes the macOS appearance on, ignoring anything but a boolean", () => {
++    const { events, dispatch } = fakeEvents();
++    const seen: boolean[] = [];
++    const stop = wailsShell(events).onSystemTheme((d) => seen.push(d));
++    dispatch("theme:system", { dark: true });
++    dispatch("theme:system", { dark: "yes" });
++    dispatch("theme:system", null);
++    dispatch("theme:system", { dark: false });
++    stop();
++    dispatch("theme:system", { dark: true });
++    expect(seen).toEqual([true, false]);
++  });
+ });
+ 
+ describe("fakeShell", () => {
+diff --git a/ui/src/lib/shell.ts b/ui/src/lib/shell.ts
+index f7971e1..0a92f91 100644
+--- a/ui/src/lib/shell.ts
++++ b/ui/src/lib/shell.ts
+@@ -21,6 +21,7 @@
+ import type { Events } from "@wailsio/runtime";
+ import { fromDayKey } from "./day";
+ import { errors } from "./errors.svelte";
++import type { Theme } from "./theme";
+ 
+ /** The shell's events, seen from the UI. */
+ export interface ShellBridge {
+@@ -34,6 +35,10 @@ export interface ShellBridge {
+   openNotificationSettings(): void;
+   /** Tells the shell the UI mounted, so it flushes a reveal kept from a launch by a click. */
+   ready(): void;
++  /** Sets the native window's appearance (nil for "system", ADR 0027). */
++  setTheme(theme: Theme): void;
++  /** Calls cb with each macOS appearance the shell pushes (dark or not); returns the unsubscribe. */
++  onSystemTheme(cb: (dark: boolean) => void): () => void;
+ }
+ 
+ /** The shell's events (main.go's event names). */
+@@ -42,6 +47,8 @@ const REVEAL = "reveal";
+ const NOTIFICATIONS_CHECK = "notifications:check";
+ const NOTIFICATIONS_STATUS = "notifications:status";
+ const NOTIFICATIONS_SETTINGS = "notifications:settings";
++const THEME_SET = "theme:set";
++const THEME_SYSTEM = "theme:system";
+ 
+ /** The runtime calls the bridge uses (`Events` from @wailsio/runtime, handed over by App). */
+ export type ShellEvents = Pick<typeof Events, "On" | "Emit">;
+@@ -50,8 +57,10 @@ export type ShellEvents = Pick<typeof Events, "On" | "Emit">;
+ export function wailsShell(events: ShellEvents): ShellBridge {
+   // Outside the desktop app (the browser, e2e) nothing answers an emit: the call fails and the
+   // UI carries on without the shell.
+-  const emit = (name: string) =>
+-    void events.Emit(name).catch((err) => errors.warn(err, `Couldn't tell the shell ${name}`));
++  const emit = (name: string, data?: unknown) =>
++    void events
++      .Emit(name, data)
++      .catch((err) => errors.warn(err, `Couldn't tell the shell ${name}`));
+   return {
+     onReveal: (cb) =>
+       events.On(REVEAL, (e) => {
+@@ -65,6 +74,12 @@ export function wailsShell(events: ShellEvents): ShellBridge {
+     checkNotifications: () => emit(NOTIFICATIONS_CHECK),
+     openNotificationSettings: () => emit(NOTIFICATIONS_SETTINGS),
+     ready: () => emit(SHELL_READY),
++    setTheme: (t) => emit(THEME_SET, t),
++    onSystemTheme: (cb) =>
++      events.On(THEME_SYSTEM, (e) => {
++        const dark = (e.data as { dark?: unknown })?.dark;
++        if (typeof dark === "boolean") cb(dark);
++      }),
+   };
+ }
+ 
+@@ -84,9 +99,14 @@ export function revealOf(data: unknown): { id: string; day: Date } | undefined {
+ export function fakeShell(): ShellBridge & {
+   reveal(id: string, day: Date): void;
+   setAllowed(allowed: boolean): void;
++  /** The last theme the UI set; none until set. */
++  theme: Theme | undefined;
++  /** Pushes a macOS appearance, as the shell does. */
++  systemTheme(dark: boolean): void;
+ } {
+   const listeners = new Set<(allowed: boolean) => void>();
+   const reveals = new Set<(r: { id: string; day: Date }) => void>();
++  const systems = new Set<(dark: boolean) => void>();
+   /** The status set by hand, answered to every check; none until set. */
+   let allowed: boolean | undefined;
+   return {
+@@ -103,6 +123,17 @@ export function fakeShell(): ShellBridge & {
+     },
+     openNotificationSettings() {},
+     ready() {},
++    theme: undefined,
++    setTheme(t) {
++      this.theme = t;
++    },
++    onSystemTheme(cb) {
++      systems.add(cb);
++      return () => systems.delete(cb);
++    },
++    systemTheme(dark) {
++      for (const cb of systems) cb(dark);
++    },
+     reveal(id, day) {
+       for (const cb of reveals) cb({ id, day });
+     },
+diff --git a/ui/src/lib/stores/tasks.svelte.ts b/ui/src/lib/stores/tasks.svelte.ts
+index 6da5dc0..fe9cf15 100644
+--- a/ui/src/lib/stores/tasks.svelte.ts
++++ b/ui/src/lib/stores/tasks.svelte.ts
+@@ -222,6 +222,11 @@ export class TaskStore {
+     savePref(SHOW_COMPLETED_PREF, on);
+   }
+ 
++  /** Shows a quiet notice (a distinct value each time, so a repeat restarts its timer). */
++  notify(text: string): void {
++    this.notice = { text, id: ++this.#noticeId };
++  }
++
+   /**
+    * Tasks in the view of the given day, in order: as domain.Task.InRange, the day's tasks,
+    * unfinished ones carried over from earlier days and ones completed that day. Completed tasks
+@@ -552,7 +557,7 @@ export class TaskStore {
+   move(id: string, target: MoveTarget, session?: string): void {
+     const { day, after, before, rank } = target;
+     if (after && before && after.rank >= before.rank) {
+-      this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
++      this.notify(ROLLBACK_NOTICE);
+       return;
+     }
+     // A reorder among siblings leaves the parent unset (kept), as MoveTaskRequest allows; the
+@@ -833,7 +838,7 @@ export class TaskStore {
+       errors.warn(err, "A change couldn't be saved and was reverted");
+       this.#pending = this.#pending.filter((q) => q !== p);
+       p.recorded?.failed();
+-      this.notice = { text: ROLLBACK_NOTICE, id: ++this.#noticeId };
++      this.notify(ROLLBACK_NOTICE);
+     }
+     this.#settle();
+   }
+diff --git a/ui/src/lib/stores/tasks.test.ts b/ui/src/lib/stores/tasks.test.ts
+index e7c692b..9b2a1e7 100644
+--- a/ui/src/lib/stores/tasks.test.ts
++++ b/ui/src/lib/stores/tasks.test.ts
+@@ -431,6 +431,20 @@ describe("TaskStore mutations", () => {
+     store.stop();
+   });
+ 
++  it("notify shows a distinct notice each time, so a repeat restarts", () => {
++    const store = new TaskStore(
++      createClient(
++        PlannerService,
++        createRouterTransport(() => {}),
++      ),
++    );
++    store.notify("Theme: System");
++    const first = store.notice!;
++    store.notify("Theme: System");
++    expect(store.notice!.text).toBe("Theme: System");
++    expect(store.notice!.id).not.toBe(first.id);
++  });
++
+   it("give each failure a distinct notice, so a repeated one shows again", async () => {
+     vi.spyOn(console, "error").mockImplementation(() => {});
+     const { store } = await startedStore([task("a", "1")], {
+diff --git a/ui/src/lib/theme.svelte.ts b/ui/src/lib/theme.svelte.ts
+new file mode 100644
+index 0000000..d371a37
+--- /dev/null
++++ b/ui/src/lib/theme.svelte.ts
+@@ -0,0 +1,105 @@
++/**
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++// The theme state (ADR 0027): the choice, kept as a local pref, and the system appearance, from
++// the shell once it has sent one (in the app, a forced window makes the webview's media query
++// report the forced value) and from the webview's media query until then (and in the browser).
++// It writes the effective theme to the root's data-theme, which the tokens key on, and tells the
++// shell the choice so the native window follows.
++
++import { loadPrefChoice, savePrefChoice } from "./prefs";
++import type { ShellBridge } from "./shell";
++import { effectiveTheme, THEMES, type Effective, type Theme } from "./theme";
++
++/** The pref the choice is kept under. */
++export const THEME_PREF = "dayplan.theme";
++/** The notice shown when the user goes back to System (the change may not be visible). */
++export const THEME_SYSTEM_NOTICE = "Theme: System";
++
++/** The webview's system appearance query (`matchMedia("(prefers-color-scheme: dark)")`). */
++export type SystemScheme = Pick<
++  MediaQueryList,
++  "matches" | "addEventListener" | "removeEventListener"
++>;
++
++const appearanceOf = (dark: boolean): Effective => (dark ? "dark" : "light");
++
++export class ThemeState {
++  /** The user's choice. */
++  choice = $state<Theme>("system");
++  /** The macOS appearance: the shell's once it has sent one, else the scheme's. */
++  system = $state<Effective>("light");
++  /** What the window shows. */
++  readonly effective = $derived(effectiveTheme(this.choice, this.system));
++
++  readonly #root: HTMLElement;
++  readonly #scheme: SystemScheme;
++  readonly #shell: Pick<ShellBridge, "setTheme" | "onSystemTheme">;
++  /** Whether the shell has sent the macOS appearance: from then on the scheme is ignored. */
++  #fromShell = false;
++  readonly #stopShell: () => void;
++  readonly #onScheme = (e: { matches: boolean }) => {
++    if (!this.#fromShell) this.#setSystem(appearanceOf(e.matches));
++  };
++
++  constructor(opts: {
++    root: HTMLElement;
++    scheme: SystemScheme;
++    shell: Pick<ShellBridge, "setTheme" | "onSystemTheme">;
++  }) {
++    this.#root = opts.root;
++    this.#scheme = opts.scheme;
++    this.#shell = opts.shell;
++    this.choice = loadPrefChoice(THEME_PREF, "system", THEMES);
++    this.system = appearanceOf(this.#scheme.matches);
++    // Written here, before the app mounts, so the first frame is already in the theme.
++    this.#apply();
++    this.#shell.setTheme(this.choice);
++    this.#scheme.addEventListener("change", this.#onScheme);
++    this.#stopShell = this.#shell.onSystemTheme((dark) => {
++      this.#fromShell = true;
++      this.#setSystem(appearanceOf(dark));
++    });
++  }
++
++  /** Sets, applies, saves and tells the shell; false (and nothing happens) when t is already the choice. */
++  choose(t: Theme): boolean {
++    if (t === this.choice) return false;
++    this.choice = t;
++    this.#apply();
++    savePrefChoice(THEME_PREF, t);
++    this.#shell.setTheme(t);
++    return true;
++  }
++
++  /** Removes the scheme listener and the shell subscription. */
++  destroy(): void {
++    this.#scheme.removeEventListener("change", this.#onScheme);
++    this.#stopShell();
++  }
++
++  #setSystem(system: Effective) {
++    this.system = system;
++    this.#apply();
++  }
++
++  /** Writes the effective theme to the root synchronously (not in an effect: before mount, and
++   * before anything reads the tokens after a change). */
++  #apply() {
++    const theme = effectiveTheme(this.choice, this.system);
++    if (this.#root.dataset.theme !== theme) this.#root.dataset.theme = theme;
++  }
++}
+diff --git a/ui/src/lib/theme.test.ts b/ui/src/lib/theme.test.ts
+new file mode 100644
+index 0000000..ad7ad68
+--- /dev/null
++++ b/ui/src/lib/theme.test.ts
+@@ -0,0 +1,164 @@
++/**
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { fakeShell } from "./shell";
++import { effectiveTheme, type Effective, type Theme } from "./theme";
++import { THEME_PREF, ThemeState, type SystemScheme } from "./theme.svelte";
++
++/** A media query whose "dark" match is driven by hand, as macOS flipping its appearance. */
++function fakeScheme(dark: boolean) {
++  const listeners = new Set<(e: { matches: boolean }) => void>();
++  const scheme = {
++    matches: dark,
++    addEventListener: (_: string, cb: (e: { matches: boolean }) => void) => listeners.add(cb),
++    removeEventListener: (_: string, cb: (e: { matches: boolean }) => void) => listeners.delete(cb),
++    flip(d: boolean) {
++      scheme.matches = d;
++      for (const cb of listeners) cb({ matches: d });
++    },
++    get listening() {
++      return listeners.size;
++    },
++  };
++  return scheme;
++}
++
++function themeWith(opts: { dark?: boolean; stored?: string } = {}) {
++  if (opts.stored !== undefined) localStorage.setItem(THEME_PREF, opts.stored);
++  const root = document.createElement("html");
++  const scheme = fakeScheme(opts.dark ?? false);
++  const shell = fakeShell();
++  const theme = new ThemeState({ root, scheme: scheme as unknown as SystemScheme, shell });
++  return { theme, root, scheme, shell };
++}
++
++describe("effectiveTheme", () => {
++  it.each<[Theme, Effective, Effective]>([
++    ["system", "light", "light"],
++    ["system", "dark", "dark"],
++    ["light", "dark", "light"],
++    ["light", "light", "light"],
++    ["dark", "light", "dark"],
++    ["dark", "dark", "dark"],
++  ])("%s over a %s system shows %s", (choice, system, want) => {
++    expect(effectiveTheme(choice, system)).toBe(want);
++  });
++});
++
++describe("ThemeState", () => {
++  afterEach(() => {
++    localStorage.clear();
++    vi.restoreAllMocks();
++  });
++
++  it("defaults to System, in the system's appearance, and tells the shell", () => {
++    for (const dark of [false, true]) {
++      const { theme, root, shell } = themeWith({ dark });
++      expect(theme.choice).toBe("system");
++      expect(theme.effective).toBe(dark ? "dark" : "light");
++      expect(root.dataset.theme).toBe(dark ? "dark" : "light");
++      expect(shell.theme).toBe("system");
++    }
++  });
++
++  it("starts with a stored choice applied", () => {
++    const { theme, root, shell } = themeWith({ dark: false, stored: "dark" });
++    expect(theme.choice).toBe("dark");
++    expect(root.dataset.theme).toBe("dark");
++    expect(shell.theme).toBe("dark");
++  });
++
++  it.each(["sepia", "Dark", ""])("falls back to System for a stored %j", (stored) => {
++    const { theme, root } = themeWith({ dark: true, stored });
++    expect(theme.choice).toBe("system");
++    expect(root.dataset.theme).toBe("dark");
++  });
++
++  it("falls back to System when storage can't be read", () => {
++    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
++      throw new Error("denied");
++    });
++    const { theme } = themeWith({ dark: false });
++    expect(theme.choice).toBe("system");
++  });
++
++  it("choose applies, saves and tells the shell at once", () => {
++    const { theme, root, shell } = themeWith({ dark: false });
++    expect(theme.choose("dark")).toBe(true);
++    expect(theme.choice).toBe("dark");
++    expect(root.dataset.theme).toBe("dark");
++    expect(localStorage.getItem(THEME_PREF)).toBe("dark");
++    expect(shell.theme).toBe("dark");
++    expect(theme.choose("system")).toBe(true);
++    expect(root.dataset.theme).toBe("light");
++    expect(localStorage.getItem(THEME_PREF)).toBe("system");
++    expect(shell.theme).toBe("system");
++  });
++
++  it("choose of the current choice changes nothing", () => {
++    const { theme, shell } = themeWith({ dark: false, stored: "light" });
++    shell.theme = undefined;
++    const save = vi.spyOn(Storage.prototype, "setItem");
++    expect(theme.choose("light")).toBe(false);
++    expect(save).not.toHaveBeenCalled();
++    expect(shell.theme).toBeUndefined();
++  });
++
++  it("still applies a choice that can't be saved", () => {
++    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
++      throw new Error("full");
++    });
++    const { theme, root } = themeWith({ dark: false });
++    expect(theme.choose("dark")).toBe(true);
++    expect(root.dataset.theme).toBe("dark");
++  });
++
++  it("follows the system live under System, and not under a forced theme", () => {
++    const { theme, root, scheme } = themeWith({ dark: false });
++    scheme.flip(true);
++    expect(theme.system).toBe("dark");
++    expect(root.dataset.theme).toBe("dark");
++    theme.choose("light");
++    scheme.flip(false);
++    scheme.flip(true);
++    expect(root.dataset.theme).toBe("light");
++    theme.choose("system");
++    expect(root.dataset.theme).toBe("dark");
++  });
++
++  it("trusts the shell over the webview once the shell has spoken", () => {
++    const { theme, root, scheme, shell } = themeWith({ dark: false });
++    shell.systemTheme(true);
++    expect(theme.system).toBe("dark");
++    expect(root.dataset.theme).toBe("dark");
++    // A forced window makes the webview's query report the forced value: ignored now.
++    theme.choose("light");
++    scheme.flip(false);
++    theme.choose("system");
++    expect(root.dataset.theme).toBe("dark");
++    shell.systemTheme(false);
++    expect(root.dataset.theme).toBe("light");
++  });
++
++  it("destroy stops listening to both sources", () => {
++    const { theme, root, scheme, shell } = themeWith({ dark: false });
++    theme.destroy();
++    expect(scheme.listening).toBe(0);
++    shell.systemTheme(true);
++    expect(root.dataset.theme).toBe("light");
++  });
++});
+diff --git a/ui/src/lib/theme.ts b/ui/src/lib/theme.ts
+new file mode 100644
+index 0000000..5b8b4a1
+--- /dev/null
++++ b/ui/src/lib/theme.ts
+@@ -0,0 +1,37 @@
++/**
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++// The app's theme choice (ADR 0027): plain types and the pure rule, shared by the shell seam and
++// the theme state.
++
++/** What the user picked: follow macOS, or force light or dark. */
++export type Theme = "system" | "light" | "dark";
++/** What the window shows. */
++export type Effective = "light" | "dark";
++
++/** The choices, in menu order. */
++export const THEMES: readonly Theme[] = ["system", "light", "dark"];
++/** Each choice's name, as the menu shows it. */
++export const THEME_NAMES: Record<Theme, string> = {
++  system: "System",
++  light: "Light",
++  dark: "Dark",
++};
++
++/** The theme the window shows: the choice, or the system's for "system". */
++export function effectiveTheme(choice: Theme, system: Effective): Effective {
++  return choice === "system" ? system : choice;
++}
+diff --git a/ui/src/styles/tokens.css b/ui/src/styles/tokens.css
+index 2f71b2d..e18209e 100644
+--- a/ui/src/styles/tokens.css
++++ b/ui/src/styles/tokens.css
+@@ -107,34 +107,41 @@
+   color-scheme: light dark;
+ }
+ 
+-@media (prefers-color-scheme: dark) {
+-  :root {
+-    --bg: #141416;
+-    --surface: #202024;
+-    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+-    --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+-    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+-    --surface-weekend: #1b1b1e;
+-    --surface-hover: rgb(255 255 255 / 4.5%);
+-    --surface-selected: rgb(255 122 69 / 13%);
+-    --chip: rgb(255 255 255 / 7%);
+-    --text: #f4f4f5;
+-    --text-muted: #8b8b94;
+-    --text-faint: #55555c;
+-    --separator: rgb(255 255 255 / 8%);
+-    --accent: #ff7a45;
+-    --done-check: #d68061;
+-    --mark: rgb(255 122 69 / 28%);
+-    --focus: rgb(255 122 69 / 50%);
+-    --notice: #8b8b94;
+-    --error: #ff6b61;
+-    --error-bg: rgb(255 107 97 / 12%);
+-    --priority-low: #6b6b73;
+-    --priority-med: #f2b33d;
+-    --priority-high: #ff6b5e;
+-    --link-blocked: #fb7185;
+-    --link-linked: #6ea8fe;
+-  }
++/*
++  The theme the window shows (ADR 0027): ThemeState sets data-theme on the root from the user's
++  choice, or from the macOS appearance for System. color-scheme follows, so the native controls do.
++*/
++:root[data-theme="light"] {
++  color-scheme: light;
++}
++
++:root[data-theme="dark"] {
++  --bg: #141416;
++  --surface: #202024;
++  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
++  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
++  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
++  --surface-weekend: #1b1b1e;
++  --surface-hover: rgb(255 255 255 / 4.5%);
++  --surface-selected: rgb(255 122 69 / 13%);
++  --chip: rgb(255 255 255 / 7%);
++  --text: #f4f4f5;
++  --text-muted: #8b8b94;
++  --text-faint: #55555c;
++  --separator: rgb(255 255 255 / 8%);
++  --accent: #ff7a45;
++  --done-check: #d68061;
++  --mark: rgb(255 122 69 / 28%);
++  --focus: rgb(255 122 69 / 50%);
++  --notice: #8b8b94;
++  --error: #ff6b61;
++  --error-bg: rgb(255 107 97 / 12%);
++  --priority-low: #6b6b73;
++  --priority-med: #f2b33d;
++  --priority-high: #ff6b5e;
++  --link-blocked: #fb7185;
++  --link-linked: #6ea8fe;
++  color-scheme: dark;
+ }
+ 
+ @media (prefers-reduced-motion: reduce) {
