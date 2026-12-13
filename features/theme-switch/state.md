@@ -29,3 +29,4 @@ updated: 2026-12-13
 - 2026-12-13 review: round 1 DONE (combined + security/ux/ui; 4 minor deferred)
 - 2026-12-13 learn: start
 - 2026-12-13 learn: done (all 8 candidates promoted)
+- 2026-12-13 done: PR https://github.com/nacx/dayplan/pull/60 (live native checks still with the user)
