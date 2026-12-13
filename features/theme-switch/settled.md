@@ -1,0 +1,5 @@
+- [spec] Three choices: System / Light / Dark, default System (no change for users who never touch it) — user choice.
+- [spec] Entry point is a visible in-app control only; NO keyboard shortcut and no macOS menu item — user reversed the shortcut in the second batch ("no keyboard based switch"). Placement/form comes from the 3 design options.
+- [spec] The native window (backdrop, title bar inset, traffic lights) follows the chosen theme live, with no restart — user choice; a forced theme on a mismatched vibrancy backdrop is not acceptable.
+- [spec] Choice persists locally with the other UI prefs and is applied before the window is shown (no flash of the wrong theme) — user choice.
+- [spec] Feedback: the change is its own feedback, except that choosing System shows a brief transient "Theme: System" label in the existing notice style (no modal) — user choice.
