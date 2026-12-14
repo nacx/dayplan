@@ -100,9 +100,13 @@
   --priority-low: #a1a1aa;
   --priority-med: #d99a0b;
   --priority-high: #d33a2c;
-  /* Link glyphs: rose for blocked (apart from --priority-high and --error) and blue for linked. */
+  /*
+    Link glyphs: rose for blocked (apart from --priority-high and --error) and, for linked, an
+    orange of the accent's family, deeper than it so it stays readable on a selected row (whose
+    tint is the accent) and apart from the accent of the faint, hovered glyph.
+  */
   --link-blocked: #e11d48;
-  --link-linked: #2563eb;
+  --link-linked: #d9480f;
 
   color-scheme: light dark;
 }
@@ -140,7 +144,7 @@
   --priority-med: #f2b33d;
   --priority-high: #ff6b5e;
   --link-blocked: #fb7185;
-  --link-linked: #6ea8fe;
+  --link-linked: #fd8c4e;
   color-scheme: dark;
 }
 
