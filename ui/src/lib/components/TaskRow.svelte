@@ -20,8 +20,9 @@
   its priority dot right after it (a click cycles it; with no priority, a faint empty ring; an
   inert slot of the same size while the title is edited, so the title never moves), the title
   (edited in place, matches of a filter marked), a carried-over glyph when it is from an earlier
-  day, a link glyph (a button, rose when blocked, blue when linked, and faint on the row the user
-  is on when it has no links, that opens or closes the link popover on the row), a quiet tag
+  day, a link glyph (a button: a rose no-entry sign when blocked, an accent hop between two tasks
+  when linked, and a faint chain on the row the user is on when it has no links, that opens or
+  closes the link popover on the row), a quiet tag
   naming the status when in progress, waiting or Blocked (a waiting or Blocked tag is a button
   that asks for the status picker), the status's note after it (alone for To do and Done; muted,
   truncated, dimmed on a completed task, its full text on hover and in the tag's description; a
@@ -864,6 +865,13 @@
             <svg viewBox="0 0 14 14" aria-hidden="true">
               <circle cx="7" cy="7" r="4.75" /><path d="M3.65 10.35l6.7-6.7" />
             </svg>
+          {:else if linked}
+            <!-- A hop: an arc from this task to the one it is linked with. -->
+            <svg viewBox="0 0 14 14" aria-hidden="true">
+              <circle cx="3" cy="10.5" r="1.5" /><circle cx="11" cy="10.5" r="1.5" /><path
+                d="M3 9a4 4 0 0 1 8 0"
+              />
+            </svg>
           {:else}
             <svg viewBox="0 0 14 14" aria-hidden="true">
               <path
@@ -1570,7 +1578,7 @@
   .row.done .priority:not(.empty) circle {
     opacity: 0.5;
   }
-  /* Link glyphs: rose when an unfinished task blocks it, blue for any other live link. */
+  /* Link glyphs: rose when an unfinished task blocks it, the accent for any other live link. */
   .link.blocked {
     color: var(--link-blocked);
   }
