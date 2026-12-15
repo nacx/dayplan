@@ -293,11 +293,12 @@
   {/if}
   <!--
     The empty area below the rows adds a task to the day (`n` is the keyboard equivalent); a task
-    dropped on it, or on "+N more", goes to the end of the day.
+    dropped on it, or on "+N more", goes to the end of the day. Hovering it hints where the line
+    opens, but not on a card with "+N more": the line opens above that button, the area is below.
   -->
   <AddArea
     open={onaddopen}
-    hint={false}
+    hint={!adding && !over}
     min={month ? "tight" : "gap"}
     fit
     drop={dayDropTarget({ day: () => key })}

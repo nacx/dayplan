@@ -85,7 +85,58 @@
   .tight {
     min-height: var(--space-2);
   }
+  /*
+    The hint: the new-task line's shape (NewTaskLine's row, form and plus), so a click turns it
+    into the line in the same place. Faint text, the plus in the accent; it fades in, and goes at
+    once when the pointer leaves.
+  */
   .ghost {
     display: none;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 8px var(--space-3);
+    line-height: var(--line);
+    color: var(--text-faint);
+  }
+  .plus {
+    display: flex;
+    flex: none;
+    width: 17px;
+    height: var(--glyph);
+    margin-right: calc(var(--glyph) + var(--space-3));
+    color: var(--accent);
+  }
+  svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  @media (hover: hover) {
+    .area.hint:not(.fit):hover .ghost {
+      display: flex;
+      animation: show var(--motion-fast) var(--ease);
+    }
+    /*
+      A cell's area is a size container: the hint shows only where it fits (its own height: the
+      padding and one line, in the cell's font).
+    */
+    .fit {
+      container-type: size;
+    }
+    @container (min-height: calc(16px + 1.45em)) {
+      .area.hint:hover .ghost {
+        display: flex;
+        animation: show var(--motion-fast) var(--ease);
+      }
+    }
+  }
+  @keyframes show {
+    from {
+      opacity: 0;
+    }
   }
 </style>

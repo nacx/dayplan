@@ -101,9 +101,10 @@ function ghost(area: Locator): Locator {
 
 /** The plus of the option holding the new-task line inside `scope` (the list, or a cell). */
 function linePlus(scope: Locator): Locator {
+  // `has` is queried inside each option, so it is rooted at the page, not at `scope`.
   return scope
     .getByRole("option")
-    .filter({ has: newTasks(scope) })
+    .filter({ has: newTasks(scope.page()) })
     .locator(".plus");
 }
 
@@ -701,6 +702,10 @@ test("AC-14: week columns show the hover hint", async ({ page }) => {
   await open(page);
   await page.keyboard.press("w");
   await expectTitles(cellRows(page, THU), ["Existing"]);
+  // Thursday is the focused (wide) column first: a click on another column focuses its day,
+  // which widens it, so its line opens a few pixels aside (settled: accepted week behaviour).
+  await cell(page, THU).locator("button.day").click();
+  await settled(page);
   const area = cellArea(page, THU);
   const hint = ghost(area);
   await expect(area).toHaveCount(1);
