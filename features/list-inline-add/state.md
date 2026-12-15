@@ -4,7 +4,7 @@ title: Add a task in place by clicking below the last task in the list view
 source: "in the list view, I want a similar behavior as in the Week or calendar views: when clicking int he list view below the last task, I want to eba ble to add a new task in-place"
 size: small
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: list-inline-add
 base: f49bbf0f202cb47180969f5ee57a439c9ee69981
@@ -30,3 +30,4 @@ updated: 2026-12-15
 - 2026-12-15 review: r1 FIX (FX-1 test the fit path; TEST-2, ARCH-1/UI-1, CONS-1 deferred)
 - 2026-12-15 review: r1 fix 01a3f53 (FX-1 test + mutation-checked; geometry comments)
 - 2026-12-15 review: r2 DONE (2 rounds); deferred TEST-2, CONS-1
+- 2026-12-15 learn: promoted AddArea + focus.ts (abstractions), focus debt row (conventions), negative-tests/e2e-pitfalls lesson (learnings); dropped Svelte children gotcha, hint geometry rule
