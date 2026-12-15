@@ -24,9 +24,10 @@
 -->
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Attachment } from "svelte/attachments";
   import { shake } from "../motion";
-  import { focusEnd } from "../focus";
+  // The line can show up again below another row (Tab, Shift+Tab): the caret goes back to the end
+  // of what was typed (focusOnMount).
+  import { focusEnd, focusOnMount } from "../focus";
   import { MAX_TITLE_LEN } from "../stores/tasks.svelte";
 
   let {
@@ -70,13 +71,6 @@
     draft = "";
     if (title.trim()) onsubmit(title);
   }
-
-  // The line can show up again below another row (Tab, Shift+Tab): the caret goes back to the end
-  // of what was typed.
-  const focusOnMount: Attachment<HTMLInputElement> = (el) => {
-    el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
-  };
 </script>
 
 <li bind:this={row} class="row new" class:d1={nested} role="option" aria-selected="true">
