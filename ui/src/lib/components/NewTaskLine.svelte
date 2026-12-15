@@ -109,6 +109,7 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  /* AddArea's hover hint copies this row's and the plus's geometry: change them together. */
   .row {
     padding: 8px var(--space-3);
     border-radius: var(--radius-row);

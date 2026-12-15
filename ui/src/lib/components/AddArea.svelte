@@ -122,7 +122,8 @@
     }
     /*
       A cell's area is a size container: the hint shows only where it fits (its own height: the
-      padding and one line, in the cell's font).
+      padding and one line, in the cell's font). Container conditions can't read var(): 16px is
+      NewTaskLine's vertical padding and 1.45 is --line (tokens.css); keep them in step.
     */
     .fit {
       container-type: size;
