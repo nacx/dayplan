@@ -1,0 +1,5 @@
+- [spec] Click target is all the empty space from below the last row to the bottom of the list area (like the week column's filler) — user, matches week view and is easy to hit.
+- [spec] On an empty day, a click in the empty list area (including the empty-state message) opens the line; the message hides while the line is open — user.
+- [spec] While the `/` text filter is active, a click below the rows does nothing (a non-matching task would vanish); the priority filter still allows it and the task takes the filter's level, as in the week view — user.
+- [spec] The line opens after the last visible block whatever its status (done tasks shown or fading included); the task is a new top-level task at the end of the day — user.
+- [spec] Defaults taken from the existing week/list line (not asked): line stays open and chains adds in order, Esc or blur with an empty draft closes it, `n` and the bar are unchanged, Enter on the last row's title edit still focuses the bar — conductor, mirrors existing behavior.
