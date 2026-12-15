@@ -11,7 +11,7 @@ base: f49bbf0f202cb47180969f5ee57a439c9ee69981
 slice: 2
 review_round: 2
 max_rounds: 5
-pr:
+pr: https://github.com/nacx/dayplan/pull/63
 created: 2026-12-15
 updated: 2026-12-15
 ---
@@ -31,3 +31,4 @@ updated: 2026-12-15
 - 2026-12-15 review: r1 fix 01a3f53 (FX-1 test + mutation-checked; geometry comments)
 - 2026-12-15 review: r2 DONE (2 rounds); deferred TEST-2, CONS-1
 - 2026-12-15 learn: promoted AddArea + focus.ts (abstractions), focus debt row (conventions), negative-tests/e2e-pitfalls lesson (learnings); dropped Svelte children gotcha, hint geometry rule
+- 2026-12-15 done: PR https://github.com/nacx/dayplan/pull/63
