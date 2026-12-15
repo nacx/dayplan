@@ -5,7 +5,7 @@ source: "in the list view, I want a similar behavior as in the Week or calendar 
 size: small
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: list-inline-add
 base: f49bbf0f202cb47180969f5ee57a439c9ee69981
 slice:
@@ -20,3 +20,4 @@ updated: 2026-12-15
 - 2026-12-15 spec: gate approved (12 ACs, size small, lean)
 - 2026-12-15 design: user picked prototype option B and extended the hint to week/month; spec amended (AC-13, AC-14)
 - 2026-12-15 design: gate approved (AddArea extract, option B hint in all views, no ADR)
+- 2026-12-15 plan: gate approved (4 slices, lean)
