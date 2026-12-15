@@ -1,0 +1,6 @@
+- [slice 0] AddArea, focus.ts and NewTaskLine.focus() created as designed; AddArea's ghost is display:none until slice 2. Acceptance README generated from spec ACs.
+- [slice E1] DayCell's .space → AddArea (hint=false until slice 2); NewTaskLine uses focus.ts focusOnMount. Popovers' focusOnMount copies left (no caret body).
+- [slice 1] AC-8 e2e: added `await settled(page)` before clicking below tomorrow's message — the test measured the click point while the day was still sliding in (the click landed outside the list). Not a weakening: same assertions; it now waits for the slide like other day-change specs.
+- [slice 1] TaskList: end-of-day line = {parent: null} (lineAtEnd), rendered after the each; openEnd/endKeydown; indentLine outdent returns to the end form from the last block; ScrollRegion fill + PageTrack fill.
+- [slice 2] Hint CSS in AddArea: display:none until `.hint:hover` (list, `:not(.fit)`) or, in cells (`fit`, size container), inside `@container (min-height: calc(16px + 1.45em))`; fade-in keyframes at --motion-fast. DayCell hint={!adding && !over}.
+- [slice 2] Test fixes (no assertion weakened): `linePlus` used a scope-rooted locator as `has:` (queried inside each option, never matched) → page-rooted; AC-14 week test focuses Thursday first (user decision, settled.md).

@@ -1,0 +1,64 @@
+diff --git a/test/e2e/list-inline-add.spec.ts b/test/e2e/list-inline-add.spec.ts
+index 99695ef..1631a50 100644
+--- a/test/e2e/list-inline-add.spec.ts
++++ b/test/e2e/list-inline-add.spec.ts
+@@ -776,3 +776,33 @@ test("AC-14: month cards show the hover hint where it fits", async ({ page }) =>
+   await page.mouse.move(f.x + f.width / 2, f.y + Math.max(1, f.height / 2));
+   expect(await drawn(ghost(full))).toBe(false);
+ });
++
++// AC-14 (edge case): a cell with no "+N more" whose empty area is shorter than the hint shows no
++// hint on hover (the fit check), and a click there still opens that day's line.
++test("AC-14: a cell too short for the hint shows none, and its click still adds", async ({
++  page,
++}) => {
++  for (let i = 1; i <= 30; i++) await seedTask(page, `T${i}`, THU);
++  await open(page);
++  await page.keyboard.press("w");
++  await expect(cellRows(page, THU)).toHaveCount(30);
++  await cell(page, THU).locator("button.day").click();
++  await settled(page);
++
++  // The week column scrolls: the area after its 30 rows is at its least height.
++  const area = cellArea(page, THU);
++  await area.scrollIntoViewIfNeeded();
++  await settled(page);
++  const a = await box(area);
++  // The hint's own height: the line's padding and one line in the cell's font.
++  const needed = await area.evaluate((e) => 16 + 1.45 * parseFloat(getComputedStyle(e).fontSize));
++  expect(a.height).toBeLessThan(needed);
++  expect(a.height).toBeGreaterThan(0);
++
++  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
++  await settled(page);
++  expect(await drawn(ghost(area))).toBe(false);
++
++  await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2);
++  await expect(cell(page, THU).getByRole("textbox", { name: "New task" })).toBeFocused();
++});
+diff --git a/ui/src/lib/components/AddArea.svelte b/ui/src/lib/components/AddArea.svelte
+index 3ce1c25..6ed2556 100644
+--- a/ui/src/lib/components/AddArea.svelte
++++ b/ui/src/lib/components/AddArea.svelte
+@@ -122,7 +122,8 @@
+     }
+     /*
+       A cell's area is a size container: the hint shows only where it fits (its own height: the
+-      padding and one line, in the cell's font).
++      padding and one line, in the cell's font). Container conditions can't read var(): 16px is
++      NewTaskLine's vertical padding and 1.45 is --line (tokens.css); keep them in step.
+     */
+     .fit {
+       container-type: size;
+diff --git a/ui/src/lib/components/NewTaskLine.svelte b/ui/src/lib/components/NewTaskLine.svelte
+index b339468..d359962 100644
+--- a/ui/src/lib/components/NewTaskLine.svelte
++++ b/ui/src/lib/components/NewTaskLine.svelte
+@@ -109,6 +109,7 @@
+     stroke-linecap: round;
+     stroke-linejoin: round;
+   }
++  /* AddArea's hover hint copies this row's and the plus's geometry: change them together. */
+   .row {
+     padding: 8px var(--space-3);
+     border-radius: var(--radius-row);

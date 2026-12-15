@@ -80,5 +80,5 @@ e2e specs, use `E2E_ARGS=list-inline-add.spec.ts` (never a bare slug).
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |---|---|
-| AC-1 … AC-12 | 1 |
-| AC-13, AC-14 | 2 |
+| AC-1 … AC-12 | 1 ✓ 13ca365 |
+| AC-13, AC-14 | 2 ✓ 475e6c2 |
