@@ -16,7 +16,8 @@ the same gesture.
 
 ## Non-goals
 - No change to the bar at the top, to `n`, to Enter/Tab behavior, or to the line's own keys.
-- No change to the week/month views.
+- ~~No change to the week/month views.~~ Amended at design (user): the hover hint (AC-13) also goes on
+  the week and month cells' empty area (AC-14); their click behavior is unchanged.
 - No new fields on the line (title only), no API or data change.
 - Dropping a dragged task on the empty space below the list (the week cell's filler is also a drop
   target) is out of scope.
@@ -50,6 +51,16 @@ the same gesture.
   focused, below the new task. Enter with a blank title adds nothing. Esc closes the line (when empty)
   and returns focus to the list. A blur with an empty draft closes it; a blur with text typed keeps it.
   ↑ from the line moves to the last row, as in the existing line.
+- **Hover hint** (chosen at design, option B of the prototype). While the pointer is over the
+  clickable empty area, a faint "+ Add a task" row shows exactly where the line will open (directly
+  below the last row), with the plus in the accent color; it disappears when the pointer leaves. A
+  click turns it into the real line in the same place. It never shows while the line is open, while
+  the click would do nothing (the `/` text filter), or where the empty area is too short to hold it.
+  It is a pointer hint only: not focusable and not announced. On an empty day it shows under the
+  empty-state message.
+- **Same hint in the week and month views.** The empty area of each week column and month card shows
+  the same hover hint, in the same rules (not while that day's line is open, not where it doesn't fit).
+  What a click there does is unchanged.
 - **Repeated click.** A click below the rows while the line is already open there keeps the line open
   and focuses it, keeping any text typed; it never opens a second line.
 
@@ -94,6 +105,17 @@ the same gesture.
   Given the list view, When the user adds through the bar, presses `n`, or presses Enter on the last row's
   title edit, Then each behaves as before (the bar adds at the end; `n` and Enter on the last row focus the bar).
 
+- **AC-13** Hover hint in the list
+  Given the list shows a day with tasks and no filter, When the pointer moves over the empty space below
+  the last task, Then a "+ Add a task" hint shows directly below the last row, and it is gone when the
+  pointer leaves; When the user clicks there, Then the new-task line opens where the hint was (same
+  left edge and top). Given the `/` text filter is active, or the line is open, Then no hint shows on hover.
+- **AC-14** Hover hint in the week and month views
+  Given the week view, When the pointer moves over a day column's empty area, Then the same
+  "+ Add a task" hint shows below that day's last row, and a click opens that day's line in its place;
+  the same holds for a month card whose empty area is tall enough; while that day's line is open, no
+  hint shows in its cell.
+
 ## Edge cases & errors
 - Title edit open when clicking below → committed first (Behavior → Opening); covered by the existing
   blur-commit behavior, exercised in AC-1's path, not a separate AC.
@@ -101,7 +123,8 @@ the same gesture.
 - Carried-over tasks at the top of today → don't affect "the end"; the new task goes after the day's last task (AC-3).
 - Long title → the line's existing max length applies; unchanged.
 - Add failure (store error) → handled as any add today; unchanged.
-- Drag-and-drop onto the empty area → out of scope (Non-goals).
+- Drag-and-drop onto the empty area → out of scope (Non-goals); the hint is a hover hint, not a drop indicator.
+- A month card or busy week column whose empty area is shorter than the hint → no hint (AC-14); the click still works as before.
 
 ## Open questions
 None.

@@ -1,0 +1,289 @@
+<title>List Click-to-Add Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Layout: a control strip above one dayplan window mock; the option switch changes only the
+     empty area's hover treatment. Tokens are copied from ui/src/styles/tokens.css. */
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --text-xs: 11.5px; --text-sm: 13px; --text-md: 14px; --text-lg: 18px; --line: 1.45;
+    --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+    --radius: 6px; --radius-row: 8px; --radius-bar: 14px; --glyph: 14px; --glyph-stroke: 1.5px; --indent: 27px;
+    --motion-fast: 120ms; --motion: 160ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+    --bg: #f4f4f5; --surface: #ffffff;
+    --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+    --surface-hover: rgb(0 0 0 / 3.5%); --surface-selected: rgb(242 84 27 / 9%);
+    --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: rgb(0 0 0 / 8%);
+    --accent: #f2541b; --done-check: #c55e3c; --focus: rgb(242 84 27 / 45%);
+    --priority-med: #d99a0b; --frame: #d4d4d8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141416; --surface: #202024;
+      --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+      --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+      --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+      --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+      --priority-med: #f2b33d; --frame: #3a3a40; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141416; --surface: #202024;
+    --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+    --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061; --focus: rgb(255 122 69 / 50%);
+    --priority-med: #f2b33d; --frame: #3a3a40; color-scheme: dark;
+  }
+  @media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+  body.reduce { --motion-fast: 0ms; --motion: 0ms; }
+
+  body {
+    background: var(--bg); color: var(--text); font: var(--text-md) / var(--line) var(--font);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-4) var(--space-6);
+  }
+  .wrap { max-width: 760px; margin: 0 auto; display: grid; gap: var(--space-4); }
+  h1 { font-size: var(--text-lg); margin: 0; }
+  .lede { margin: 0; color: var(--text-muted); font-size: var(--text-sm); max-width: 65ch; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); align-items: center; font-size: var(--text-sm); }
+  .seg { display: inline-flex; background: var(--surface); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--separator); padding: 2px; gap: 2px; flex-wrap: wrap; }
+  .seg button { all: unset; cursor: pointer; padding: 3px 10px; border-radius: 4px; color: var(--text-muted); }
+  .seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--text); }
+  .seg button:focus-visible { outline: 2px solid var(--focus); }
+  .label { color: var(--text-muted); }
+
+  .why { background: var(--surface); border-radius: var(--radius-row); padding: var(--space-3) var(--space-4); box-shadow: 0 0 0 1px var(--separator); font-size: var(--text-sm); }
+  .why h2 { font-size: var(--text-md); margin: 0 0 var(--space-1); }
+  .why ul { margin: 0; padding-left: 18px; color: var(--text-muted); }
+
+  /* The window mock: App's main is a window-high column, the list region fills what is left. */
+  .window { border-radius: 12px; box-shadow: 0 0 0 1px var(--frame), 0 20px 50px -20px rgb(0 0 0 / 35%); background: var(--bg); overflow: hidden; }
+  .chrome { height: 28px; display: flex; gap: 7px; align-items: center; padding: 0 12px; }
+  .chrome i { width: 11px; height: 11px; border-radius: 50%; background: var(--frame); }
+  main { height: 480px; display: flex; flex-direction: column; padding: 0 var(--space-4) 36px; max-width: 720px; margin: 0 auto; box-sizing: border-box; }
+  .bar { flex: none; display: flex; align-items: center; gap: var(--space-3); background: var(--surface); border-radius: var(--radius-bar); box-shadow: var(--bar-shadow); padding: 9px 14px; margin-bottom: var(--space-4); }
+  .bar input { all: unset; flex: 1; min-width: 0; }
+  .bar input::placeholder { color: var(--text-faint); }
+  .head { flex: none; display: flex; align-items: baseline; gap: 10px; padding: 0 var(--space-3) var(--space-2); margin-bottom: var(--space-1); border-bottom: 1px solid var(--separator); }
+  .head h2 { font-size: var(--text-lg); margin: 0; }
+  .head span { color: var(--text-muted); font-size: var(--text-sm); }
+
+  .region { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 0 var(--space-1); margin: 0 calc(-1 * var(--space-1)); overscroll-behavior: contain; }
+  ul.list { list-style: none; margin: 0; padding: 0; flex: none; }
+  .row { position: relative; padding: 8px var(--space-3); border-radius: var(--radius-row); display: flex; align-items: center; gap: var(--space-3); cursor: default; }
+  .row:hover { background: var(--surface-hover); }
+  .row.selected { background: var(--surface-selected); }
+  .row.selected::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .row.d1 { padding-left: calc(var(--space-3) + var(--indent)); }
+  .check { flex: none; width: 17px; height: 17px; box-sizing: border-box; border: var(--glyph-stroke) solid var(--text-faint); border-radius: 5px; display: grid; place-items: center; }
+  .done .check { background: var(--done-check); border-color: var(--done-check); }
+  .done .check::after { content: ""; width: 7px; height: 4px; border: 1.6px solid var(--surface); border-top: 0; border-right: 0; transform: translate(0, -1px) rotate(-45deg); }
+  .done .title { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--text-faint); }
+  .prio { flex: none; width: var(--glyph); display: grid; place-items: center; }
+  .prio b { width: 6px; height: 6px; border-radius: 50%; background: var(--priority-med); }
+  .title { flex: 1; min-width: 0; }
+
+  /* NewTaskLine, as in the app. */
+  .new { background: var(--surface-selected); }
+  .new form { display: flex; align-items: center; gap: var(--space-3); flex: 1; }
+  .plus { display: flex; flex: none; width: 17px; height: var(--glyph); margin-right: calc(var(--glyph) + var(--space-3)); color: var(--accent); }
+  .plus svg, .ghost svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6px; stroke-linecap: round; }
+  .new input { all: unset; flex: 1; min-width: 0; color: var(--text); }
+  .new input::placeholder { color: var(--text-muted); }
+
+  /* The empty area below the rows: the click target (the new filler). */
+  .space { flex: 1 0 auto; min-height: 37px; position: relative; display: flex; flex-direction: column; }
+  .empty { margin: var(--space-4) 0; text-align: center; color: var(--text-muted); }
+
+  /* The ghost row: the line's shape, shown by options B and C only. */
+  .ghost { display: none; align-items: center; gap: var(--space-3); padding: 8px var(--space-3); border-radius: var(--radius-row); color: var(--text-faint); transition: opacity var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease); }
+  .ghost .g { display: flex; flex: none; width: 17px; height: var(--glyph); margin-right: calc(var(--glyph) + var(--space-3)); }
+
+  /* A: no hint at all, like the week view. */
+  .opt-a .space { cursor: default; }
+  /* B: the ghost appears only while the pointer is over the empty area. */
+  .opt-b .ghost { display: flex; opacity: 0; }
+  .opt-b .space:hover .ghost { opacity: 1; }
+  .opt-b .space:hover .ghost .g { color: var(--accent); }
+  /* C: the ghost is always there, faint; hover warms it to the line's tint. */
+  .opt-c .ghost { display: flex; opacity: 0.75; }
+  .opt-c .space:hover .ghost { opacity: 1; background: var(--surface-hover); color: var(--text-muted); }
+  .opt-c .space:hover .ghost .g { color: var(--accent); }
+  /* While the line is open, or the text filter is on, there is no ghost. */
+  .lineopen .ghost, .filtering .ghost { display: none !important; }
+  .filtering .space { cursor: default; }
+  /* An empty day: the message sits in the area; B and C show the ghost under it. */
+</style>
+
+<div class="wrap">
+  <h1>Click below the last task to add one</h1>
+  <p class="lede">The same dayplan list in three versions. Only what the empty area below the tasks shows on hover changes. In all three, a click there opens the new-task line at the end of the day. Type and press Enter to add; the line stays for the next task. Esc, or leaving the line empty, closes it.</p>
+
+  <div class="controls">
+    <span class="seg" role="group" aria-label="Option">
+      <button id="o-a" data-opt="a" aria-pressed="true">A · No hint</button>
+      <button id="o-b" data-opt="b" aria-pressed="false">B · Ghost on hover</button>
+      <button id="o-c" data-opt="c" aria-pressed="false">C · Ghost always</button>
+    </span>
+    <span class="seg" role="group" aria-label="Day">
+      <button id="s-few" data-scn="few" aria-pressed="true">4 tasks</button>
+      <button id="s-long" data-scn="long" aria-pressed="false">Long list</button>
+      <button id="s-empty" data-scn="empty" aria-pressed="false">Empty day</button>
+      <button id="s-filter" data-scn="filter" aria-pressed="false">“/” filter on</button>
+    </span>
+    <span class="seg" role="group" aria-label="Theme">
+      <button id="t-light" data-theme-btn="light" aria-pressed="false">Light</button>
+      <button id="t-dark" data-theme-btn="dark" aria-pressed="false">Dark</button>
+    </span>
+    <span class="seg" role="group" aria-label="Motion">
+      <button id="m-reduce" data-reduce aria-pressed="false">Reduce motion</button>
+    </span>
+  </div>
+
+  <div class="why" id="why"></div>
+
+  <div class="window">
+    <div class="chrome"><i></i><i></i><i></i></div>
+    <main id="main" class="opt-a">
+      <div class="bar"><input id="barInput" placeholder="Add a task, or / to filter" aria-label="New task"></div>
+      <div class="head"><h2>Today</h2><span id="sub">Tue, Dec 15</span></div>
+      <div class="region" id="region">
+        <ul class="list" id="list" role="listbox" aria-label="Tasks"></ul>
+        <div class="space" id="space"></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+  const WHY = {
+    a: ["A · No hint (same as the week view)", [
+      "Nothing changes on hover. The click is learned, as in the week and month views, where the empty cell area works the same way.",
+      "Tenets: the most minimal option, and consistent across views. It's also the least discoverable: nothing says the area is clickable.",
+    ]],
+    b: ["B · Ghost line on hover", [
+      "Hovering the empty area shows a faint “+ Add a task” row exactly where the line will open, with the plus in the accent. A click turns it into the real line in place, so nothing moves.",
+      "Tenets: in place, and it shows where the task will go. The list stays as calm as A until the pointer is over the area. It differs a little from the week view, which has no hint.",
+    ]],
+    c: ["C · Ghost line always shown", [
+      "A faint “+ Add a task” row is always below the last task, and warms on hover. On an empty day it sits under the message.",
+      "Tenets: the most discoverable. It adds a permanent row of chrome to every list (polished, but less minimal) and repeats the bar's “Add a task” placeholder on screen.",
+    ]],
+  };
+  const SEED = {
+    few: [
+      { t: "Review the quarterly roadmap", p: 1 },
+      { t: "Write the release notes", sub: [{ t: "Collect merged PRs" }] },
+      { t: "Reply to Marta about the offsite" },
+      { t: "Book dentist appointment", done: true },
+    ],
+    long: Array.from({ length: 16 }, (_, i) => ({ t: ["Triage inbox", "Plan sprint goals", "Fix flaky e2e spec", "Pair on the store refactor", "Update the changelog", "Draft the design doc", "Review pull requests", "Prepare the demo"][i % 8] + (i >= 8 ? " (follow-up)" : ""), p: i % 5 === 0 ? 1 : 0, done: i === 15 })),
+    empty: [],
+    filter: [{ t: "Write the release notes" }, { t: "Update the release checklist" }],
+  };
+  let opt = "a", scn = "few", tasks = [], line = null, selected = null;
+  const $ = (id) => document.getElementById(id);
+  const svgPlus = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2.5v9M2.5 7h9"/></svg>';
+
+  function load() {
+    tasks = []; line = null; selected = null;
+    for (const s of SEED[scn]) {
+      tasks.push({ t: s.t, p: s.p, done: s.done, d: 0 });
+      for (const c of s.sub || []) tasks.push({ t: c.t, d: 1 });
+    }
+    $("barInput").value = scn === "filter" ? "/release" : "";
+    render();
+  }
+
+  function row(task, i) {
+    const li = document.createElement("li");
+    li.className = "row" + (task.d ? " d1" : "") + (task.done ? " done" : "") + (selected === i ? " selected" : "");
+    li.setAttribute("role", "option");
+    li.innerHTML = '<span class="check"></span><span class="prio">' + (task.p ? "<b></b>" : "") + '</span><span class="title"></span>';
+    li.querySelector(".title").textContent = task.t;
+    li.addEventListener("mousedown", (e) => { e.preventDefault(); closeIfEmpty(); selected = i; render(); });
+    return li;
+  }
+
+  function render() {
+    const main = $("main");
+    main.className = "opt-" + opt + (line ? " lineopen" : "") + (scn === "filter" ? " filtering" : "");
+    const list = $("list");
+    list.replaceChildren(...tasks.map(row));
+    if (line) {
+      const li = document.createElement("li");
+      li.className = "row new";
+      li.setAttribute("role", "option");
+      li.innerHTML = '<form><span class="plus">' + svgPlus + '</span><input id="lineInput" maxlength="500" placeholder="Add a task" aria-label="New task"></form>';
+      const input = li.querySelector("input");
+      input.value = line.draft;
+      input.addEventListener("input", () => (line.draft = input.value));
+      li.querySelector("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const title = input.value.trim();
+        line.draft = "";
+        if (title) { tasks.push({ t: title, d: 0 }); render(); scrollEnd(); } else input.value = "";
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { e.preventDefault(); input.blur(); }
+        if (e.key === "ArrowUp" && tasks.length) { e.preventDefault(); input.blur(); selected = tasks.length - 1; render(); }
+      });
+      input.addEventListener("blur", () => setTimeout(() => { if (line && !line.draft.trim() && document.activeElement?.id !== "lineInput") { line = null; render(); } }));
+      list.append(li);
+      requestAnimationFrame(() => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); });
+    }
+    const space = $("space");
+    space.replaceChildren();
+    if (!tasks.length && !line) {
+      const p = document.createElement("p");
+      p.className = "empty";
+      p.textContent = scn === "filter" ? "No matches." : "Nothing here yet. Type above to add your first task.";
+      space.append(p);
+    }
+    const ghost = document.createElement("div");
+    ghost.className = "ghost";
+    ghost.innerHTML = '<span class="g">' + svgPlus + "</span><span>Add a task</span>";
+    space.append(ghost);
+    $("sub").textContent = scn === "filter" ? "2 matches" : "Tue, Dec 15";
+  }
+
+  function closeIfEmpty() { if (line && !line.draft.trim()) line = null; }
+  function scrollEnd() { const r = $("region"); r.scrollTop = r.scrollHeight; }
+
+  $("space").addEventListener("click", () => {
+    if (scn === "filter") return; // AC-9: the text filter blocks it
+    selected = null;
+    if (!line) line = { draft: "" };
+    render();
+    scrollEnd();
+  });
+
+  document.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", () => {
+    opt = b.dataset.opt;
+    document.querySelectorAll("[data-opt]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    why(); render();
+  }));
+  document.querySelectorAll("[data-scn]").forEach((b) => b.addEventListener("click", () => {
+    scn = b.dataset.scn;
+    document.querySelectorAll("[data-scn]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    load();
+  }));
+  document.querySelectorAll("[data-theme-btn]").forEach((b) => b.addEventListener("click", () => {
+    document.documentElement.dataset.theme = b.dataset.themeBtn;
+    document.querySelectorAll("[data-theme-btn]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  }));
+  $("m-reduce").addEventListener("click", (e) => {
+    const on = document.body.classList.toggle("reduce");
+    e.currentTarget.setAttribute("aria-pressed", String(on));
+  });
+
+  function why() {
+    const [h, items] = WHY[opt];
+    $("why").innerHTML = "<h2></h2><ul></ul>";
+    $("why").querySelector("h2").textContent = h;
+    for (const it of items) { const li = document.createElement("li"); li.textContent = it; $("why").querySelector("ul").append(li); }
+  }
+  why(); load();
+</script>

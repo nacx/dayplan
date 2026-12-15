@@ -1,0 +1,2 @@
+- [design] [project] Svelte 5: a component's `children` snippet is defined whenever the tag has any content, even an `{#if}` that renders nothing; behaviour must key on an explicit prop, never `!children` — evidence: list-inline-add design r1 ARCH-1.
+- [design] [project] abstractions.md should list AddArea (empty area below a day's rows: click opens the line, hover ghost, optional drop target, container-query fit) beside dayDropTarget — evidence: list-inline-add design critique.
