@@ -56,6 +56,7 @@ import {
   seedWith,
   selectRow,
   test,
+  settled,
 } from "./fixtures";
 
 /** Every "New task" textbox: the bar first, then any new-task line. */
@@ -475,6 +476,7 @@ test("AC-8: a click on an empty day opens the line", async ({ page }) => {
   await page.keyboard.press("ArrowRight");
   const tomorrow = page.getByText("Nothing planned for tomorrow.");
   await expect(tomorrow).toBeVisible();
+  await settled(page); // the day slides in: measure where it settles
   await clickBelow(page, tomorrow, 120);
   await expect(line(page)).toBeFocused();
   await expect(listRows(page)).toHaveCount(1);

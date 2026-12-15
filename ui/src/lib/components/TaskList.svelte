@@ -84,6 +84,7 @@
   } from "../tree";
   import CommandBar from "./CommandBar.svelte";
   import LinkPopover from "./LinkPopover.svelte";
+  import AddArea from "./AddArea.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
   import PageTrack from "./PageTrack.svelte";
   import ReminderPopover from "./ReminderPopover.svelte";
@@ -201,9 +202,12 @@
   /**
    * The new-task line opened in the list (Enter on an edit), if any: a task typed there is added
    * right after task `after` (as the last subtask when unset) under `parent` (top-level when
-   * null). Tab and Shift+Tab on the line change where it goes before anything is added.
+   * null). With neither (a click below the rows), it adds at the end of the day, and shows after
+   * the last row. Tab and Shift+Tab on the line change where it goes before anything is added.
    */
   let line = $state<{ after?: string; parent: string | null } | null>(null);
+  /** The new-task line adds at the end of the day: it shows after the last row. */
+  const lineAtEnd = $derived(!!line && !line.after && !line.parent);
   /** What is typed on the new-task line: it stays when the line moves below another row. */
   let lineDraft = $state("");
   /** The new-task line, while it is open. */
@@ -790,7 +794,9 @@
       return;
     }
     if (outdent) {
-      line = { after: to, parent: null };
+      // Out of the last block it goes back to the end of the day, after any task not shown.
+      line =
+        blockEnd(rows, to) === tasks.at(-1)?.id ? { parent: null } : { after: to, parent: null };
       return;
     }
     expandFor(to);
@@ -809,6 +815,38 @@
     const { after, parent } = line;
     const id = add(title, after, parent ?? undefined);
     if (id) line = { after: id, parent };
+  }
+
+  /**
+   * A click below the rows: the new-task line at the end of the day, with what was typed on the
+   * line if it was open elsewhere; a line already there takes the focus back. Nothing is selected.
+   */
+  function openEnd() {
+    view.selectedId = null;
+    if (lineAtEnd) {
+      lineEl?.focus();
+      return;
+    }
+    line = { parent: null };
+  }
+
+  /**
+   * Keys on the new-task line at the end of the day: as on a line below the last row; with no
+   * rows, Esc leaves it (it closes, empty), Tab nudges and ↑/↓ have nowhere to go.
+   */
+  function endKeydown(e: KeyboardEvent) {
+    if (tasks.length > 0) {
+      lineKeydown(e, tasks.length - 1);
+      return;
+    }
+    if (e.isComposing) return;
+    if (e.key === "Tab") {
+      e.preventDefault();
+      lineEl?.nudge();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      (e.currentTarget as HTMLInputElement).blur();
+    }
   }
 
   function closeBelow() {
@@ -982,11 +1020,14 @@
 -->
 {#snippet page(dir: PageDir | 0)}
   {#if dir === 0}
-    <ScrollRegion>
+    <ScrollRegion fill>
       {@render list(reveal.rows(rows), day, true)}
-      {#if tasks.length === 0}
-        {@render empty(dayName)}
-      {/if}
+      <!-- The space below the rows opens the line at the end of the day; not while filtering. -->
+      <AddArea open={filter.filtering ? null : openEnd} hint={!filter.filtering && !line}>
+        {#if tasks.length === 0 && !line}
+          {@render empty(dayName)}
+        {/if}
+      </AddArea>
     </ScrollRegion>
   {:else if peekDay}
     <div class="peek">
@@ -1070,10 +1111,19 @@
         />
       {/if}
     {/each}
+    {#if isLive && lineAtEnd}
+      <NewTaskLine
+        bind:this={lineEl}
+        bind:draft={lineDraft}
+        onsubmit={submitBelow}
+        onkeydown={endKeydown}
+        onclose={closeBelow}
+      />
+    {/if}
   </ul>
 {/snippet}
 
-<PageTrack {pager} bind:live {page} />
+<PageTrack {pager} fill bind:live {page} />
 {#if linking.current && linkTask}
   <LinkPopover
     {store}
