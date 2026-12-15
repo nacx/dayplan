@@ -26,6 +26,7 @@
   import { tick } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { shake } from "../motion";
+  import { focusEnd } from "../focus";
   import { MAX_TITLE_LEN } from "../stores/tasks.svelte";
 
   let {
@@ -48,8 +49,14 @@
   } = $props();
 
   let row: HTMLLIElement;
+  let input: HTMLInputElement;
   /** The last nudge, so the next one can cancel it. */
   let shaking: Animation | undefined;
+
+  /** Focuses the line's field, the caret after what is typed (a second click below the list). */
+  export function focus() {
+    focusEnd(input);
+  }
 
   /** Shakes the line: a key had nothing to act on there. */
   export function nudge() {
@@ -81,6 +88,7 @@
       <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" /></svg>
     </span>
     <input
+      bind:this={input}
       bind:value={draft}
       maxlength={MAX_TITLE_LEN}
       placeholder="Add a task"
