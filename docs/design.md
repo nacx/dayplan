@@ -12,7 +12,10 @@ components use tokens, never raw values.
 - **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
   leading `/` filters the list in place. Below it, a small uppercase date header with the counts
   ("5 open · 1 in progress · 2 done"), the open tasks per priority (high, medium, low and none,
-  as dots with numbers), then the rows. A small round `?` in the window's bottom-right corner (or
+  as dots with numbers), then the rows. A click in the space below the rows opens the in-place
+  new-task line at the end of the day, as a click on a week or month cell's empty area does (not
+  while the `/` filter is on). Hovering that space, in every view, shows a faint "+ Add a task"
+  where the line will open, the plus in the accent. A small round `?` in the window's bottom-right corner (or
   the `?` key) shows the view's keyboard shortcuts in a popover, grouped by purpose; it doesn't
   take the keys, so the view keeps working while it shows. Beside it, a round button with the
   theme's glyph (half circle, sun or moon) opens the Appearance menu: System, Light or Dark, a tick

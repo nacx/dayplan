@@ -28,6 +28,7 @@
   import { Reveal } from "../reveal.svelte";
   import { isDone, type TaskStore } from "../stores/tasks.svelte";
   import { capRows } from "../view.svelte";
+  import AddArea from "./AddArea.svelte";
   import NewTaskLine from "./NewTaskLine.svelte";
   import ScrollRegion from "./ScrollRegion.svelte";
   import TaskRow from "./TaskRow.svelte";
@@ -292,10 +293,16 @@
   {/if}
   <!--
     The empty area below the rows adds a task to the day (`n` is the keyboard equivalent); a task
-    dropped on it, or on "+N more", goes to the end of the day.
+    dropped on it, or on "+N more", goes to the end of the day. Hovering it hints where the line
+    opens, but not on a card with "+N more": the line opens above that button, the area is below.
   -->
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="space" onclick={onaddopen} {@attach dayDropTarget({ day: () => key })}></div>
+  <AddArea
+    open={onaddopen}
+    hint={!adding && !over}
+    min={month ? "tight" : "gap"}
+    fit
+    drop={dayDropTarget({ day: () => key })}
+  />
 {/snippet}
 
 {#snippet line()}
@@ -359,10 +366,6 @@
   .outside .date {
     color: var(--text-muted);
   }
-  .space {
-    flex: 1;
-    min-height: var(--space-3);
-  }
   .rows {
     list-style: none;
     margin: 0;
@@ -401,9 +404,6 @@
   .month :global(.row.compact) {
     padding: 2px 6px;
     line-height: 18px;
-  }
-  .month .space {
-    min-height: var(--space-2);
   }
   .month :global(.row.compact.selected::before) {
     top: 5px;

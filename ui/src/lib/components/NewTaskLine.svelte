@@ -24,8 +24,10 @@
 -->
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Attachment } from "svelte/attachments";
   import { shake } from "../motion";
+  // The line can show up again below another row (Tab, Shift+Tab): the caret goes back to the end
+  // of what was typed (focusOnMount).
+  import { focusEnd, focusOnMount } from "../focus";
   import { MAX_TITLE_LEN } from "../stores/tasks.svelte";
 
   let {
@@ -48,8 +50,14 @@
   } = $props();
 
   let row: HTMLLIElement;
+  let input: HTMLInputElement;
   /** The last nudge, so the next one can cancel it. */
   let shaking: Animation | undefined;
+
+  /** Focuses the line's field, the caret after what is typed (a second click below the list). */
+  export function focus() {
+    focusEnd(input);
+  }
 
   /** Shakes the line: a key had nothing to act on there. */
   export function nudge() {
@@ -63,13 +71,6 @@
     draft = "";
     if (title.trim()) onsubmit(title);
   }
-
-  // The line can show up again below another row (Tab, Shift+Tab): the caret goes back to the end
-  // of what was typed.
-  const focusOnMount: Attachment<HTMLInputElement> = (el) => {
-    el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
-  };
 </script>
 
 <li bind:this={row} class="row new" class:d1={nested} role="option" aria-selected="true">
@@ -81,6 +82,7 @@
       <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" /></svg>
     </span>
     <input
+      bind:this={input}
       bind:value={draft}
       maxlength={MAX_TITLE_LEN}
       placeholder="Add a task"
@@ -107,6 +109,7 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  /* AddArea's hover hint copies this row's and the plus's geometry: change them together. */
   .row {
     padding: 8px var(--space-3);
     border-radius: var(--radius-row);
