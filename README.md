@@ -18,6 +18,31 @@
 It is designed to stay out of your way, so you can spend your time on the work rather than on the tool.
 Everything is stored locally on your Mac.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/list-notes-dark.png">
+    <img src="docs/screenshots/list-notes-light.png" width="49%" alt="A task expanded in place, showing its Markdown notes and reminder">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/status-dark.png">
+    <img src="docs/screenshots/status-light.png" width="49%" alt="The status picker open on a task waiting for review">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/week-dark.png">
+    <img src="docs/screenshots/week-light.png" alt="The week view: the past days' completed tasks and today's plan">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/month-dark.png">
+    <img src="docs/screenshots/month-light.png" alt="The month view: tasks for each day of December, with today's tasks highlighted">
+  </picture>
+</p>
+
 ## Prerequisites
 
 - macOS 13 (Ventura) or later
