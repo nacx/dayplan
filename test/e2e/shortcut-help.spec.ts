@@ -60,32 +60,45 @@ const VIEW_GROUP: Item[] = [
   ["Lwm", "view"],
   ["/", "filter"],
   ["3210", "filter priority"],
+  ["h", "completed"],
+  ["esc", "back"],
   ["?", "shortcuts"],
 ];
 
-/** The day list's groups, in the panel's order (the former footer's set, plus ?). */
+/** The Edit keys every view shares after ↵. */
+const EDIT_KEYS: Item[] = [
+  ["⇧↵", "notes"],
+  ["n", "new"],
+  ["l", "link"],
+  ["r", "reminder"],
+  ["⇧R", "repeat"],
+  ["⌘⌫", "delete"],
+  ["⌘Z", "undo"],
+  ["⌘⇧Z", "redo"],
+];
+
+/** The Status group every view shares. */
+const STATUS_GROUP: Item[] = [
+  ["␣", "next status"],
+  ["x", "done"],
+  ["s", "start"],
+  ["⇧S", "pick status"],
+  ["p⇧P", "priority"],
+];
+
+/** The day list's groups, in the panel's order. */
 const LIST: Item[][] = [
   [
     ["↑↓", "select"],
+    ["jk", "select"],
     ["←→", "day"],
+    ["t", "today"],
     ["⌥↑↓", "move"],
     ["⇥⇧⇥", "nest"],
     ["c", "subtasks"],
   ],
-  [
-    ["↵", "edit"],
-    ["⇧↵", "notes"],
-    ["l", "link"],
-    ["r", "reminder"],
-    ["⇧R", "repeat"],
-  ],
-  [
-    ["␣", "next status"],
-    ["x", "done"],
-    ["s", "start"],
-    ["⇧S", "pick status"],
-    ["p", "priority"],
-  ],
+  [["↵", "edit"], ...EDIT_KEYS],
+  STATUS_GROUP,
   VIEW_GROUP,
 ];
 
@@ -94,25 +107,15 @@ function grid(mode: "week" | "month"): Item[][] {
   return [
     [
       ["↑↓", "select"],
+      ["jk", "select"],
       ["⇧←→", "day"],
       ...(mode === "month" ? [["⇧↑↓", "week"] as Item] : []),
       ["←→", mode],
       ["t", "today"],
       ["⌥↑↓", "move"],
     ],
-    [
-      ["↵", "edit"],
-      ["n", "new"],
-      ["l", "link"],
-      ["r", "reminder"],
-      ["⇧R", "repeat"],
-    ],
-    [
-      ["␣", "next status"],
-      ["x", "done"],
-      ["⇧S", "pick status"],
-      ["p", "priority"],
-    ],
+    [["↵", "edit, +N more"], ...EDIT_KEYS],
+    STATUS_GROUP,
     VIEW_GROUP,
   ];
 }

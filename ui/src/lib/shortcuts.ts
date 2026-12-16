@@ -32,7 +32,39 @@ const VIEW: ShortcutGroup = {
     { keys: ["L", "w", "m"], label: "view" },
     { keys: ["/"], label: "filter" },
     { keys: ["3", "2", "1", "0"], label: "filter priority" },
+    { keys: ["h"], label: "completed" },
+    { keys: ["esc"], label: "back" },
     { keys: ["?"], label: "shortcuts" },
+  ],
+};
+
+/** The selection keys every view shares, first in Move. */
+const SELECT: Shortcut[] = [
+  { keys: ["↑", "↓"], label: "select" },
+  { keys: ["j", "k"], label: "select" },
+];
+
+/** The Edit keys every view shares after ↵: notes, new, link, reminder, repeat, delete, undo. */
+const EDIT: Shortcut[] = [
+  { keys: ["⇧", "↵"], label: "notes" },
+  { keys: ["n"], label: "new" },
+  { keys: ["l"], label: "link" },
+  { keys: ["r"], label: "reminder" },
+  { keys: ["⇧", "R"], label: "repeat" },
+  { keys: ["⌘", "⌫"], label: "delete" },
+  { keys: ["⌘", "Z"], label: "undo" },
+  { keys: ["⌘", "⇧", "Z"], label: "redo" },
+];
+
+/** The Status group every view shares. */
+const STATUS: ShortcutGroup = {
+  name: "Status",
+  items: [
+    { keys: ["␣"], label: "next status" },
+    { keys: ["x"], label: "done" },
+    { keys: ["s"], label: "start" },
+    { keys: ["⇧", "S"], label: "pick status" },
+    { keys: ["p", "⇧P"], label: "priority" },
   ],
 };
 
@@ -41,43 +73,29 @@ const LIST: ShortcutGroup[] = [
   {
     name: "Move",
     items: [
-      { keys: ["↑", "↓"], label: "select" },
+      ...SELECT,
       { keys: ["←", "→"], label: "day" },
+      { keys: ["t"], label: "today" },
       { keys: ["⌥", "↑", "↓"], label: "move" },
       { keys: ["⇥", "⇧⇥"], label: "nest" },
       { keys: ["c"], label: "subtasks" },
     ],
   },
-  {
-    name: "Edit",
-    items: [
-      { keys: ["↵"], label: "edit" },
-      { keys: ["⇧", "↵"], label: "notes" },
-      { keys: ["l"], label: "link" },
-      { keys: ["r"], label: "reminder" },
-      { keys: ["⇧", "R"], label: "repeat" },
-    ],
-  },
-  {
-    name: "Status",
-    items: [
-      { keys: ["␣"], label: "next status" },
-      { keys: ["x"], label: "done" },
-      { keys: ["s"], label: "start" },
-      { keys: ["⇧", "S"], label: "pick status" },
-      { keys: ["p"], label: "priority" },
-    ],
-  },
+  { name: "Edit", items: [{ keys: ["↵"], label: "edit" }, ...EDIT] },
+  STATUS,
   VIEW,
 ];
 
-/** The week's or the month's shortcuts: the month also steps a week with Shift+↑/↓. */
+/**
+ * The week's or the month's shortcuts: the month also steps a week with Shift+↑/↓, and ↵ on a
+ * week's "+N more" stop expands or collapses the week.
+ */
 function grid(mode: "week" | "month"): ShortcutGroup[] {
   return [
     {
       name: "Move",
       items: [
-        { keys: ["↑", "↓"], label: "select" },
+        ...SELECT,
         { keys: ["⇧", "←", "→"], label: "day" },
         ...(mode === "month" ? [{ keys: ["⇧", "↑", "↓"], label: "week" }] : []),
         { keys: ["←", "→"], label: mode },
@@ -85,25 +103,8 @@ function grid(mode: "week" | "month"): ShortcutGroup[] {
         { keys: ["⌥", "↑", "↓"], label: "move" },
       ],
     },
-    {
-      name: "Edit",
-      items: [
-        { keys: ["↵"], label: "edit" },
-        { keys: ["n"], label: "new" },
-        { keys: ["l"], label: "link" },
-        { keys: ["r"], label: "reminder" },
-        { keys: ["⇧", "R"], label: "repeat" },
-      ],
-    },
-    {
-      name: "Status",
-      items: [
-        { keys: ["␣"], label: "next status" },
-        { keys: ["x"], label: "done" },
-        { keys: ["⇧", "S"], label: "pick status" },
-        { keys: ["p"], label: "priority" },
-      ],
-    },
+    { name: "Edit", items: [{ keys: ["↵"], label: "edit, +N more" }, ...EDIT] },
+    STATUS,
     VIEW,
   ];
 }
