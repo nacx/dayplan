@@ -20,8 +20,8 @@ Everything is stored locally on your Mac.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/notes-dark.png">
-    <img src="docs/screenshots/notes-light.png" width="49%" alt="A task expanded in place, showing its Markdown notes and reminder">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/list-notes-dark.png">
+    <img src="docs/screenshots/list-notes-light.png" width="49%" alt="A task expanded in place, showing its Markdown notes and reminder">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/status-dark.png">
