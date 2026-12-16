@@ -183,8 +183,9 @@ test("a failed priority change is rolled back with the quiet notice", async ({ p
   await expect(priority).toHaveAccessibleName("Priority: none");
 });
 
-// AC-15: the shortcuts lists `p` for priority (in the shortcuts panel since shortcut-help).
+// AC-15: the shortcuts list `p` for priority, with ⇧P for the previous one (in the shortcuts
+// panel since shortcut-help).
 test("the shortcuts list p for priority", async ({ page }) => {
   await open(page);
-  expect(await shortcuts(page)).toContain("p priority");
+  expect(await shortcuts(page)).toContain("p⇧P priority");
 });
