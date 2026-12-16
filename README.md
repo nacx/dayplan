@@ -20,13 +20,6 @@ Everything is stored locally on your Mac.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/month-dark.png">
-    <img src="docs/screenshots/month-light.png" alt="The month view: tasks for each day of December, with today's tasks highlighted">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/notes-dark.png">
     <img src="docs/screenshots/notes-light.png" width="49%" alt="A task expanded in place, showing its Markdown notes and reminder">
   </picture>
@@ -40,6 +33,13 @@ Everything is stored locally on your Mac.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/week-dark.png">
     <img src="docs/screenshots/week-light.png" alt="The week view: the past days' completed tasks and today's plan">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/month-dark.png">
+    <img src="docs/screenshots/month-light.png" alt="The month view: tasks for each day of December, with today's tasks highlighted">
   </picture>
 </p>
 
