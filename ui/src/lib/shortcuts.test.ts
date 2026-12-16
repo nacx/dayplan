@@ -30,26 +30,54 @@ describe("shortcutsFor", () => {
     }
   });
 
+  const EDIT = [
+    "⇧↵ notes",
+    "n new",
+    "l link",
+    "r reminder",
+    "⇧R repeat",
+    "⌘⌫ delete",
+    "⌘Z undo",
+    "⌘⇧Z redo",
+  ];
+  const STATUS = ["␣ next status", "x done", "s start", "⇧S pick status", "p⇧P priority"];
+  const VIEW = [
+    "Lwm view",
+    "/ filter",
+    "3210 filter priority",
+    "h completed",
+    "esc back",
+    "? shortcuts",
+  ];
+
   it("lists the day list's keys", () => {
     expect(flat(shortcutsFor("list"))).toEqual({
-      Move: ["↑↓ select", "←→ day", "⌥↑↓ move", "⇥⇧⇥ nest", "c subtasks"],
-      Edit: ["↵ edit", "⇧↵ notes", "l link", "r reminder", "⇧R repeat"],
-      Status: ["␣ next status", "x done", "s start", "⇧S pick status", "p priority"],
-      View: ["Lwm view", "/ filter", "3210 filter priority", "? shortcuts"],
+      Move: ["↑↓ select", "jk select", "←→ day", "t today", "⌥↑↓ move", "⇥⇧⇥ nest", "c subtasks"],
+      Edit: ["↵ edit", ...EDIT],
+      Status: STATUS,
+      View: VIEW,
     });
   });
 
   it("lists the week's keys, ← → stepping a week", () => {
     expect(flat(shortcutsFor("week"))).toEqual({
-      Move: ["↑↓ select", "⇧←→ day", "←→ week", "t today", "⌥↑↓ move"],
-      Edit: ["↵ edit", "n new", "l link", "r reminder", "⇧R repeat"],
-      Status: ["␣ next status", "x done", "⇧S pick status", "p priority"],
-      View: ["Lwm view", "/ filter", "3210 filter priority", "? shortcuts"],
+      Move: ["↑↓ select", "jk select", "⇧←→ day", "←→ week", "t today", "⌥↑↓ move"],
+      Edit: ["↵ edit, +N more", ...EDIT],
+      Status: STATUS,
+      View: VIEW,
     });
   });
 
   it("adds Shift+↑/↓ to the month, and ← → steps a month", () => {
     const move = flat(shortcutsFor("month")).Move;
-    expect(move).toEqual(["↑↓ select", "⇧←→ day", "⇧↑↓ week", "←→ month", "t today", "⌥↑↓ move"]);
+    expect(move).toEqual([
+      "↑↓ select",
+      "jk select",
+      "⇧←→ day",
+      "⇧↑↓ week",
+      "←→ month",
+      "t today",
+      "⌥↑↓ move",
+    ]);
   });
 });
