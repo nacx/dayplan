@@ -12,7 +12,7 @@ target: mobile
 base: acc27ee6fc1b6423160eed6f41b0ac0c94cd1786
 slice: 3
 review_round: 1
-pr:
+pr: https://github.com/nacx/dayplan/pull/67
 created: 2026-12-19
 updated: 2026-12-19
 ---
@@ -31,3 +31,4 @@ updated: 2026-12-19
 - 2026-12-19 build: done; acceptance tests f954b15, ADR 0022 fix e40ef31; lint, test, e2e (401) green
 - 2026-12-19 review: r1 DONE (combined + security + ux; PRAC-1 minor deferred to feature 3)
 - 2026-12-19 learn: 6 learnings promoted (architecture, abstractions, conventions x2, learnings, factory feedback); phase done
+- 2026-12-19 done: PR https://github.com/nacx/dayplan/pull/67 (base mobile)
