@@ -91,3 +91,48 @@ func BenchmarkApplyCascade(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkApplyRemote merges a batch of 100 newer title writes from another replica through the
+// core (ADR 0033): the stamp compare, the row writes, memory, normalization and the event.
+func BenchmarkApplyRemote(b *testing.B) {
+	ctx := context.Background()
+	const replica = "0192f000-0000-7000-8000-0000000000ee"
+	path := filepath.Join(b.TempDir(), "dayplan.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = s.Close() })
+	ts := time.UnixMilli(1_000)
+	tasks := make([]domain.Task, 500)
+	for i := range tasks {
+		tasks[i] = domain.Task{
+			ID: domain.ID(fmt.Sprintf("0192f000-0000-7000-8000-%012d", i)), Day: domain.NewDay(2026, 12, 1),
+			Rank: fmt.Sprintf("V%04d1", i), Title: fmt.Sprintf("task %d", i), CreatedAt: ts, UpdatedAt: ts,
+		}
+	}
+	if _, err := s.Apply(ctx, core.Mutation{Insert: tasks}); err != nil {
+		b.Fatal(err)
+	}
+	planner, err := core.New(ctx, s, core.SystemClock{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	wall := time.Now().UnixMilli()
+	b.ResetTimer()
+	for i := range b.N {
+		ws := make([]core.GroupWrite, 100)
+		for j := range ws {
+			t := tasks[(i*100+j)%len(tasks)]
+			t.Title = fmt.Sprintf("remote %d", i)
+			wall++
+			ws[j] = core.GroupWrite{
+				Entity: domain.EntityTask, ID: string(t.ID), Group: domain.GroupTitle, Version: 1,
+				Value: domain.TaskGroupsV1(t, true)[domain.GroupTitle], Stamp: domain.Stamp{Wall: wall, Replica: replica},
+			}
+		}
+		if _, err := planner.ApplyRemote(ctx, core.RemoteBatch{Source: replica, Writes: ws}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

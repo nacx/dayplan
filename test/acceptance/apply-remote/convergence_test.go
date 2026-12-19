@@ -37,7 +37,7 @@ import (
 // the first history's seed (and then runs one history unless DAYPLAN_PROP_N is set too). History
 // i runs under seed base+i, so a failure's seed reproduces it alone.
 const (
-	propDefaultN    = 8 // tuned from a measurement in the property-test slice, within ~10 s under make test
+	propDefaultN    = 12 // ~0.6 s per history under -race on an M-series Mac: ~8 s in make test; raise with DAYPLAN_PROP_N
 	propDefaultSeed = 1
 	propSteps       = 30 // local commands per history
 	propMaxRounds   = 10 // full exchange rounds before a history must be quiescent
