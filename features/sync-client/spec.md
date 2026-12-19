@@ -213,11 +213,12 @@ series).
   Given a desktop with more than 1000 pending writes, totalling more than 4 MiB,
   When it syncs,
   Then every write reaches the worker over several pushes, none is refused, and the other desktop converges.
-- **AC-17** Large values sync
-  Given a task whose notes make its value 512 KiB (the domain maximum),
+- **AC-17** Large values sync *(amended at build: the caps are derived, see settled.md)*
+  Given a task whose notes make its value the largest a group can encode to (`domain.MaxGroupValue`, 100,000
+  characters each escaped to 6 bytes),
   When the desktops sync,
-  Then the other desktop shows the same notes. And the worker accepts a value of exactly 520 KiB and refuses one
-  byte more with `INVALID_ARGUMENT`.
+  Then the other desktop shows the same notes. And the worker accepts a value of exactly its limit
+  (`domain.MaxGroupValue` + 8 KiB) and refuses one byte more with `INVALID_ARGUMENT`.
 - **AC-18** Invalid records are skipped
   Given a worker holding, between valid records from desktop A, a record with a malformed value, one with a
   non-UUID replica, and one with key ID 1,

@@ -1,0 +1,416 @@
+diff --git a/internal/adapter/syncclient/client.go b/internal/adapter/syncclient/client.go
+index 00d639c..2e8b0c1 100644
+--- a/internal/adapter/syncclient/client.go
++++ b/internal/adapter/syncclient/client.go
+@@ -229,6 +229,9 @@ func (c *Client) record(ctx context.Context, s *session, prog core.SyncProgress,
+ 	now := c.cfg.clock.Now()
+ 	switch {
+ 	case err == nil:
++		if inStreak(prog) {
++			c.cfg.logger.Info("sync recovered", "worker", s.url())
++		}
+ 		prog.LastSuccess, prog.LastError, prog.LastErrorAt = now, "", time.Time{}
+ 	case classify(err) == classCanceled:
+ 		return err
+diff --git a/internal/adapter/syncclient/client_test.go b/internal/adapter/syncclient/client_test.go
+index 650dd7c..9c8835d 100644
+--- a/internal/adapter/syncclient/client_test.go
++++ b/internal/adapter/syncclient/client_test.go
+@@ -15,8 +15,12 @@
+ package syncclient
+ 
+ import (
++	"bytes"
+ 	"context"
+ 	"errors"
++	"log/slog"
++	"strings"
++	"sync"
+ 	"testing"
+ 	"time"
+ 
+@@ -138,3 +142,37 @@ func TestStopIsPrompt(t *testing.T) {
+ 	}
+ 	c.Stop() // idempotent
+ }
++
++// The client logs when a pass recovers from a failure streak and when Stop ends a paired loop.
++func TestLoopLogsRecoveryAndStop(t *testing.T) {
++	w := &fakeWorker{}
++	p := serve(t, w)
++	store := pairedStore(p)
++	store.st.Progress = core.SyncProgress{LastError: "worker unreachable", LastErrorAt: time.UnixMilli(5000)}
++	var logs syncBuffer
++	c := New(&fakeReplica{}, store, WithPoll(fastPoll), WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
++	c.Start()
++	eventually(t, "the recovery", func() bool { return strings.Contains(logs.String(), "sync recovered") })
++	c.Stop()
++	if out := logs.String(); !strings.Contains(out, `msg="sync stopped"`) || strings.Contains(out, "tok") {
++		t.Errorf("logs = %q: want a stop line, and no token", out)
++	}
++}
++
++// syncBuffer is a goroutine-safe log buffer.
++type syncBuffer struct {
++	mu  sync.Mutex
++	buf bytes.Buffer
++}
++
++func (b *syncBuffer) Write(p []byte) (int, error) {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	return b.buf.Write(p)
++}
++
++func (b *syncBuffer) String() string {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	return b.buf.String()
++}
+diff --git a/internal/adapter/syncclient/command.go b/internal/adapter/syncclient/command.go
+index 073a1e6..9e38eaf 100644
+--- a/internal/adapter/syncclient/command.go
++++ b/internal/adapter/syncclient/command.go
+@@ -172,10 +172,11 @@ type urlList []string
+ func (u *urlList) String() string { return strings.Join(*u, ",") }
+ 
+ func (u *urlList) Set(v string) error {
+-	if v = strings.TrimSpace(v); v == "" {
+-		return errors.New("empty URL")
++	v = strings.TrimRight(strings.TrimSpace(v), "/")
++	if err := core.CheckWorkerURL(v); err != nil {
++		return err
+ 	}
+-	*u = append(*u, strings.TrimRight(v, "/"))
++	*u = append(*u, v)
+ 	return nil
+ }
+ 
+@@ -362,12 +363,13 @@ func runStatus(ctx context.Context, store Pairings, env Env) error {
+ 	return nil
+ }
+ 
+-// persistedState is the state the stored progress implies, for a reader without the client.
++// persistedState names the state the stored progress implies (stateOf, as Status reports it),
++// for a reader without the client.
+ func persistedState(p core.SyncProgress) string {
+-	switch {
+-	case p.Unauthorized:
++	switch stateOf(p) {
++	case StateUnauthorized:
+ 		return "not authorized"
+-	case p.LastError != "" && p.LastErrorAt.After(p.LastSuccess):
++	case StateOffline:
+ 		return "offline (retrying)"
+ 	}
+ 	return "syncing"
+diff --git a/internal/adapter/syncclient/command_test.go b/internal/adapter/syncclient/command_test.go
+index 8099a70..8574816 100644
+--- a/internal/adapter/syncclient/command_test.go
++++ b/internal/adapter/syncclient/command_test.go
+@@ -18,7 +18,9 @@ import (
+ 	"bytes"
+ 	"context"
+ 	"errors"
++	"net"
+ 	"strings"
++	"sync/atomic"
+ 	"testing"
+ 	"time"
+ 
+@@ -190,3 +192,40 @@ func TestUnpairOutput(t *testing.T) {
+ 		t.Errorf("unpair while unpaired: exit %d, %q", code, out)
+ 	}
+ }
++
++// A worker URL that isn't https is a usage error: nothing is dialled (a listener at that address
++// receives no connection) and nothing is stored.
++func TestPairRefusesNonHTTPSURLs(t *testing.T) {
++	ln, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = ln.Close() }()
++	var accepted atomic.Int32
++	go func() {
++		for {
++			c, err := ln.Accept()
++			if err != nil {
++				return
++			}
++			accepted.Add(1)
++			_ = c.Close()
++		}
++	}()
++	fp := strings.Repeat("ab", 32)
++	addr := ln.Addr().String()
++	for _, u := range []string{"http://" + addr, addr, "https://user:pw@" + addr, "https://" + addr + "?x=1", "https://" + addr + "#f", "https://"} {
++		f := &fakePairings{}
++		code, _, stderr := run(f, "", "pair", "--url", u, "--fingerprint", fp, "--code", "abc")
++		if code != 2 || !strings.Contains(stderr, "-url") || !strings.Contains(stderr, "https://") {
++			t.Errorf("pair --url %q: exit %d, stderr %q; want a usage error naming the flag", u, code, stderr)
++		}
++		if len(f.paired) > 0 {
++			t.Errorf("pair --url %q stored a pairing", u)
++		}
++	}
++	time.Sleep(20 * time.Millisecond)
++	if n := accepted.Load(); n != 0 {
++		t.Errorf("the listener accepted %d connections, want none", n)
++	}
++}
+diff --git a/internal/adapter/syncclient/loop.go b/internal/adapter/syncclient/loop.go
+index 1121832..ef41d3a 100644
+--- a/internal/adapter/syncclient/loop.go
++++ b/internal/adapter/syncclient/loop.go
+@@ -115,7 +115,12 @@ func (c *Client) loop(ctx context.Context) {
+ 			cur = nil
+ 		}
+ 	}
+-	defer end()
++	defer func() {
++		if cur != nil {
++			c.cfg.logger.Info("sync stopped", "worker", cur.s.url())
++		}
++		end()
++	}()
+ 
+ 	needSync := false
+ 	reconcile := func() {
+@@ -200,7 +205,9 @@ func (c *Client) loop(ctx context.Context) {
+ 			switch classify(ev.err) {
+ 			case classCanceled:
+ 			case classUnauthorized:
+-				_ = c.record(ctx, cur.s, c.progress(ctx), ev.err)
++				if prog, err := c.progress(ctx); err == nil {
++					_ = c.record(ctx, cur.s, prog, ev.err)
++				}
+ 				cur.parked = true
+ 			default:
+ 				if !waiting {
+@@ -212,20 +219,27 @@ func (c *Client) loop(ctx context.Context) {
+ 	}
+ }
+ 
+-// progress is the stored progress of the current pairing.
+-func (c *Client) progress(ctx context.Context) core.SyncProgress {
++// progress is the stored progress of the current pairing. A failed read is returned, never
++// zero progress, which a pass would save over the real one.
++func (c *Client) progress(ctx context.Context) (core.SyncProgress, error) {
+ 	st, err := c.store.SyncState(ctx)
+ 	if err != nil {
+-		return core.SyncProgress{}
++		return core.SyncProgress{}, err
+ 	}
+-	return st.Progress
++	return st.Progress, nil
+ }
+ 
+ // runPass runs one pass for cur and schedules a retry on failure.
+ func (c *Client) runPass(cur *active, back *backoff, retry *time.Timer, waiting *bool) {
+-	prog := c.progress(cur.ctx)
+-	err := c.pass(cur.ctx, cur.s, prog)
+-	cur.cursor = c.progress(cur.ctx).Cursor
++	prog, err := c.progress(cur.ctx)
++	if err == nil {
++		err = c.pass(cur.ctx, cur.s, prog)
++		if p, perr := c.progress(cur.ctx); perr == nil {
++			cur.cursor = p.Cursor
++		}
++	} else {
++		c.cfg.logger.Warn("sync: read the progress", "error", err)
++	}
+ 	switch {
+ 	case err == nil:
+ 		back.reset()
+diff --git a/internal/adapter/syncclient/transport.go b/internal/adapter/syncclient/transport.go
+index 7f4da57..5c85c50 100644
+--- a/internal/adapter/syncclient/transport.go
++++ b/internal/adapter/syncclient/transport.go
+@@ -19,6 +19,7 @@ import (
+ 	"crypto/sha256"
+ 	"crypto/tls"
+ 	"encoding/hex"
++	"errors"
+ 	"fmt"
+ 	"net"
+ 	"net/http"
+@@ -62,7 +63,7 @@ func PinnedHTTPClient(fingerprint string) *http.Client {
+ 			return nil
+ 		},
+ 	}
+-	return &http.Client{Transport: &http.Transport{
++	return &http.Client{Transport: httpsOnly{&http.Transport{
+ 		DialContext:           (&net.Dialer{Timeout: dialTimeout}).DialContext,
+ 		TLSClientConfig:       cfg,
+ 		TLSHandshakeTimeout:   tlsTimeout,
+@@ -70,7 +71,27 @@ func PinnedHTTPClient(fingerprint string) *http.Client {
+ 		IdleConnTimeout:       idleConnExpiry,
+ 		ForceAttemptHTTP2:     true,
+ 		HTTP2:                 &http.HTTP2Config{SendPingTimeout: pingIdle, PingTimeout: pingTimeout},
+-	}}
++	}}}
++}
++
++// errNotHTTPS refuses a request the pin couldn't protect.
++var errNotHTTPS = errors.New("syncclient: refusing a non-https request: the certificate pin needs TLS")
++
++// httpsOnly refuses, before dialing, every request (redirects included) whose scheme isn't
++// https: http.Transport ignores TLSClientConfig, and so the pin, for http URLs.
++type httpsOnly struct{ rt http.RoundTripper }
++
++// Unwrap returns the pinned transport, for tests that tune it (HTTP/1.1 only, say).
++func (h httpsOnly) Unwrap() http.RoundTripper { return h.rt }
++
++func (h httpsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
++	if req.URL.Scheme != "https" {
++		if req.Body != nil {
++			_ = req.Body.Close()
++		}
++		return nil, errNotHTTPS
++	}
++	return h.rt.RoundTrip(req)
+ }
+ 
+ // Bearer returns an interceptor that sends "Authorization: Bearer <token>" on unary and
+diff --git a/internal/adapter/syncclient/transport_test.go b/internal/adapter/syncclient/transport_test.go
+index 8089978..21f7160 100644
+--- a/internal/adapter/syncclient/transport_test.go
++++ b/internal/adapter/syncclient/transport_test.go
+@@ -23,6 +23,7 @@ import (
+ 	"net/http/httptest"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"testing"
+ 
+ 	"connectrpc.com/connect"
+@@ -132,3 +133,16 @@ func TestBearer(t *testing.T) {
+ 		})
+ 	}
+ }
++
++// The pinned client refuses a request that isn't https before dialling: an http URL would skip
++// TLS, and with it the pin.
++func TestPinnedHTTPClientRefusesHTTP(t *testing.T) {
++	var hits atomic.Int32
++	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
++	defer srv.Close()
++	c := syncv1connect.NewSyncServiceClient(PinnedHTTPClient(strings.Repeat("0", 64)), srv.URL)
++	_, err := c.Pull(context.Background(), connect.NewRequest(&syncv1.PullRequest{}))
++	if !errors.Is(err, errNotHTTPS) || hits.Load() != 0 {
++		t.Errorf("Pull over http = %v (%d hits), want errNotHTTPS and no request", err, hits.Load())
++	}
++}
+diff --git a/internal/core/remote_test.go b/internal/core/remote_test.go
+index 8328165..6494297 100644
+--- a/internal/core/remote_test.go
++++ b/internal/core/remote_test.go
+@@ -103,6 +103,32 @@ func TestCheckRemoteWrite(t *testing.T) {
+ 	}
+ }
+ 
++func TestCheckWorkerURL(t *testing.T) {
++	tests := []struct {
++		url string
++		ok  bool
++	}{
++		{"https://home:7443", true},
++		{"https://192.168.1.2:7443/sync", true},
++		{"https://[::1]:7443", true},
++		{"http://home:7443", false},
++		{"HTTPS://home", true}, // the scheme is case-insensitive
++		{"home:7443", false},
++		{"https://", false},
++		{"https://user:pw@home", false},
++		{"https://home?x=1", false},
++		{"https://home?", false},
++		{"https://home#f", false},
++		{"", false},
++	}
++	for _, tt := range tests {
++		err := CheckWorkerURL(tt.url)
++		if tt.ok != (err == nil) || (err != nil && !errors.Is(err, ErrInvalid)) {
++			t.Errorf("CheckWorkerURL(%q) = %v, want ok %v", tt.url, err, tt.ok)
++		}
++	}
++}
++
+ // A malformed batch is rejected with ErrInvalid before the store is touched (AC-16).
+ func TestApplyRemoteRejectsMalformedBatch(t *testing.T) {
+ 	store := newMemStore()
+diff --git a/internal/core/syncstate.go b/internal/core/syncstate.go
+index 2ac32fd..aa4de8c 100644
+--- a/internal/core/syncstate.go
++++ b/internal/core/syncstate.go
+@@ -14,7 +14,11 @@
+ 
+ package core
+ 
+-import "time"
++import (
++	"fmt"
++	"net/url"
++	"time"
++)
+ 
+ // Pairing is this replica's registration with one sync worker, stored by the replica and read
+ // by the sync client (docs/adr/0035-sync-client.md).
+@@ -45,6 +49,17 @@ type SyncProgress struct {
+ 	Unauthorized bool
+ }
+ 
++// CheckWorkerURL reports whether u can be a worker URL: an absolute https URL with a host and no
++// user info, query or fragment. The certificate pin works only over TLS, so an http URL would
++// send codes and tokens in clear (ADR 0035). Errors wrap ErrInvalid.
++func CheckWorkerURL(u string) error {
++	p, err := url.Parse(u)
++	if err != nil || p.Scheme != "https" || p.Host == "" || p.User != nil || p.RawQuery != "" || p.ForceQuery || p.Fragment != "" || p.Opaque != "" {
++		return fmt.Errorf("%w: a worker URL must be https://host[:port][/path], got %q", ErrInvalid, u)
++	}
++	return nil
++}
++
+ // SyncState is the stored pairing and its progress. Paired is false when there is none.
+ type SyncState struct {
+ 	Paired   bool
+diff --git a/internal/store/sqlite/syncstate.go b/internal/store/sqlite/syncstate.go
+index c474a76..11bdcce 100644
+--- a/internal/store/sqlite/syncstate.go
++++ b/internal/store/sqlite/syncstate.go
+@@ -110,8 +110,8 @@ func validPairing(p core.Pairing) error {
+ 		return fmt.Errorf("%w: the fingerprint must be 64 lowercase hex digits", core.ErrInvalid)
+ 	}
+ 	for _, u := range p.URLs {
+-		if u == "" {
+-			return fmt.Errorf("%w: empty worker URL", core.ErrInvalid)
++		if err := core.CheckWorkerURL(u); err != nil {
++			return err
+ 		}
+ 	}
+ 	return nil
+diff --git a/internal/store/sqlite/syncstate_test.go b/internal/store/sqlite/syncstate_test.go
+index f76f887..9f3da2a 100644
+--- a/internal/store/sqlite/syncstate_test.go
++++ b/internal/store/sqlite/syncstate_test.go
+@@ -117,6 +117,7 @@ func TestPairRejectsInvalid(t *testing.T) {
+ 		{"no token", func(p *core.Pairing) { p.Token = "" }},
+ 		{"no URL", func(p *core.Pairing) { p.URLs = nil }},
+ 		{"empty URL", func(p *core.Pairing) { p.URLs = []string{""} }},
++		{"http URL", func(p *core.Pairing) { p.URLs = []string{"https://a:7443", "http://b:7443"} }},
+ 		{"short fingerprint", func(p *core.Pairing) { p.Fingerprint = "abcd" }},
+ 		{"uppercase fingerprint", func(p *core.Pairing) { p.Fingerprint = strings.ToUpper(p.Fingerprint) }},
+ 	}
+diff --git a/test/acceptance/sync-service/cli_test.go b/test/acceptance/sync-service/cli_test.go
+index f632185..3f40958 100644
+--- a/test/acceptance/sync-service/cli_test.go
++++ b/test/acceptance/sync-service/cli_test.go
+@@ -158,7 +158,7 @@ func TestAC26_TLSWithAPinnedPersistentCertificate(t *testing.T) {
+ 	}{{"HTTP/2", true}, {"HTTP/1.1", false}} {
+ 		t.Run(tc.name, func(t *testing.T) {
+ 			hc := harness.PinnedHTTPClient(fp)
+-			tr := hc.Transport.(*http.Transport)
++			tr := hc.Transport.(interface{ Unwrap() http.RoundTripper }).Unwrap().(*http.Transport)
+ 			if !tc.http2 {
+ 				tr.ForceAttemptHTTP2 = false
+ 				tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}

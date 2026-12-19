@@ -1,0 +1,53 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-sync-client",
+  "range": "66ebdd19b832cc719682e57a1e1e0621027859b9..483fb8f9dcbb3cb8475db6d6076bff63cff90102",
+  "full_range": "66ebdd19b832cc719682e57a1e1e0621027859b9..483fb8f9dcbb3cb8475db6d6076bff63cff90102",
+  "head": "483fb8f9dcbb3cb8475db6d6076bff63cff90102",
+  "stats": {
+    "files": 68,
+    "added": 7145,
+    "deleted": 681,
+    "tier": "large"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/sync/v1/sync.proto, api/gen/openapi/dayplan.sync.v1.openapi.yaml"
+    ],
+    "security": [
+      "security-sensitive paths: internal/adapter/syncclient/session.go",
+      "dependency changes: go.mod",
+      "added code uses bearer, chmod, crypto, exec.command, filepath.join, insecureskipverify"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "security-sensitive paths: internal/adapter/syncclient/session.go; dependency changes: go.mod; added code uses bearer, chmod, crypto, exec.command, filepath.join, insecureskipverify"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/sync/v1/sync.proto, api/gen/openapi/dayplan.sync.v1.openapi.yaml"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/sync-client/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/sync-client/review/round-1/diff.patch"
+}

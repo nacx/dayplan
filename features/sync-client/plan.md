@@ -302,17 +302,17 @@ and fails.
 | AC-7 | 2 |
 | AC-8 | 5a |
 | AC-9 | 3b |
-| AC-10 | 5b |
+| AC-10 | 5b (passed from 5a) |
 | AC-11 | 3b |
 | AC-12 | 5a |
-| AC-13 | 5b |
+| AC-13 | 5b (passed from 5a) |
 | AC-14 | 5a |
 | AC-15 | 5a |
 | AC-16 | 3b |
 | AC-17 | 4 |
 | AC-18 | 3b |
 | AC-19 | 5b |
-| AC-20 | 5b |
+| AC-20 | 5b (passed from 5a) |
 | AC-21 | 5a |
 | AC-22 | 5a |
 | AC-23 | 3b |
@@ -326,3 +326,5 @@ Notes for the test writer:
 - AC-24's log check uses `Desktop`'s log buffer and the command outputs.
 - AC-19 builds its Desktop with default backoff options.
 - AC-20 uses a worker with a short heartbeat (`syncworker.WithHeartbeat`).
+
+All 26 green after f266aab (AC-12 stale-head fix, AC-19 single backoff) and 2460717 (derived value caps, AC-17 amended).

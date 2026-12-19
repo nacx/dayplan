@@ -1,0 +1,35 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-sync-client",
+  "range": "483fb8f9dcbb3cb8475db6d6076bff63cff90102..3313bbc0e6b46fbad23b8d7a966c9b6146f0ccbc",
+  "full_range": "66ebdd19b832cc719682e57a1e1e0621027859b9..3313bbc0e6b46fbad23b8d7a966c9b6146f0ccbc",
+  "head": "3313bbc0e6b46fbad23b8d7a966c9b6146f0ccbc",
+  "stats": {
+    "files": 12,
+    "added": 195,
+    "deleted": 22,
+    "tier": "medium"
+  },
+  "triggers": {
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/sync-client/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/sync-client/review/round-2/diff.patch"
+}
