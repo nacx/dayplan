@@ -52,7 +52,7 @@ A record has routing metadata in clear and an opaque value:
 | field | meaning | rules |
 |---|---|---|
 | entity | entity kind (`task`, `link`, …) | 1–256 bytes; unknown kinds are accepted |
-| id | entity ID (`domain.PairID` for links) | 1–256 bytes |
+| entity_id | entity ID (`domain.PairID` for links) | 1–256 bytes |
 | group | field group | 1–256 bytes; unknown groups are accepted |
 | stamp | wall (ms), counter, replica | `domain.ValidStamp` (wall in 1..`MaxStampWall`); replica 1–256 bytes |
 | schema_version | the value's schema version | ≥ 1 |
@@ -61,11 +61,12 @@ A record has routing metadata in clear and an opaque value:
 | seq | assigned by the worker on store (Pull only) | — |
 
 The fields map 1:1 to `core.GroupWrite` (Entity, ID, Group, Value, Version, Stamp), plus key ID.
-A **register** is (entity, id, group).
+A **register** is (entity, entity_id, group).
 
 ### Push
 - Takes 1–1000 records, ≤ 4 MiB per request. Any invalid record or limit breach rejects the whole
-  request with `INVALID_ARGUMENT`, and nothing is stored.
+  request with `INVALID_ARGUMENT`, and nothing is stored. A request over 8 MiB is refused by the
+  transport with `RESOURCE_EXHAUSTED` (amended at design).
 - Records are applied in request order, all in one transaction. For each record:
   - no stored record for its register, or the stored stamp is **older** (`domain.Stamp` order: wall,
     counter, replica) → it replaces the stored one and gets a fresh `seq`, above every seq ever
@@ -76,8 +77,8 @@ A **register** is (entity, id, group).
 - `seq` is never reused, across compaction and restarts.
 
 ### Pull
-- `Pull(after_seq, limit)` returns the stored records with `seq > after_seq`, in increasing seq
-  order, at most `limit` of them. `limit` 0 means 500; above 1000 is clamped to 1000.
+- `Pull(after_seq, page_size)` returns the stored records with `seq > after_seq`, in increasing seq
+  order, at most `page_size` of them. `page_size` 0 means 500; above 1000 is clamped to 1000.
 - It also returns `next_seq` (the seq of the last record returned, or `after_seq` when none) and
   `more` (true when records with a seq above `next_seq` exist).
 - `after_seq` beyond the head returns no records and `next_seq = after_seq`.
@@ -87,8 +88,8 @@ A **register** is (entity, id, group).
   record that is still stored (no seq gaps become visible later).
 
 ### Watch
-- `Watch(after_seq)` is a server stream. On open it sends the current `head_seq` at once if records
-  exist above `after_seq`. Then it sends the new `head_seq` whenever records are stored; a burst may
+- `Watch()` is a server stream with no cursor (amended at design). On open it always sends the
+  current `head_seq` at once; the client pulls when it is above its cursor. Then it sends the new `head_seq` whenever records are stored; a burst may
   be coalesced into one message. Messages carry no records.
 - It sends a heartbeat (a message flagged as such, with the current head) every 30 s.
 - When the stream's device token is revoked, the stream ends with `UNAUTHENTICATED` within 30 s.
@@ -100,13 +101,15 @@ A **register** is (entity, id, group).
   valid for 10 minutes, single use. At most 5 codes are outstanding: creating a sixth invalidates the
   oldest.
 - `Pair(code, device_name)` (no token) with a valid code returns a **device ID** and a **device
-  token** (256 random bits), and consumes the code. `device_name` is 1–64 characters. An unknown,
+  token** (256 random bits), and consumes the code. `device_name` is 1–64 characters, not blank after
+  trimming, with no control characters. Codes are case-insensitive and ignore spaces and hyphens
+  (amended at design). A Pair request over 4 KiB is refused (`RESOURCE_EXHAUSTED`). An unknown,
   expired, already used or invalidated code → `PERMISSION_DENIED` with one message for all cases.
 - Tokens and codes are stored only as hashes: neither appears in the worker's files.
 - **Revoking** a device deletes its token; later calls with it fail with `UNAUTHENTICATED`.
 - **First device**:
   - hub mode: the Go API registers a device locally (name in, device ID and token out), with no code;
-  - standalone: while no device is registered, every start prints a fresh one-time **setup code**
+  - standalone: while no device is registered, every start prints a fresh one-time **setup code** (in hyphen-separated groups of four)
     and invalidates the previous one. It is used with `Pair`, never expires, and is single use. Once
     any device is registered no setup code is printed or accepted. If every device is later revoked,
     the worker is unregistered again and the next start prints a new setup code.
@@ -158,7 +161,7 @@ devices. Hub and standalone run the same code, protocol and storage.
   device pulls from 0 until `more` is false, Then it receives exactly one record per register, the
   one with the newest stamp.
 - **AC-6** Cursor pagination
-  Given 1200 stored records, When a device pulls with limit 0, then with limit 5000, from the returned
+  Given 1200 stored records, When a device pulls with page_size 0, then with page_size 5000, from the returned
   `next_seq`, Then the first page has 500 records with `more` true, the next pages respect the 1000
   clamp, every record appears exactly once in seq order, and the last page has `more` false.
 - **AC-7** Pull past the head
@@ -179,14 +182,14 @@ devices. Hub and standalone run the same code, protocol and storage.
   over 256 bytes; wall 0 or above `MaxStampWall`; schema version 0; a value over 64 KiB), When pushed,
   Then the call fails with `INVALID_ARGUMENT` and none of the records are stored.
 - **AC-12** Push size limits
-  Given a Push with 0 records, or 1001 records, or a request over 4 MiB, When pushed, Then it fails
+  Given a Push with 0 records, or 1001 records, or a request over 4 MiB (and under 8 MiB), When pushed, Then it fails
   with `INVALID_ARGUMENT` and nothing is stored; a Push of exactly 1000 records succeeds.
 - **AC-13** Records in one Push compact among themselves
   Given one Push holding two records for the same register, When pushed (in either order), Then only
   the one with the newer stamp is stored.
 - **AC-14** Watch signals waiting records
-  Given stored records up to seq H, When a device opens `Watch(after_seq < H)`, Then it receives H at
-  once; When it opens `Watch(H)` and another device then pushes new records, Then it receives the new
+  Given stored records up to seq H, When a device opens `Watch`, Then it receives H at once; When another device then pushes new
+  records, Then it receives the new
   head seq; and no message carries records.
 - **AC-15** Watch heartbeats
   Given an open Watch with no new records, When 30 s pass, Then the stream delivers a heartbeat
@@ -194,7 +197,7 @@ devices. Hub and standalone run the same code, protocol and storage.
 - **AC-16** Calls require a valid token
   Given no token, a malformed token, an unknown token or a revoked token, When a device calls Push,
   Pull, Watch or CreatePairingCode, Then the call fails with `UNAUTHENTICATED` and nothing is
-  returned or stored.
+  returned or stored, even when the request body is also invalid.
 - **AC-17** Pairing a new device
   Given a paired device, When it creates a pairing code and a new device calls `Pair` with it and a
   name, Then the new device gets a device ID and a token that authorizes Pull, and the code's expiry
@@ -206,7 +209,8 @@ devices. Hub and standalone run the same code, protocol and storage.
   Given 5 unused pairing codes, When a sixth is created, Then the oldest fails `Pair` with
   `PERMISSION_DENIED` and the other five still pair.
 - **AC-20** Pair validates the device name
-  Given a valid code, When `Pair` is called with an empty name or a name over 64 characters, Then it
+  Given a valid code, When `Pair` is called with an empty name, a blank name, a name with a control
+  character or a name over 64 characters, Then it
   fails with `INVALID_ARGUMENT` and the code is not consumed.
 - **AC-21** Secrets are stored only as hashes
   Given a paired device and an outstanding pairing code, When the worker's data directory files are
@@ -220,7 +224,7 @@ devices. Hub and standalone run the same code, protocol and storage.
   gets a device ID and a token that authorizes every call, and no pairing code was used.
 - **AC-24** Standalone setup code
   Given a fresh data directory, When `dayplan-sync` starts, Then it prints a setup code that pairs a
-  first device through `Pair`; a code printed by an earlier start (or replaced by `setup-code`) fails
+  first device through `Pair` (also typed lowercase or without its hyphens); a code printed by an earlier start (or replaced by `setup-code`) fails
   with `PERMISSION_DENIED`; and once a device is registered, a restart prints no setup code and
   `setup-code` exits non-zero.
 - **AC-25** Back to unregistered
@@ -258,7 +262,7 @@ devices. Hub and standalone run the same code, protocol and storage.
 | older record | acknowledged, not stored (AC-4) |
 | two records of one register in one Push | newest kept (AC-13) |
 | invalid metadata, oversize value/field/request, 0 or >1000 records | `INVALID_ARGUMENT`, nothing stored (AC-11, AC-12) |
-| Pull limit 0 / > 1000 / past head | 500 / clamped to 1000 / empty (AC-6, AC-7) |
+| Pull page_size 0 / > 1000 / past head | 500 / clamped to 1000 / empty (AC-6, AC-7) |
 | missing/bad/revoked token | `UNAUTHENTICATED` (AC-16, AC-22) |
 | bad/expired/used/evicted pairing code | `PERMISSION_DENIED`, one message (AC-18, AC-19) |
 | bad device name | `INVALID_ARGUMENT`, code kept (AC-20) |
