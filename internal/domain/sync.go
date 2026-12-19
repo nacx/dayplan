@@ -50,8 +50,8 @@ type HLC struct{ last Stamp }
 // NewHLC returns the clock of replica, resuming after last (the zero Stamp for a new replica;
 // last.Replica is ignored).
 func NewHLC(replica string, last Stamp) HLC {
-	_, _ = replica, last // slice 0 stub
-	panic("not implemented")
+	last.Replica = replica
+	return HLC{last: last}
 }
 
 // Last returns the latest stamp issued or received.
@@ -60,16 +60,26 @@ func (c HLC) Last() Stamp { return c.last }
 // Tick returns the clock after issuing a local stamp, and that stamp: greater than Last, with
 // Wall = max(now, Last.Wall) and the counter reset to 0 when Wall moves forward.
 func (c HLC) Tick(now time.Time) (HLC, Stamp) {
-	_ = now // slice 0 stub
-	panic("not implemented")
+	next := Stamp{Wall: now.UnixMilli(), Replica: c.last.Replica}
+	if next.Wall <= c.last.Wall {
+		next.Wall, next.Counter = c.last.Wall, c.last.Counter+1
+	}
+	return HLC{last: next}, next
 }
 
 // Receive returns the clock after observing remote, and remote as the caller must store it:
 // clamped to Wall = now (counter and replica kept) when remote.Wall is more than MaxSkew after
 // now. The clock's next Tick is greater than the returned stamp.
 func (c HLC) Receive(remote Stamp, now time.Time) (HLC, Stamp) {
-	_, _ = remote, now // slice 0 stub
-	panic("not implemented")
+	if limit := now.Add(MaxSkew).UnixMilli(); remote.Wall > limit {
+		remote.Wall = now.UnixMilli()
+	}
+	// Keep this replica's ID: only the (Wall, Counter) position moves past the remote stamp, so
+	// the next Tick is greater than it whatever the replica IDs.
+	if c.last.Wall < remote.Wall || (c.last.Wall == remote.Wall && c.last.Counter < remote.Counter) {
+		c.last.Wall, c.last.Counter = remote.Wall, remote.Counter
+	}
+	return c, remote
 }
 
 // Entity is a synced entity type.
