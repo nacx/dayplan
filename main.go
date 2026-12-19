@@ -53,6 +53,9 @@ var assets embed.FS
 const showFallback = 1500 * time.Millisecond
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "sync" {
+		os.Exit(runSync(context.Background(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}
