@@ -17,8 +17,11 @@ package syncclient
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
+	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -70,42 +73,74 @@ func classify(err error) class {
 }
 
 // session is the client's connection to the worker of one pairing: a generated client per URL
-// sharing one pinned transport, and the URL that last answered, tried first.
+// sharing one pinned transport, tried in the order of ADR 0030 (ADR 0036): the URL that last
+// answered, then the workers mDNS finds with the pinned fingerprint, then the pairing's URLs.
 type session struct {
-	pairing core.Pairing
-	clients []syncv1connect.SyncServiceClient
+	pairing  core.Pairing
+	hc       *http.Client
+	discover Discoverer
+	log      *slog.Logger
 
 	mu        sync.Mutex
-	preferred int
+	clients   map[string]syncv1connect.SyncServiceClient
+	preferred string // the URL that last answered (persisted as SyncProgress.LastURL)
+	found     string // the last discovered URL that answered, logged once per change
 }
 
-// newSession returns a session for p: calls carry its token and pin its fingerprint.
-func newSession(p core.Pairing) *session {
-	hc := PinnedHTTPClient(p.Fingerprint)
-	s := &session{pairing: p}
-	for _, u := range p.URLs {
-		s.clients = append(s.clients, syncv1connect.NewSyncServiceClient(hc, u,
-			connect.WithInterceptors(Bearer(p.Token)), connect.WithReadMaxBytes(maxReadBytes)))
+// maxDiscovered caps the discovered URLs one call tries: discovery answers are untrusted (anyone
+// on the network can advertise the pinned fingerprint), so they can't hold the pairing's own
+// URLs back for long.
+const maxDiscovered = 4
+
+// newSession returns a session for p: calls carry its token and pin its fingerprint. last is the
+// URL that last answered ("" for none: the first of p's), and d, when not nil, finds the worker
+// on the local network when it fails.
+func newSession(p core.Pairing, last string, d Discoverer, log *slog.Logger) *session {
+	if last == "" {
+		last = p.URLs[0]
 	}
-	return s
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &session{
+		pairing: p, hc: PinnedHTTPClient(p.Fingerprint), discover: d, log: log,
+		clients: map[string]syncv1connect.SyncServiceClient{}, preferred: last,
+	}
 }
 
-// url is the URL that last answered, else the first.
+// client returns the generated client for u.
+func (s *session) client(u string) syncv1connect.SyncServiceClient {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.clients[u]
+	if !ok {
+		c = syncv1connect.NewSyncServiceClient(s.hc, u,
+			connect.WithInterceptors(Bearer(s.pairing.Token)), connect.WithReadMaxBytes(maxReadBytes))
+		s.clients[u] = c
+	}
+	return c
+}
+
+// url is the URL that last answered, else the first to try.
 func (s *session) url() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.pairing.URLs[s.preferred]
+	return s.preferred
 }
 
-// call runs fn against each URL, the one that last answered first, moving on after an
-// offline-class error, and returns the last error. Each attempt gets timeout (none when 0).
+// call runs fn against the URL that last answered; after an offline-class error, against the
+// workers discovery finds with the pairing's fingerprint (bounded by DiscoveryTimeout), then
+// against the pairing's URLs in order, each URL at most once. It returns the last error. Each
+// attempt gets timeout (none when 0). A URL whose answer isn't offline-class becomes the
+// preferred one.
 func (s *session) call(ctx context.Context, timeout time.Duration, fn func(context.Context, syncv1connect.SyncServiceClient) error) error {
-	s.mu.Lock()
-	first := s.preferred
-	s.mu.Unlock()
+	tried := map[string]bool{}
 	var err error
-	for k := range s.clients {
-		i := (first + k) % len(s.clients)
+	attempt := func(u string) bool {
+		if tried[u] {
+			return false
+		}
+		tried[u] = true
 		err = func() error {
 			cctx := ctx
 			if timeout > 0 {
@@ -113,19 +148,56 @@ func (s *session) call(ctx context.Context, timeout time.Duration, fn func(conte
 				cctx, cancel = context.WithTimeout(ctx, timeout)
 				defer cancel()
 			}
-			return fn(cctx, s.clients[i])
+			return fn(cctx, s.client(u))
 		}()
-		if err == nil || classify(err) != classOffline {
+		if err == nil || classify(err) != classOffline || errors.Is(err, errDropped) {
 			s.mu.Lock()
-			s.preferred = i // it answered
+			s.preferred = u // it answered
 			s.mu.Unlock()
-			return err
+			return true
 		}
-		if ctx.Err() != nil {
+		return ctx.Err() != nil
+	}
+	if attempt(s.url()) {
+		return err
+	}
+	if s.discover != nil {
+		dctx, cancel := context.WithTimeout(ctx, DiscoveryTimeout)
+		found, derr := s.discover.Discover(dctx, s.pairing.Fingerprint)
+		cancel()
+		tries := 0
+		for _, u := range found {
+			if derr != nil || tries == maxDiscovered {
+				break
+			}
+			u = strings.TrimRight(u, "/")
+			if tried[u] {
+				continue
+			}
+			tries++
+			if attempt(u) {
+				s.foundAt(u)
+				return err
+			}
+		}
+	}
+	for _, u := range s.pairing.URLs {
+		if attempt(u) {
 			return err
 		}
 	}
 	return err
+}
+
+// foundAt logs a worker found on the local network that answered, once per address.
+func (s *session) foundAt(u string) {
+	s.mu.Lock()
+	changed := s.found != u
+	s.found = u
+	s.mu.Unlock()
+	if changed {
+		s.log.Info("sync worker found on the local network", "worker", u)
+	}
 }
 
 // describe is a transport error for status and logs, without Connect's code prefix or URLs'

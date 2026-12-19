@@ -22,6 +22,7 @@ import {
   isSoon,
   parseTime,
   quickChoices,
+  relativeTime,
   reminderLabel,
   reminderWhen,
   shortTime,
@@ -219,5 +220,18 @@ describe("stepTime", () => {
     ["nope", "hour", 1, "nope"],
   ] as const)("%s %s %d is %s", (time, part, by, want) => {
     expect(stepTime(time, part, by)).toBe(want);
+  });
+});
+
+describe("relativeTime", () => {
+  const now = new Date(2026, 11, 19, 12, 0);
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  it("reads like a status line", () => {
+    expect(relativeTime(ago(30_000), now)).toBe("just now");
+    expect(relativeTime(ago(-60_000), now)).toBe("just now");
+    expect(relativeTime(ago(5 * 60_000), now)).toBe("5 min ago");
+    expect(relativeTime(ago(3 * 3_600_000), now)).toBe("3 h ago");
+    expect(relativeTime(ago(30 * 3_600_000), now)).toBe("1 day ago");
+    expect(relativeTime(ago(72 * 3_600_000), now)).toBe("3 days ago");
   });
 });

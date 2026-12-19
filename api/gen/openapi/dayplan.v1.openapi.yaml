@@ -196,6 +196,347 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.GetSnapshotResponse'
+  /v1/sync/devices:
+    get:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: ListSyncDevices
+      description: |-
+        ListSyncDevices lists the devices paired with this hub: this Mac first, then the others by
+         paired time and device ID.
+         Errors: INVALID_ARGUMENT for a malformed page token, FAILED_PRECONDITION when this device
+         isn't the hub.
+      operationId: dayplan.v1.SyncControlService.ListSyncDevices
+      parameters:
+        - name: pageSize
+          in: query
+          description: Maximum devices per page; 0 means 50. Larger values are clamped to 100.
+          schema:
+            type: integer
+            title: page_size
+            minimum: 0
+            format: int32
+        - name: pageToken
+          in: query
+          description: next_page_token of the previous page; empty for the first page.
+          schema:
+            type: string
+            title: page_token
+            maxLength: 2048
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.ListSyncDevicesResponse'
+  /v1/sync/devices/{deviceId}:revoke:
+    post:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: RevokeSyncDevice
+      description: |-
+        RevokeSyncDevice removes a device from this hub: its token stops working at once and its
+         open streams end within a heartbeat. It has to pair again to sync.
+         Errors: INVALID_ARGUMENT for a malformed device ID, NOT_FOUND for an unknown device,
+         FAILED_PRECONDITION when this device isn't the hub or the device is this Mac.
+      operationId: dayplan.v1.SyncControlService.RevokeSyncDevice
+      parameters:
+        - name: deviceId
+          in: path
+          description: The device to remove.
+          required: true
+          schema:
+            type: string
+            title: device_id
+            format: uuid
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.RevokeSyncDeviceResponse'
+  /v1/sync/hub:setAddresses:
+    post:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: SetHubAddresses
+      description: |-
+        SetHubAddresses replaces the manual addresses future pairing links carry after the
+         addresses found on this Mac.
+         Errors: INVALID_ARGUMENT for more than 10 addresses or one that isn't a host, host:port or
+         https URL; FAILED_PRECONDITION when this device isn't the hub.
+      operationId: dayplan.v1.SyncControlService.SetHubAddresses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.SetHubAddressesRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.SetHubAddressesResponse'
+  /v1/sync/hub:setPort:
+    post:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: SetHubPort
+      description: |-
+        SetHubPort changes the port the hub listens on and advertises, and restarts the listener
+         unless the hub is stopped. A port that fails to bind is still saved: the call succeeds with
+         hub.listen_error set. Setting the current port again changes nothing.
+         Errors: INVALID_ARGUMENT for a port outside 1024-65535, FAILED_PRECONDITION when this
+         device isn't the hub.
+      operationId: dayplan.v1.SyncControlService.SetHubPort
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.SetHubPortRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.SetHubPortResponse'
+  /v1/sync/hub:start:
+    post:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: StartHub
+      description: |-
+        StartHub resumes listening and advertising on the configured port. Starting a running hub
+         changes nothing; a port that fails to bind sets hub.listen_error.
+         Errors: FAILED_PRECONDITION when this device isn't the hub.
+      operationId: dayplan.v1.SyncControlService.StartHub
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.StartHubRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.StartHubResponse'
+  /v1/sync/hub:stop:
+    post:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: StopHub
+      description: |-
+        StopHub stops listening and advertising; the worker's data, devices, the sync key and this
+         Mac's pairing are kept, and the hub stays stopped across restarts. Stopping a stopped hub
+         changes nothing.
+         Errors: FAILED_PRECONDITION when this device isn't the hub.
+      operationId: dayplan.v1.SyncControlService.StopHub
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.StopHubRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.StopHubResponse'
+  /v1/sync/status:
+    get:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: GetSyncStatus
+      description: |-
+        GetSyncStatus returns this device's sync role and status.
+         Errors: INTERNAL on an unexpected failure reading the stored state.
+      operationId: dayplan.v1.SyncControlService.GetSyncStatus
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.GetSyncStatusResponse'
+  /v1/sync:becomeHub:
+    post:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: BecomeHub
+      description: |-
+        BecomeHub makes this Mac the hub: it creates the sync key, starts the embedded worker,
+         registers this Mac as its first device, pairs this replica with it and starts listening on
+         the default port (7443) and advertising. A port that fails to bind still makes this Mac the
+         hub, with hub.listen_error set.
+         Errors: FAILED_PRECONDITION when sync isn't off (this device is a hub or joined).
+      operationId: dayplan.v1.SyncControlService.BecomeHub
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.BecomeHubRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.BecomeHubResponse'
+  /v1/sync:createPairingLink:
+    post:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: CreatePairingLink
+      description: |-
+        CreatePairingLink creates a one-time pairing code (10 minutes, single use) on this device's
+         worker and returns the pairing link that carries it with the addresses, the fingerprint and
+         the sync key (when this device holds one).
+         Errors: FAILED_PRECONDITION when sync is off, the hub isn't serving (stopped or failed to
+         listen) or this device was removed from sync; UNAVAILABLE when this device joined a worker
+         that doesn't answer.
+      operationId: dayplan.v1.SyncControlService.CreatePairingLink
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.CreatePairingLinkRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.CreatePairingLinkResponse'
+  /v1/sync:joinWorker:
+    post:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: JoinWorker
+      description: |-
+        JoinWorker pairs this device with a worker using a pairing link (from a paired device; the
+         link's sync key is stored) or a setup link (from a fresh standalone worker; a new sync key
+         is created).
+         Errors: INVALID_ARGUMENT when the text isn't a dayplan link of a supported version,
+         PERMISSION_DENIED when the worker refuses the code (expired, used or wrong), UNAVAILABLE
+         when no address answered or a certificate didn't match the link's fingerprint,
+         FAILED_PRECONDITION when sync isn't off.
+      operationId: dayplan.v1.SyncControlService.JoinWorker
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.JoinWorkerRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.JoinWorkerResponse'
+  /v1/sync:reset:
+    post:
+      tags:
+        - dayplan.v1.SyncControlService
+      summary: ResetSync
+      description: |-
+        ResetSync unpairs this device and forgets the sync key; on a hub it also stops the hub and
+         deletes the worker's data and devices. Local tasks are kept. Resetting while off changes
+         nothing.
+         Errors: INTERNAL on an unexpected failure (the state is then left as it was or off).
+      operationId: dayplan.v1.SyncControlService.ResetSync
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.v1.ResetSyncRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.ResetSyncResponse'
   /v1/tasks:
     post:
       tags:
@@ -1521,6 +1862,21 @@ components:
       title: AddTaskResponse
       additionalProperties: false
       description: AddTaskResponse is the outcome of AddTask.
+    dayplan.v1.BecomeHubRequest:
+      type: object
+      title: BecomeHubRequest
+      additionalProperties: false
+      description: BecomeHubRequest has no fields.
+    dayplan.v1.BecomeHubResponse:
+      type: object
+      properties:
+        status:
+          title: status
+          description: The status after becoming the hub.
+          $ref: '#/components/schemas/dayplan.v1.SyncStatus'
+      title: BecomeHubResponse
+      additionalProperties: false
+      description: BecomeHubResponse carries the new status.
     dayplan.v1.ClearReminderRequest:
       type: object
       properties:
@@ -1610,6 +1966,37 @@ components:
       title: CompleteTaskResponse
       additionalProperties: false
       description: CompleteTaskResponse is the outcome of CompleteTask.
+    dayplan.v1.CreatePairingLinkRequest:
+      type: object
+      title: CreatePairingLinkRequest
+      additionalProperties: false
+      description: CreatePairingLinkRequest has no fields.
+    dayplan.v1.CreatePairingLinkResponse:
+      type: object
+      properties:
+        link:
+          type: string
+          title: link
+          description: The pairing link (at most 4096 bytes). Holds the one-time code and the sync key.
+        expiresAt:
+          title: expires_at
+          description: When the code expires (10 minutes after creation).
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        addresses:
+          type: array
+          items:
+            type: string
+          title: addresses
+          description: The addresses the link carries, in the order devices try them, for display.
+        lanAddressFound:
+          type: boolean
+          title: lan_address_found
+          description: |-
+            Whether a LAN address of this Mac was found (false: the link holds only .local, manual
+             and Tailscale addresses, or the joined worker's).
+      title: CreatePairingLinkResponse
+      additionalProperties: false
+      description: CreatePairingLinkResponse carries the link to show as a QR code and as text.
     dayplan.v1.DeleteTaskRequest:
       type: object
       properties:
@@ -1659,6 +2046,22 @@ components:
       title: DeleteTaskResponse
       additionalProperties: false
       description: DeleteTaskResponse is the outcome of DeleteTask.
+    dayplan.v1.DiscoveredWorker:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: |-
+            Its advertised name (the hub Mac's name), stripped of control characters and cut to 64
+             characters; untrusted.
+        workerId:
+          type: string
+          title: worker_id
+          description: Its worker ID from the advertisement.
+      title: DiscoveredWorker
+      additionalProperties: false
+      description: DiscoveredWorker is a sync worker advertised on the local network.
     dayplan.v1.DueReminder:
       type: object
       properties:
@@ -1768,6 +2171,90 @@ components:
       title: GetSnapshotResponse
       additionalProperties: false
       description: GetSnapshotResponse is one page of a snapshot.
+    dayplan.v1.GetSyncStatusRequest:
+      type: object
+      title: GetSyncStatusRequest
+      additionalProperties: false
+      description: GetSyncStatusRequest has no fields.
+    dayplan.v1.GetSyncStatusResponse:
+      type: object
+      properties:
+        status:
+          title: status
+          description: This device's sync status.
+          $ref: '#/components/schemas/dayplan.v1.SyncStatus'
+      title: GetSyncStatusResponse
+      additionalProperties: false
+      description: GetSyncStatusResponse carries the status.
+    dayplan.v1.HubStatus:
+      type: object
+      properties:
+        port:
+          type: integer
+          title: port
+          format: int32
+          description: The configured port (1024-65535), whether or not it is being served.
+        serving:
+          type: boolean
+          title: serving
+          description: Whether the hub is listening on port now.
+        stopped:
+          type: boolean
+          title: stopped
+          description: Whether the user stopped the hub (StopHub).
+        listenError:
+          type: string
+          title: listen_error
+          description: |-
+            Why the hub can't listen on port (e.g. "address already in use"); empty when serving or
+             stopped.
+        manualAddresses:
+          type: array
+          items:
+            type: string
+          title: manual_addresses
+          description: The manual addresses SetHubAddresses replaces (at most 10), not the computed ones.
+        fingerprint:
+          type: string
+          title: fingerprint
+          description: 'The worker certificate''s fingerprint: lowercase hex SHA-256 of its DER encoding.'
+        advertising:
+          type: boolean
+          title: advertising
+          description: Whether the hub is advertised on the local network right now.
+        discoveryError:
+          type: string
+          title: discovery_error
+          description: |-
+            Why advertising fails (e.g. local network access denied); empty when advertising or not
+             serving.
+      title: HubStatus
+      additionalProperties: false
+      description: HubStatus is the state of the hub this Mac runs.
+    dayplan.v1.JoinWorkerRequest:
+      type: object
+      properties:
+        link:
+          type: string
+          title: link
+          maxLength: 4096
+          minLength: 1
+          description: |-
+            A pairing or setup link (dayplan://pair?… or dayplan://setup?…); surrounding white space
+             is ignored. Holds a one-time code and possibly the sync key.
+      title: JoinWorkerRequest
+      additionalProperties: false
+      description: JoinWorkerRequest carries the link to join with.
+    dayplan.v1.JoinWorkerResponse:
+      type: object
+      properties:
+        status:
+          title: status
+          description: The status after joining.
+          $ref: '#/components/schemas/dayplan.v1.SyncStatus'
+      title: JoinWorkerResponse
+      additionalProperties: false
+      description: JoinWorkerResponse carries the new status.
     dayplan.v1.LinkCandidate:
       type: object
       properties:
@@ -1865,6 +2352,39 @@ components:
       title: LinkTasksResponse
       additionalProperties: false
       description: LinkTasksResponse is the outcome of LinkTasks.
+    dayplan.v1.ListSyncDevicesRequest:
+      type: object
+      properties:
+        pageSize:
+          type: integer
+          title: page_size
+          minimum: 0
+          format: int32
+          description: Maximum devices per page; 0 means 50. Larger values are clamped to 100.
+        pageToken:
+          type: string
+          title: page_token
+          maxLength: 2048
+          description: next_page_token of the previous page; empty for the first page.
+      title: ListSyncDevicesRequest
+      additionalProperties: false
+      description: ListSyncDevicesRequest selects a page of devices.
+    dayplan.v1.ListSyncDevicesResponse:
+      type: object
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.SyncDevice'
+          title: devices
+          description: 'Devices of this page: this Mac first, then by paired time and device ID.'
+        nextPageToken:
+          type: string
+          title: next_page_token
+          description: Token for the next page; empty on the last page.
+      title: ListSyncDevicesResponse
+      additionalProperties: false
+      description: ListSyncDevicesResponse is one page of devices.
     dayplan.v1.MoveTaskRequest:
       type: object
       properties:
@@ -2231,6 +2751,37 @@ components:
       title: RedoResponse
       additionalProperties: false
       description: RedoResponse is the change applied by Redo.
+    dayplan.v1.ResetSyncRequest:
+      type: object
+      title: ResetSyncRequest
+      additionalProperties: false
+      description: ResetSyncRequest has no fields.
+    dayplan.v1.ResetSyncResponse:
+      type: object
+      properties:
+        status:
+          title: status
+          description: The status after the reset (role OFF).
+          $ref: '#/components/schemas/dayplan.v1.SyncStatus'
+      title: ResetSyncResponse
+      additionalProperties: false
+      description: ResetSyncResponse carries the new status.
+    dayplan.v1.RevokeSyncDeviceRequest:
+      type: object
+      properties:
+        deviceId:
+          type: string
+          title: device_id
+          format: uuid
+          description: The device to remove.
+      title: RevokeSyncDeviceRequest
+      additionalProperties: false
+      description: RevokeSyncDeviceRequest names the device to remove.
+    dayplan.v1.RevokeSyncDeviceResponse:
+      type: object
+      title: RevokeSyncDeviceResponse
+      additionalProperties: false
+      description: RevokeSyncDeviceResponse is empty.
     dayplan.v1.SearchLinkCandidatesRequest:
       type: object
       properties:
@@ -2347,6 +2898,58 @@ components:
       title: SetCollapsedResponse
       additionalProperties: false
       description: SetCollapsedResponse is the outcome of SetCollapsed.
+    dayplan.v1.SetHubAddressesRequest:
+      type: object
+      properties:
+        addresses:
+          type: array
+          items:
+            type: string
+            maxLength: 255
+            minLength: 1
+            pattern: ^[^\p{Cc}\s]+$
+          title: addresses
+          maxItems: 10
+          uniqueItems: true
+          description: |-
+            The manual addresses, in order: each a host, host:port or https URL, without spaces or
+             control characters; at most 10, no duplicates.
+      title: SetHubAddressesRequest
+      additionalProperties: false
+      description: SetHubAddressesRequest carries the manual addresses.
+    dayplan.v1.SetHubAddressesResponse:
+      type: object
+      properties:
+        status:
+          title: status
+          description: The status after the change.
+          $ref: '#/components/schemas/dayplan.v1.SyncStatus'
+      title: SetHubAddressesResponse
+      additionalProperties: false
+      description: SetHubAddressesResponse carries the new status.
+    dayplan.v1.SetHubPortRequest:
+      type: object
+      properties:
+        port:
+          type: integer
+          title: port
+          maximum: 65535
+          minimum: 1024
+          format: int32
+          description: The port to listen on.
+      title: SetHubPortRequest
+      additionalProperties: false
+      description: SetHubPortRequest carries the new port.
+    dayplan.v1.SetHubPortResponse:
+      type: object
+      properties:
+        status:
+          title: status
+          description: The status after the change.
+          $ref: '#/components/schemas/dayplan.v1.SyncStatus'
+      title: SetHubPortResponse
+      additionalProperties: false
+      description: SetHubPortResponse carries the new status.
     dayplan.v1.SetPhaseRequest:
       type: object
       properties:
@@ -2622,6 +3225,21 @@ components:
       title: SetStatusNoteResponse
       additionalProperties: false
       description: SetStatusNoteResponse is the outcome of SetStatusNote.
+    dayplan.v1.StartHubRequest:
+      type: object
+      title: StartHubRequest
+      additionalProperties: false
+      description: StartHubRequest has no fields.
+    dayplan.v1.StartHubResponse:
+      type: object
+      properties:
+        status:
+          title: status
+          description: The status after starting.
+          $ref: '#/components/schemas/dayplan.v1.SyncStatus'
+      title: StartHubResponse
+      additionalProperties: false
+      description: StartHubResponse carries the new status.
     dayplan.v1.StartTaskRequest:
       type: object
       properties:
@@ -2672,6 +3290,21 @@ components:
       title: StartTaskResponse
       additionalProperties: false
       description: StartTaskResponse is the outcome of StartTask.
+    dayplan.v1.StopHubRequest:
+      type: object
+      title: StopHubRequest
+      additionalProperties: false
+      description: StopHubRequest has no fields.
+    dayplan.v1.StopHubResponse:
+      type: object
+      properties:
+        status:
+          title: status
+          description: The status after stopping.
+          $ref: '#/components/schemas/dayplan.v1.SyncStatus'
+      title: StopHubResponse
+      additionalProperties: false
+      description: StopHubResponse carries the new status.
     dayplan.v1.StopRecurrenceRequest:
       type: object
       properties:
@@ -2760,6 +3393,102 @@ components:
       title: StopTaskResponse
       additionalProperties: false
       description: StopTaskResponse is the outcome of StopTask.
+    dayplan.v1.SyncDevice:
+      type: object
+      properties:
+        deviceId:
+          type: string
+          title: device_id
+          description: The device's ID on the worker (a UUID).
+        name:
+          type: string
+          title: name
+          description: The name it paired with (at most 64 characters).
+        pairedAt:
+          title: paired_at
+          description: When it paired.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        lastSeenAt:
+          title: last_seen_at
+          description: When it last called the worker, to within a minute; unset when it never has.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        thisDevice:
+          type: boolean
+          title: this_device
+          description: Whether this is this Mac (the hub's own device, which can't be revoked).
+      title: SyncDevice
+      additionalProperties: false
+      description: SyncDevice is a device paired with this hub.
+    dayplan.v1.SyncRole:
+      type: string
+      title: SyncRole
+      enum:
+        - SYNC_ROLE_UNSPECIFIED
+        - SYNC_ROLE_OFF
+        - SYNC_ROLE_HUB
+        - SYNC_ROLE_JOINED
+      description: SyncRole is what this device is in sync.
+    dayplan.v1.SyncState:
+      type: string
+      title: SyncState
+      enum:
+        - SYNC_STATE_UNSPECIFIED
+        - SYNC_STATE_UNPAIRED
+        - SYNC_STATE_SYNCING
+        - SYNC_STATE_OFFLINE
+        - SYNC_STATE_UNAUTHORIZED
+      description: SyncState is how this device's sync client is doing.
+    dayplan.v1.SyncStatus:
+      type: object
+      properties:
+        role:
+          title: role
+          description: What this device is in sync.
+          $ref: '#/components/schemas/dayplan.v1.SyncRole'
+        state:
+          title: state
+          description: How the sync client is doing.
+          $ref: '#/components/schemas/dayplan.v1.SyncState'
+        lastSuccessAt:
+          title: last_success_at
+          description: When a sync pass last succeeded; unset when it never has.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        pairedAt:
+          title: paired_at
+          description: When this device paired; unset when off or paired before this field existed.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        failingSince:
+          title: failing_since
+          description: When the current run of failures started; unset unless the state is OFFLINE.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        pendingChanges:
+          type: integer
+          title: pending_changes
+          format: int32
+          description: Local changes not yet pushed (at least 0).
+        lastError:
+          type: string
+          title: last_error
+          description: |-
+            A short reason for the current failure, for people (e.g. "Couldn't reach the hub"); empty
+             when nothing is failing. Never internal error text.
+        attention:
+          type: boolean
+          title: attention
+          description: |-
+            Whether the UI should draw attention to sync: this device was removed, the hub can't
+             listen, or no pass has succeeded for more than a day.
+        hasKey:
+          type: boolean
+          title: has_key
+          description: Whether this device holds a sync key (devices paired with the CLI before this API hold none).
+        hub:
+          title: hub
+          description: The hub's state; set only for SYNC_ROLE_HUB.
+          $ref: '#/components/schemas/dayplan.v1.HubStatus'
+      title: SyncStatus
+      additionalProperties: false
+      description: SyncStatus is this device's sync role and status.
     dayplan.v1.Task:
       type: object
       properties:
@@ -3196,6 +3925,27 @@ components:
       title: WatchChangesResponse
       additionalProperties: false
       description: WatchChangesResponse is one change, or the baseline message that opens the stream.
+    dayplan.v1.WatchDiscoveredWorkersRequest:
+      type: object
+      title: WatchDiscoveredWorkersRequest
+      additionalProperties: false
+      description: WatchDiscoveredWorkersRequest has no fields.
+    dayplan.v1.WatchDiscoveredWorkersResponse:
+      type: object
+      properties:
+        workers:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.DiscoveredWorker'
+          title: workers
+          description: Every worker found on the local network so far, by name.
+        discoveryError:
+          type: string
+          title: discovery_error
+          description: Why browsing fails (e.g. local network access denied); empty while it works.
+      title: WatchDiscoveredWorkersResponse
+      additionalProperties: false
+      description: WatchDiscoveredWorkersResponse carries the current set of workers found.
     dayplan.v1.WatchPendingCountRequest:
       type: object
       title: WatchPendingCountRequest
@@ -3229,6 +3979,21 @@ components:
       title: WatchRemindersResponse
       additionalProperties: false
       description: WatchRemindersResponse is one message of the WatchReminders stream.
+    dayplan.v1.WatchSyncStatusRequest:
+      type: object
+      title: WatchSyncStatusRequest
+      additionalProperties: false
+      description: WatchSyncStatusRequest has no fields.
+    dayplan.v1.WatchSyncStatusResponse:
+      type: object
+      properties:
+        status:
+          title: status
+          description: This device's sync status.
+          $ref: '#/components/schemas/dayplan.v1.SyncStatus'
+      title: WatchSyncStatusResponse
+      additionalProperties: false
+      description: WatchSyncStatusResponse carries one status.
     google.protobuf.Any:
       type: object
       properties:
@@ -3352,3 +4117,9 @@ tags:
          - Reopening a done task, directly or through a parent or subtask, restores the phase it had
            when it was completed (Task.reopen_phase) and keeps its status note; an explicit status
            change clears the note.
+  - name: dayplan.v1.SyncControlService
+    description: |-
+      SyncControlService lets this app's own UI turn sync on, pair devices and read sync status
+       (ADR 0036). It is served only in-process to the app's webview, beside PlannerService, and
+       never on the network: the hub's listener serves dayplan.sync.v1.SyncService only. Commands
+       return the new status, so the UI needn't wait for WatchSyncStatus.

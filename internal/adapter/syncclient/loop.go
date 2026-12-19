@@ -17,6 +17,8 @@ package syncclient
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -139,10 +141,11 @@ func (c *Client) loop(ctx context.Context) {
 				end()
 			}
 			return
-		case cur == nil || cur.deviceID != st.Pairing.DeviceID:
+		case cur == nil || cur.deviceID != st.Pairing.DeviceID || !slices.Equal(cur.s.pairing.URLs, st.Pairing.URLs):
+			// A new pairing, or the same one at other URLs (a hub that moved to another port).
 			end()
 			sctx, cancel := context.WithCancel(ctx)
-			cur = &active{s: newSession(st.Pairing), deviceID: st.Pairing.DeviceID, ctx: sctx, cancel: cancel}
+			cur = &active{s: newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger), deviceID: st.Pairing.DeviceID, ctx: sctx, cancel: cancel}
 			c.mu.Lock()
 			c.url = cur.s.url()
 			c.mu.Unlock()
@@ -178,6 +181,9 @@ func (c *Client) loop(ctx context.Context) {
 			return
 		case <-poll.C:
 			reconcile()
+		case <-c.kick:
+			reconcile()
+			needSync = true
 		case ev, ok := <-events:
 			if !ok {
 				events = nil // dropped as a slow subscriber: resubscribe at the next tick
@@ -267,9 +273,11 @@ func (c *Client) startWatch(cur *active, out chan<- watchEvent) {
 			dog := time.AfterFunc(watchdog, func() { silent.Store(true); cancel() })
 			defer dog.Stop()
 			stream, err := sc.Watch(wctx, connect.NewRequest(&syncv1.WatchRequest{}))
+			received := false
 			if err == nil {
 				defer func() { _ = stream.Close() }()
 				for stream.Receive() {
+					received = true
 					dog.Reset(watchdog)
 					select {
 					case out <- watchEvent{s: s, head: stream.Msg().GetHeadSeq()}:
@@ -280,7 +288,12 @@ func (c *Client) startWatch(cur *active, out chan<- watchEvent) {
 				err = stream.Err()
 			}
 			if silent.Load() && ctx.Err() == nil {
-				return errSilent
+				err = errSilent
+			}
+			if received && err != nil {
+				// This worker answered: the loop retries the stream with its backoff, never
+				// another address within the same call.
+				return fmt.Errorf("%w: %w", errDropped, err)
 			}
 			return err
 		})
@@ -290,6 +303,9 @@ func (c *Client) startWatch(cur *active, out chan<- watchEvent) {
 		}
 	}()
 }
+
+// errDropped wraps the end of a Watch stream that had answered.
+var errDropped = errors.New("watch stream dropped")
 
 // errSilent ends a Watch stream that sent nothing for longer than the watchdog allows.
 var errSilent = errors.New("watch stream silent")

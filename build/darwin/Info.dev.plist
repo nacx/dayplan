@@ -25,6 +25,12 @@
             <string>© 2026, Dayplan</string>
         <key>NSUserNotificationAlertStyle</key>
             <string>alert</string>
+        <key>NSLocalNetworkUsageDescription</key>
+            <string>Dayplan syncs your tasks with your other devices on this network.</string>
+        <key>NSBonjourServices</key>
+            <array>
+                <string>_dayplan-sync._tcp</string>
+            </array>
         <key>NSAppTransportSecurity</key>
         <dict>
             <key>NSAllowsLocalNetworking</key>

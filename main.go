@@ -25,6 +25,7 @@ import (
 	"io/fs"
 	"log"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,15 +41,21 @@ import (
 	"github.com/nacx/dayplan/internal/adapter/apphttp"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
 	"github.com/nacx/dayplan/internal/adapter/dockbadge"
+	"github.com/nacx/dayplan/internal/adapter/mdns"
 	"github.com/nacx/dayplan/internal/adapter/notify"
 	"github.com/nacx/dayplan/internal/adapter/syncclient"
+	"github.com/nacx/dayplan/internal/adapter/syncctl"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
 	"github.com/nacx/dayplan/internal/store/sqlite"
+	"github.com/nacx/dayplan/internal/synchub"
 )
 
 //go:embed all:ui/dist
 var assets embed.FS
+
+// apiPrefix is the path prefix of every Connect service the UI calls (dayplan.v1).
+const apiPrefix = "/dayplan.v1."
 
 // showFallback is how long the window may stay hidden waiting for the UI's first view.
 const showFallback = 1500 * time.Millisecond
@@ -106,8 +113,27 @@ func run() error {
 	defer stopNotify()
 	// The sync client follows the pairing `dayplan sync pair` stores, for as long as the app
 	// runs (docs/adr/0035-sync-client.md); it does nothing while unpaired.
-	syncer := syncclient.New(planner, store, syncclient.WithLogger(logger), syncclient.WithClock(clock))
+	responder := mdns.New(logger)
+	syncer := syncclient.New(planner, store, syncclient.WithLogger(logger), syncclient.WithClock(clock),
+		syncclient.WithDiscovery(responder))
 	defer syncer.Stop()
+	// The sync control (docs/adr/0036-hub-mode-and-sync-control.md): the sync panel's commands,
+	// and the hub this Mac runs when it is one, on a data directory beside the database.
+	hubDir := filepath.Join(filepath.Dir(dbPath), "hub")
+	control := syncctl.New(store, syncctl.NewClientPort(syncer, store, syncclient.WithLogger(logger)),
+		func(ctx context.Context) (syncctl.Hub, error) {
+			return synchub.Open(ctx, hubDir, synchub.WithLogger(logger), synchub.WithAdvertiser(advertiser{responder}),
+				synchub.WithInstanceName(responder.ComputerName()))
+		},
+		func() error { return synchub.Remove(hubDir) },
+		browser{responder}, network{responder},
+		syncctl.WithLogger(logger), syncctl.WithClock(clock))
+	defer func() { _ = control.Close() }()
+	// Both Connect services the UI calls, under their shared package prefix; the sync control is
+	// served only here, never on the hub's listener.
+	api := http.NewServeMux()
+	api.Handle(apiPath, apiHandler)
+	api.Handle(syncctl.NewHandler(control))
 	var quitting atomic.Bool
 
 	// Notifications are optional: without a bundle id (the raw binary) or on an OS that refuses
@@ -120,7 +146,7 @@ func run() error {
 		Services:    []application.Service{application.NewService(notes)},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(ui),
-			Middleware: application.Middleware(apphttp.Route(apiPath, apiHandler, apphttp.Options{
+			Middleware: application.Middleware(apphttp.Route(apiPrefix, api, apphttp.Options{
 				Logger:  logger,
 				Debug:   os.Getenv("DAYPLAN_DEBUG") == "1",
 				LogPath: logPath,
@@ -136,6 +162,9 @@ func run() error {
 			stopBadge()
 			stopNotify()
 			syncer.Stop()
+			if err := control.Close(); err != nil {
+				logger.Warn("close the sync hub", "error", err)
+			}
 		},
 	})
 
@@ -211,6 +240,9 @@ func run() error {
 		go dockbadge.Run(badgeCtx, planner.WatchPendingCount(badgeCtx), wailsBadge{dock.New()}, notifier, logger)
 		go notify.Run(notifyCtx, planner, notifier, clock, logger)
 		syncer.Start()
+		if err := control.Start(ctx); err != nil {
+			logger.Error("start the sync hub", "error", err)
+		}
 	})
 	// A backstop: if the UI never shows the window (it failed early), show it anyway, so the
 	// user sees the error panel instead of nothing. Showing a visible window does nothing, and a

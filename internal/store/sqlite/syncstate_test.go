@@ -42,6 +42,13 @@ func pair(t *testing.T, s *Store, p core.Pairing) {
 	}
 }
 
+// stored is p as SyncState returns it after Pair: stamped with the store clock's time (syncNow,
+// to the millisecond).
+func stored(p core.Pairing) core.Pairing {
+	p.PairedAt = time.UnixMilli(syncNow.UnixMilli())
+	return p
+}
+
 func syncState(t *testing.T, s *Store) core.SyncState {
 	t.Helper()
 	st, err := s.SyncState(context.Background())
@@ -59,7 +66,7 @@ func TestSyncStateRoundTrip(t *testing.T) {
 	}
 	pair(t, s, testPairing)
 	st := syncState(t, s)
-	if !st.Paired || !reflect.DeepEqual(st.Pairing, testPairing) || st.Progress != (core.SyncProgress{}) {
+	if !st.Paired || !reflect.DeepEqual(st.Pairing, stored(testPairing)) || st.Progress != (core.SyncProgress{}) {
 		t.Fatalf("SyncState after Pair = %+v", st)
 	}
 	p := core.SyncProgress{
@@ -102,7 +109,7 @@ func TestPairAgainReplacesAndResets(t *testing.T) {
 	other := core.Pairing{DeviceID: "33333333-3333-4333-8333-333333333333", Token: "t2", Fingerprint: strings.Repeat("cd", 32), URLs: []string{"https://c"}}
 	pair(t, s, other)
 	st := syncState(t, s)
-	if !reflect.DeepEqual(st.Pairing, other) || st.Progress != (core.SyncProgress{}) {
+	if !reflect.DeepEqual(st.Pairing, stored(other)) || st.Progress != (core.SyncProgress{}) {
 		t.Errorf("SyncState after pairing again = %+v, want %+v with progress reset", st, other)
 	}
 }

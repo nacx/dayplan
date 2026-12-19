@@ -129,6 +129,8 @@ func message(err error) string {
 		return "certificate fingerprint mismatch"
 	case errors.Is(err, ErrCodeRefused):
 		return "pairing code refused"
+	case errors.Is(err, core.ErrHub):
+		return "this Mac is the sync hub; reset sync in the app first"
 	}
 	return err.Error()
 }
@@ -215,8 +217,8 @@ func runPair(ctx context.Context, args []string, env Env) error {
 	if *name == "" {
 		*name = deviceName(env.Hostname)
 	}
-	req := &syncv1.PairRequest{Code: *code, DeviceName: *name}
-	if err := checkPairRequest(req); err != nil {
+	req := PairRequest{URLs: urls, Fingerprint: fp, Code: *code, Name: *name}
+	if err := checkPairRequest(req.request()); err != nil {
 		return err
 	}
 	store, closeDB, err := env.Open(ctx)
@@ -224,13 +226,9 @@ func runPair(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	defer func() { _ = closeDB() }()
-	url, res, err := pair(ctx, urls, fp, req)
+	url, p, err := pairWith(ctx, store, req)
 	if err != nil {
 		return err
-	}
-	p := core.Pairing{DeviceID: res.GetDeviceId(), Token: res.GetDeviceToken(), Fingerprint: fp, URLs: urls}
-	if err := store.Pair(ctx, p); err != nil {
-		return fmt.Errorf("paired as %s but couldn't save the pairing: %w", p.DeviceID, err)
 	}
 	_, _ = fmt.Fprintf(env.Stdout, "paired as %s with %s\n", p.DeviceID, url)
 	return nil
@@ -255,26 +253,32 @@ func checkPairRequest(req *syncv1.PairRequest) error {
 	return err
 }
 
-// deviceName is the default device name: the host name, trimmed, without control characters,
-// at most maxDeviceName characters; "localhost" when nothing is left.
+// deviceName is the default device name: the host name as DeviceName cleans it, "localhost"
+// when nothing is left.
 func deviceName(hostname func() (string, error)) string {
 	h, err := hostname()
 	if err != nil {
 		h = ""
 	}
-	h = strings.TrimSpace(strings.Map(func(r rune) rune {
+	return DeviceName(h, "localhost")
+}
+
+// DeviceName makes name a device name the worker accepts: no control characters or invalid
+// UTF-8, trimmed, at most 64 characters; fallback when nothing is left.
+func DeviceName(name, fallback string) string {
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == utf8.RuneError {
 			return -1
 		}
 		return r
-	}, h))
-	if n := []rune(h); len(n) > maxDeviceName {
-		h = strings.TrimSpace(string(n[:maxDeviceName]))
+	}, name))
+	if n := []rune(name); len(n) > maxDeviceName {
+		name = strings.TrimSpace(string(n[:maxDeviceName]))
 	}
-	if h == "" {
-		return "localhost"
+	if name == "" {
+		return fallback
 	}
-	return h
+	return name
 }
 
 // pair calls Pair on each URL in turn and returns the URL that answered. It moves to the next

@@ -33,14 +33,15 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/nacx/dayplan/internal/synclink"
 	"github.com/nacx/dayplan/internal/syncworker"
 )
 
@@ -49,17 +50,19 @@ const DefaultListen = ":7443"
 
 // usage is each command's synopsis for --help; serving lists every command.
 var usage = map[string]string{
-	"": `  dayplan-sync [--listen ADDR] [--data DIR] [--debug]  serve the sync worker
+	"": `  dayplan-sync [--listen ADDR] [--data DIR] [--address HOST]… [--debug]
+                                                       serve the sync worker
   dayplan-sync devices [--data DIR]                    list the paired devices
   dayplan-sync revoke [--data DIR] <id>                revoke a device (IDs from devices)
-  dayplan-sync setup-code [--data DIR]                 issue a new setup code while no device is paired
+  dayplan-sync setup-code [--data DIR] [--listen ADDR] [--address HOST]…
+                                                       issue a new setup code and link while no device is paired
   dayplan-sync fingerprint [--data DIR]                print the certificate fingerprint devices pin
 
 Run "dayplan-sync <command> --help" for a command's flags.
 `,
-	"devices":     "  dayplan-sync devices [--data DIR]\n\nLists the paired devices: ID, name and pairing time, tab-separated.\n",
+	"devices":     "  dayplan-sync devices [--data DIR]\n\nLists the paired devices: ID, name, pairing time and last seen time (or \"never\"), tab-separated.\n",
 	"revoke":      "  dayplan-sync revoke [--data DIR] <id>\n\nRevokes a device; its token stops working at once (see devices for IDs).\n",
-	"setup-code":  "  dayplan-sync setup-code [--data DIR]\n\nIssues a new setup code, replacing any earlier one, while no device is paired.\n",
+	"setup-code":  "  dayplan-sync setup-code [--data DIR] [--listen ADDR] [--address HOST]…\n\nIssues a new setup code, replacing any earlier one, while no device is paired, and prints the setup link\nthe first device joins with (the worker's addresses on the --listen port, then each --address).\n",
 	"fingerprint": "  dayplan-sync fingerprint [--data DIR]\n\nPrints the SHA-256 fingerprint of the worker's certificate.\n",
 }
 
@@ -91,10 +94,16 @@ func run(ctx context.Context, args []string, env func(string) string, stdout, st
 		fs.PrintDefaults()
 	}
 	data := fs.String("data", "", "data directory (default $XDG_DATA_HOME/dayplan-sync or ~/.local/share/dayplan-sync)")
-	var listen *string
-	var debug *bool
+	var (
+		listen    *string
+		debug     *bool
+		addresses addressList
+	)
+	if cmd == "" || cmd == "setup-code" {
+		listen = fs.String("listen", DefaultListen, "address to listen on (setup-code: the port setup links name)")
+		fs.Var(&addresses, "address", "an address devices can reach this worker at, put in setup links after the\nmachine's own (host, host:port or https URL; repeatable)")
+	}
 	if cmd == "" {
-		listen = fs.String("listen", DefaultListen, "address to listen on")
 		debug = fs.Bool("debug", false, "log at debug level")
 	}
 	if err := fs.Parse(args); err != nil {
@@ -109,7 +118,7 @@ func run(ctx context.Context, args []string, env func(string) string, stdout, st
 		if fs.NArg() > 0 {
 			return fmt.Errorf("unknown command %q", fs.Arg(0))
 		}
-		return serve(ctx, dir, *listen, *debug, stdout, stderr)
+		return serve(ctx, dir, *listen, addresses, *debug, stdout, stderr)
 	case "revoke":
 		if fs.NArg() != 1 {
 			return errors.New("usage: dayplan-sync revoke [--data DIR] <id>")
@@ -124,7 +133,11 @@ func run(ctx context.Context, args []string, env func(string) string, stdout, st
 	case "devices":
 		return devices(ctx, dir, stdout)
 	case "setup-code":
-		return setupCode(ctx, dir, stdout)
+		port, err := listenPort(*listen)
+		if err != nil {
+			return err
+		}
+		return setupCode(ctx, dir, port, addresses, stdout, stderr)
 	default:
 		return fingerprint(ctx, dir, stdout)
 	}
@@ -148,7 +161,7 @@ func dataDir(flagValue string, env func(string) string) (string, error) {
 // serve runs the worker on dir until ctx ends: it logs the bound address, the data directory
 // and the fingerprint to stderr, and prints the setup code to stdout while no device is
 // registered.
-func serve(ctx context.Context, dir, listen string, debug bool, stdout, stderr io.Writer) error {
+func serve(ctx context.Context, dir, listen string, addresses []string, debug bool, stdout, stderr io.Writer) error {
 	level := slog.LevelInfo
 	if debug {
 		level = slog.LevelDebug
@@ -163,19 +176,12 @@ func serve(ctx context.Context, dir, listen string, debug bool, stdout, stderr i
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	mux := http.NewServeMux()
-	mux.Handle(w.Handler())
-	srv := &http.Server{
-		Handler:           mux,
-		TLSConfig:         w.TLSConfig(),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
-	}
+	srv := w.NewServer(log)
 	log.Info("sync worker started", "addr", ln.Addr().String(), "data", dir, "fingerprint", w.Fingerprint())
 	switch code, err := w.SetupCode(ctx); {
 	case err == nil:
 		_, _ = fmt.Fprintf(stdout, "setup code: %s\n", groupCode(code))
+		printSetupLink(w, code, ln.Addr().(*net.TCPAddr).Port, addresses, stdout, stderr)
 	case !errors.Is(err, syncworker.ErrRegistered):
 		return errors.Join(err, ln.Close())
 	}
@@ -227,7 +233,11 @@ func devices(ctx context.Context, dir string, stdout io.Writer) error {
 		return err
 	}
 	for _, d := range ds {
-		if _, err := fmt.Fprintf(stdout, "%s\t%s\t%s\n", d.ID, d.Name, d.PairedAt.UTC().Format(time.RFC3339)); err != nil {
+		seen := "never"
+		if !d.LastSeen.IsZero() {
+			seen = d.LastSeen.UTC().Format(time.RFC3339)
+		}
+		if _, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", d.ID, d.Name, d.PairedAt.UTC().Format(time.RFC3339), seen); err != nil {
 			return err
 		}
 	}
@@ -248,8 +258,8 @@ func revoke(ctx context.Context, dir, id string, stdout io.Writer) error {
 	return err
 }
 
-// setupCode prints a new setup code while no device is registered.
-func setupCode(ctx context.Context, dir string, stdout io.Writer) error {
+// setupCode prints a new setup code and its setup link while no device is registered.
+func setupCode(ctx context.Context, dir string, port int, addresses []string, stdout, stderr io.Writer) error {
 	w, err := openWorker(ctx, dir)
 	if err != nil {
 		return err
@@ -259,8 +269,59 @@ func setupCode(ctx context.Context, dir string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "setup code: %s\n", groupCode(code))
-	return err
+	if _, err := fmt.Fprintf(stdout, "setup code: %s\n", groupCode(code)); err != nil {
+		return err
+	}
+	printSetupLink(w, code, port, addresses, stdout, stderr)
+	return nil
+}
+
+// printSetupLink prints the setup link for code: the machine's own addresses on port, then the
+// given ones (docs/adr/0036-hub-mode-and-sync-control.md). With no address to put in it, it says
+// so on stderr.
+func printSetupLink(w *syncworker.Worker, code string, port int, addresses []string, stdout, stderr io.Writer) {
+	own, err := synclink.InterfaceAddrs()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "no setup link: %v\n", err)
+		return
+	}
+	link := synclink.Link{
+		Kind: synclink.KindSetup, Addresses: synclink.Addresses(own, "", port, addresses),
+		Fingerprint: w.Fingerprint(), Code: code,
+	}
+	s, err := link.Encode()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "no setup link (pass --address with a host devices can reach): %v\n", err)
+		return
+	}
+	_, _ = fmt.Fprintf(stdout, "setup link: %s\n", s)
+}
+
+// addressList is the repeatable --address flag.
+type addressList []string
+
+func (a *addressList) String() string { return strings.Join(*a, ",") }
+
+func (a *addressList) Set(v string) error {
+	v = strings.TrimSpace(v)
+	if err := synclink.CheckAddress(v); err != nil {
+		return err
+	}
+	*a = append(*a, v)
+	return nil
+}
+
+// listenPort is the port of a --listen address.
+func listenPort(listen string) (int, error) {
+	_, p, err := net.SplitHostPort(listen)
+	if err != nil {
+		return 0, fmt.Errorf("--listen %q: %w", listen, err)
+	}
+	port, err := strconv.Atoi(p)
+	if err != nil || port < 1 || port > 65535 {
+		return 0, fmt.Errorf("--listen %q: the port must be 1 to 65535", listen)
+	}
+	return port, nil
 }
 
 // fingerprint prints the worker certificate's fingerprint.

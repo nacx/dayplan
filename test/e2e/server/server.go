@@ -33,11 +33,18 @@ import (
 	"github.com/nacx/dayplan/internal/adapter/apphttp"
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
 	"github.com/nacx/dayplan/internal/adapter/notify"
+	"github.com/nacx/dayplan/internal/adapter/syncclient"
+	"github.com/nacx/dayplan/internal/adapter/syncctl"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
 	"github.com/nacx/dayplan/internal/store/sqlite"
+	"github.com/nacx/dayplan/internal/synchub"
 	"github.com/nacx/dayplan/internal/testutil"
+	"github.com/nacx/dayplan/test/syncfake"
 )
+
+// apiPrefix is the path prefix of the Connect services the UI calls, as main mounts them.
+const apiPrefix = "/dayplan.v1."
 
 // maxDelay bounds /__e2e/delay so a typo cannot hang a test run.
 const maxDelay = 30 * time.Second
@@ -55,7 +62,11 @@ type server struct {
 	stopNotify context.CancelFunc // ends the current core's notify.Run
 	faults     atomic.Pointer[faultStore]
 	api        atomic.Pointer[http.Handler]
-	apiPath    string
+	syncer     *syncclient.Client  // the current core's sync client
+	control    *syncctl.Controller // the current core's sync control
+	bus        atomic.Pointer[syncfake.Bus]
+	other      *otherHub // the hub /__e2e/sync/hub stands up, per reset
+	network    atomic.Pointer[syncfake.Network]
 	planner    atomic.Pointer[core.Service]
 	notes      atomic.Pointer[recorder] // what the current core's notify.Run delivered
 
@@ -94,10 +105,14 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /__e2e/reports", s.handleReports)
 	mux.HandleFunc("GET /__e2e/notifications", s.handleNotifications)
 	mux.HandleFunc("POST /__e2e/respond", s.handleRespond)
+	mux.HandleFunc("POST /__e2e/sync/hub", s.handleSyncHub)
+	mux.HandleFunc("POST /__e2e/sync/hub/state", s.handleSyncHubState)
+	mux.HandleFunc("POST /__e2e/sync/advertise", s.handleSyncAdvertise)
+	mux.HandleFunc("POST /__e2e/sync/peer", s.handleSyncPeer)
 	// The app's own routing (apphttp.Route), inside the Wails asset server's response
 	// semantics (a response without a status is a 501), so the browser sees what the app's
 	// webview sees.
-	route := apphttp.Route(s.apiPath, http.HandlerFunc(s.serveAPI), apphttp.Options{
+	route := apphttp.Route(apiPrefix, http.HandlerFunc(s.serveAPI), apphttp.Options{
 		Logger:   slog.Default(),
 		LogPath:  "e2e",
 		OnReport: s.record,
@@ -130,8 +145,14 @@ func (s *server) reset(ctx context.Context, now time.Time) error {
 		_ = store.Close()
 		return err
 	}
-	path, api := connectapi.NewHandler(planner)
-	s.apiPath = path
+	path, plannerAPI := connectapi.NewHandler(planner)
+	mux := http.NewServeMux()
+	mux.Handle(path, plannerAPI)
+	if err := s.resetSync(ctx, dir, planner, store, mux); err != nil {
+		_ = store.Close()
+		return err
+	}
+	var api http.Handler = mux
 	s.delay.Store(0)
 	s.faults.Store(faults)
 	s.reportsMu.Lock()
@@ -157,9 +178,63 @@ func (s *server) reset(ctx context.Context, now time.Time) error {
 	return nil
 }
 
+// resetSync replaces the sync client and the sync control with fresh ones over the new core and
+// store, as main wires them, with a real hub on dir/hub at a free port and an in-memory mDNS bus,
+// and mounts the sync control on mux.
+func (s *server) resetSync(ctx context.Context, dir string, planner *core.Service, store *sqlite.Store, mux *http.ServeMux) error {
+	s.stopSync()
+	port, err := syncfake.FreePort()
+	if err != nil {
+		return err
+	}
+	bus, network := syncfake.NewBus(), syncfake.NewNetwork()
+	// A Bonjour host name, as every Mac has, so links always carry an address.
+	network.Set(nil, "dayplan-e2e", "Test Mac")
+	log := slog.Default()
+	syncer := syncclient.New(planner, store, syncclient.WithLogger(log), syncclient.WithClock(s.clock),
+		syncclient.WithDiscovery(bus))
+	hubDir := filepath.Join(dir, "hub")
+	control := syncctl.New(store, syncctl.NewClientPort(syncer, store, syncclient.WithLogger(log)),
+		func(ctx context.Context) (syncctl.Hub, error) {
+			return synchub.Open(ctx, hubDir, synchub.WithLogger(log), synchub.WithClock(s.clock),
+				synchub.WithAdvertiser(bus), synchub.WithInstanceName(network.ComputerName()),
+				synchub.WithListenHost("127.0.0.1"))
+		},
+		func() error { return synchub.Remove(hubDir) },
+		bus, network,
+		syncctl.WithLogger(log), syncctl.WithClock(s.clock), syncctl.WithDefaultPort(port))
+	syncer.Start()
+	if err := control.Start(ctx); err != nil {
+		syncer.Stop()
+		return err
+	}
+	s.syncer, s.control = syncer, control
+	s.bus.Store(bus)
+	s.network.Store(network)
+	mux.Handle(syncctl.NewHandler(control))
+	return nil
+}
+
+// stopSync stops the current sync client and closes the current sync control.
+func (s *server) stopSync() {
+	if s.other != nil {
+		s.other.close()
+		s.other = nil
+	}
+	if s.control != nil {
+		_ = s.control.Close()
+		s.control = nil
+	}
+	if s.syncer != nil {
+		s.syncer.Stop()
+		s.syncer = nil
+	}
+}
+
 func (s *server) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopSync()
 	if s.stopNotify != nil {
 		s.stopNotify()
 	}

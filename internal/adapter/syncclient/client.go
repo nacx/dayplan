@@ -70,6 +70,8 @@ type Status struct {
 	Pending       int
 	Cursor        int64
 	Skipped       int64
+	PairedAtMs    int64 // when the pairing was stored, 0 when unknown
+	HasKey        bool  // whether the pairing holds a sync key
 }
 
 // Errors the client and the commands return.
@@ -101,6 +103,7 @@ type config struct {
 	backoffMax time.Duration
 	pageSize   int32
 	watchdog   time.Duration
+	discoverer Discoverer
 }
 
 // Option configures a Client.
@@ -143,6 +146,8 @@ type Client struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	url     string // the URL that last answered, for Status
+	// kick asks the loop to read the pairing and sync now (Kick).
+	kick chan struct{}
 }
 
 // New returns a client for the replica and its storage. It does nothing until Start or
@@ -161,7 +166,7 @@ func New(r Replica, s Store, opts ...Option) *Client {
 	for _, o := range opts {
 		o(&cfg)
 	}
-	return &Client{replica: r, store: s, cfg: cfg}
+	return &Client{replica: r, store: s, cfg: cfg, kick: make(chan struct{}, 1)}
 }
 
 // SyncOnce pushes every pending write and pulls until the worker has nothing more. It returns
@@ -182,7 +187,7 @@ func (c *Client) SyncOnce(ctx context.Context) error {
 	case st.Progress.Unauthorized:
 		return ErrUnauthorized
 	}
-	return c.pass(ctx, newSession(st.Pairing), st.Progress)
+	return c.pass(ctx, newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger), st.Progress)
 }
 
 // pass runs one sync pass for the session, starting from prog, and records its outcome.
@@ -196,6 +201,9 @@ func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress) e
 	c.mu.Lock()
 	c.url = s.url()
 	c.mu.Unlock()
+	if err == nil || classify(err) != classOffline {
+		prog.LastURL = s.url() // it answered: try it first next time, after a restart too
+	}
 	if err == nil && len(out.refused) > 0 {
 		// Everything else synced, but a write was dropped: keep it visible until a pass with
 		// no failure.
@@ -293,6 +301,8 @@ func (c *Client) Status() Status {
 		Pending:       pending,
 		Cursor:        p.Cursor,
 		Skipped:       p.Skipped,
+		PairedAtMs:    millis(st.Pairing.PairedAt),
+		HasKey:        st.Pairing.Key != nil,
 	}
 }
 

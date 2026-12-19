@@ -18,7 +18,8 @@
 
 **Status:** accepted (2026-12-19); implements [0030](0030-sync-transport-and-pairing.md), builds
 on [0002](0002-local-sqlite-store.md), amends [0011](0011-api-pagination-and-intent-rpcs.md);
-amended by [0035](0035-sync-client.md): values up to `domain.MaxGroupValue` + 8 KiB, Pull pages end before 4 MiB of values
+amended by [0035](0035-sync-client.md): values up to `domain.MaxGroupValue` + 8 KiB, Pull pages end before 4 MiB of values;
+amended by [0036](0036-hub-mode-and-sync-control.md): a worker ID, each device's last seen, `Worker.NewServer` shared by the hosts
 
 **Context.** ADR 0030 decides that a relay, the sync worker, carries change records between a
 user's devices through its own `SyncService`, and that one Go package runs both embedded in the

@@ -1,0 +1,426 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package dayplan.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// SyncControlService lets this app's own UI turn sync on, pair devices and read sync status
+// (ADR 0036). It is served only in-process to the app's webview, beside PlannerService, and
+// never on the network: the hub's listener serves dayplan.sync.v1.SyncService only. Commands
+// return the new status, so the UI needn't wait for WatchSyncStatus.
+service SyncControlService {
+  // GetSyncStatus returns this device's sync role and status.
+  // Errors: INTERNAL on an unexpected failure reading the stored state.
+  rpc GetSyncStatus(GetSyncStatusRequest) returns (GetSyncStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {get: "/v1/sync/status"};
+  }
+
+  // WatchSyncStatus streams the sync status (see GetSyncStatus): the current status first, then
+  // each new status whenever it changes, whether through this UI, the `dayplan sync` commands
+  // (within about 5 s) or the sync client's own progress. A slow reader gets the latest status:
+  // the stream is never aborted for falling behind. It ends when the client cancels or the
+  // connection closes (e.g. on shutdown); a client that still wants updates resubscribes.
+  rpc WatchSyncStatus(WatchSyncStatusRequest) returns (stream WatchSyncStatusResponse);
+
+  // BecomeHub makes this Mac the hub: it creates the sync key, starts the embedded worker,
+  // registers this Mac as its first device, pairs this replica with it and starts listening on
+  // the default port (7443) and advertising. A port that fails to bind still makes this Mac the
+  // hub, with hub.listen_error set.
+  // Errors: FAILED_PRECONDITION when sync isn't off (this device is a hub or joined).
+  rpc BecomeHub(BecomeHubRequest) returns (BecomeHubResponse) {
+    option (google.api.http) = {
+      post: "/v1/sync:becomeHub"
+      body: "*"
+    };
+  }
+
+  // JoinWorker pairs this device with a worker using a pairing link (from a paired device; the
+  // link's sync key is stored) or a setup link (from a fresh standalone worker; a new sync key
+  // is created).
+  // Errors: INVALID_ARGUMENT when the text isn't a dayplan link of a supported version,
+  // PERMISSION_DENIED when the worker refuses the code (expired, used or wrong), UNAVAILABLE
+  // when no address answered or a certificate didn't match the link's fingerprint,
+  // FAILED_PRECONDITION when sync isn't off.
+  rpc JoinWorker(JoinWorkerRequest) returns (JoinWorkerResponse) {
+    option (google.api.http) = {
+      post: "/v1/sync:joinWorker"
+      body: "*"
+    };
+  }
+
+  // CreatePairingLink creates a one-time pairing code (10 minutes, single use) on this device's
+  // worker and returns the pairing link that carries it with the addresses, the fingerprint and
+  // the sync key (when this device holds one).
+  // Errors: FAILED_PRECONDITION when sync is off, the hub isn't serving (stopped or failed to
+  // listen) or this device was removed from sync; UNAVAILABLE when this device joined a worker
+  // that doesn't answer.
+  rpc CreatePairingLink(CreatePairingLinkRequest) returns (CreatePairingLinkResponse) {
+    option (google.api.http) = {
+      post: "/v1/sync:createPairingLink"
+      body: "*"
+    };
+  }
+
+  // ListSyncDevices lists the devices paired with this hub: this Mac first, then the others by
+  // paired time and device ID.
+  // Errors: INVALID_ARGUMENT for a malformed page token, FAILED_PRECONDITION when this device
+  // isn't the hub.
+  rpc ListSyncDevices(ListSyncDevicesRequest) returns (ListSyncDevicesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {get: "/v1/sync/devices"};
+  }
+
+  // RevokeSyncDevice removes a device from this hub: its token stops working at once and its
+  // open streams end within a heartbeat. It has to pair again to sync.
+  // Errors: INVALID_ARGUMENT for a malformed device ID, NOT_FOUND for an unknown device,
+  // FAILED_PRECONDITION when this device isn't the hub or the device is this Mac.
+  rpc RevokeSyncDevice(RevokeSyncDeviceRequest) returns (RevokeSyncDeviceResponse) {
+    option (google.api.http) = {
+      post: "/v1/sync/devices/{device_id}:revoke"
+      body: "*"
+    };
+  }
+
+  // SetHubPort changes the port the hub listens on and advertises, and restarts the listener
+  // unless the hub is stopped. A port that fails to bind is still saved: the call succeeds with
+  // hub.listen_error set. Setting the current port again changes nothing.
+  // Errors: INVALID_ARGUMENT for a port outside 1024-65535, FAILED_PRECONDITION when this
+  // device isn't the hub.
+  rpc SetHubPort(SetHubPortRequest) returns (SetHubPortResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (google.api.http) = {
+      post: "/v1/sync/hub:setPort"
+      body: "*"
+    };
+  }
+
+  // SetHubAddresses replaces the manual addresses future pairing links carry after the
+  // addresses found on this Mac.
+  // Errors: INVALID_ARGUMENT for more than 10 addresses or one that isn't a host, host:port or
+  // https URL; FAILED_PRECONDITION when this device isn't the hub.
+  rpc SetHubAddresses(SetHubAddressesRequest) returns (SetHubAddressesResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (google.api.http) = {
+      post: "/v1/sync/hub:setAddresses"
+      body: "*"
+    };
+  }
+
+  // StopHub stops listening and advertising; the worker's data, devices, the sync key and this
+  // Mac's pairing are kept, and the hub stays stopped across restarts. Stopping a stopped hub
+  // changes nothing.
+  // Errors: FAILED_PRECONDITION when this device isn't the hub.
+  rpc StopHub(StopHubRequest) returns (StopHubResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (google.api.http) = {
+      post: "/v1/sync/hub:stop"
+      body: "*"
+    };
+  }
+
+  // StartHub resumes listening and advertising on the configured port. Starting a running hub
+  // changes nothing; a port that fails to bind sets hub.listen_error.
+  // Errors: FAILED_PRECONDITION when this device isn't the hub.
+  rpc StartHub(StartHubRequest) returns (StartHubResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (google.api.http) = {
+      post: "/v1/sync/hub:start"
+      body: "*"
+    };
+  }
+
+  // ResetSync unpairs this device and forgets the sync key; on a hub it also stops the hub and
+  // deletes the worker's data and devices. Local tasks are kept. Resetting while off changes
+  // nothing.
+  // Errors: INTERNAL on an unexpected failure (the state is then left as it was or off).
+  rpc ResetSync(ResetSyncRequest) returns (ResetSyncResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (google.api.http) = {
+      post: "/v1/sync:reset"
+      body: "*"
+    };
+  }
+
+  // WatchDiscoveredWorkers browses the local network for sync workers while at least one stream
+  // is open: it sends a message at once (the workers known so far, possibly none), then the
+  // full current set whenever it changes. A slow reader gets the latest set. It ends when the
+  // client cancels or the connection closes.
+  rpc WatchDiscoveredWorkers(WatchDiscoveredWorkersRequest) returns (stream WatchDiscoveredWorkersResponse);
+}
+
+// SyncRole is what this device is in sync.
+enum SyncRole {
+  // Not set; never sent.
+  SYNC_ROLE_UNSPECIFIED = 0;
+  // Sync is off: not paired with any worker.
+  SYNC_ROLE_OFF = 1;
+  // This Mac runs the hub and is its own first device.
+  SYNC_ROLE_HUB = 2;
+  // This device is paired with another worker (another Mac's hub or a standalone worker).
+  SYNC_ROLE_JOINED = 3;
+}
+
+// SyncState is how this device's sync client is doing.
+enum SyncState {
+  // Not set; never sent.
+  SYNC_STATE_UNSPECIFIED = 0;
+  // Not paired; sent only with SYNC_ROLE_OFF.
+  SYNC_STATE_UNPAIRED = 1;
+  // Paired and the last pass succeeded (or none has failed yet).
+  SYNC_STATE_SYNCING = 2;
+  // Paired and the worker can't be reached; retried with backoff.
+  SYNC_STATE_OFFLINE = 3;
+  // The worker refused this device's token: it was removed from sync. Nothing is retried.
+  SYNC_STATE_UNAUTHORIZED = 4;
+}
+
+// SyncStatus is this device's sync role and status.
+message SyncStatus {
+  // What this device is in sync.
+  SyncRole role = 1;
+  // How the sync client is doing.
+  SyncState state = 2;
+  // When a sync pass last succeeded; unset when it never has.
+  google.protobuf.Timestamp last_success_at = 3;
+  // When this device paired; unset when off or paired before this field existed.
+  google.protobuf.Timestamp paired_at = 4;
+  // When the current run of failures started; unset unless the state is OFFLINE.
+  google.protobuf.Timestamp failing_since = 5;
+  // Local changes not yet pushed (at least 0).
+  int32 pending_changes = 6;
+  // A short reason for the current failure, for people (e.g. "Couldn't reach the hub"); empty
+  // when nothing is failing. Never internal error text.
+  string last_error = 7;
+  // Whether the UI should draw attention to sync: this device was removed, the hub can't
+  // listen, or no pass has succeeded for more than a day.
+  bool attention = 8;
+  // Whether this device holds a sync key (devices paired with the CLI before this API hold none).
+  bool has_key = 9;
+  // The hub's state; set only for SYNC_ROLE_HUB.
+  HubStatus hub = 10;
+}
+
+// HubStatus is the state of the hub this Mac runs.
+message HubStatus {
+  // The configured port (1024-65535), whether or not it is being served.
+  int32 port = 1;
+  // Whether the hub is listening on port now.
+  bool serving = 2;
+  // Whether the user stopped the hub (StopHub).
+  bool stopped = 3;
+  // Why the hub can't listen on port (e.g. "address already in use"); empty when serving or
+  // stopped.
+  string listen_error = 4;
+  // The manual addresses SetHubAddresses replaces (at most 10), not the computed ones.
+  repeated string manual_addresses = 5;
+  // The worker certificate's fingerprint: lowercase hex SHA-256 of its DER encoding.
+  string fingerprint = 6;
+  // Whether the hub is advertised on the local network right now.
+  bool advertising = 7;
+  // Why advertising fails (e.g. local network access denied); empty when advertising or not
+  // serving.
+  string discovery_error = 8;
+}
+
+// SyncDevice is a device paired with this hub.
+message SyncDevice {
+  // The device's ID on the worker (a UUID).
+  string device_id = 1;
+  // The name it paired with (at most 64 characters).
+  string name = 2;
+  // When it paired.
+  google.protobuf.Timestamp paired_at = 3;
+  // When it last called the worker, to within a minute; unset when it never has.
+  google.protobuf.Timestamp last_seen_at = 4;
+  // Whether this is this Mac (the hub's own device, which can't be revoked).
+  bool this_device = 5;
+}
+
+// DiscoveredWorker is a sync worker advertised on the local network.
+message DiscoveredWorker {
+  // Its advertised name (the hub Mac's name), stripped of control characters and cut to 64
+  // characters; untrusted.
+  string name = 1;
+  // Its worker ID from the advertisement.
+  string worker_id = 2;
+}
+
+// GetSyncStatusRequest has no fields.
+message GetSyncStatusRequest {}
+
+// GetSyncStatusResponse carries the status.
+message GetSyncStatusResponse {
+  // This device's sync status.
+  SyncStatus status = 1;
+}
+
+// WatchSyncStatusRequest has no fields.
+message WatchSyncStatusRequest {}
+
+// WatchSyncStatusResponse carries one status.
+message WatchSyncStatusResponse {
+  // This device's sync status.
+  SyncStatus status = 1;
+}
+
+// BecomeHubRequest has no fields.
+message BecomeHubRequest {}
+
+// BecomeHubResponse carries the new status.
+message BecomeHubResponse {
+  // The status after becoming the hub.
+  SyncStatus status = 1;
+}
+
+// JoinWorkerRequest carries the link to join with.
+message JoinWorkerRequest {
+  // A pairing or setup link (dayplan://pair?… or dayplan://setup?…); surrounding white space
+  // is ignored. Holds a one-time code and possibly the sync key.
+  string link = 1 [
+    debug_redact = true,
+    (buf.validate.field).string = {
+      min_len: 1
+      max_len: 4096
+    }
+  ];
+}
+
+// JoinWorkerResponse carries the new status.
+message JoinWorkerResponse {
+  // The status after joining.
+  SyncStatus status = 1;
+}
+
+// CreatePairingLinkRequest has no fields.
+message CreatePairingLinkRequest {}
+
+// CreatePairingLinkResponse carries the link to show as a QR code and as text.
+message CreatePairingLinkResponse {
+  // The pairing link (at most 4096 bytes). Holds the one-time code and the sync key.
+  string link = 1 [debug_redact = true];
+  // When the code expires (10 minutes after creation).
+  google.protobuf.Timestamp expires_at = 2;
+  // The addresses the link carries, in the order devices try them, for display.
+  repeated string addresses = 3;
+  // Whether a LAN address of this Mac was found (false: the link holds only .local, manual
+  // and Tailscale addresses, or the joined worker's).
+  bool lan_address_found = 4;
+}
+
+// ListSyncDevicesRequest selects a page of devices.
+message ListSyncDevicesRequest {
+  // Maximum devices per page; 0 means 50. Larger values are clamped to 100.
+  int32 page_size = 1 [(buf.validate.field).int32.gte = 0];
+  // next_page_token of the previous page; empty for the first page.
+  string page_token = 2 [(buf.validate.field).string.max_len = 2048];
+}
+
+// ListSyncDevicesResponse is one page of devices.
+message ListSyncDevicesResponse {
+  // Devices of this page: this Mac first, then by paired time and device ID.
+  repeated SyncDevice devices = 1;
+  // Token for the next page; empty on the last page.
+  string next_page_token = 2;
+}
+
+// RevokeSyncDeviceRequest names the device to remove.
+message RevokeSyncDeviceRequest {
+  // The device to remove.
+  string device_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// RevokeSyncDeviceResponse is empty.
+message RevokeSyncDeviceResponse {}
+
+// SetHubPortRequest carries the new port.
+message SetHubPortRequest {
+  // The port to listen on.
+  int32 port = 1 [(buf.validate.field).int32 = {
+    gte: 1024
+    lte: 65535
+  }];
+}
+
+// SetHubPortResponse carries the new status.
+message SetHubPortResponse {
+  // The status after the change.
+  SyncStatus status = 1;
+}
+
+// SetHubAddressesRequest carries the manual addresses.
+message SetHubAddressesRequest {
+  // The manual addresses, in order: each a host, host:port or https URL, without spaces or
+  // control characters; at most 10, no duplicates.
+  repeated string addresses = 1 [(buf.validate.field).repeated = {
+    max_items: 10
+    unique: true
+    items: {
+      string: {
+        min_len: 1
+        max_len: 255
+        pattern: "^[^\\p{Cc}\\s]+$"
+      }
+    }
+  }];
+}
+
+// SetHubAddressesResponse carries the new status.
+message SetHubAddressesResponse {
+  // The status after the change.
+  SyncStatus status = 1;
+}
+
+// StopHubRequest has no fields.
+message StopHubRequest {}
+
+// StopHubResponse carries the new status.
+message StopHubResponse {
+  // The status after stopping.
+  SyncStatus status = 1;
+}
+
+// StartHubRequest has no fields.
+message StartHubRequest {}
+
+// StartHubResponse carries the new status.
+message StartHubResponse {
+  // The status after starting.
+  SyncStatus status = 1;
+}
+
+// ResetSyncRequest has no fields.
+message ResetSyncRequest {}
+
+// ResetSyncResponse carries the new status.
+message ResetSyncResponse {
+  // The status after the reset (role OFF).
+  SyncStatus status = 1;
+}
+
+// WatchDiscoveredWorkersRequest has no fields.
+message WatchDiscoveredWorkersRequest {}
+
+// WatchDiscoveredWorkersResponse carries the current set of workers found.
+message WatchDiscoveredWorkersResponse {
+  // Every worker found on the local network so far, by name.
+  repeated DiscoveredWorker workers = 1;
+  // Why browsing fails (e.g. local network access denied); empty while it works.
+  string discovery_error = 2;
+}

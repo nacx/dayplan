@@ -54,7 +54,13 @@ type Device struct {
 	ID       string
 	Name     string
 	PairedAt time.Time
+	// LastSeen is when the device last made an authenticated call, to within
+	// LastSeenResolution; zero when it hasn't since pairing.
+	LastSeen time.Time
 }
+
+// LastSeenResolution is the most often a device's last seen time is written.
+const LastSeenResolution = time.Minute
 
 // CreatePairingCode returns a fresh code (128 random bits, base32 without padding, 26
 // characters) and its expiry; it deletes expired codes and the oldest beyond MaxPairingCodes.
@@ -238,9 +244,29 @@ func (w *Worker) authenticate(ctx context.Context, token string) (string, error)
 	return id, nil
 }
 
+// touch records that device id just made an authenticated call: its last seen time is written
+// when the one this process last wrote is LastSeenResolution old or more (or none), so a busy
+// device costs at most one write a minute. A failure is logged and ignored.
+func (w *Worker) touch(ctx context.Context, id string) {
+	now := w.opts.clock.Now()
+	w.seenMu.Lock()
+	last, ok := w.seen[id]
+	if ok && now.Sub(last) < LastSeenResolution && !now.Before(last) {
+		w.seenMu.Unlock()
+		return
+	}
+	w.seen[id] = now
+	w.seenMu.Unlock()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, err := w.db.ExecContext(context.WithoutCancel(ctx), "UPDATE devices SET last_seen = ? WHERE id = ?", now.UnixMilli(), id); err != nil {
+		w.opts.log.Warn("record a device's last seen time", "id", id, "error", err)
+	}
+}
+
 // Devices lists the paired devices by pairing time, then ID.
 func (w *Worker) Devices(ctx context.Context) ([]Device, error) {
-	rows, err := w.db.QueryContext(ctx, "SELECT id, name, paired_at FROM devices ORDER BY paired_at, id")
+	rows, err := w.db.QueryContext(ctx, "SELECT id, name, paired_at, last_seen FROM devices ORDER BY paired_at, id")
 	if err != nil {
 		return nil, fmt.Errorf("list devices: %w", err)
 	}
@@ -248,13 +274,16 @@ func (w *Worker) Devices(ctx context.Context) ([]Device, error) {
 	var ds []Device
 	for rows.Next() {
 		var (
-			d  Device
-			at int64
+			d        Device
+			at, seen int64
 		)
-		if err := rows.Scan(&d.ID, &d.Name, &at); err != nil {
+		if err := rows.Scan(&d.ID, &d.Name, &at, &seen); err != nil {
 			return nil, fmt.Errorf("list devices: %w", err)
 		}
 		d.PairedAt = time.UnixMilli(at)
+		if seen != 0 {
+			d.LastSeen = time.UnixMilli(seen)
+		}
 		ds = append(ds, d)
 	}
 	return ds, rows.Err()

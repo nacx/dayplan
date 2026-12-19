@@ -17,7 +17,8 @@
 # 27. Theme choice and the native window's appearance
 
 **Status:** accepted (2026-12-13), amends [0024](0024-reminders-and-notifications.md) and
-[0026](0026-shortcut-help-popover.md)
+[0026](0026-shortcut-help-popover.md); amended by [0036](0036-hub-mode-and-sync-control.md): cgo
+may also live in a darwin-only OS adapter (`internal/adapter/mdns`)
 
 **Context.** The UI followed the macOS appearance only: one `@media (prefers-color-scheme: dark)`
 block in `tokens.css`. Users want to pick light or dark from the app. The window has a translucent
