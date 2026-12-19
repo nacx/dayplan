@@ -86,6 +86,10 @@ func (r *recorder) record(ctx context.Context, e domain.Entity, id string, g dom
 		r.stamps = core.Stamps{}
 	}
 	r.stamps[core.GroupKey{Entity: e, ID: id, Group: g}] = st
+	// The row holds the newer local value now: a held one (a newer schema's) is replaced.
+	if err := unholdKey(ctx, r.tx, e, id, g); err != nil {
+		return err
+	}
 	if err := putStamp(ctx, r.tx, e, id, g, st); err != nil {
 		return err
 	}
