@@ -6,7 +6,7 @@ size: small
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: device-undo
 target: mobile
 base: e775f1673bc12f319dfc28df023f6e1efa98c952
@@ -21,3 +21,4 @@ updated: 2026-12-19
 - 2026-12-19 spec: mode unset → lean (requested)
 - 2026-12-19 spec: approved (13 ACs, size small, lean format) → design
 - 2026-12-19 design: critique fixed ARCH-1..5; approved → plan
+- 2026-12-19 plan: approved (3 slices, lean)

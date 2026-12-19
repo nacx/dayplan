@@ -3,3 +3,4 @@
 - [spec] Entities match by kind: task ↔ task values in a step, reminder ↔ that task's reminder, link ↔ the pair, series ↔ the series. A reminder change does not drop task-only steps. Reason: task steps never write reminders.
 - [spec] The UI undo mirror also drops steps when a sync-origin WatchChanges event arrives (any listed task or series, same linked rule), so Cmd+Z never flashes a dropped step's prediction; the mirror may drop more than the core (the core's answer still wins).
 - [design] Approved: eager drop under the merge lock (histories.drop on RemoteResult.Changed, step.refs by kind, fixed point, seal); UI UndoMirror.dropSynced on sync: origin events incl. in-flight redo restores; proto comment documents sync:<replica>; ADR 0013 amended in place, 0029 one-line pointer; no e2e (vitest for AC-12).
+- [plan] Plan approved (3 slices), lean mode.
