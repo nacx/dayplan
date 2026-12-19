@@ -12,7 +12,7 @@ target: mobile
 base: 0001521e61189f45228b5f8d8c0ac836a3ae8093
 slice:
 review_round: 1
-pr:
+pr: https://github.com/nacx/dayplan/pull/73
 created: 2026-12-19
 updated: 2026-12-19
 ---
@@ -31,3 +31,4 @@ updated: 2026-12-19
 - 2026-12-19 build: done — lint, unit, acceptance (22/22; sync-client AC19 pre-existing load flake, reproduced on base), check, breaking, build, e2e 410/413 (3 @perf under load), app launch ui ready → review
 - 2026-12-19 review: round 1 DONE (combined + security + api; 4 minors deferred) → learn
 - 2026-12-19 learn: promoted architecture (hold, Syncer, WatchNextReminder), conventions (core logging exception, hold/stream test patterns), abstractions (FakeSyncer, Syncer/attempts), project (breaking base for mobile), learnings (holds vs next-wake + shutdown order; AC19 load flake) → done
+- 2026-12-19 pr: https://github.com/nacx/dayplan/pull/73 (→ mobile)
