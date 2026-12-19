@@ -1,0 +1,52 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-sync-service",
+  "range": "8c3d9c4b3b14266d395489ecfb020f37e0d2e611..ebeaf1131c58545bc1064ca1c7233be256435da1",
+  "full_range": "8c3d9c4b3b14266d395489ecfb020f37e0d2e611..ebeaf1131c58545bc1064ca1c7233be256435da1",
+  "head": "ebeaf1131c58545bc1064ca1c7233be256435da1",
+  "stats": {
+    "files": 40,
+    "added": 5941,
+    "deleted": 105,
+    "tier": "large"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/sync/v1/sync.proto, api/gen/openapi/dayplan.sync.v1.openapi.yaml"
+    ],
+    "ux": [
+      "a user-facing surface (CLI or UI): cmd/dayplan-sync/main.go, cmd/dayplan-sync/main_test.go"
+    ],
+    "security": [
+      "security-sensitive paths: internal/syncworker/tls.go, test/acceptance/sync-service/auth_test.go",
+      "added code uses .exec(, bearer, chmod, crypto, exec.command, filepath.join"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "security-sensitive paths: internal/syncworker/tls.go, test/acceptance/sync-service/auth_test.go; added code uses .exec(, bearer, chmod, crypto, exec.command, filepath.join"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/sync/v1/sync.proto, api/gen/openapi/dayplan.sync.v1.openapi.yaml"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "a user-facing surface (CLI or UI): cmd/dayplan-sync/main.go, cmd/dayplan-sync/main_test.go"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/sync-service/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/sync-service/review/round-1/diff.patch"
+}

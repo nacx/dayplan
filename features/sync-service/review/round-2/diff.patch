@@ -1,0 +1,278 @@
+diff --git a/api/dayplan/sync/v1/sync.proto b/api/dayplan/sync/v1/sync.proto
+index 1e1c8f8..18429af 100644
+--- a/api/dayplan/sync/v1/sync.proto
++++ b/api/dayplan/sync/v1/sync.proto
+@@ -78,7 +78,7 @@ service SyncService {
+   // returns its device token. It needs no token.
+   // Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
+   // PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
+-  // in every case.
++  // in every case; RESOURCE_EXHAUSTED for a request over 4 KiB, compressed or not.
+   rpc Pair(PairRequest) returns (PairResponse) {
+     option (google.api.http) = {
+       post: "/sync/v1/devices:pair"
+diff --git a/api/gen/dayplan/sync/v1/syncv1connect/sync.connect.go b/api/gen/dayplan/sync/v1/syncv1connect/sync.connect.go
+index fa36748..c94dfa4 100644
+--- a/api/gen/dayplan/sync/v1/syncv1connect/sync.connect.go
++++ b/api/gen/dayplan/sync/v1/syncv1connect/sync.connect.go
+@@ -90,7 +90,7 @@ type SyncServiceClient interface {
+ 	// returns its device token. It needs no token.
+ 	// Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
+ 	// PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
+-	// in every case.
++	// in every case; RESOURCE_EXHAUSTED for a request over 4 KiB, compressed or not.
+ 	Pair(context.Context, *connect.Request[v1.PairRequest]) (*connect.Response[v1.PairResponse], error)
+ }
+ 
+@@ -204,7 +204,7 @@ type SyncServiceHandler interface {
+ 	// returns its device token. It needs no token.
+ 	// Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
+ 	// PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
+-	// in every case.
++	// in every case; RESOURCE_EXHAUSTED for a request over 4 KiB, compressed or not.
+ 	Pair(context.Context, *connect.Request[v1.PairRequest]) (*connect.Response[v1.PairResponse], error)
+ }
+ 
+diff --git a/api/gen/openapi/dayplan.sync.v1.openapi.yaml b/api/gen/openapi/dayplan.sync.v1.openapi.yaml
+index 746fac8..2e33a90 100644
+--- a/api/gen/openapi/dayplan.sync.v1.openapi.yaml
++++ b/api/gen/openapi/dayplan.sync.v1.openapi.yaml
+@@ -14,7 +14,7 @@ paths:
+          returns its device token. It needs no token.
+          Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
+          PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
+-         in every case.
++         in every case; RESOURCE_EXHAUSTED for a request over 4 KiB, compressed or not.
+       operationId: dayplan.sync.v1.SyncService.Pair
+       requestBody:
+         content:
+diff --git a/cmd/dayplan-sync/main.go b/cmd/dayplan-sync/main.go
+index 5c8ea94..001031b 100644
+--- a/cmd/dayplan-sync/main.go
++++ b/cmd/dayplan-sync/main.go
+@@ -47,14 +47,30 @@ import (
+ // DefaultListen is the address the worker listens on when --listen is not given.
+ const DefaultListen = ":7443"
+ 
++// usage is each command's synopsis for --help; serving lists every command.
++var usage = map[string]string{
++	"": `  dayplan-sync [--listen ADDR] [--data DIR] [--debug]  serve the sync worker
++  dayplan-sync devices [--data DIR]                    list the paired devices
++  dayplan-sync revoke [--data DIR] <id>                revoke a device (IDs from devices)
++  dayplan-sync setup-code [--data DIR]                 issue a new setup code while no device is paired
++  dayplan-sync fingerprint [--data DIR]                print the certificate fingerprint devices pin
++
++Run "dayplan-sync <command> --help" for a command's flags.
++`,
++	"devices":     "  dayplan-sync devices [--data DIR]\n\nLists the paired devices: ID, name and pairing time, tab-separated.\n",
++	"revoke":      "  dayplan-sync revoke [--data DIR] <id>\n\nRevokes a device; its token stops working at once (see devices for IDs).\n",
++	"setup-code":  "  dayplan-sync setup-code [--data DIR]\n\nIssues a new setup code, replacing any earlier one, while no device is paired.\n",
++	"fingerprint": "  dayplan-sync fingerprint [--data DIR]\n\nPrints the SHA-256 fingerprint of the worker's certificate.\n",
++}
++
+ func main() {
+ 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+ 	err := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+ 	stop()
+-	if err != nil {
+-		if !errors.Is(err, flag.ErrHelp) {
+-			_, _ = fmt.Fprintln(os.Stderr, "dayplan-sync:", err)
+-		}
++	switch {
++	case err == nil, errors.Is(err, flag.ErrHelp):
++	default:
++		_, _ = fmt.Fprintln(os.Stderr, "dayplan-sync:", err)
+ 		os.Exit(1)
+ 	}
+ }
+@@ -68,8 +84,12 @@ func run(ctx context.Context, args []string, env func(string) string, stdout, st
+ 			cmd, args = args[0], args[1:]
+ 		}
+ 	}
+-	fs := flag.NewFlagSet("dayplan-sync "+cmd, flag.ContinueOnError)
++	fs := flag.NewFlagSet(strings.TrimSpace("dayplan-sync "+cmd), flag.ContinueOnError)
+ 	fs.SetOutput(stderr)
++	fs.Usage = func() {
++		_, _ = fmt.Fprintf(fs.Output(), "Usage:\n%s\nFlags:\n", usage[cmd])
++		fs.PrintDefaults()
++	}
+ 	data := fs.String("data", "", "data directory (default $XDG_DATA_HOME/dayplan-sync or ~/.local/share/dayplan-sync)")
+ 	var listen *string
+ 	var debug *bool
+diff --git a/cmd/dayplan-sync/main_test.go b/cmd/dayplan-sync/main_test.go
+index 7c743f4..18074b3 100644
+--- a/cmd/dayplan-sync/main_test.go
++++ b/cmd/dayplan-sync/main_test.go
+@@ -123,3 +123,20 @@ func TestSubcommands(t *testing.T) {
+ 		t.Error("devices on a missing data directory succeeded")
+ 	}
+ }
++
++func TestHelpListsEveryCommand(t *testing.T) {
++	var out, errOut bytes.Buffer
++	err := run(context.Background(), []string{"--help"}, func(string) string { return "" }, &out, &errOut)
++	if !errors.Is(err, flag.ErrHelp) {
++		t.Fatalf("run(--help) = %v, want flag.ErrHelp (main exits 0 on it)", err)
++	}
++	help := errOut.String()
++	for _, want := range []string{"dayplan-sync devices", "dayplan-sync revoke [--data DIR] <id>", "dayplan-sync setup-code", "dayplan-sync fingerprint", `(default ":7443")`} {
++		if !strings.Contains(help, want) {
++			t.Errorf("--help lacks %q:\n%s", want, help)
++		}
++	}
++	if strings.Contains(help, "dayplan-sync :") {
++		t.Errorf("--help has a stray space in its header:\n%s", help)
++	}
++}
+diff --git a/internal/syncworker/devices_test.go b/internal/syncworker/devices_test.go
+index b8b30f7..216814f 100644
+--- a/internal/syncworker/devices_test.go
++++ b/internal/syncworker/devices_test.go
+@@ -119,7 +119,8 @@ func TestRequireToken(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	reached := false
+-	h := w.requireToken(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
++	reach := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true })
++	h := w.requireToken(reach, reach)
+ 	tests := []struct {
+ 		name, path, auth string
+ 		pass             bool
+diff --git a/internal/syncworker/handler.go b/internal/syncworker/handler.go
+index fd68dd2..b73a7f5 100644
+--- a/internal/syncworker/handler.go
++++ b/internal/syncworker/handler.go
+@@ -42,16 +42,23 @@ var _ syncv1connect.SyncServiceHandler = (*server)(nil)
+ // Handler returns the SyncService handler and its mount path. The Connect handler (with the
+ // validate interceptor and connect.WithReadMaxBytes(MaxReadBytes)) is wrapped by requireToken,
+ // which checks the Bearer token from the request header before the body is read; Pair is the
+-// only procedure it lets through without a token, with its body capped at 4 KiB.
++// only procedure it lets through without a token, to a handler whose read limit is
++// maxPairBytes.
+ func (w *Worker) Handler() (string, http.Handler) {
+-	path, h := syncv1connect.NewSyncServiceHandler(&server{w: w},
++	srv := &server{w: w}
++	path, h := syncv1connect.NewSyncServiceHandler(srv,
+ 		connect.WithInterceptors(validate.NewInterceptor()),
+ 		connect.WithReadMaxBytes(MaxReadBytes))
+-	return path, w.requireToken(h)
++	_, pair := syncv1connect.NewSyncServiceHandler(srv,
++		connect.WithInterceptors(validate.NewInterceptor()),
++		connect.WithReadMaxBytes(maxPairBytes))
++	return path, w.requireToken(h, pair)
+ }
+ 
+-// maxPairBytes caps a Pair request body: it needs no token, so an unauthenticated caller can't
+-// make the worker read more than this.
++// maxPairBytes caps a Pair request, which needs no token, so an unauthenticated caller can't make
++// the worker read or decode more than this: the wire body is capped (http.MaxBytesReader), and so
++// is the decoded message (connect.WithReadMaxBytes, which also bounds a gzip body's expansion).
++// Both answer RESOURCE_EXHAUSTED.
+ const maxPairBytes = 4 << 10
+ 
+ // deviceKey is the context key of the authenticated device.
+@@ -71,13 +78,14 @@ func callerFrom(ctx context.Context) (caller, bool) {
+ 
+ // requireToken checks the request's Bearer token before the Connect handler reads the body, so an
+ // unauthenticated caller gets UNAUTHENTICATED (never validation details) whatever it sent. Pair
+-// is the only procedure that passes without a token, with its body capped at maxPairBytes.
+-func (w *Worker) requireToken(next http.Handler) http.Handler {
++// is the only procedure that passes without a token, to pair: a handler built with a read limit
++// of maxPairBytes, with the wire body capped at the same size.
++func (w *Worker) requireToken(next, pair http.Handler) http.Handler {
+ 	errw := connect.NewErrorWriter()
+ 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+ 		if r.URL.Path == syncv1connect.SyncServicePairProcedure {
+ 			r.Body = http.MaxBytesReader(rw, r.Body, maxPairBytes)
+-			next.ServeHTTP(rw, r)
++			pair.ServeHTTP(rw, r)
+ 			return
+ 		}
+ 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+diff --git a/internal/syncworker/handler_test.go b/internal/syncworker/handler_test.go
+new file mode 100644
+index 0000000..4e2ece4
+--- /dev/null
++++ b/internal/syncworker/handler_test.go
+@@ -0,0 +1,81 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package syncworker
++
++import (
++	"context"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"connectrpc.com/connect"
++
++	syncv1 "github.com/nacx/dayplan/api/gen/dayplan/sync/v1"
++	"github.com/nacx/dayplan/api/gen/dayplan/sync/v1/syncv1connect"
++)
++
++// Pair needs no token, so its request is capped at maxPairBytes on the wire and once decoded:
++// a gzip body far smaller than the cap must not inflate past it.
++func TestPairRequestSizeCap(t *testing.T) {
++	w := openWorker(t, t.TempDir())
++	mux := http.NewServeMux()
++	mux.Handle(w.Handler())
++	srv := httptest.NewServer(mux)
++	t.Cleanup(srv.Close)
++	plain := syncv1connect.NewSyncServiceClient(srv.Client(), srv.URL)
++	gzip := syncv1connect.NewSyncServiceClient(srv.Client(), srv.URL, connect.WithSendGzip())
++	unknownCode := strings.Repeat("A", 26)
++
++	tests := []struct {
++		name   string
++		client syncv1connect.SyncServiceClient
++		req    *syncv1.PairRequest
++		want   connect.Code
++	}{
++		{
++			name:   "under the cap reaches Pair",
++			client: plain,
++			req:    &syncv1.PairRequest{Code: unknownCode, DeviceName: "phone"},
++			want:   connect.CodePermissionDenied,
++		},
++		{
++			name:   "over the cap",
++			client: plain,
++			req:    &syncv1.PairRequest{Code: unknownCode, DeviceName: strings.Repeat("x", maxPairBytes)},
++			want:   connect.CodeResourceExhausted,
++		},
++		{
++			name:   "gzip under the cap on the wire, over it decoded",
++			client: gzip,
++			req:    &syncv1.PairRequest{Code: unknownCode, DeviceName: strings.Repeat("x", 64*maxPairBytes)},
++			want:   connect.CodeResourceExhausted,
++		},
++		{
++			name:   "gzip under the cap reaches Pair",
++			client: gzip,
++			req:    &syncv1.PairRequest{Code: unknownCode, DeviceName: "phone"},
++			want:   connect.CodePermissionDenied,
++		},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			_, err := tt.client.Pair(context.Background(), connect.NewRequest(tt.req))
++			if got := connect.CodeOf(err); got != tt.want {
++				t.Fatalf("Pair() = %v (%v), want %v", got, err, tt.want)
++			}
++		})
++	}
++}

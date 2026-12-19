@@ -161,7 +161,7 @@ devices. Hub and standalone run the same code, protocol and storage.
   device pulls from 0 until `more` is false, Then it receives exactly one record per register, the
   one with the newest stamp.
 - **AC-6** Cursor pagination
-  Given 1200 stored records, When a device pulls with page_size 0, then with page_size 5000, from the returned
+  Given 1200 stored records, When a device pulls from 0 with page_size 5000 (1000 records, `more` true), and pulls from 0 with page_size 0, then with page_size 5000, from the returned
   `next_seq`, Then the first page has 500 records with `more` true, the next pages respect the 1000
   clamp, every record appears exactly once in seq order, and the last page has `more` false.
 - **AC-7** Pull past the head

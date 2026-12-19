@@ -1,0 +1,43 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-sync-service",
+  "range": "ebeaf1131c58545bc1064ca1c7233be256435da1..c942bd638f70e80cb981d4b22bb992f46b032a63",
+  "full_range": "8c3d9c4b3b14266d395489ecfb020f37e0d2e611..c942bd638f70e80cb981d4b22bb992f46b032a63",
+  "head": "c942bd638f70e80cb981d4b22bb992f46b032a63",
+  "stats": {
+    "files": 8,
+    "added": 145,
+    "deleted": 18,
+    "tier": "medium"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/sync/v1/sync.proto, api/gen/openapi/dayplan.sync.v1.openapi.yaml"
+    ],
+    "ux": [
+      "a user-facing surface (CLI or UI): cmd/dayplan-sync/main.go, cmd/dayplan-sync/main_test.go"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/sync/v1/sync.proto, api/gen/openapi/dayplan.sync.v1.openapi.yaml"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "a user-facing surface (CLI or UI): cmd/dayplan-sync/main.go, cmd/dayplan-sync/main_test.go"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/sync-service/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/sync-service/review/round-2/diff.patch"
+}

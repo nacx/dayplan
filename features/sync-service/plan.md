@@ -274,12 +274,12 @@ Numbers claimed:
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |---|---|
-| AC-1 – AC-13 | 2 |
-| AC-14, AC-15 | 3 |
-| AC-16 | 1 |
-| AC-17 – AC-21 | 4 |
-| AC-22 | 5 (Go API part works from 3) |
-| AC-23 | 1 (or 2 if its test needs a working Pull) |
-| AC-24 – AC-26, AC-28 – AC-30 | 5 |
-| AC-27 | 4 |
-| AC-31 | 0 |
+| AC-1 – AC-13 | 2 ✓ |
+| AC-14, AC-15 | 3 ✓ |
+| AC-16 | 2 ✓ |
+| AC-17 – AC-21 | 4 ✓ |
+| AC-22 | 5 ✓ |
+| AC-23 | 4 ✓ |
+| AC-24 – AC-26, AC-28 – AC-30 | 5 ✓ |
+| AC-27 | 4 ✓ |
+| AC-31 | 0 ✓ |

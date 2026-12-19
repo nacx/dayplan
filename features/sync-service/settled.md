@@ -14,3 +14,4 @@
 - [design] Record routing fields are frozen: new per-record data goes in the versioned value or a new API version; the worker drops unknown proto fields.
 - [design] CLI ACs are acceptance tests running the built binary as a subprocess (ADR 0010); the :7443 default is checked via `--help`.
 - [plan] Plan approved in lean mode; user declined the full-mode recommendation (auth/crypto/API) — security specialist still runs in review.
+- [build] AC-6 amended to name the clamp check the test performs (a pull of 5000 from 0 returns 1000 with `more` true); with 1200 records the original sequence never reached the clamp. Test-writer finding, wording only.
