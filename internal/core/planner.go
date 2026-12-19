@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -89,6 +90,10 @@ type Service struct {
 	remindersDone chan struct{}
 	// reminderCheck caps the reminder scheduler's sleep (see reminders.go).
 	reminderCheck time.Duration
+	// syncer is the sync client the late-reminder hold asks (UseSyncer); nil: no hold.
+	syncer Syncer
+	// log carries the reminder scheduler's debug lines (WithLogger); discards by default.
+	log *slog.Logger
 
 	// eff holds what the graph needs to keep the effective state (effective.go).
 	eff effective
@@ -144,6 +149,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 
 		reminderSubs:  make(map[chan DueReminder]struct{}),
 		reminderCheck: DefaultReminderCheck,
+		log:           slog.New(slog.DiscardHandler),
 
 		eff: eff,
 	}

@@ -3574,7 +3574,7 @@ components:
         remindAt:
           title: remind_at
           description: |-
-            remind_at is the task's pending reminder, unset when it has none or is completed; removed
+            remind_at is the task's pending reminder, unset when it has none or is completed; unset
              once delivered (consumed). Output only; ignored in requests. Set it with SetReminder.
           $ref: '#/components/schemas/google.protobuf.Timestamp'
         seriesId:
@@ -3946,6 +3946,21 @@ components:
       title: WatchDiscoveredWorkersResponse
       additionalProperties: false
       description: WatchDiscoveredWorkersResponse carries the current set of workers found.
+    dayplan.v1.WatchNextReminderRequest:
+      type: object
+      title: WatchNextReminderRequest
+      additionalProperties: false
+      description: WatchNextReminderRequest opens a next-reminder stream. It has no fields.
+    dayplan.v1.WatchNextReminderResponse:
+      type: object
+      properties:
+        remindAt:
+          title: remind_at
+          description: remind_at is when the earliest active reminder is due, to the minute; unset when there is none.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: WatchNextReminderResponse
+      additionalProperties: false
+      description: WatchNextReminderResponse is one value of the next reminder.
     dayplan.v1.WatchPendingCountRequest:
       type: object
       title: WatchPendingCountRequest

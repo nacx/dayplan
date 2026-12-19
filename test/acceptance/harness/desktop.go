@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/nacx/dayplan/internal/adapter/syncclient"
+	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/store/sqlite"
 )
 
@@ -60,7 +61,16 @@ type Desktop struct {
 // fast test defaults.
 func NewDesktop(t testing.TB, start time.Time, opts ...syncclient.Option) *Desktop {
 	t.Helper()
-	d := &Desktop{Replica: NewReplica(t, start), opts: opts, logs: &LogBuffer{}}
+	return NewDesktopWith(t, start, nil, opts...)
+}
+
+// NewDesktopWith is NewDesktop with core options for its replica, e.g.
+// core.WithReminderCheck(time.Millisecond) for reminder delivery after a Clock.Set. The
+// desktop's core asks its sync client before delivering a late reminder, as the app's does
+// (docs/adr/0037-late-reminder-hold.md).
+func NewDesktopWith(t testing.TB, start time.Time, coreOpts []core.Option, opts ...syncclient.Option) *Desktop {
+	t.Helper()
+	d := &Desktop{Replica: NewReplicaWith(t, start, coreOpts...), opts: opts, logs: &LogBuffer{}}
 	d.newClient()
 	t.Cleanup(func() { d.client.Stop() })
 	return d
@@ -72,6 +82,7 @@ func (d *Desktop) newClient() {
 		syncclient.WithClock(d.Clock),
 	}, desktopDefaults...)
 	d.client = syncclient.New(d.Planner(), d.Store(), append(opts, d.opts...)...)
+	d.Planner().UseSyncer(d.client)
 }
 
 // Client returns the desktop's current sync client (a new one after Restart).

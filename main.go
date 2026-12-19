@@ -93,7 +93,7 @@ func run() error {
 	}
 	defer func() { _ = store.Close() }()
 
-	planner, err := core.New(ctx, store, clock)
+	planner, err := core.New(ctx, store, clock, core.WithLogger(logger))
 	if err != nil {
 		return err
 	}
@@ -117,6 +117,8 @@ func run() error {
 	syncer := syncclient.New(planner, store, syncclient.WithLogger(logger), syncclient.WithClock(clock),
 		syncclient.WithDiscovery(responder))
 	defer syncer.Stop()
+	// Late reminders wait for one sync attempt (docs/adr/0037-late-reminder-hold.md).
+	planner.UseSyncer(syncer)
 	// The sync control (docs/adr/0036-hub-mode-and-sync-control.md): the sync panel's commands,
 	// and the hub this Mac runs when it is one, on a data directory beside the database.
 	hubDir := filepath.Join(filepath.Dir(dbPath), "hub")

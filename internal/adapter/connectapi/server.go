@@ -418,6 +418,11 @@ func (s *Server) WatchPendingCount(ctx context.Context, _ *connect.Request[daypl
 	}
 }
 
+// WatchNextReminder implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) WatchNextReminder(context.Context, *connect.Request[dayplanv1.WatchNextReminderRequest], *connect.ServerStream[dayplanv1.WatchNextReminderResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchNextReminder is not implemented yet"))
+}
+
 // NestTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) NestTask(ctx context.Context, req *connect.Request[dayplanv1.NestTaskRequest]) (*connect.Response[dayplanv1.NestTaskResponse], error) {
 	res, err := s.planner.NestTask(ctx, core.NestTask{

@@ -98,6 +98,15 @@ const reminderBuffer = 64
 // don't fit their buffers; a watcher still full after it is dropped.
 const reminderDrain = 100 * time.Millisecond
 
+// UseSyncer binds the sync client the late-reminder hold asks; nil means no hold, as on an
+// unpaired device. Main calls it once the client exists: the client needs the Service, so it
+// can't be a New option.
+func (s *Service) UseSyncer(y Syncer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.syncer = y
+}
+
 // WatchReminders implements Planner. Registration is synchronous: reminders that come due from
 // the return on reach the watcher. The first watcher starts the scheduler (which at once
 // consumes the reminders that came due while nobody watched) and the last one stops it, so the

@@ -733,3 +733,36 @@ func Unlink(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, a, b 
 	}
 	return res.Msg
 }
+
+// NextReminderWatcher is an open WatchNextReminder stream.
+type NextReminderWatcher struct {
+	stream *connect.ServerStreamForClient[dayplanv1.WatchNextReminderResponse]
+}
+
+// WatchNextReminder subscribes to WatchNextReminder. The stream is bounded by a timeout, so a
+// value that never arrives fails the test instead of hanging it. Unlike WatchReminders, the
+// first message is a value (the current one): read it with Next.
+func WatchNextReminder(t testing.TB, c dayplanv1connect.PlannerServiceClient) *NextReminderWatcher {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	stream, err := c.WatchNextReminder(ctx, connect.NewRequest(&dayplanv1.WatchNextReminderRequest{}))
+	if err != nil {
+		t.Fatalf("WatchNextReminder: %v", err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	return &NextReminderWatcher{stream: stream}
+}
+
+// Next returns the next value in local time, and false when it says there is no active reminder.
+func (w *NextReminderWatcher) Next(t testing.TB) (time.Time, bool) {
+	t.Helper()
+	if !w.stream.Receive() {
+		t.Fatalf("WatchNextReminder: no value: %v", w.stream.Err())
+	}
+	at := w.stream.Msg().GetRemindAt()
+	if at == nil {
+		return time.Time{}, false
+	}
+	return at.AsTime().In(time.Local), true
+}
