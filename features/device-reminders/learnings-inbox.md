@@ -1,0 +1,3 @@
+- [design] [project] `make breaking` defaults to BREAKING_BASE=origin/main; features cut from mobile need BREAKING_BASE=origin/mobile — evidence: device-reminders API critique API-5
+- [design] [project] Scheduler state that keeps a past-due item unconsumed (a hold) must be excluded from the loop's next-wake computation, or waitFor's 1 ms minWait floor turns into a spin — evidence: device-reminders design critique ARCH-1 (blocking)
+- [design] [project] "Release on stop" contracts are checked against main.go's shutdown order (stopNotify before syncer.Stop): a release can consume into a watcher being torn down — evidence: device-reminders ARCH-2

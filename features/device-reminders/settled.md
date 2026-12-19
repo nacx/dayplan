@@ -6,3 +6,4 @@
 - [spec] Debug log lines for hold / release (synced | timed out) / drop (consumed elsewhere); no reminder titles in logs.
 - [spec] Consumption is already a synced present=false write (sync-store #66, TestAC14); this feature pins the cross-device behavior with tests and fixes stale docs ("row is removed") rather than re-implementing it.
 - [spec] Only a sync attempt that started after the reminder was held releases the hold (AC-11) — an in-flight attempt may have pulled before the other device's consumption landed. Approved at the spec gate.
+- [design] ADR 0037 (late-reminder hold) is written as a committed docs/adr file during build (repo convention), not in BRAIN/decisions. Approved at the design gate.
