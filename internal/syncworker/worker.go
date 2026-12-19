@@ -42,8 +42,9 @@ const (
 	MaxPushBytes = 4 << 20
 	// MaxReadBytes is the transport cap on any request: larger ones fail RESOURCE_EXHAUSTED.
 	MaxReadBytes = 8 << 20
-	// MaxValueBytes is the largest record value.
-	MaxValueBytes = 64 << 10
+	// MaxValueBytes is the largest record value: a replica's largest group value
+	// (domain.MaxGroupValue, 512 KiB) plus headroom for sealing it (ADR 0035).
+	MaxValueBytes = 520 << 10
 	// MaxNameBytes bounds a record's entity, ID, group and replica.
 	MaxNameBytes = 256
 	// MaxDeviceNameLen bounds a device name, in code points.
@@ -52,6 +53,9 @@ const (
 	DefaultPullLimit = 500
 	// MaxPullLimit is the largest page a Pull returns; larger requests are clamped.
 	MaxPullLimit = 1000
+	// MaxPullBytes bounds the values of a Pull page: it ends early, with More set, before its
+	// values exceed this, and always holds at least one record (ADR 0035).
+	MaxPullBytes = 4 << 20
 	// MaxPairingCodes is the most pairing codes outstanding at once.
 	MaxPairingCodes = 5
 	// PairingCodeTTL is how long a pairing code pairs.

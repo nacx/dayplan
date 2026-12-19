@@ -159,3 +159,49 @@ func TestPullLimits(t *testing.T) {
 		t.Fatalf("Pull(max uint64) = %+v, %v; want an empty page at the cursor", page, err)
 	}
 }
+
+// A page of large values ends before its values exceed MaxPullBytes, with More set; a page
+// always holds at least one record.
+func TestPullByteBudget(t *testing.T) {
+	ctx := context.Background()
+	w := openWorker(t, t.TempDir())
+	var rs []Record
+	for i := range 12 {
+		r := rec(strings.Repeat("a", i+1), 1, 0, "r")
+		r.Value = make([]byte, MaxValueBytes)
+		rs = append(rs, r)
+	}
+	if _, err := w.Push(ctx, rs[:6]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Push(ctx, rs[6:]); err != nil {
+		t.Fatal(err)
+	}
+	perPage := MaxPullBytes / MaxValueBytes
+	var after uint64
+	total := 0
+	for pages := 0; ; pages++ {
+		if pages > len(rs) {
+			t.Fatal("paging doesn't terminate")
+		}
+		page, err := w.Pull(ctx, after, MaxPullLimit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size := 0
+		for _, r := range page.Records {
+			size += len(r.Value)
+		}
+		if len(page.Records) == 0 || size > MaxPullBytes || (page.More && len(page.Records) != perPage) {
+			t.Fatalf("page of %d records, %d value bytes, more %v; want 1..%d records within %d bytes", len(page.Records), size, page.More, perPage, MaxPullBytes)
+		}
+		total += len(page.Records)
+		after = page.Next
+		if !page.More {
+			break
+		}
+	}
+	if total != len(rs) {
+		t.Errorf("pulled %d records in pages, want %d", total, len(rs))
+	}
+}

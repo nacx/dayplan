@@ -173,7 +173,8 @@ func headSeq(ctx context.Context, q querier) (uint64, error) {
 }
 
 // Pull returns records with seq > afterSeq in seq order; limit 0 means DefaultPullLimit, larger
-// than MaxPullLimit is clamped, negative is ErrInvalid.
+// than MaxPullLimit is clamped, negative is ErrInvalid. A page also ends, with More set, before
+// its values exceed MaxPullBytes; it always holds at least one record.
 func (w *Worker) Pull(ctx context.Context, afterSeq uint64, limit int) (Page, error) {
 	switch {
 	case limit < 0:
@@ -193,6 +194,7 @@ func (w *Worker) Pull(ctx context.Context, afterSeq uint64, limit int) (Page, er
 		return Page{}, fmt.Errorf("pull: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
+	size := 0
 	for rows.Next() {
 		if len(page.Records) == limit {
 			page.More = true
@@ -202,6 +204,11 @@ func (w *Worker) Pull(ctx context.Context, afterSeq uint64, limit int) (Page, er
 		if err != nil {
 			return Page{}, err
 		}
+		if len(page.Records) > 0 && size+len(r.Value) > MaxPullBytes {
+			page.More = true
+			break
+		}
+		size += len(r.Value)
 		page.Records = append(page.Records, r)
 		page.Next = r.Seq
 	}

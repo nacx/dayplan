@@ -413,7 +413,7 @@ func TestAC11_InvalidRecordsRejectTheWholePush(t *testing.T) {
 		{"wall above MaxStampWall", func(r *syncv1.Record) { r.Stamp.WallMs = domain.MaxStampWall + 1 }},
 		{"schema version 0", func(r *syncv1.Record) { r.SchemaVersion = 0 }},
 		{"negative schema version", func(r *syncv1.Record) { r.SchemaVersion = -1 }},
-		{"value over 64 KiB", func(r *syncv1.Record) { r.Value = make([]byte, syncworker.MaxValueBytes+1) }},
+		{"value over 520 KiB", func(r *syncv1.Record) { r.Value = make([]byte, syncworker.MaxValueBytes+1) }},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -474,11 +474,11 @@ func TestAC12_PushSizeLimits(t *testing.T) {
 		harness.WantCode(t, "Push of 1001 records", push(records(syncworker.MaxPushRecords+1, 1, "many")), connect.CodeInvalidArgument)
 	})
 	t.Run("over 4 MiB", func(t *testing.T) {
-		rs := sized(t, records(66, syncworker.MaxValueBytes, "big"), syncworker.MaxPushBytes, syncworker.MaxReadBytes)
+		rs := sized(t, records(8, syncworker.MaxValueBytes, "big"), syncworker.MaxPushBytes, syncworker.MaxReadBytes)
 		harness.WantCode(t, "Push over 4 MiB", push(rs), connect.CodeInvalidArgument)
 	})
 	t.Run("over 8 MiB", func(t *testing.T) {
-		rs := sized(t, records(130, syncworker.MaxValueBytes, "huge"), syncworker.MaxReadBytes, math.MaxInt)
+		rs := sized(t, records(17, syncworker.MaxValueBytes, "huge"), syncworker.MaxReadBytes, math.MaxInt)
 		harness.WantCode(t, "Push over 8 MiB", push(rs), connect.CodeResourceExhausted)
 	})
 	t.Run("nothing stored", func(t *testing.T) {
@@ -487,7 +487,7 @@ func TestAC12_PushSizeLimits(t *testing.T) {
 		}
 	})
 	t.Run("just under 4 MiB", func(t *testing.T) {
-		rs := sized(t, records(63, syncworker.MaxValueBytes, "fits"), 0, syncworker.MaxPushBytes)
+		rs := sized(t, records(7, syncworker.MaxValueBytes, "fits"), 0, syncworker.MaxPushBytes)
 		harness.SyncPush(t, c, rs...)
 	})
 	t.Run("exactly 1000 records", func(t *testing.T) {

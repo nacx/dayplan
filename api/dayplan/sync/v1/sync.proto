@@ -48,7 +48,8 @@ service SyncService {
   }
 
   // Pull returns the stored records above a cursor in seq order. A record replaced by a newer one
-  // is no longer returned.
+  // is no longer returned. A page may hold fewer than page_size records and still have more (it
+  // ends before its values exceed 4 MiB): continue while more is true.
   // Errors: UNAUTHENTICATED; INVALID_ARGUMENT for a negative page_size.
   rpc Pull(PullRequest) returns (PullResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -126,10 +127,10 @@ message Record {
   int32 schema_version = 5 [(buf.validate.field).int32.gte = 1];
   // ID of the key the value is sealed with; 0 means the value is not encrypted.
   uint32 key_id = 6;
-  // Value of the group, opaque to the worker: any bytes, up to 64 KiB.
+  // Value of the group, opaque to the worker: any bytes, up to 520 KiB.
   bytes value = 7 [
     debug_redact = true,
-    (buf.validate.field).bytes.max_len = 65536
+    (buf.validate.field).bytes.max_len = 532480
   ];
   // Seq the worker stored the record under. Set in pulled records; ignored on push.
   uint64 seq = 8;
@@ -154,7 +155,8 @@ message PushResponse {
 message PullRequest {
   // Cursor: records with a seq above it are returned. 0 pulls everything.
   uint64 after_seq = 1;
-  // Maximum records to return: 0 means 500, larger than 1000 means 1000.
+  // The most records to return: 0 means 500, larger than 1000 means 1000. A page may end early,
+  // with more set, before its values exceed 4 MiB; continue while more is true.
   int32 page_size = 2 [(buf.validate.field).int32.gte = 0];
 }
 
@@ -164,7 +166,8 @@ message PullResponse {
   repeated Record records = 1;
   // Cursor for the next pull: the seq of the last record, or after_seq when there is none.
   uint64 next_seq = 2;
-  // Whether records above next_seq exist.
+  // Whether records above next_seq exist. A page ends early, with more set, before its values
+  // exceed 4 MiB; it always holds at least one record. Continue while more is true.
   bool more = 3;
 }
 
