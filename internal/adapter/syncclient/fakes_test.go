@@ -24,6 +24,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -143,12 +144,15 @@ type fakeWorker struct {
 	mu      sync.Mutex
 	records []*syncv1.Record
 	pushes  int
+	watches int
 	pulls   []*syncv1.PullRequest
+	block   chan struct{} // when set, Push and Pull wait on it (or the call's end)
 	push    func(*syncv1.PushRequest) error
 	pull    func(*syncv1.PullRequest) (*syncv1.PullResponse, error)
 }
 
-func (w *fakeWorker) Push(_ context.Context, req *connect.Request[syncv1.PushRequest]) (*connect.Response[syncv1.PushResponse], error) {
+func (w *fakeWorker) Push(ctx context.Context, req *connect.Request[syncv1.PushRequest]) (*connect.Response[syncv1.PushResponse], error) {
+	w.wait(ctx)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.pushes++
@@ -188,6 +192,49 @@ func (w *fakeWorker) Pull(_ context.Context, req *connect.Request[syncv1.PullReq
 	}
 	res.More = res.NextSeq < uint64(len(w.records))
 	return connect.NewResponse(res), nil
+}
+
+// wait blocks on w.block, if set, until it closes or ctx ends.
+func (w *fakeWorker) wait(ctx context.Context) {
+	w.mu.Lock()
+	b := w.block
+	w.mu.Unlock()
+	if b != nil {
+		select {
+		case <-b:
+		case <-ctx.Done():
+		}
+	}
+}
+
+// Watch sends the head, then a head after every push, until the call ends.
+func (w *fakeWorker) Watch(ctx context.Context, _ *connect.Request[syncv1.WatchRequest], s *connect.ServerStream[syncv1.WatchResponse]) error {
+	w.mu.Lock()
+	w.watches++
+	w.mu.Unlock()
+	var sent uint64 = 1<<64 - 1
+	for {
+		w.mu.Lock()
+		head := uint64(len(w.records))
+		w.mu.Unlock()
+		if head != sent {
+			if err := s.Send(&syncv1.WatchResponse{HeadSeq: head}); err != nil {
+				return err
+			}
+			sent = head
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func (w *fakeWorker) counts() (pushes, pulls, watches int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.pushes, len(w.pulls), w.watches
 }
 
 func (w *fakeWorker) stored() []*syncv1.Record {

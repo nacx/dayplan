@@ -140,6 +140,8 @@ type Client struct {
 
 	mu      sync.Mutex
 	running bool
+	cancel  context.CancelFunc
+	done    chan struct{}
 	url     string // the URL that last answered, for Status
 }
 
@@ -162,15 +164,6 @@ func New(r Replica, s Store, opts ...Option) *Client {
 	return &Client{replica: r, store: s, cfg: cfg}
 }
 
-// Start begins continuous syncing in the background: it follows the stored pairing, pushes
-// shortly after local changes, keeps a Watch stream open and retries with backoff. It is
-// idempotent.
-func (c *Client) Start() {}
-
-// Stop ends continuous syncing and returns within a second; work in flight is retried on the
-// next start.
-func (c *Client) Stop() {}
-
 // SyncOnce pushes every pending write and pulls until the worker has nothing more. It returns
 // ErrNotPaired, ErrUnauthorized, ErrRunning while Start is in effect, or the failure.
 func (c *Client) SyncOnce(ctx context.Context) error {
@@ -189,14 +182,16 @@ func (c *Client) SyncOnce(ctx context.Context) error {
 	case st.Progress.Unauthorized:
 		return ErrUnauthorized
 	}
-	return c.pass(ctx, newSession(st.Pairing), st.Progress)
+	return c.pass(ctx, newSession(st.Pairing), st.Progress, 0)
 }
 
-// pass runs one sync pass for the session, starting from prog, and records its outcome.
-func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress) error {
-	head, err := c.push(ctx, s)
+// pass runs one sync pass for the session, starting from prog, and records its outcome. head
+// is the worker's head seq as last seen (0 when unknown).
+func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress, head uint64) error {
+	c.checkHead(head, &prog)
+	pushed, err := c.push(ctx, s)
 	if err == nil {
-		c.checkHead(head, &prog)
+		c.checkHead(pushed, &prog)
 		err = c.pull(ctx, s, &prog)
 	}
 	c.mu.Lock()
