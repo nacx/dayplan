@@ -144,6 +144,30 @@ func (s *Store) SaveProgress(ctx context.Context, deviceID string, p core.SyncPr
 	return nil
 }
 
+// HubConfig returns this replica's hub settings; the zero value when it is not a hub.
+func (s *Store) HubConfig(_ context.Context) (core.HubConfig, error) {
+	return core.HubConfig{}, errors.ErrUnsupported
+}
+
+// BecomeHub stores the hub settings and the hub's own pairing in one transaction, after making
+// the database private, and re-enqueues every register like Pair. It fails with
+// core.ErrPrecondition when a pairing is already stored.
+func (s *Store) BecomeHub(_ context.Context, _ core.HubConfig, _ core.Pairing) error {
+	return errors.ErrUnsupported
+}
+
+// SetHubConfig updates the hub settings and replaces the hub's own pairing URLs with selfURLs
+// in one transaction. It fails with core.ErrPrecondition when this replica is not a hub.
+func (s *Store) SetHubConfig(_ context.Context, _ core.HubConfig, _ []string) error {
+	return errors.ErrUnsupported
+}
+
+// ResetSync deletes the pairing (with its key and progress) and the hub settings in one
+// transaction. The outbox and the data stay.
+func (s *Store) ResetSync(_ context.Context) error {
+	return errors.ErrUnsupported
+}
+
 // PendingWrites counts the group writes waiting in the outbox.
 func (s *Store) PendingWrites(ctx context.Context) (int, error) {
 	var n int

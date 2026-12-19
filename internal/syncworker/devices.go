@@ -54,7 +54,13 @@ type Device struct {
 	ID       string
 	Name     string
 	PairedAt time.Time
+	// LastSeen is when the device last made an authenticated call, to within
+	// LastSeenResolution; zero when it hasn't since pairing.
+	LastSeen time.Time
 }
+
+// LastSeenResolution is the most often a device's last seen time is written.
+const LastSeenResolution = time.Minute
 
 // CreatePairingCode returns a fresh code (128 random bits, base32 without padding, 26
 // characters) and its expiry; it deletes expired codes and the oldest beyond MaxPairingCodes.

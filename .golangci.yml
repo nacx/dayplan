@@ -108,6 +108,48 @@ linters:
               desc: "syncclient uses core types, not the planner API"
             - pkg: github.com/nacx/dayplan/internal/adapter
               desc: "adapters don't depend on each other"
+        syncctl:
+          files: ["**/internal/adapter/syncctl/**", "!$test"]
+          deny:
+            - pkg: github.com/wailsapp/wails
+              desc: "syncctl reaches the OS through its ports; main adapts it (ADR 0036)"
+            - pkg: github.com/nacx/dayplan/internal/adapter/apphttp
+              desc: "syncctl composes only syncclient among the adapters (ADR 0036)"
+            - pkg: github.com/nacx/dayplan/internal/adapter/connectapi
+              desc: "syncctl composes only syncclient among the adapters (ADR 0036)"
+            - pkg: github.com/nacx/dayplan/internal/adapter/dockbadge
+              desc: "syncctl composes only syncclient among the adapters (ADR 0036)"
+            - pkg: github.com/nacx/dayplan/internal/adapter/notify
+              desc: "syncctl composes only syncclient among the adapters (ADR 0036)"
+            - pkg: github.com/nacx/dayplan/internal/adapter/mdns
+              desc: "syncctl reaches the network through its Browser and Network ports; main adapts mdns (ADR 0036)"
+        mdns:
+          files: ["**/internal/adapter/mdns/**", "!$test"]
+          deny:
+            - pkg: github.com/nacx/dayplan
+              desc: "mdns imports only the stdlib; main adapts it to the hub's and sync control's ports (ADR 0036)"
+            - pkg: github.com/wailsapp/wails
+              desc: "only main imports Wails"
+        synchub:
+          files: ["**/internal/synchub/**"]
+          deny:
+            - pkg: github.com/nacx/dayplan/internal/core
+              desc: "the hub hosts the relay: it never merges or interprets records (ADR 0030)"
+            - pkg: github.com/nacx/dayplan/internal/store
+              desc: "the hub has the worker's storage; it never opens the planner's"
+            - pkg: github.com/nacx/dayplan/internal/adapter
+              desc: "the hub is a host; adapters drive it through ports (ADR 0036)"
+            - pkg: github.com/nacx/dayplan/api/gen/dayplan/v1
+              desc: "the hub serves the sync API only"
+            - pkg: github.com/wailsapp/wails
+              desc: "only main imports Wails"
+            - pkg: modernc.org/sqlite
+              desc: "the worker opens SQLite through internal/sqlitedb"
+        synclink:
+          files: ["**/internal/synclink/**"]
+          deny:
+            - pkg: github.com/nacx/dayplan
+              desc: "synclink is a leaf (the stdlib only), shared by the app, cmd/dayplan-sync and the Android core"
         sqlitedb:
           files: ["**/internal/sqlitedb/**"]
           deny:

@@ -15,6 +15,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"time"
@@ -31,7 +32,15 @@ type Pairing struct {
 	Fingerprint string
 	// URLs are the worker's addresses, tried in order; there is at least one.
 	URLs []string
+	// Key is the sync key, KeyLen bytes, or nil for a pairing made without one (the CLI, before
+	// docs/adr/0036-hub-mode-and-sync-control.md). It is a secret: never log it.
+	Key []byte
+	// PairedAt is when the pairing was stored; zero for pairings stored before it was recorded.
+	PairedAt time.Time
 }
+
+// KeyLen is the length of a sync key, in bytes.
+const KeyLen = 32
 
 // SyncProgress is what the sync client records about the current pairing.
 type SyncProgress struct {
@@ -47,6 +56,8 @@ type SyncProgress struct {
 	Skipped int64
 	// Unauthorized is set when the worker rejected the device token.
 	Unauthorized bool
+	// LastURL is the worker URL that last answered, tried first; "" when none has.
+	LastURL string
 }
 
 // CheckWorkerURL reports whether u can be a worker URL: an absolute https URL with a host and no
@@ -66,3 +77,26 @@ type SyncState struct {
 	Pairing  Pairing
 	Progress SyncProgress
 }
+
+// HubConfig is this Mac's hub settings (docs/adr/0036-hub-mode-and-sync-control.md). The zero
+// value (Enabled false) means this replica is not a hub.
+type HubConfig struct {
+	Enabled bool
+	// Port is the port the hub listens on, MinHubPort..MaxHubPort.
+	Port int
+	// Addresses are the manual addresses pairing links carry, at most MaxHubAddresses.
+	Addresses []string
+	// Stopped is set while the user has stopped the hub; it then doesn't listen.
+	Stopped bool
+}
+
+// Hub limits and defaults.
+const (
+	DefaultHubPort  = 7443
+	MinHubPort      = 1024
+	MaxHubPort      = 65535
+	MaxHubAddresses = 10
+)
+
+// ErrHub is a pairing command refused because this replica is the sync hub: reset sync first.
+var ErrHub = errors.New("this Mac is the sync hub")

@@ -70,6 +70,8 @@ type Status struct {
 	Pending       int
 	Cursor        int64
 	Skipped       int64
+	PairedAtMs    int64 // when the pairing was stored, 0 when unknown
+	HasKey        bool  // whether the pairing holds a sync key
 }
 
 // Errors the client and the commands return.
@@ -101,6 +103,7 @@ type config struct {
 	backoffMax time.Duration
 	pageSize   int32
 	watchdog   time.Duration
+	discoverer Discoverer
 }
 
 // Option configures a Client.

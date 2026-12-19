@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -147,6 +148,15 @@ func Open(ctx context.Context, dir string, opts ...Option) (*Worker, error) {
 	}
 	o.log.Debug("sync worker opened", "data", dir, "fingerprint", fp)
 	return &Worker{dir: dir, opts: o, db: db, cert: cert, fp: fp, heads: &heads{}}, nil
+}
+
+// ID is the worker's stable ID, a random UUID created with its database; mDNS advertises it.
+func (w *Worker) ID() string { return "" }
+
+// NewServer returns the HTTP server every host serves the worker with: its handler and TLS
+// configuration, header and idle timeouts, and server errors logged to log at Debug.
+func (w *Worker) NewServer(_ *slog.Logger) *http.Server {
+	return &http.Server{ReadHeaderTimeout: 10 * time.Second}
 }
 
 // Close closes the worker's database.
