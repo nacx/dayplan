@@ -15,6 +15,7 @@
 package domain
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -148,6 +149,19 @@ func TestHLCReceiveAdvancesPastRemote(t *testing.T) {
 				t.Errorf("next Tick replica %q, want this replica's", next.Replica)
 			}
 		})
+	}
+}
+
+// A remote stamp with a spent counter still leaves the next Tick after it (no uint32 wrap).
+func TestHLCReceiveSpentCounter(t *testing.T) {
+	remote := Stamp{Wall: ms(hlcNow) + 5, Counter: math.MaxUint32, Replica: "zzz"}
+	c, _ := NewHLC("m", Stamp{Wall: ms(hlcNow)}).Receive(remote, hlcNow)
+	c, next := c.Tick(hlcNow)
+	if next.Compare(remote) <= 0 {
+		t.Fatalf("Tick %+v not after remote %+v", next, remote)
+	}
+	if _, after := c.Tick(hlcNow); after.Compare(next) <= 0 {
+		t.Errorf("second Tick %+v not after %+v", after, next)
 	}
 }
 

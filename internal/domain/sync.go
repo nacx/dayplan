@@ -16,6 +16,7 @@ package domain
 
 import (
 	"cmp"
+	"math"
 	"time"
 )
 
@@ -58,10 +59,17 @@ func NewHLC(replica string, last Stamp) HLC {
 func (c HLC) Last() Stamp { return c.last }
 
 // Tick returns the clock after issuing a local stamp, and that stamp: greater than Last, with
-// Wall = max(now, Last.Wall) and the counter reset to 0 when Wall moves forward.
+// Wall = max(now, Last.Wall) and the counter reset to 0 when Wall moves forward. A spent counter
+// (math.MaxUint32) carries into Wall instead of wrapping.
 func (c HLC) Tick(now time.Time) (HLC, Stamp) {
 	next := Stamp{Wall: now.UnixMilli(), Replica: c.last.Replica}
-	if next.Wall <= c.last.Wall {
+	switch {
+	case next.Wall > c.last.Wall:
+	case c.last.Counter == math.MaxUint32:
+		// The counter is spent (a remote stamp can set it): carry into the wall instead of
+		// wrapping, so the stamp still moves forward.
+		next.Wall = c.last.Wall + 1
+	default:
 		next.Wall, next.Counter = c.last.Wall, c.last.Counter+1
 	}
 	return HLC{last: next}, next

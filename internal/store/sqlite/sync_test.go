@@ -537,3 +537,36 @@ func TestReminderAndSeriesTombstones(t *testing.T) {
 		t.Errorf("revival recorded %q, want %q", got, want)
 	}
 }
+
+// AC-18 (store level): a write that fails after its group writes were recorded (here, saving the
+// clock) rolls them back and leaves the in-memory clock where it was.
+func TestApplyFailureAfterRecording(t *testing.T) {
+	s, _, _ := openSync(t)
+	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
+	ackAll(t, s)
+	if _, err := s.db.Exec(`CREATE TRIGGER fail_clock BEFORE UPDATE ON sync_replica
+		BEGIN SELECT RAISE(ABORT, 'clock write failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	last := s.hlc.Last()
+	x := syncTask("a")
+	x.Title = "changed"
+	if err := s.Apply(context.Background(), core.Mutation{Upsert: []domain.Task{x}}); err == nil {
+		t.Fatal("Apply succeeded with a failing clock write")
+	}
+	if ws := outbox(t, s); len(ws) != 0 {
+		t.Errorf("failed Apply left %q in the outbox", valuesOf(ws))
+	}
+	if s.hlc.Last() != last {
+		t.Errorf("clock moved from %+v to %+v on a failed Apply", last, s.hlc.Last())
+	}
+	var title string
+	if err := s.db.QueryRow("SELECT title FROM tasks WHERE id = 'a'").Scan(&title); err != nil || title != "a" {
+		t.Errorf("title = %q, %v; want the old one", title, err)
+	}
+	var stamps int
+	if err := s.db.QueryRow("SELECT count(*) FROM sync_stamps WHERE grp = 'title' AND (wall > ? OR (wall = ? AND counter > ?))",
+		last.Wall, last.Wall, int64(last.Counter)).Scan(&stamps); err != nil || stamps != 0 {
+		t.Errorf("stamps written by a failed Apply: %d, %v", stamps, err)
+	}
+}

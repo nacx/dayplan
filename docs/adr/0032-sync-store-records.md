@@ -26,9 +26,9 @@ port, `Store.Apply(Mutation)`, whose mutation carries whole entities after the c
 changed. Group values leave the device (ADR 0030) and outlive the app version that wrote them.
 
 **Decision.**
-- **The store records group writes.** Inside `Apply`'s transaction, the SQLite store folds the
-  mutation into one final state per entity, reads each entity's stored row, and compares old and
-  new values per group. Only groups whose value changed get a new stamp and an outbox entry; a new
+- **The store records group writes.** Inside `Apply`'s transaction, the SQLite store reads every
+  entity the mutation touches before and after writing it, and compares old and new values per
+  group, so the mutation's net effect counts. Only groups whose value changed get a new stamp and an outbox entry; a new
   entity records all its groups. The core and its write path are unchanged, and the port gains
   `Outbox(limit)` and `AckOutbox(upTo)`.
 - **The clock is a domain value.** `domain.HLC` returns its next state instead of mutating, so the
@@ -60,7 +60,8 @@ changed. Group values leave the device (ADR 0030) and outlive the app version th
 - *An append-only outbox:* grows without bound while no device is paired; history isn't used by the merge.
 
 **Consequences.**
-- Every write reads each written row once more, and each changed group adds a stamp upsert and an
-  outbox replace; a store benchmark watches the cost.
+- Every write reads each touched row twice more (before and after), and each changed group adds a
+  stamp upsert and an outbox replace; a store benchmark watches the cost (an edit about 2× and an
+  11-task cascade about 3× the previous Apply, both well under a millisecond).
 - After the upgrade the outbox holds one entry per group of every entity, soft-deleted tasks included.
 - Tombstones are never collected yet (ADR 0029).
