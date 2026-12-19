@@ -75,17 +75,25 @@ func (r *recorder) record(ctx context.Context, e domain.Entity, id string, g dom
 	var st domain.Stamp
 	r.clock, st = r.clock.Tick(r.now)
 	r.written = true
-	if _, err := r.tx.ExecContext(ctx, `INSERT INTO sync_stamps (entity, entity_id, grp, wall, counter, replica)
-		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (entity, entity_id, grp) DO UPDATE SET
-			wall = excluded.wall, counter = excluded.counter, replica = excluded.replica`,
-		string(e), id, string(g), st.Wall, int64(st.Counter), st.Replica); err != nil {
-		return fmt.Errorf("stamp %s %s %s: %w", e, id, g, err)
+	if err := putStamp(ctx, r.tx, e, id, g, st); err != nil {
+		return err
 	}
 	if _, err := r.tx.ExecContext(ctx, `INSERT OR REPLACE INTO sync_outbox
 		(entity, entity_id, grp, value, version, wall, counter, replica) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(e), id, string(g), string(value), domain.GroupSchemaV1, st.Wall, int64(st.Counter), st.Replica); err != nil {
 		return fmt.Errorf("outbox %s %s %s: %w", e, id, g, err)
+	}
+	return nil
+}
+
+// putStamp stores st as the stamp of the register (e, id, g), replacing any earlier one.
+func putStamp(ctx context.Context, tx *sql.Tx, e domain.Entity, id string, g domain.Group, st domain.Stamp) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sync_stamps (entity, entity_id, grp, wall, counter, replica)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (entity, entity_id, grp) DO UPDATE SET
+			wall = excluded.wall, counter = excluded.counter, replica = excluded.replica`,
+		string(e), id, string(g), st.Wall, int64(st.Counter), st.Replica); err != nil {
+		return fmt.Errorf("stamp %s %s %s: %w", e, id, g, err)
 	}
 	return nil
 }

@@ -57,25 +57,12 @@ const (
 	titleExtra   = "Action items"
 )
 
-// replica is one planner instance: its stack (on its own SQLite file) and its clock.
-type replica struct {
-	*harness.Stack
-	clock *harness.SettableClock
-}
-
-// newReplica returns a replica on a settable clock at harness.Now.
-func newReplica(t *testing.T) replica {
-	t.Helper()
-	clock := harness.NewSettableClock(harness.Now)
-	return replica{harness.NewStack(t, clock), clock}
-}
-
 // seeded returns a new replica holding the AC-1 setup: X (titleX, today) with the subtasks agenda
 // and minutes, the open occurrence of the daily series R, all under the fixed IDs and made by
 // seed. It returns X as SetRecurrence answered it.
-func seeded(t *testing.T) (replica, *dayplanv1.Task) {
+func seeded(t *testing.T) (*harness.Replica, *dayplanv1.Task) {
 	t.Helper()
-	r := newReplica(t)
+	r := harness.NewReplica(t, harness.Now)
 	c := r.Client()
 	addTask(t, c, seed, idX, titleX, harness.Today, "")
 	addTask(t, c, seed, idAgenda, titleAgenda, nil, idX)
@@ -182,7 +169,7 @@ func wantV5(t *testing.T, what, id string, not ...string) {
 
 // openOf returns the open occurrence of series sid as the replica's store holds it, stopping the
 // test when the series isn't stored (or is stopped).
-func openOf(t *testing.T, r replica, sid string) string {
+func openOf(t *testing.T, r *harness.Replica, sid string) string {
 	t.Helper()
 	series, err := r.Store().LoadSeries(context.Background())
 	if err != nil {
@@ -198,7 +185,7 @@ func openOf(t *testing.T, r replica, sid string) string {
 }
 
 // wantOpen fails the test unless the open occurrence of series sid is want.
-func wantOpen(t *testing.T, what string, r replica, sid, want string) {
+func wantOpen(t *testing.T, what string, r *harness.Replica, sid, want string) {
 	t.Helper()
 	if got := openOf(t, r, sid); got != want {
 		t.Errorf("%s: series %s has open occurrence %q, want %q", what, sid, got, want)

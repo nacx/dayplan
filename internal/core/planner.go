@@ -1005,6 +1005,18 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	if _, err := s.store.Apply(ctx, m); err != nil {
 		return ChangeEvent{}, err
 	}
+	s.commit(m)
+	s.kickReminders()
+	if record {
+		s.history.getOrCreate(client).push(st)
+	}
+	return s.announce(client, touched, rel0, m.Remove, changed, removed), nil
+}
+
+// commit applies a mutation the store has persisted to the in-memory graph: tasks (through put
+// and remove, so the subtask and deleted indexes stay current), links, reminders and series.
+// Must be called with mu held.
+func (s *Service) commit(m Mutation) {
 	for _, ts := range [][]domain.Task{m.Insert, m.Upsert} {
 		for _, t := range ts {
 			s.put(t)
@@ -1032,16 +1044,21 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	for _, ser := range m.SeriesUpsert {
 		s.series.set(ser)
 	}
-	s.kickReminders()
-	if record {
-		s.history.getOrCreate(client).push(st)
-	}
-	ev := ChangeEvent{Origin: client, Removed: m.Remove, RemovedSeries: removed}
+}
+
+// announce builds the change event of a committed write on behalf of origin and publishes it:
+// the live tasks in touched and their neighbours whose relations changed since rel0 (affected),
+// the removed tasks, the active series of the upserted tasks plus the changed series, and the
+// removed series. It returns the event with its revision. Must be called with mu held.
+func (s *Service) announce(origin ClientID, touched []domain.ID, rel0 map[domain.ID]Relations,
+	removed []domain.ID, changedSeries []domain.Series, removedSeries []domain.ID,
+) ChangeEvent {
+	ev := ChangeEvent{Origin: origin, Removed: removed, RemovedSeries: removedSeries}
 	ev.Upserted, ev.Relations = s.affected(touched, rel0)
-	ev.Series = s.seriesOf(ev.Upserted, changed...)
+	ev.Series = s.seriesOf(ev.Upserted, changedSeries...)
 	s.publish(ev)
 	ev.Revision = s.revision
-	return ev, nil
+	return ev
 }
 
 // publish bumps the revision, fans the event out and updates the pending count watchers. Must
