@@ -12,7 +12,7 @@ target: mobile
 base: 66ebdd19b832cc719682e57a1e1e0621027859b9
 slice: 7
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/71
 created: 2026-12-19
 updated: 2026-12-19
 ---
@@ -34,3 +34,4 @@ updated: 2026-12-19
 - 2026-12-19 review: round 1 FIX (FX-1 https only, FX-2 log lines, FX-3 one state derivation; 11 minors deferred)
 - 2026-12-19 review: round 1 fix 3313bbc; round 2 DONE (4 minors deferred) → learn
 - 2026-12-19 learn: learnings promoted (architecture, abstractions, conventions, project + global learnings) → done
+- 2026-12-19 pr: https://github.com/nacx/dayplan/pull/71 (→ mobile)
