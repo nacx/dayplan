@@ -114,7 +114,10 @@ func TestAC9_FailedAttemptOnTheDesktop(t *testing.T) {
 		late string
 		w    *harness.ReminderWatcher
 	}
-	setup := func(t *testing.T, beforeWatch func(f *fixture), opts ...syncclient.Option) *fixture {
+	// running: the client runs, so the hold's attempt can fail and release the reminder before
+	// the test looks; the fresh marker delivered first still proves it was held (unheld, the
+	// earlier late one would come first).
+	setup := func(t *testing.T, running bool, beforeWatch func(f *fixture), opts ...syncclient.Option) *fixture {
 		t.Helper()
 		f := &fixture{st: harness.NewSyncStack(t), d: newDesktop(t, opts...)}
 		pairAll(t, f.st, f.d)
@@ -127,7 +130,9 @@ func TestAC9_FailedAttemptOnTheDesktop(t *testing.T) {
 		f.d.Clock.Set(at(9, 6))
 		f.w = harness.WatchReminders(t, c)
 		wantDue(t, "on watch, first delivery (the fresh marker)", f.w.Next(t), m, at(9, 6), false)
-		wantReminder(t, "held", c, f.late, at(9, 1))
+		if !running {
+			wantReminder(t, "held", c, f.late, at(9, 1))
+		}
 		return f
 	}
 	released := func(t *testing.T, f *fixture) {
@@ -140,7 +145,7 @@ func TestAC9_FailedAttemptOnTheDesktop(t *testing.T) {
 	}
 
 	t.Run("offline pass", func(t *testing.T) {
-		f := setup(t, nil)
+		f := setup(t, false, nil)
 		f.st.Proxy().Cut()
 		if err := f.d.SyncOnce(); err == nil {
 			t.Fatal("SyncOnce with the worker unreachable: no error")
@@ -149,7 +154,7 @@ func TestAC9_FailedAttemptOnTheDesktop(t *testing.T) {
 	})
 
 	t.Run("running client in a backoff", func(t *testing.T) {
-		f := setup(t, func(f *fixture) {
+		f := setup(t, true, func(f *fixture) {
 			f.st.Proxy().Cut()
 			f.d.Start()
 			eventually(t, 10*time.Second, "the client is offline, waiting out its backoff", func() bool {
@@ -160,7 +165,7 @@ func TestAC9_FailedAttemptOnTheDesktop(t *testing.T) {
 	})
 
 	t.Run("unauthorized pass", func(t *testing.T) {
-		f := setup(t, nil)
+		f := setup(t, false, nil)
 		st, err := f.d.Store().SyncState(context.Background())
 		if err != nil {
 			t.Fatalf("SyncState: %v", err)
