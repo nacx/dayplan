@@ -1,0 +1,21 @@
+---
+slug: mac-hub-pairing
+title: Mac as sync hub, QR pairing and discovery
+source: ADR 0030 (hub mode, pairing, discovery), mobile roadmap feature 7
+size: large
+max_rounds: 5
+mode: lean
+phase: spec
+gates: { spec: pending, design: pending, plan: pending }
+branch: mac-hub-pairing
+target: mobile
+base: 0a537bd62a6850b40fcc1807eb4e04ecd92d813b
+slice:
+review_round: 0
+pr:
+created: 2026-12-19
+updated: 2026-12-19
+---
+## Log
+- 2026-12-19: worktree created at origin/mobile 0a537bd (target mobile), after sync-client (#71) merged.
+- 2026-12-19 spec: mode unset → lean (requested)
