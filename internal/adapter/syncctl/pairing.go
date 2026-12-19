@@ -64,7 +64,7 @@ func (c *Controller) join(ctx context.Context, l synclink.Link) error {
 		URLs:        l.URLs(core.DefaultHubPort),
 		Fingerprint: l.Fingerprint,
 		Code:        l.Code,
-		Name:        deviceName(c.network.ComputerName()),
+		Name:        syncclient.DeviceName(c.network.ComputerName(), thisMac),
 		Key:         key,
 	})
 	if err != nil {

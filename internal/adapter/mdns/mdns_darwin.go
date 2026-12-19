@@ -99,6 +99,7 @@ typedef struct {
 	int n;
 	int err;
 	int done;
+	int early; // stop at the end of the first batch that found something
 	char name[DP_MAX][DP_NAME];
 	char type[DP_MAX][DP_NAME];
 	char domain[DP_MAX][DP_NAME];
@@ -118,12 +119,15 @@ static void dp_browse_cb(DNSServiceRef ref, DNSServiceFlags flags, uint32_t ifin
 	strlcpy(b->domain[b->n], domain, DP_NAME);
 	b->ifindex[b->n] = ifindex;
 	b->n++;
+	if (b->early && !(flags & kDNSServiceFlagsMoreComing)) b->done = 1;
 }
 
-// dp_browse collects the instances of type seen within timeout_ms. It returns 0 or an error.
-static int dp_browse(dp_browse_t *b, const char *type, int timeout_ms) {
+// dp_browse collects the instances of type seen within timeout_ms, or only the first batch that
+// found any when early is set. It returns 0, -1 on a timeout, or an error.
+static int dp_browse(dp_browse_t *b, const char *type, int timeout_ms, int early) {
 	DNSServiceRef ref;
 	memset(b, 0, sizeof(*b));
+	b->early = early;
 	DNSServiceErrorType err = DNSServiceBrowse(&ref, 0, 0, type, NULL, dp_browse_cb, b);
 	if (err != kDNSServiceErr_NoError) return err;
 	int w = dp_wait(ref, &b->done, timeout_ms);
@@ -284,28 +288,41 @@ func (r *Responder) Advertise(ctx context.Context, s Service) (func(), error) {
 	return stop, nil
 }
 
-// Browse looks for workers for up to timeout (less when ctx ends sooner) and returns those
-// found, resolved to their TXT record and https URLs. Instances that don't resolve are left out.
+// Browse looks for workers for up to timeout and returns those found, resolved to their TXT
+// record and https URLs. Instances that don't resolve are left out. Under a ctx deadline it browses
+// for at most half the time left, keeping the rest to resolve what it found, so it returns its
+// results by the deadline.
 func (r *Responder) Browse(ctx context.Context, timeout time.Duration) ([]Found, error) {
-	if d, ok := ctx.Deadline(); ok && time.Until(d) < timeout {
-		timeout = time.Until(d)
+	return r.browse(ctx, timeout, false)
+}
+
+// minBrowse is the shortest browse worth starting.
+const minBrowse = 100 * time.Millisecond
+
+// browse is Browse; early stops at the end of the first batch that found something (Discover:
+// the hub the caller is looking for answers from the responder's cache or at once).
+func (r *Responder) browse(ctx context.Context, timeout time.Duration, early bool) ([]Found, error) {
+	end := time.Now().Add(timeout + maxInstances*2*resolveTimeout)
+	if d, ok := ctx.Deadline(); ok {
+		end = d
+		timeout = min(timeout, time.Until(d)/2)
 	}
-	if timeout <= 0 {
+	if timeout < minBrowse {
 		return nil, ctx.Err()
 	}
 	typ := C.CString(ServiceType)
 	defer C.free(unsafe.Pointer(typ))
 	b := (*C.dp_browse_t)(C.calloc(1, C.sizeof_dp_browse_t))
 	defer C.free(unsafe.Pointer(b))
-	if code := C.dp_browse(b, typ, C.int(timeout.Milliseconds())); code != 0 && code != -1 {
+	if code := C.dp_browse(b, typ, C.int(timeout.Milliseconds()), cBool(early)); code != 0 && code != -1 {
 		return nil, fmt.Errorf("browse: %w", dnsError(code))
 	}
 	var found []Found
 	for i := range int(b.n) {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || time.Until(end) <= 0 {
 			break
 		}
-		f, err := resolve(b.ifindex[i], &b.name[i], &b._type[i], &b.domain[i])
+		f, err := resolve(b.ifindex[i], &b.name[i], &b._type[i], &b.domain[i], end)
 		if err != nil {
 			r.log.Debug("mdns: resolve", "error", err)
 			continue
@@ -315,11 +332,27 @@ func (r *Responder) Browse(ctx context.Context, timeout time.Duration) ([]Found,
 	return found, nil
 }
 
+// maxInstances is how many instances a browse keeps (DP_MAX).
+const maxInstances = C.DP_MAX
+
+// cBool is b as a C int.
+func cBool(b bool) C.int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// step is how long one resolve step may take before end: resolveTimeout, or less near end.
+func step(end time.Time) C.int {
+	return C.int(max(min(resolveTimeout, time.Until(end)), time.Millisecond).Milliseconds())
+}
+
 // resolve turns a browsed instance into a Found.
-func resolve(ifindex C.uint32_t, name, typ, domain *[C.DP_NAME]C.char) (Found, error) {
+func resolve(ifindex C.uint32_t, name, typ, domain *[C.DP_NAME]C.char, end time.Time) (Found, error) {
 	rs := (*C.dp_resolve_t)(C.calloc(1, C.sizeof_dp_resolve_t))
 	defer C.free(unsafe.Pointer(rs))
-	if code := C.dp_resolve(rs, ifindex, &name[0], &typ[0], &domain[0], C.int(resolveTimeout.Milliseconds())); code != 0 {
+	if code := C.dp_resolve(rs, ifindex, &name[0], &typ[0], &domain[0], step(end)); code != 0 {
 		return Found{}, dnsError(code)
 	}
 	txt := decodeTXT(C.GoBytes(unsafe.Pointer(&rs.txt[0]), rs.txtlen))
@@ -327,7 +360,7 @@ func resolve(ifindex C.uint32_t, name, typ, domain *[C.DP_NAME]C.char) (Found, e
 	port := strconv.Itoa(int(rs.port))
 	var a C.dp_addr_t
 	addr := strings.TrimSuffix(host, ".")
-	if C.dp_address(&a, ifindex, &rs.host[0], C.int(resolveTimeout.Milliseconds())) == 0 && a.addr[0] != 0 {
+	if C.dp_address(&a, ifindex, &rs.host[0], step(end)) == 0 && a.addr[0] != 0 {
 		addr = C.GoString(&a.addr[0])
 	}
 	return Found{
@@ -341,7 +374,7 @@ func resolve(ifindex C.uint32_t, name, typ, domain *[C.DP_NAME]C.char) (Found, e
 // Discover returns the URLs of the workers advertising fingerprint, browsing for up to
 // DiscoveryTimeout (less when ctx ends sooner).
 func (r *Responder) Discover(ctx context.Context, fingerprint string) ([]string, error) {
-	found, err := r.Browse(ctx, discoverTimeout)
+	found, err := r.browse(ctx, discoverTimeout, true)
 	if err != nil {
 		return nil, err
 	}

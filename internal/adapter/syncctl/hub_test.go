@@ -192,11 +192,3 @@ func TestWatchStatusSendsChanges(t *testing.T) {
 	for range ch {
 	}
 }
-
-func TestDeviceName(t *testing.T) {
-	for in, want := range map[string]string{"Studio Mac": "Studio Mac", "  \x07 ": "This Mac", "": "This Mac", "a\nb": "ab"} {
-		if got := deviceName(in); got != want {
-			t.Errorf("deviceName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

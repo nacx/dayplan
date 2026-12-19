@@ -88,3 +88,32 @@ func TestNames(t *testing.T) {
 		t.Fatalf("names: computer %q, local host %q", r.ComputerName(), r.LocalHostName())
 	}
 }
+
+// The sync client calls Discover under a deadline of syncclient.DiscoveryTimeout (3 s, mdns can't
+// import it): the browse must leave time to resolve, or it finds nothing (review r1 PRAC-1).
+func TestDiscoverUnderTheClientsDeadline(t *testing.T) {
+	if testing.Short() {
+		t.Skip("talks to the system mDNS responder")
+	}
+	r := New(nil)
+	fpb := make([]byte, 32)
+	_, _ = rand.Read(fpb)
+	fp := hex.EncodeToString(fpb)
+	stop, err := r.Advertise(context.Background(), Service{Instance: "dayplan deadline " + fp[:8], Port: 47445, TXT: map[string]string{"v": "1", "id": "w", "fp": fp}})
+	if err != nil {
+		t.Skipf("no usable mDNS responder: %v", err)
+	}
+	defer stop()
+	for i := range 3 {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		start := time.Now()
+		urls, err := r.Discover(ctx, fp)
+		cancel()
+		if err != nil || len(urls) == 0 {
+			t.Fatalf("call %d: Discover under a 3 s deadline = %v, %v after %s; want the advertised URL", i, urls, err, time.Since(start))
+		}
+		if took := time.Since(start); took > 3*time.Second+200*time.Millisecond {
+			t.Fatalf("call %d: Discover took %s, past its deadline", i, took)
+		}
+	}
+}

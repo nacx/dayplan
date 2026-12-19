@@ -20,14 +20,10 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
-	"unicode"
 
+	"github.com/nacx/dayplan/internal/adapter/syncclient"
 	"github.com/nacx/dayplan/internal/core"
 )
-
-// maxDeviceName bounds the hub's own device name, in characters (the worker's limit).
-const maxDeviceName = 64
 
 // Start opens the hub when this Mac is one, and starts it unless the user stopped it. It does
 // nothing while off or joined. A port that can't be bound is logged and shown in the status.
@@ -97,7 +93,7 @@ func (c *Controller) becomeHub(ctx context.Context) error {
 		_ = hub.Close()
 		return errors.Join(err, c.remove())
 	}
-	dev, token, err := hub.RegisterDevice(ctx, deviceName(c.network.ComputerName()))
+	dev, token, err := hub.RegisterDevice(ctx, syncclient.DeviceName(c.network.ComputerName(), thisMac))
 	if err != nil {
 		return undo(fmt.Errorf("register this Mac: %w", err))
 	}
@@ -120,23 +116,8 @@ func (c *Controller) becomeHub(ctx context.Context) error {
 // selfURLs are the URLs the hub's own replica reaches it at.
 func selfURLs(port int) []string { return []string{"https://127.0.0.1:" + strconv.Itoa(port)} }
 
-// deviceName is the hub's own device name: the computer name without control characters,
-// trimmed, at most maxDeviceName characters; "This Mac" when nothing is left.
-func deviceName(name string) string {
-	name = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, strings.ToValidUTF8(name, "")))
-	if r := []rune(name); len(r) > maxDeviceName {
-		name = strings.TrimSpace(string(r[:maxDeviceName]))
-	}
-	if name == "" {
-		return "This Mac"
-	}
-	return name
-}
+// thisMac is the hub's (and a joining Mac's) own device name when the computer has none.
+const thisMac = "This Mac"
 
 // role is this device's sync role, from the stored settings.
 func (c *Controller) role(ctx context.Context) (Role, error) {

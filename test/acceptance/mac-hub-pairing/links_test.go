@@ -93,9 +93,12 @@ func TestAC6_HubLinkAddressesAndOrder(t *testing.T) {
 	setAddresses(t, m, manual...)
 	p := m.HubPort()
 	at := func(host string) string { return net.JoinHostPort(host, fmt.Sprint(p)) }
+	// In links a manual address without a port carries the hub's port (settled, review r1 FX-2);
+	// one with a port, or an https URL, stays as typed.
+	inLinks := []string{at("studio.tail1234.ts.net"), "home.example.com:8443", "https://sync.example.com"}
 
 	res, l := pairingLink(t, m)
-	want := append(append([]string{at("192.168.1.20"), at("10.0.0.7"), at("Studio-Mac.local")}, manual...), at("100.100.1.2"))
+	want := append(append([]string{at("192.168.1.20"), at("10.0.0.7"), at("Studio-Mac.local")}, inLinks...), at("100.100.1.2"))
 	if !slices.Equal(res.GetAddresses(), want) || !slices.Equal(l.Addresses, want) {
 		t.Errorf("addresses %q (link %q), want %q", res.GetAddresses(), l.Addresses, want)
 	}
@@ -106,7 +109,7 @@ func TestAC6_HubLinkAddressesAndOrder(t *testing.T) {
 	t.Run("computed when shown", func(t *testing.T) {
 		m.Network().Set(addrs(t, "192.168.7.7"), "Studio-Mac", "Studio Mac")
 		res, _ := pairingLink(t, m)
-		want := append([]string{at("192.168.7.7"), at("Studio-Mac.local")}, manual...)
+		want := append([]string{at("192.168.7.7"), at("Studio-Mac.local")}, inLinks...)
 		if !slices.Equal(res.GetAddresses(), want) {
 			t.Errorf("addresses after the LAN address changed %q, want %q", res.GetAddresses(), want)
 		}
@@ -115,7 +118,7 @@ func TestAC6_HubLinkAddressesAndOrder(t *testing.T) {
 	t.Run("no LAN address", func(t *testing.T) {
 		m.Network().Set(addrs(t, "127.0.0.1", "100.100.1.2"), "Studio-Mac", "Studio Mac")
 		res, _ := pairingLink(t, m)
-		want := append(append([]string{at("Studio-Mac.local")}, manual...), at("100.100.1.2"))
+		want := append(append([]string{at("Studio-Mac.local")}, inLinks...), at("100.100.1.2"))
 		if !slices.Equal(res.GetAddresses(), want) {
 			t.Errorf("addresses without a LAN address %q, want %q", res.GetAddresses(), want)
 		}

@@ -253,26 +253,32 @@ func checkPairRequest(req *syncv1.PairRequest) error {
 	return err
 }
 
-// deviceName is the default device name: the host name, trimmed, without control characters,
-// at most maxDeviceName characters; "localhost" when nothing is left.
+// deviceName is the default device name: the host name as DeviceName cleans it, "localhost"
+// when nothing is left.
 func deviceName(hostname func() (string, error)) string {
 	h, err := hostname()
 	if err != nil {
 		h = ""
 	}
-	h = strings.TrimSpace(strings.Map(func(r rune) rune {
+	return DeviceName(h, "localhost")
+}
+
+// DeviceName makes name a device name the worker accepts: no control characters or invalid
+// UTF-8, trimmed, at most 64 characters; fallback when nothing is left.
+func DeviceName(name, fallback string) string {
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == utf8.RuneError {
 			return -1
 		}
 		return r
-	}, h))
-	if n := []rune(h); len(n) > maxDeviceName {
-		h = strings.TrimSpace(string(n[:maxDeviceName]))
+	}, name))
+	if n := []rune(name); len(n) > maxDeviceName {
+		name = strings.TrimSpace(string(n[:maxDeviceName]))
 	}
-	if h == "" {
-		return "localhost"
+	if name == "" {
+		return fallback
 	}
-	return h
+	return name
 }
 
 // pair calls Pair on each URL in turn and returns the URL that answered. It moves to the next

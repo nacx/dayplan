@@ -44,7 +44,7 @@ func TestAddresses(t *testing.T) {
 			addrs:     addrs("100.101.2.3", "192.168.1.20", "10.0.0.5"),
 			localHost: "Studio-Mac",
 			manual:    []string{"studio.tail1234.ts.net"},
-			want:      []string{"192.168.1.20:7443", "10.0.0.5:7443", "Studio-Mac.local:7443", "studio.tail1234.ts.net", "100.101.2.3:7443"},
+			want:      []string{"192.168.1.20:7443", "10.0.0.5:7443", "Studio-Mac.local:7443", "studio.tail1234.ts.net:7443", "100.101.2.3:7443"},
 		},
 		{
 			name:  "loopback, link-local, IPv6, unspecified and multicast are left out",
@@ -60,7 +60,7 @@ func TestAddresses(t *testing.T) {
 			name:   "duplicates are dropped",
 			addrs:  addrs("192.168.1.20", "192.168.1.20"),
 			manual: []string{"192.168.1.20:7443", "a.example", "a.example"},
-			want:   []string{"192.168.1.20:7443", "a.example"},
+			want:   []string{"192.168.1.20:7443", "a.example:7443"},
 		},
 		{
 			name: "no host name: no .local address",
@@ -73,6 +73,20 @@ func TestAddresses(t *testing.T) {
 				t.Fatalf("Addresses = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// A manual address without a port gets the hub's port, whatever it is; one with a port, or an https
+// URL, stays as given (review r1 PRAC-2).
+func TestManualAddressesGetTheHubsPort(t *testing.T) {
+	manual := []string{"studio.tail1234.ts.net", "home.example.com:8443", "https://sync.example.com", "[fd00::1]"}
+	want := []string{"studio.tail1234.ts.net:9443", "home.example.com:8443", "https://sync.example.com", "[fd00::1]:9443"}
+	if got := Addresses(nil, "", 9443, manual); !slices.Equal(got, want) {
+		t.Fatalf("Addresses = %q, want %q", got, want)
+	}
+	l := Link{Addresses: want}
+	if got := l.URLs(7443); got[0] != "https://studio.tail1234.ts.net:9443" {
+		t.Fatalf("a reader with another default dials %q", got[0])
 	}
 }
 
@@ -90,7 +104,7 @@ func TestAddressesCapKeepsManualAndTailscale(t *testing.T) {
 	if len(got) != MaxAddresses {
 		t.Fatalf("%d addresses, want %d: %q", len(got), MaxAddresses, got)
 	}
-	if got[len(got)-1] != "100.64.0.9:7443" || !slices.Contains(got, "m9.example") || !slices.Contains(got, "mac.local:7443") {
+	if got[len(got)-1] != "100.64.0.9:7443" || !slices.Contains(got, "m9.example:7443") || !slices.Contains(got, "mac.local:7443") {
 		t.Fatalf("lost a non-LAN address: %q", got)
 	}
 }

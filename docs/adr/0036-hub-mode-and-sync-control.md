@@ -50,7 +50,8 @@ carries, and access to the system's mDNS responder.
 - **The pairing link** (`internal/synclink`, a stdlib-only leaf shared by the app,
   `cmd/dayplan-sync` and the Android core): `dayplan://pair?v=1&f=<fingerprint>&c=<code>&k=<key>&a=<address>…`
   or `dayplan://setup?…` without a key; fingerprint and key in base64url, at most 4096 bytes and 16
-  addresses. A hub's addresses are its IPv4 LAN addresses, `<host>.local`, the manual ones, then
+  addresses. A hub's addresses are its IPv4 LAN addresses, `<host>.local`, the manual ones (a host
+without a port given the hub's, so no reader falls back to its own default), then
   Tailscale's (100.64.0.0/10), computed when the link is shown. A setup link (printed by
   `dayplan-sync`) makes the joining device the worker's first and has it create the sync key.
 - **The sync key** is created by the first device (a hub, or a device joining with a setup link),

@@ -135,12 +135,16 @@ func sanitizeName(s string) string {
 }
 
 // matching returns the URLs of the found workers whose TXT fingerprint is fingerprint (compared
-// case-insensitively).
+// case-insensitively), each once.
 func matching(found []Found, fingerprint string) []string {
 	var urls []string
 	for _, f := range found {
 		if fingerprint != "" && strings.EqualFold(f.Fingerprint, fingerprint) {
-			urls = append(urls, f.URLs...)
+			for _, u := range f.URLs {
+				if !slices.Contains(urls, u) {
+					urls = append(urls, u)
+				}
+			}
 		}
 	}
 	return urls

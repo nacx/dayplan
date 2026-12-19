@@ -187,7 +187,7 @@ func (c *Client) SyncOnce(ctx context.Context) error {
 	case st.Progress.Unauthorized:
 		return ErrUnauthorized
 	}
-	return c.pass(ctx, newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer), st.Progress)
+	return c.pass(ctx, newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger), st.Progress)
 }
 
 // pass runs one sync pass for the session, starting from prog, and records its outcome.

@@ -33,7 +33,8 @@ var tailscale = netip.MustParsePrefix("100.64.0.0/10")
 
 // Addresses builds a hub's address list in the order devices try them: the IPv4 LAN addresses
 // (not loopback, link-local, unspecified, multicast or Tailscale) with the port,
-// "<localHost>.local:<port>" when localHost isn't empty, the manual addresses as given, then the
+// "<localHost>.local:<port>" when localHost isn't empty, the manual addresses (a bare host given the
+// port, so readers never assume their own default), then the
 // Tailscale (100.64.0.0/10) addresses with the port. Duplicates are dropped. The list holds at
 // most MaxAddresses: LAN addresses give way first.
 func Addresses(addrs []netip.Addr, localHost string, port int, manual []string) []string {
@@ -52,7 +53,9 @@ func Addresses(addrs []netip.Addr, localHost string, port int, manual []string) 
 	if localHost != "" {
 		rest = append(rest, joinHostPort(localHost+".local", p))
 	}
-	rest = append(rest, manual...)
+	for _, m := range manual {
+		rest = append(rest, withPort(m, p))
+	}
 	rest = append(rest, tail...)
 	seen := map[string]bool{}
 	dedupe := func(in []string) []string {
@@ -70,6 +73,20 @@ func Addresses(addrs []netip.Addr, localHost string, port int, manual []string) 
 		lan = lan[:max(room, 0)]
 	}
 	return slices.Concat(lan, rest)[:min(len(lan)+len(rest), MaxAddresses)]
+}
+
+// withPort gives a host without a port the issuer's port, so a reader never falls back to its own
+// default: "host" → "host:port", "[v6]" → "[v6]:port". Addresses with a port and https URLs
+// stay as given.
+func withPort(addr, port string) string {
+	if strings.HasPrefix(addr, "https://") {
+		return addr
+	}
+	host, p, err := splitHostPort(addr)
+	if err != nil || p != "" {
+		return addr
+	}
+	return joinHostPort(host, port)
 }
 
 // IsLAN reports whether a is an address Addresses lists as a LAN address: IPv4, not loopback,

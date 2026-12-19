@@ -237,3 +237,11 @@ func TestMessageNamesTheHub(t *testing.T) {
 		t.Fatalf("message = %q", got)
 	}
 }
+
+func TestDeviceNameFallback(t *testing.T) {
+	for in, want := range map[string]string{"Studio Mac": "Studio Mac", "  \x07 ": "This Mac", "": "This Mac", "a\nb": "ab", "bad\xffname": "badname"} {
+		if got := DeviceName(in, "This Mac"); got != want {
+			t.Errorf("DeviceName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

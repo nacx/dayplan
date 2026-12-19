@@ -17,6 +17,7 @@ package syncclient
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -78,20 +79,33 @@ type session struct {
 	pairing  core.Pairing
 	hc       *http.Client
 	discover Discoverer
+	log      *slog.Logger
 
 	mu        sync.Mutex
 	clients   map[string]syncv1connect.SyncServiceClient
 	preferred string // the URL that last answered (persisted as SyncProgress.LastURL)
+	found     string // the last discovered URL that answered, logged once per change
 }
+
+// maxDiscovered caps the discovered URLs one call tries: discovery answers are untrusted (anyone
+// on the network can advertise the pinned fingerprint), so they can't hold the pairing's own
+// URLs back for long.
+const maxDiscovered = 4
 
 // newSession returns a session for p: calls carry its token and pin its fingerprint. last is the
 // URL that last answered ("" for none: the first of p's), and d, when not nil, finds the worker
 // on the local network when it fails.
-func newSession(p core.Pairing, last string, d Discoverer) *session {
+func newSession(p core.Pairing, last string, d Discoverer, log *slog.Logger) *session {
 	if last == "" {
 		last = p.URLs[0]
 	}
-	return &session{pairing: p, hc: PinnedHTTPClient(p.Fingerprint), discover: d, clients: map[string]syncv1connect.SyncServiceClient{}, preferred: last}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &session{
+		pairing: p, hc: PinnedHTTPClient(p.Fingerprint), discover: d, log: log,
+		clients: map[string]syncv1connect.SyncServiceClient{}, preferred: last,
+	}
 }
 
 // client returns the generated client for u.
@@ -151,8 +165,18 @@ func (s *session) call(ctx context.Context, timeout time.Duration, fn func(conte
 		dctx, cancel := context.WithTimeout(ctx, DiscoveryTimeout)
 		found, derr := s.discover.Discover(dctx, s.pairing.Fingerprint)
 		cancel()
+		tries := 0
 		for _, u := range found {
-			if derr == nil && attempt(strings.TrimRight(u, "/")) {
+			if derr != nil || tries == maxDiscovered {
+				break
+			}
+			u = strings.TrimRight(u, "/")
+			if tried[u] {
+				continue
+			}
+			tries++
+			if attempt(u) {
+				s.foundAt(u)
 				return err
 			}
 		}
@@ -163,6 +187,17 @@ func (s *session) call(ctx context.Context, timeout time.Duration, fn func(conte
 		}
 	}
 	return err
+}
+
+// foundAt logs a worker found on the local network that answered, once per address.
+func (s *session) foundAt(u string) {
+	s.mu.Lock()
+	changed := s.found != u
+	s.found = u
+	s.mu.Unlock()
+	if changed {
+		s.log.Info("sync worker found on the local network", "worker", u)
+	}
 }
 
 // describe is a transport error for status and logs, without Connect's code prefix or URLs'

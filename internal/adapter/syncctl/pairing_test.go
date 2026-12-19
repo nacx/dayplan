@@ -118,7 +118,7 @@ func TestCreatePairingLinkOnAHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"192.168.1.2:7443", "Studio-Mac.local:7443", "m.example", "100.64.1.1:7443"}
+	want := []string{"192.168.1.2:7443", "Studio-Mac.local:7443", "m.example:7443", "100.64.1.1:7443"}
 	if !slices.Equal(pl.Addresses, want) || !pl.LANAddressFound || !pl.ExpiresAt.Equal(time.Unix(600, 0)) {
 		t.Fatalf("link %+v", pl)
 	}

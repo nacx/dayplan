@@ -145,7 +145,7 @@ func (c *Client) loop(ctx context.Context) {
 			// A new pairing, or the same one at other URLs (a hub that moved to another port).
 			end()
 			sctx, cancel := context.WithCancel(ctx)
-			cur = &active{s: newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer), deviceID: st.Pairing.DeviceID, ctx: sctx, cancel: cancel}
+			cur = &active{s: newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger), deviceID: st.Pairing.DeviceID, ctx: sctx, cancel: cancel}
 			c.mu.Lock()
 			c.url = cur.s.url()
 			c.mu.Unlock()

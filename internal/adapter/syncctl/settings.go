@@ -21,6 +21,7 @@ import (
 	"slices"
 
 	"github.com/nacx/dayplan/internal/core"
+	"github.com/nacx/dayplan/internal/synchub"
 	"github.com/nacx/dayplan/internal/synclink"
 )
 
@@ -63,10 +64,16 @@ func (c *Controller) Revoke(ctx context.Context, id string) error {
 	if id == st.Pairing.DeviceID {
 		return ErrThisDevice
 	}
+	name := ""
+	if ds, err := hub.Devices(ctx); err == nil {
+		if i := slices.IndexFunc(ds, func(d synchub.Device) bool { return d.ID == id }); i >= 0 {
+			name = ds[i].Name
+		}
+	}
 	if err := hub.Revoke(ctx, id); err != nil {
 		return err
 	}
-	c.cfg.log.Info("device revoked", "id", id)
+	c.cfg.log.Info("device revoked", "id", id, "name", name)
 	c.notify()
 	return nil
 }
