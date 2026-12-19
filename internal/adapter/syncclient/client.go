@@ -182,13 +182,11 @@ func (c *Client) SyncOnce(ctx context.Context) error {
 	case st.Progress.Unauthorized:
 		return ErrUnauthorized
 	}
-	return c.pass(ctx, newSession(st.Pairing), st.Progress, 0)
+	return c.pass(ctx, newSession(st.Pairing), st.Progress)
 }
 
-// pass runs one sync pass for the session, starting from prog, and records its outcome. head
-// is the worker's head seq as last seen (0 when unknown).
-func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress, head uint64) error {
-	c.checkHead(head, &prog)
+// pass runs one sync pass for the session, starting from prog, and records its outcome.
+func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress) error {
 	out, err := c.push(ctx, s)
 	if err == nil {
 		c.checkHead(out.head, &prog)
@@ -212,9 +210,11 @@ func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress, h
 	return c.record(ctx, s, prog, err)
 }
 
-// checkHead resets the cursor when the worker's head is below it: the worker was restored from
-// an older copy (its seqs are otherwise never reused), so everything is pulled again, which is
-// harmless (ApplyRemote merges by stamp). A head of 0 means unknown.
+// checkHead resets the cursor when the worker's head, as a Push just returned it, is below it:
+// the worker was restored from an older copy (its seqs are otherwise never reused), so
+// everything is pulled again, which is harmless (ApplyRemote merges by stamp). A head of 0 means
+// unknown. Watch heads are never used for this: one sent before a pull finished arrives after
+// it, below the new cursor.
 func (c *Client) checkHead(head uint64, prog *core.SyncProgress) {
 	if head == 0 || prog.Cursor <= 0 || head >= uint64(prog.Cursor) {
 		return

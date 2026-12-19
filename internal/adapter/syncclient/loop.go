@@ -80,7 +80,6 @@ type active struct {
 	ctx      context.Context
 	parked   bool // unauthorized: no requests until a new pairing
 	cursor   int64
-	head     uint64 // the worker's head as Watch last reported it, 0 if unknown
 	watching bool
 }
 
@@ -101,15 +100,15 @@ func (c *Client) loop(ctx context.Context) {
 		poll     = time.NewTicker(c.cfg.poll)
 		debounce = time.NewTimer(time.Hour)
 		retry    = time.NewTimer(time.Hour)
-		watchAt  = time.NewTimer(time.Hour) // reopen Watch
-		back     = newBackoff(c.cfg.backoffMin, c.cfg.backoffMax)
-		watchBk  = newBackoff(c.cfg.backoffMin, c.cfg.backoffMax)
-		waiting  bool // a retry is scheduled: hold syncing until it fires
+		// One backoff paces every retry, passes and Watch alike: a dropped stream schedules a
+		// pass, and Watch is (re)opened only after a pass succeeds, so an outage sees one
+		// attempt per delay.
+		back    = newBackoff(c.cfg.backoffMin, c.cfg.backoffMax)
+		waiting bool // a retry is scheduled: hold syncing until it fires
 	)
 	defer poll.Stop()
 	stopTimer(debounce)
 	stopTimer(retry)
-	stopTimer(watchAt)
 	end := func() {
 		if cur != nil {
 			cur.cancel()
@@ -144,7 +143,7 @@ func (c *Client) loop(ctx context.Context) {
 			c.mu.Unlock()
 			c.cfg.logger.Info("sync started", "worker", st.Pairing.URLs[0], "device", st.Pairing.DeviceID)
 			back.reset()
-			watchBk.reset()
+			stopTimer(retry)
 			waiting, needSync = false, true
 		}
 		cur.parked = st.Progress.Unauthorized
@@ -154,9 +153,6 @@ func (c *Client) loop(ctx context.Context) {
 		}
 		if n, err := c.store.PendingWrites(ctx); err == nil && n > 0 {
 			needSync = true
-		}
-		if !cur.watching && !waiting {
-			c.startWatch(cur, watch)
 		}
 	}
 
@@ -190,19 +186,13 @@ func (c *Client) loop(ctx context.Context) {
 			needSync = true
 		case <-retry.C:
 			waiting, needSync = false, true
-		case <-watchAt.C:
-			if cur != nil && !cur.parked && !cur.watching {
-				c.startWatch(cur, watch)
-			}
 		case ev := <-watch:
 			if cur == nil || ev.s != cur.s {
 				continue // a stream of an ended pairing
 			}
 			if !ev.ended {
-				watchBk.reset()
-				cur.head = ev.head
-				if ev.head != uint64(max(cur.cursor, 0)) {
-					needSync = true // new records, or a worker behind the cursor (the pass resets it)
+				if ev.head > uint64(max(cur.cursor, 0)) {
+					needSync = true // new records
 				}
 				continue
 			}
@@ -213,7 +203,10 @@ func (c *Client) loop(ctx context.Context) {
 				_ = c.record(ctx, cur.s, c.progress(ctx), ev.err)
 				cur.parked = true
 			default:
-				watchAt.Reset(watchBk.delay())
+				if !waiting {
+					waiting = true
+					retry.Reset(back.delay())
+				}
 			}
 		}
 	}
@@ -231,7 +224,7 @@ func (c *Client) progress(ctx context.Context) core.SyncProgress {
 // runPass runs one pass for cur and schedules a retry on failure.
 func (c *Client) runPass(cur *active, back *backoff, retry *time.Timer, waiting *bool) {
 	prog := c.progress(cur.ctx)
-	err := c.pass(cur.ctx, cur.s, prog, cur.head)
+	err := c.pass(cur.ctx, cur.s, prog)
 	cur.cursor = c.progress(cur.ctx).Cursor
 	switch {
 	case err == nil:
