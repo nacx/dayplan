@@ -67,6 +67,10 @@ type Options struct {
 // finishes such a response with 501 instead, which broke every call answering with an empty
 // message (e.g. the first snapshot of an empty database).
 //
+// An API response reaches the webview as one chunk per flush, never two back to back (see
+// chunkGap): WebKit holds back a chunk that follows another at once, which left every
+// streamed message unseen until the next one.
+//
 // Failed API calls are logged as errors, except calls the client cancelled: those are part of
 // normal use (a newer search replaces the previous one) and are only logged at debug level.
 func Route(apiPrefix string, api http.Handler, opts Options) func(http.Handler) http.Handler {
@@ -81,11 +85,13 @@ func Route(apiPrefix string, api http.Handler, opts Options) func(http.Handler) 
 				serveReport(w, r, logger, opts)
 			case strings.HasPrefix(r.URL.Path, apiPrefix):
 				start := time.Now()
-				sw := &statusWriter{ResponseWriter: w}
+				cw := newChunkWriter(w)
+				sw := &statusWriter{ResponseWriter: cw}
 				api.ServeHTTP(sw, r)
 				if !sw.wroteHeader {
 					sw.WriteHeader(http.StatusOK)
 				}
+				cw.finish()
 				took := time.Since(start)
 				switch {
 				case sw.status == statusClientClosed || r.Context().Err() != nil:
