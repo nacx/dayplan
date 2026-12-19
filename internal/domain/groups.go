@@ -347,10 +347,7 @@ func ApplySeriesGroupV1(sr Series, g Group, v []byte) (Series, error) {
 		if err != nil {
 			return sr, err
 		}
-		if x.Open == "" {
-			return sr, fmt.Errorf("%w: a series needs an open occurrence", ErrInvalidGroup)
-		}
-		sr.Open = ID(x.Open)
+		sr.Open = ID(x.Open) // "" in a stopped series
 		return sr, nil
 	}
 	return sr, fmt.Errorf("%w: %q is not a series group of schema 1 (present is decoded by DecodePresentV1)", ErrInvalidGroup, g)

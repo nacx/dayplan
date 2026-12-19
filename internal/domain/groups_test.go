@@ -281,10 +281,6 @@ func TestGroupsV1RejectMalformed(t *testing.T) {
 			_, err := ApplySeriesGroupV1(Series{}, GroupRule, []byte(`{"cadence":3,"weekdays":0,"n":0,"day_of_month":0,"anchor":"2026-12-01"}`))
 			return err
 		}},
-		{"series without open occurrence", func() error {
-			_, err := ApplySeriesGroupV1(Series{}, GroupOpen, []byte(`{"open":""}`))
-			return err
-		}},
 		{"reminder off the minute", func() error {
 			_, _, err := DecodeReminderV1("t1", []byte(`{"present":true,"at":60001}`))
 			return err
