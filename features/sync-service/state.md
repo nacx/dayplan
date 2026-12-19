@@ -6,7 +6,7 @@ size: large
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: sync-service
 target: mobile
 base: 8c3d9c4b3b14266d395489ecfb020f37e0d2e611
@@ -21,3 +21,4 @@ updated: 2026-12-19
 - 2026-12-19 spec: mode unset → lean (requested)
 - 2026-12-19 spec: spec approved (31 ACs, full format, size large) → design
 - 2026-12-19 design: approved (sqlitedb extract, ADR 0034, spec refinements) → plan
+- 2026-12-19 plan: approved in lean mode (8 slices: 0, E1, 1-6); user kept lean over the full-mode recommendation

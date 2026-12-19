@@ -13,3 +13,4 @@
 - [design] Spec refinements accepted at the design gate: Watch has no cursor and always opens with the current head; Push > 8 MiB → RESOURCE_EXHAUSTED (4–8 MiB → INVALID_ARGUMENT); names `entity_id` and `page_size`; unauthenticated + invalid body → UNAUTHENTICATED (token checked in an HTTP wrapper before the body is read); device names reject control characters and blank-after-trim; codes case-insensitive, spaces/hyphens ignored, setup code printed in hyphen groups; Pair body > 4 KiB refused.
 - [design] Record routing fields are frozen: new per-record data goes in the versioned value or a new API version; the worker drops unknown proto fields.
 - [design] CLI ACs are acceptance tests running the built binary as a subprocess (ADR 0010); the :7443 default is checked via `--help`.
+- [plan] Plan approved in lean mode; user declined the full-mode recommendation (auth/crypto/API) — security specialist still runs in review.
