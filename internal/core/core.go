@@ -533,6 +533,9 @@ type Store interface {
 	LoadReminders(ctx context.Context) ([]domain.Reminder, error)
 	// LoadSeries returns every stored series. Stopped series (tombstones) are skipped.
 	LoadSeries(ctx context.Context) ([]domain.Series, error)
+	// LoadDeleted returns the creation time of every soft-deleted task, by ID, so the core can
+	// bring a generated occurrence back under its derived ID (docs/adr/0029-sync-model.md).
+	LoadDeleted(ctx context.Context) (map[domain.ID]time.Time, error)
 	// Apply persists a mutation atomically, with the group writes it makes (stamps and
 	// outbox entries for every field group whose value changed).
 	Apply(ctx context.Context, m Mutation) error

@@ -42,9 +42,11 @@ func (s *Service) children(p domain.Task) []domain.Task {
 	return cs
 }
 
-// put stores the live task t in memory, keeping the subtasks index in step: it leaves its old
-// parent's set and joins its new one. Must be called with mu held.
+// put stores the live task t in memory, keeping the subtasks index in step (it leaves its old
+// parent's set and joins its new one) and the deleted index (it is live again). Must be called
+// with mu held.
 func (s *Service) put(t domain.Task) {
+	delete(s.deleted, t.ID)
 	if old, ok := s.tasks[t.ID]; ok {
 		if old.ParentID == t.ParentID {
 			s.tasks[t.ID] = t
@@ -64,12 +66,13 @@ func (s *Service) put(t domain.Task) {
 	ids[t.ID] = struct{}{}
 }
 
-// remove forgets the task id, live no more, and drops it from the subtasks index. Must be
-// called with mu held.
+// remove forgets the task id, live no more, drops it from the subtasks index and records it as
+// deleted. Must be called with mu held.
 func (s *Service) remove(id domain.ID) {
 	if old, ok := s.tasks[id]; ok {
 		s.unindex(old)
 		delete(s.tasks, id)
+		s.deleted[id] = old.CreatedAt
 	}
 }
 

@@ -206,6 +206,30 @@ func (s *Store) LoadReminders(ctx context.Context) ([]domain.Reminder, error) {
 	return out, rows.Err()
 }
 
+// LoadDeleted implements core.Store: the creation time of every soft-deleted task.
+func (s *Store) LoadDeleted(ctx context.Context) (map[domain.ID]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, created_at FROM tasks WHERE deleted_at IS NOT NULL")
+	if err != nil {
+		return nil, fmt.Errorf("load deleted tasks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[domain.ID]time.Time)
+	for rows.Next() {
+		var (
+			id      string
+			created int64
+		)
+		if err := rows.Scan(&id, &created); err != nil {
+			return nil, fmt.Errorf("scan deleted task: %w", err)
+		}
+		out[domain.ID(id)] = time.UnixMilli(created)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("load deleted tasks: %w", err)
+	}
+	return out, nil
+}
+
 const seriesColumns = "id, cadence, weekdays, n, day_of_month, anchor_day, open_id"
 
 // LoadSeries implements core.Store.

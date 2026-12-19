@@ -32,6 +32,7 @@ import (
 // memStore is an in-memory Store for tests.
 type memStore struct {
 	tasks     map[domain.ID]domain.Task
+	deleted   map[domain.ID]domain.Task // soft-deleted tasks, like the real store's deleted rows
 	links     map[domain.Pair]domain.Link
 	reminders map[domain.ID]domain.Reminder // kept when a task is removed, like the real store
 	series    map[domain.ID]domain.Series
@@ -40,7 +41,7 @@ type memStore struct {
 
 func newMemStore(ts ...domain.Task) *memStore {
 	m := &memStore{
-		tasks: map[domain.ID]domain.Task{}, links: map[domain.Pair]domain.Link{},
+		tasks: map[domain.ID]domain.Task{}, deleted: map[domain.ID]domain.Task{}, links: map[domain.Pair]domain.Link{},
 		reminders: map[domain.ID]domain.Reminder{}, series: map[domain.ID]domain.Series{},
 	}
 	for _, t := range ts {
@@ -74,14 +75,23 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 		return m.err
 	}
 	for _, t := range mu.Insert {
-		if _, ok := m.tasks[t.ID]; ok {
+		_, live := m.tasks[t.ID]
+		_, deleted := m.deleted[t.ID]
+		if live || deleted {
 			return fmt.Errorf("%w: task %q", ErrConflict, t.ID)
 		}
 	}
 	for _, t := range slices.Concat(mu.Insert, mu.Upsert) {
+		if old, ok := m.deleted[t.ID]; ok {
+			t.CreatedAt = old.CreatedAt // like the real store's upsert, which keeps created_at
+		}
+		delete(m.deleted, t.ID)
 		m.tasks[t.ID] = t
 	}
 	for _, id := range mu.Remove {
+		if t, ok := m.tasks[id]; ok {
+			m.deleted[id] = t
+		}
 		delete(m.tasks, id)
 	}
 	for _, p := range mu.LinkRemove {
@@ -106,6 +116,14 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 }
 
 func (m *memStore) Outbox(context.Context, int) ([]GroupWrite, error) { return nil, nil }
+
+func (m *memStore) LoadDeleted(context.Context) (map[domain.ID]time.Time, error) {
+	out := make(map[domain.ID]time.Time, len(m.deleted))
+	for id, t := range m.deleted {
+		out[id] = t.CreatedAt
+	}
+	return out, nil
+}
 
 func (m *memStore) AckOutbox(context.Context, uint64) error { return nil }
 

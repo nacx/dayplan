@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/nacx/dayplan/internal/domain"
 	"github.com/nacx/dayplan/internal/testutil"
 )
@@ -474,6 +476,14 @@ func TestNewLoadsSeries(t *testing.T) {
 	}
 }
 
+// The IDs generate derives for the generate fixture: the next occurrence of srOpen in s1 and
+// the copies of its subtasks k1 and k2 (docs/adr/0029-sync-model.md).
+var (
+	gen1   = domain.OccurrenceID("s1", srOpen)
+	gen1k1 = domain.SubtaskOccurrenceID(gen1, "k1")
+	gen1k2 = domain.SubtaskOccurrenceID(gen1, "k2")
+)
+
 // generateFixture returns a service over the series fixture where srOpen has two subtasks (k1,
 // then the done k2) and a plain task sits on the next occurrence's day (today + 2), and its store.
 func generateFixture(t *testing.T) (*Service, *memStore) {
@@ -492,19 +502,19 @@ func generateFixture(t *testing.T) (*Service, *memStore) {
 	return newService(t, store), store
 }
 
-// wantGenerated checks that the next occurrence of srOpen (t001, with copies t002 of k1 and t003
-// of k2) exists on today + 2, last on its day, as a reopened copy, and that series s1 points at it.
+// wantGenerated checks that the next occurrence of srOpen (gen1, with copies gen1k1 of k1 and
+// gen1k2 of k2) exists on today + 2, last on its day, as a reopened copy, and that series s1 points at it.
 func wantGenerated(t *testing.T, s *Service, store *memStore) {
 	t.Helper()
 	day := today.AddDays(2)
 	want := map[domain.ID]domain.Task{
-		"t001": {ID: "t001", Day: day, Title: "water plants", Notes: "balcony", Priority: domain.PriorityLow, SeriesID: "s1", CreatedAt: now, UpdatedAt: now},
-		"t002": {ID: "t002", ParentID: "t001", Day: day, Rank: "V", Title: "first", Notes: "n", Priority: domain.PriorityHigh, CreatedAt: now, UpdatedAt: now},
-		"t003": {ID: "t003", ParentID: "t001", Day: day, Rank: "l", Title: "second", CreatedAt: now, UpdatedAt: now},
+		gen1:   {ID: gen1, Day: day, Title: "water plants", Notes: "balcony", Priority: domain.PriorityLow, SeriesID: "s1", CreatedAt: now, UpdatedAt: now},
+		gen1k1: {ID: gen1k1, ParentID: gen1, Day: day, Rank: "V", Title: "first", Notes: "n", Priority: domain.PriorityHigh, CreatedAt: now, UpdatedAt: now},
+		gen1k2: {ID: gen1k2, ParentID: gen1, Day: day, Rank: "l", Title: "second", CreatedAt: now, UpdatedAt: now},
 	}
 	for id, w := range want {
 		got := s.tasks[id]
-		if id == "t001" {
+		if id == gen1 {
 			if got.Rank <= s.tasks["later"].Rank {
 				t.Errorf("next occurrence rank %q is not after %q (last on its day)", got.Rank, s.tasks["later"].Rank)
 			}
@@ -515,7 +525,7 @@ func wantGenerated(t *testing.T, s *Service, store *memStore) {
 		}
 	}
 	moved := srSeries
-	moved.Open = "t001"
+	moved.Open = gen1
 	assertSeries(t, s, store, moved)
 }
 
@@ -534,9 +544,9 @@ func TestCompleteGeneratesNextOccurrence(t *testing.T) {
 	}
 	wantGenerated(t, s, store)
 	moved := srSeries
-	moved.Open = "t001"
+	moved.Open = gen1
 	ev := <-events
-	wantIDs := []domain.ID{"k1", srOpen, "t001", "t002", "t003"} // k2 was done already: unchanged
+	wantIDs := slices.Sorted(slices.Values([]domain.ID{"k1", srOpen, gen1, gen1k1, gen1k2})) // k2 was done already: unchanged
 	if !slices.Equal(ids(ev.Upserted), wantIDs) || !slices.Equal(ev.Series, []domain.Series{moved}) || len(ev.Removed) != 0 {
 		t.Errorf("event = %+v, want %v and series s1", ev, wantIDs)
 	}
@@ -550,7 +560,7 @@ func TestCompleteGeneratesNextOccurrence(t *testing.T) {
 	if _, err := s.Undo(ctx, "c1"); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []domain.ID{"t001", "t002", "t003"} {
+	for _, id := range []domain.ID{gen1, gen1k1, gen1k2} {
 		if _, ok := s.tasks[id]; ok {
 			t.Errorf("after undo: %s is still live", id)
 		}
@@ -579,7 +589,7 @@ func TestSetPhaseGeneratesOnlyOnDone(t *testing.T) {
 		if res.Task.Done() || len(res.Change.Upserted) != 1 {
 			t.Errorf("phase %d: result = %+v, want only the open task changed", p, res)
 		}
-		if _, ok := s.tasks["t001"]; ok {
+		if _, ok := s.tasks[gen1]; ok {
 			t.Fatalf("phase %d generated an occurrence", p)
 		}
 		assertSeries(t, s, store, srSeries)
@@ -594,8 +604,8 @@ func TestSetPhaseGeneratesOnlyOnDone(t *testing.T) {
 	}
 	wantGenerated(t, s, store)
 	moved := srSeries
-	moved.Open = "t001"
-	if !slices.Equal(res.Series, []domain.Series{moved}) || !slices.Contains(ids(res.Change.Upserted), "t001") {
+	moved.Open = gen1
+	if !slices.Equal(res.Series, []domain.Series{moved}) || !slices.Contains(ids(res.Change.Upserted), gen1) {
 		t.Errorf("result series = %+v, change = %v, want s1 and t001", res.Series, ids(res.Change.Upserted))
 	}
 
@@ -603,7 +613,7 @@ func TestSetPhaseGeneratesOnlyOnDone(t *testing.T) {
 	if _, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: srOpen, Phase: domain.PhaseWaitingReview}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.tasks["t004"]; ok {
+	if _, ok := s.tasks[domain.OccurrenceID("s1", gen1)]; ok {
 		t.Error("reopening generated another occurrence")
 	}
 }
@@ -636,8 +646,8 @@ func TestDeleteGeneratesNextOccurrence(t *testing.T) {
 	}
 	wantGenerated(t, s, store)
 	moved := srSeries
-	moved.Open = "t001"
-	if !slices.Equal(ev.Removed, []domain.ID{"k1", "k2", srOpen}) || !slices.Equal(ids(ev.Upserted), []domain.ID{"t001", "t002", "t003"}) ||
+	moved.Open = gen1
+	if !slices.Equal(ev.Removed, []domain.ID{"k1", "k2", srOpen}) || !slices.Equal(ids(ev.Upserted), slices.Sorted(slices.Values([]domain.ID{gen1, gen1k1, gen1k2}))) ||
 		!slices.Equal(ev.Series, []domain.Series{moved}) {
 		t.Errorf("event = %+v, want the occurrence and its subtasks removed, the next one upserted with s1", ev)
 	}
@@ -695,7 +705,7 @@ func TestGenerateOnlyFromTheOpenOccurrence(t *testing.T) {
 		t.Errorf("after undo and redo: %d tasks in s1, want 3 (no generation)", count())
 	}
 
-	// srOpen is no longer the open occurrence: uncompleting it leaves t001, and completing or
+	// srOpen is no longer the open occurrence: uncompleting it leaves gen1, and completing or
 	// deleting it, or deleting srDone, generates nothing.
 	for _, do := range []func() error{
 		func() error { _, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: srOpen}); return err },
@@ -707,18 +717,18 @@ func TestGenerateOnlyFromTheOpenOccurrence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, ok := s.tasks["t001"]; !ok || count() != 2 {
+	if _, ok := s.tasks[gen1]; !ok || count() != 2 {
 		t.Errorf("t001 live = %v, %d live tasks in s1, want t001 and srOpen only", ok, count())
 	}
 	moved := srSeries
-	moved.Open = "t001"
+	moved.Open = gen1
 	assertSeries(t, s, store, moved)
 
 	// A stopped series generates nothing.
-	if _, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: "t001"}); err != nil {
+	if _, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: gen1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "t001"}); err != nil {
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: gen1}); err != nil {
 		t.Fatal(err)
 	}
 	if count() != 2 {
@@ -791,19 +801,177 @@ func (l *insertLog) Apply(ctx context.Context, m Mutation) error {
 func TestGenerateInsertsParentFirst(t *testing.T) {
 	ctx := context.Background()
 	_, mem := generateFixture(t)
+	// A live task holds the derived ID, so the occurrence falls back to a random ID ("z9") that
+	// sorts after its copies' IDs, which are derived from it.
+	mem.tasks[gen1] = domain.Task{ID: gen1, Day: today, Rank: "a"}
 	store := &insertLog{memStore: mem}
 	s, err := New(ctx, store, testutil.Fixed(now))
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := []domain.ID{"z9", "a2", "a1"}
-	s.newID = func() domain.ID { id := next[0]; next = next[1:]; return id }
+	s.newID = func() domain.ID { return "z9" }
 	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
 		t.Fatal(err)
 	}
-	if want := [][]domain.ID{{"z9", "a1", "a2"}}; !slices.EqualFunc(store.inserts, want, slices.Equal) {
+	copies := slices.Sorted(slices.Values([]domain.ID{domain.SubtaskOccurrenceID("z9", "k1"), domain.SubtaskOccurrenceID("z9", "k2")}))
+	if want := [][]domain.ID{append([]domain.ID{"z9"}, copies...)}; !slices.EqualFunc(store.inserts, want, slices.Equal) {
 		t.Errorf("inserts = %v, want %v", store.inserts, want)
 	}
+}
+
+// Generated tasks get the IDs derived from their series and occurrence (docs/adr/0029-sync-model.md),
+// which match an independent UUIDv5 implementation.
+func TestGenerateDerivesIDs(t *testing.T) {
+	ns := uuid.MustParse("1a98b967-57f6-4df1-b6b2-bd93aab4e351")
+	if want := domain.ID(uuid.NewSHA1(ns, []byte("occurrence/s1/"+string(srOpen))).String()); gen1 != want {
+		t.Errorf("occurrence ID = %s, want %s", gen1, want)
+	}
+	if want := domain.ID(uuid.NewSHA1(ns, []byte("subtask/"+string(gen1)+"/k1")).String()); gen1k1 != want {
+		t.Errorf("subtask ID = %s, want %s", gen1k1, want)
+	}
+}
+
+// A live task that holds a derived ID is never touched: the generated task gets a random ID
+// instead, the occurrence and each copy on its own.
+func TestGenerateFallsBackOnLiveClash(t *testing.T) {
+	ctx := context.Background()
+	t.Run("occurrence", func(t *testing.T) {
+		_, store := generateFixture(t)
+		clash := domain.Task{ID: gen1, Day: today, Rank: "a", Title: "unrelated"}
+		store.tasks[gen1] = clash
+		s := newService(t, store)
+		s.newID = func() domain.ID { return "random" }
+		if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+			t.Fatal(err)
+		}
+		if s.tasks[gen1] != clash || store.tasks[gen1] != clash {
+			t.Errorf("live task = %+v, want it untouched", s.tasks[gen1])
+		}
+		if ser, _ := s.series.active("s1"); ser.Open != "random" {
+			t.Errorf("open occurrence = %s, want the fallback ID", ser.Open)
+		}
+		if got := s.tasks[domain.SubtaskOccurrenceID("random", "k1")]; got.ParentID != "random" {
+			t.Errorf("copy of k1 = %+v, want it derived from the fallback ID", got)
+		}
+	})
+	t.Run("subtask", func(t *testing.T) {
+		_, store := generateFixture(t)
+		clash := domain.Task{ID: gen1k1, Day: today, Rank: "a", Title: "unrelated"}
+		store.tasks[gen1k1] = clash
+		s := newService(t, store)
+		s.newID = func() domain.ID { return "random" }
+		if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+			t.Fatal(err)
+		}
+		if s.tasks[gen1k1] != clash {
+			t.Errorf("live task = %+v, want it untouched", s.tasks[gen1k1])
+		}
+		if got := s.tasks["random"]; got.ParentID != gen1 || got.Title != "first" {
+			t.Errorf("copy of k1 = %+v, want the fallback ID under %s", got, gen1)
+		}
+		if got := s.tasks[gen1k2]; got.ParentID != gen1 {
+			t.Errorf("copy of k2 = %+v, want its derived ID", got)
+		}
+	})
+}
+
+// Undoing a generation and then generating again brings the same occurrence back under its
+// derived ID, copied afresh from the open occurrence (title, subtasks, day) but with its first
+// creation time; a subtask the open occurrence no longer has stays deleted. The deleted index
+// survives a restart, and undo and redo of the revive behave like any generation.
+func TestGenerateRevivesAfterUndo(t *testing.T) {
+	ctx := context.Background()
+	s, store := generateFixture(t)
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if s.deleted[gen1] != now || s.deleted[gen1k1] != now {
+		t.Fatalf("deleted index = %v, want %s and %s at %s", s.deleted, gen1, gen1k1, now)
+	}
+	// A client can't take the deleted occurrence's ID.
+	_, err := s.AddTask(ctx, AddTask{Client: "c1", ID: gen1, Title: "x"})
+	if !errors.Is(err, ErrConflict) {
+		t.Errorf("AddTask with the deleted occurrence's ID: err = %v, want ErrConflict", err)
+	}
+
+	// Two days later, after a restart, the open occurrence has a new title and no k1.
+	later := now.Add(48 * time.Hour)
+	s, err = New(ctx, store, testutil.Fixed(later))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.deleted[gen1] != now {
+		t.Fatalf("reloaded deleted index = %v, want %s", s.deleted, gen1)
+	}
+	title := "water all plants"
+	if _, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: srOpen, Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "k1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	next, ok := s.tasks[gen1]
+	day := domain.DayOf(later).AddDays(1)
+	if !ok || next.Title != "water all plants" || next.Day != day || !next.CreatedAt.Equal(now) ||
+		!next.UpdatedAt.Equal(later) || next.Done() || store.tasks[gen1] != next {
+		t.Errorf("revived occurrence = %+v (stored %+v), want it live on %s, retitled, created at %s", next, store.tasks[gen1], day, now)
+	}
+	if copied := s.tasks[gen1k2]; copied.ParentID != gen1 || !copied.CreatedAt.Equal(now) {
+		t.Errorf("revived copy of k2 = %+v, want it under %s, created at %s", copied, gen1, now)
+	}
+	if _, live := s.tasks[gen1k1]; live {
+		t.Errorf("the copy of the deleted k1 came back")
+	}
+	if _, ok := s.deleted[gen1]; ok {
+		t.Errorf("deleted index still holds the revived %s", gen1)
+	}
+	moved := srSeries
+	moved.Open = gen1
+	assertSeries(t, s, store, moved)
+
+	revived := maps.Clone(store.tasks)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, live := s.tasks[gen1]; live || !s.deleted[gen1].Equal(now) {
+		t.Errorf("after undo: %s live %v, deleted at creation %s, want deleted with %s", gen1, live, s.deleted[gen1], now)
+	}
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, revived)
+	assertSeries(t, s, store, moved)
+}
+
+// A revived occurrence may still have a stored link on a pair generation copies a link to (made
+// while it was live): the copy replaces it, and undo restores it.
+func TestGenerateReviveRestoresStoredLinkOnUndo(t *testing.T) {
+	ctx := context.Background()
+	_, store := generateFixture(t)
+	store.deleted[gen1] = domain.Task{ID: gen1, Day: today, Rank: "a", SeriesID: "s1", CreatedAt: now.Add(-time.Hour)}
+	blocks := domain.Link{Prereq: srPlain, Dependent: srOpen, Kind: domain.LinkBlocks}
+	old := domain.Link{Prereq: gen1, Dependent: srPlain, Kind: domain.LinkDependsOn}
+	store.links[blocks.Pair()], store.links[old.Pair()] = blocks, old
+	s := newService(t, store)
+
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	copied := domain.Link{Prereq: srPlain, Dependent: gen1, Kind: domain.LinkBlocks}
+	assertLinks(t, s, store, blocks, copied)
+	if !s.tasks[gen1].CreatedAt.Equal(now.Add(-time.Hour)) {
+		t.Errorf("revived occurrence created at %s, want %s", s.tasks[gen1].CreatedAt, now.Add(-time.Hour))
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertLinks(t, s, store, blocks, old)
 }
 
 // The next occurrence copies the live links the open occurrence is blocked by or depends on; the
@@ -830,8 +998,8 @@ func TestGenerateCopiesOutgoingLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	copied := append(slices.Clone(links),
-		domain.Link{Prereq: srPlain, Dependent: "t001", Kind: domain.LinkBlocks},
-		domain.Link{Prereq: "later", Dependent: "t001", Kind: domain.LinkDependsOn},
+		domain.Link{Prereq: srPlain, Dependent: gen1, Kind: domain.LinkBlocks},
+		domain.Link{Prereq: "later", Dependent: gen1, Kind: domain.LinkDependsOn},
 	)
 	assertLinks(t, s, store, copied...)
 	ev := <-events
@@ -839,7 +1007,7 @@ func TestGenerateCopiesOutgoingLinks(t *testing.T) {
 		t.Errorf("event upserted = %v, want the copied links' prerequisites", got)
 	}
 	want := Relations{Links: []LinkRef{{Other: srPlain, Role: domain.RoleBlockedBy}, {Other: "later", Role: domain.RoleDependsOn}}, Blocked: true}
-	if got := ev.Relations["t001"]; !equalRelations(got, want) {
+	if got := ev.Relations[gen1]; !equalRelations(got, want) {
 		t.Errorf("next occurrence relations = %+v, want %+v", got, want)
 	}
 
@@ -1003,10 +1171,12 @@ func TestUndoRedoChecksSeries(t *testing.T) {
 		n := 100
 		s.newID = func() domain.ID { n++; return uid(n) }
 		first := uid(4)
+		next1 := domain.OccurrenceID(freshSeries, first)
+		next2 := domain.OccurrenceID(freshSeries, next1)
 		if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: first, Rule: daily, SeriesID: freshSeries}); err != nil {
 			t.Fatal(err)
 		}
-		for _, id := range []domain.ID{first, uid(101)} {
+		for _, id := range []domain.ID{first, next1} {
 			if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c2", ID: id}); err != nil {
 				t.Fatal(err)
 			}
@@ -1014,7 +1184,7 @@ func TestUndoRedoChecksSeries(t *testing.T) {
 		if _, err := s.Undo(ctx, "c1"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: uid(101), Parent: parent}); err != nil {
+		if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: next1, Parent: parent}); err != nil {
 			t.Fatal(err)
 		}
 		tasks := maps.Clone(store.tasks)
@@ -1030,8 +1200,8 @@ func TestUndoRedoChecksSeries(t *testing.T) {
 		if _, err := s.Redo(ctx, "c1"); err != nil { // the step was kept
 			t.Errorf("redo after the unnest: %v", err)
 		}
-		if ser, ok := s.series.active(freshSeries); !ok || ser.Open != uid(102) {
-			t.Errorf("series after the redo = %+v, %v; want it back with open %s", ser, ok, uid(102))
+		if ser, ok := s.series.active(freshSeries); !ok || ser.Open != next2 {
+			t.Errorf("series after the redo = %+v, %v; want it back with open %s", ser, ok, next2)
 		}
 	})
 

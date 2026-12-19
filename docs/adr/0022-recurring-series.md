@@ -18,7 +18,8 @@
 
 **Status:** accepted (2026-12-05), refines [0013](0013-undo-steps.md),
 [0018](0018-task-links.md) and [0019](0019-subtasks.md); amended by [0025](0025-status-notes-and-reopen-restore.md): `SetPhase` to Done
-shares `Service.complete` with `CompleteTask`
+shares `Service.complete` with `CompleteTask`; amended by [0029](0029-sync-model.md): generated
+occurrences get derived IDs
 
 **Context.** A task can repeat on a cadence (daily, weekdays, weekly on some days, every N days,
 every N weeks, monthly on a day). The user wants one open occurrence at a time: the next one shows
@@ -47,6 +48,12 @@ in the same change, which needs the API's breaking check to accept a reserved fi
   is never in `apply` and never on day arrival: undo and redo replay the recorded step (undo removes
   the occurrence, redo brings back the same ids) and never generate again. The UI does not predict
   the occurrence; it arrives in the response's `upserted` and in the change event. *(Amended by
+ADR 0029: the occurrence and its copied subtasks get IDs derived from the series and the
+occurrence, no longer random ones: version-5 UUIDs under the namespace
+`1a98b967-57f6-4df1-b6b2-bd93aab4e351` of the names `occurrence/<series>/<occurrence>` and
+`subtask/<successor>/<template subtask>`, frozen forever. A deleted task holding the derived ID is
+brought back, keeping its first `created_at`; a live one is never touched and the generated task
+gets a random ID instead. Undo and redo still replay the same IDs.)* *(Amended by
   ADR 0025: `SetPhase` to Done shares `Service.complete` with `CompleteTask` instead of delegating
   to it; Blocked, like the waiting statuses, never generates.)*
 - **The open occurrence is the template.** The next occurrence copies its title, notes, priority,
