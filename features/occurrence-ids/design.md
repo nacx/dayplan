@@ -290,6 +290,10 @@ with prefixes under one namespace.
 - **Memory:** the `deleted` index holds one ID and one time per soft-deleted task, kept forever (about
   60 B each: 10k deleted tasks ≈ 0.6 MB). It is acceptable while tombstones are never collected
   (ADR 0029).
+- **A revive can fail the command with a cycle (review r1 PRAC-1, deferred to feature 3).** If
+  another client linked S with Blocks links between generation and the undo, reviving S makes those
+  links live again, and `checkCycles` may reject the step when they close a cycle with a copied link.
+  It is rare with one local writer; feature 3's normalization owns this.
 - **Feature 3's `ApplyRemote` must also keep `s.deleted` current.** It is recorded in the ADR 0009
   amendment and in docs/architecture.md.
 

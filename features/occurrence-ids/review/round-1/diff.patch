@@ -1,0 +1,1926 @@
+diff --git a/docs/adr/0009-in-memory-graph-write-through.md b/docs/adr/0009-in-memory-graph-write-through.md
+index 49ba8b2..512eff7 100644
+--- a/docs/adr/0009-in-memory-graph-write-through.md
++++ b/docs/adr/0009-in-memory-graph-write-through.md
+@@ -1,6 +1,7 @@
+ # 9. In-memory task graph, written through
+ 
+-**Status:** accepted (2026-12-01)
++**Status:** accepted (2026-12-01); amended by [0029](0029-sync-model.md): the core also keeps
++the creation time of every deleted task
+ 
+ **Context.** Tenet 9: never make the user wait. A personal planner holds thousands of tasks, not
+ millions.
+@@ -9,5 +10,11 @@ millions.
+ Commands are serialised (single writer), persisted through `Store.Apply`, then applied in
+ memory and published. Benchmarks with 10k tasks guard the budget (`make bench`).
+ 
++*(Amended by ADR 0029: the core also loads, through `Store.LoadDeleted`, the ID and creation time
++of every soft-deleted task, and keeps that index current as tasks are deleted and brought back,
++so generation can bring a deleted occurrence back under its derived ID. The store still enforces
++that a new task's ID was never used, through `Mutation.Insert`; any later write path, such as
++applying remote changes, must keep the index current.)*
++
+ **Consequences.** Simple and fast; startup cost grows with data size (to be measured as data
+ grows). Only one process may own the database at a time.
+diff --git a/docs/adr/0022-recurring-series.md b/docs/adr/0022-recurring-series.md
+index bf8ec6d..0a907c2 100644
+--- a/docs/adr/0022-recurring-series.md
++++ b/docs/adr/0022-recurring-series.md
+@@ -18,7 +18,8 @@
+ 
+ **Status:** accepted (2026-12-05), refines [0013](0013-undo-steps.md),
+ [0018](0018-task-links.md) and [0019](0019-subtasks.md); amended by [0025](0025-status-notes-and-reopen-restore.md): `SetPhase` to Done
+-shares `Service.complete` with `CompleteTask`
++shares `Service.complete` with `CompleteTask`; amended by [0029](0029-sync-model.md): generated
++occurrences get derived IDs
+ 
+ **Context.** A task can repeat on a cadence (daily, weekdays, weekly on some days, every N days,
+ every N weeks, monthly on a day). The user wants one open occurrence at a time: the next one shows
+@@ -47,6 +48,12 @@ in the same change, which needs the API's breaking check to accept a reserved fi
+   is never in `apply` and never on day arrival: undo and redo replay the recorded step (undo removes
+   the occurrence, redo brings back the same ids) and never generate again. The UI does not predict
+   the occurrence; it arrives in the response's `upserted` and in the change event. *(Amended by
++ADR 0029: the occurrence and its copied subtasks get IDs derived from the series and the
++occurrence, no longer random ones: version-5 UUIDs under the namespace
++`1a98b967-57f6-4df1-b6b2-bd93aab4e351` of the names `occurrence/<series>/<occurrence>` and
++`subtask/<successor>/<template subtask>`, frozen forever. A deleted task holding the derived ID is
++brought back, keeping its first `created_at`; a live one is never touched and the generated task
++gets a random ID instead. Undo and redo still replay the same IDs.)* *(Amended by
+   ADR 0025: `SetPhase` to Done shares `Service.complete` with `CompleteTask` instead of delegating
+   to it; Blocked, like the waiting statuses, never generates.)*
+ - **The open occurrence is the template.** The next occurrence copies its title, notes, priority,
+diff --git a/docs/adr/0029-sync-model.md b/docs/adr/0029-sync-model.md
+index bd68d32..d87798c 100644
+--- a/docs/adr/0029-sync-model.md
++++ b/docs/adr/0029-sync-model.md
+@@ -79,11 +79,24 @@ a time.
+   The effective state is what every read, the API and the invariant checks see. A later local
+   command on an affected task writes the effective value explicitly, as an ordinary new write.
+   Repairs are never sync writes, so replicas can't ping-pong competing repairs.
+-- **Generated IDs are deterministic** (amends ADR 0022). The successor of occurrence `X` gets the ID
+-  UUIDv5(`X`), and its copied subtasks get UUIDv5(successor, template subtask). Two replicas that
+-  complete the same occurrence while offline create the same task, and their writes merge instead
+-  of leaving two open occurrences. All other IDs stay client-chosen UUIDs (ADR 0014), so they never
+-  collide.
++- **Generated IDs are deterministic** (amends ADR 0022). The successor of occurrence `X` in series
++  `R` gets the ID UUIDv5(`R`, `X`), and its copied subtasks get UUIDv5(successor, template subtask).
++  Two replicas that complete the same occurrence while offline create the same task, and their
++  writes merge instead of leaving two open occurrences. All other IDs stay client-chosen UUIDs
++  (ADR 0014), so they never collide. The derivation is frozen, since every replica on every
++  version must agree:
++  - Both are RFC 9562 version-5 UUIDs, in canonical lower-case form, under the namespace
++    `1a98b967-57f6-4df1-b6b2-bd93aab4e351`. The successor's name is `occurrence/<R>/<X>` and a
++    copied subtask's `subtask/<successor>/<template>`, with the IDs as stored
++    (`domain.OccurrenceID`, `domain.SubtaskOccurrenceID`, pinned by golden tests).
++  - The series is part of the seed, so a new series over the same task (stop, then set a rule
++    again) starts a new lineage instead of reusing the old successor's ID.
++  - When a deleted task holds a derived ID (the generation was undone, then the occurrence was
++    completed again), generation brings it back under that ID: copied afresh like any new
++    occurrence, keeping its first `created_at` (the immutable `alive` value, ADR 0032). The core
++    keeps an index of deleted tasks for this (amends ADR 0009).
++  - When a live task holds a derived ID, it is never touched: the generated task gets a random ID,
++    and the command succeeds.
+ - **Undo stays per device** (amends ADR 0013). When `ApplyRemote` changes an entity, every undo and
+   redo step on this replica that touches that entity is dropped. Undoing a step whose tasks another
+   device has changed since would silently overwrite that device's edit with whole old values.
+diff --git a/docs/architecture.md b/docs/architecture.md
+index f2eaf4a..9764513 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -74,10 +74,12 @@ Each seam has one implementation today; the interface exists because a second is
+ 
+ ## Data flow
+ 
+-- **Startup.** The core loads every live task into memory. The UI calls `WatchChanges`, waits
+-  for its baseline message (the subscription is live), then calls `GetSnapshot` for today ±6
+-  weeks and applies only events newer than the snapshot's revision. The window starts hidden
+-  and is shown at the UI's first paint, already in the saved theme.
++- **Startup.** The core loads every live task into memory, and the ID and creation time of every
++  deleted one, so a generated occurrence can come back under its derived ID (ADR 0009, 0029).
++  The UI calls `WatchChanges`, waits for its baseline message (the subscription is live), then
++  calls `GetSnapshot` for today ±6 weeks and applies only events newer than the snapshot's
++  revision. The window starts hidden and is shown at the UI's first paint, already in the saved
++  theme.
+ - **Commands.** Each command validates, persists through `Store.Apply` in one transaction, then
+   updates the in-memory graph and publishes a `ChangeEvent`. A store failure leaves state
+   unchanged. Commands carry a `ClientID`: undo history is per client, and clients recognise
+@@ -149,8 +151,10 @@ Rules (in `domain` and `core`, unit-tested):
+   `SetPhase` to Done; the waiting statuses and Blocked are open and never generate) or deleting it generates
+   the next one in the same intent and undo step, on the first cadence day after both
+   today and its day, copying its title, notes, priority, subtasks (reopened) and outgoing links;
+-  undo and redo replay, never generate. Unfinished occurrences carry over like any task. No task
+-  of an active series can be a subtask.
++  undo and redo replay, never generate. The next occurrence and its subtask copies get IDs derived
++  from the series and the occurrence (ADR 0029), so replicas that generate it offline create the
++  same tasks. Unfinished occurrences carry over like any task. No task of an active series can be
++  a subtask.
+ - **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished or its
+   own status is Blocked (ADR 0025); the Blocked status never blocks its dependents. Cycles
+   are rejected. `depends_on` is informational. A link is live while both its tasks are live, so
+diff --git a/internal/adapter/connectapi/bench_test.go b/internal/adapter/connectapi/bench_test.go
+index ac587dc..f65d46e 100644
+--- a/internal/adapter/connectapi/bench_test.go
++++ b/internal/adapter/connectapi/bench_test.go
+@@ -44,13 +44,14 @@ type nopStore struct {
+ 	series []domain.Series
+ }
+ 
+-func (s nopStore) Load(context.Context) ([]domain.Task, error)            { return s.tasks, nil }
+-func (nopStore) Apply(context.Context, core.Mutation) error               { return nil }
+-func (nopStore) LoadLinks(context.Context) ([]domain.Link, error)         { return nil, nil }
+-func (nopStore) LoadReminders(context.Context) ([]domain.Reminder, error) { return nil, nil }
+-func (s nopStore) LoadSeries(context.Context) ([]domain.Series, error)    { return s.series, nil }
+-func (nopStore) Outbox(context.Context, int) ([]core.GroupWrite, error)   { return nil, nil }
+-func (nopStore) AckOutbox(context.Context, uint64) error                  { return nil }
++func (s nopStore) Load(context.Context) ([]domain.Task, error)                { return s.tasks, nil }
++func (nopStore) Apply(context.Context, core.Mutation) error                   { return nil }
++func (nopStore) LoadLinks(context.Context) ([]domain.Link, error)             { return nil, nil }
++func (nopStore) LoadReminders(context.Context) ([]domain.Reminder, error)     { return nil, nil }
++func (s nopStore) LoadSeries(context.Context) ([]domain.Series, error)        { return s.series, nil }
++func (nopStore) LoadDeleted(context.Context) (map[domain.ID]time.Time, error) { return nil, nil }
++func (nopStore) Outbox(context.Context, int) ([]core.GroupWrite, error)       { return nil, nil }
++func (nopStore) AckOutbox(context.Context, uint64) error                      { return nil }
+ 
+ // benchNow is the benchmarks' clock; benchHandler spreads its tasks around its day.
+ var benchNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
+diff --git a/internal/core/core.go b/internal/core/core.go
+index bdf1a09..cf40872 100644
+--- a/internal/core/core.go
++++ b/internal/core/core.go
+@@ -533,6 +533,9 @@ type Store interface {
+ 	LoadReminders(ctx context.Context) ([]domain.Reminder, error)
+ 	// LoadSeries returns every stored series. Stopped series (tombstones) are skipped.
+ 	LoadSeries(ctx context.Context) ([]domain.Series, error)
++	// LoadDeleted returns the creation time of every soft-deleted task, by ID, so the core can
++	// bring a generated occurrence back under its derived ID (docs/adr/0029-sync-model.md).
++	LoadDeleted(ctx context.Context) (map[domain.ID]time.Time, error)
+ 	// Apply persists a mutation atomically, with the group writes it makes (stamps and
+ 	// outbox entries for every field group whose value changed).
+ 	Apply(ctx context.Context, m Mutation) error
+diff --git a/internal/core/planner.go b/internal/core/planner.go
+index fe959b8..9ce9da3 100644
+--- a/internal/core/planner.go
++++ b/internal/core/planner.go
+@@ -51,8 +51,12 @@ type Service struct {
+ 	mu       sync.Mutex
+ 	tasks    map[domain.ID]domain.Task
+ 	subtasks map[domain.ID]map[domain.ID]struct{} // live subtask IDs per parent; see put in tree.go
+-	links    linkGraph                            // every stored link; see links.go
+-	series   seriesIndex                          // every stored series; see series.go
++	// deleted holds the creation time of every soft-deleted task, so generate can bring a
++	// generated occurrence back under its derived ID (docs/adr/0029-sync-model.md); put and remove
++	// keep it in step with tasks.
++	deleted  map[domain.ID]time.Time
++	links    linkGraph   // every stored link; see links.go
++	series   seriesIndex // every stored series; see series.go
+ 	revision uint64
+ 	subs     map[chan ChangeEvent]struct{}
+ 	history  histories
+@@ -107,12 +111,20 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
+ 	if err != nil {
+ 		return nil, fmt.Errorf("load series: %w", err)
+ 	}
++	deleted, err := store.LoadDeleted(ctx)
++	if err != nil {
++		return nil, fmt.Errorf("load deleted tasks: %w", err)
++	}
++	if deleted == nil {
++		deleted = make(map[domain.ID]time.Time)
++	}
+ 	s := &Service{
+ 		store:    store,
+ 		clock:    clock,
+ 		newID:    func() domain.ID { return domain.ID(uuid.Must(uuid.NewV7()).String()) },
+ 		tasks:    make(map[domain.ID]domain.Task, len(loaded)),
+ 		subtasks: make(map[domain.ID]map[domain.ID]struct{}),
++		deleted:  deleted,
+ 		links:    newLinkGraph(links),
+ 		series:   newSeriesIndex(series, loaded),
+ 		subs:     make(map[chan ChangeEvent]struct{}),
+@@ -977,10 +989,11 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
+ 	m := st.mutation()
+ 	if record {
+ 		// A new intent that brings a task into existence creates it: Insert, so the store also
+-		// rejects an ID used by a deleted task. Undo and redo of an add upsert that same row.
++		// rejects an ID used by a deleted task. Undo and redo of an add upsert that same row, and
++		// so does a generated occurrence that brings a deleted one back (st.revive).
+ 		var upsert []domain.Task
+ 		for _, t := range m.Upsert {
+-			if st.before[t.ID] == nil {
++			if st.before[t.ID] == nil && !st.revive[t.ID] {
+ 				m.Insert = append(m.Insert, t)
+ 			} else {
+ 				upsert = append(upsert, t)
+diff --git a/internal/core/planner_test.go b/internal/core/planner_test.go
+index 7e71ce2..8802358 100644
+--- a/internal/core/planner_test.go
++++ b/internal/core/planner_test.go
+@@ -32,6 +32,7 @@ import (
+ // memStore is an in-memory Store for tests.
+ type memStore struct {
+ 	tasks     map[domain.ID]domain.Task
++	deleted   map[domain.ID]domain.Task // soft-deleted tasks, like the real store's deleted rows
+ 	links     map[domain.Pair]domain.Link
+ 	reminders map[domain.ID]domain.Reminder // kept when a task is removed, like the real store
+ 	series    map[domain.ID]domain.Series
+@@ -40,7 +41,7 @@ type memStore struct {
+ 
+ func newMemStore(ts ...domain.Task) *memStore {
+ 	m := &memStore{
+-		tasks: map[domain.ID]domain.Task{}, links: map[domain.Pair]domain.Link{},
++		tasks: map[domain.ID]domain.Task{}, deleted: map[domain.ID]domain.Task{}, links: map[domain.Pair]domain.Link{},
+ 		reminders: map[domain.ID]domain.Reminder{}, series: map[domain.ID]domain.Series{},
+ 	}
+ 	for _, t := range ts {
+@@ -74,14 +75,23 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
+ 		return m.err
+ 	}
+ 	for _, t := range mu.Insert {
+-		if _, ok := m.tasks[t.ID]; ok {
++		_, live := m.tasks[t.ID]
++		_, deleted := m.deleted[t.ID]
++		if live || deleted {
+ 			return fmt.Errorf("%w: task %q", ErrConflict, t.ID)
+ 		}
+ 	}
+ 	for _, t := range slices.Concat(mu.Insert, mu.Upsert) {
++		if old, ok := m.deleted[t.ID]; ok {
++			t.CreatedAt = old.CreatedAt // like the real store's upsert, which keeps created_at
++		}
++		delete(m.deleted, t.ID)
+ 		m.tasks[t.ID] = t
+ 	}
+ 	for _, id := range mu.Remove {
++		if t, ok := m.tasks[id]; ok {
++			m.deleted[id] = t
++		}
+ 		delete(m.tasks, id)
+ 	}
+ 	for _, p := range mu.LinkRemove {
+@@ -107,6 +117,14 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
+ 
+ func (m *memStore) Outbox(context.Context, int) ([]GroupWrite, error) { return nil, nil }
+ 
++func (m *memStore) LoadDeleted(context.Context) (map[domain.ID]time.Time, error) {
++	out := make(map[domain.ID]time.Time, len(m.deleted))
++	for id, t := range m.deleted {
++		out[id] = t.CreatedAt
++	}
++	return out, nil
++}
++
+ func (m *memStore) AckOutbox(context.Context, uint64) error { return nil }
+ 
+ var (
+diff --git a/internal/core/series.go b/internal/core/series.go
+index d1b3773..649add7 100644
+--- a/internal/core/series.go
++++ b/internal/core/series.go
+@@ -217,11 +217,11 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error)
+ 	if err != nil {
+ 		return step{}, fmt.Errorf("%w: rank the next occurrence last on %s: %w", ErrPrecondition, day, err)
+ 	}
+-	next := t.Occurrence(s.newID(), "", day, rank, now)
+-	st.before[next.ID], st.after[next.ID] = nil, &next
++	next := t.Occurrence(s.occurrenceID(domain.OccurrenceID(ser.ID, t.ID)), "", day, rank, now)
++	st = s.generated(st, next)
+ 	for _, c := range s.children(t) {
+-		copied := c.Occurrence(s.newID(), next.ID, day, c.Rank, now)
+-		st.before[copied.ID], st.after[copied.ID] = nil, &copied
++		copied := c.Occurrence(s.occurrenceID(domain.SubtaskOccurrenceID(next.ID, c.ID)), next.ID, day, c.Rank, now)
++		st = s.generated(st, copied)
+ 	}
+ 	for _, l := range s.links.live(t.ID, s.isLive) {
+ 		if l.Dependent != t.ID {
+@@ -232,7 +232,12 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error)
+ 			st.linksAfter = make(map[domain.Pair]*domain.Link)
+ 		}
+ 		copied := domain.Link{Prereq: l.Prereq, Dependent: next.ID, Kind: l.Kind}
+-		st.linksBefore[copied.Pair()], st.linksAfter[copied.Pair()] = nil, &copied
++		// A revived occurrence may still have a stored link on the pair: undo restores it.
++		var stored *domain.Link
++		if old, ok := s.links.get(copied.Pair()); ok {
++			stored = &old
++		}
++		st.linksBefore[copied.Pair()], st.linksAfter[copied.Pair()] = stored, &copied
+ 	}
+ 	moved := ser
+ 	moved.Open = next.ID
+@@ -241,6 +246,34 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error)
+ 	return st, nil
+ }
+ 
++// occurrenceID returns the ID of a task generate creates whose derived ID is derived
++// (domain.OccurrenceID, domain.SubtaskOccurrenceID): derived itself, used before or not (a
++// deleted task that held it is brought back, see generated), or a fresh random ID when a live
++// task already holds it, which is never touched (docs/adr/0029-sync-model.md). Must be called
++// with mu held.
++func (s *Service) occurrenceID(derived domain.ID) domain.ID {
++	if _, live := s.tasks[derived]; live {
++		return s.newID()
++	}
++	return derived
++}
++
++// generated returns st with the generated task t added as new (before nil, so undo soft-deletes
++// it and redo brings it back with the same ID). When a deleted task holds t's ID, t brings it
++// back: it keeps that task's creation time and is marked in st.revive, so apply upserts it.
++// Must be called with mu held.
++func (s *Service) generated(st step, t domain.Task) step {
++	if created, ok := s.deleted[t.ID]; ok {
++		t.CreatedAt = created
++		if st.revive == nil {
++			st.revive = make(map[domain.ID]bool)
++		}
++		st.revive[t.ID] = true
++	}
++	st.before[t.ID], st.after[t.ID] = nil, &t
++	return st
++}
++
+ // keepOpen returns st with the current open occurrence of each series copied onto its after
+ // rows, so undo and redo of a step that doesn't move a series' open pointer (setting, changing or
+ // stopping a rule) never restore a stale one after another client's generation. A series whose
+diff --git a/internal/core/series_test.go b/internal/core/series_test.go
+index 879008b..6328c7c 100644
+--- a/internal/core/series_test.go
++++ b/internal/core/series_test.go
+@@ -23,6 +23,8 @@ import (
+ 	"testing"
+ 	"time"
+ 
++	"github.com/google/uuid"
++
+ 	"github.com/nacx/dayplan/internal/domain"
+ 	"github.com/nacx/dayplan/internal/testutil"
+ )
+@@ -474,6 +476,14 @@ func TestNewLoadsSeries(t *testing.T) {
+ 	}
+ }
+ 
++// The IDs generate derives for the generate fixture: the next occurrence of srOpen in s1 and
++// the copies of its subtasks k1 and k2 (docs/adr/0029-sync-model.md).
++var (
++	gen1   = domain.OccurrenceID("s1", srOpen)
++	gen1k1 = domain.SubtaskOccurrenceID(gen1, "k1")
++	gen1k2 = domain.SubtaskOccurrenceID(gen1, "k2")
++)
++
+ // generateFixture returns a service over the series fixture where srOpen has two subtasks (k1,
+ // then the done k2) and a plain task sits on the next occurrence's day (today + 2), and its store.
+ func generateFixture(t *testing.T) (*Service, *memStore) {
+@@ -492,19 +502,19 @@ func generateFixture(t *testing.T) (*Service, *memStore) {
+ 	return newService(t, store), store
+ }
+ 
+-// wantGenerated checks that the next occurrence of srOpen (t001, with copies t002 of k1 and t003
+-// of k2) exists on today + 2, last on its day, as a reopened copy, and that series s1 points at it.
++// wantGenerated checks that the next occurrence of srOpen (gen1, with copies gen1k1 of k1 and
++// gen1k2 of k2) exists on today + 2, last on its day, as a reopened copy, and that series s1 points at it.
+ func wantGenerated(t *testing.T, s *Service, store *memStore) {
+ 	t.Helper()
+ 	day := today.AddDays(2)
+ 	want := map[domain.ID]domain.Task{
+-		"t001": {ID: "t001", Day: day, Title: "water plants", Notes: "balcony", Priority: domain.PriorityLow, SeriesID: "s1", CreatedAt: now, UpdatedAt: now},
+-		"t002": {ID: "t002", ParentID: "t001", Day: day, Rank: "V", Title: "first", Notes: "n", Priority: domain.PriorityHigh, CreatedAt: now, UpdatedAt: now},
+-		"t003": {ID: "t003", ParentID: "t001", Day: day, Rank: "l", Title: "second", CreatedAt: now, UpdatedAt: now},
++		gen1:   {ID: gen1, Day: day, Title: "water plants", Notes: "balcony", Priority: domain.PriorityLow, SeriesID: "s1", CreatedAt: now, UpdatedAt: now},
++		gen1k1: {ID: gen1k1, ParentID: gen1, Day: day, Rank: "V", Title: "first", Notes: "n", Priority: domain.PriorityHigh, CreatedAt: now, UpdatedAt: now},
++		gen1k2: {ID: gen1k2, ParentID: gen1, Day: day, Rank: "l", Title: "second", CreatedAt: now, UpdatedAt: now},
+ 	}
+ 	for id, w := range want {
+ 		got := s.tasks[id]
+-		if id == "t001" {
++		if id == gen1 {
+ 			if got.Rank <= s.tasks["later"].Rank {
+ 				t.Errorf("next occurrence rank %q is not after %q (last on its day)", got.Rank, s.tasks["later"].Rank)
+ 			}
+@@ -515,7 +525,7 @@ func wantGenerated(t *testing.T, s *Service, store *memStore) {
+ 		}
+ 	}
+ 	moved := srSeries
+-	moved.Open = "t001"
++	moved.Open = gen1
+ 	assertSeries(t, s, store, moved)
+ }
+ 
+@@ -534,9 +544,9 @@ func TestCompleteGeneratesNextOccurrence(t *testing.T) {
+ 	}
+ 	wantGenerated(t, s, store)
+ 	moved := srSeries
+-	moved.Open = "t001"
++	moved.Open = gen1
+ 	ev := <-events
+-	wantIDs := []domain.ID{"k1", srOpen, "t001", "t002", "t003"} // k2 was done already: unchanged
++	wantIDs := slices.Sorted(slices.Values([]domain.ID{"k1", srOpen, gen1, gen1k1, gen1k2})) // k2 was done already: unchanged
+ 	if !slices.Equal(ids(ev.Upserted), wantIDs) || !slices.Equal(ev.Series, []domain.Series{moved}) || len(ev.Removed) != 0 {
+ 		t.Errorf("event = %+v, want %v and series s1", ev, wantIDs)
+ 	}
+@@ -550,7 +560,7 @@ func TestCompleteGeneratesNextOccurrence(t *testing.T) {
+ 	if _, err := s.Undo(ctx, "c1"); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	for _, id := range []domain.ID{"t001", "t002", "t003"} {
++	for _, id := range []domain.ID{gen1, gen1k1, gen1k2} {
+ 		if _, ok := s.tasks[id]; ok {
+ 			t.Errorf("after undo: %s is still live", id)
+ 		}
+@@ -579,7 +589,7 @@ func TestSetPhaseGeneratesOnlyOnDone(t *testing.T) {
+ 		if res.Task.Done() || len(res.Change.Upserted) != 1 {
+ 			t.Errorf("phase %d: result = %+v, want only the open task changed", p, res)
+ 		}
+-		if _, ok := s.tasks["t001"]; ok {
++		if _, ok := s.tasks[gen1]; ok {
+ 			t.Fatalf("phase %d generated an occurrence", p)
+ 		}
+ 		assertSeries(t, s, store, srSeries)
+@@ -594,8 +604,8 @@ func TestSetPhaseGeneratesOnlyOnDone(t *testing.T) {
+ 	}
+ 	wantGenerated(t, s, store)
+ 	moved := srSeries
+-	moved.Open = "t001"
+-	if !slices.Equal(res.Series, []domain.Series{moved}) || !slices.Contains(ids(res.Change.Upserted), "t001") {
++	moved.Open = gen1
++	if !slices.Equal(res.Series, []domain.Series{moved}) || !slices.Contains(ids(res.Change.Upserted), gen1) {
+ 		t.Errorf("result series = %+v, change = %v, want s1 and t001", res.Series, ids(res.Change.Upserted))
+ 	}
+ 
+@@ -603,7 +613,7 @@ func TestSetPhaseGeneratesOnlyOnDone(t *testing.T) {
+ 	if _, err := s.SetPhase(ctx, SetPhase{Client: "c1", ID: srOpen, Phase: domain.PhaseWaitingReview}); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if _, ok := s.tasks["t004"]; ok {
++	if _, ok := s.tasks[domain.OccurrenceID("s1", gen1)]; ok {
+ 		t.Error("reopening generated another occurrence")
+ 	}
+ }
+@@ -636,8 +646,8 @@ func TestDeleteGeneratesNextOccurrence(t *testing.T) {
+ 	}
+ 	wantGenerated(t, s, store)
+ 	moved := srSeries
+-	moved.Open = "t001"
+-	if !slices.Equal(ev.Removed, []domain.ID{"k1", "k2", srOpen}) || !slices.Equal(ids(ev.Upserted), []domain.ID{"t001", "t002", "t003"}) ||
++	moved.Open = gen1
++	if !slices.Equal(ev.Removed, []domain.ID{"k1", "k2", srOpen}) || !slices.Equal(ids(ev.Upserted), slices.Sorted(slices.Values([]domain.ID{gen1, gen1k1, gen1k2}))) ||
+ 		!slices.Equal(ev.Series, []domain.Series{moved}) {
+ 		t.Errorf("event = %+v, want the occurrence and its subtasks removed, the next one upserted with s1", ev)
+ 	}
+@@ -695,7 +705,7 @@ func TestGenerateOnlyFromTheOpenOccurrence(t *testing.T) {
+ 		t.Errorf("after undo and redo: %d tasks in s1, want 3 (no generation)", count())
+ 	}
+ 
+-	// srOpen is no longer the open occurrence: uncompleting it leaves t001, and completing or
++	// srOpen is no longer the open occurrence: uncompleting it leaves gen1, and completing or
+ 	// deleting it, or deleting srDone, generates nothing.
+ 	for _, do := range []func() error{
+ 		func() error { _, err := s.UncompleteTask(ctx, UncompleteTask{Client: "c1", ID: srOpen}); return err },
+@@ -707,18 +717,18 @@ func TestGenerateOnlyFromTheOpenOccurrence(t *testing.T) {
+ 			t.Fatal(err)
+ 		}
+ 	}
+-	if _, ok := s.tasks["t001"]; !ok || count() != 2 {
++	if _, ok := s.tasks[gen1]; !ok || count() != 2 {
+ 		t.Errorf("t001 live = %v, %d live tasks in s1, want t001 and srOpen only", ok, count())
+ 	}
+ 	moved := srSeries
+-	moved.Open = "t001"
++	moved.Open = gen1
+ 	assertSeries(t, s, store, moved)
+ 
+ 	// A stopped series generates nothing.
+-	if _, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: "t001"}); err != nil {
++	if _, err := s.StopRecurrence(ctx, StopRecurrence{Client: "c1", ID: gen1}); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: "t001"}); err != nil {
++	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: gen1}); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	if count() != 2 {
+@@ -791,21 +801,179 @@ func (l *insertLog) Apply(ctx context.Context, m Mutation) error {
+ func TestGenerateInsertsParentFirst(t *testing.T) {
+ 	ctx := context.Background()
+ 	_, mem := generateFixture(t)
++	// A live task holds the derived ID, so the occurrence falls back to a random ID ("z9") that
++	// sorts after its copies' IDs, which are derived from it.
++	mem.tasks[gen1] = domain.Task{ID: gen1, Day: today, Rank: "a"}
+ 	store := &insertLog{memStore: mem}
+ 	s, err := New(ctx, store, testutil.Fixed(now))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	next := []domain.ID{"z9", "a2", "a1"}
+-	s.newID = func() domain.ID { id := next[0]; next = next[1:]; return id }
++	s.newID = func() domain.ID { return "z9" }
+ 	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if want := [][]domain.ID{{"z9", "a1", "a2"}}; !slices.EqualFunc(store.inserts, want, slices.Equal) {
++	copies := slices.Sorted(slices.Values([]domain.ID{domain.SubtaskOccurrenceID("z9", "k1"), domain.SubtaskOccurrenceID("z9", "k2")}))
++	if want := [][]domain.ID{append([]domain.ID{"z9"}, copies...)}; !slices.EqualFunc(store.inserts, want, slices.Equal) {
+ 		t.Errorf("inserts = %v, want %v", store.inserts, want)
+ 	}
+ }
+ 
++// Generated tasks get the IDs derived from their series and occurrence (docs/adr/0029-sync-model.md),
++// which match an independent UUIDv5 implementation.
++func TestGenerateDerivesIDs(t *testing.T) {
++	ns := uuid.MustParse("1a98b967-57f6-4df1-b6b2-bd93aab4e351")
++	if want := domain.ID(uuid.NewSHA1(ns, []byte("occurrence/s1/"+string(srOpen))).String()); gen1 != want {
++		t.Errorf("occurrence ID = %s, want %s", gen1, want)
++	}
++	if want := domain.ID(uuid.NewSHA1(ns, []byte("subtask/"+string(gen1)+"/k1")).String()); gen1k1 != want {
++		t.Errorf("subtask ID = %s, want %s", gen1k1, want)
++	}
++}
++
++// A live task that holds a derived ID is never touched: the generated task gets a random ID
++// instead, the occurrence and each copy on its own.
++func TestGenerateFallsBackOnLiveClash(t *testing.T) {
++	ctx := context.Background()
++	t.Run("occurrence", func(t *testing.T) {
++		_, store := generateFixture(t)
++		clash := domain.Task{ID: gen1, Day: today, Rank: "a", Title: "unrelated"}
++		store.tasks[gen1] = clash
++		s := newService(t, store)
++		s.newID = func() domain.ID { return "random" }
++		if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
++			t.Fatal(err)
++		}
++		if s.tasks[gen1] != clash || store.tasks[gen1] != clash {
++			t.Errorf("live task = %+v, want it untouched", s.tasks[gen1])
++		}
++		if ser, _ := s.series.active("s1"); ser.Open != "random" {
++			t.Errorf("open occurrence = %s, want the fallback ID", ser.Open)
++		}
++		if got := s.tasks[domain.SubtaskOccurrenceID("random", "k1")]; got.ParentID != "random" {
++			t.Errorf("copy of k1 = %+v, want it derived from the fallback ID", got)
++		}
++	})
++	t.Run("subtask", func(t *testing.T) {
++		_, store := generateFixture(t)
++		clash := domain.Task{ID: gen1k1, Day: today, Rank: "a", Title: "unrelated"}
++		store.tasks[gen1k1] = clash
++		s := newService(t, store)
++		s.newID = func() domain.ID { return "random" }
++		if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
++			t.Fatal(err)
++		}
++		if s.tasks[gen1k1] != clash {
++			t.Errorf("live task = %+v, want it untouched", s.tasks[gen1k1])
++		}
++		if got := s.tasks["random"]; got.ParentID != gen1 || got.Title != "first" {
++			t.Errorf("copy of k1 = %+v, want the fallback ID under %s", got, gen1)
++		}
++		if got := s.tasks[gen1k2]; got.ParentID != gen1 {
++			t.Errorf("copy of k2 = %+v, want its derived ID", got)
++		}
++	})
++}
++
++// Undoing a generation and then generating again brings the same occurrence back under its
++// derived ID, copied afresh from the open occurrence (title, subtasks, day) but with its first
++// creation time; a subtask the open occurrence no longer has stays deleted. The deleted index
++// survives a restart, and undo and redo of the revive behave like any generation.
++func TestGenerateRevivesAfterUndo(t *testing.T) {
++	ctx := context.Background()
++	s, store := generateFixture(t)
++	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := s.Undo(ctx, "c1"); err != nil {
++		t.Fatal(err)
++	}
++	if s.deleted[gen1] != now || s.deleted[gen1k1] != now {
++		t.Fatalf("deleted index = %v, want %s and %s at %s", s.deleted, gen1, gen1k1, now)
++	}
++	// A client can't take the deleted occurrence's ID.
++	_, err := s.AddTask(ctx, AddTask{Client: "c1", ID: gen1, Title: "x"})
++	if !errors.Is(err, ErrConflict) {
++		t.Errorf("AddTask with the deleted occurrence's ID: err = %v, want ErrConflict", err)
++	}
++
++	// Two days later, after a restart, the open occurrence has a new title and no k1.
++	later := now.Add(48 * time.Hour)
++	s, err = New(ctx, store, testutil.Fixed(later))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if s.deleted[gen1] != now {
++		t.Fatalf("reloaded deleted index = %v, want %s", s.deleted, gen1)
++	}
++	title := "water all plants"
++	if _, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: srOpen, Title: &title}); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "k1"}); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
++		t.Fatal(err)
++	}
++	next, ok := s.tasks[gen1]
++	day := domain.DayOf(later).AddDays(1)
++	if !ok || next.Title != "water all plants" || next.Day != day || !next.CreatedAt.Equal(now) ||
++		!next.UpdatedAt.Equal(later) || next.Done() || store.tasks[gen1] != next {
++		t.Errorf("revived occurrence = %+v (stored %+v), want it live on %s, retitled, created at %s", next, store.tasks[gen1], day, now)
++	}
++	if copied := s.tasks[gen1k2]; copied.ParentID != gen1 || !copied.CreatedAt.Equal(now) {
++		t.Errorf("revived copy of k2 = %+v, want it under %s, created at %s", copied, gen1, now)
++	}
++	if _, live := s.tasks[gen1k1]; live {
++		t.Errorf("the copy of the deleted k1 came back")
++	}
++	if _, ok := s.deleted[gen1]; ok {
++		t.Errorf("deleted index still holds the revived %s", gen1)
++	}
++	moved := srSeries
++	moved.Open = gen1
++	assertSeries(t, s, store, moved)
++
++	revived := maps.Clone(store.tasks)
++	if _, err := s.Undo(ctx, "c1"); err != nil {
++		t.Fatal(err)
++	}
++	if _, live := s.tasks[gen1]; live || !s.deleted[gen1].Equal(now) {
++		t.Errorf("after undo: %s live %v, deleted at creation %s, want deleted with %s", gen1, live, s.deleted[gen1], now)
++	}
++	if _, err := s.Redo(ctx, "c1"); err != nil {
++		t.Fatal(err)
++	}
++	assertTasks(t, s, store, revived)
++	assertSeries(t, s, store, moved)
++}
++
++// A revived occurrence may still have a stored link on a pair generation copies a link to (made
++// while it was live): the copy replaces it, and undo restores it.
++func TestGenerateReviveRestoresStoredLinkOnUndo(t *testing.T) {
++	ctx := context.Background()
++	_, store := generateFixture(t)
++	store.deleted[gen1] = domain.Task{ID: gen1, Day: today, Rank: "a", SeriesID: "s1", CreatedAt: now.Add(-time.Hour)}
++	blocks := domain.Link{Prereq: srPlain, Dependent: srOpen, Kind: domain.LinkBlocks}
++	old := domain.Link{Prereq: gen1, Dependent: srPlain, Kind: domain.LinkDependsOn}
++	store.links[blocks.Pair()], store.links[old.Pair()] = blocks, old
++	s := newService(t, store)
++
++	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
++		t.Fatal(err)
++	}
++	copied := domain.Link{Prereq: srPlain, Dependent: gen1, Kind: domain.LinkBlocks}
++	assertLinks(t, s, store, blocks, copied)
++	if !s.tasks[gen1].CreatedAt.Equal(now.Add(-time.Hour)) {
++		t.Errorf("revived occurrence created at %s, want %s", s.tasks[gen1].CreatedAt, now.Add(-time.Hour))
++	}
++	if _, err := s.Undo(ctx, "c1"); err != nil {
++		t.Fatal(err)
++	}
++	assertLinks(t, s, store, blocks, old)
++}
++
+ // The next occurrence copies the live links the open occurrence is blocked by or depends on; the
+ // links where it is the prerequisite, its subtasks' links and links to deleted tasks stay. Undo
+ // removes the copies and redo brings them back.
+@@ -830,8 +998,8 @@ func TestGenerateCopiesOutgoingLinks(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	copied := append(slices.Clone(links),
+-		domain.Link{Prereq: srPlain, Dependent: "t001", Kind: domain.LinkBlocks},
+-		domain.Link{Prereq: "later", Dependent: "t001", Kind: domain.LinkDependsOn},
++		domain.Link{Prereq: srPlain, Dependent: gen1, Kind: domain.LinkBlocks},
++		domain.Link{Prereq: "later", Dependent: gen1, Kind: domain.LinkDependsOn},
+ 	)
+ 	assertLinks(t, s, store, copied...)
+ 	ev := <-events
+@@ -839,7 +1007,7 @@ func TestGenerateCopiesOutgoingLinks(t *testing.T) {
+ 		t.Errorf("event upserted = %v, want the copied links' prerequisites", got)
+ 	}
+ 	want := Relations{Links: []LinkRef{{Other: srPlain, Role: domain.RoleBlockedBy}, {Other: "later", Role: domain.RoleDependsOn}}, Blocked: true}
+-	if got := ev.Relations["t001"]; !equalRelations(got, want) {
++	if got := ev.Relations[gen1]; !equalRelations(got, want) {
+ 		t.Errorf("next occurrence relations = %+v, want %+v", got, want)
+ 	}
+ 
+@@ -1003,10 +1171,12 @@ func TestUndoRedoChecksSeries(t *testing.T) {
+ 		n := 100
+ 		s.newID = func() domain.ID { n++; return uid(n) }
+ 		first := uid(4)
++		next1 := domain.OccurrenceID(freshSeries, first)
++		next2 := domain.OccurrenceID(freshSeries, next1)
+ 		if _, err := s.SetRecurrence(ctx, SetRecurrence{Client: "c1", ID: first, Rule: daily, SeriesID: freshSeries}); err != nil {
+ 			t.Fatal(err)
+ 		}
+-		for _, id := range []domain.ID{first, uid(101)} {
++		for _, id := range []domain.ID{first, next1} {
+ 			if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c2", ID: id}); err != nil {
+ 				t.Fatal(err)
+ 			}
+@@ -1014,7 +1184,7 @@ func TestUndoRedoChecksSeries(t *testing.T) {
+ 		if _, err := s.Undo(ctx, "c1"); err != nil {
+ 			t.Fatal(err)
+ 		}
+-		if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: uid(101), Parent: parent}); err != nil {
++		if _, err := s.NestTask(ctx, NestTask{Client: "c2", ID: next1, Parent: parent}); err != nil {
+ 			t.Fatal(err)
+ 		}
+ 		tasks := maps.Clone(store.tasks)
+@@ -1030,8 +1200,8 @@ func TestUndoRedoChecksSeries(t *testing.T) {
+ 		if _, err := s.Redo(ctx, "c1"); err != nil { // the step was kept
+ 			t.Errorf("redo after the unnest: %v", err)
+ 		}
+-		if ser, ok := s.series.active(freshSeries); !ok || ser.Open != uid(102) {
+-			t.Errorf("series after the redo = %+v, %v; want it back with open %s", ser, ok, uid(102))
++		if ser, ok := s.series.active(freshSeries); !ok || ser.Open != next2 {
++			t.Errorf("series after the redo = %+v, %v; want it back with open %s", ser, ok, next2)
+ 		}
+ 	})
+ 
+diff --git a/internal/core/tree.go b/internal/core/tree.go
+index 077ee14..0011716 100644
+--- a/internal/core/tree.go
++++ b/internal/core/tree.go
+@@ -42,9 +42,11 @@ func (s *Service) children(p domain.Task) []domain.Task {
+ 	return cs
+ }
+ 
+-// put stores the live task t in memory, keeping the subtasks index in step: it leaves its old
+-// parent's set and joins its new one. Must be called with mu held.
++// put stores the live task t in memory, keeping the subtasks index in step (it leaves its old
++// parent's set and joins its new one) and the deleted index (it is live again). Must be called
++// with mu held.
+ func (s *Service) put(t domain.Task) {
++	delete(s.deleted, t.ID)
+ 	if old, ok := s.tasks[t.ID]; ok {
+ 		if old.ParentID == t.ParentID {
+ 			s.tasks[t.ID] = t
+@@ -64,12 +66,13 @@ func (s *Service) put(t domain.Task) {
+ 	ids[t.ID] = struct{}{}
+ }
+ 
+-// remove forgets the task id, live no more, and drops it from the subtasks index. Must be
+-// called with mu held.
++// remove forgets the task id, live no more, drops it from the subtasks index and records it as
++// deleted. Must be called with mu held.
+ func (s *Service) remove(id domain.ID) {
+ 	if old, ok := s.tasks[id]; ok {
+ 		s.unindex(old)
+ 		delete(s.tasks, id)
++		s.deleted[id] = old.CreatedAt
+ 	}
+ }
+ 
+diff --git a/internal/core/undo.go b/internal/core/undo.go
+index a820b8e..cf34512 100644
+--- a/internal/core/undo.go
++++ b/internal/core/undo.go
+@@ -49,9 +49,13 @@ type step struct {
+ 	linksBefore, linksAfter         map[domain.Pair]*domain.Link
+ 	remindersBefore, remindersAfter map[domain.ID]*domain.Reminder
+ 	seriesBefore, seriesAfter       map[domain.ID]*domain.Series
+-	session                         string    // edit or move session of an update or move; "" for every other intent
+-	kind                            stepKind  // the intent, for coalescing
+-	taskID                          domain.ID // the task the step changes, for coalescing
++	// revive holds the tasks new in the step (before nil) that bring a deleted task back under
++	// its ID (a generated occurrence, see generate): apply upserts them instead of inserting.
++	// Only a recorded command reads it, so inverse drops it.
++	revive  map[domain.ID]bool
++	session string    // edit or move session of an update or move; "" for every other intent
++	kind    stepKind  // the intent, for coalescing
++	taskID  domain.ID // the task the step changes, for coalescing
+ }
+ 
+ // change returns the step of one task going from before to after (nil = absent).
+diff --git a/internal/domain/occurrence.go b/internal/domain/occurrence.go
+new file mode 100644
+index 0000000..7301536
+--- /dev/null
++++ b/internal/domain/occurrence.go
+@@ -0,0 +1,72 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package domain
++
++import (
++	"crypto/sha1" //nolint:gosec // UUIDv5 is defined over SHA-1 (RFC 9562); not used for security
++	"encoding/hex"
++)
++
++// The IDs of generated recurring occurrences are derived, not random, so that two replicas that
++// generate the same occurrence while offline create the same task and their writes merge
++// (docs/adr/0029-sync-model.md). The derivation is a contract between replicas and app versions:
++// it never changes.
++
++// occurrenceNamespace is the name-space UUID of dayplan's derived occurrence IDs,
++// 1a98b967-57f6-4df1-b6b2-bd93aab4e351. Unexported so nothing can reassign it; golden tests pin
++// it.
++var occurrenceNamespace = [16]byte{
++	0x1a, 0x98, 0xb9, 0x67, 0x57, 0xf6, 0x4d, 0xf1,
++	0xb6, 0xb2, 0xbd, 0x93, 0xaa, 0xb4, 0xe3, 0x51,
++}
++
++// OccurrenceID returns the ID of the occurrence generated from occurrence, the open occurrence of
++// series: the RFC 9562 version-5 UUID, in canonical lower-case form, of the name
++// "occurrence/" + series + "/" + occurrence under dayplan's occurrence namespace. The IDs enter
++// the name as stored, unparsed. Frozen.
++func OccurrenceID(series, occurrence ID) ID {
++	return uuidV5("occurrence/" + string(series) + "/" + string(occurrence))
++}
++
++// SubtaskOccurrenceID returns the ID of the copy of template, a subtask of the occurrence a
++// generated occurrence was generated from, under that generated occurrence successor: the
++// version-5 UUID of the name "subtask/" + successor + "/" + template under dayplan's occurrence
++// namespace. Frozen.
++func SubtaskOccurrenceID(successor, template ID) ID {
++	return uuidV5("subtask/" + string(successor) + "/" + string(template))
++}
++
++// uuidV5 returns the version-5 UUID of name under occurrenceNamespace, in canonical lower-case
++// form (RFC 9562, section 5.5).
++func uuidV5(name string) ID {
++	h := sha1.New() //nolint:gosec // see the import
++	h.Write(occurrenceNamespace[:])
++	h.Write([]byte(name))
++	var u [16]byte
++	copy(u[:], h.Sum(nil))
++	u[6] = u[6]&0x0f | 0x50 // version 5
++	u[8] = u[8]&0x3f | 0x80 // RFC 9562 variant
++	var b [36]byte
++	hex.Encode(b[0:8], u[0:4])
++	b[8] = '-'
++	hex.Encode(b[9:13], u[4:6])
++	b[13] = '-'
++	hex.Encode(b[14:18], u[6:8])
++	b[18] = '-'
++	hex.Encode(b[19:23], u[8:10])
++	b[23] = '-'
++	hex.Encode(b[24:], u[10:])
++	return ID(b[:])
++}
+diff --git a/internal/domain/occurrence_test.go b/internal/domain/occurrence_test.go
+new file mode 100644
+index 0000000..46f37ec
+--- /dev/null
++++ b/internal/domain/occurrence_test.go
+@@ -0,0 +1,77 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package domain
++
++import (
++	"regexp"
++	"testing"
++)
++
++// The golden values are frozen: they were computed once with an independent UUIDv5
++// implementation (Python's uuid.uuid5) and must never change, since every replica on every
++// version derives the same IDs (docs/adr/0029-sync-model.md).
++func TestOccurrenceIDGolden(t *testing.T) {
++	tests := []struct {
++		name string
++		got  ID
++		want ID
++	}{
++		{
++			"occurrence",
++			OccurrenceID("0193a1b2-0000-7000-8000-000000000001", "0193a1b2-0000-7000-8000-000000000002"),
++			"d966b44d-1374-524c-8590-72df01a46bd5",
++		},
++		{
++			"subtask",
++			SubtaskOccurrenceID("0193a1b2-0000-7000-8000-000000000003", "0193a1b2-0000-7000-8000-000000000004"),
++			"60a99a90-a30b-55e7-9247-fd3f804f4ef9",
++		},
++		{"non-UUID ids enter the name as stored", OccurrenceID("series-1", "task-1"), "7312a57f-b51e-5458-811c-363686b4b39a"},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			if tt.got != tt.want {
++				t.Errorf("got %s, want %s", tt.got, tt.want)
++			}
++		})
++	}
++}
++
++var canonicalV5 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
++
++func TestOccurrenceIDShape(t *testing.T) {
++	a, b := ID("0193a1b2-0000-7000-8000-00000000000a"), ID("0193a1b2-0000-7000-8000-00000000000b")
++	ids := map[string]ID{
++		"occurrence":         OccurrenceID(a, b),
++		"occurrence swapped": OccurrenceID(b, a),
++		"subtask":            SubtaskOccurrenceID(a, b),
++	}
++	seen := map[ID]string{}
++	for name, id := range ids {
++		if !canonicalV5.MatchString(string(id)) {
++			t.Errorf("%s: %q is not a canonical lower-case version-5 UUID", name, id)
++		}
++		if id == a || id == b {
++			t.Errorf("%s: %q equals an input", name, id)
++		}
++		if other, dup := seen[id]; dup {
++			t.Errorf("%s and %s derive the same ID %q", name, other, id)
++		}
++		seen[id] = name
++	}
++	if again := OccurrenceID(a, b); again != ids["occurrence"] {
++		t.Errorf("OccurrenceID is not deterministic: %s, then %s", ids["occurrence"], again)
++	}
++}
+diff --git a/internal/store/sqlite/store.go b/internal/store/sqlite/store.go
+index 6c7e2e5..7f16be1 100644
+--- a/internal/store/sqlite/store.go
++++ b/internal/store/sqlite/store.go
+@@ -206,6 +206,30 @@ func (s *Store) LoadReminders(ctx context.Context) ([]domain.Reminder, error) {
+ 	return out, rows.Err()
+ }
+ 
++// LoadDeleted implements core.Store: the creation time of every soft-deleted task.
++func (s *Store) LoadDeleted(ctx context.Context) (map[domain.ID]time.Time, error) {
++	rows, err := s.db.QueryContext(ctx, "SELECT id, created_at FROM tasks WHERE deleted_at IS NOT NULL")
++	if err != nil {
++		return nil, fmt.Errorf("load deleted tasks: %w", err)
++	}
++	defer func() { _ = rows.Close() }()
++	out := make(map[domain.ID]time.Time)
++	for rows.Next() {
++		var (
++			id      string
++			created int64
++		)
++		if err := rows.Scan(&id, &created); err != nil {
++			return nil, fmt.Errorf("scan deleted task: %w", err)
++		}
++		out[domain.ID(id)] = time.UnixMilli(created)
++	}
++	if err := rows.Err(); err != nil {
++		return nil, fmt.Errorf("load deleted tasks: %w", err)
++	}
++	return out, nil
++}
++
+ const seriesColumns = "id, cadence, weekdays, n, day_of_month, anchor_day, open_id"
+ 
+ // LoadSeries implements core.Store.
+diff --git a/internal/store/sqlite/store_test.go b/internal/store/sqlite/store_test.go
+index 2f74824..52b9aac 100644
+--- a/internal/store/sqlite/store_test.go
++++ b/internal/store/sqlite/store_test.go
+@@ -747,3 +747,27 @@ func TestInsertChildSortingBeforeParent(t *testing.T) {
+ 		t.Fatalf("Load = %+v, %v; want both tasks", got, err)
+ 	}
+ }
++
++func TestLoadDeleted(t *testing.T) {
++	ctx := context.Background()
++	s, _ := openTemp(t)
++	seedTasks(t, s, "a", "b")
++	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"a"}}); err != nil {
++		t.Fatal(err)
++	}
++	got, err := s.LoadDeleted(ctx)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(got) != 1 || !got["a"].Equal(time.UnixMilli(1)) {
++		t.Errorf("LoadDeleted = %v, want only a, created at %s", got, time.UnixMilli(1))
++	}
++	// Upserting a deleted task brings it back: it is no longer deleted.
++	back := domain.Task{ID: "a", Day: domain.NewDay(2026, 12, 2), Rank: "V", Title: "a", CreatedAt: time.UnixMilli(5), UpdatedAt: time.UnixMilli(5)}
++	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{back}}); err != nil {
++		t.Fatal(err)
++	}
++	if got, err = s.LoadDeleted(ctx); err != nil || len(got) != 0 {
++		t.Errorf("after the upsert: LoadDeleted = %v, %v; want none", got, err)
++	}
++}
+diff --git a/test/acceptance/occurrence-ids/README.md b/test/acceptance/occurrence-ids/README.md
+new file mode 100644
+index 0000000..8d7b704
+--- /dev/null
++++ b/test/acceptance/occurrence-ids/README.md
+@@ -0,0 +1,42 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++# Deterministic IDs for generated recurring occurrences: acceptance criteria
++
++Every acceptance criterion of the occurrence-ids feature and where it is tested. The tests are in
++this folder (package `occurrenceids_test`, each test marked with a `// AC-n: ...` comment) and drive
++the real stack through the generated client. "Two replicas" are two `harness.NewStack` stacks on
++separate SQLite files, seeded by a `seed` client with the same client-chosen IDs (`AddTask.task_id`,
++`SetRecurrence.series_id`) and the same clock; an Undo by `client` undoes only the command under
++test. The series' open occurrence, which the API doesn't expose, is read through the `core.Store`
++port of the same store (`Stack.Store().LoadSeries`). Expected IDs come from the frozen domain
++contract (`domain.OccurrenceID`, `domain.SubtaskOccurrenceID`) and from golden values. A copied
++subtask is matched to its template by title (the fixtures' titles are distinct).
++
++| AC | Name | Given / When / Then | Tested in |
++|----|------|---------------------|-----------|
++| AC-1 | Complete is deterministic across replicas | Given two replicas with series R whose open occurrence X has two subtasks, When `CompleteTask(X)` runs on each, Then the successor and each copied subtask have the same ID on both. | acceptance: `replicas_test.go` (`TestAC1_CompleteIsDeterministicAcrossReplicas`) |
++| AC-2 | SetPhase Done is deterministic | Given the AC-1 setup, When `SetPhase(X, Done)` runs on one replica and `CompleteTask(X)` on the other, Then the successor and subtask IDs are equal. | acceptance: `replicas_test.go` (`TestAC2_SetPhaseDoneIsDeterministic`) |
++| AC-3 | Delete (skip) is deterministic and matches complete | Given the AC-1 setup, When `DeleteTask(X)` runs on one replica and `CompleteTask(X)` on the other, Then the successor and subtask IDs are equal. | acceptance: `replicas_test.go` (`TestAC3_DeleteIsDeterministicAndMatchesComplete`) |
++| AC-4 | IDs are well-formed and new | Given X is completed, When the successor and its subtasks are returned in the response's `upserted` and in the change event, Then each ID is a canonical lower-case version-5 UUID other than X's, R's or a template subtask's. | acceptance: `replicas_test.go` (`TestAC4_IDsAreWellFormedAndNew`) |
++| AC-5 | The chain continues deterministically | Given the AC-1 setup and the successor S completed on both replicas, Then S's successor has the same ID on both, different from S and X. | acceptance: `replicas_test.go` (`TestAC5_TheChainContinuesDeterministically`) |
++| AC-6 | A new series over the same task starts a new lineage | Given X completed in R (creating S), reopened, R stopped and `SetRecurrence` on X creating R2, When X is completed, Then it succeeds, the successor's ID differs from S's, and S is unchanged. | acceptance: `lineage_test.go` (`TestAC6_ANewSeriesOverTheSameTaskStartsANewLineage`) |
++| AC-7 | Undo, then generate again, revives the same ID | Given X completed (creating S) and the completion undone, When X is completed again (or deleted) a day later, Then the successor has S's ID, is live with content copied afresh from X and S's original `created_at`; current template subtasks' copies have their derived IDs and are live; a first-generation copy with no counterpart stays deleted; the open occurrence is S. | acceptance: `lineage_test.go` (`TestAC7_UndoThenGenerateAgainRevivesTheSameID`, completed again and deleted) |
++| AC-8 | Undo and redo of generation are unchanged | Given X completed (creating S), When the step is undone and redone, Then undo removes S and its subtasks and X is the open occurrence again; redo brings them back with the same IDs and S is the open occurrence. | acceptance: `lineage_test.go` (`TestAC8_UndoAndRedoOfGenerationAreUnchanged`) |
++| AC-9 | A live task with the derived ID is never touched | Given a live, unrelated task L holds the ID completing X would derive, When X is completed, Then it succeeds, the successor gets a different ID, L is unchanged, and the new successor is the open occurrence. | acceptance: `fallback_test.go` (`TestAC9_ALiveTaskWithTheDerivedIDIsNeverTouched`) |
++| AC-10 | A live task with a derived subtask ID is never touched | Given a live task holds the ID a copied subtask would derive, When X is completed, Then it succeeds, that copy gets a different ID, the live task is unchanged, and the other copies keep their derived IDs. | acceptance: `fallback_test.go` (`TestAC10_ALiveTaskWithADerivedSubtaskIDIsNeverTouched`) |
++| AC-11 | Pre-existing data keeps its IDs | Given a database whose open occurrence O was generated before this change with a random ID, When the planner is upgraded and O is completed, Then every existing task keeps its ID and O's successor gets the derived ID. | acceptance: `upgrade_test.go` (`TestAC11_PreExistingDataKeepsItsIDs`; the legacy state is written straight to the store, then the stack restarts) |
++| AC-12 | The derivation is documented and frozen | ADR 0029 and ADR 0022 state the namespace UUID, the seed layout, the revive rule and the random fallback, and that the derivation never changes; a test pins golden values. | acceptance: `golden_test.go` (`TestAC12_TheDerivationIsFrozen`: golden IDs through the API and the domain functions, and the namespace and seed prefixes in both ADRs); the revive rule, fallback and "never changes" wording: review |
+diff --git a/test/acceptance/occurrence-ids/doc.go b/test/acceptance/occurrence-ids/doc.go
+new file mode 100644
+index 0000000..8914d57
+--- /dev/null
++++ b/test/acceptance/occurrence-ids/doc.go
+@@ -0,0 +1,22 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++// Package occurrenceids holds the acceptance tests of deterministic IDs for generated recurring
++// occurrences (AC-1..AC-12, see README.md). Commands go through the generated client on the real
++// stack wired by the shared harness in test/acceptance/harness; "two replicas" are two stacks on
++// separate SQLite files seeded with the same client-chosen IDs and the same clock. The series'
++// open occurrence, which the API doesn't expose, is read through the core.Store port of the same
++// SQLite store (harness.Stack.Store). Expected IDs come from the frozen domain contract
++// (domain.OccurrenceID, domain.SubtaskOccurrenceID) and from golden values (AC-12).
++package occurrenceids
+diff --git a/test/acceptance/occurrence-ids/fallback_test.go b/test/acceptance/occurrence-ids/fallback_test.go
+new file mode 100644
+index 0000000..2e9c453
+--- /dev/null
++++ b/test/acceptance/occurrence-ids/fallback_test.go
+@@ -0,0 +1,73 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package occurrenceids_test
++
++import (
++	"testing"
++
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// AC-9: on a replica where a live, unrelated task L already has the ID that completing X derives
++// (added with AddTask.task_id set to the successor ID another replica derived), completing X
++// succeeds, the successor gets a different ID, L is unchanged, and the series' open occurrence is
++// the new successor. Its subtask copies derive from the ID it got.
++func TestAC9_ALiveTaskWithTheDerivedIDIsNeverTouched(t *testing.T) {
++	a, x := seeded(t)
++	derived := successor(t, "replica A", harness.Complete(t, a.Client(), client, idX), x).GetId()
++	wantID(t, "fixture: replica A's successor", derived, occurrenceID(idR, idX))
++
++	b, _ := seeded(t)
++	c := b.Client()
++	addTask(t, c, seed, derived, "Unrelated errand", harness.DayOffset(5), "")
++	l := all(t, c).Task(t, derived)
++
++	res := harness.Complete(t, c, client, idX)
++	n := successor(t, "replica B", res, x)
++	if n.GetId() == derived {
++		t.Errorf("replica B's successor took the live task's ID %s", derived)
++	}
++	wantUnchanged(t, "L after completing X", all(t, c), l)
++	wantOpen(t, "replica B", b, idR, n.GetId())
++	for title, template := range templates {
++		wantID(t, "copy of "+title, copyID(t, "replica B", res.GetUpserted(), n.GetId(), title), subtaskID(n.GetId(), template))
++	}
++}
++
++// AC-10: when a live task holds the ID a copied subtask would derive, completing X succeeds, that
++// copy gets a different ID, the live task is unchanged, and the successor and the other copy keep
++// their derived IDs.
++func TestAC10_ALiveTaskWithADerivedSubtaskIDIsNeverTouched(t *testing.T) {
++	a, x := seeded(t)
++	first := harness.Complete(t, a.Client(), client, idX)
++	s := successor(t, "replica A", first, x).GetId()
++	derived := copyID(t, "replica A", first.GetUpserted(), s, titleAgenda)
++	wantID(t, "fixture: replica A's copy of Agenda", derived, subtaskID(occurrenceID(idR, idX), idAgenda))
++
++	b, _ := seeded(t)
++	c := b.Client()
++	addTask(t, c, seed, derived, "Unrelated errand", harness.DayOffset(5), "")
++	l := all(t, c).Task(t, derived)
++
++	res := harness.Complete(t, c, client, idX)
++	n := successor(t, "replica B", res, x)
++	wantID(t, "replica B's successor", n.GetId(), s)
++	if got := copyID(t, "replica B", res.GetUpserted(), n.GetId(), titleAgenda); got == derived {
++		t.Errorf("replica B's copy of Agenda took the live task's ID %s", derived)
++	}
++	wantID(t, "replica B's copy of Minutes", copyID(t, "replica B", res.GetUpserted(), n.GetId(), titleMinutes), subtaskID(s, idMinutes))
++	wantUnchanged(t, "the live task after completing X", all(t, c), l)
++	wantOpen(t, "replica B", b, idR, n.GetId())
++}
+diff --git a/test/acceptance/occurrence-ids/golden_test.go b/test/acceptance/occurrence-ids/golden_test.go
+new file mode 100644
+index 0000000..be48c55
+--- /dev/null
++++ b/test/acceptance/occurrence-ids/golden_test.go
+@@ -0,0 +1,81 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package occurrenceids_test
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// The golden derived IDs of the fixture (computed once with github.com/google/uuid's NewSHA1 under
++// the namespace 1a98b967-57f6-4df1-b6b2-bd93aab4e351, names "occurrence/<series>/<occurrence>" and
++// "subtask/<successor>/<template>"). They are frozen: a change here breaks every replica that
++// shipped the earlier values.
++const (
++	goldenS        = "0751fbca-75bf-569a-b343-ec0da7061e56" // OccurrenceID(R, X)
++	goldenSAgenda  = "b6b7eed5-7cea-5e80-9f08-4bd9798b39cf" // SubtaskOccurrenceID(S, agenda)
++	goldenSMinutes = "078fb38e-cc4d-580d-87c5-4b3e0b78017e" // SubtaskOccurrenceID(S, minutes)
++	goldenSS       = "7ea8ab8d-5c7c-5213-9f3b-f2cd0b34c883" // OccurrenceID(R, S)
++)
++
++// AC-12: the derivation is pinned by golden values, through the API (completing X, then S) and
++// through the domain functions, including IDs that aren't UUIDs (they derive from the stored
++// string, unparsed).
++func TestAC12_TheDerivationIsFrozen(t *testing.T) {
++	t.Run("through the API", func(t *testing.T) {
++		r, x := seeded(t)
++		c := r.Client()
++		first := harness.Complete(t, c, client, idX)
++		s := successor(t, "completing X", first, x)
++		wantID(t, "X's successor", s.GetId(), goldenS)
++		wantID(t, "copy of Agenda", copyID(t, "completing X", first.GetUpserted(), s.GetId(), titleAgenda), goldenSAgenda)
++		wantID(t, "copy of Minutes", copyID(t, "completing X", first.GetUpserted(), s.GetId(), titleMinutes), goldenSMinutes)
++		wantID(t, "S's successor", successor(t, "completing S", harness.Complete(t, c, client, s.GetId()), s).GetId(), goldenSS)
++	})
++
++	t.Run("domain functions", func(t *testing.T) {
++		for _, tt := range []struct{ name, got, want string }{
++			{"OccurrenceID(R, X)", occurrenceID(idR, idX), goldenS},
++			{"SubtaskOccurrenceID(S, agenda)", subtaskID(goldenS, idAgenda), goldenSAgenda},
++			{"SubtaskOccurrenceID(S, minutes)", subtaskID(goldenS, idMinutes), goldenSMinutes},
++			{"OccurrenceID(R, S)", occurrenceID(idR, goldenS), goldenSS},
++			{"OccurrenceID of non-UUID IDs", occurrenceID("legacy-series", "legacy-task"), "e6439114-54a9-53f6-9de0-829fd9673aa4"},
++			{"SubtaskOccurrenceID of non-UUID IDs", subtaskID("legacy-parent", "legacy-sub"), "abb17a7b-3a35-5d77-bc98-539ba35686f5"},
++		} {
++			wantID(t, tt.name, tt.got, tt.want)
++		}
++	})
++
++	// The ADRs record the frozen derivation: the namespace, both seed layouts, and that it never
++	// changes. The revive rule and the random fallback are prose, checked in review.
++	t.Run("ADRs", func(t *testing.T) {
++		for _, name := range []string{"0029-sync-model.md", "0022-recurring-series.md"} {
++			b, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "adr", name))
++			if err != nil {
++				t.Fatalf("ADR %s: %v", name, err)
++			}
++			text := string(b)
++			for _, want := range []string{"1a98b967-57f6-4df1-b6b2-bd93aab4e351", "occurrence/", "subtask/"} {
++				if !strings.Contains(text, want) {
++					t.Errorf("ADR %s doesn't state %q", name, want)
++				}
++			}
++		}
++	})
++}
+diff --git a/test/acceptance/occurrence-ids/helpers_test.go b/test/acceptance/occurrence-ids/helpers_test.go
+new file mode 100644
+index 0000000..4226039
+--- /dev/null
++++ b/test/acceptance/occurrence-ids/helpers_test.go
+@@ -0,0 +1,227 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package occurrenceids_test
++
++import (
++	"context"
++	"regexp"
++	"slices"
++	"testing"
++	"time"
++
++	"connectrpc.com/connect"
++	"google.golang.org/genproto/googleapis/type/date"
++	"google.golang.org/protobuf/proto"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// Feature-specific helpers; the shared ones (Complete, SetPhase, Remove, Undo, Redo, SetTitle,
++// SetRecurrence, StopRecurrence, Daily, Watch, SnapshotRange, Snapshot.Task and Children, TaskIDs,
++// WantIDs, WantDay, WantPhase, …) are in the harness.
++
++// Client IDs used by the tests. Fixtures are made by seed, so client starts with no undo history
++// and an Undo by client undoes only the command under test.
++const (
++	client = "client-a"
++	seed   = "seed"
++)
++
++// The fixed IDs every replica is seeded with: the open occurrence X of series R, with the
++// subtasks agenda and minutes (titled as below), and extra, a subtask added later (AC-7).
++const (
++	idX       = "11111111-1111-4111-8111-111111111111"
++	idR       = "22222222-2222-4222-8222-222222222222"
++	idAgenda  = "33333333-3333-4333-8333-333333333333"
++	idMinutes = "44444444-4444-4444-8444-444444444444"
++	idExtra   = "55555555-5555-4555-8555-555555555555"
++
++	titleX       = "Weekly sync"
++	titleAgenda  = "Agenda"
++	titleMinutes = "Minutes"
++	titleExtra   = "Action items"
++)
++
++// replica is one planner instance: its stack (on its own SQLite file) and its clock.
++type replica struct {
++	*harness.Stack
++	clock *harness.SettableClock
++}
++
++// newReplica returns a replica on a settable clock at harness.Now.
++func newReplica(t *testing.T) replica {
++	t.Helper()
++	clock := harness.NewSettableClock(harness.Now)
++	return replica{harness.NewStack(t, clock), clock}
++}
++
++// seeded returns a new replica holding the AC-1 setup: X (titleX, today) with the subtasks agenda
++// and minutes, the open occurrence of the daily series R, all under the fixed IDs and made by
++// seed. It returns X as SetRecurrence answered it.
++func seeded(t *testing.T) (replica, *dayplanv1.Task) {
++	t.Helper()
++	r := newReplica(t)
++	c := r.Client()
++	addTask(t, c, seed, idX, titleX, harness.Today, "")
++	addTask(t, c, seed, idAgenda, titleAgenda, nil, idX)
++	addTask(t, c, seed, idMinutes, titleMinutes, nil, idX)
++	x := setRecurrence(t, c, seed, idX, harness.Daily(), idR)
++	if x.GetSeriesId() != idR {
++		t.Fatalf("fixture: X is in series %q after SetRecurrence, want %q", x.GetSeriesId(), idR)
++	}
++	return r, x
++}
++
++// addTask adds a task with the client-chosen id (top-level on day, or a subtask of parent when
++// parent is set) for cl and returns it.
++func addTask(t *testing.T, c dayplanv1connect.PlannerServiceClient, cl, id, title string, day *date.Date, parent string) *dayplanv1.Task {
++	t.Helper()
++	res, err := c.AddTask(context.Background(), connect.NewRequest(&dayplanv1.AddTaskRequest{
++		ClientId: cl, Title: title, Day: day, TaskId: id, ParentTaskId: parent,
++	}))
++	if err != nil {
++		t.Fatalf("AddTask(%q, id %s): %v", title, id, err)
++	}
++	return res.Msg.GetTask()
++}
++
++// setRecurrence makes task id repeat by r under the client-chosen series id (a new series when
++// seriesID is empty) for cl and returns the task as answered.
++func setRecurrence(t *testing.T, c dayplanv1connect.PlannerServiceClient, cl, id string, r *dayplanv1.Recurrence, seriesID string) *dayplanv1.Task {
++	t.Helper()
++	res, err := c.SetRecurrence(context.Background(), connect.NewRequest(&dayplanv1.SetRecurrenceRequest{
++		ClientId: cl, TaskId: id, Recurrence: r, SeriesId: seriesID,
++	}))
++	if err != nil {
++		t.Fatalf("SetRecurrence(%s, series %q): %v", id, seriesID, err)
++	}
++	return res.Msg.GetTask()
++}
++
++// all reads every task the tests create (a wide range around today), with their series.
++func all(t *testing.T, c dayplanv1connect.PlannerServiceClient) harness.Snapshot {
++	t.Helper()
++	return harness.SnapshotRange(t, c, harness.DayOffset(-60), harness.DayOffset(60), 0)
++}
++
++// successor returns the one occurrence generated from from, as msg's upserted tasks carry it: the
++// top-level task in from's series other than from. It stops the test when there is none or more
++// than one.
++func successor(t *testing.T, what string, msg interface{ GetUpserted() []*dayplanv1.Task }, from *dayplanv1.Task) *dayplanv1.Task {
++	t.Helper()
++	var got []*dayplanv1.Task
++	for _, task := range msg.GetUpserted() {
++		if task.GetId() != from.GetId() && task.GetParentId() == "" && task.GetSeriesId() == from.GetSeriesId() {
++			got = append(got, task)
++		}
++	}
++	if len(got) != 1 {
++		t.Fatalf("%s: %d occurrences generated from %q among the upserted tasks %v, want 1", what, len(got), from.GetTitle(), harness.TaskIDs(msg.GetUpserted()))
++	}
++	return got[0]
++}
++
++// copies returns the subtasks of parent among tasks, by title (the fixtures' subtask titles are
++// distinct, so a copy is matched to the template it was copied from by its title).
++func copies(tasks []*dayplanv1.Task, parent string) map[string]*dayplanv1.Task {
++	out := map[string]*dayplanv1.Task{}
++	for _, task := range (harness.Snapshot{Tasks: tasks}).Children(parent) {
++		out[task.GetTitle()] = task
++	}
++	return out
++}
++
++// copyID returns the ID of the copy titled title among the subtasks of parent in tasks, stopping
++// the test when there is none.
++func copyID(t *testing.T, what string, tasks []*dayplanv1.Task, parent, title string) string {
++	t.Helper()
++	c, ok := copies(tasks, parent)[title]
++	if !ok {
++		t.Fatalf("%s: no copy of %q under %s among %v", what, title, parent, harness.TaskIDs(tasks))
++	}
++	return c.GetId()
++}
++
++// wantID fails the test unless got is want.
++func wantID(t *testing.T, what, got, want string) {
++	t.Helper()
++	if got != want {
++		t.Errorf("%s: ID %q, want %q", what, got, want)
++	}
++}
++
++// v5 matches a canonical lower-case RFC 9562 version-5 UUID (variant 10xx).
++var v5 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
++
++// wantV5 fails the test unless id is a canonical lower-case version-5 UUID other than every ID in
++// not.
++func wantV5(t *testing.T, what, id string, not ...string) {
++	t.Helper()
++	if !v5.MatchString(id) {
++		t.Errorf("%s: ID %q is not a canonical lower-case version-5 UUID", what, id)
++	}
++	if slices.Contains(not, id) {
++		t.Errorf("%s: ID %q reuses an existing ID (one of %v)", what, id, not)
++	}
++}
++
++// openOf returns the open occurrence of series sid as the replica's store holds it, stopping the
++// test when the series isn't stored (or is stopped).
++func openOf(t *testing.T, r replica, sid string) string {
++	t.Helper()
++	series, err := r.Store().LoadSeries(context.Background())
++	if err != nil {
++		t.Fatalf("LoadSeries: %v", err)
++	}
++	for _, s := range series {
++		if string(s.ID) == sid {
++			return string(s.Open)
++		}
++	}
++	t.Fatalf("series %s isn't stored", sid)
++	return ""
++}
++
++// wantOpen fails the test unless the open occurrence of series sid is want.
++func wantOpen(t *testing.T, what string, r replica, sid, want string) {
++	t.Helper()
++	if got := openOf(t, r, sid); got != want {
++		t.Errorf("%s: series %s has open occurrence %q, want %q", what, sid, got, want)
++	}
++}
++
++// wantUnchanged fails the test unless task id in now is identical (every field) to before.
++func wantUnchanged(t *testing.T, what string, now harness.Snapshot, before *dayplanv1.Task) {
++	t.Helper()
++	got := now.Find(before.GetId())
++	if !proto.Equal(got, before) {
++		t.Errorf("%s: task %s changed:\ngot  %v\nwant %v", what, before.GetId(), got, before)
++	}
++}
++
++// occurrenceID and subtaskID are the frozen derivations, as strings.
++func occurrenceID(series, occurrence string) string {
++	return string(domain.OccurrenceID(domain.ID(series), domain.ID(occurrence)))
++}
++
++func subtaskID(successor, template string) string {
++	return string(domain.SubtaskOccurrenceID(domain.ID(successor), domain.ID(template)))
++}
++
++// at returns harness.Now plus days.
++func at(days int) time.Time { return harness.Now.AddDate(0, 0, days) }
+diff --git a/test/acceptance/occurrence-ids/lineage_test.go b/test/acceptance/occurrence-ids/lineage_test.go
+new file mode 100644
+index 0000000..36d4344
+--- /dev/null
++++ b/test/acceptance/occurrence-ids/lineage_test.go
+@@ -0,0 +1,165 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package occurrenceids_test
++
++import (
++	"slices"
++	"testing"
++
++	"google.golang.org/protobuf/proto"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// AC-6: after X is completed in series R (creating S), reopened, R stopped and a new series R2
++// set on X, completing X succeeds and generates a successor whose ID differs from S's (it is
++// derived from R2 and X), and S is unchanged.
++func TestAC6_ANewSeriesOverTheSameTaskStartsANewLineage(t *testing.T) {
++	r, x := seeded(t)
++	c := r.Client()
++	s := successor(t, "first completion", harness.Complete(t, c, seed, idX), x)
++	harness.Uncomplete(t, c, seed, idX)
++	harness.StopRecurrence(t, c, seed, idX)
++	x2 := setRecurrence(t, c, seed, idX, harness.Daily(), "")
++	r2 := x2.GetSeriesId()
++	if r2 == "" || r2 == idR {
++		t.Fatalf("fixture: X is in series %q after the new SetRecurrence, want a new series", r2)
++	}
++	wantOpen(t, "fixture: the new series", r, r2, idX)
++	before := all(t, c).Task(t, s.GetId())
++
++	n := successor(t, "completing X in R2", harness.Complete(t, c, client, idX), x2)
++	if n.GetId() == s.GetId() {
++		t.Errorf("the successor in R2 reuses S's ID %s", s.GetId())
++	}
++	wantID(t, "the successor in R2", n.GetId(), occurrenceID(r2, idX))
++	wantUnchanged(t, "S after completing X in R2", all(t, c), before)
++	wantOpen(t, "R2", r, r2, n.GetId())
++}
++
++// AC-7: after X's completion (creating S with subtasks) is undone, completing X again (or deleting
++// it) a day later brings S back live under its ID, with content copied afresh from X (current
++// title and subtasks, the day computed from the new time, status To do) and S's original
++// created_at. Copies of the current template subtasks have their derived IDs and are live; the
++// first generation's copy of a subtask no longer in the template stays deleted. The series' open
++// occurrence is S.
++func TestAC7_UndoThenGenerateAgainRevivesTheSameID(t *testing.T) {
++	cases := []struct {
++		name     string
++		generate func(t *testing.T, r replica) upserter
++	}{
++		{"completed again", func(t *testing.T, r replica) upserter { return harness.Complete(t, r.Client(), client, idX) }},
++		{"deleted", func(t *testing.T, r replica) upserter { return harness.Remove(t, r.Client(), client, idX) }},
++	}
++	for _, tt := range cases {
++		t.Run(tt.name, func(t *testing.T) {
++			r, x := seeded(t)
++			c := r.Client()
++			first := harness.Complete(t, c, client, idX)
++			s := successor(t, "first completion", first, x)
++			wantID(t, "fixture: first successor", s.GetId(), occurrenceID(idR, idX))
++			oldAgenda := copyID(t, "first completion", first.GetUpserted(), s.GetId(), titleAgenda)
++			oldMinutes := copyID(t, "first completion", first.GetUpserted(), s.GetId(), titleMinutes)
++			u := harness.Undo(t, c, client)
++			for _, id := range []string{s.GetId(), oldAgenda, oldMinutes} {
++				if !slices.Contains(u.GetRemovedIds(), id) {
++					t.Fatalf("fixture: undo removed %v, want %s among them", u.GetRemovedIds(), id)
++				}
++			}
++
++			// X's template changes: a new title, Agenda renamed, Minutes deleted, a new subtask.
++			harness.SetTitle(t, c, seed, idX, "Weekly sync v2")
++			harness.SetTitle(t, c, seed, idAgenda, "Agenda v2")
++			harness.Remove(t, c, seed, idMinutes)
++			addTask(t, c, seed, idExtra, titleExtra, nil, idX)
++			r.clock.Set(at(1))
++
++			res := tt.generate(t, r)
++			n := successor(t, tt.name, res, x)
++			wantID(t, "revived successor", n.GetId(), s.GetId())
++			if n.GetTitle() != "Weekly sync v2" {
++				t.Errorf("revived successor title %q, want X's current title %q", n.GetTitle(), "Weekly sync v2")
++			}
++			harness.WantDay(t, "revived successor", n, harness.DayOffset(2))
++			harness.WantPhase(t, "revived successor", n, dayplanv1.Phase_PHASE_TODO)
++			if n.GetCompletedAt() != nil {
++				t.Errorf("revived successor completed_at %v, want unset", n.GetCompletedAt())
++			}
++			if !n.GetCreatedAt().AsTime().Equal(s.GetCreatedAt().AsTime()) {
++				t.Errorf("revived successor created_at %v, want S's original %v", n.GetCreatedAt().AsTime(), s.GetCreatedAt().AsTime())
++			}
++
++			got := copies(res.GetUpserted(), n.GetId())
++			if len(got) != 2 {
++				t.Errorf("revived successor has copies %v in the response, want Agenda v2 and %s", harness.TaskIDs(harness.Snapshot{Tasks: res.GetUpserted()}.Children(n.GetId())), titleExtra)
++			}
++			wantID(t, "copy of Agenda", got["Agenda v2"].GetId(), subtaskID(s.GetId(), idAgenda))
++			wantID(t, "copy of Agenda (same as the first generation)", got["Agenda v2"].GetId(), oldAgenda)
++			wantID(t, "copy of the new subtask", got[titleExtra].GetId(), subtaskID(s.GetId(), idExtra))
++
++			snap := all(t, c)
++			live := snap.Task(t, s.GetId())
++			if !proto.Equal(live, n) {
++				t.Errorf("snapshot successor %v, want the response's %v", live, n)
++			}
++			for _, id := range []string{subtaskID(s.GetId(), idAgenda), subtaskID(s.GetId(), idExtra)} {
++				if task := snap.Find(id); task == nil || task.GetParentId() != s.GetId() {
++					t.Errorf("copy %s isn't a live subtask of the revived successor (got %v)", id, task)
++				}
++			}
++			if task := snap.Find(oldMinutes); task != nil {
++				t.Errorf("the first generation's copy of Minutes %s is live again: %v", oldMinutes, task)
++			}
++			wantOpen(t, "after the revive", r, idR, s.GetId())
++		})
++	}
++}
++
++// AC-8: undoing the generating completion removes S and its subtasks and makes X the open
++// occurrence again; redoing it brings S and its subtasks back with the same IDs and makes S the
++// open occurrence.
++func TestAC8_UndoAndRedoOfGenerationAreUnchanged(t *testing.T) {
++	r, x := seeded(t)
++	c := r.Client()
++	res := harness.Complete(t, c, client, idX)
++	s := successor(t, "completion", res, x).GetId()
++	wantID(t, "successor", s, occurrenceID(idR, idX))
++	generatedIDs := []string{s, subtaskID(s, idAgenda), subtaskID(s, idMinutes)}
++	wantOpen(t, "after the completion", r, idR, s)
++
++	u := harness.Undo(t, c, client)
++	for _, id := range generatedIDs {
++		if !slices.Contains(u.GetRemovedIds(), id) {
++			t.Errorf("undo removed %v, want %s among them", u.GetRemovedIds(), id)
++		}
++		if task := all(t, c).Find(id); task != nil {
++			t.Errorf("after undo: %s is still live: %v", id, task)
++		}
++	}
++	wantOpen(t, "after undo", r, idR, idX)
++
++	rd := harness.Redo(t, c, client)
++	snap := all(t, c)
++	for _, id := range generatedIDs {
++		if harness.Upserted(rd, id) == nil {
++			t.Errorf("redo upserted %v, want %s among them", harness.TaskIDs(rd.GetUpserted()), id)
++		}
++		if snap.Find(id) == nil {
++			t.Errorf("after redo: %s isn't live", id)
++		}
++	}
++	wantOpen(t, "after redo", r, idR, s)
++}
+diff --git a/test/acceptance/occurrence-ids/replicas_test.go b/test/acceptance/occurrence-ids/replicas_test.go
+new file mode 100644
+index 0000000..e6a0110
+--- /dev/null
++++ b/test/acceptance/occurrence-ids/replicas_test.go
+@@ -0,0 +1,146 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package occurrenceids_test
++
++import (
++	"testing"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// upserter is a response or change event that carries upserted tasks.
++type upserter interface{ GetUpserted() []*dayplanv1.Task }
++
++// generation is the IDs one generating command produced: the successor and its subtask copies by
++// the title of the subtask they were copied from.
++type generation struct {
++	successor string
++	copies    map[string]string
++}
++
++// generated reads the successor of from and its copies from msg, checking that it has exactly the
++// given subtask titles.
++func generated(t *testing.T, what string, msg upserter, from *dayplanv1.Task, titles ...string) generation {
++	t.Helper()
++	s := successor(t, what, msg, from)
++	g := generation{successor: s.GetId(), copies: map[string]string{}}
++	for title, c := range copies(msg.GetUpserted(), s.GetId()) {
++		g.copies[title] = c.GetId()
++	}
++	if len(g.copies) != len(titles) {
++		t.Errorf("%s: successor has copies %v, want one of each of %v", what, g.copies, titles)
++	}
++	for _, title := range titles {
++		if _, ok := g.copies[title]; !ok {
++			t.Errorf("%s: successor has no copy of %q (copies %v)", what, title, g.copies)
++		}
++	}
++	return g
++}
++
++// wantSameGeneration fails the test unless a and b have the same successor ID and the same ID for
++// the copy of each template subtask, and those are the derived IDs from the series and occurrence
++// (templates maps each copied subtask's title to its template's ID).
++func wantSameGeneration(t *testing.T, what string, a, b generation, series, occurrence string, templates map[string]string) {
++	t.Helper()
++	wantID(t, what+": successor on the second replica", b.successor, a.successor)
++	wantID(t, what+": successor", a.successor, occurrenceID(series, occurrence))
++	for title, template := range templates {
++		wantID(t, what+": copy of "+title+" on the second replica", b.copies[title], a.copies[title])
++		wantID(t, what+": copy of "+title, a.copies[title], subtaskID(a.successor, template))
++	}
++}
++
++// templates are the fixture's template subtasks, by title.
++var templates = map[string]string{titleAgenda: idAgenda, titleMinutes: idMinutes}
++
++// AC-1: completing the same open occurrence X (with two subtasks) on two replicas gives the
++// successor the same ID on both, and each copied subtask the same ID on both, matched by the
++// subtask it was copied from.
++func TestAC1_CompleteIsDeterministicAcrossReplicas(t *testing.T) {
++	a, x := seeded(t)
++	b, _ := seeded(t)
++
++	ga := generated(t, "replica A", harness.Complete(t, a.Client(), client, idX), x, titleAgenda, titleMinutes)
++	gb := generated(t, "replica B", harness.Complete(t, b.Client(), client, idX), x, titleAgenda, titleMinutes)
++	wantSameGeneration(t, "complete on both", ga, gb, idR, idX, templates)
++}
++
++// AC-2: SetPhase Done on one replica and CompleteTask on the other generate the same successor and
++// subtask IDs.
++func TestAC2_SetPhaseDoneIsDeterministic(t *testing.T) {
++	a, x := seeded(t)
++	b, _ := seeded(t)
++
++	ga := generated(t, "SetPhase Done", harness.SetPhase(t, a.Client(), client, idX, dayplanv1.Phase_PHASE_DONE), x, titleAgenda, titleMinutes)
++	gb := generated(t, "CompleteTask", harness.Complete(t, b.Client(), client, idX), x, titleAgenda, titleMinutes)
++	wantSameGeneration(t, "SetPhase Done vs complete", ga, gb, idR, idX, templates)
++}
++
++// AC-3: deleting (skipping) X on one replica and completing it on the other generate the same
++// successor and subtask IDs.
++func TestAC3_DeleteIsDeterministicAndMatchesComplete(t *testing.T) {
++	a, x := seeded(t)
++	b, _ := seeded(t)
++
++	ga := generated(t, "DeleteTask", harness.Remove(t, a.Client(), client, idX), x, titleAgenda, titleMinutes)
++	gb := generated(t, "CompleteTask", harness.Complete(t, b.Client(), client, idX), x, titleAgenda, titleMinutes)
++	wantSameGeneration(t, "delete vs complete", ga, gb, idR, idX, templates)
++}
++
++// AC-4: the successor and its subtask copies, in the response's upserted and in the change event,
++// have canonical lower-case version-5 UUIDs, none equal to X's, R's or a template subtask's ID.
++func TestAC4_IDsAreWellFormedAndNew(t *testing.T) {
++	r, x := seeded(t)
++	c := r.Client()
++	existing := []string{idX, idR, idAgenda, idMinutes}
++
++	w := harness.Watch(t, c)
++	res := harness.Complete(t, c, client, idX)
++	ev := w.At(t, res.GetRevision())
++	for _, tt := range []struct {
++		name string
++		msg  upserter
++	}{{"response", res}, {"change event", ev}} {
++		g := generated(t, tt.name, tt.msg, x, titleAgenda, titleMinutes)
++		wantV5(t, tt.name+": successor", g.successor, existing...)
++		for title, id := range g.copies {
++			wantV5(t, tt.name+": copy of "+title, id, existing...)
++		}
++	}
++}
++
++// AC-5: completing the successor S on both replicas gives S's successor the same ID on both,
++// derived from R and S, and different from S and X.
++func TestAC5_TheChainContinuesDeterministically(t *testing.T) {
++	a, x := seeded(t)
++	b, _ := seeded(t)
++	sa := successor(t, "replica A, first completion", harness.Complete(t, a.Client(), client, idX), x)
++	sb := successor(t, "replica B, first completion", harness.Complete(t, b.Client(), client, idX), x)
++	if sa.GetId() != sb.GetId() {
++		t.Fatalf("fixture: the replicas' successors differ (%s, %s)", sa.GetId(), sb.GetId())
++	}
++
++	ga := generated(t, "replica A, completing S", harness.Complete(t, a.Client(), client, sa.GetId()), sa, titleAgenda, titleMinutes)
++	gb := generated(t, "replica B, completing S", harness.Complete(t, b.Client(), client, sb.GetId()), sb, titleAgenda, titleMinutes)
++	wantSameGeneration(t, "S completed on both", ga, gb, idR, sa.GetId(), map[string]string{
++		titleAgenda:  copyID(t, "S", all(t, a.Client()).Tasks, sa.GetId(), titleAgenda),
++		titleMinutes: copyID(t, "S", all(t, a.Client()).Tasks, sa.GetId(), titleMinutes),
++	})
++	if ga.successor == sa.GetId() || ga.successor == idX {
++		t.Errorf("S's successor %s reuses S's (%s) or X's (%s) ID", ga.successor, sa.GetId(), idX)
++	}
++}
+diff --git a/test/acceptance/occurrence-ids/upgrade_test.go b/test/acceptance/occurrence-ids/upgrade_test.go
+new file mode 100644
+index 0000000..35acbc2
+--- /dev/null
++++ b/test/acceptance/occurrence-ids/upgrade_test.go
+@@ -0,0 +1,102 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package occurrenceids_test
++
++import (
++	"context"
++	"slices"
++	"testing"
++
++	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// legacySeries writes, straight to the replica's store, the state an earlier version leaves after
++// generating: P (yesterday, done) generated O (today, with a subtask), both under random IDs, and
++// O is the open occurrence of P's series. It then restarts the replica, as the upgrade does, and
++// returns the series and O's and its subtask's IDs.
++func legacySeries(t *testing.T, r replica) (sid, o, sub string) {
++	t.Helper()
++	c := r.Client()
++	p := harness.Add(t, c, seed, "Water plants", harness.DayOffset(-1))
++	sid = harness.SetRecurrence(t, c, seed, p.GetId(), harness.Daily()).GetTask().GetSeriesId()
++	o = harness.Add(t, c, seed, "Water plants", harness.Today).GetId()
++	sub = harness.AddSub(t, c, seed, "Fern", o, "").GetId()
++
++	ctx := context.Background()
++	tasks, err := r.Store().Load(ctx)
++	if err != nil {
++		t.Fatalf("Load: %v", err)
++	}
++	var m core.Mutation
++	for _, task := range tasks {
++		switch string(task.ID) {
++		case p.GetId():
++			task.Phase, task.CompletedAt = domain.PhaseDone, at(-1)
++		case o:
++			task.SeriesID = domain.ID(sid)
++		default:
++			continue
++		}
++		m.Upsert = append(m.Upsert, task)
++	}
++	series, err := r.Store().LoadSeries(ctx)
++	if err != nil {
++		t.Fatalf("LoadSeries: %v", err)
++	}
++	for _, s := range series {
++		if string(s.ID) == sid {
++			s.Open = domain.ID(o)
++			m.SeriesUpsert = append(m.SeriesUpsert, s)
++		}
++	}
++	if len(m.Upsert) != 2 || len(m.SeriesUpsert) != 1 {
++		t.Fatalf("fixture: legacy mutation %+v, want P, O and the series", m)
++	}
++	if err := r.Store().Apply(ctx, m); err != nil {
++		t.Fatalf("Apply(legacy state): %v", err)
++	}
++	r.Restart(t)
++	return sid, o, sub
++}
++
++// AC-11: in a database whose open occurrence O was generated before this change under a random
++// ID, completing O after the upgrade keeps O's and every other existing task's ID, and gives O's
++// successor (and its subtask copy) the derived ID.
++func TestAC11_PreExistingDataKeepsItsIDs(t *testing.T) {
++	r := newReplica(t)
++	sid, o, sub := legacySeries(t, r)
++	c := r.Client()
++	before := all(t, c)
++	if got := before.Task(t, o).GetSeriesId(); got != sid {
++		t.Fatalf("fixture: O is in series %q, want %q", got, sid)
++	}
++	wantOpen(t, "fixture", r, sid, o)
++
++	res := harness.Complete(t, c, client, o)
++	n := successor(t, "completing O", res, before.Task(t, o))
++	wantID(t, "O's successor", n.GetId(), occurrenceID(sid, o))
++	wantID(t, "copy of Fern", copyID(t, "completing O", res.GetUpserted(), n.GetId(), "Fern"), subtaskID(n.GetId(), sub))
++
++	after := all(t, c)
++	for _, id := range before.IDs() {
++		if after.Find(id) == nil {
++			t.Errorf("existing task %s is gone after completing O (tasks %v)", id, after.IDs())
++		}
++	}
++	added := slices.DeleteFunc(after.IDs(), func(id string) bool { return before.Find(id) != nil })
++	harness.WantIDs(t, "tasks added by completing O", added, []string{n.GetId(), subtaskID(n.GetId(), sub)})
++}

@@ -84,6 +84,8 @@ or API change is expected, so it should be unaffected.
 - Depends on: 2
 
 ## Expected-failing tracker
+All 12 acceptance tests green at e40ef31 (acceptance tests f954b15).
+
 | AC | Turned green in slice |
 |----|----------------------|
 | AC-1 | 1 |
@@ -97,4 +99,4 @@ or API change is expected, so it should be unaffected.
 | AC-9 | 1 |
 | AC-10 | 1 |
 | AC-11 | 1 |
-| AC-12 | 1 (golden test) + 3 (ADR text) |
+| AC-12 | 1 (golden test) + 3 (ADR text; ADR 0022 completed in e40ef31) |

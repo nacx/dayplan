@@ -1,0 +1,43 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-occurrence-ids",
+  "range": "acc27ee6fc1b6423160eed6f41b0ac0c94cd1786..e40ef31e7b9cb17b0cb0c71800dae7f555a61954",
+  "full_range": "acc27ee6fc1b6423160eed6f41b0ac0c94cd1786..e40ef31e7b9cb17b0cb0c71800dae7f555a61954",
+  "head": "e40ef31e7b9cb17b0cb0c71800dae7f555a61954",
+  "stats": {
+    "files": 24,
+    "added": 1400,
+    "deleted": 69,
+    "tier": "large"
+  },
+  "triggers": {
+    "security": [
+      "added code uses crypto, filepath.join, select id, created_at from, sha1"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "added code uses crypto, filepath.join, select id, created_at from, sha1"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/occurrence-ids/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/occurrence-ids/review/round-1/diff.patch"
+}
