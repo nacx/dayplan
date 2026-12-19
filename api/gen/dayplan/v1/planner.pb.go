@@ -2828,6 +2828,7 @@ type WatchChangesResponse struct {
 	// Monotonic revision after applying this change.
 	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Client that issued the command that produced the change; empty on the baseline message.
+	// Changes merged from another replica carry "sync:<replica>" (docs/adr/0029-sync-model.md).
 	OriginClientId string `protobuf:"bytes,2,opt,name=origin_client_id,json=originClientId,proto3" json:"origin_client_id,omitempty"`
 	// Tasks created or updated by the change, in their new state, including the tasks whose
 	// links or blocked state it changed (e.g. the dependents of a completed blocker).

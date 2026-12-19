@@ -104,6 +104,7 @@ a time.
 - **Undo stays per device** (amends ADR 0013). When `ApplyRemote` changes an entity, every undo and
   redo step on this replica that touches that entity is dropped. Undoing a step whose tasks another
   device has changed since would silently overwrite that device's edit with whole old values.
+  *Matching by kind and the shared-entity rule are in [0013](0013-undo-steps.md).*
 - **Revisions stay local.** Each replica's revision is its own sequence for `WatchChanges` and
   snapshots (ADR 0004/0014). It is never compared across replicas.
 - **The store becomes sync-capable** (amends ADR 0002). A migration adds the replica ID and clock,

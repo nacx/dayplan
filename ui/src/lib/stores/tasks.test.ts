@@ -598,6 +598,29 @@ function fakeCore(initial: Task[]) {
     },
     /** The live tasks as reads return them, with their links, blocked state and reminder. */
     read: () => [...tasks.keys()].map((id) => read(id)!),
+    /**
+     * Merges task `t` from another replica, like ApplyRemote: drops every undo and redo step
+     * holding it, then every step sharing a task with a dropped one (histories.drop), sealing
+     * when it dropped any; its event, with the sync origin.
+     */
+    merge(t: Task): WatchEvent {
+      tasks.set(t.id, t);
+      const ids = new Set([t.id]);
+      let dropped = false;
+      for (let again = true; again;) {
+        again = false;
+        for (const stack of [core.undo, core.redo]) {
+          for (let i = stack.length - 1; i >= 0; i--) {
+            if (!stack[i].tasks.some((c) => ids.has(c.id))) continue;
+            for (const c of stack[i].tasks) ids.add(c.id);
+            stack.splice(i, 1);
+            again = dropped = true;
+          }
+        }
+      }
+      if (dropped) core.sealed = true;
+      return { revision: ++core.revision, originClientId: "sync:r2", upserted: [read(t.id)!] };
+    },
   };
   const fail = () => {
     if (!core.failNext) return;
@@ -1166,6 +1189,155 @@ describe("TaskStore undo and redo", () => {
     await vi.waitFor(() => expect(core.tasks.has(id)).toBe(false));
     expect(summary(store.tasks)).toEqual(summary(core.tasks));
     vi.restoreAllMocks();
+    store.stop();
+  });
+});
+
+describe("TaskStore undo after another device's changes (AC-12)", () => {
+  /**
+   * A store over a fake core; `caughtUp` streams the core's state at its revision, as the core's
+   * own change events would have (the fake streams only what a test pushes), and `sync` streams a
+   * change merged from another replica.
+   */
+  async function setup(
+    initial: Task[],
+    handlers?: (
+      h: Partial<ServiceImpl<typeof PlannerService>>,
+    ) => Partial<ServiceImpl<typeof PlannerService>>,
+  ) {
+    const fake = fakeCore(initial);
+    const { core } = fake;
+    const { store, events } = await startedStore(
+      [...core.tasks.values()],
+      handlers ? handlers(fake.handlers) : fake.handlers,
+    );
+    const caughtUp = async () => {
+      events.push({ revision: core.revision, originClientId: "self", upserted: core.read() });
+      await vi.waitFor(() => expect(store.revision).toBe(core.revision));
+    };
+    const sync = async (t: Task) => {
+      events.push(core.merge(t));
+      await vi.waitFor(() => expect(store.revision).toBe(core.revision));
+    };
+    return { store, core, events, caughtUp, sync };
+  }
+
+  it("drop the steps of the tasks a sync change lists, predicting the rest", async () => {
+    const { store, core, caughtUp, sync } = await setup([task("a", "1"), task("b", "2")]);
+    store.update("a", { title: "A" });
+    store.update("b", { title: "B" });
+    await vi.waitFor(() => expect(core.undo).toHaveLength(2));
+    await caughtUp();
+
+    await sync({ ...core.tasks.get("a")!, phase: Phase.DONE });
+    expect(store.tasks.get("a")?.phase).toBe(Phase.DONE);
+    expect(core.undo).toHaveLength(1);
+
+    store.undo(); // b's rename: a's step is gone
+    expect(store.tasks.get("b")?.title).toBe("b");
+    expect(store.tasks.get("a")?.title).toBe("A");
+    await vi.waitFor(() => expect(core.undo).toHaveLength(0));
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    const before = summary(store.tasks);
+    store.undo(); // nothing left: no flash of a's old title
+    expect(summary(store.tasks)).toEqual(before);
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    expect(store.tasks.get("a")?.title).toBe("A");
+    store.stop();
+  });
+
+  it("drop nothing for a change another client of this device made", async () => {
+    const { store, core, events, caughtUp } = await setup([task("a", "1")]);
+    store.update("a", { title: "A" });
+    await vi.waitFor(() => expect(core.undo).toHaveLength(1));
+    await caughtUp();
+    core.tasks.set("a", { ...core.tasks.get("a")!, notes: "theirs" });
+    events.push({ revision: ++core.revision, originClientId: "other", upserted: core.read() });
+    await vi.waitFor(() => expect(store.tasks.get("a")?.notes).toBe("theirs"));
+
+    store.undo();
+    expect(store.tasks.get("a")?.title).toBe("a"); // still predicted
+    await vi.waitFor(() => expect(core.undo).toHaveLength(0));
+    store.stop();
+  });
+
+  it("drop steps sharing a task with a dropped one, until none is left", async () => {
+    const sub = { ...task("s", "1"), parentId: "p" };
+    const { store, core, caughtUp, sync } = await setup([task("p", "1"), sub, task("c", "2")]);
+    store.update("c", { title: "C" }); // unrelated: kept
+    store.update("s", { title: "S" }); // shares s with the completion
+    store.complete("p"); // holds p and its subtask s
+    await vi.waitFor(() => expect(core.undo).toHaveLength(3));
+    await caughtUp();
+
+    await sync({ ...core.tasks.get("p")!, title: "theirs" });
+    expect(core.undo).toHaveLength(1);
+
+    store.undo(); // c's rename, the only step left
+    expect(store.tasks.get("c")?.title).toBe("c");
+    expect(store.tasks.get("s")?.title).toBe("S");
+    expect(store.tasks.get("p")?.phase).toBe(Phase.DONE);
+    await vi.waitFor(() => expect(core.undo).toHaveLength(0));
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+    const before = summary(store.tasks);
+    store.undo();
+    expect(summary(store.tasks)).toEqual(before);
+    store.stop();
+  });
+
+  it("drop a redo step even while a command saved it to restore", async () => {
+    const gate = deferred();
+    const answered = deferred();
+    const { store, core, caughtUp, sync } = await setup([task("a", "1"), task("b", "2")], (h) => ({
+      ...h,
+      // Completing a done task: the core records nothing and answers with the revision it has,
+      // before the merge below, but the answer arrives after the merge's event.
+      completeTask: async (req, ctx) => {
+        const answer = await h.completeTask!(req, ctx);
+        answered.resolve();
+        await gate.promise;
+        return answer;
+      },
+    }));
+    store.update("a", { title: "A" });
+    store.undo(); // a's rename is on the redo stack
+    await vi.waitFor(() => expect(core.redo).toHaveLength(1));
+    await caughtUp();
+    core.tasks.set("b", { ...core.tasks.get("b")!, phase: Phase.DONE });
+    store.complete("b"); // in flight: the mirror saved its redo stack
+    await answered.promise;
+    await sync({ ...core.tasks.get("a")!, notes: "theirs" });
+    expect(core.redo).toHaveLength(0);
+    gate.resolve(); // unchanged: the mirror restores what it saved, minus the dropped step
+    // A marker sent after it (view state: never in the undo history): once the core has it, the
+    // answer to the complete was handled.
+    store.setCollapsed("b", true);
+    await vi.waitFor(() => expect(core.tasks.get("b")?.collapsed).toBe(true));
+    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
+
+    const before = summary(store.tasks);
+    store.redo(); // nothing to redo: no flash of a's rename
+    expect(summary(store.tasks)).toEqual(before);
+    expect(store.tasks.get("a")?.title).toBe("a");
+    store.stop();
+  });
+
+  it("drop the steps of a sync change older than the revision it has", async () => {
+    const { store, core, events, caughtUp } = await setup([task("a", "1")]);
+    store.update("a", { title: "A" });
+    await vi.waitFor(() => expect(core.undo).toHaveLength(1));
+    const ev = core.merge({ ...core.tasks.get("a")!, notes: "theirs" });
+    await caughtUp(); // the store is past the sync change before it arrives
+    events.push(ev);
+    // A marker change after it: once it shows, the sync change was handled.
+    core.tasks.set("b", task("b", "2"));
+    events.push({ revision: ++core.revision, originClientId: "other", upserted: core.read() });
+    await vi.waitFor(() => expect(store.tasks.has("b")).toBe(true));
+
+    const before = summary(store.tasks);
+    store.undo(); // nothing: the rename was dropped
+    expect(summary(store.tasks)).toEqual(before);
+    expect(store.tasks.get("a")?.title).toBe("A");
     store.stop();
   });
 });
@@ -2845,7 +3017,7 @@ describe("TaskStore series", () => {
   async function setup(...args: Parameters<typeof seriesCore>) {
     const fake = seriesCore(...args);
     const sent: string[] = [];
-    const { store } = await startedStore([], {
+    const { store, events } = await startedStore([], {
       ...fake.handlers,
       setRecurrence: (req, ctx) => {
         sent.push(req.seriesId);
@@ -2860,7 +3032,7 @@ describe("TaskStore series", () => {
       const s = store.seriesOf(store.tasks.get(id)!);
       return s ? cadenceText(ruleFromProto(s.recurrence)!) : "plain";
     };
-    return { store, core, sent, view, matchesCore, label };
+    return { store, core, events, sent, view, matchesCore, label };
   }
 
   it("fold series from snapshot pages and events; a task outside them is plain", async () => {
@@ -2906,6 +3078,32 @@ describe("TaskStore series", () => {
     await vi.waitFor(() => expect(store.revision).toBe(3n));
     expect(labels()).toEqual(["a plain", "x plain", "r monthly 15", "b monthly 15", "sub plain"]);
     expect(store.tasks.get("a")?.seriesId).toBe("s1"); // tasks keep their series ID
+    store.stop();
+  });
+
+  it("drop the step of a series another device changed (AC-12)", async () => {
+    const { store, core, events, matchesCore, label } = await setup([task("a", "1")], []);
+    store.setRecurrence("a", { kind: "daily" });
+    await matchesCore();
+    const id = store.tasks.get("a")!.seriesId;
+    // Another device changes the rule: the core drops the step holding the series.
+    const weekly = create(SeriesSchema, {
+      id,
+      recurrence: ruleToProto({ kind: "weekly", days: [DayOfWeek.MONDAY] }),
+      anchor: today,
+    });
+    core.series.set(id, weekly);
+    core.undo.length = 0;
+    events.push({
+      revision: ++core.revision,
+      originClientId: "sync:r2",
+      series: [weekly],
+      upserted: [...core.tasks.values()],
+    });
+    await vi.waitFor(() => expect(label("a")).toBe("Mon"));
+
+    store.undo(); // nothing left to undo: the series stays as the other device left it
+    expect(label("a")).toBe("Mon");
     store.stop();
   });
 

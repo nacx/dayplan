@@ -19,7 +19,9 @@
 **Status:** accepted (2026-12-01), refines [0005](0005-commands-and-undo.md); amended
 (2026-12-02) for priority runs, move runs and sealing; amended by [0019](0019-subtasks.md)
 (merged steps are a union, view state records no step) and [0020](0020-calendar-views.md)
-(same-session move steps merge their after states by union)
+(same-session move steps merge their after states by union); amended by
+[0029](0029-sync-model.md) (undo stays per device); amended (2026-12-19) for remote drops by kind
+and shared entity
 
 **Context.** ADR 0005 puts a bounded per-client undo/redo stack in the core, phrased as commands
 with `Do` and `Undo`. Every mutation built so far, and the planned move, nest and postpone, changes
@@ -53,6 +55,21 @@ many updates that the user thinks of as one change.
   so merging takes the union of the two steps' tasks: the oldest "before" and the newest "after" of
   each. `SetCollapsed` is view state: it records no step and doesn't seal, and undo and redo keep
   each task's current `collapsed`.
+- *Amended by [0029](0029-sync-model.md), remote changes:* history stays on its replica and
+  is never synced. When `ApplyRemote` merges a batch, it drops steps from every client's undo and
+  redo stacks on this replica:
+  - every step holding an entity whose stored register the batch changed (`RemoteResult.Changed`,
+    which includes a winning write with the same value);
+  - then, in the same client's history, every step that shares an entity with a dropped step,
+    until nothing else matches. Steps hold whole values, so undoing a kept neighbour would
+    otherwise silently revert the dropped step's change too.
+
+  Entities match by kind: a task, a link pair, a series, or a task's reminder. A reminder change
+  never drops a step that holds only the task's values. Writes that lose the merge drop nothing,
+  and neither do tasks whose visible state moves only through normalization: undoing those
+  overwrites no other device's write. The drop happens under the merge's lock, keeps the order of
+  the remaining steps and seals a history it changed. The UI's undo mirror drops the same way for
+  the tasks and series a `sync:<replica>` change event lists.
 
 **Consequences.** New commands get undo and redo for free by building their step. Undo restores
 this client's "before" state even if another client changed the task since: it is a write like any

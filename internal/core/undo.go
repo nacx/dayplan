@@ -144,6 +144,42 @@ func (s step) mutation() Mutation {
 	return m
 }
 
+// refs returns the entities s holds before or after it, by kind: its tasks, its link pairs
+// (domain.PairID), its tasks' reminders and its series, each once, in no particular order.
+// Unlike touched, which collapses links and reminders into the tasks whose events they widen, it
+// keeps the kind, so a remote change drops only the steps holding that very entity.
+func (s step) refs() []EntityRef {
+	seen := make(map[EntityRef]bool)
+	var refs []EntityRef
+	add := func(e domain.Entity, id string) {
+		if r := (EntityRef{Entity: e, ID: id}); !seen[r] {
+			seen[r] = true
+			refs = append(refs, r)
+		}
+	}
+	for _, m := range []map[domain.ID]*domain.Task{s.before, s.after} {
+		for id := range m {
+			add(domain.EntityTask, string(id))
+		}
+	}
+	for _, m := range []map[domain.Pair]*domain.Link{s.linksBefore, s.linksAfter} {
+		for p := range m {
+			add(domain.EntityLink, domain.PairID(p))
+		}
+	}
+	for _, m := range []map[domain.ID]*domain.Reminder{s.remindersBefore, s.remindersAfter} {
+		for id := range m {
+			add(domain.EntityReminder, string(id))
+		}
+	}
+	for _, m := range []map[domain.ID]*domain.Series{s.seriesBefore, s.seriesAfter} {
+		for id := range m {
+			add(domain.EntitySeries, string(id))
+		}
+	}
+	return refs
+}
+
 // history is the undo and redo stacks of one client, newest last.
 type history struct {
 	undo, redo []step
@@ -204,6 +240,46 @@ func overlay[M ~map[K]V, K comparable, V any](base, top M) M {
 	return m
 }
 
+// drop removes from both stacks every step holding an entity in changed, then every step
+// sharing an entity with a removed one, until none is left to remove (changed grows with each
+// removed step's refs, so undoing a kept step never silently reverts a dropped one). The rest
+// keep their order. It seals the history when it removed anything and reports whether it did.
+// See docs/adr/0013-undo-steps.md.
+func (h *history) drop(changed map[EntityRef]bool) bool {
+	if len(changed) == 0 {
+		return false
+	}
+	dropped := false
+	holds := func(st step) bool {
+		for _, r := range st.refs() {
+			if changed[r] {
+				return true
+			}
+		}
+		return false
+	}
+	for again := true; again; {
+		again = false
+		remove := func(st step) bool {
+			if !holds(st) {
+				return false
+			}
+			for _, r := range st.refs() {
+				changed[r] = true
+			}
+			again = true
+			return true
+		}
+		h.undo = slices.DeleteFunc(h.undo, remove)
+		h.redo = slices.DeleteFunc(h.redo, remove)
+		dropped = dropped || again
+	}
+	if dropped {
+		h.seal()
+	}
+	return dropped
+}
+
 // seal makes the next push start a new step. Undo and Redo call it, so a run never continues
 // across them.
 func (h *history) seal() { h.sealed = true }
@@ -248,4 +324,19 @@ func (hs *histories) getOrCreate(client ClientID) *history {
 	h := &history{used: hs.clock}
 	hs.byClient[client] = h
 	return h
+}
+
+// drop runs history.drop on every client's history with the entities a remote batch changed
+// (docs/adr/0029-sync-model.md, "Undo stays per device"). It never marks a history as used.
+func (hs *histories) drop(changed []EntityRef) {
+	if len(changed) == 0 {
+		return
+	}
+	for _, h := range hs.byClient {
+		set := make(map[EntityRef]bool, len(changed))
+		for _, r := range changed {
+			set[r] = true
+		}
+		h.drop(set)
+	}
 }

@@ -64,8 +64,10 @@ const (
 // ApplyRemote merges a batch of other replicas' group writes
 // (docs/adr/0033-remote-merge-and-effective-state.md). It validates every write first and fails
 // with an error wrapping ErrInvalid, changing nothing, when any is malformed. It records no undo
-// step, runs no command logic and never writes the outbox. When the effective state changed, it
-// bumps the revision once and publishes one ChangeEvent with SyncClient(b.Source) as origin.
+// step, runs no command logic and never writes the outbox, but drops every undo and redo step on
+// this replica that holds an entity the batch changed (histories.drop, ADR 0013). When the
+// effective state changed, it bumps the revision once and publishes one ChangeEvent with
+// SyncClient(b.Source) as origin.
 func (s *Service) ApplyRemote(ctx context.Context, b RemoteBatch) (RemoteResult, error) {
 	if !canonicalUUID(domain.ID(b.Source)) {
 		return RemoteResult{}, fmt.Errorf("%w: source replica must be a canonical UUID", ErrInvalid)
@@ -102,6 +104,7 @@ func (s *Service) ApplyRemote(ctx context.Context, b RemoteBatch) (RemoteResult,
 		}
 	}
 	s.commit(m, merged.Stamps)
+	s.history.drop(merged.Changed)
 	for id, t := range merged.DeletedTasks {
 		s.deleted[id] = t.CreatedAt
 	}

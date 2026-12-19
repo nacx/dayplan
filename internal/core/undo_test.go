@@ -15,6 +15,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -403,5 +404,174 @@ func TestHistoryPushUnion(t *testing.T) {
 	}
 	if len(first.before) != 2 || first.after["p"].Title != "1" {
 		t.Errorf("merging edited the first step's maps: %+v", first)
+	}
+}
+
+func TestStepRefs(t *testing.T) {
+	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
+	rem := domain.Reminder{Task: "c", At: now}
+	ref := func(e domain.Entity, id string) EntityRef { return EntityRef{Entity: e, ID: id} }
+	for _, tc := range []struct {
+		name string
+		st   step
+		want []EntityRef
+	}{
+		{"task, before and after", change("a", nil, titled("a", "x")), []EntityRef{ref(domain.EntityTask, "a")}},
+		{"link pair", linkChange(ab.Pair(), nil, &ab), []EntityRef{ref(domain.EntityLink, domain.PairID(ab.Pair()))}},
+		{"reminder, not its task", reminderChange("c", &rem, nil), []EntityRef{ref(domain.EntityReminder, "c")}},
+		{"series", seriesChange("s", nil, &domain.Series{ID: "s"}), []EntityRef{ref(domain.EntitySeries, "s")}},
+		{"tasks only in before", step{before: map[domain.ID]*domain.Task{"d": nil}}, []EntityRef{ref(domain.EntityTask, "d")}},
+		{"empty", step{}, nil},
+	} {
+		got := tc.st.refs()
+		slices.SortFunc(got, func(a, b EntityRef) int {
+			return cmp.Or(cmp.Compare(a.Entity, b.Entity), cmp.Compare(a.ID, b.ID))
+		})
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: refs = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestHistoryDrop(t *testing.T) {
+	task := func(id domain.ID) EntityRef { return EntityRef{Entity: domain.EntityTask, ID: string(id)} }
+	pair := func(ids ...domain.ID) step {
+		st := step{before: map[domain.ID]*domain.Task{}, after: map[domain.ID]*domain.Task{}}
+		for _, id := range ids {
+			st.before[id], st.after[id] = titled(id, "old"), titled(id, "new")
+		}
+		return st
+	}
+	taskIDs := func(steps []step) [][]domain.ID {
+		var out [][]domain.ID
+		for _, st := range steps {
+			out = append(out, slices.Sorted(maps.Keys(st.after)))
+		}
+		return out
+	}
+	ids := func(groups ...[]domain.ID) [][]domain.ID { return groups }
+	for _, tc := range []struct {
+		name             string
+		undo, redo       []step
+		changed          []EntityRef
+		wantUndo         [][]domain.ID
+		wantRedo         [][]domain.ID
+		wantDropped      bool
+		wantSealedAfter  bool
+		wantSealedBefore bool
+	}{
+		{
+			name: "direct match on the undo stack", undo: []step{pair("w"), pair("t"), pair("u")},
+			changed: []EntityRef{task("t")}, wantUndo: ids([]domain.ID{"w"}, []domain.ID{"u"}),
+			wantDropped: true, wantSealedAfter: true,
+		},
+		{
+			name: "direct match on the redo stack", undo: []step{pair("u")}, redo: []step{pair("t")},
+			changed: []EntityRef{task("t")}, wantUndo: ids([]domain.ID{"u"}),
+			wantDropped: true, wantSealedAfter: true,
+		},
+		{
+			name:        "shared entities to a fixed point, across both stacks",
+			undo:        []step{pair("w"), pair("t1"), pair("t1", "t2"), pair("u")},
+			redo:        []step{pair("x", "t1"), pair("x"), pair("y")},
+			changed:     []EntityRef{task("t2")},
+			wantUndo:    ids([]domain.ID{"w"}, []domain.ID{"u"}),
+			wantRedo:    ids([]domain.ID{"y"}),
+			wantDropped: true, wantSealedAfter: true,
+		},
+		{
+			name: "no match keeps everything and the seal", undo: []step{pair("a"), pair("b")}, redo: []step{pair("c")},
+			changed:  []EntityRef{task("z"), {Entity: domain.EntityReminder, ID: "a"}},
+			wantUndo: ids([]domain.ID{"a"}, []domain.ID{"b"}), wantRedo: ids([]domain.ID{"c"}),
+		},
+		{
+			name: "empty set is a no-op", undo: []step{pair("a")}, wantUndo: ids([]domain.ID{"a"}),
+			wantSealedBefore: true, wantSealedAfter: true,
+		},
+	} {
+		h := &history{undo: tc.undo, redo: tc.redo, sealed: tc.wantSealedBefore}
+		set := make(map[EntityRef]bool)
+		for _, r := range tc.changed {
+			set[r] = true
+		}
+		if got := h.drop(set); got != tc.wantDropped {
+			t.Errorf("%s: drop = %v, want %v", tc.name, got, tc.wantDropped)
+		}
+		if got := taskIDs(h.undo); !slices.EqualFunc(got, tc.wantUndo, slices.Equal) {
+			t.Errorf("%s: undo = %v, want %v", tc.name, got, tc.wantUndo)
+		}
+		if got := taskIDs(h.redo); !slices.EqualFunc(got, tc.wantRedo, slices.Equal) {
+			t.Errorf("%s: redo = %v, want %v", tc.name, got, tc.wantRedo)
+		}
+		if h.sealed != tc.wantSealedAfter {
+			t.Errorf("%s: sealed = %v, want %v", tc.name, h.sealed, tc.wantSealedAfter)
+		}
+	}
+}
+
+func TestHistoryDropMatchesByKind(t *testing.T) {
+	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
+	rem := domain.Reminder{Task: "a", At: now}
+	steps := func() []step {
+		return []step{
+			change("a", titled("a", "x"), titled("a", "y")),
+			linkChange(ab.Pair(), nil, &ab),
+			reminderChange("a", nil, &rem),
+			seriesChange("s", nil, &domain.Series{ID: "s"}),
+		}
+	}
+	for _, tc := range []struct {
+		ref  EntityRef
+		left int // the index of the one step dropped
+	}{
+		{EntityRef{Entity: domain.EntityTask, ID: "a"}, 0},
+		{EntityRef{Entity: domain.EntityLink, ID: domain.PairID(ab.Pair())}, 1},
+		{EntityRef{Entity: domain.EntityReminder, ID: "a"}, 2},
+		{EntityRef{Entity: domain.EntitySeries, ID: "s"}, 3},
+	} {
+		h := &history{undo: steps()}
+		h.drop(map[EntityRef]bool{tc.ref: true})
+		if len(h.undo) != 3 {
+			t.Errorf("%v: %d steps left, want 3 (only step %d dropped)", tc.ref, len(h.undo), tc.left)
+		}
+		for _, st := range h.undo {
+			if slices.Contains(st.refs(), tc.ref) {
+				t.Errorf("%v: a step holding it was kept", tc.ref)
+			}
+		}
+	}
+}
+
+func TestHistoriesDrop(t *testing.T) {
+	var hs histories
+	hs.getOrCreate("c1").push(change("t", titled("t", "a"), titled("t", "b")))
+	h2 := hs.getOrCreate("c2")
+	h2.push(change("t", titled("t", "a"), titled("t", "c")))
+	h2.push(change("u", titled("u", "a"), titled("u", "b")))
+	h3 := hs.getOrCreate("c3")
+	h3.push(change("v", titled("v", "a"), titled("v", "b")))
+	used := map[ClientID]uint64{}
+	for c, h := range hs.byClient {
+		used[c] = h.used
+	}
+	clock := hs.clock
+
+	hs.drop([]EntityRef{{Entity: domain.EntityTask, ID: "t"}})
+	if n := len(hs.byClient["c1"].undo); n != 0 {
+		t.Errorf("c1 has %d steps, want 0", n)
+	}
+	if n := len(h2.undo); n != 1 || h2.undo[0].taskID != "u" {
+		t.Errorf("c2 undo = %+v, want only u's step", h2.undo)
+	}
+	if n := len(h3.undo); n != 1 || h3.sealed {
+		t.Errorf("c3 has %d steps (sealed %v), want its 1 step untouched", n, h3.sealed)
+	}
+	for c, h := range hs.byClient {
+		if h.used != used[c] {
+			t.Errorf("%s used = %d, want %d (drop never marks a history used)", c, h.used, used[c])
+		}
+	}
+	if hs.clock != clock {
+		t.Errorf("clock = %d, want %d", hs.clock, clock)
 	}
 }
