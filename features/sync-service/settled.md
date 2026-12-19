@@ -1,0 +1,11 @@
+- [spec] Size large, full spec format; mode lean (user: all mobile features run lean); target branch `mobile`.
+- [spec] Compaction on push: a record replaces its register's stored record only when its stamp is newer (domain.Stamp order); the newer record gets a fresh seq; an older-or-equal record is acknowledged but not stored. No background compaction.
+- [spec] Limits: Push ≤ 1000 records and ≤ 4 MiB; value ≤ 64 KiB; entity/ID/group ≤ 256 bytes; Pull limit default 500, max 1000 (larger clamped). Violations → INVALID_ARGUMENT, whole Push rejected.
+- [spec] Revocation: Pair records a device name; worker package exposes list/revoke for the hub; cmd/dayplan-sync gets `devices` and `revoke <id>` subcommands on the data dir. No revocation RPC.
+- [spec] Standalone setup code: printed on every start while no device is paired, single use, no expiry, used through Pair; never printed/accepted once any device is paired; `dayplan-sync setup-code` reissues it while unpaired.
+- [spec] Watch: on open sends the head seq at once if records exist after after_seq; then the new head seq whenever records are stored (bursts coalesced, no payloads); heartbeat every 30 s; revoking the token ends the stream with UNAUTHENTICATED.
+- [spec] Pairing codes: 128 random bits (base32); ≤ 5 outstanding (creating a 6th invalidates the oldest); invalid/expired/used codes → PERMISSION_DENIED with one indistinguishable message; Pair needs no token, CreatePairingCode does.
+- [spec] No replica check: any paired device may push records of any replica ID (pure relay, one user's devices).
+- [spec] Observability: slog for start (address, fingerprint, data dir), pairing, revocation, request errors; never tokens, codes or values; per-Push stored/skipped counts at debug. No metrics or health endpoint.
+- [spec] Key ID: uint32 on every record, 0 = plaintext value; stored and returned unchanged, never interpreted, not part of the duplicate check.
+- [spec] Standalone defaults: --listen :7443; --data $XDG_DATA_HOME/dayplan-sync (~/.local/share/dayplan-sync), dir 0700, files 0600; self-signed ECDSA P-256 cert, 10-year validity, generated only when missing; fingerprint = hex SHA-256 of the DER cert, printed on start and by `dayplan-sync fingerprint`.
