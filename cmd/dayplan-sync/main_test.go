@@ -15,8 +15,15 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/nacx/dayplan/internal/syncworker"
 )
 
 func TestDataDir(t *testing.T) {
@@ -42,5 +49,77 @@ func TestDataDir(t *testing.T) {
 				t.Errorf("dataDir() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestGroupCode(t *testing.T) {
+	for in, want := range map[string]string{
+		"ABCDEFGHIJKLMNOPQRSTUVWXYZ": "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ",
+		"ABCD":                       "ABCD",
+		"":                           "",
+	} {
+		if got := groupCode(in); got != want {
+			t.Errorf("groupCode(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSubcommands(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	env := func(string) string { return "" }
+	call := func(args ...string) (string, error) {
+		var out, errOut bytes.Buffer
+		err := run(ctx, args, env, &out, &errOut)
+		return out.String(), err
+	}
+
+	out, err := call("setup-code", "--data", dir)
+	if err != nil || !strings.HasPrefix(out, "setup code: ") {
+		t.Fatalf("setup-code = %q, %v", out, err)
+	}
+	if out, err = call("fingerprint", "--data", dir); err != nil || len(strings.TrimSpace(out)) != 64 {
+		t.Fatalf("fingerprint = %q, %v", out, err)
+	}
+	if _, err := call("revoke", "--data", dir, "00000000-0000-4000-8000-000000000000"); !errors.Is(err, syncworker.ErrNotFound) {
+		t.Fatalf("revoke unknown = %v, want ErrNotFound", err)
+	}
+
+	w, err := syncworker.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := w.RegisterDevice(ctx, "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call("setup-code", "--data", dir); !errors.Is(err, syncworker.ErrRegistered) {
+		t.Fatalf("setup-code while registered = %v, want ErrRegistered", err)
+	}
+	if out, err = call("devices", "--data", dir); err != nil || !strings.HasPrefix(out, d.ID+"\tlaptop\t") {
+		t.Fatalf("devices = %q, %v", out, err)
+	}
+	if out, err = call("revoke", "--data", dir, d.ID); err != nil || !strings.Contains(out, d.ID) {
+		t.Fatalf("revoke = %q, %v", out, err)
+	}
+
+	for _, args := range [][]string{
+		{"revoke", "--data", dir},
+		{"devices", "--data", dir, "extra"},
+		{"--data", dir, "bogus"},
+		{"devices", "--listen", ":1"},
+	} {
+		if _, err := call(args...); err == nil {
+			t.Errorf("run(%q) succeeded, want an error", args)
+		}
+	}
+	if _, err := call("--help"); !errors.Is(err, flag.ErrHelp) {
+		t.Errorf("run(--help) = %v, want flag.ErrHelp", err)
+	}
+	if _, err := call("devices", "--data", filepath.Join(dir, "missing")); err == nil {
+		t.Error("devices on a missing data directory succeeded")
 	}
 }

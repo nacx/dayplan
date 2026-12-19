@@ -31,16 +31,21 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
+	"time"
+
+	"github.com/nacx/dayplan/internal/syncworker"
 )
 
 // DefaultListen is the address the worker listens on when --listen is not given.
 const DefaultListen = ":7443"
-
-var errNotImplemented = errors.New("not implemented")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -120,12 +125,131 @@ func dataDir(flagValue string, env func(string) string) (string, error) {
 	return "", errors.New("no data directory: set --data, XDG_DATA_HOME or HOME")
 }
 
-func serve(_ context.Context, _, _ string, _ bool, _, _ io.Writer) error { return errNotImplemented }
+// serve runs the worker on dir until ctx ends: it logs the bound address, the data directory
+// and the fingerprint to stderr, and prints the setup code to stdout while no device is
+// registered.
+func serve(ctx context.Context, dir, listen string, debug bool, stdout, stderr io.Writer) error {
+	level := slog.LevelInfo
+	if debug {
+		level = slog.LevelDebug
+	}
+	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	w, err := syncworker.Open(ctx, dir, syncworker.WithLogger(log))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = w.Close() }()
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listen)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle(w.Handler())
+	srv := &http.Server{
+		Handler:           mux,
+		TLSConfig:         w.TLSConfig(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+	}
+	log.Info("sync worker started", "addr", ln.Addr().String(), "data", dir, "fingerprint", w.Fingerprint())
+	switch code, err := w.SetupCode(ctx); {
+	case err == nil:
+		_, _ = fmt.Fprintf(stdout, "setup code: %s\n", groupCode(code))
+	case !errors.Is(err, syncworker.ErrRegistered):
+		return errors.Join(err, ln.Close())
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ServeTLS(ln, "", "") }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return nil
+	}
+}
 
-func devices(_ context.Context, _ string, _ io.Writer) error { return errNotImplemented }
+// groupCode formats a code for people: groups of four separated by hyphens (Pair ignores them).
+func groupCode(code string) string {
+	var b strings.Builder
+	for i, r := range code {
+		if i > 0 && i%4 == 0 {
+			b.WriteByte('-')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
-func revoke(_ context.Context, _, _ string, _ io.Writer) error { return errNotImplemented }
+// openWorker opens the worker on an existing dir for a subcommand, logging nothing: a
+// subcommand never creates a data directory (a typo would otherwise make an empty worker).
+func openWorker(ctx context.Context, dir string) (*syncworker.Worker, error) {
+	if _, err := os.Stat(dir); err != nil { //nolint:gosec // the operator chooses the data directory
+		return nil, fmt.Errorf("data directory: %w", err)
+	}
+	return syncworker.Open(ctx, dir)
+}
 
-func setupCode(_ context.Context, _ string, _ io.Writer) error { return errNotImplemented }
+// devices prints the paired devices: ID, name and pairing time (RFC 3339), tab-separated.
+func devices(ctx context.Context, dir string, stdout io.Writer) error {
+	w, err := openWorker(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = w.Close() }()
+	ds, err := w.Devices(ctx)
+	if err != nil {
+		return err
+	}
+	for _, d := range ds {
+		if _, err := fmt.Fprintf(stdout, "%s\t%s\t%s\n", d.ID, d.Name, d.PairedAt.UTC().Format(time.RFC3339)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
-func fingerprint(_ context.Context, _ string, _ io.Writer) error { return errNotImplemented }
+// revoke revokes the device id.
+func revoke(ctx context.Context, dir, id string, stdout io.Writer) error {
+	w, err := openWorker(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = w.Close() }()
+	if err := w.Revoke(ctx, id); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "revoked %s\n", id)
+	return err
+}
+
+// setupCode prints a new setup code while no device is registered.
+func setupCode(ctx context.Context, dir string, stdout io.Writer) error {
+	w, err := openWorker(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = w.Close() }()
+	code, err := w.SetupCode(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "setup code: %s\n", groupCode(code))
+	return err
+}
+
+// fingerprint prints the worker certificate's fingerprint.
+func fingerprint(ctx context.Context, dir string, stdout io.Writer) error {
+	w, err := openWorker(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = w.Close() }()
+	_, err = fmt.Fprintln(stdout, w.Fingerprint())
+	return err
+}

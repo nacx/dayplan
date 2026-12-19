@@ -34,9 +34,9 @@ import (
 	"time"
 )
 
-// certValidity is how long a generated certificate is valid. Devices pin its fingerprint, so
-// its expiry is not checked by them; it is long so it never matters.
-const certValidity = 10 * 365 * 24 * time.Hour
+// certValidityYears is how long a generated certificate is valid, in calendar years. Devices
+// pin its fingerprint, so they don't check its expiry; it is long so it never matters.
+const certValidityYears = 10
 
 // TLSConfig serves the worker's certificate (TLS 1.2 or later, h2 and http/1.1). Each call
 // returns a new config.
@@ -70,7 +70,7 @@ func loadOrCreateCert(dir string, now time.Time) (tls.Certificate, string, error
 }
 
 // writeCert generates a self-signed ECDSA P-256 certificate valid from an hour before now for
-// certValidity and writes it and its key as PEM files.
+// certValidityYears and writes it and its key as PEM files.
 func writeCert(certPath, keyPath string, now time.Time) error {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -84,7 +84,7 @@ func writeCert(certPath, keyPath string, now time.Time) error {
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: "dayplan-sync"},
 		NotBefore:    now.Add(-time.Hour),
-		NotAfter:     now.Add(certValidity),
+		NotAfter:     now.AddDate(certValidityYears, 0, 0),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		DNSNames:     []string{"localhost"},
