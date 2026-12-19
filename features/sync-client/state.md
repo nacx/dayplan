@@ -5,8 +5,8 @@ source: ADR 0029/0030, mobile roadmap feature 6
 size: large
 max_rounds: 5
 mode: lean
-phase: spec
-gates: { spec: pending, design: pending, plan: pending }
+phase: design
+gates: { spec: approved, design: pending, plan: pending }
 branch: sync-client
 target: mobile
 base: 66ebdd19b832cc719682e57a1e1e0621027859b9
@@ -19,3 +19,4 @@ updated: 2026-12-19
 ## Log
 - 2026-12-19: worktree created at origin/mobile 66ebdd1 (target mobile), after sync-service (#70) merged.
 - 2026-12-19 spec: mode unset → lean (requested)
+- 2026-12-19 spec: spec approved (26 ACs, size large, full format) → design

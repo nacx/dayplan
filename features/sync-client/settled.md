@@ -1,0 +1,9 @@
+- [spec] Size large, full spec format; mode lean; target branch `mobile`.
+- [spec] Enabling sync: app CLI subcommands on the dayplan binary (`dayplan sync pair --url --fingerprint --code`, `sync status`, `sync unpair`) write the pairing to the replica's DB; the running app syncs whenever a pairing exists. No UI, no new planner API — real pairing UX is feature 7.
+- [spec] Status: a Go API (Status(), gomobile-friendly) + `dayplan sync status` + log. No Wails event or planner RPC; UI is feature 7.
+- [spec] Value cap: raise the worker's wire value limit to cover domain.MaxGroupValue (512 KiB) plus headroom for later encryption; the client splits pushes to stay under the per-request limits. Every valid write syncs.
+- [spec] E2E: Go acceptance tests with two replicas (own DBs, real sync clients) and an in-process worker over pinned TLS (offline, restarts, concurrent edits), plus one test against the built dayplan-sync binary; a property test reuses apply-remote's history generator over the real transport.
+- [spec] Invalid pulled records (rejected by ApplyRemote's validation, or key_id ≠ 0 until feature 17): skip each individually, apply the rest, log without the value, count in status, advance the cursor.
+- [spec] UNAUTHENTICATED from the worker: stop syncing (no retry loop), status says not authorized, keep local data, outbox and pairing; `dayplan sync pair` again resumes and pushes pending writes.
+- [spec] Pairing (first or again, any worker) resets the cursor and pushes the replica's full current state, then pulls everything; pairing a second desktop merges both datasets.
+- [spec] Live pickup: a running app notices pair/unpair from the CLI within ~5 s and starts/stops syncing without a restart.
