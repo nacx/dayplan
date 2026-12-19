@@ -14,3 +14,4 @@
 - [design] Spec revisions approved: reads keep (day, rank, ID); a task materialises once alive+position+title arrived; updated_at/deleted_at are replica-local and excluded from AC-5/25/27 comparisons; per-batch logging moves to the sync worker (RemoteResult carries counts); a structural local command whose own write would lose to an override also writes the current overrides (store mutation only, never undo history); AC-23 and AC-27 gain cases.
 - [design] Undo of a delete still fails on a link cycle (ADR 0018 unchanged there); generate's final pass writes cycle-closing revived links as absent (AC-26).
 - [design] Mixed-version limit accepted: registers converge, effective state can differ while a v>1 value wins a known group; AC-27 generates v1 only.
+- [plan] Plan approved (13 slices); build and review stay in LEAN mode (user declined the full-mode recommendation).
