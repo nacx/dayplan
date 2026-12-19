@@ -89,20 +89,21 @@ func TestAC3_UnrelatedStepsAreUntouched(t *testing.T) {
 	wantTitle(t, "after the second redo", c, v, "V remote")
 }
 
-// AC-4: a remote change to T2 drops the step nesting T2 under T1 and, since that step holds T1,
-// the earlier step renaming T1 too. The unrelated steps renaming W and U still undo, newest
-// first, and then nothing is left. T1 keeps its rename and T2 stays nested with the remote change.
+// AC-4: a remote change to T2 drops the step completing T1 (which completed its subtask T2, so it
+// holds both) and, since that step holds T1, the earlier step renaming T1 too. The unrelated steps
+// renaming W and U still undo, newest first, and then nothing is left. T1 keeps its rename and its
+// completion, and T2 stays its done subtask with the remote change.
 func TestAC4_StepsSharingAnEntityWithADroppedStepAreDropped(t *testing.T) {
 	r := newReplica(t)
 	c := r.Client()
 	w := harness.Add(t, c, seed, "W", nil).GetId()
 	t1 := harness.Add(t, c, seed, "T1", nil).GetId()
-	t2 := harness.Add(t, c, seed, "T2", nil).GetId()
+	t2 := harness.AddSub(t, c, seed, "T2", t1, "").GetId()
 	u := harness.Add(t, c, seed, "U", nil).GetId()
 	marker := newMarker(t, c)
 	harness.SetTitle(t, c, client, w, "W renamed")   // step 1
 	harness.SetTitle(t, c, client, t1, "T1 renamed") // step 2
-	harness.Nest(t, c, client, t2, t1)               // step 3
+	harness.Complete(t, c, client, t1)               // step 3: completes T2 too
 	harness.SetTitle(t, c, client, u, "U renamed")   // step 4
 
 	wantChanged(t, "fixture", apply(t, r, titleWrite(t2, "T2 remote", stampAt(time.Minute))), taskRef(t2))
@@ -115,12 +116,13 @@ func TestAC4_StepsSharingAnEntityWithADroppedStepAreDropped(t *testing.T) {
 	wantUndoNoop(t, "the third undo", c, client, marker)
 
 	tasks := view(t, c)
-	if got := mustFind(t, "at the end", tasks, t1).GetTitle(); got != "T1 renamed" {
-		t.Errorf("at the end: T1 is titled %q, want %q", got, "T1 renamed")
+	t1Now := mustFind(t, "at the end", tasks, t1)
+	if t1Now.GetTitle() != "T1 renamed" || t1Now.GetPhase() != dayplanv1.Phase_PHASE_DONE {
+		t.Errorf("at the end: T1 is titled %q in phase %v, want %q done", t1Now.GetTitle(), t1Now.GetPhase(), "T1 renamed")
 	}
 	t2Now := mustFind(t, "at the end", tasks, t2)
-	if t2Now.GetParentId() != t1 || t2Now.GetTitle() != "T2 remote" {
-		t.Errorf("at the end: T2 has parent %q and title %q, want parent %q (T1) and title %q", t2Now.GetParentId(), t2Now.GetTitle(), t1, "T2 remote")
+	if t2Now.GetParentId() != t1 || t2Now.GetTitle() != "T2 remote" || t2Now.GetPhase() != dayplanv1.Phase_PHASE_DONE {
+		t.Errorf("at the end: T2 has parent %q, title %q and phase %v, want parent %q (T1), title %q, done", t2Now.GetParentId(), t2Now.GetTitle(), t2Now.GetPhase(), t1, "T2 remote")
 	}
 }
 
