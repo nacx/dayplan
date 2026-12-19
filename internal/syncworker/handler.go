@@ -98,6 +98,7 @@ func (w *Worker) requireToken(next, pair http.Handler) http.Handler {
 			_ = errw.Write(rw, r, w.toConnectError(err))
 			return
 		}
+		w.touch(r.Context(), id)
 		next.ServeHTTP(rw, r.WithContext(context.WithValue(r.Context(), deviceKey{}, caller{id: id, token: token})))
 	})
 }
@@ -216,6 +217,7 @@ func (s *server) Watch(ctx context.Context, _ *connect.Request[syncv1.WatchReque
 			if _, err := s.w.authenticate(ctx, c.token); err != nil {
 				return s.w.toConnectError(err)
 			}
+			s.w.touch(ctx, c.id) // a device that only watches is still seen
 			head, err := headSeq(ctx, s.w.db)
 			if err != nil {
 				return s.w.toConnectError(err)

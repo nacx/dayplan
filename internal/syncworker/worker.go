@@ -29,12 +29,26 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/nacx/dayplan/internal/domain"
 	"github.com/nacx/dayplan/internal/sqlitedb"
 )
 
 //go:embed migrations/*.sql
 var migrations embed.FS
+
+// metaWorkerID is the meta key of the worker's ID.
+const metaWorkerID = "worker_id"
+
+// steps are the migrations' Go steps. A shipped step is frozen like its SQL.
+var steps = map[int]sqlitedb.Step{
+	// 0002: the worker's ID.
+	2: func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO meta (key, value) VALUES ('worker_id', ?)", uuid.NewString())
+		return err
+	},
+}
 
 // Limits (spec: Records, Push, Pull).
 const (
@@ -115,7 +129,11 @@ type Worker struct {
 	db    *sql.DB
 	cert  tls.Certificate
 	fp    string
+	id    string
 	heads *heads
+	// seenMu guards seen: when each device's last seen time was last written in this process.
+	seenMu sync.Mutex
+	seen   map[string]time.Time
 	// mu serialises the worker's write transactions in this process (other processes, the
 	// CLI subcommands, wait on the database lock: transactions begin IMMEDIATE).
 	mu sync.Mutex
@@ -143,15 +161,19 @@ func Open(ctx context.Context, dir string, opts ...Option) (*Worker, error) {
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	if err := sqlitedb.Migrate(ctx, db, sub, nil); err != nil {
+	if err := sqlitedb.Migrate(ctx, db, sub, steps); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	o.log.Debug("sync worker opened", "data", dir, "fingerprint", fp)
-	return &Worker{dir: dir, opts: o, db: db, cert: cert, fp: fp, heads: &heads{}}, nil
+	var id string
+	if err := db.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = ?", metaWorkerID).Scan(&id); err != nil {
+		return nil, errors.Join(fmt.Errorf("read the worker ID: %w", err), db.Close())
+	}
+	o.log.Debug("sync worker opened", "data", dir, "fingerprint", fp, "id", id)
+	return &Worker{dir: dir, opts: o, db: db, cert: cert, fp: fp, id: id, heads: &heads{}, seen: map[string]time.Time{}}, nil
 }
 
 // ID is the worker's stable ID, a random UUID created with its database; mDNS advertises it.
-func (w *Worker) ID() string { return "" }
+func (w *Worker) ID() string { return w.id }
 
 // NewServer returns the HTTP server every host serves the worker with: its handler and TLS
 // configuration, header and idle timeouts, and server errors logged to log at Debug.

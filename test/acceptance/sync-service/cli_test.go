@@ -79,11 +79,12 @@ func TestAC24_StandaloneSetupCode(t *testing.T) {
 		wantRefused(t, "the code printed by the earlier start", s.client(""), earlier)
 
 		out, errOut, exit := runCLI(t, env, "setup-code", "--data", dir)
-		fields := strings.Fields(out)
-		if exit != 0 || len(fields) == 0 {
+		// The setup code is on its own line; a setup link may follow it (mac-hub-pairing).
+		m := setupLine.FindStringSubmatch(out)
+		if exit != 0 || m == nil {
 			t.Fatalf("dayplan-sync setup-code exited %d\nstdout:\n%s\nstderr:\n%s", exit, out, errOut)
 		}
-		reissued := fields[len(fields)-1]
+		reissued := m[1]
 		wantSetupCodeFormat(t, reissued)
 		wantRefused(t, "the code replaced by setup-code", s.client(""), printed)
 
@@ -294,8 +295,9 @@ func TestAC29_DevicesListsPairedDevices(t *testing.T) {
 			t.Errorf("devices doesn't list %s (%s):\n%s", want.id, want.name, out)
 			continue
 		}
-		if len(fields) != 3 || fields[1] != want.name {
-			t.Errorf("devices line for %s = %q, want ID, %q and pairing time, tab-separated", want.id, fields, want.name)
+		// mac-hub-pairing (ADR 0036) added the last seen time as a 4th field.
+		if len(fields) != 4 || fields[1] != want.name {
+			t.Errorf("devices line for %s = %q, want ID, %q, pairing time and last seen, tab-separated", want.id, fields, want.name)
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, fields[2])
@@ -308,6 +310,9 @@ func TestAC29_DevicesListsPairedDevices(t *testing.T) {
 		t.Errorf("dayplan-sync revoke of an unknown ID exited 0, printing %q", out)
 	}
 }
+
+// setupLinkLine is the setup link dayplan-sync prints beside the setup code.
+var setupLinkLine = regexp.MustCompile(`(?m)^setup link: \S+\s*$`)
 
 // AC-30: a run that registers, pairs, pushes, pulls and revokes logs the start-up line, the
 // pairing and the revocation, and never a token, a pairing code (but the printed setup code) or a
@@ -339,7 +344,9 @@ func TestAC30_LogsNeverHoldSecrets(t *testing.T) {
 		}
 		all := stdout + stderr + revOut + revErr
 		wantEvents(t, all, phone.GetDeviceId())
-		rest := setupLine.ReplaceAllString(stdout, "") + stderr + revOut + revErr
+		// The setup link carries the setup code too (mac-hub-pairing, ADR 0036): both lines are
+		// where it is meant to be printed.
+		rest := setupLinkLine.ReplaceAllString(setupLine.ReplaceAllString(stdout, ""), "") + stderr + revOut + revErr
 		wantNoSecrets(t, "the log", rest, map[string]string{
 			"setup code (outside its line)": setup,
 			"laptop's token":                laptop.GetDeviceToken(),
