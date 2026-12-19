@@ -175,7 +175,7 @@ func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
 		if err := rows.Scan(&from, &to, &kind); err != nil {
 			return nil, fmt.Errorf("scan link: %w", err)
 		}
-		k, ok := linkKinds[kind]
+		k, ok := domain.ParseLinkKindV1(kind)
 		if !ok {
 			return nil, fmt.Errorf("link %s→%s: unknown kind %q", from, to, kind)
 		}
@@ -250,15 +250,10 @@ func (s *Store) LoadSeries(ctx context.Context) ([]domain.Series, error) {
 	return out, rows.Err()
 }
 
-// linkKinds maps the task_links.kind column to domain link kinds.
-var linkKinds = map[string]domain.LinkKind{"blocks": domain.LinkBlocks, "depends_on": domain.LinkDependsOn}
-
-// linkKindColumn returns the task_links.kind value of k.
+// linkKindColumn returns the task_links.kind value of k: its schema-1 name.
 func linkKindColumn(k domain.LinkKind) (string, error) {
-	for col, kind := range linkKinds {
-		if kind == k {
-			return col, nil
-		}
+	if col, ok := domain.LinkKindV1(k); ok {
+		return col, nil
 	}
 	return "", fmt.Errorf("unknown link kind %d", k)
 }
@@ -271,8 +266,8 @@ const pairIs = "min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
 // Apply records the mutation's group writes in the same transaction (ADR 0032): it reads every
 // entity the mutation touches before and after writing it, and records each group whose value
 // changed, so the net effect counts and an unchanged save records nothing. The replica's clock
-// is adopted only once the transaction commits.
-func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
+// is adopted only once the transaction commits. It returns the stamps it recorded.
+func (s *Store) Apply(ctx context.Context, m core.Mutation) (core.Stamps, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec := &recorder{clock: s.hlc, now: s.clock.Now()}
@@ -286,7 +281,7 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 				return err
 			}
 		}
-		if err := s.write(ctx, tx, m); err != nil {
+		if err := s.write(ctx, tx, m, rec.now); err != nil {
 			return err
 		}
 		for i, r := range refs {
@@ -304,14 +299,14 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		return rec.saveClock(ctx)
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.hlc = rec.clock
-	return nil
+	return rec.stamps, nil
 }
 
 // write applies m's rows in tx.
-func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
+func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation, at time.Time) error {
 	for _, t := range m.Insert {
 		// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
@@ -338,7 +333,7 @@ func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
 			return fmt.Errorf("upsert task %s: %w", t.ID, err)
 		}
 	}
-	now := time.Now().UnixMilli()
+	now := at.UnixMilli()
 	for _, id := range m.Remove {
 		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
 			return fmt.Errorf("delete task %s: %w", id, err)

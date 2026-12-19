@@ -18,7 +18,8 @@
 
 **Status:** accepted (2026-12-02), refines [0017](0017-explicit-neighbour-moves.md) and amends
 [0013](0013-undo-steps.md); amended by [0025](0025-status-notes-and-reopen-restore.md): a reopen cascade restores each task's earlier
-status
+status; amended by [0033](0033-remote-merge-and-effective-state.md): parents are effective (normalized on
+read), and a merged violation never fails a command that didn't create it
 
 **Context.** Tasks can be broken into subtasks. The data model already had a parent and a rank
 scoped to (day, parent), but no command set a parent and the UI hid subtasks. A subtask lives on
@@ -63,6 +64,14 @@ restarts, but it is not a change they expect to undo.
 - **Responses.** Commands that can change more than one task (complete, uncomplete, start, stop,
   move, nest, unnest) return `upserted`, the task and every subtask or parent they changed, and
   `DeleteTask` returns `removed_ids`, so an optimistic UI reconciles the whole step.
+
+*(Amended by ADR 0033: after a merge, stored parents may form a cycle, nest two levels, or point
+at a task that isn't live or is on another day. The graph holds the effective parents: taken
+oldest position stamp first, a parent that would break one of these rules is ignored and the task
+shows top-level on its own day; a command that writes the task stores that effective value. A
+done parent with an open subtask that a merge left fails no command that didn't create that pair:
+moving the parent (the subtask carried) or editing either passes, nesting another open task under a
+done parent still fails.)*
 
 **Consequences.** Every structural rule and cascade is enforced and tested in the core; the UI
 keeps a prediction-only mirror of the cascades (`ui/src/lib/subtasks.ts`) and its own reading of

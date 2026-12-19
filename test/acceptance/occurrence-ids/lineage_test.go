@@ -59,10 +59,10 @@ func TestAC6_ANewSeriesOverTheSameTaskStartsANewLineage(t *testing.T) {
 func TestAC7_UndoThenGenerateAgainRevivesTheSameID(t *testing.T) {
 	cases := []struct {
 		name     string
-		generate func(t *testing.T, r replica) upserter
+		generate func(t *testing.T, r *harness.Replica) upserter
 	}{
-		{"completed again", func(t *testing.T, r replica) upserter { return harness.Complete(t, r.Client(), client, idX) }},
-		{"deleted", func(t *testing.T, r replica) upserter { return harness.Remove(t, r.Client(), client, idX) }},
+		{"completed again", func(t *testing.T, r *harness.Replica) upserter { return harness.Complete(t, r.Client(), client, idX) }},
+		{"deleted", func(t *testing.T, r *harness.Replica) upserter { return harness.Remove(t, r.Client(), client, idX) }},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -85,7 +85,7 @@ func TestAC7_UndoThenGenerateAgainRevivesTheSameID(t *testing.T) {
 			harness.SetTitle(t, c, seed, idAgenda, "Agenda v2")
 			harness.Remove(t, c, seed, idMinutes)
 			addTask(t, c, seed, idExtra, titleExtra, nil, idX)
-			r.clock.Set(at(1))
+			r.Clock.Set(at(1))
 
 			res := tt.generate(t, r)
 			n := successor(t, tt.name, res, x)

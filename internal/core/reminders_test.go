@@ -784,13 +784,13 @@ type failingStore struct {
 	failed  chan struct{}
 }
 
-func (f *failingStore) Apply(ctx context.Context, m Mutation) error {
+func (f *failingStore) Apply(ctx context.Context, m Mutation) (Stamps, error) {
 	if f.failing.Load() {
 		select {
 		case f.failed <- struct{}{}:
 		default:
 		}
-		return errors.New("disk full")
+		return nil, errors.New("disk full")
 	}
 	return f.memStore.Apply(ctx, m)
 }

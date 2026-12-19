@@ -54,6 +54,8 @@ type recorder struct {
 	clock   domain.HLC
 	now     time.Time
 	written bool
+	// stamps are the stamps recorded so far, by register.
+	stamps core.Stamps
 }
 
 // changed records every group of after whose value differs from before's (all of them when
@@ -70,22 +72,70 @@ func (r *recorder) changed(ctx context.Context, e domain.Entity, id string, befo
 	return nil
 }
 
-// record stamps one group write and replaces its pending outbox entry.
+// record stamps one group write above the group's stored stamp (a local write always wins over
+// the value it replaces) and replaces its pending outbox entry.
 func (r *recorder) record(ctx context.Context, e domain.Entity, id string, g domain.Group, value []byte) error {
-	var st domain.Stamp
-	r.clock, st = r.clock.Tick(r.now)
+	floor, _, err := stampOf(ctx, r.tx, e, id, g)
+	if err != nil {
+		return err
+	}
+	clock, st := r.clock.TickAbove(r.now, floor)
+	if !domain.ValidStamp(st) {
+		// Another device wrote this register at the very limit of the stamp range: a stamp above
+		// it would be rejected by every peer, so the write is refused (ADR 0033).
+		return fmt.Errorf("%w: %s %s %s was written by another device with a time past year 9999; it can't be changed",
+			core.ErrPrecondition, e, id, g)
+	}
+	r.clock = clock
 	r.written = true
-	if _, err := r.tx.ExecContext(ctx, `INSERT INTO sync_stamps (entity, entity_id, grp, wall, counter, replica)
-		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (entity, entity_id, grp) DO UPDATE SET
-			wall = excluded.wall, counter = excluded.counter, replica = excluded.replica`,
-		string(e), id, string(g), st.Wall, int64(st.Counter), st.Replica); err != nil {
-		return fmt.Errorf("stamp %s %s %s: %w", e, id, g, err)
+	if r.stamps == nil {
+		r.stamps = core.Stamps{}
+	}
+	r.stamps[core.GroupKey{Entity: e, ID: id, Group: g}] = st
+	// The row holds the newer local value now: a held one (a newer schema's) is replaced.
+	if err := unholdKey(ctx, r.tx, e, id, g); err != nil {
+		return err
+	}
+	if err := putStamp(ctx, r.tx, e, id, g, st); err != nil {
+		return err
 	}
 	if _, err := r.tx.ExecContext(ctx, `INSERT OR REPLACE INTO sync_outbox
 		(entity, entity_id, grp, value, version, wall, counter, replica) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(e), id, string(g), string(value), domain.GroupSchemaV1, st.Wall, int64(st.Counter), st.Replica); err != nil {
 		return fmt.Errorf("outbox %s %s %s: %w", e, id, g, err)
+	}
+	return nil
+}
+
+// stampOf returns the stored stamp of the register (e, id, g), and whether it has one.
+func stampOf(ctx context.Context, tx *sql.Tx, e domain.Entity, id string, g domain.Group) (domain.Stamp, bool, error) {
+	var (
+		st      domain.Stamp
+		counter int64
+	)
+	err := tx.QueryRowContext(ctx, `SELECT wall, counter, replica FROM sync_stamps
+		WHERE entity = ? AND entity_id = ? AND grp = ?`, string(e), id, string(g)).Scan(&st.Wall, &counter, &st.Replica)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Stamp{}, false, nil
+	}
+	if err != nil {
+		return domain.Stamp{}, false, fmt.Errorf("read stamp %s %s %s: %w", e, id, g, err)
+	}
+	if counter < 0 || counter > math.MaxUint32 {
+		return domain.Stamp{}, false, fmt.Errorf("read stamp %s %s %s: invalid counter %d", e, id, g, counter)
+	}
+	st.Counter = uint32(counter)
+	return st, true, nil
+}
+
+// putStamp stores st as the stamp of the register (e, id, g), replacing any earlier one.
+func putStamp(ctx context.Context, tx *sql.Tx, e domain.Entity, id string, g domain.Group, st domain.Stamp) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sync_stamps (entity, entity_id, grp, wall, counter, replica)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (entity, entity_id, grp) DO UPDATE SET
+			wall = excluded.wall, counter = excluded.counter, replica = excluded.replica`,
+		string(e), id, string(g), st.Wall, int64(st.Counter), st.Replica); err != nil {
+		return fmt.Errorf("stamp %s %s %s: %w", e, id, g, err)
 	}
 	return nil
 }
@@ -234,7 +284,7 @@ func linkGroups(ctx context.Context, tx *sql.Tx, p domain.Pair) (map[domain.Grou
 	if err != nil {
 		return nil, fmt.Errorf("read link %s: %w", domain.PairID(p), err)
 	}
-	k, ok := linkKinds[kind]
+	k, ok := domain.ParseLinkKindV1(kind)
 	if !ok {
 		return nil, fmt.Errorf("link %s→%s: unknown kind %q", from, to, kind)
 	}

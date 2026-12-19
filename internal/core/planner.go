@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -88,6 +89,9 @@ type Service struct {
 	remindersDone chan struct{}
 	// reminderCheck caps the reminder scheduler's sleep (see reminders.go).
 	reminderCheck time.Duration
+
+	// eff holds what the graph needs to keep the effective state (effective.go).
+	eff effective
 }
 
 var _ Planner = (*Service)(nil)
@@ -118,6 +122,10 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 	if deleted == nil {
 		deleted = make(map[domain.ID]time.Time)
 	}
+	eff, err := loadEffective(ctx, store)
+	if err != nil {
+		return nil, err
+	}
 	s := &Service{
 		store:    store,
 		clock:    clock,
@@ -136,6 +144,8 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 
 		reminderSubs:  make(map[chan DueReminder]struct{}),
 		reminderCheck: DefaultReminderCheck,
+
+		eff: eff,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -146,6 +156,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 	for _, r := range reminders {
 		s.reminders[r.Task] = r
 	}
+	s.normalize()
 	return s, nil
 }
 
@@ -289,7 +300,7 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 			return Result{}, err
 		}
 	}
-	if cmd.Notes != nil && utf8.RuneCountInString(*cmd.Notes) > domain.MaxNotesLen {
+	if cmd.Notes != nil && !domain.ValidNotes(*cmd.Notes) {
 		return Result{}, fmt.Errorf("%w: notes must have at most %d characters", ErrInvalid, domain.MaxNotesLen)
 	}
 	if utf8.RuneCountInString(cmd.Session) > maxSessionLen {
@@ -1001,10 +1012,78 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 		}
 		m.Upsert = upsert
 	}
+	// A structural step while overrides exist could bring an override back into effect over the
+	// step's own parents or links: then the step also writes every override out (in the store
+	// only, never in its undo step), so its own writes stay effective (ADR 0033).
+	var o own
+	if s.eff.overridden() && s.structural(st) {
+		o = s.ownWrites(st)
+		if s.wouldLose(st, o) {
+			f := s.flush(keys(st.after), keys(st.linksAfter))
+			m.Upsert, m.LinkRemove = append(m.Upsert, f.Upsert...), append(m.LinkRemove, f.LinkRemove...)
+			touched = mergeIDs(touched, taskIDs(f.Upsert))
+		}
+	}
 	changed, removed := s.seriesDiff(m)
-	if err := s.store.Apply(ctx, m); err != nil {
+	stamps, err := s.store.Apply(ctx, m)
+	if err != nil {
 		return ChangeEvent{}, err
 	}
+	s.commit(m, stamps)
+	if s.eff.overridden() {
+		// A write can unblock an override: the effective state is recomputed and every task it
+		// moves joins the event.
+		touched = mergeIDs(touched, slices.Collect(maps.Keys(s.normalize())))
+		if s.lost(o) {
+			// Only a far-future stamp from another replica can out-rank the step's own writes:
+			// write the overrides out after all. The step is committed either way, and memory
+			// stays consistent if this write fails (the overrides then stay in effect).
+			f := s.flush(nil, nil)
+			if stamps, err := s.store.Apply(ctx, f); err == nil {
+				s.commit(f, stamps)
+				touched = mergeIDs(touched, slices.Collect(maps.Keys(s.normalize())))
+			}
+		}
+	}
+	s.kickReminders()
+	if record {
+		s.history.getOrCreate(client).push(st)
+	}
+	return s.announce(client, touched, rel0, m.Remove, changed, removed), nil
+}
+
+// keys returns the keys of m as a set.
+func keys[K comparable, V any](m map[K]V) map[K]bool {
+	out := make(map[K]bool, len(m))
+	for k := range m {
+		out[k] = true
+	}
+	return out
+}
+
+// taskIDs returns the IDs of ts, in order.
+func taskIDs(ts []domain.Task) []domain.ID {
+	out := make([]domain.ID, len(ts))
+	for i, t := range ts {
+		out[i] = t.ID
+	}
+	return out
+}
+
+// mergeIDs returns the sorted union of a and b, each once.
+func mergeIDs(a, b []domain.ID) []domain.ID {
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// commit applies a mutation the store has persisted to the in-memory graph: tasks (through put
+// and remove, so the subtask and deleted indexes stay current), links, reminders and series, with
+// the stamps the store recorded. Memory then holds the stored values of what m writes, so their
+// overrides are dropped; the caller normalizes when needed. Must be called with mu held.
+func (s *Service) commit(m Mutation, stamps Stamps) {
+	s.eff.forget(m)
+	s.eff.stamped(stamps)
 	for _, ts := range [][]domain.Task{m.Insert, m.Upsert} {
 		for _, t := range ts {
 			s.put(t)
@@ -1032,16 +1111,21 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	for _, ser := range m.SeriesUpsert {
 		s.series.set(ser)
 	}
-	s.kickReminders()
-	if record {
-		s.history.getOrCreate(client).push(st)
-	}
-	ev := ChangeEvent{Origin: client, Removed: m.Remove, RemovedSeries: removed}
+}
+
+// announce builds the change event of a committed write on behalf of origin and publishes it:
+// the live tasks in touched and their neighbours whose relations changed since rel0 (affected),
+// the removed tasks, the active series of the upserted tasks plus the changed series, and the
+// removed series. It returns the event with its revision. Must be called with mu held.
+func (s *Service) announce(origin ClientID, touched []domain.ID, rel0 map[domain.ID]Relations,
+	removed []domain.ID, changedSeries []domain.Series, removedSeries []domain.ID,
+) ChangeEvent {
+	ev := ChangeEvent{Origin: origin, Removed: removed, RemovedSeries: removedSeries}
 	ev.Upserted, ev.Relations = s.affected(touched, rel0)
-	ev.Series = s.seriesOf(ev.Upserted, changed...)
+	ev.Series = s.seriesOf(ev.Upserted, changedSeries...)
 	s.publish(ev)
 	ev.Revision = s.revision
-	return ev, nil
+	return ev
 }
 
 // publish bumps the revision, fans the event out and updates the pending count watchers. Must
@@ -1191,7 +1275,7 @@ func canonicalUUID(id domain.ID) bool {
 // validTitle trims title and checks it has 1..domain.MaxTitleLen characters.
 func validTitle(title string) (string, error) {
 	title = strings.TrimSpace(title)
-	if title == "" || utf8.RuneCountInString(title) > domain.MaxTitleLen {
+	if !domain.ValidTitle(title) {
 		return "", fmt.Errorf("%w: title must have 1..%d characters", ErrInvalid, domain.MaxTitleLen)
 	}
 	return title, nil
@@ -1204,7 +1288,7 @@ func validStatusNote(note string) (string, error) {
 	if utf8.RuneCountInString(note) > domain.MaxStatusNoteLen {
 		return "", fmt.Errorf("%w: status note must have at most %d characters", ErrInvalid, domain.MaxStatusNoteLen)
 	}
-	if strings.ContainsAny(note, "\r\n\v\f\u0085\u2028\u2029") {
+	if strings.ContainsAny(note, domain.LineBreaks) {
 		return "", fmt.Errorf("%w: status note must be a single line", ErrInvalid)
 	}
 	return strings.TrimSpace(note), nil

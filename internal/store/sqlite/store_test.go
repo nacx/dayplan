@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -57,10 +58,10 @@ func TestRoundTrip(t *testing.T) {
 	}
 	gone := domain.Task{ID: "g", Day: parent.Day, Rank: "l", Title: "gone", CreatedAt: ts, UpdatedAt: ts}
 
-	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{parent, child, gone}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{parent, child, gone}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"g"}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"g"}}); err != nil {
 		t.Fatal(err)
 	}
 	// The upsert of an existing row updates both flags, the series id, the status note and the
@@ -68,7 +69,7 @@ func TestRoundTrip(t *testing.T) {
 	child.Title, child.CompletedWithParent, child.SeriesID = "renamed", true, "s2"
 	child.StatusNote, child.ReopenPhase = "Ana's review", domain.PhaseWaitingReview
 	parent.Collapsed, parent.SeriesID, parent.StatusNote = true, "", ""
-	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{parent, child}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{parent, child}}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()
@@ -107,7 +108,7 @@ func TestPhaseRoundTrip(t *testing.T) {
 	for id, p := range want {
 		tasks = append(tasks, domain.Task{ID: id, Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: string(id), Phase: p, CreatedAt: ts, UpdatedAt: ts})
 	}
-	if err := s.Apply(ctx, core.Mutation{Insert: tasks}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Insert: tasks}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Load(ctx)
@@ -163,7 +164,7 @@ func TestUndeleteByUpsert(t *testing.T) {
 	s, _ := openTemp(t)
 	tk := domain.Task{ID: "x", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "x", CreatedAt: time.UnixMilli(1), UpdatedAt: time.UnixMilli(1)}
 	for _, m := range []core.Mutation{{Upsert: []domain.Task{tk}}, {Remove: []domain.ID{"x"}}, {Upsert: []domain.Task{tk}}} {
-		if err := s.Apply(ctx, m); err != nil {
+		if _, err := s.Apply(ctx, m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -179,10 +180,10 @@ func TestInsertConflicts(t *testing.T) {
 	ts := time.UnixMilli(1)
 	live := domain.Task{ID: "live", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "live", CreatedAt: ts, UpdatedAt: ts}
 	gone := domain.Task{ID: "gone", Day: live.Day, Rank: "l", Title: "gone", CreatedAt: ts, UpdatedAt: ts}
-	if err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{live, gone}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{live, gone}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"gone"}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"gone"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -192,7 +193,7 @@ func TestInsertConflicts(t *testing.T) {
 		// The conflict rolls back the whole mutation, including the valid insert and upsert.
 		renamed := live
 		renamed.Title = "renamed"
-		err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{fresh, dup}, Upsert: []domain.Task{renamed}})
+		_, err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{fresh, dup}, Upsert: []domain.Task{renamed}})
 		if !errors.Is(err, core.ErrConflict) {
 			t.Fatalf("Insert(%s) err = %v, want ErrConflict", dup.ID, err)
 		}
@@ -216,7 +217,7 @@ func TestDeleteThenUpsertRoundTrip(t *testing.T) {
 		PostponeCount: 3, CreatedAt: ts.Add(-time.Hour), UpdatedAt: ts, CompletedAt: ts,
 	}
 	for _, m := range []core.Mutation{{Insert: []domain.Task{tk}}, {Remove: []domain.ID{"x"}}, {Upsert: []domain.Task{tk}}} {
-		if err := s.Apply(ctx, m); err != nil {
+		if _, err := s.Apply(ctx, m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -237,7 +238,7 @@ func seedTasks(t *testing.T, s *Store, ids ...domain.ID) {
 	for _, id := range ids {
 		tasks = append(tasks, domain.Task{ID: id, Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: string(id), CreatedAt: ts, UpdatedAt: ts})
 	}
-	if err := s.Apply(context.Background(), core.Mutation{Insert: tasks}); err != nil {
+	if _, err := s.Apply(context.Background(), core.Mutation{Insert: tasks}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -265,7 +266,7 @@ func TestLinksRoundTrip(t *testing.T) {
 	seedTasks(t, s, "a", "b", "c")
 	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
 	cb := domain.Link{Prereq: "c", Dependent: "b", Kind: domain.LinkDependsOn}
-	if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{ab, cb}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{ab, cb}}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()
@@ -281,7 +282,7 @@ func TestLinksRoundTrip(t *testing.T) {
 	}
 
 	// Removing is by pair, whatever the order; removing an absent link is not an error.
-	if err := s2.Apply(ctx, core.Mutation{LinkRemove: []domain.Pair{domain.PairOf("b", "a"), domain.PairOf("a", "c")}}); err != nil {
+	if _, err := s2.Apply(ctx, core.Mutation{LinkRemove: []domain.Pair{domain.PairOf("b", "a"), domain.PairOf("a", "c")}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadLinks(t, s2); len(got) != 1 || got[cb.Pair()] != cb {
@@ -296,7 +297,7 @@ func TestLinkUpsertReplacesPair(t *testing.T) {
 	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
 	ba := domain.Link{Prereq: "b", Dependent: "a", Kind: domain.LinkDependsOn}
 	for _, l := range []domain.Link{ab, ba} {
-		if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{l}}); err != nil {
+		if _, err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{l}}); err != nil {
 			t.Fatal(err)
 		}
 		if got := loadLinks(t, s); len(got) != 1 || got[l.Pair()] != l {
@@ -305,7 +306,7 @@ func TestLinkUpsertReplacesPair(t *testing.T) {
 	}
 
 	// Removes run before upserts, so a mutation can remove and recreate the same pair.
-	if err := s.Apply(ctx, core.Mutation{LinkRemove: []domain.Pair{ab.Pair()}, LinkUpsert: []domain.Link{ab}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{LinkRemove: []domain.Pair{ab.Pair()}, LinkUpsert: []domain.Link{ab}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadLinks(t, s); len(got) != 1 || got[ab.Pair()] != ab {
@@ -319,7 +320,7 @@ func TestSelfLinkRejected(t *testing.T) {
 	seedTasks(t, s, "a", "b")
 	ok := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
 	self := domain.Link{Prereq: "a", Dependent: "a", Kind: domain.LinkBlocks}
-	if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{ok, self}}); err == nil {
+	if _, err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{ok, self}}); err == nil {
 		t.Fatal("Apply with a self link succeeded")
 	}
 	// The whole mutation is rolled back.
@@ -333,10 +334,10 @@ func TestLinksKeptAcrossSoftDelete(t *testing.T) {
 	s, _ := openTemp(t)
 	seedTasks(t, s, "a", "b")
 	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
-	if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{ab}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{ab}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"a"}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"a"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadLinks(t, s); len(got) != 1 || got[ab.Pair()] != ab {
@@ -348,7 +349,7 @@ func TestLoadLinksUnknownKind(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
 	seedTasks(t, s, "a", "b")
-	if err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{{Prereq: "a", Dependent: "b"}}}); err == nil {
+	if _, err := s.Apply(ctx, core.Mutation{LinkUpsert: []domain.Link{{Prereq: "a", Dependent: "b"}}}); err == nil {
 		t.Error("Apply with an invalid link kind succeeded")
 	}
 	// Bypass the CHECK constraint to simulate a kind written by a newer version.
@@ -385,11 +386,11 @@ func TestRemindersRoundTrip(t *testing.T) {
 	s, path := openTemp(t)
 	seedTasks(t, s, "a", "b", "c")
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	if err := s.Apply(ctx, core.Mutation{ReminderUpsert: []domain.Reminder{{Task: "a", At: at}, {Task: "b", At: at.Add(time.Hour)}}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{ReminderUpsert: []domain.Reminder{{Task: "a", At: at}, {Task: "b", At: at.Add(time.Hour)}}}); err != nil {
 		t.Fatal(err)
 	}
 	// Replace a's, delete b's task (soft), and remove c's (absent: not an error).
-	if err := s.Apply(ctx, core.Mutation{
+	if _, err := s.Apply(ctx, core.Mutation{
 		Remove:         []domain.ID{"b"},
 		ReminderUpsert: []domain.Reminder{{Task: "a", At: at.Add(2 * time.Hour)}},
 		ReminderRemove: []domain.ID{"c"},
@@ -408,7 +409,7 @@ func TestRemindersRoundTrip(t *testing.T) {
 		t.Errorf("LoadReminders = %v, want a at %v and the deleted task b at %v", got, at.Add(2*time.Hour), at.Add(time.Hour))
 	}
 
-	if err := s2.Apply(ctx, core.Mutation{ReminderRemove: []domain.ID{"a"}}); err != nil {
+	if _, err := s2.Apply(ctx, core.Mutation{ReminderRemove: []domain.ID{"a"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadReminders(t, s2); len(got) != 1 || !got["b"].Equal(at.Add(time.Hour)) {
@@ -416,7 +417,7 @@ func TestRemindersRoundTrip(t *testing.T) {
 	}
 
 	// Removes run before upserts, so a mutation can remove and set the same task's reminder.
-	if err := s2.Apply(ctx, core.Mutation{ReminderRemove: []domain.ID{"b"}, ReminderUpsert: []domain.Reminder{{Task: "b", At: at}}}); err != nil {
+	if _, err := s2.Apply(ctx, core.Mutation{ReminderRemove: []domain.ID{"b"}, ReminderUpsert: []domain.Reminder{{Task: "b", At: at}}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadReminders(t, s2); len(got) != 1 || !got["b"].Equal(at) {
@@ -430,7 +431,7 @@ func TestReminderRollsBackWithMutation(t *testing.T) {
 	seedTasks(t, s, "a")
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	dup := domain.Task{ID: "a", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "dup", CreatedAt: at, UpdatedAt: at}
-	err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{dup}, ReminderUpsert: []domain.Reminder{{Task: "a", At: at}}})
+	_, err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{dup}, ReminderUpsert: []domain.Reminder{{Task: "a", At: at}}})
 	if !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("Apply err = %v, want ErrConflict", err)
 	}
@@ -638,7 +639,7 @@ func TestSeriesRoundTrip(t *testing.T) {
 		{ID: "weeks", Rule: domain.Rule{Cadence: domain.CadenceEveryNWeeks, N: 52}, Anchor: anchor, Open: "e"},
 		{ID: "monthly", Rule: domain.Rule{Cadence: domain.CadenceMonthly, DayOfMonth: 31}, Anchor: domain.NewDay(2027, 1, 31), Open: "f"},
 	}
-	if err := s.Apply(ctx, core.Mutation{SeriesUpsert: want}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{SeriesUpsert: want}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()
@@ -664,11 +665,11 @@ func TestSeriesUpsertReplacesAndRemove(t *testing.T) {
 	s, _ := openTemp(t)
 	first := domain.Series{ID: "s", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Anchor: domain.NewDay(2026, 12, 1), Open: "a"}
 	other := domain.Series{ID: "o", Rule: domain.Rule{Cadence: domain.CadenceWeekdays}, Anchor: domain.NewDay(2026, 12, 1), Open: "o"}
-	if err := s.Apply(ctx, core.Mutation{SeriesUpsert: []domain.Series{first, other}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{SeriesUpsert: []domain.Series{first, other}}); err != nil {
 		t.Fatal(err)
 	}
 	changed := domain.Series{ID: "s", Rule: domain.Rule{Cadence: domain.CadenceEveryNWeeks, N: 2}, Anchor: domain.NewDay(2026, 12, 8), Open: "b"}
-	if err := s.Apply(ctx, core.Mutation{SeriesUpsert: []domain.Series{changed}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{SeriesUpsert: []domain.Series{changed}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadSeries(t, s); len(got) != 2 || got["s"] != changed || got["o"] != other {
@@ -676,7 +677,7 @@ func TestSeriesUpsertReplacesAndRemove(t *testing.T) {
 	}
 
 	// Removing an absent row is not an error.
-	if err := s.Apply(ctx, core.Mutation{SeriesRemove: []domain.ID{"s", "absent"}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{SeriesRemove: []domain.ID{"s", "absent"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadSeries(t, s); len(got) != 1 || got["o"] != other {
@@ -684,7 +685,7 @@ func TestSeriesUpsertReplacesAndRemove(t *testing.T) {
 	}
 
 	// Removes run before upserts, so a mutation can remove and recreate the same row.
-	if err := s.Apply(ctx, core.Mutation{SeriesRemove: []domain.ID{"s"}, SeriesUpsert: []domain.Series{first}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{SeriesRemove: []domain.ID{"s"}, SeriesUpsert: []domain.Series{first}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadSeries(t, s); len(got) != 2 || got["s"] != first {
@@ -698,7 +699,7 @@ func TestSeriesWriteRollsBack(t *testing.T) {
 	ok := domain.Series{ID: "ok", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Anchor: domain.NewDay(2026, 12, 1), Open: "a"}
 	bad := domain.Series{ID: "bad", Rule: domain.Rule{Cadence: domain.CadenceEveryNDays, N: 366}, Anchor: domain.NewDay(2026, 12, 1), Open: "b"}
 	tk := domain.Task{ID: "a", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "a", SeriesID: "ok", CreatedAt: time.UnixMilli(1), UpdatedAt: time.UnixMilli(1)}
-	if err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{tk}, SeriesUpsert: []domain.Series{ok, bad}}); err == nil {
+	if _, err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{tk}, SeriesUpsert: []domain.Series{ok, bad}}); err == nil {
 		t.Fatal("Apply with an out-of-range series succeeded")
 	}
 	if got := loadSeries(t, s); len(got) != 0 {
@@ -739,7 +740,7 @@ func TestInsertChildSortingBeforeParent(t *testing.T) {
 	ts := time.UnixMilli(1)
 	parent := domain.Task{ID: "z", Day: domain.NewDay(2026, 12, 1), Rank: "V", Title: "parent", SeriesID: "s", CreatedAt: ts, UpdatedAt: ts}
 	child := domain.Task{ID: "a", ParentID: "z", Day: parent.Day, Rank: "V", Title: "child", CreatedAt: ts, UpdatedAt: ts}
-	if err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{parent, child}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Insert: []domain.Task{parent, child}}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Load(ctx)
@@ -752,7 +753,7 @@ func TestLoadDeleted(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
 	seedTasks(t, s, "a", "b")
-	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"a"}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"a"}}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.LoadDeleted(ctx)
@@ -764,10 +765,113 @@ func TestLoadDeleted(t *testing.T) {
 	}
 	// Upserting a deleted task brings it back: it is no longer deleted.
 	back := domain.Task{ID: "a", Day: domain.NewDay(2026, 12, 2), Rank: "V", Title: "a", CreatedAt: time.UnixMilli(5), UpdatedAt: time.UnixMilli(5)}
-	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{back}}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{back}}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err = s.LoadDeleted(ctx); err != nil || len(got) != 0 {
 		t.Errorf("after the upsert: LoadDeleted = %v, %v; want none", got, err)
+	}
+}
+
+// rowsOf returns every row of query as strings, for comparing tables across a migration.
+func rowsOf(t *testing.T, db *sql.DB, query string) []string {
+	t.Helper()
+	rows, err := db.Query(query)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	defer func() { _ = rows.Close() }()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, fmt.Sprint(vals...))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Migration 0008 rebuilds tasks, task_links and reminders without foreign keys and keeps every
+// row and column, the indexes and the self-link trigger, and adds sync_held.
+func TestMigration0008DropsForeignKeys(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "dayplan.db")
+	openAtVersion(t, path, 7)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO tasks (id, parent_id, day, rank, title, notes, priority, phase, postpone_count, created_at,
+			updated_at, completed_at, deleted_at, collapsed, completed_with_parent, series_id, status_note, reopen_phase)
+		VALUES ('p', NULL, '2026-12-19', 'V', 'Parent', 'n', 2, 2, 1, 10, 11, 12, NULL, 1, 0, 's', 'note', 1),
+			('c', 'p', '2026-12-19', 'k', 'Child', '', 0, 2, 0, 20, 21, 22, NULL, 0, 1, NULL, '', 0),
+			('g', NULL, '2026-12-18', 'm', 'Gone', '', 0, 0, 0, 30, 31, NULL, 32, 0, 0, NULL, '', 0)`,
+		`INSERT INTO task_links (from_id, to_id, kind, present) VALUES ('p', 'g', 'blocks', 1), ('c', 'g', 'depends_on', 0)`,
+		`INSERT INTO reminders (task_id, remind_at, present) VALUES ('p', 100, 1), ('g', 200, 0)`,
+		`INSERT INTO series (id, cadence, weekdays, n, day_of_month, anchor_day, open_id, present)
+		VALUES ('s', 1, 0, 0, 0, '2026-12-19', 'p', 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	queries := []string{
+		`SELECT id, parent_id, day, rank, title, notes, priority, phase, postpone_count, created_at, updated_at,
+			completed_at, deleted_at, collapsed, completed_with_parent, series_id, status_note, reopen_phase FROM tasks ORDER BY id`,
+		`SELECT from_id, to_id, kind, present FROM task_links ORDER BY from_id`,
+		`SELECT task_id, remind_at, present FROM reminders ORDER BY task_id`,
+		`SELECT id, open_id, present FROM series`,
+		`SELECT entity, entity_id, grp, wall, counter, replica FROM sync_stamps ORDER BY entity, entity_id, grp`,
+		`SELECT seq, entity, entity_id, grp, value FROM sync_outbox ORDER BY seq`,
+	}
+	var before [][]string
+	for _, q := range queries {
+		before = append(before, rowsOf(t, db, q))
+	}
+	_ = db.Close()
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	for i, q := range queries {
+		if got := rowsOf(t, s.db, q); !slices.Equal(got, before[i]) {
+			t.Errorf("%s\n after 0008: %v\nbefore: %v", q, got, before[i])
+		}
+	}
+	for _, table := range []string{"tasks", "task_links", "reminders"} {
+		if fks := rowsOf(t, s.db, "SELECT * FROM pragma_foreign_key_list('"+table+"')"); len(fks) != 0 {
+			t.Errorf("%s keeps foreign keys %v", table, fks)
+		}
+	}
+	for _, name := range []string{"tasks_live_day", "task_links_pair", "task_links_no_self", "sync_held"} {
+		var n int
+		if err := s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name = ?", name).Scan(&n); err != nil || n != 1 {
+			t.Errorf("%s: %d in sqlite_master (%v), want 1", name, n, err)
+		}
+	}
+	if _, err := s.db.Exec("INSERT INTO task_links (from_id, to_id, kind) VALUES ('x', 'x', 'blocks')"); err == nil {
+		t.Error("a self link was stored after 0008")
+	}
+	if _, err := s.db.Exec("INSERT INTO task_links (from_id, to_id, kind) VALUES ('g', 'p', 'depends_on')"); err == nil {
+		t.Error("a second link on the pair (p, g) was stored after 0008")
+	}
+	// A link to a task this replica doesn't have is now storable.
+	if _, err := s.db.Exec("INSERT INTO task_links (from_id, to_id, kind) VALUES ('p', 'elsewhere', 'blocks')"); err != nil {
+		t.Errorf("a link to an unknown task: %v", err)
 	}
 }

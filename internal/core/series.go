@@ -243,7 +243,49 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) 
 	moved.Open = next.ID
 	st.seriesBefore = map[domain.ID]*domain.Series{ser.ID: &ser}
 	st.seriesAfter = map[domain.ID]*domain.Series{ser.ID: &moved}
-	return st, nil
+	return s.reviveLinks(st), nil
+}
+
+// reviveLinks returns st with every stored link of a task it brings back (st.revive) that would
+// close a cycle of live Blocks links unlinked: the revived links are taken in pair order and each
+// is added to the state after st unless it closes a cycle, so generation never fails on a link
+// another client added while the occurrence was deleted
+// (docs/adr/0033-remote-merge-and-effective-state.md). Must be called with mu held.
+func (s *Service) reviveLinks(st step) step {
+	var pairs []domain.Pair
+	for id := range st.revive {
+		for p := range s.links.byTask[id] {
+			if _, written := st.linksAfter[p]; !written {
+				pairs = append(pairs, p)
+			}
+		}
+	}
+	if len(pairs) == 0 {
+		return st
+	}
+	slices.SortFunc(pairs, comparePairs)
+	pairs = slices.Compact(pairs)
+	if st.linksAfter == nil {
+		st.linksBefore = make(map[domain.Pair]*domain.Link)
+		st.linksAfter = make(map[domain.Pair]*domain.Link)
+	}
+	// Start with every revived link out, then put them back one by one.
+	for _, p := range pairs {
+		l, _ := s.links.get(p)
+		st.linksBefore[p], st.linksAfter[p] = &l, nil
+	}
+	closes := s.closesAfter(st)
+	for _, p := range pairs {
+		l := *st.linksBefore[p]
+		st.linksAfter[p] = &l
+		if closes(p) {
+			st.linksAfter[p] = nil // unlinked: written as not present
+			continue
+		}
+		delete(st.linksBefore, p) // unchanged: not part of the step
+		delete(st.linksAfter, p)
+	}
+	return st
 }
 
 // occurrenceID returns the ID of a task generate creates whose derived ID is derived
@@ -350,8 +392,14 @@ func (s *Service) checkSeries(st step) error {
 		_, ok := s.series.active(id)
 		return ok
 	}
+	// A violation a merge left in memory never fails a step that didn't create it
+	// (docs/adr/0033-remote-merge-and-effective-state.md): each rule is judged per task or series.
 	for id, t := range st.after {
 		if t != nil && t.ParentID != "" && t.SeriesID != "" && active(t.SeriesID) {
+			_, activeNow := s.series.active(t.SeriesID)
+			if cur, ok := s.tasks[id]; ok && cur.ParentID != "" && cur.SeriesID == t.SeriesID && activeNow {
+				continue
+			}
 			return fmt.Errorf("%w: task %q of a repeating series can't be a subtask", ErrPrecondition, id)
 		}
 	}
@@ -366,16 +414,17 @@ func (s *Service) checkSeries(st step) error {
 				open = *t
 			}
 		}
-		switch {
-		case !live:
-			return fmt.Errorf("%w: the open occurrence %q of series %q is deleted",
-				ErrPrecondition, ser.Open, id)
-		case open.ParentID != "":
-			return fmt.Errorf("%w: the open occurrence %q of series %q is a subtask",
-				ErrPrecondition, ser.Open, id)
-		case open.SeriesID != id:
-			return fmt.Errorf("%w: the open occurrence %q of series %q repeats in series %q",
-				ErrPrecondition, ser.Open, id, open.SeriesID)
+		err := openViolation(id, ser.Open, open, live)
+		if err != nil {
+			if cur, ok := s.series.active(id); ok {
+				now, nowLive := s.tasks[cur.Open]
+				if openViolation(id, cur.Open, now, nowLive) != nil {
+					err = nil
+				}
+			}
+		}
+		if err != nil {
+			return err
 		}
 		if _, ok := s.series.active(id); !ok {
 			if err := s.checkMembers(st, id); err != nil {
@@ -410,6 +459,21 @@ func (s *Service) checkMembers(st step, id domain.ID) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// openViolation reports ErrPrecondition when the open occurrence open (task id openID, live or
+// not) of series id breaks a series rule: it must be live, top-level and in series id.
+func openViolation(id, openID domain.ID, open domain.Task, live bool) error {
+	switch {
+	case !live:
+		return fmt.Errorf("%w: the open occurrence %q of series %q is deleted", ErrPrecondition, openID, id)
+	case open.ParentID != "":
+		return fmt.Errorf("%w: the open occurrence %q of series %q is a subtask", ErrPrecondition, openID, id)
+	case open.SeriesID != id:
+		return fmt.Errorf("%w: the open occurrence %q of series %q repeats in series %q",
+			ErrPrecondition, openID, id, open.SeriesID)
 	}
 	return nil
 }

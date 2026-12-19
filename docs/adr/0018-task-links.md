@@ -17,7 +17,8 @@
 # 18. Task links: live-derived relations on reads
 
 **Status:** accepted (2026-12-02), refines [0011](0011-api-pagination-and-intent-rpcs.md) and
-[0013](0013-undo-steps.md); amended by [0025](0025-status-notes-and-reopen-restore.md): a task whose status is Blocked is blocked too
+[0013](0013-undo-steps.md); amended by [0025](0025-status-notes-and-reopen-restore.md): a task whose status is Blocked is blocked too; amended by [0033](0033-remote-merge-and-effective-state.md): cycle checks run on the effective
+links, and generation writes a revived link that would close a cycle as absent
 
 **Context.** Tasks can wait on other tasks: a hard "blocked by" link or a soft "depends on" link.
 Blocked is derived, a hard link must never close a cycle, and a deleted task's links must be
@@ -51,6 +52,13 @@ at most 20 results and nobody pages through them.
 - **Bounded type-ahead (refines 0011).** A query capped at a small fixed number of results
   (≤ 20) that nobody pages through is not list-like. It takes a bounded `page_size` (clamped,
   never rejected) and no page token. `SearchLinkCandidates` is the first one.
+
+*(Amended by ADR 0033: after a merge, the stored links may form a Blocks cycle. The graph holds
+the effective links: taken oldest link stamp first, a link that would close a cycle with those
+kept so far is absent from every read and check, and a command that writes its pair stores its
+value explicitly. When generation brings a deleted occurrence back, each of its stored links that
+would close a cycle is unlinked in the same step, so completing an occurrence never fails on a link
+another client added meanwhile; undoing a delete still fails on such a cycle, as before.)*
 
 **Consequences.** Every command response, undo, redo and change event can carry tasks the command
 didn't write (both ends of a link, dependents of a completed task), and clients upsert them like

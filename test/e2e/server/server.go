@@ -349,14 +349,14 @@ type faultStore struct {
 func (f *faultStore) failNext(n int64) { f.failing.Store(n) }
 
 // Apply fails while failures are pending, and otherwise writes through.
-func (f *faultStore) Apply(ctx context.Context, m core.Mutation) error {
+func (f *faultStore) Apply(ctx context.Context, m core.Mutation) (core.Stamps, error) {
 	for {
 		n := f.failing.Load()
 		if n <= 0 {
 			return f.Store.Apply(ctx, m)
 		}
 		if f.failing.CompareAndSwap(n, n-1) {
-			return errInjected
+			return nil, errInjected
 		}
 	}
 }

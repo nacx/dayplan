@@ -28,7 +28,7 @@ import (
 // generating: P (yesterday, done) generated O (today, with a subtask), both under random IDs, and
 // O is the open occurrence of P's series. It then restarts the replica, as the upgrade does, and
 // returns the series and O's and its subtask's IDs.
-func legacySeries(t *testing.T, r replica) (sid, o, sub string) {
+func legacySeries(t *testing.T, r *harness.Replica) (sid, o, sub string) {
 	t.Helper()
 	c := r.Client()
 	p := harness.Add(t, c, seed, "Water plants", harness.DayOffset(-1))
@@ -66,7 +66,7 @@ func legacySeries(t *testing.T, r replica) (sid, o, sub string) {
 	if len(m.Upsert) != 2 || len(m.SeriesUpsert) != 1 {
 		t.Fatalf("fixture: legacy mutation %+v, want P, O and the series", m)
 	}
-	if err := r.Store().Apply(ctx, m); err != nil {
+	if _, err := r.Store().Apply(ctx, m); err != nil {
 		t.Fatalf("Apply(legacy state): %v", err)
 	}
 	r.Restart(t)
@@ -77,7 +77,7 @@ func legacySeries(t *testing.T, r replica) (sid, o, sub string) {
 // ID, completing O after the upgrade keeps O's and every other existing task's ID, and gives O's
 // successor (and its subtask copy) the derived ID.
 func TestAC11_PreExistingDataKeepsItsIDs(t *testing.T) {
-	r := newReplica(t)
+	r := harness.NewReplica(t, harness.Now)
 	sid, o, sub := legacySeries(t, r)
 	c := r.Client()
 	before := all(t, c)

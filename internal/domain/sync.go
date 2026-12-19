@@ -40,9 +40,20 @@ func (s Stamp) Compare(o Stamp) int {
 	return cmp.Compare(s.Replica, o.Replica)
 }
 
-// MaxSkew is how far ahead of the local wall clock a received stamp may be before it is clamped,
-// so a device with a wrong clock can't win every conflict for years.
+// MaxSkew is how far ahead of the local wall clock the clock may move: a received stamp further
+// ahead is stored as received, but the clock stops at now+MaxSkew, so a device with a wrong clock
+// can't drag every replica's stamps years ahead.
 const MaxSkew = 24 * time.Hour
+
+// MaxStampWall is the latest wall time a stamp may carry: the end of LastDay, in Unix
+// milliseconds (docs/adr/0033-remote-merge-and-effective-state.md).
+var MaxStampWall = time.Date(LastDay.Year, LastDay.Month, LastDay.Day, 23, 59, 59, 999_000_000, time.UTC).UnixMilli()
+
+// ValidStamp reports whether s may be stored and sent: its wall time is in 1..MaxStampWall. One
+// rule for received and issued stamps: a replica never issues a stamp its peers would reject, so a
+// local write whose stamp above a stored one would be invalid (another device wrote that register
+// at the very limit) is refused instead of splitting the register across replicas.
+func ValidStamp(s Stamp) bool { return s.Wall > 0 && s.Wall <= MaxStampWall }
 
 // HLC is a hybrid logical clock (ADR 0029). It is a value: Tick and Receive return the next
 // state, so a caller adopts it only once the writes it stamped are committed.
@@ -75,19 +86,44 @@ func (c HLC) Tick(now time.Time) (HLC, Stamp) {
 	return HLC{last: next}, next
 }
 
-// Receive returns the clock after observing remote, and remote as the caller must store it:
-// clamped to Wall = now (counter and replica kept) when remote.Wall is more than MaxSkew after
-// now. The clock's next Tick is greater than the returned stamp.
-func (c HLC) Receive(remote Stamp, now time.Time) (HLC, Stamp) {
-	if limit := now.Add(MaxSkew).UnixMilli(); remote.Wall > limit {
-		remote.Wall = now.UnixMilli()
+// Receive returns the clock after observing remote: past remote's (Wall, Counter), so the next
+// Tick is greater than it, but never past (now+MaxSkew, 0). The caller stores remote as received
+// (so every replica decides each merge alike); only the clock is capped, so a device with a wrong
+// clock can't drag this replica's stamps years ahead (docs/adr/0033-remote-merge-and-effective-state.md).
+func (c HLC) Receive(remote Stamp, now time.Time) HLC { return c.adopt(remote, now) }
+
+// TickAbove returns the clock after issuing a local stamp for a group whose stored stamp is floor
+// (the zero Stamp when none), and that stamp. The stamp is Tick's when that is greater than
+// floor, else (floor.Wall, floor.Counter+1, this replica), carrying into Wall when the counter is
+// spent, so a local write always wins over the value it replaces. The clock adopts the stamp only
+// up to (now+MaxSkew, 0), like Receive.
+func (c HLC) TickAbove(now time.Time, floor Stamp) (HLC, Stamp) {
+	c, st := c.Tick(now)
+	if st.Compare(floor) > 0 {
+		return c, st
 	}
-	// Keep this replica's ID: only the (Wall, Counter) position moves past the remote stamp, so
-	// the next Tick is greater than it whatever the replica IDs.
-	if c.last.Wall < remote.Wall || (c.last.Wall == remote.Wall && c.last.Counter < remote.Counter) {
-		c.last.Wall, c.last.Counter = remote.Wall, remote.Counter
+	st = Stamp{Wall: floor.Wall, Counter: floor.Counter + 1, Replica: c.last.Replica}
+	if floor.Counter == math.MaxUint32 {
+		st.Wall, st.Counter = floor.Wall+1, 0
+		if floor.Wall == math.MaxInt64 {
+			// Saturate rather than wrap below the floor. Received stamps are bounded by
+			// MaxStampWall, so only a corrupt stored stamp gets here.
+			st.Wall, st.Counter = math.MaxInt64, math.MaxUint32
+		}
 	}
-	return c, remote
+	return c.adopt(st, now), st
+}
+
+// adopt returns the clock moved past s's (Wall, Counter), capped at (now+MaxSkew, 0). It keeps
+// this replica's ID, so the next Tick is greater than s whatever the replica IDs.
+func (c HLC) adopt(s Stamp, now time.Time) HLC {
+	if limit := now.Add(MaxSkew).UnixMilli(); s.Wall > limit {
+		s.Wall, s.Counter = limit, 0
+	}
+	if c.last.Wall < s.Wall || (c.last.Wall == s.Wall && c.last.Counter < s.Counter) {
+		c.last.Wall, c.last.Counter = s.Wall, s.Counter
+	}
+	return c
 }
 
 // Entity is a synced entity type.

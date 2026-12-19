@@ -234,6 +234,14 @@ func (s *Service) checkTree(st step) error {
 		t, ok := s.tasks[id]
 		return t, ok
 	}
+	// merged reports whether subtask c is open under its done parent in memory already: a
+	// violation a merge left (docs/adr/0033-remote-merge-and-effective-state.md) never fails a
+	// step that didn't create it.
+	merged := func(c domain.Task) bool {
+		cur, ok := s.tasks[c.ID]
+		p, pok := s.tasks[c.ParentID]
+		return ok && pok && cur.ParentID == c.ParentID && p.Done() && !cur.Done()
+	}
 	var parents map[domain.ID]bool // the changed tasks that are live in memory and have children
 	for id, t := range st.after {
 		cur, live := s.tasks[id]
@@ -241,7 +249,7 @@ func (s *Service) checkTree(st step) error {
 			continue
 		}
 		if t != nil && t.ParentID != "" {
-			if err := checkChild(*t, at); err != nil {
+			if err := checkChild(*t, at, merged); err != nil {
 				return err
 			}
 		}
@@ -258,7 +266,7 @@ func (s *Service) checkTree(st step) error {
 	for id := range parents {
 		for c := range s.subtasks[id] {
 			if c, live := at(c); live && c.ParentID != "" {
-				if err := checkChild(c, at); err != nil {
+				if err := checkChild(c, at, merged); err != nil {
 					return err
 				}
 			}
@@ -268,8 +276,9 @@ func (s *Service) checkTree(st step) error {
 }
 
 // checkChild reports ErrPrecondition unless the subtask c, in the state after a step that at
-// reads, sits under a live, top-level, same-day parent that is not done while c is open.
-func checkChild(c domain.Task, at func(domain.ID) (domain.Task, bool)) error {
+// reads, sits under a live, top-level, same-day parent that is not done while c is open. An open
+// subtask under a done parent passes when merged reports the pair is so in memory already.
+func checkChild(c domain.Task, at func(domain.ID) (domain.Task, bool), merged func(domain.Task) bool) error {
 	p, live := at(c.ParentID)
 	switch {
 	case !live:
@@ -278,7 +287,7 @@ func checkChild(c domain.Task, at func(domain.ID) (domain.Task, bool)) error {
 		return fmt.Errorf("%w: task %q would be a subtask of subtask %q", ErrPrecondition, c.ID, p.ID)
 	case p.Day != c.Day:
 		return fmt.Errorf("%w: subtask %q is not on the day of its parent %q", ErrPrecondition, c.ID, p.ID)
-	case p.Done() && !c.Done():
+	case p.Done() && !c.Done() && !merged(c):
 		return fmt.Errorf("%w: subtask %q is open under the done task %q", ErrPrecondition, c.ID, p.ID)
 	}
 	return nil

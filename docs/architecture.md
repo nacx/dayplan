@@ -61,7 +61,7 @@ Each seam has one implementation today; the interface exists because a second is
 |---|---|---|---|
 | Consumers → app | `dayplan.v1.PlannerService` | Connect handler inside the Wails asset server | the same handler on a real HTTP server (phone/web UI, CLI, REST via Vanguard) |
 | Adapter → core | `core.Planner` | `core.Service` | — |
-| Core → persistence | `core.Store` (incl. the sync outbox) | SQLite, sync-capable (ADR 0032) | remote store |
+| Core → persistence | `core.Store` (incl. the sync outbox and `Merge`) | SQLite, sync-capable (ADR 0032, 0033) | remote store |
 | Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
 | Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |
 | Core → consumers (due reminders) | `Planner.WatchReminders` → `DueReminder` | streamed by `WatchReminders`; read by `notify` | same |
@@ -123,7 +123,23 @@ acknowledges it. `Store.Apply` records them in the mutation's transaction: it re
 it touches before and after writing, and stamps only the groups whose value changed. Group
 values are encoded by the frozen, versioned `domain.…GroupsV1` functions. A migration may run a
 Go seed step in its transaction (0007 creates the replica and queues every existing group); a
-shipped seed is frozen like its SQL.
+shipped seed is frozen like its SQL. A local write is stamped above its group's stored stamp
+(`HLC.TickAbove`), and `Apply` returns the stamps it recorded.
+
+**Remote merge and effective state** (ADR 0033). Other replicas' group writes enter through
+`Service.ApplyRemote`: it validates the whole batch (`checkWrite`, the strict `domain` V1
+decoders, `domain.CheckTask`), then `Store.Merge` keeps per register the write with the higher
+stamp, writes it onto the row and never onto the outbox. What can't go on a row waits in
+`sync_held`: groups of an entity that isn't complete yet (a task needs `alive`, `position` and
+`title`), unknown entities or groups, and newer schema versions. Received stamps are stored as
+received; the clock moves past them but at most to the wall clock + 24 h. Migration 0008 dropped
+the foreign keys of `tasks`, `task_links` and `reminders`, since merged rows may point at tasks
+this replica doesn't have yet. The core's graph holds the **effective state**: stored parents and
+Blocks links that would break a tree or cycle invariant are overridden, taken oldest stamp first
+(`domain.IgnoredParents`, `domain.AbsentLinks`), and `core/effective.go` keeps the overridden
+stored values and the stamps. Checks never fail a command for a violation a merge left; a
+structural command whose own write an override would out-rank writes the overrides out (store
+only, never undo history). `updated_at` and `deleted_at` are replica-local, not synced.
 
 Rules (in `domain` and `core`, unit-tested):
 - **Carry-over.** Unfinished tasks from past days show on today until done (`domain.Task.InRange`).

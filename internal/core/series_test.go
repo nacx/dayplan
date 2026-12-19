@@ -791,7 +791,7 @@ type insertLog struct {
 	inserts [][]domain.ID
 }
 
-func (l *insertLog) Apply(ctx context.Context, m Mutation) error {
+func (l *insertLog) Apply(ctx context.Context, m Mutation) (Stamps, error) {
 	l.inserts = append(l.inserts, ids(m.Insert))
 	return l.memStore.Apply(ctx, m)
 }
@@ -1222,4 +1222,49 @@ func TestUndoRedoChecksSeries(t *testing.T) {
 		wantFail(t, "redo", err, "repeating series")
 		assertTasks(t, s, store, tasks)
 	})
+}
+
+// AC-26 (occurrence-ids PRAC-1): a deleted successor's stored link (made by another client) that
+// closes a Blocks cycle when generation brings it back is unlinked in the same step, so the
+// completion succeeds; undo restores it.
+func TestGenerateReviveUnlinksCycleClosingLink(t *testing.T) {
+	ctx := context.Background()
+	_, store := generateFixture(t)
+	store.deleted[gen1] = domain.Task{ID: gen1, Day: today, Rank: "a", SeriesID: "s1", CreatedAt: now.Add(-time.Hour)}
+	// gen1 blocks later, later blocks plain: plain blocks gen1 (a copy of plain blocks open) closes it.
+	stale := domain.Link{Prereq: gen1, Dependent: "later", Kind: domain.LinkBlocks}
+	chain := domain.Link{Prereq: "later", Dependent: srPlain, Kind: domain.LinkBlocks}
+	blocks := domain.Link{Prereq: srPlain, Dependent: srOpen, Kind: domain.LinkBlocks}
+	for _, l := range []domain.Link{stale, chain, blocks} {
+		store.links[l.Pair()] = l
+	}
+	s := newService(t, store)
+
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatalf("CompleteTask: %v, want the revive to succeed", err)
+	}
+	copied := domain.Link{Prereq: srPlain, Dependent: gen1, Kind: domain.LinkBlocks}
+	assertLinks(t, s, store, chain, blocks, copied)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertLinks(t, s, store, stale, chain, blocks)
+}
+
+// A revived link that closes no cycle stays, and isn't part of the step.
+func TestGenerateReviveKeepsHarmlessLink(t *testing.T) {
+	ctx := context.Background()
+	_, store := generateFixture(t)
+	store.deleted[gen1] = domain.Task{ID: gen1, Day: today, Rank: "a", SeriesID: "s1", CreatedAt: now.Add(-time.Hour)}
+	kept := domain.Link{Prereq: gen1, Dependent: "later", Kind: domain.LinkBlocks}
+	store.links[kept.Pair()] = kept
+	s := newService(t, store)
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	assertLinks(t, s, store, kept)
+	h := s.history.getOrCreate("c1")
+	if st := h.undo[len(h.undo)-1]; st.linksAfter[kept.Pair()] != nil {
+		t.Errorf("the step rewrites the harmless revived link %v", kept)
+	}
 }

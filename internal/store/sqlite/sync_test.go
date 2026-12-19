@@ -18,6 +18,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"math"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -268,7 +270,7 @@ func syncTask(id domain.ID) domain.Task {
 
 func apply(t *testing.T, s *Store, m core.Mutation) {
 	t.Helper()
-	if err := s.Apply(context.Background(), m); err != nil {
+	if _, err := s.Apply(context.Background(), m); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -346,7 +348,7 @@ func TestApplyFailureRecordsNothing(t *testing.T) {
 	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
 	ackAll(t, s)
 	last := s.hlc.Last()
-	err := s.Apply(context.Background(), core.Mutation{
+	_, err := s.Apply(context.Background(), core.Mutation{
 		Upsert: []domain.Task{func() domain.Task { x := syncTask("a"); x.Title = "changed"; return x }()},
 		Insert: []domain.Task{syncTask("a")},
 	})
@@ -551,7 +553,7 @@ func TestApplyFailureAfterRecording(t *testing.T) {
 	last := s.hlc.Last()
 	x := syncTask("a")
 	x.Title = "changed"
-	if err := s.Apply(context.Background(), core.Mutation{Upsert: []domain.Task{x}}); err == nil {
+	if _, err := s.Apply(context.Background(), core.Mutation{Upsert: []domain.Task{x}}); err == nil {
 		t.Fatal("Apply succeeded with a failing clock write")
 	}
 	if ws := outbox(t, s); len(ws) != 0 {
@@ -568,5 +570,107 @@ func TestApplyFailureAfterRecording(t *testing.T) {
 	if err := s.db.QueryRow("SELECT count(*) FROM sync_stamps WHERE grp = 'title' AND (wall > ? OR (wall = ? AND counter > ?))",
 		last.Wall, last.Wall, int64(last.Counter)).Scan(&stamps); err != nil || stamps != 0 {
 		t.Errorf("stamps written by a failed Apply: %d, %v", stamps, err)
+	}
+}
+
+// A local write to a group whose stored stamp is far ahead (another replica's wrong clock) is
+// stamped above it, Apply returns the stamps it recorded, and the clock stays capped.
+func TestApplyStampsAboveStoredStamp(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := openSync(t)
+	a := syncTask("a")
+	apply(t, s, core.Mutation{Insert: []domain.Task{a}})
+	far := domain.Stamp{Wall: syncNow.Add(2 * 365 * 24 * time.Hour).UnixMilli(), Counter: 3, Replica: "zzzz"}
+	if err := s.inTx(ctx, func(tx *sql.Tx) error {
+		return putStamp(ctx, tx, domain.EntityTask, "a", domain.GroupTitle, far)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ackAll(t, s)
+
+	a.Title, a.Notes = "renamed", "notes"
+	stamps, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{a}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := byGroup(outbox(t, s))
+	title, notes := ws[groupKey{domain.EntityTask, "a", domain.GroupTitle}], ws[groupKey{domain.EntityTask, "a", domain.GroupNotes}]
+	if title.Stamp.Compare(far) <= 0 {
+		t.Errorf("title stamped %+v, want above the stored %+v", title.Stamp, far)
+	}
+	if limit := syncNow.Add(domain.MaxSkew).UnixMilli(); notes.Stamp.Wall > limit {
+		t.Errorf("notes stamped at wall %d, past the clock cap %d", notes.Stamp.Wall, limit)
+	}
+	want := core.Stamps{
+		{Entity: domain.EntityTask, ID: "a", Group: domain.GroupTitle}: title.Stamp,
+		{Entity: domain.EntityTask, ID: "a", Group: domain.GroupNotes}: notes.Stamp,
+	}
+	if !maps.Equal(stamps, want) {
+		t.Errorf("Apply returned %v, want %v", stamps, want)
+	}
+	if last := s.LastStamp(); last.Wall > syncNow.Add(domain.MaxSkew).UnixMilli() {
+		t.Errorf("clock moved to %+v, past the cap", last)
+	}
+}
+
+// A delete records the store clock's time, not the system's.
+func TestDeleteUsesStoreClock(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := openSync(t)
+	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
+	apply(t, s, core.Mutation{Remove: []domain.ID{"a"}})
+	var deleted int64
+	if err := s.db.QueryRowContext(ctx, "SELECT deleted_at FROM tasks WHERE id = 'a'").Scan(&deleted); err != nil {
+		t.Fatal(err)
+	}
+	if deleted != syncNow.UnixMilli() {
+		t.Errorf("deleted_at = %d, want the store clock's %d", deleted, syncNow.UnixMilli())
+	}
+}
+
+// A register another device wrote at the very limit of the stamp range can't be changed locally:
+// any stamp above it would be invalid for every peer, so the write is refused whole (review r2).
+func TestApplyRefusesStampPastTheLimit(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := openSync(t)
+	a := syncTask("a")
+	apply(t, s, core.Mutation{Insert: []domain.Task{a}})
+	top := domain.Stamp{Wall: domain.MaxStampWall, Counter: math.MaxUint32, Replica: "zzzz"}
+	if err := s.inTx(ctx, func(tx *sql.Tx) error {
+		return putStamp(ctx, tx, domain.EntityTask, "a", domain.GroupTitle, top)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ackAll(t, s)
+	clock := s.LastStamp()
+	renamed := a
+	renamed.Title, renamed.Notes = "renamed", "notes"
+	if _, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{renamed}}); !errors.Is(err, core.ErrPrecondition) {
+		t.Fatalf("Apply = %v, want ErrPrecondition", err)
+	}
+	if ws := outbox(t, s); len(ws) != 0 {
+		t.Errorf("a refused write queued %v", groupsOf(ws))
+	}
+	if s.LastStamp() != clock {
+		t.Errorf("clock moved to %+v, want %+v", s.LastStamp(), clock)
+	}
+	var title string
+	if err := s.db.QueryRow("SELECT title FROM tasks WHERE id = 'a'").Scan(&title); err != nil || title != a.Title {
+		t.Errorf("title %q (%v), want the stored %q", title, err, a.Title)
+	}
+	// One step below the limit still leaves room: the write goes through with a valid stamp.
+	below := top
+	below.Counter--
+	if err := s.inTx(ctx, func(tx *sql.Tx) error {
+		return putStamp(ctx, tx, domain.EntityTask, "a", domain.GroupTitle, below)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stamps, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{renamed}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := stamps[core.GroupKey{Entity: domain.EntityTask, ID: "a", Group: domain.GroupTitle}]; !domain.ValidStamp(st) || st.Compare(below) <= 0 {
+		t.Errorf("title stamped %+v, want valid and above %+v", st, below)
 	}
 }
