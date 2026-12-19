@@ -1,0 +1,43 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-device-reminders",
+  "range": "0001521e61189f45228b5f8d8c0ac836a3ae8093..334eb002f78d77e7a2394048fcf2366f8e518028",
+  "full_range": "0001521e61189f45228b5f8d8c0ac836a3ae8093..334eb002f78d77e7a2394048fcf2366f8e518028",
+  "head": "334eb002f78d77e7a2394048fcf2366f8e518028",
+  "stats": {
+    "files": 33,
+    "added": 2577,
+    "deleted": 49,
+    "tier": "large"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    ],
+    "security": [
+      "added code uses passw"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "added code uses passw"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/device-reminders/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/device-reminders/review/round-1/diff.patch"
+}
