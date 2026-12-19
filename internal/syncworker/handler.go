@@ -17,14 +17,17 @@ package syncworker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
 	"connectrpc.com/connect"
 	"connectrpc.com/validate"
+	"google.golang.org/protobuf/proto"
 
 	syncv1 "github.com/nacx/dayplan/api/gen/dayplan/sync/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/sync/v1/syncv1connect"
+	"github.com/nacx/dayplan/internal/domain"
 )
 
 // server implements syncv1connect.SyncServiceHandler on top of a Worker.
@@ -106,13 +109,61 @@ func (w *Worker) toConnectError(err error) error {
 func unimplemented() error { return connect.NewError(connect.CodeUnimplemented, errNotImplemented) }
 
 // Push implements syncv1connect.SyncServiceHandler.
-func (s *server) Push(context.Context, *connect.Request[syncv1.PushRequest]) (*connect.Response[syncv1.PushResponse], error) {
-	return nil, unimplemented()
+func (s *server) Push(ctx context.Context, req *connect.Request[syncv1.PushRequest]) (*connect.Response[syncv1.PushResponse], error) {
+	if size := proto.Size(req.Msg); size > MaxPushBytes {
+		return nil, connect.NewError(connect.CodeInvalidArgument,
+			fmt.Errorf("%w: push request is %d bytes, over %d", ErrInvalid, size, MaxPushBytes))
+	}
+	rs := make([]Record, len(req.Msg.GetRecords()))
+	for i, r := range req.Msg.GetRecords() {
+		rs[i] = recordFromProto(r)
+	}
+	head, err := s.w.Push(ctx, rs)
+	if err != nil {
+		return nil, s.w.toConnectError(err)
+	}
+	return connect.NewResponse(&syncv1.PushResponse{HeadSeq: head}), nil
 }
 
 // Pull implements syncv1connect.SyncServiceHandler.
-func (s *server) Pull(context.Context, *connect.Request[syncv1.PullRequest]) (*connect.Response[syncv1.PullResponse], error) {
-	return nil, unimplemented()
+func (s *server) Pull(ctx context.Context, req *connect.Request[syncv1.PullRequest]) (*connect.Response[syncv1.PullResponse], error) {
+	page, err := s.w.Pull(ctx, req.Msg.GetAfterSeq(), int(req.Msg.GetPageSize()))
+	if err != nil {
+		return nil, s.w.toConnectError(err)
+	}
+	resp := &syncv1.PullResponse{Records: make([]*syncv1.Record, len(page.Records)), NextSeq: page.Next, More: page.More}
+	for i, r := range page.Records {
+		resp.Records[i] = recordToProto(r)
+	}
+	return connect.NewResponse(resp), nil
+}
+
+// recordFromProto maps a pushed record; Push validates it (and ignores its seq).
+func recordFromProto(r *syncv1.Record) Record {
+	return Record{
+		Entity:  domain.Entity(r.GetEntity()),
+		ID:      r.GetEntityId(),
+		Group:   domain.Group(r.GetGroup()),
+		Stamp:   domain.Stamp{Wall: r.GetStamp().GetWallMs(), Counter: r.GetStamp().GetCounter(), Replica: r.GetStamp().GetReplica()},
+		Version: int(r.GetSchemaVersion()),
+		KeyID:   r.GetKeyId(),
+		Value:   r.GetValue(),
+	}
+}
+
+// recordToProto maps a stored record. Version came from an int32 on push and is range-checked
+// when read back (scanRecord).
+func recordToProto(r Record) *syncv1.Record {
+	return &syncv1.Record{
+		Entity:        string(r.Entity),
+		EntityId:      r.ID,
+		Group:         string(r.Group),
+		Stamp:         &syncv1.Stamp{WallMs: r.Stamp.Wall, Counter: r.Stamp.Counter, Replica: r.Stamp.Replica},
+		SchemaVersion: int32(r.Version), //nolint:gosec // scanRecord checked it fits in int32
+		KeyId:         r.KeyID,
+		Value:         r.Value,
+		Seq:           r.Seq,
+	}
 }
 
 // Watch implements syncv1connect.SyncServiceHandler.
