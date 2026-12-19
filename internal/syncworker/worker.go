@@ -16,12 +16,23 @@ package syncworker
 
 import (
 	"context"
+	"crypto/tls"
+	"database/sql"
+	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"sync"
 	"time"
+
+	"github.com/nacx/dayplan/internal/sqlitedb"
 )
+
+//go:embed migrations/*.sql
+var migrations embed.FS
 
 // Limits (spec: Records, Push, Pull).
 const (
@@ -97,12 +108,18 @@ func WithHeartbeat(d time.Duration) Option { return func(o *options) { o.heartbe
 type Worker struct {
 	dir   string
 	opts  options
+	db    *sql.DB
+	cert  tls.Certificate
+	fp    string
 	heads *heads
+	// mu serialises the worker's write transactions in this process (other processes, the
+	// CLI subcommands, wait on the database lock: transactions begin IMMEDIATE).
+	mu sync.Mutex
 }
 
 // Open opens (creating it 0700 when missing) the worker's data directory dir: sync.db (0600),
 // cert.pem and key.pem (0600, generated when missing).
-func Open(_ context.Context, dir string, opts ...Option) (*Worker, error) {
+func Open(ctx context.Context, dir string, opts ...Option) (*Worker, error) {
 	o := options{clock: systemClock{}, log: slog.New(slog.DiscardHandler), heartbeat: DefaultHeartbeat}
 	for _, opt := range opts {
 		opt(&o)
@@ -110,8 +127,24 @@ func Open(_ context.Context, dir string, opts ...Option) (*Worker, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
 	}
-	return &Worker{dir: dir, opts: o, heads: &heads{}}, nil
+	cert, fp, err := loadOrCreateCert(dir, o.clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	db, err := sqlitedb.Open(ctx, filepath.Join(dir, "sync.db"))
+	if err != nil {
+		return nil, err
+	}
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	if err := sqlitedb.Migrate(ctx, db, sub, nil); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	o.log.Debug("sync worker opened", "data", dir, "fingerprint", fp)
+	return &Worker{dir: dir, opts: o, db: db, cert: cert, fp: fp, heads: &heads{}}, nil
 }
 
 // Close closes the worker's database.
-func (w *Worker) Close() error { return nil }
+func (w *Worker) Close() error { return w.db.Close() }

@@ -16,7 +16,9 @@ package syncworker
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"strings"
 
 	"connectrpc.com/connect"
 	"connectrpc.com/validate"
@@ -37,9 +39,68 @@ var _ syncv1connect.SyncServiceHandler = (*server)(nil)
 // which checks the Bearer token from the request header before the body is read; Pair is the
 // only procedure it lets through without a token, with its body capped at 4 KiB.
 func (w *Worker) Handler() (string, http.Handler) {
-	return syncv1connect.NewSyncServiceHandler(&server{w: w},
+	path, h := syncv1connect.NewSyncServiceHandler(&server{w: w},
 		connect.WithInterceptors(validate.NewInterceptor()),
 		connect.WithReadMaxBytes(MaxReadBytes))
+	return path, w.requireToken(h)
+}
+
+// maxPairBytes caps a Pair request body: it needs no token, so an unauthenticated caller can't
+// make the worker read more than this.
+const maxPairBytes = 4 << 10
+
+// deviceKey is the context key of the authenticated device.
+type deviceKey struct{}
+
+// caller is the authenticated device of a request.
+type caller struct {
+	id    string
+	token string
+}
+
+// requireToken checks the request's Bearer token before the Connect handler reads the body, so an
+// unauthenticated caller gets UNAUTHENTICATED (never validation details) whatever it sent. Pair
+// is the only procedure that passes without a token, with its body capped at maxPairBytes.
+func (w *Worker) requireToken(next http.Handler) http.Handler {
+	errw := connect.NewErrorWriter()
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == syncv1connect.SyncServicePairProcedure {
+			r.Body = http.MaxBytesReader(rw, r.Body, maxPairBytes)
+			next.ServeHTTP(rw, r)
+			return
+		}
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			_ = errw.Write(rw, r, connect.NewError(connect.CodeUnauthenticated, ErrUnauthenticated))
+			return
+		}
+		id, err := w.authenticate(r.Context(), token)
+		if err != nil {
+			_ = errw.Write(rw, r, w.toConnectError(err))
+			return
+		}
+		next.ServeHTTP(rw, r.WithContext(context.WithValue(r.Context(), deviceKey{}, caller{id: id, token: token})))
+	})
+}
+
+// toConnectError maps the worker's errors to Connect codes. Pairing refusals carry only
+// ErrPairingRefused's message, so every cause looks the same; unknown errors are logged and
+// become INTERNAL.
+func (w *Worker) toConnectError(err error) error {
+	switch {
+	case errors.Is(err, ErrInvalid):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, ErrUnauthenticated):
+		return connect.NewError(connect.CodeUnauthenticated, ErrUnauthenticated)
+	case errors.Is(err, ErrPairingRefused):
+		return connect.NewError(connect.CodePermissionDenied, ErrPairingRefused)
+	case errors.Is(err, ErrNotFound):
+		return connect.NewError(connect.CodeNotFound, err)
+	case errors.Is(err, ErrRegistered):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	w.opts.log.Error("sync request failed", "error", err)
+	return connect.NewError(connect.CodeInternal, errors.New("internal error"))
 }
 
 func unimplemented() error { return connect.NewError(connect.CodeUnimplemented, errNotImplemented) }
