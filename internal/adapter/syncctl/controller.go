@@ -15,7 +15,6 @@
 package syncctl
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"sync"
@@ -167,12 +166,4 @@ func New(s Settings, c Client, open OpenHub, remove RemoveHub, b Browser, n Netw
 		settings: s, client: c, open: open, remove: remove, browser: b, network: n, cfg: cfg,
 		watchers: map[chan struct{}]struct{}{},
 	}
-}
-
-// WatchWorkers browses the local network while ctx lasts and sends the current set at once,
-// then whenever it changes (latest-value).
-func (c *Controller) WatchWorkers(_ context.Context) <-chan Discovered {
-	ch := make(chan Discovered)
-	close(ch)
-	return ch
 }

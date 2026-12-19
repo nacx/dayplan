@@ -200,6 +200,20 @@ func (s *server) ResetSync(ctx context.Context, _ *connect.Request[dayplanv1.Res
 	return connect.NewResponse(&dayplanv1.ResetSyncResponse{Status: statusToProto(st)}), nil
 }
 
+// WatchDiscoveredWorkers implements dayplanv1connect.SyncControlServiceHandler.
+func (s *server) WatchDiscoveredWorkers(ctx context.Context, _ *connect.Request[dayplanv1.WatchDiscoveredWorkersRequest], stream *connect.ServerStream[dayplanv1.WatchDiscoveredWorkersResponse]) error {
+	for d := range s.c.WatchWorkers(ctx) {
+		res := &dayplanv1.WatchDiscoveredWorkersResponse{DiscoveryError: d.Error}
+		for _, w := range d.Workers {
+			res.Workers = append(res.Workers, &dayplanv1.DiscoveredWorker{Name: w.Name, WorkerId: w.WorkerID})
+		}
+		if err := stream.Send(res); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // toConnectError maps the controller's errors to Connect codes; unknown errors are logged and
 // become INTERNAL.
 func (s *server) toConnectError(err error) error {

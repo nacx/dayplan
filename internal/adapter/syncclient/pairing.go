@@ -113,7 +113,7 @@ func (c *Client) CreatePairingCode(ctx context.Context) (string, time.Time, erro
 		return "", time.Time{}, ErrUnauthorized
 	}
 	var res *syncv1.CreatePairingCodeResponse
-	err = newSession(st.Pairing).call(ctx, pairTimeout, func(ctx context.Context, sc syncv1connect.SyncServiceClient) error {
+	err = newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer).call(ctx, pairTimeout, func(ctx context.Context, sc syncv1connect.SyncServiceClient) error {
 		r, err := sc.CreatePairingCode(ctx, connect.NewRequest(&syncv1.CreatePairingCodeRequest{}))
 		if err == nil {
 			res = r.Msg

@@ -187,7 +187,7 @@ func (c *Client) SyncOnce(ctx context.Context) error {
 	case st.Progress.Unauthorized:
 		return ErrUnauthorized
 	}
-	return c.pass(ctx, newSession(st.Pairing), st.Progress)
+	return c.pass(ctx, newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer), st.Progress)
 }
 
 // pass runs one sync pass for the session, starting from prog, and records its outcome.
@@ -201,6 +201,9 @@ func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress) e
 	c.mu.Lock()
 	c.url = s.url()
 	c.mu.Unlock()
+	if err == nil || classify(err) != classOffline {
+		prog.LastURL = s.url() // it answered: try it first next time, after a restart too
+	}
 	if err == nil && len(out.refused) > 0 {
 		// Everything else synced, but a write was dropped: keep it visible until a pass with
 		// no failure.

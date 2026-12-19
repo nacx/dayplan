@@ -130,7 +130,7 @@ func TestPushAcksConfirmedChunks(t *testing.T) {
 		store.add(titleWrite(testReplica, i))
 	}
 	c := New(&fakeReplica{}, store)
-	if _, err := c.push(context.Background(), newSession(p)); err != nil {
+	if _, err := c.push(context.Background(), newSession(p, "", nil)); err != nil {
 		t.Fatalf("push: %v", err)
 	}
 	if got := len(w.stored()); got != 2300 {
@@ -160,7 +160,7 @@ func TestPushFailureKeepsTheRest(t *testing.T) {
 		store.add(titleWrite(testReplica, i))
 	}
 	c := New(&fakeReplica{}, store)
-	_, err := c.push(context.Background(), newSession(p))
+	_, err := c.push(context.Background(), newSession(p, "", nil))
 	if classify(err) != classOffline {
 		t.Fatalf("push = %v, want an offline error", err)
 	}
@@ -174,7 +174,7 @@ func TestSessionFailover(t *testing.T) {
 	w := &fakeWorker{}
 	p := serve(t, w)
 	p.URLs = []string{"https://127.0.0.1:1", p.URLs[0]}
-	s := newSession(p)
+	s := newSession(p, "", nil)
 	store := &fakeStore{}
 	store.add(titleWrite(testReplica, 1))
 	c := New(&fakeReplica{}, store)
@@ -198,7 +198,7 @@ func TestSessionPinsTheCertificate(t *testing.T) {
 	p.Fingerprint = strings.Repeat("0", 64)
 	store := &fakeStore{}
 	store.add(titleWrite(testReplica, 1))
-	_, err := New(&fakeReplica{}, store).push(context.Background(), newSession(p))
+	_, err := New(&fakeReplica{}, store).push(context.Background(), newSession(p, "", nil))
 	if !errors.Is(err, ErrFingerprint) || w.pushes != 0 {
 		t.Errorf("push to a server with another certificate = %v (%d pushes), want ErrFingerprint and none", err, w.pushes)
 	}
