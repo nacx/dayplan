@@ -26,7 +26,7 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 |---|---|---|
 | `api/` (own Go module) | The contract: `dayplan/v1/*.proto` (planner) and `dayplan/sync/v1/*.proto` (sync, [ADR 0030](adr/0030-sync-transport-and-pairing.md)), buf config, generated Go and OpenAPI. Importable by other projects without the app | protobuf, connect |
 | `internal/domain` | Pure domain: `Task`, `Day`, `Priority`, `Phase`, ranks, recurrence rules and `Series`. No I/O | stdlib |
-| `internal/core` | The application. Defines `Planner` (what consumers use) and the `Store` and `Clock` seams it needs | `domain` |
+| `internal/core` | The application. Defines `Planner` (what consumers use) and the `Store`, `Clock` and `Syncer` seams it needs | `domain` |
 | `internal/store/sqlite` | `core.Store` on SQLite; with `internal/sqlitedb`, the only importer of the driver | `core`, `domain`, `sqlitedb` |
 | `internal/sqlitedb` | Opens SQLite (pragmas, one connection, IMMEDIATE transactions) and applies embedded numbered migrations, for the store and the sync worker ([ADR 0034](adr/0034-sync-worker.md)) | stdlib, the driver |
 | `internal/adapter/connectapi` | `core.Planner` as the Connect API; the only importer of the generated planner API | `core`, `domain`, `api` |
@@ -79,6 +79,8 @@ Each seam has one implementation today; the interface exists because a second is
 | Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
 | Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |
 | Core → consumers (due reminders) | `Planner.WatchReminders` → `DueReminder` | streamed by `WatchReminders`; read by `notify` | same |
+| Core → consumers (derived value) | `Planner.WatchNextReminder` → the earliest active reminder | streamed by `WatchNextReminder` | Android's exact alarm (ADR 0031) |
+| Core → sync client (late-reminder hold) | `core.Syncer` (`Paired`, `Attempt`), bound with `Service.UseSyncer` | `syncclient.Client` ([ADR 0037](adr/0037-late-reminder-hold.md)) | fakes in tests |
 | App → OS icon badge | `dockbadge.Badge` | Wails' dock service, in `main.go` | a Linux implementation, fakes in tests |
 | App → OS notifications | `notify.Notifier` | Wails' notifications service, in `main.go` (degrades to off without a bundle ID) | a Linux implementation, fakes in tests |
 | UI ↔ shell | `ShellBridge` in `shell.ts` | Wails custom events, set up by `App.svelte` | `fakeShell()` in tests and the browser |
@@ -109,7 +111,10 @@ Each seam has one implementation today; the interface exists because a second is
   started with the app), the core sleeps until the next active reminder, capped at 30 s and woken
   by any change, then consumes every due one in a single unrecorded `apply` and streams it, marked
   late when it is a minute or more overdue. Reminders due while the app was quit are consumed on
-  the first watch, once. The shell sends one notification per due reminder and withdraws it when
+  the first watch, once. Consuming is a synced write (ADR 0031): another device that learns it in
+  time never shows the reminder. On a paired device a late reminder is held until a sync attempt
+  that started after it finishes, at most 10 s, then delivered, or dropped if the sync shows it
+  was consumed, cleared, finished or moved elsewhere ([ADR 0037](adr/0037-late-reminder-hold.md)). The shell sends one notification per due reminder and withdraws it when
   the task is completed or deleted; a click shows the window and reveals the task; Snooze sets
   the reminder again.
 - **Series beside tasks** (ADR 0022). A task carries only its `series_id`; the API sends each
@@ -181,7 +186,8 @@ Rules (in `domain` and `core`, unit-tested):
 - **Reminders.** A reminder is an instant on top of the task's day, kept to the minute and set
   only in the future, on an unfinished task. It is active while its task is live and unfinished:
   completing or deleting the task hides it with no write, and undoing that brings it back (due at
-  once, late, if its time has passed). Moving the task keeps it. A delivered reminder is consumed.
+  once, late, if its time has passed). Moving the task keeps it. A delivered reminder is consumed,
+  on every device (a synced write).
   **Snooze** means setting a delivered reminder again (10 minutes, 1 hour, tomorrow 09:00); the
   old day-level snooze is gone, and the API's `snoozed_until` is removed with its number and name
   reserved (ADR 0022).
