@@ -5,8 +5,8 @@ source: ADR 0029 (docs/adr/0029-sync-model.md, "Generated IDs are deterministic"
 size: small
 max_rounds: 5
 mode: lean
-phase: design
-gates: { spec: approved, design: pending, plan: pending }
+phase: plan
+gates: { spec: approved, design: approved, plan: pending }
 branch: occurrence-ids
 target: mobile
 base: acc27ee6fc1b6423160eed6f41b0ac0c94cd1786
@@ -20,3 +20,5 @@ updated: 2026-12-19
 - 2026-12-19: worktree created at origin/mobile acc27ee (target mobile), after sync-store (#66) merged.
 - 2026-12-19 spec: mode unset → lean (default)
 - 2026-12-19 spec: gate approved (12 ACs, size small, lean format)
+- 2026-12-19 design: architecture review r1 (2 major, 4 minor) all fixed
+- 2026-12-19 design: gate approved

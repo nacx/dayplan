@@ -1,0 +1,2 @@
+- [design] [project] architecture.md "only live tasks are loaded into memory" becomes false: the core also indexes soft-deleted task IDs → created_at (Store.LoadDeleted); update the runtime-model/ID-uniqueness notes — evidence: architecture review ARCH-6
+- [design] [project] Adding a method to core.Store must update every port implementation: sqlite.Store, core memStore and connectapi nopStore (bench_test.go) — evidence: design missed nopStore (ARCH-3)
