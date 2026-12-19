@@ -97,10 +97,18 @@ func (s *Service) ApplyRemote(ctx context.Context, b RemoteBatch) (RemoteResult,
 			removed = append(removed, id)
 		}
 	}
-	s.commit(m)
+	s.commit(m, merged.Stamps)
 	for id, t := range merged.DeletedTasks {
 		s.deleted[id] = t.CreatedAt
 	}
+	for id, v := range s.normalize() {
+		if _, ok := before[id]; !ok {
+			before[id] = v
+		}
+		candidates = append(candidates, id)
+	}
+	slices.Sort(candidates)
+	candidates = slices.Compact(candidates)
 	s.kickReminders()
 
 	res := RemoteResult{

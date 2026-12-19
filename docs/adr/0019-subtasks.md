@@ -65,6 +65,11 @@ restarts, but it is not a change they expect to undo.
   move, nest, unnest) return `upserted`, the task and every subtask or parent they changed, and
   `DeleteTask` returns `removed_ids`, so an optimistic UI reconciles the whole step.
 
+*(Amended by ADR 0033: after a merge, stored parents may form a cycle, nest two levels, or point
+at a task that isn't live or is on another day. The graph holds the effective parents: taken
+oldest position stamp first, a parent that would break one of these rules is ignored and the task
+shows top-level on its own day; a command that writes the task stores that effective value.)*
+
 **Consequences.** Every structural rule and cascade is enforced and tested in the core; the UI
 keeps a prediction-only mirror of the cascades (`ui/src/lib/subtasks.ts`) and its own reading of
 drops and keys. Undo can now be refused when another client changed the tree, as for link cycles;

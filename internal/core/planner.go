@@ -88,6 +88,9 @@ type Service struct {
 	remindersDone chan struct{}
 	// reminderCheck caps the reminder scheduler's sleep (see reminders.go).
 	reminderCheck time.Duration
+
+	// eff holds what the graph needs to keep the effective state (effective.go).
+	eff effective
 }
 
 var _ Planner = (*Service)(nil)
@@ -118,6 +121,10 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 	if deleted == nil {
 		deleted = make(map[domain.ID]time.Time)
 	}
+	eff, err := loadEffective(ctx, store)
+	if err != nil {
+		return nil, err
+	}
 	s := &Service{
 		store:    store,
 		clock:    clock,
@@ -136,6 +143,8 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 
 		reminderSubs:  make(map[chan DueReminder]struct{}),
 		reminderCheck: DefaultReminderCheck,
+
+		eff: eff,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -146,6 +155,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 	for _, r := range reminders {
 		s.reminders[r.Task] = r
 	}
+	s.normalize()
 	return s, nil
 }
 
@@ -1002,10 +1012,20 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 		m.Upsert = upsert
 	}
 	changed, removed := s.seriesDiff(m)
-	if _, err := s.store.Apply(ctx, m); err != nil {
+	stamps, err := s.store.Apply(ctx, m)
+	if err != nil {
 		return ChangeEvent{}, err
 	}
-	s.commit(m)
+	s.commit(m, stamps)
+	if s.eff.overridden() {
+		// A write can unblock an override: the effective state is recomputed and every task it
+		// moves joins the event.
+		for id := range s.normalize() {
+			touched = append(touched, id)
+		}
+		slices.Sort(touched)
+		touched = slices.Compact(touched)
+	}
 	s.kickReminders()
 	if record {
 		s.history.getOrCreate(client).push(st)
@@ -1014,9 +1034,12 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 }
 
 // commit applies a mutation the store has persisted to the in-memory graph: tasks (through put
-// and remove, so the subtask and deleted indexes stay current), links, reminders and series.
-// Must be called with mu held.
-func (s *Service) commit(m Mutation) {
+// and remove, so the subtask and deleted indexes stay current), links, reminders and series, with
+// the stamps the store recorded. Memory then holds the stored values of what m writes, so their
+// overrides are dropped; the caller normalizes when needed. Must be called with mu held.
+func (s *Service) commit(m Mutation, stamps Stamps) {
+	s.eff.forget(m)
+	s.eff.stamped(stamps)
 	for _, ts := range [][]domain.Task{m.Insert, m.Upsert} {
 		for _, t := range ts {
 			s.put(t)

@@ -53,6 +53,11 @@ at most 20 results and nobody pages through them.
   (≤ 20) that nobody pages through is not list-like. It takes a bounded `page_size` (clamped,
   never rejected) and no page token. `SearchLinkCandidates` is the first one.
 
+*(Amended by ADR 0033: after a merge, the stored links may form a Blocks cycle. The graph holds
+the effective links: taken oldest link stamp first, a link that would close a cycle with those
+kept so far is absent from every read and check, and a command that writes its pair stores its
+value explicitly.)*
+
 **Consequences.** Every command response, undo, redo and change event can carry tasks the command
 didn't write (both ends of a link, dependents of a completed task), and clients upsert them like
 any other task. `taskToProto` takes the task's relations, so every new read path must say where

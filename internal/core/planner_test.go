@@ -36,6 +36,7 @@ type memStore struct {
 	links     map[domain.Pair]domain.Link
 	reminders map[domain.ID]domain.Reminder // kept when a task is removed, like the real store
 	series    map[domain.ID]domain.Series
+	stamps    Stamps // what LoadStamps returns (tests of the effective state)
 	err       error
 }
 
@@ -127,8 +128,14 @@ func (m *memStore) LoadDeleted(context.Context) (map[domain.ID]time.Time, error)
 
 func (m *memStore) AckOutbox(context.Context, uint64) error { return nil }
 
-func (m *memStore) LoadStamps(context.Context, domain.Entity, domain.Group) (map[string]domain.Stamp, error) {
-	return nil, nil
+func (m *memStore) LoadStamps(_ context.Context, e domain.Entity, g domain.Group) (map[string]domain.Stamp, error) {
+	out := map[string]domain.Stamp{}
+	for k, st := range m.stamps {
+		if k.Entity == e && k.Group == g {
+			out[k.ID] = st
+		}
+	}
+	return out, nil
 }
 
 // Merge isn't supported: remote merges are tested on the real store.
