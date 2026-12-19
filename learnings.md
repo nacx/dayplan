@@ -9,6 +9,18 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Source: features/<slug> (<YYYY-MM-DD>)
 -->
 
+## "Nothing recorded" asserts first prove the fixture was recorded; store rollback via a trigger <!-- confirmed: sync-store learn 2026-12-19 -->
+- An assertion that something stays empty (a no-op write records nothing, a rejected write leaves no trace) first asserts the fixture's own changes *were* recorded; otherwise it passes against a stub that records nothing. To prove a store transaction rolls back everything it wrote, fail its **last** statement with a test-only SQLite `BEFORE UPDATE … RAISE(ABORT)` trigger (check the statement is a real UPDATE: `INSERT OR REPLACE` doesn't fire UPDATE triggers), then assert rows and in-memory state are unchanged.
+- Why: sync-store's AC-4 and AC-18 acceptance tests passed against the slice-0 stub until the test writer added the guard; review r1 TEST-1 found the store failure test only failed before anything was recorded.
+- Applies to: build, review
+- Source: features/sync-store (2026-12-19)
+
+## A build deviation from a mechanism an ADR states updates the ADR in the same slice <!-- confirmed: sync-store learn 2026-12-19 -->
+- When a slice deviates from the design in a way that changes what a committed ADR (or the design text it came from) says happens, the same slice rewrites those ADR sentences, not only `docs/architecture.md` and `implementation-notes.md`.
+- Why: sync-store slice 3 replaced the in-memory mutation fold with before/after reads; architecture.md and the notes were updated, ADR 0032 wasn't, and review r1 raised it (ARCH-1).
+- Applies to: build, review
+- Source: features/sync-store (2026-12-19)
+
 ## Negative tests reach the mechanism; e2e locators and clicks measure what settles <!-- confirmed: list-inline-add learn 2026-12-15 -->
 - When something can be hidden for two separate reasons (a prop that turns it off, a measured fit), each reason gets its own negative test. A test that relies on a layout condition ("the area is shorter than the hint") measures and asserts it first, and a mutation run (remove the mechanism, the test must fail) shows it reaches it.
 - e2e pitfalls for the test writer: Playwright `filter({ has })` is queried inside each match, so its inner locator is rooted at the page, never at the outer scope (it never matches otherwise); a click point is measured after `settled(page)` when a day change slides the page in; in the week, a click on an unfocused column focuses and widens it, so pixel-alignment checks focus the column first.

@@ -5,7 +5,7 @@ source: ADR 0029 (docs/adr/0029-sync-model.md), mobile roadmap feature 1
 size: large
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: sync-store
 target: mobile
@@ -37,3 +37,5 @@ updated: 2026-12-19
 - 2026-12-19 review: round 1 DONE (combined + security + ux); 3 minor deferred (HLC counter overflow, stale ADR 0032 wording, post-record failure test)
 - 2026-12-19 review: round 1 deferred minors fixed (585774a); round 2 DONE, nothing deferred
 - 2026-12-19 learn: started
+- 2026-12-19 learn: promoted sync records + frozen seeds (architecture), sync abstractions, 2 project learnings; dropped UnknownID todo and global counter-overflow lesson (user)
+- 2026-12-19 done
