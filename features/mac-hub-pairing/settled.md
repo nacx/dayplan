@@ -1,0 +1,13 @@
+- [spec] Size large, full spec format; mode lean; target `mobile`.
+- [spec] Hub vs join: explicit choice in the UI on first use — "Make this Mac the hub" or "Join an existing worker" (join flow in the app, not CLI-only).
+- [spec] Sync key stored in the planner DB (0600, beside the pairing row), not the Keychain; revisit in feature 17.
+- [spec] Hub settings (port, default 7443; manual addresses; stopping the hub) are edited in the pairing/sync UI, not a CLI.
+- [spec] The worker tracks each device's last seen (last authenticated call, coarse); the devices list shows it, and the standalone `devices` command too.
+- [spec] Join input: one pasted pairing link (the QR's content as text, shown under the QR with Copy); mDNS-discovered hubs may be listed as a hint.
+- [spec] Stop hub = pause: stop listening/advertising, keep worker data, devices and key; others go quietly offline and resume on restart. A separate confirmed "Reset sync" forgets worker, devices and key so the Mac can join another worker.
+- [spec] Tailscale: include an address in 100.64.0.0/10 automatically when the Mac has one; no Tailscale CLI/API; MagicDNS names go in as manual addresses.
+- [spec] Failure notice (>1 day failing): in-app only — attention mark on the sync entry point and "Not synced since <date>: <reason>" in the panel. No OS notification, no modal.
+- [spec] Desktop sync client discovers the worker over mDNS (matched by certificate fingerprint) when its known addresses fail; order last working → mDNS → link/manual addresses → Tailscale; in the shared Go client.
+- [spec] A joined (non-hub) Mac can show a pairing QR/link (CreatePairingCode) but cannot list/revoke devices; device management only on the hub Mac (and the standalone CLI). No new device-management RPCs.
+- [spec] Standalone first device: `dayplan-sync` prints a setup link (addresses, fingerprint, setup code, no key) on start and via `setup-code`; pasting it in Join registers the Mac as first device and creates the sync key.
+- [spec] Defaults accepted at the gate: port 1024–65535, ≤ 10 manual addresses; revoke and reset confirmed in place; a CLI-paired Mac has no key and its links carry none until feature 17; Local Network denial is a manual real-app check.
