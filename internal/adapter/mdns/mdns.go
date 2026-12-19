@@ -26,7 +26,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -68,15 +67,6 @@ func New(log *slog.Logger) *Responder {
 	}
 	return &Responder{log: log}
 }
-
-// The TXT keys a worker advertises (synchub's TXT record).
-const (
-	txtWorkerID    = "id"
-	txtFingerprint = "fp"
-)
-
-// discoverTimeout bounds a Discover browse (syncclient.DiscoveryTimeout).
-const discoverTimeout = 3 * time.Second
 
 // maxTXTEntry is the longest "key=value" a TXT record entry holds.
 const maxTXTEntry = 255
