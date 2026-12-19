@@ -18,7 +18,9 @@
 
 **Status:** accepted (2026-12-19); implements [0030](0030-sync-transport-and-pairing.md)'s
 device side, amends [0003](0003-headless-core-and-seams.md),
-[0033](0033-remote-merge-and-effective-state.md) and [0034](0034-sync-worker.md)
+[0033](0033-remote-merge-and-effective-state.md) and [0034](0034-sync-worker.md); amended by
+[0036](0036-hub-mode-and-sync-control.md): `syncclient.Pair` extracted, mDNS discovery and the
+persisted last URL, the CLI refuses on a hub
 
 **Context.** Replicas record their writes in an outbox (ADR 0032) and merge other devices' writes
 with `ApplyRemote` (ADR 0033), and a worker relays records between devices (ADR 0034). Something

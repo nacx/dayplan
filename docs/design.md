@@ -210,6 +210,31 @@ repeating task. Inside it: `1` Daily and `2` Weekdays apply, `3`–`6` open the 
 focus back on the row. The next occurrence appears when the current one is completed or deleted,
 on its next cadence day, and undo removes it.
 
+## Sync
+
+Sync ([ADR 0036](adr/0036-hub-mode-and-sync-control.md)) is a third round button in the corner
+strip, left of Appearance: a two-arrow glyph, named "Sync: <status line>", with a small `--error`
+dot on its corner only when sync needs the user (a day without syncing, this device removed, or a
+hub that can't listen). It opens the shared popover (300 px), which always starts on its main view
+and drills into the others with a back chevron in the title line:
+
+- **Off**: "Make this Mac the hub" (one click: the hub starts on port 7443) or "Join an existing
+  hub" (a field for the pairing link another device shows, Join, errors in place under it, and the
+  hubs found on this network named as a hint).
+- **Main** (hub or joined): the status line (a dot and one line: "Synced 5 min ago", "Offline ·
+  last synced 3 h ago", "Not synced since Dec 17", "This device was removed from sync", "Hub
+  stopped", "Can't listen on port n: …", with a quieter second line), then Pair a device and, on
+  the hub, Devices and Hub settings (with its port); a joined Mac has Reset sync… here.
+- **Pair a device**: a 168 px QR code on white, "expires in m:ss", the same link on one line with
+  Copy, and a note that it holds the sync key. An expired code dims with New code.
+- **Devices**: this Mac first ("this Mac", never removable), then each device with "Last seen 2 h
+  ago · paired Dec 19"; Remove shows on hover and asks in place.
+- **Hub settings**: the port (Enter applies), extra addresses for links as chips with an add
+  field, Stop / Start hub, and Reset sync… asked in place.
+
+Nothing about sync ever opens a window, a modal or a system notification. Esc first cancels an
+in-place question, then closes the popover. No key opens it.
+
 ## Keys
 
 Everywhere, outside a text field:

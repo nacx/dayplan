@@ -34,9 +34,13 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 | `internal/adapter/dockbadge` | Keeps the app icon's badge in sync with the pending count; drives the `Badge` port that `main.go` implements over Wails ([ADR 0016](adr/0016-pending-count-and-background-lifetime.md)) | stdlib (it gets the count channel from `main.go`) |
 | `internal/adapter/notify` | Delivers due reminders as OS notifications, withdraws them when their task is completed or deleted, and turns Snooze answers into `SetReminder`; drives the `Notifier` port that `main.go` implements over Wails ([ADR 0024](adr/0024-reminders-and-notifications.md)) | stdlib, `core`, `domain` (no Wails, stores, API or other adapters) |
 | `internal/adapter/syncclient` | The sync client ([ADR 0035](adr/0035-sync-client.md)): pushes the replica's outbox to a worker and pulls other devices' records into `ApplyRemote`, through the `Replica` port (the core) and its own `Store`/`Pairings` storage ports (the store, wired by `main`); also the `dayplan sync` commands | stdlib, `core`, `domain`, the generated sync API |
-| `cmd/dayplan-sync` | The standalone sync worker: serves `internal/syncworker` over TLS and manages its devices from the command line | `syncworker` |
-| `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails. Platform code beyond Wails' API lives beside it in package main (`bundle_darwin.go`; `appearance_darwin.go`, the repo's only cgo, sets the window's `NSAppearance`, [ADR 0027](adr/0027-theme-choice.md)) | everything |
-| `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts` | generated TS in `ui/src/gen` |
+| `internal/adapter/syncctl` | The app's sync control ([ADR 0036](adr/0036-hub-mode-and-sync-control.md)): the sync role (off, hub, joined) and every command of the sync panel, served as `dayplan.v1.SyncControlService` to the webview only. Composes `syncclient` and `synchub`; reaches storage through its `Settings` port (the store) and the network, names, mDNS browsing and hub opening through ports `main` adapts | stdlib, `core`, `domain`, `syncclient`, `synchub`, `synclink`, the generated planner API (no other adapter, the worker, stores, the driver or Wails) |
+| `internal/synchub` | The hub host: the sync worker inside the app, served on a port it can move and advertised while it listens; exports plain types only | `syncworker`, `synclink` (never `core`, stores, adapters or the planner API) |
+| `internal/synclink` | The pairing link (the QR code's content) and a hub's address list, shared by the app, `cmd/dayplan-sync` and the Android core | stdlib only |
+| `internal/adapter/mdns` | Advertises and finds workers through the system's mDNS responder (`dns_sd`, cgo, darwin only) and reads the Mac's names; `main` adapts it to the hub's and the sync control's ports | stdlib only |
+| `cmd/dayplan-sync` | The standalone sync worker: serves `internal/syncworker` over TLS, prints a setup link while no device is paired, and manages its devices from the command line | `syncworker`, `synclink` |
+| `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails. Platform code beyond Wails' API lives beside it in package main (`bundle_darwin.go`; `appearance_darwin.go` sets the window's `NSAppearance`, [ADR 0027](adr/0027-theme-choice.md)); the only other cgo is the darwin-only `internal/adapter/mdns` ([ADR 0036](adr/0036-hub-mode-and-sync-control.md)) | everything |
+| `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts`, and sync only through `ui/src/lib/api/sync.ts` | generated TS in `ui/src/gen` |
 
 The rules in the last column are enforced by `depguard` in [`.golangci.yml`](../.golangci.yml).
 
@@ -66,7 +70,11 @@ Each seam has one implementation today; the interface exists because a second is
 | Consumers → app | `dayplan.v1.PlannerService` | Connect handler inside the Wails asset server | the same handler on a real HTTP server (phone/web UI, CLI, REST via Vanguard) |
 | Adapter → core | `core.Planner` | `core.Service` | — |
 | Sync client → replica | `syncclient.Replica`; `syncclient.Store`/`Pairings` ([ADR 0035](adr/0035-sync-client.md), amending 0003) | `core.Service`; `sqlite.Store`, wired by `main` | the Android bridge |
-| Sync client → worker | `dayplan.sync.v1.SyncService` | HTTPS pinned to the worker's fingerprint | the hub embedded in the Mac app (feature 7) |
+| Sync client → worker | `dayplan.sync.v1.SyncService` | HTTPS pinned to the worker's fingerprint: another worker, or the Mac's own hub on loopback ([ADR 0036](adr/0036-hub-mode-and-sync-control.md)) | the Android client |
+| UI → sync control | `dayplan.v1.SyncControlService` | Connect handler beside the planner's in the asset server, never on the network | — |
+| Sync control → storage, hub, network | `syncctl.Settings`, `Client`, `Hub`, `Browser`, `Network` | `sqlite.Store`; `syncclient`; `synchub`; `mdns` adapted by `main` | fakes in tests |
+| Sync client → local network | `syncclient.Discoverer` | `mdns.Responder` (`dns_sd`) | Android's `NsdManager` |
+| Hub → local network | `synchub.Advertiser` | `mdns.Responder`, adapted by `main` | — |
 | Core → persistence | `core.Store` (incl. the sync outbox and `Merge`) | SQLite, sync-capable (ADR 0032, 0033) | remote store |
 | Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
 | Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |

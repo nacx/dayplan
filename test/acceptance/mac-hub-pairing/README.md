@@ -19,8 +19,8 @@
 Every acceptance criterion of the mac-hub-pairing feature and where it is tested. Acceptance tests
 are in this folder (package `machubpairing_test`, each test marked with a `// AC-n: ...` comment).
 Each Mac is a `harness.NewMac` (a desktop with its own SQLite file, settable clock and running sync
-client, plus the app's sync control wired as main wires it: a real hub on a free loopback port that
-stands in for 7443, a shared `syncfake.Bus` for mDNS and a fake `syncfake.Network`), driven through
+client, plus the app's sync control wired as main wires it: a real hub on a free port (every
+interface, like the app) that stands in for 7443, a shared `syncfake.Bus` for mDNS and a fake `syncfake.Network`), driven through
 the generated `dayplan.v1.SyncControlService` client. Links are decoded with `synclink.Parse`.
 Hub links reach the hub in tests through its loopback address, added as a manual address
 (`Mac.LoopbackAddress`), since links never carry loopback addresses by themselves. Other devices are
@@ -29,7 +29,8 @@ devices calling the hub's SyncService with the generated sync client. AC-11, AC-
 AC-31 run the `dayplan-sync` binary, built once in `TestMain`. Time-based rules (code expiry, last
 seen, the one-day attention rule) move the Macs' settable clocks. The panel's text ("Synced 5 min
 ago", error messages, empty states), the QR code, Copy and confirmations are UI: they are tested in
-`test/e2e/sync-panel.spec.ts` and vitest when the UI slices land (rows marked e2e / unit).
+`test/e2e/sync-panel.spec.ts` and vitest (`ui/src/lib/sync.test.ts`, `qr.test.ts`,
+`components/SyncMenu.test.ts`) (rows marked e2e / unit).
 
 | AC | Name | Given / When / Then | Tested in |
 |----|------|---------------------|-----------|
