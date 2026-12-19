@@ -16,7 +16,7 @@
 
 # 30. Sync transport: an encrypted relay, pairing by QR code, the Mac as the first hub
 
-**Status:** proposed (2026-12-18); builds on [0029](0029-sync-model.md), extends
+**Status:** accepted (2026-12-19); builds on [0029](0029-sync-model.md), extends
 [0004](0004-protobuf-connect-api.md)
 
 **Context.** ADR 0029 makes every device a replica that pushes its group writes and pulls everyone

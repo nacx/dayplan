@@ -16,7 +16,7 @@
 
 # 31. Reminders across devices: every device notifies, consumption syncs
 
-**Status:** proposed (2026-12-18); amends [0024](0024-reminders-and-notifications.md) and
+**Status:** accepted (2026-12-19); amends [0024](0024-reminders-and-notifications.md) and
 [0016](0016-pending-count-and-background-lifetime.md), builds on [0028](0028-android-shell.md) and
 [0029](0029-sync-model.md)
 
