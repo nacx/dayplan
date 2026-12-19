@@ -243,7 +243,49 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) 
 	moved.Open = next.ID
 	st.seriesBefore = map[domain.ID]*domain.Series{ser.ID: &ser}
 	st.seriesAfter = map[domain.ID]*domain.Series{ser.ID: &moved}
-	return st, nil
+	return s.reviveLinks(st), nil
+}
+
+// reviveLinks returns st with every stored link of a task it brings back (st.revive) that would
+// close a cycle of live Blocks links unlinked: the revived links are taken in pair order and each
+// is added to the state after st unless it closes a cycle, so generation never fails on a link
+// another client added while the occurrence was deleted
+// (docs/adr/0033-remote-merge-and-effective-state.md). Must be called with mu held.
+func (s *Service) reviveLinks(st step) step {
+	var pairs []domain.Pair
+	for id := range st.revive {
+		for p := range s.links.byTask[id] {
+			if _, written := st.linksAfter[p]; !written {
+				pairs = append(pairs, p)
+			}
+		}
+	}
+	if len(pairs) == 0 {
+		return st
+	}
+	slices.SortFunc(pairs, comparePairs)
+	pairs = slices.Compact(pairs)
+	if st.linksAfter == nil {
+		st.linksBefore = make(map[domain.Pair]*domain.Link)
+		st.linksAfter = make(map[domain.Pair]*domain.Link)
+	}
+	// Start with every revived link out, then put them back one by one.
+	for _, p := range pairs {
+		l, _ := s.links.get(p)
+		st.linksBefore[p], st.linksAfter[p] = &l, nil
+	}
+	closes := s.closesAfter(st)
+	for _, p := range pairs {
+		l := *st.linksBefore[p]
+		st.linksAfter[p] = &l
+		if closes(p) {
+			st.linksAfter[p] = nil // unlinked: written as not present
+			continue
+		}
+		delete(st.linksBefore, p) // unchanged: not part of the step
+		delete(st.linksAfter, p)
+	}
+	return st
 }
 
 // occurrenceID returns the ID of a task generate creates whose derived ID is derived

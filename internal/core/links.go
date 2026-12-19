@@ -299,6 +299,29 @@ func (s *Service) checkCycles(st step) error {
 	if len(st.linksAfter) == 0 && !revived {
 		return nil
 	}
+	closes := s.closesAfter(st)
+	for p := range st.linksAfter {
+		if closes(p) {
+			return fmt.Errorf("%w: link would create a cycle", ErrPrecondition)
+		}
+	}
+	for id, t := range st.after {
+		if t == nil || st.before[id] != nil {
+			continue // not brought back
+		}
+		for p := range s.links.byTask[id] {
+			if closes(p) {
+				return fmt.Errorf("%w: link would create a cycle", ErrPrecondition)
+			}
+		}
+	}
+	return nil
+}
+
+// closesAfter returns what reports whether the live Blocks link on a pair after st closes a cycle
+// of live Blocks links after st. It reads st.linksAfter when called, so later entries count. Must
+// be called with mu held.
+func (s *Service) closesAfter(st step) func(domain.Pair) bool {
 	liveAfter := func(id domain.ID) bool {
 		if t, ok := st.after[id]; ok {
 			return t != nil
@@ -342,27 +365,10 @@ func (s *Service) checkCycles(st step) error {
 		}
 		return out
 	}
-	closes := func(p domain.Pair) bool {
+	return func(p domain.Pair) bool {
 		l, ok := blocking(p)
 		return ok && domain.Reaches(l.Dependent, l.Prereq, dependents)
 	}
-
-	for p := range st.linksAfter {
-		if closes(p) {
-			return fmt.Errorf("%w: link would create a cycle", ErrPrecondition)
-		}
-	}
-	for id, t := range st.after {
-		if t == nil || st.before[id] != nil {
-			continue // not brought back
-		}
-		for p := range s.links.byTask[id] {
-			if closes(p) {
-				return fmt.Errorf("%w: link would create a cycle", ErrPrecondition)
-			}
-		}
-	}
-	return nil
 }
 
 // comparePairs orders pairs by Lo, then Hi.

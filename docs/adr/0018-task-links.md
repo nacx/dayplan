@@ -56,7 +56,9 @@ at most 20 results and nobody pages through them.
 *(Amended by ADR 0033: after a merge, the stored links may form a Blocks cycle. The graph holds
 the effective links: taken oldest link stamp first, a link that would close a cycle with those
 kept so far is absent from every read and check, and a command that writes its pair stores its
-value explicitly.)*
+value explicitly. When generation brings a deleted occurrence back, each of its stored links that
+would close a cycle is unlinked in the same step, so completing an occurrence never fails on a link
+another client added meanwhile; undoing a delete still fails on such a cycle, as before.)*
 
 **Consequences.** Every command response, undo, redo and change event can carry tasks the command
 didn't write (both ends of a link, dependents of a completed task), and clients upsert them like
