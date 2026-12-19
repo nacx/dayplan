@@ -103,6 +103,32 @@ func TestCheckRemoteWrite(t *testing.T) {
 	}
 }
 
+func TestCheckWorkerURL(t *testing.T) {
+	tests := []struct {
+		url string
+		ok  bool
+	}{
+		{"https://home:7443", true},
+		{"https://192.168.1.2:7443/sync", true},
+		{"https://[::1]:7443", true},
+		{"http://home:7443", false},
+		{"HTTPS://home", true}, // the scheme is case-insensitive
+		{"home:7443", false},
+		{"https://", false},
+		{"https://user:pw@home", false},
+		{"https://home?x=1", false},
+		{"https://home?", false},
+		{"https://home#f", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		err := CheckWorkerURL(tt.url)
+		if tt.ok != (err == nil) || (err != nil && !errors.Is(err, ErrInvalid)) {
+			t.Errorf("CheckWorkerURL(%q) = %v, want ok %v", tt.url, err, tt.ok)
+		}
+	}
+}
+
 // A malformed batch is rejected with ErrInvalid before the store is touched (AC-16).
 func TestApplyRemoteRejectsMalformedBatch(t *testing.T) {
 	store := newMemStore()

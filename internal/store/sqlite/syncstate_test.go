@@ -117,6 +117,7 @@ func TestPairRejectsInvalid(t *testing.T) {
 		{"no token", func(p *core.Pairing) { p.Token = "" }},
 		{"no URL", func(p *core.Pairing) { p.URLs = nil }},
 		{"empty URL", func(p *core.Pairing) { p.URLs = []string{""} }},
+		{"http URL", func(p *core.Pairing) { p.URLs = []string{"https://a:7443", "http://b:7443"} }},
 		{"short fingerprint", func(p *core.Pairing) { p.Fingerprint = "abcd" }},
 		{"uppercase fingerprint", func(p *core.Pairing) { p.Fingerprint = strings.ToUpper(p.Fingerprint) }},
 	}

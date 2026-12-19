@@ -110,8 +110,8 @@ func validPairing(p core.Pairing) error {
 		return fmt.Errorf("%w: the fingerprint must be 64 lowercase hex digits", core.ErrInvalid)
 	}
 	for _, u := range p.URLs {
-		if u == "" {
-			return fmt.Errorf("%w: empty worker URL", core.ErrInvalid)
+		if err := core.CheckWorkerURL(u); err != nil {
+			return err
 		}
 	}
 	return nil

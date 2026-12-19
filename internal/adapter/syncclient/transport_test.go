@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -130,5 +131,18 @@ func TestBearer(t *testing.T) {
 				t.Errorf("Authorization headers (unary, stream) = %q, want %q", w.auth, tt.want)
 			}
 		})
+	}
+}
+
+// The pinned client refuses a request that isn't https before dialling: an http URL would skip
+// TLS, and with it the pin.
+func TestPinnedHTTPClientRefusesHTTP(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	c := syncv1connect.NewSyncServiceClient(PinnedHTTPClient(strings.Repeat("0", 64)), srv.URL)
+	_, err := c.Pull(context.Background(), connect.NewRequest(&syncv1.PullRequest{}))
+	if !errors.Is(err, errNotHTTPS) || hits.Load() != 0 {
+		t.Errorf("Pull over http = %v (%d hits), want errNotHTTPS and no request", err, hits.Load())
 	}
 }

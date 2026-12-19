@@ -19,6 +19,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -62,7 +63,7 @@ func PinnedHTTPClient(fingerprint string) *http.Client {
 			return nil
 		},
 	}
-	return &http.Client{Transport: &http.Transport{
+	return &http.Client{Transport: httpsOnly{&http.Transport{
 		DialContext:           (&net.Dialer{Timeout: dialTimeout}).DialContext,
 		TLSClientConfig:       cfg,
 		TLSHandshakeTimeout:   tlsTimeout,
@@ -70,7 +71,27 @@ func PinnedHTTPClient(fingerprint string) *http.Client {
 		IdleConnTimeout:       idleConnExpiry,
 		ForceAttemptHTTP2:     true,
 		HTTP2:                 &http.HTTP2Config{SendPingTimeout: pingIdle, PingTimeout: pingTimeout},
-	}}
+	}}}
+}
+
+// errNotHTTPS refuses a request the pin couldn't protect.
+var errNotHTTPS = errors.New("syncclient: refusing a non-https request: the certificate pin needs TLS")
+
+// httpsOnly refuses, before dialing, every request (redirects included) whose scheme isn't
+// https: http.Transport ignores TLSClientConfig, and so the pin, for http URLs.
+type httpsOnly struct{ rt http.RoundTripper }
+
+// Unwrap returns the pinned transport, for tests that tune it (HTTP/1.1 only, say).
+func (h httpsOnly) Unwrap() http.RoundTripper { return h.rt }
+
+func (h httpsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != "https" {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, errNotHTTPS
+	}
+	return h.rt.RoundTrip(req)
 }
 
 // Bearer returns an interceptor that sends "Authorization: Bearer <token>" on unary and

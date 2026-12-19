@@ -172,10 +172,11 @@ type urlList []string
 func (u *urlList) String() string { return strings.Join(*u, ",") }
 
 func (u *urlList) Set(v string) error {
-	if v = strings.TrimSpace(v); v == "" {
-		return errors.New("empty URL")
+	v = strings.TrimRight(strings.TrimSpace(v), "/")
+	if err := core.CheckWorkerURL(v); err != nil {
+		return err
 	}
-	*u = append(*u, strings.TrimRight(v, "/"))
+	*u = append(*u, v)
 	return nil
 }
 
@@ -362,12 +363,13 @@ func runStatus(ctx context.Context, store Pairings, env Env) error {
 	return nil
 }
 
-// persistedState is the state the stored progress implies, for a reader without the client.
+// persistedState names the state the stored progress implies (stateOf, as Status reports it),
+// for a reader without the client.
 func persistedState(p core.SyncProgress) string {
-	switch {
-	case p.Unauthorized:
+	switch stateOf(p) {
+	case StateUnauthorized:
 		return "not authorized"
-	case p.LastError != "" && p.LastErrorAt.After(p.LastSuccess):
+	case StateOffline:
 		return "offline (retrying)"
 	}
 	return "syncing"

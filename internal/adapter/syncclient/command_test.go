@@ -18,7 +18,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -188,5 +190,42 @@ func TestUnpairOutput(t *testing.T) {
 	}
 	if code, out, _ := run(f, "", "unpair"); code != 0 || !strings.Contains(out, "not paired") {
 		t.Errorf("unpair while unpaired: exit %d, %q", code, out)
+	}
+}
+
+// A worker URL that isn't https is a usage error: nothing is dialled (a listener at that address
+// receives no connection) and nothing is stored.
+func TestPairRefusesNonHTTPSURLs(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	var accepted atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			_ = c.Close()
+		}
+	}()
+	fp := strings.Repeat("ab", 32)
+	addr := ln.Addr().String()
+	for _, u := range []string{"http://" + addr, addr, "https://user:pw@" + addr, "https://" + addr + "?x=1", "https://" + addr + "#f", "https://"} {
+		f := &fakePairings{}
+		code, _, stderr := run(f, "", "pair", "--url", u, "--fingerprint", fp, "--code", "abc")
+		if code != 2 || !strings.Contains(stderr, "-url") || !strings.Contains(stderr, "https://") {
+			t.Errorf("pair --url %q: exit %d, stderr %q; want a usage error naming the flag", u, code, stderr)
+		}
+		if len(f.paired) > 0 {
+			t.Errorf("pair --url %q stored a pairing", u)
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	if n := accepted.Load(); n != 0 {
+		t.Errorf("the listener accepted %d connections, want none", n)
 	}
 }

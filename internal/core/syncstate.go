@@ -14,7 +14,11 @@
 
 package core
 
-import "time"
+import (
+	"fmt"
+	"net/url"
+	"time"
+)
 
 // Pairing is this replica's registration with one sync worker, stored by the replica and read
 // by the sync client (docs/adr/0035-sync-client.md).
@@ -43,6 +47,17 @@ type SyncProgress struct {
 	Skipped int64
 	// Unauthorized is set when the worker rejected the device token.
 	Unauthorized bool
+}
+
+// CheckWorkerURL reports whether u can be a worker URL: an absolute https URL with a host and no
+// user info, query or fragment. The certificate pin works only over TLS, so an http URL would
+// send codes and tokens in clear (ADR 0035). Errors wrap ErrInvalid.
+func CheckWorkerURL(u string) error {
+	p, err := url.Parse(u)
+	if err != nil || p.Scheme != "https" || p.Host == "" || p.User != nil || p.RawQuery != "" || p.ForceQuery || p.Fragment != "" || p.Opaque != "" {
+		return fmt.Errorf("%w: a worker URL must be https://host[:port][/path], got %q", ErrInvalid, u)
+	}
+	return nil
 }
 
 // SyncState is the stored pairing and its progress. Paired is false when there is none.

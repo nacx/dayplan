@@ -15,8 +15,12 @@
 package syncclient
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,4 +141,38 @@ func TestStopIsPrompt(t *testing.T) {
 		t.Errorf("the cancelled push lost its write: %d pending", len(store.pending()))
 	}
 	c.Stop() // idempotent
+}
+
+// The client logs when a pass recovers from a failure streak and when Stop ends a paired loop.
+func TestLoopLogsRecoveryAndStop(t *testing.T) {
+	w := &fakeWorker{}
+	p := serve(t, w)
+	store := pairedStore(p)
+	store.st.Progress = core.SyncProgress{LastError: "worker unreachable", LastErrorAt: time.UnixMilli(5000)}
+	var logs syncBuffer
+	c := New(&fakeReplica{}, store, WithPoll(fastPoll), WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	c.Start()
+	eventually(t, "the recovery", func() bool { return strings.Contains(logs.String(), "sync recovered") })
+	c.Stop()
+	if out := logs.String(); !strings.Contains(out, `msg="sync stopped"`) || strings.Contains(out, "tok") {
+		t.Errorf("logs = %q: want a stop line, and no token", out)
+	}
+}
+
+// syncBuffer is a goroutine-safe log buffer.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

@@ -229,6 +229,9 @@ func (c *Client) record(ctx context.Context, s *session, prog core.SyncProgress,
 	now := c.cfg.clock.Now()
 	switch {
 	case err == nil:
+		if inStreak(prog) {
+			c.cfg.logger.Info("sync recovered", "worker", s.url())
+		}
 		prog.LastSuccess, prog.LastError, prog.LastErrorAt = now, "", time.Time{}
 	case classify(err) == classCanceled:
 		return err

@@ -115,7 +115,12 @@ func (c *Client) loop(ctx context.Context) {
 			cur = nil
 		}
 	}
-	defer end()
+	defer func() {
+		if cur != nil {
+			c.cfg.logger.Info("sync stopped", "worker", cur.s.url())
+		}
+		end()
+	}()
 
 	needSync := false
 	reconcile := func() {
@@ -200,7 +205,9 @@ func (c *Client) loop(ctx context.Context) {
 			switch classify(ev.err) {
 			case classCanceled:
 			case classUnauthorized:
-				_ = c.record(ctx, cur.s, c.progress(ctx), ev.err)
+				if prog, err := c.progress(ctx); err == nil {
+					_ = c.record(ctx, cur.s, prog, ev.err)
+				}
 				cur.parked = true
 			default:
 				if !waiting {
@@ -212,20 +219,27 @@ func (c *Client) loop(ctx context.Context) {
 	}
 }
 
-// progress is the stored progress of the current pairing.
-func (c *Client) progress(ctx context.Context) core.SyncProgress {
+// progress is the stored progress of the current pairing. A failed read is returned, never
+// zero progress, which a pass would save over the real one.
+func (c *Client) progress(ctx context.Context) (core.SyncProgress, error) {
 	st, err := c.store.SyncState(ctx)
 	if err != nil {
-		return core.SyncProgress{}
+		return core.SyncProgress{}, err
 	}
-	return st.Progress
+	return st.Progress, nil
 }
 
 // runPass runs one pass for cur and schedules a retry on failure.
 func (c *Client) runPass(cur *active, back *backoff, retry *time.Timer, waiting *bool) {
-	prog := c.progress(cur.ctx)
-	err := c.pass(cur.ctx, cur.s, prog)
-	cur.cursor = c.progress(cur.ctx).Cursor
+	prog, err := c.progress(cur.ctx)
+	if err == nil {
+		err = c.pass(cur.ctx, cur.s, prog)
+		if p, perr := c.progress(cur.ctx); perr == nil {
+			cur.cursor = p.Cursor
+		}
+	} else {
+		c.cfg.logger.Warn("sync: read the progress", "error", err)
+	}
 	switch {
 	case err == nil:
 		back.reset()
