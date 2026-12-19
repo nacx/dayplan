@@ -24,17 +24,17 @@ import (
 )
 
 // Advertise is unsupported off macOS.
-func (r *Responder) Advertise(ctx context.Context, s Service) (func(), error) {
+func (r *Responder) Advertise(context.Context, Service) (func(), error) {
 	return nil, ErrUnsupported
 }
 
 // Browse is unsupported off macOS.
-func (r *Responder) Browse(ctx context.Context, timeout time.Duration) ([]Found, error) {
+func (r *Responder) Browse(context.Context, time.Duration) ([]Found, error) {
 	return nil, ErrUnsupported
 }
 
 // Discover is unsupported off macOS.
-func (r *Responder) Discover(ctx context.Context, fingerprint string) ([]string, error) {
+func (r *Responder) Discover(context.Context, string) ([]string, error) {
 	return nil, ErrUnsupported
 }
 

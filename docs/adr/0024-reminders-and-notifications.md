@@ -19,7 +19,9 @@
 
 **Status:** accepted (2026-12-06), amends [0001](0001-wails-as-shell.md) and extends
 [0016](0016-pending-count-and-background-lifetime.md); amended by [0027](0027-theme-choice.md): the
-theme's shell facts, `theme:set` and `theme:system`
+theme's shell facts, `theme:set` and `theme:system`; amended by
+[0031](0031-reminders-across-devices.md) and [0037](0037-late-reminder-hold.md): consumption is a
+synced write, and a late reminder on a paired device waits for one sync attempt
 
 **Context.** A task can carry a reminder: a date and time, on top of its day, at which macOS
 shows a notification with the task's title. The reminder must survive restarts, go away when the
@@ -47,7 +49,7 @@ unused day-level "snooze" (hide a task until a day) that no command or view ever
   least one consumer watches, a scheduler sleeps until the next active reminder, capped by
   `DefaultReminderCheck` (30 s, `WithReminderCheck`) so sleep and wall-clock jumps are caught,
   and woken early by any applied change. It **consumes** the due reminders in an unrecorded
-  `apply` (the row goes, the change is published, the row's glyph disappears) and sends each
+  `apply` (the reminder is consumed, the change is published, the row's glyph disappears) and sends each
   watcher a `DueReminder` (task, title, day, the instant, `Late` when a minute or more overdue).
   Consumption is the at-most-once guarantee: reminders due while nobody watched (the app was
   quit) are consumed on the first watch, marked late, and never delivered again. Reminders are

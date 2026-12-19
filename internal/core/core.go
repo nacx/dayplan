@@ -21,6 +21,7 @@ package core
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
@@ -150,7 +151,34 @@ type Planner interface {
 	// while reminders wait (it is dropped, and misses those delivered to others until it watches
 	// again).
 	WatchReminders(ctx context.Context) <-chan DueReminder
+	// WatchNextReminder streams the instant of the earliest active reminder, the zero time when
+	// there is none: the current value first, then each new value when it changes, because of a
+	// local or a remote write or a consumption. A slow reader gets the latest value; the channel
+	// is never closed for falling behind, only when ctx ends. An overdue reminder nobody consumed
+	// yet (or a held one) keeps its instant, in the past.
+	WatchNextReminder(ctx context.Context) <-chan time.Time
 }
+
+// Syncer is the device's sync client as the reminder scheduler sees it, for the late-reminder
+// hold (docs/adr/0037-late-reminder-hold.md).
+//
+// Lock order: the core calls Paired and Attempt with its lock held, and the client's pass calls
+// ApplyRemote, which takes that lock. Implementations take only a leaf lock, never held across a
+// call into the core, and never wait on a pass.
+type Syncer interface {
+	// Paired reports whether the device has a sync pairing (joined to a worker, or the Mac hub).
+	// A failed read reports false.
+	Paired(ctx context.Context) bool
+	// Attempt starts a sync attempt now and returns a channel that is closed once an attempt
+	// that started after the call has finished, with any outcome (success, offline, worker
+	// error, unauthorized). A cancelled attempt doesn't count, and stopping the client leaves
+	// the channel open (the caller's HoldMax applies). It is closed at once, or as soon as it
+	// becomes true, only when no attempt can ever follow: unpaired or unauthorized.
+	Attempt(ctx context.Context) <-chan struct{}
+}
+
+// HoldMax is the longest a late reminder waits for a sync attempt before it is delivered.
+const HoldMax = 10 * time.Second
 
 // Option configures a Service.
 type Option func(*Service)
@@ -165,6 +193,16 @@ func WithDayCheck(d time.Duration) Option {
 	return func(s *Service) {
 		if d > 0 {
 			s.dayCheck = d
+		}
+	}
+}
+
+// WithLogger sets the core's logger, used only for the reminder scheduler's debug lines (the
+// late-reminder hold). A nil logger keeps the default, which discards.
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Service) {
+		if l != nil {
+			s.log = l
 		}
 	}
 }

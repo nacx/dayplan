@@ -118,6 +118,9 @@ const (
 	// PlannerServiceWatchRemindersProcedure is the fully-qualified name of the PlannerService's
 	// WatchReminders RPC.
 	PlannerServiceWatchRemindersProcedure = "/dayplan.v1.PlannerService/WatchReminders"
+	// PlannerServiceWatchNextReminderProcedure is the fully-qualified name of the PlannerService's
+	// WatchNextReminder RPC.
+	PlannerServiceWatchNextReminderProcedure = "/dayplan.v1.PlannerService/WatchNextReminder"
 	// PlannerServiceSetRecurrenceProcedure is the fully-qualified name of the PlannerService's
 	// SetRecurrence RPC.
 	PlannerServiceSetRecurrenceProcedure = "/dayplan.v1.PlannerService/SetRecurrence"
@@ -316,13 +319,28 @@ type PlannerServiceClient interface {
 	ClearReminder(context.Context, *connect.Request[v1.ClearReminderRequest]) (*connect.Response[v1.ClearReminderResponse], error)
 	// WatchReminders streams reminders as they come due. The first message has no reminder: it
 	// confirms the subscription is live. While at least one client watches, the server consumes each
-	// due reminder once (the task's reminder is removed and the change is published on WatchChanges)
-	// and sends it to every watcher at that moment; reminders that came due while nobody watched are
-	// sent when the first watcher arrives, marked late. Watching consumes reminders, so only a
-	// deliverer (the desktop shell) should watch. Not resumable. Reminders are consumed only as
-	// they fit every watcher's 64-reminder buffer; a watcher that stays full while reminders wait
-	// is dropped with ABORTED, and misses those sent to other watchers until it watches again.
+	// due reminder once (a synced write, so other devices learn it and never show it; the change is
+	// published on WatchChanges) and sends it to every watcher at that moment; reminders that came
+	// due while nobody watched are sent when the first watcher arrives, marked late (subject to the
+	// hold below). On a device with a sync pairing, a reminder found a minute or more late is held
+	// until a sync attempt that started after it finishes, or 10 seconds pass. It is then sent
+	// marked late, never sent if another device consumed or cleared it or its task was finished or
+	// deleted, or sent at its new time if it was moved later. Fresh reminders are never held.
+	// Watching consumes reminders, so only a deliverer (the desktop shell) should watch. Not
+	// resumable. Reminders are consumed only as they fit every watcher's 64-reminder buffer; a
+	// watcher that stays full while reminders wait is dropped with ABORTED, and misses those sent
+	// to other watchers until it watches again.
 	WatchReminders(context.Context, *connect.Request[v1.WatchRemindersRequest]) (*connect.ServerStreamForClient[v1.WatchRemindersResponse], error)
+	// WatchNextReminder streams when the next reminder is due: the instant of the earliest active
+	// reminder (one on a live, unfinished task), unset when there is none. It sends the current
+	// value first, then each new value whenever it changes: a reminder set (including moved to
+	// another time), cleared or consumed, a task completed, reopened, deleted or restored, an undo
+	// or redo, or a change from another device. A reminder that is due but not consumed yet (nobody
+	// watches WatchReminders, or it waits for a sync) keeps its instant, in the past. A slow reader
+	// gets the latest value: the stream is never aborted for falling behind. It ends when the
+	// client cancels or the connection closes (e.g. on server shutdown); a client that still wants
+	// updates resubscribes. (ADR 0031: an Android device keeps one exact alarm at this instant.)
+	WatchNextReminder(context.Context, *connect.Request[v1.WatchNextReminderRequest]) (*connect.ServerStreamForClient[v1.WatchNextReminderResponse], error)
 	// SetRecurrence makes a top-level task repeat, or changes the rule of the series it belongs to.
 	// The task's day never changes. A new series is anchored on the task's day; a changed rule is
 	// anchored on the day of the series' open occurrence. Setting the current rule is a no-op: it
@@ -512,6 +530,12 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("WatchReminders")),
 			connect.WithClientOptions(opts...),
 		),
+		watchNextReminder: connect.NewClient[v1.WatchNextReminderRequest, v1.WatchNextReminderResponse](
+			httpClient,
+			baseURL+PlannerServiceWatchNextReminderProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("WatchNextReminder")),
+			connect.WithClientOptions(opts...),
+		),
 		setRecurrence: connect.NewClient[v1.SetRecurrenceRequest, v1.SetRecurrenceResponse](
 			httpClient,
 			baseURL+PlannerServiceSetRecurrenceProcedure,
@@ -555,6 +579,7 @@ type plannerServiceClient struct {
 	setReminder          *connect.Client[v1.SetReminderRequest, v1.SetReminderResponse]
 	clearReminder        *connect.Client[v1.ClearReminderRequest, v1.ClearReminderResponse]
 	watchReminders       *connect.Client[v1.WatchRemindersRequest, v1.WatchRemindersResponse]
+	watchNextReminder    *connect.Client[v1.WatchNextReminderRequest, v1.WatchNextReminderResponse]
 	setRecurrence        *connect.Client[v1.SetRecurrenceRequest, v1.SetRecurrenceResponse]
 	stopRecurrence       *connect.Client[v1.StopRecurrenceRequest, v1.StopRecurrenceResponse]
 }
@@ -687,6 +712,11 @@ func (c *plannerServiceClient) ClearReminder(ctx context.Context, req *connect.R
 // WatchReminders calls dayplan.v1.PlannerService.WatchReminders.
 func (c *plannerServiceClient) WatchReminders(ctx context.Context, req *connect.Request[v1.WatchRemindersRequest]) (*connect.ServerStreamForClient[v1.WatchRemindersResponse], error) {
 	return c.watchReminders.CallServerStream(ctx, req)
+}
+
+// WatchNextReminder calls dayplan.v1.PlannerService.WatchNextReminder.
+func (c *plannerServiceClient) WatchNextReminder(ctx context.Context, req *connect.Request[v1.WatchNextReminderRequest]) (*connect.ServerStreamForClient[v1.WatchNextReminderResponse], error) {
+	return c.watchNextReminder.CallServerStream(ctx, req)
 }
 
 // SetRecurrence calls dayplan.v1.PlannerService.SetRecurrence.
@@ -889,13 +919,28 @@ type PlannerServiceHandler interface {
 	ClearReminder(context.Context, *connect.Request[v1.ClearReminderRequest]) (*connect.Response[v1.ClearReminderResponse], error)
 	// WatchReminders streams reminders as they come due. The first message has no reminder: it
 	// confirms the subscription is live. While at least one client watches, the server consumes each
-	// due reminder once (the task's reminder is removed and the change is published on WatchChanges)
-	// and sends it to every watcher at that moment; reminders that came due while nobody watched are
-	// sent when the first watcher arrives, marked late. Watching consumes reminders, so only a
-	// deliverer (the desktop shell) should watch. Not resumable. Reminders are consumed only as
-	// they fit every watcher's 64-reminder buffer; a watcher that stays full while reminders wait
-	// is dropped with ABORTED, and misses those sent to other watchers until it watches again.
+	// due reminder once (a synced write, so other devices learn it and never show it; the change is
+	// published on WatchChanges) and sends it to every watcher at that moment; reminders that came
+	// due while nobody watched are sent when the first watcher arrives, marked late (subject to the
+	// hold below). On a device with a sync pairing, a reminder found a minute or more late is held
+	// until a sync attempt that started after it finishes, or 10 seconds pass. It is then sent
+	// marked late, never sent if another device consumed or cleared it or its task was finished or
+	// deleted, or sent at its new time if it was moved later. Fresh reminders are never held.
+	// Watching consumes reminders, so only a deliverer (the desktop shell) should watch. Not
+	// resumable. Reminders are consumed only as they fit every watcher's 64-reminder buffer; a
+	// watcher that stays full while reminders wait is dropped with ABORTED, and misses those sent
+	// to other watchers until it watches again.
 	WatchReminders(context.Context, *connect.Request[v1.WatchRemindersRequest], *connect.ServerStream[v1.WatchRemindersResponse]) error
+	// WatchNextReminder streams when the next reminder is due: the instant of the earliest active
+	// reminder (one on a live, unfinished task), unset when there is none. It sends the current
+	// value first, then each new value whenever it changes: a reminder set (including moved to
+	// another time), cleared or consumed, a task completed, reopened, deleted or restored, an undo
+	// or redo, or a change from another device. A reminder that is due but not consumed yet (nobody
+	// watches WatchReminders, or it waits for a sync) keeps its instant, in the past. A slow reader
+	// gets the latest value: the stream is never aborted for falling behind. It ends when the
+	// client cancels or the connection closes (e.g. on server shutdown); a client that still wants
+	// updates resubscribes. (ADR 0031: an Android device keeps one exact alarm at this instant.)
+	WatchNextReminder(context.Context, *connect.Request[v1.WatchNextReminderRequest], *connect.ServerStream[v1.WatchNextReminderResponse]) error
 	// SetRecurrence makes a top-level task repeat, or changes the rule of the series it belongs to.
 	// The task's day never changes. A new series is anchored on the task's day; a changed rule is
 	// anchored on the day of the series' open occurrence. Setting the current rule is a no-op: it
@@ -1081,6 +1126,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("WatchReminders")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceWatchNextReminderHandler := connect.NewServerStreamHandler(
+		PlannerServiceWatchNextReminderProcedure,
+		svc.WatchNextReminder,
+		connect.WithSchema(plannerServiceMethods.ByName("WatchNextReminder")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceSetRecurrenceHandler := connect.NewUnaryHandler(
 		PlannerServiceSetRecurrenceProcedure,
 		svc.SetRecurrence,
@@ -1147,6 +1198,8 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceClearReminderHandler.ServeHTTP(w, r)
 		case PlannerServiceWatchRemindersProcedure:
 			plannerServiceWatchRemindersHandler.ServeHTTP(w, r)
+		case PlannerServiceWatchNextReminderProcedure:
+			plannerServiceWatchNextReminderHandler.ServeHTTP(w, r)
 		case PlannerServiceSetRecurrenceProcedure:
 			plannerServiceSetRecurrenceHandler.ServeHTTP(w, r)
 		case PlannerServiceStopRecurrenceProcedure:
@@ -1262,6 +1315,10 @@ func (UnimplementedPlannerServiceHandler) ClearReminder(context.Context, *connec
 
 func (UnimplementedPlannerServiceHandler) WatchReminders(context.Context, *connect.Request[v1.WatchRemindersRequest], *connect.ServerStream[v1.WatchRemindersResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchReminders is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) WatchNextReminder(context.Context, *connect.Request[v1.WatchNextReminderRequest], *connect.ServerStream[v1.WatchNextReminderResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchNextReminder is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) SetRecurrence(context.Context, *connect.Request[v1.SetRecurrenceRequest]) (*connect.Response[v1.SetRecurrenceResponse], error) {

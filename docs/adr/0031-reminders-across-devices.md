@@ -18,10 +18,11 @@
 
 **Status:** accepted (2026-12-19); amends [0024](0024-reminders-and-notifications.md) and
 [0016](0016-pending-count-and-background-lifetime.md), builds on [0028](0028-android-shell.md) and
-[0029](0029-sync-model.md)
+[0029](0029-sync-model.md); refined by [0037](0037-late-reminder-hold.md): the hold waits for a sync
+attempt that starts after it (launch and wake alike), the core `Syncer` port
 
 **Context.** ADR 0024 delivers a reminder at most once: while someone watches `WatchReminders`, the
-core consumes each due reminder (its row goes) and hands it to the watchers. Reminders due while the
+core consumes each due reminder (a tombstone write since ADR 0032) and hands it to the watchers. Reminders due while the
 app was quit are consumed, late, at the next launch. With several replicas (ADR 0029), the reminder
 is a synced register, and every device has its own core and scheduler. On Android the app process
 is usually not running when a reminder comes due, so the core's scheduler can't be what wakes the

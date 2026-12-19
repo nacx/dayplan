@@ -371,13 +371,29 @@ service PlannerService {
 
   // WatchReminders streams reminders as they come due. The first message has no reminder: it
   // confirms the subscription is live. While at least one client watches, the server consumes each
-  // due reminder once (the task's reminder is removed and the change is published on WatchChanges)
-  // and sends it to every watcher at that moment; reminders that came due while nobody watched are
-  // sent when the first watcher arrives, marked late. Watching consumes reminders, so only a
-  // deliverer (the desktop shell) should watch. Not resumable. Reminders are consumed only as
-  // they fit every watcher's 64-reminder buffer; a watcher that stays full while reminders wait
-  // is dropped with ABORTED, and misses those sent to other watchers until it watches again.
+  // due reminder once (a synced write, so other devices learn it and never show it; the change is
+  // published on WatchChanges) and sends it to every watcher at that moment; reminders that came
+  // due while nobody watched are sent when the first watcher arrives, marked late (subject to the
+  // hold below). On a device with a sync pairing, a reminder found a minute or more late is held
+  // until a sync attempt that started after it finishes, or 10 seconds pass. It is then sent
+  // marked late, never sent if another device consumed or cleared it or its task was finished or
+  // deleted, or sent at its new time if it was moved later. Fresh reminders are never held.
+  // Watching consumes reminders, so only a deliverer (the desktop shell) should watch. Not
+  // resumable. Reminders are consumed only as they fit every watcher's 64-reminder buffer; a
+  // watcher that stays full while reminders wait is dropped with ABORTED, and misses those sent
+  // to other watchers until it watches again.
   rpc WatchReminders(WatchRemindersRequest) returns (stream WatchRemindersResponse);
+
+  // WatchNextReminder streams when the next reminder is due: the instant of the earliest active
+  // reminder (one on a live, unfinished task), unset when there is none. It sends the current
+  // value first, then each new value whenever it changes: a reminder set (including moved to
+  // another time), cleared or consumed, a task completed, reopened, deleted or restored, an undo
+  // or redo, or a change from another device. A reminder that is due but not consumed yet (nobody
+  // watches WatchReminders, or it waits for a sync) keeps its instant, in the past. A slow reader
+  // gets the latest value: the stream is never aborted for falling behind. It ends when the
+  // client cancels or the connection closes (e.g. on server shutdown); a client that still wants
+  // updates resubscribes. (ADR 0031: an Android device keeps one exact alarm at this instant.)
+  rpc WatchNextReminder(WatchNextReminderRequest) returns (stream WatchNextReminderResponse);
 
   // SetRecurrence makes a top-level task repeat, or changes the rule of the series it belongs to.
   // The task's day never changes. A new series is anchored on the task's day; a changed rule is
@@ -521,7 +537,7 @@ message Task {
   // Whether this subtask was completed by its parent's completion, so reopening the parent
   // reopens it. Cleared by any other phase change. Output only; ignored in requests.
   bool completed_with_parent = 17;
-  // remind_at is the task's pending reminder, unset when it has none or is completed; removed
+  // remind_at is the task's pending reminder, unset when it has none or is completed; unset
   // once delivered (consumed). Output only; ignored in requests. Set it with SetReminder.
   google.protobuf.Timestamp remind_at = 18;
   // Series the task was created in or added to; empty for a task that never repeated. The task
@@ -1475,4 +1491,13 @@ message DueReminder {
   google.protobuf.Timestamp remind_at = 4;
   // late is true when it was sent a minute or more after remind_at.
   bool late = 5;
+}
+
+// WatchNextReminderRequest opens a next-reminder stream. It has no fields.
+message WatchNextReminderRequest {}
+
+// WatchNextReminderResponse is one value of the next reminder.
+message WatchNextReminderResponse {
+  // remind_at is when the earliest active reminder is due, to the minute; unset when there is none.
+  google.protobuf.Timestamp remind_at = 1;
 }

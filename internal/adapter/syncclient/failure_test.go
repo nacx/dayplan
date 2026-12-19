@@ -147,3 +147,22 @@ func TestWatchdogReopensASilentStream(t *testing.T) {
 		return w.watches >= 3
 	})
 }
+
+// One outage is one failure streak, however each attempt's connection failed; another kind of
+// failure starts recording again.
+func TestSameFailure(t *testing.T) {
+	for _, tt := range []struct {
+		last, msg string
+		same      bool
+	}{
+		{"worker unreachable: unexpected EOF", "worker unreachable: unexpected EOF", true},
+		{"worker unreachable: unexpected EOF", "worker unreachable: read: connection reset by peer", true},
+		{"worker unreachable: dial tcp: connection refused", "Internal: boom", false},
+		{"Internal: boom", "Internal: bang", false},
+		{"Internal: boom", "Internal: boom", true},
+	} {
+		if got := sameFailure(tt.last, tt.msg); got != tt.same {
+			t.Errorf("sameFailure(%q, %q) = %v, want %v", tt.last, tt.msg, got, tt.same)
+		}
+	}
+}

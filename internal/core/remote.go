@@ -117,6 +117,7 @@ func (s *Service) ApplyRemote(ctx context.Context, b RemoteBatch) (RemoteResult,
 	slices.Sort(candidates)
 	candidates = slices.Compact(candidates)
 	s.kickReminders()
+	s.notifyNext()
 
 	res := RemoteResult{
 		Changed: merged.Changed, Received: merged.Received, Won: merged.Won, Ignored: merged.Ignored, Held: merged.Held,

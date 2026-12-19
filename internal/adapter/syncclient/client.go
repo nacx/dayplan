@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -148,6 +149,10 @@ type Client struct {
 	url     string // the URL that last answered, for Status
 	// kick asks the loop to read the pairing and sync now (Kick).
 	kick chan struct{}
+	// attempt asks the loop for a pass now, ending a backoff wait (Attempt); attempts numbers
+	// the passes for the waiters.
+	attempt  chan struct{}
+	attempts attempts
 }
 
 // New returns a client for the replica and its storage. It does nothing until Start or
@@ -166,7 +171,7 @@ func New(r Replica, s Store, opts ...Option) *Client {
 	for _, o := range opts {
 		o(&cfg)
 	}
-	return &Client{replica: r, store: s, cfg: cfg, kick: make(chan struct{}, 1)}
+	return &Client{replica: r, store: s, cfg: cfg, kick: make(chan struct{}, 1), attempt: make(chan struct{}, 1)}
 }
 
 // SyncOnce pushes every pending write and pulls until the worker has nothing more. It returns
@@ -190,8 +195,15 @@ func (c *Client) SyncOnce(ctx context.Context) error {
 	return c.pass(ctx, newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger), st.Progress)
 }
 
-// pass runs one sync pass for the session, starting from prog, and records its outcome.
-func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress) error {
+// pass runs one sync pass for the session, starting from prog, and records its outcome. A pass
+// that ends, other than cancelled, releases the waiters registered before it started (Attempt).
+func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress) (err error) {
+	n := c.attempts.start()
+	defer func() {
+		if classify(err) != classCanceled {
+			c.attempts.finish(n)
+		}
+	}()
 	out, err := c.push(ctx, s)
 	if err == nil {
 		c.checkHead(out.head, &prog)
@@ -250,7 +262,7 @@ func (c *Client) record(ctx context.Context, s *session, prog core.SyncProgress,
 		err = fmt.Errorf("%w: %w", ErrUnauthorized, err)
 	default:
 		msg := describe(err)
-		if inStreak(prog) && prog.LastError == msg {
+		if inStreak(prog) && sameFailure(prog.LastError, msg) {
 			return err // the same failure again: recorded once per streak
 		}
 		if !inStreak(prog) {
@@ -263,6 +275,14 @@ func (c *Client) record(ctx context.Context, s *session, prog core.SyncProgress,
 		return errors.Join(err, fmt.Errorf("save sync progress: %w", serr))
 	}
 	return err
+}
+
+// sameFailure reports whether two described failures are one failure streak: the same message,
+// or both an unreachable worker, however the connection happened to fail (refused, reset, EOF:
+// one outage shows several).
+func sameFailure(last, msg string) bool {
+	const unreachable = "worker unreachable: "
+	return last == msg || strings.HasPrefix(last, unreachable) && strings.HasPrefix(msg, unreachable)
 }
 
 // inStreak reports whether prog records a failure newer than the last success.

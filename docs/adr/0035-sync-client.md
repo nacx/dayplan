@@ -20,7 +20,8 @@
 device side, amends [0003](0003-headless-core-and-seams.md),
 [0033](0033-remote-merge-and-effective-state.md) and [0034](0034-sync-worker.md); amended by
 [0036](0036-hub-mode-and-sync-control.md): `syncclient.Pair` extracted, mDNS discovery and the
-persisted last URL, the CLI refuses on a hub
+persisted last URL, the CLI refuses on a hub; amended by [0037](0037-late-reminder-hold.md): the
+client is the core's `Syncer` (numbered passes, an `attempt` input that ends a backoff wait)
 
 **Context.** Replicas record their writes in an outbox (ADR 0032) and merge other devices' writes
 with `ApplyRemote` (ADR 0033), and a worker relays records between devices (ADR 0034). Something

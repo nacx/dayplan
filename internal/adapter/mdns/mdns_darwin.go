@@ -234,6 +234,15 @@ const (
 	resolveTimeout  = time.Second
 )
 
+// The TXT keys a worker advertises (synchub's TXT record).
+const (
+	txtWorkerID    = "id"
+	txtFingerprint = "fp"
+)
+
+// discoverTimeout bounds a Discover browse (syncclient.DiscoveryTimeout).
+const discoverTimeout = 3 * time.Second
+
 // dnsError is a dns_sd error code.
 type dnsError int
 

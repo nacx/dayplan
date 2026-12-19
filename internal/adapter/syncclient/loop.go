@@ -136,6 +136,7 @@ func (c *Client) loop(ctx context.Context) {
 		}
 		switch {
 		case !st.Paired:
+			c.attempts.releaseAll()
 			if cur != nil {
 				c.cfg.logger.Info("sync stopped: unpaired")
 				end()
@@ -157,6 +158,7 @@ func (c *Client) loop(ctx context.Context) {
 		cur.parked = st.Progress.Unauthorized
 		cur.cursor = st.Progress.Cursor
 		if cur.parked {
+			c.attempts.releaseAll()
 			return
 		}
 		if n, err := c.store.PendingWrites(ctx); err == nil && n > 0 {
@@ -184,6 +186,12 @@ func (c *Client) loop(ctx context.Context) {
 		case <-c.kick:
 			reconcile()
 			needSync = true
+		case <-c.attempt:
+			// A late reminder waits for a pass (Attempt): run one now, even during a backoff
+			// wait. The backoff's next delay is kept.
+			reconcile()
+			stopTimer(retry)
+			waiting, needSync = false, true
 		case ev, ok := <-events:
 			if !ok {
 				events = nil // dropped as a slow subscriber: resubscribe at the next tick
@@ -215,6 +223,7 @@ func (c *Client) loop(ctx context.Context) {
 					_ = c.record(ctx, cur.s, prog, ev.err)
 				}
 				cur.parked = true
+				c.attempts.releaseAll()
 			default:
 				if !waiting {
 					waiting = true
@@ -252,6 +261,7 @@ func (c *Client) runPass(cur *active, back *backoff, retry *time.Timer, waiting 
 	case classify(err) == classCanceled:
 	case classify(err) == classUnauthorized:
 		cur.parked = true
+		c.attempts.releaseAll()
 		cur.cancel() // ends the Watch stream; a new pairing starts a new session
 	default:
 		*waiting = true
