@@ -16,7 +16,8 @@
 
 # 29. Sync model: per-field last-writer-wins replicas, normalized on read
 
-**Status:** accepted (2026-12-18); amends [0002](0002-local-sqlite-store.md),
+**Status:** accepted (2026-12-18); refined by [0032](0032-sync-store-records.md) (group
+values, store records; the task `alive` value carries `created_at`); amends [0002](0002-local-sqlite-store.md),
 [0009](0009-in-memory-graph-write-through.md), [0013](0013-undo-steps.md),
 [0018](0018-task-links.md) and [0022](0022-recurring-series.md)
 

@@ -19,6 +19,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
@@ -33,6 +34,7 @@ import (
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
+	"github.com/nacx/dayplan/internal/core"
 )
 
 // DayOffset returns the calendar day n days from Today (negative is in the past).
@@ -680,4 +682,42 @@ func WantLinks(t testing.TB, what string, task *dayplanv1.Task, want map[string]
 			return
 		}
 	}
+}
+
+// outboxPage is how many pending group writes Outbox reads per call.
+const outboxPage = 1000
+
+// Outbox returns every pending group write of store (Stack.Store), in sequence order.
+func Outbox(t testing.TB, store core.Store) []core.GroupWrite {
+	t.Helper()
+	ws, err := store.Outbox(context.Background(), outboxPage)
+	if err != nil {
+		t.Fatalf("read outbox: %v", err)
+	}
+	if len(ws) == outboxPage {
+		t.Fatalf("outbox holds %d or more writes; read it in pages", outboxPage)
+	}
+	return ws
+}
+
+// AckAll acknowledges every pending group write of store, so a test sees only what follows.
+func AckAll(t testing.TB, store core.Store) {
+	t.Helper()
+	ws := Outbox(t, store)
+	if len(ws) == 0 {
+		return
+	}
+	if err := store.AckOutbox(context.Background(), ws[len(ws)-1].Seq); err != nil {
+		t.Fatalf("ack outbox: %v", err)
+	}
+}
+
+// GroupValue decodes a group write's JSON value (numbers as float64, as encoding/json does).
+func GroupValue(t testing.TB, w core.GroupWrite) map[string]any {
+	t.Helper()
+	var v map[string]any
+	if err := json.Unmarshal(w.Value, &v); err != nil {
+		t.Fatalf("decode %s %s %s value %q: %v", w.Entity, w.ID, w.Group, w.Value, err)
+	}
+	return v
 }

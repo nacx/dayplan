@@ -118,12 +118,12 @@ func (s *server) reset(ctx context.Context, now time.Time) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	store, err := sqlite.Open(ctx, filepath.Join(dir, "dayplan.db"))
+	s.clock.Set(now)
+	store, err := sqlite.Open(ctx, filepath.Join(dir, "dayplan.db"), sqlite.WithClock(s.clock))
 	if err != nil {
 		return err
 	}
 	faults := &faultStore{Store: store}
-	s.clock.Set(now)
 	// The clock jumps (setNow) instead of time passing: notice it within 50 ms.
 	planner, err := core.New(ctx, faults, s.clock, core.WithReminderCheck(50*time.Millisecond))
 	if err != nil {

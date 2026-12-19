@@ -41,13 +41,21 @@ var migrations embed.FS
 
 // Store persists tasks in a single SQLite file.
 type Store struct {
-	db *sql.DB
+	db    *sql.DB
+	clock core.Clock
 }
 
 var _ core.Store = (*Store)(nil)
 
+// Option configures a Store.
+type Option func(*Store)
+
+// WithClock sets the wall clock the replica's hybrid logical clock reads (default
+// core.SystemClock).
+func WithClock(c core.Clock) Option { return func(s *Store) { s.clock = c } }
+
 // Open opens (creating if needed) the database at path and applies pending migrations.
-func Open(ctx context.Context, path string) (*Store, error) {
+func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	q := url.Values{}
 	for _, p := range []string{"journal_mode(WAL)", "synchronous(NORMAL)", "foreign_keys(1)", "busy_timeout(5000)"} {
 		q.Add("_pragma", p)
@@ -58,7 +66,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	// One connection: the core is the single writer, and SQLite serialises writes anyway.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
+	s := &Store{db: db, clock: core.SystemClock{}}
+	for _, o := range opts {
+		o(s)
+	}
 	if err := s.migrate(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -297,6 +308,17 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		return nil
 	})
 }
+
+// errNotImplemented is returned by the sync operations until they are built.
+var errNotImplemented = errors.New("not implemented")
+
+// Outbox implements core.Store.
+func (s *Store) Outbox(context.Context, int) ([]core.GroupWrite, error) {
+	return nil, errNotImplemented
+}
+
+// AckOutbox implements core.Store.
+func (s *Store) AckOutbox(context.Context, uint64) error { return errNotImplemented }
 
 func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
