@@ -1,0 +1,61 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-mac-hub-pairing",
+  "range": "0a537bd62a6850b40fcc1807eb4e04ecd92d813b..4bf79fa60046e31bd73979771b220b1eedab1df8",
+  "full_range": "0a537bd62a6850b40fcc1807eb4e04ecd92d813b..4bf79fa60046e31bd73979771b220b1eedab1df8",
+  "head": "4bf79fa60046e31bd73979771b220b1eedab1df8",
+  "stats": {
+    "files": 99,
+    "added": 14053,
+    "deleted": 129,
+    "tier": "large"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/v1/sync_control.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    ],
+    "ui": [
+      "frontend UI files: ui/src/App.svelte, ui/src/lib/components/DevicesList.svelte, ui/src/lib/components/HubSettings.svelte, ui/src/lib/components/InlineConfirm.svelte \u2026"
+    ],
+    "ux": [
+      "a user-facing surface (CLI or UI): cmd/dayplan-sync/main.go, ui/src/App.svelte, ui/src/lib/components/DevicesList.svelte, ui/src/lib/components/HubSettings.svelte \u2026"
+    ],
+    "security": [
+      "security-sensitive paths: internal/adapter/syncclient/session.go, ui/src/styles/tokens.css",
+      "dependency changes: ui/package.json",
+      "added code uses .exec(, .query(, bearer, crypto, exec.command, filepath.join"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "security-sensitive paths: internal/adapter/syncclient/session.go, ui/src/styles/tokens.css; dependency changes: ui/package.json; added code uses .exec(, .query(, bearer, crypto, exec.command, filepath.join"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/v1/sync_control.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "a user-facing surface (CLI or UI): cmd/dayplan-sync/main.go, ui/src/App.svelte, ui/src/lib/components/DevicesList.svelte, ui/src/lib/components/HubSettings.svelte \u2026"
+    },
+    {
+      "name": "ui",
+      "agent": "factory:ui-reviewer",
+      "why": "frontend UI files: ui/src/App.svelte, ui/src/lib/components/DevicesList.svelte, ui/src/lib/components/HubSettings.svelte, ui/src/lib/components/InlineConfirm.svelte \u2026"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/mac-hub-pairing/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/mac-hub-pairing/review/round-1/diff.patch"
+}

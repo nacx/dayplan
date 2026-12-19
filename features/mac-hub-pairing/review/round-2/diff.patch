@@ -1,0 +1,750 @@
+diff --git a/docs/adr/0036-hub-mode-and-sync-control.md b/docs/adr/0036-hub-mode-and-sync-control.md
+index 8966b90..cca9032 100644
+--- a/docs/adr/0036-hub-mode-and-sync-control.md
++++ b/docs/adr/0036-hub-mode-and-sync-control.md
+@@ -50,7 +50,8 @@ carries, and access to the system's mDNS responder.
+ - **The pairing link** (`internal/synclink`, a stdlib-only leaf shared by the app,
+   `cmd/dayplan-sync` and the Android core): `dayplan://pair?v=1&f=<fingerprint>&c=<code>&k=<key>&a=<address>…`
+   or `dayplan://setup?…` without a key; fingerprint and key in base64url, at most 4096 bytes and 16
+-  addresses. A hub's addresses are its IPv4 LAN addresses, `<host>.local`, the manual ones, then
++  addresses. A hub's addresses are its IPv4 LAN addresses, `<host>.local`, the manual ones (a host
++without a port given the hub's, so no reader falls back to its own default), then
+   Tailscale's (100.64.0.0/10), computed when the link is shown. A setup link (printed by
+   `dayplan-sync`) makes the joining device the worker's first and has it create the sync key.
+ - **The sync key** is created by the first device (a hub, or a device joining with a setup link),
+diff --git a/internal/adapter/mdns/mdns.go b/internal/adapter/mdns/mdns.go
+index 91d58f1..c457a12 100644
+--- a/internal/adapter/mdns/mdns.go
++++ b/internal/adapter/mdns/mdns.go
+@@ -135,12 +135,16 @@ func sanitizeName(s string) string {
+ }
+ 
+ // matching returns the URLs of the found workers whose TXT fingerprint is fingerprint (compared
+-// case-insensitively).
++// case-insensitively), each once.
+ func matching(found []Found, fingerprint string) []string {
+ 	var urls []string
+ 	for _, f := range found {
+ 		if fingerprint != "" && strings.EqualFold(f.Fingerprint, fingerprint) {
+-			urls = append(urls, f.URLs...)
++			for _, u := range f.URLs {
++				if !slices.Contains(urls, u) {
++					urls = append(urls, u)
++				}
++			}
+ 		}
+ 	}
+ 	return urls
+diff --git a/internal/adapter/mdns/mdns_darwin.go b/internal/adapter/mdns/mdns_darwin.go
+index cecead3..e88597f 100644
+--- a/internal/adapter/mdns/mdns_darwin.go
++++ b/internal/adapter/mdns/mdns_darwin.go
+@@ -99,6 +99,7 @@ typedef struct {
+ 	int n;
+ 	int err;
+ 	int done;
++	int early; // stop at the end of the first batch that found something
+ 	char name[DP_MAX][DP_NAME];
+ 	char type[DP_MAX][DP_NAME];
+ 	char domain[DP_MAX][DP_NAME];
+@@ -118,12 +119,15 @@ static void dp_browse_cb(DNSServiceRef ref, DNSServiceFlags flags, uint32_t ifin
+ 	strlcpy(b->domain[b->n], domain, DP_NAME);
+ 	b->ifindex[b->n] = ifindex;
+ 	b->n++;
++	if (b->early && !(flags & kDNSServiceFlagsMoreComing)) b->done = 1;
+ }
+ 
+-// dp_browse collects the instances of type seen within timeout_ms. It returns 0 or an error.
+-static int dp_browse(dp_browse_t *b, const char *type, int timeout_ms) {
++// dp_browse collects the instances of type seen within timeout_ms, or only the first batch that
++// found any when early is set. It returns 0, -1 on a timeout, or an error.
++static int dp_browse(dp_browse_t *b, const char *type, int timeout_ms, int early) {
+ 	DNSServiceRef ref;
+ 	memset(b, 0, sizeof(*b));
++	b->early = early;
+ 	DNSServiceErrorType err = DNSServiceBrowse(&ref, 0, 0, type, NULL, dp_browse_cb, b);
+ 	if (err != kDNSServiceErr_NoError) return err;
+ 	int w = dp_wait(ref, &b->done, timeout_ms);
+@@ -284,28 +288,41 @@ func (r *Responder) Advertise(ctx context.Context, s Service) (func(), error) {
+ 	return stop, nil
+ }
+ 
+-// Browse looks for workers for up to timeout (less when ctx ends sooner) and returns those
+-// found, resolved to their TXT record and https URLs. Instances that don't resolve are left out.
++// Browse looks for workers for up to timeout and returns those found, resolved to their TXT
++// record and https URLs. Instances that don't resolve are left out. Under a ctx deadline it browses
++// for at most half the time left, keeping the rest to resolve what it found, so it returns its
++// results by the deadline.
+ func (r *Responder) Browse(ctx context.Context, timeout time.Duration) ([]Found, error) {
+-	if d, ok := ctx.Deadline(); ok && time.Until(d) < timeout {
+-		timeout = time.Until(d)
++	return r.browse(ctx, timeout, false)
++}
++
++// minBrowse is the shortest browse worth starting.
++const minBrowse = 100 * time.Millisecond
++
++// browse is Browse; early stops at the end of the first batch that found something (Discover:
++// the hub the caller is looking for answers from the responder's cache or at once).
++func (r *Responder) browse(ctx context.Context, timeout time.Duration, early bool) ([]Found, error) {
++	end := time.Now().Add(timeout + maxInstances*2*resolveTimeout)
++	if d, ok := ctx.Deadline(); ok {
++		end = d
++		timeout = min(timeout, time.Until(d)/2)
+ 	}
+-	if timeout <= 0 {
++	if timeout < minBrowse {
+ 		return nil, ctx.Err()
+ 	}
+ 	typ := C.CString(ServiceType)
+ 	defer C.free(unsafe.Pointer(typ))
+ 	b := (*C.dp_browse_t)(C.calloc(1, C.sizeof_dp_browse_t))
+ 	defer C.free(unsafe.Pointer(b))
+-	if code := C.dp_browse(b, typ, C.int(timeout.Milliseconds())); code != 0 && code != -1 {
++	if code := C.dp_browse(b, typ, C.int(timeout.Milliseconds()), cBool(early)); code != 0 && code != -1 {
+ 		return nil, fmt.Errorf("browse: %w", dnsError(code))
+ 	}
+ 	var found []Found
+ 	for i := range int(b.n) {
+-		if ctx.Err() != nil {
++		if ctx.Err() != nil || time.Until(end) <= 0 {
+ 			break
+ 		}
+-		f, err := resolve(b.ifindex[i], &b.name[i], &b._type[i], &b.domain[i])
++		f, err := resolve(b.ifindex[i], &b.name[i], &b._type[i], &b.domain[i], end)
+ 		if err != nil {
+ 			r.log.Debug("mdns: resolve", "error", err)
+ 			continue
+@@ -315,11 +332,27 @@ func (r *Responder) Browse(ctx context.Context, timeout time.Duration) ([]Found,
+ 	return found, nil
+ }
+ 
++// maxInstances is how many instances a browse keeps (DP_MAX).
++const maxInstances = C.DP_MAX
++
++// cBool is b as a C int.
++func cBool(b bool) C.int {
++	if b {
++		return 1
++	}
++	return 0
++}
++
++// step is how long one resolve step may take before end: resolveTimeout, or less near end.
++func step(end time.Time) C.int {
++	return C.int(max(min(resolveTimeout, time.Until(end)), time.Millisecond).Milliseconds())
++}
++
+ // resolve turns a browsed instance into a Found.
+-func resolve(ifindex C.uint32_t, name, typ, domain *[C.DP_NAME]C.char) (Found, error) {
++func resolve(ifindex C.uint32_t, name, typ, domain *[C.DP_NAME]C.char, end time.Time) (Found, error) {
+ 	rs := (*C.dp_resolve_t)(C.calloc(1, C.sizeof_dp_resolve_t))
+ 	defer C.free(unsafe.Pointer(rs))
+-	if code := C.dp_resolve(rs, ifindex, &name[0], &typ[0], &domain[0], C.int(resolveTimeout.Milliseconds())); code != 0 {
++	if code := C.dp_resolve(rs, ifindex, &name[0], &typ[0], &domain[0], step(end)); code != 0 {
+ 		return Found{}, dnsError(code)
+ 	}
+ 	txt := decodeTXT(C.GoBytes(unsafe.Pointer(&rs.txt[0]), rs.txtlen))
+@@ -327,7 +360,7 @@ func resolve(ifindex C.uint32_t, name, typ, domain *[C.DP_NAME]C.char) (Found, e
+ 	port := strconv.Itoa(int(rs.port))
+ 	var a C.dp_addr_t
+ 	addr := strings.TrimSuffix(host, ".")
+-	if C.dp_address(&a, ifindex, &rs.host[0], C.int(resolveTimeout.Milliseconds())) == 0 && a.addr[0] != 0 {
++	if C.dp_address(&a, ifindex, &rs.host[0], step(end)) == 0 && a.addr[0] != 0 {
+ 		addr = C.GoString(&a.addr[0])
+ 	}
+ 	return Found{
+@@ -341,7 +374,7 @@ func resolve(ifindex C.uint32_t, name, typ, domain *[C.DP_NAME]C.char) (Found, e
+ // Discover returns the URLs of the workers advertising fingerprint, browsing for up to
+ // DiscoveryTimeout (less when ctx ends sooner).
+ func (r *Responder) Discover(ctx context.Context, fingerprint string) ([]string, error) {
+-	found, err := r.Browse(ctx, discoverTimeout)
++	found, err := r.browse(ctx, discoverTimeout, true)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/internal/adapter/mdns/mdns_darwin_test.go b/internal/adapter/mdns/mdns_darwin_test.go
+index d55f8e0..8cc18c6 100644
+--- a/internal/adapter/mdns/mdns_darwin_test.go
++++ b/internal/adapter/mdns/mdns_darwin_test.go
+@@ -88,3 +88,32 @@ func TestNames(t *testing.T) {
+ 		t.Fatalf("names: computer %q, local host %q", r.ComputerName(), r.LocalHostName())
+ 	}
+ }
++
++// The sync client calls Discover under a deadline of syncclient.DiscoveryTimeout (3 s, mdns can't
++// import it): the browse must leave time to resolve, or it finds nothing (review r1 PRAC-1).
++func TestDiscoverUnderTheClientsDeadline(t *testing.T) {
++	if testing.Short() {
++		t.Skip("talks to the system mDNS responder")
++	}
++	r := New(nil)
++	fpb := make([]byte, 32)
++	_, _ = rand.Read(fpb)
++	fp := hex.EncodeToString(fpb)
++	stop, err := r.Advertise(context.Background(), Service{Instance: "dayplan deadline " + fp[:8], Port: 47445, TXT: map[string]string{"v": "1", "id": "w", "fp": fp}})
++	if err != nil {
++		t.Skipf("no usable mDNS responder: %v", err)
++	}
++	defer stop()
++	for i := range 3 {
++		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
++		start := time.Now()
++		urls, err := r.Discover(ctx, fp)
++		cancel()
++		if err != nil || len(urls) == 0 {
++			t.Fatalf("call %d: Discover under a 3 s deadline = %v, %v after %s; want the advertised URL", i, urls, err, time.Since(start))
++		}
++		if took := time.Since(start); took > 3*time.Second+200*time.Millisecond {
++			t.Fatalf("call %d: Discover took %s, past its deadline", i, took)
++		}
++	}
++}
+diff --git a/internal/adapter/syncclient/client.go b/internal/adapter/syncclient/client.go
+index 38a8e5f..52ac489 100644
+--- a/internal/adapter/syncclient/client.go
++++ b/internal/adapter/syncclient/client.go
+@@ -187,7 +187,7 @@ func (c *Client) SyncOnce(ctx context.Context) error {
+ 	case st.Progress.Unauthorized:
+ 		return ErrUnauthorized
+ 	}
+-	return c.pass(ctx, newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer), st.Progress)
++	return c.pass(ctx, newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger), st.Progress)
+ }
+ 
+ // pass runs one sync pass for the session, starting from prog, and records its outcome.
+diff --git a/internal/adapter/syncclient/command.go b/internal/adapter/syncclient/command.go
+index 293e4e0..83e9cd1 100644
+--- a/internal/adapter/syncclient/command.go
++++ b/internal/adapter/syncclient/command.go
+@@ -253,26 +253,32 @@ func checkPairRequest(req *syncv1.PairRequest) error {
+ 	return err
+ }
+ 
+-// deviceName is the default device name: the host name, trimmed, without control characters,
+-// at most maxDeviceName characters; "localhost" when nothing is left.
++// deviceName is the default device name: the host name as DeviceName cleans it, "localhost"
++// when nothing is left.
+ func deviceName(hostname func() (string, error)) string {
+ 	h, err := hostname()
+ 	if err != nil {
+ 		h = ""
+ 	}
+-	h = strings.TrimSpace(strings.Map(func(r rune) rune {
++	return DeviceName(h, "localhost")
++}
++
++// DeviceName makes name a device name the worker accepts: no control characters or invalid
++// UTF-8, trimmed, at most 64 characters; fallback when nothing is left.
++func DeviceName(name, fallback string) string {
++	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+ 		if unicode.IsControl(r) || r == utf8.RuneError {
+ 			return -1
+ 		}
+ 		return r
+-	}, h))
+-	if n := []rune(h); len(n) > maxDeviceName {
+-		h = strings.TrimSpace(string(n[:maxDeviceName]))
++	}, name))
++	if n := []rune(name); len(n) > maxDeviceName {
++		name = strings.TrimSpace(string(n[:maxDeviceName]))
+ 	}
+-	if h == "" {
+-		return "localhost"
++	if name == "" {
++		return fallback
+ 	}
+-	return h
++	return name
+ }
+ 
+ // pair calls Pair on each URL in turn and returns the URL that answered. It moves to the next
+diff --git a/internal/adapter/syncclient/command_test.go b/internal/adapter/syncclient/command_test.go
+index bf8aab1..8718a40 100644
+--- a/internal/adapter/syncclient/command_test.go
++++ b/internal/adapter/syncclient/command_test.go
+@@ -237,3 +237,11 @@ func TestMessageNamesTheHub(t *testing.T) {
+ 		t.Fatalf("message = %q", got)
+ 	}
+ }
++
++func TestDeviceNameFallback(t *testing.T) {
++	for in, want := range map[string]string{"Studio Mac": "Studio Mac", "  \x07 ": "This Mac", "": "This Mac", "a\nb": "ab", "bad\xffname": "badname"} {
++		if got := DeviceName(in, "This Mac"); got != want {
++			t.Errorf("DeviceName(%q) = %q, want %q", in, got, want)
++		}
++	}
++}
+diff --git a/internal/adapter/syncclient/loop.go b/internal/adapter/syncclient/loop.go
+index e7f7b35..37c7597 100644
+--- a/internal/adapter/syncclient/loop.go
++++ b/internal/adapter/syncclient/loop.go
+@@ -145,7 +145,7 @@ func (c *Client) loop(ctx context.Context) {
+ 			// A new pairing, or the same one at other URLs (a hub that moved to another port).
+ 			end()
+ 			sctx, cancel := context.WithCancel(ctx)
+-			cur = &active{s: newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer), deviceID: st.Pairing.DeviceID, ctx: sctx, cancel: cancel}
++			cur = &active{s: newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger), deviceID: st.Pairing.DeviceID, ctx: sctx, cancel: cancel}
+ 			c.mu.Lock()
+ 			c.url = cur.s.url()
+ 			c.mu.Unlock()
+diff --git a/internal/adapter/syncclient/pairing.go b/internal/adapter/syncclient/pairing.go
+index 3c29c96..af15f74 100644
+--- a/internal/adapter/syncclient/pairing.go
++++ b/internal/adapter/syncclient/pairing.go
+@@ -113,7 +113,7 @@ func (c *Client) CreatePairingCode(ctx context.Context) (string, time.Time, erro
+ 		return "", time.Time{}, ErrUnauthorized
+ 	}
+ 	var res *syncv1.CreatePairingCodeResponse
+-	err = newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer).call(ctx, pairTimeout, func(ctx context.Context, sc syncv1connect.SyncServiceClient) error {
++	err = newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger).call(ctx, pairTimeout, func(ctx context.Context, sc syncv1connect.SyncServiceClient) error {
+ 		r, err := sc.CreatePairingCode(ctx, connect.NewRequest(&syncv1.CreatePairingCodeRequest{}))
+ 		if err == nil {
+ 			res = r.Msg
+diff --git a/internal/adapter/syncclient/push_test.go b/internal/adapter/syncclient/push_test.go
+index f64bc83..5d844bd 100644
+--- a/internal/adapter/syncclient/push_test.go
++++ b/internal/adapter/syncclient/push_test.go
+@@ -130,7 +130,7 @@ func TestPushAcksConfirmedChunks(t *testing.T) {
+ 		store.add(titleWrite(testReplica, i))
+ 	}
+ 	c := New(&fakeReplica{}, store)
+-	if _, err := c.push(context.Background(), newSession(p, "", nil)); err != nil {
++	if _, err := c.push(context.Background(), newSession(p, "", nil, nil)); err != nil {
+ 		t.Fatalf("push: %v", err)
+ 	}
+ 	if got := len(w.stored()); got != 2300 {
+@@ -160,7 +160,7 @@ func TestPushFailureKeepsTheRest(t *testing.T) {
+ 		store.add(titleWrite(testReplica, i))
+ 	}
+ 	c := New(&fakeReplica{}, store)
+-	_, err := c.push(context.Background(), newSession(p, "", nil))
++	_, err := c.push(context.Background(), newSession(p, "", nil, nil))
+ 	if classify(err) != classOffline {
+ 		t.Fatalf("push = %v, want an offline error", err)
+ 	}
+@@ -174,7 +174,7 @@ func TestSessionFailover(t *testing.T) {
+ 	w := &fakeWorker{}
+ 	p := serve(t, w)
+ 	p.URLs = []string{"https://127.0.0.1:1", p.URLs[0]}
+-	s := newSession(p, "", nil)
++	s := newSession(p, "", nil, nil)
+ 	store := &fakeStore{}
+ 	store.add(titleWrite(testReplica, 1))
+ 	c := New(&fakeReplica{}, store)
+@@ -198,7 +198,7 @@ func TestSessionPinsTheCertificate(t *testing.T) {
+ 	p.Fingerprint = strings.Repeat("0", 64)
+ 	store := &fakeStore{}
+ 	store.add(titleWrite(testReplica, 1))
+-	_, err := New(&fakeReplica{}, store).push(context.Background(), newSession(p, "", nil))
++	_, err := New(&fakeReplica{}, store).push(context.Background(), newSession(p, "", nil, nil))
+ 	if !errors.Is(err, ErrFingerprint) || w.pushes != 0 {
+ 		t.Errorf("push to a server with another certificate = %v (%d pushes), want ErrFingerprint and none", err, w.pushes)
+ 	}
+diff --git a/internal/adapter/syncclient/session.go b/internal/adapter/syncclient/session.go
+index 5d76349..2170853 100644
+--- a/internal/adapter/syncclient/session.go
++++ b/internal/adapter/syncclient/session.go
+@@ -17,6 +17,7 @@ package syncclient
+ import (
+ 	"context"
+ 	"errors"
++	"log/slog"
+ 	"net"
+ 	"net/http"
+ 	"net/url"
+@@ -78,20 +79,33 @@ type session struct {
+ 	pairing  core.Pairing
+ 	hc       *http.Client
+ 	discover Discoverer
++	log      *slog.Logger
+ 
+ 	mu        sync.Mutex
+ 	clients   map[string]syncv1connect.SyncServiceClient
+ 	preferred string // the URL that last answered (persisted as SyncProgress.LastURL)
++	found     string // the last discovered URL that answered, logged once per change
+ }
+ 
++// maxDiscovered caps the discovered URLs one call tries: discovery answers are untrusted (anyone
++// on the network can advertise the pinned fingerprint), so they can't hold the pairing's own
++// URLs back for long.
++const maxDiscovered = 4
++
+ // newSession returns a session for p: calls carry its token and pin its fingerprint. last is the
+ // URL that last answered ("" for none: the first of p's), and d, when not nil, finds the worker
+ // on the local network when it fails.
+-func newSession(p core.Pairing, last string, d Discoverer) *session {
++func newSession(p core.Pairing, last string, d Discoverer, log *slog.Logger) *session {
+ 	if last == "" {
+ 		last = p.URLs[0]
+ 	}
+-	return &session{pairing: p, hc: PinnedHTTPClient(p.Fingerprint), discover: d, clients: map[string]syncv1connect.SyncServiceClient{}, preferred: last}
++	if log == nil {
++		log = slog.New(slog.DiscardHandler)
++	}
++	return &session{
++		pairing: p, hc: PinnedHTTPClient(p.Fingerprint), discover: d, log: log,
++		clients: map[string]syncv1connect.SyncServiceClient{}, preferred: last,
++	}
+ }
+ 
+ // client returns the generated client for u.
+@@ -151,8 +165,18 @@ func (s *session) call(ctx context.Context, timeout time.Duration, fn func(conte
+ 		dctx, cancel := context.WithTimeout(ctx, DiscoveryTimeout)
+ 		found, derr := s.discover.Discover(dctx, s.pairing.Fingerprint)
+ 		cancel()
++		tries := 0
+ 		for _, u := range found {
+-			if derr == nil && attempt(strings.TrimRight(u, "/")) {
++			if derr != nil || tries == maxDiscovered {
++				break
++			}
++			u = strings.TrimRight(u, "/")
++			if tried[u] {
++				continue
++			}
++			tries++
++			if attempt(u) {
++				s.foundAt(u)
+ 				return err
+ 			}
+ 		}
+@@ -165,6 +189,17 @@ func (s *session) call(ctx context.Context, timeout time.Duration, fn func(conte
+ 	return err
+ }
+ 
++// foundAt logs a worker found on the local network that answered, once per address.
++func (s *session) foundAt(u string) {
++	s.mu.Lock()
++	changed := s.found != u
++	s.found = u
++	s.mu.Unlock()
++	if changed {
++		s.log.Info("sync worker found on the local network", "worker", u)
++	}
++}
++
+ // describe is a transport error for status and logs, without Connect's code prefix or URLs'
+ // query strings.
+ func describe(err error) string {
+diff --git a/internal/adapter/syncclient/session_test.go b/internal/adapter/syncclient/session_test.go
+new file mode 100644
+index 0000000..0c39939
+--- /dev/null
++++ b/internal/adapter/syncclient/session_test.go
+@@ -0,0 +1,40 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package syncclient
++
++import (
++	"bytes"
++	"log/slog"
++	"strings"
++	"testing"
++
++	"github.com/nacx/dayplan/internal/core"
++)
++
++// A worker found on the local network is logged at Info once per address (spec: Observability).
++func TestFoundWorkerLoggedOncePerAddress(t *testing.T) {
++	var buf bytes.Buffer
++	s := newSession(core.Pairing{Fingerprint: strings.Repeat("ab", 32), URLs: []string{"https://a:1"}}, "", nil,
++		slog.New(slog.NewTextHandler(&buf, nil)))
++	s.foundAt("https://10.0.0.2:7443")
++	s.foundAt("https://10.0.0.2:7443")
++	s.foundAt("https://10.0.0.3:7443")
++	if n := strings.Count(buf.String(), "sync worker found on the local network"); n != 2 {
++		t.Fatalf("logged %d times, want once per address:\n%s", n, buf.String())
++	}
++	if !strings.Contains(buf.String(), "worker=https://10.0.0.3:7443") {
++		t.Fatalf("the address is missing:\n%s", buf.String())
++	}
++}
+diff --git a/internal/adapter/syncctl/hub.go b/internal/adapter/syncctl/hub.go
+index b8a9aac..4ff89a2 100644
+--- a/internal/adapter/syncctl/hub.go
++++ b/internal/adapter/syncctl/hub.go
+@@ -20,15 +20,11 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"strconv"
+-	"strings"
+-	"unicode"
+ 
++	"github.com/nacx/dayplan/internal/adapter/syncclient"
+ 	"github.com/nacx/dayplan/internal/core"
+ )
+ 
+-// maxDeviceName bounds the hub's own device name, in characters (the worker's limit).
+-const maxDeviceName = 64
+-
+ // Start opens the hub when this Mac is one, and starts it unless the user stopped it. It does
+ // nothing while off or joined. A port that can't be bound is logged and shown in the status.
+ func (c *Controller) Start(ctx context.Context) error {
+@@ -97,7 +93,7 @@ func (c *Controller) becomeHub(ctx context.Context) error {
+ 		_ = hub.Close()
+ 		return errors.Join(err, c.remove())
+ 	}
+-	dev, token, err := hub.RegisterDevice(ctx, deviceName(c.network.ComputerName()))
++	dev, token, err := hub.RegisterDevice(ctx, syncclient.DeviceName(c.network.ComputerName(), thisMac))
+ 	if err != nil {
+ 		return undo(fmt.Errorf("register this Mac: %w", err))
+ 	}
+@@ -120,23 +116,8 @@ func (c *Controller) becomeHub(ctx context.Context) error {
+ // selfURLs are the URLs the hub's own replica reaches it at.
+ func selfURLs(port int) []string { return []string{"https://127.0.0.1:" + strconv.Itoa(port)} }
+ 
+-// deviceName is the hub's own device name: the computer name without control characters,
+-// trimmed, at most maxDeviceName characters; "This Mac" when nothing is left.
+-func deviceName(name string) string {
+-	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+-		if unicode.IsControl(r) {
+-			return -1
+-		}
+-		return r
+-	}, strings.ToValidUTF8(name, "")))
+-	if r := []rune(name); len(r) > maxDeviceName {
+-		name = strings.TrimSpace(string(r[:maxDeviceName]))
+-	}
+-	if name == "" {
+-		return "This Mac"
+-	}
+-	return name
+-}
++// thisMac is the hub's (and a joining Mac's) own device name when the computer has none.
++const thisMac = "This Mac"
+ 
+ // role is this device's sync role, from the stored settings.
+ func (c *Controller) role(ctx context.Context) (Role, error) {
+diff --git a/internal/adapter/syncctl/hub_test.go b/internal/adapter/syncctl/hub_test.go
+index ea20185..117793d 100644
+--- a/internal/adapter/syncctl/hub_test.go
++++ b/internal/adapter/syncctl/hub_test.go
+@@ -192,11 +192,3 @@ func TestWatchStatusSendsChanges(t *testing.T) {
+ 	for range ch {
+ 	}
+ }
+-
+-func TestDeviceName(t *testing.T) {
+-	for in, want := range map[string]string{"Studio Mac": "Studio Mac", "  \x07 ": "This Mac", "": "This Mac", "a\nb": "ab"} {
+-		if got := deviceName(in); got != want {
+-			t.Errorf("deviceName(%q) = %q, want %q", in, got, want)
+-		}
+-	}
+-}
+diff --git a/internal/adapter/syncctl/pairing.go b/internal/adapter/syncctl/pairing.go
+index b4d5023..1482c12 100644
+--- a/internal/adapter/syncctl/pairing.go
++++ b/internal/adapter/syncctl/pairing.go
+@@ -64,7 +64,7 @@ func (c *Controller) join(ctx context.Context, l synclink.Link) error {
+ 		URLs:        l.URLs(core.DefaultHubPort),
+ 		Fingerprint: l.Fingerprint,
+ 		Code:        l.Code,
+-		Name:        deviceName(c.network.ComputerName()),
++		Name:        syncclient.DeviceName(c.network.ComputerName(), thisMac),
+ 		Key:         key,
+ 	})
+ 	if err != nil {
+diff --git a/internal/adapter/syncctl/pairing_test.go b/internal/adapter/syncctl/pairing_test.go
+index 40970ac..3fa1fe7 100644
+--- a/internal/adapter/syncctl/pairing_test.go
++++ b/internal/adapter/syncctl/pairing_test.go
+@@ -118,7 +118,7 @@ func TestCreatePairingLinkOnAHub(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	want := []string{"192.168.1.2:7443", "Studio-Mac.local:7443", "m.example", "100.64.1.1:7443"}
++	want := []string{"192.168.1.2:7443", "Studio-Mac.local:7443", "m.example:7443", "100.64.1.1:7443"}
+ 	if !slices.Equal(pl.Addresses, want) || !pl.LANAddressFound || !pl.ExpiresAt.Equal(time.Unix(600, 0)) {
+ 		t.Fatalf("link %+v", pl)
+ 	}
+diff --git a/internal/adapter/syncctl/settings.go b/internal/adapter/syncctl/settings.go
+index 9e76ed9..6f4e70a 100644
+--- a/internal/adapter/syncctl/settings.go
++++ b/internal/adapter/syncctl/settings.go
+@@ -21,6 +21,7 @@ import (
+ 	"slices"
+ 
+ 	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/synchub"
+ 	"github.com/nacx/dayplan/internal/synclink"
+ )
+ 
+@@ -63,10 +64,16 @@ func (c *Controller) Revoke(ctx context.Context, id string) error {
+ 	if id == st.Pairing.DeviceID {
+ 		return ErrThisDevice
+ 	}
++	name := ""
++	if ds, err := hub.Devices(ctx); err == nil {
++		if i := slices.IndexFunc(ds, func(d synchub.Device) bool { return d.ID == id }); i >= 0 {
++			name = ds[i].Name
++		}
++	}
+ 	if err := hub.Revoke(ctx, id); err != nil {
+ 		return err
+ 	}
+-	c.cfg.log.Info("device revoked", "id", id)
++	c.cfg.log.Info("device revoked", "id", id, "name", name)
+ 	c.notify()
+ 	return nil
+ }
+diff --git a/internal/synclink/addresses.go b/internal/synclink/addresses.go
+index 3a7ed2f..f330d26 100644
+--- a/internal/synclink/addresses.go
++++ b/internal/synclink/addresses.go
+@@ -33,7 +33,8 @@ var tailscale = netip.MustParsePrefix("100.64.0.0/10")
+ 
+ // Addresses builds a hub's address list in the order devices try them: the IPv4 LAN addresses
+ // (not loopback, link-local, unspecified, multicast or Tailscale) with the port,
+-// "<localHost>.local:<port>" when localHost isn't empty, the manual addresses as given, then the
++// "<localHost>.local:<port>" when localHost isn't empty, the manual addresses (a bare host given the
++// port, so readers never assume their own default), then the
+ // Tailscale (100.64.0.0/10) addresses with the port. Duplicates are dropped. The list holds at
+ // most MaxAddresses: LAN addresses give way first.
+ func Addresses(addrs []netip.Addr, localHost string, port int, manual []string) []string {
+@@ -52,7 +53,9 @@ func Addresses(addrs []netip.Addr, localHost string, port int, manual []string)
+ 	if localHost != "" {
+ 		rest = append(rest, joinHostPort(localHost+".local", p))
+ 	}
+-	rest = append(rest, manual...)
++	for _, m := range manual {
++		rest = append(rest, withPort(m, p))
++	}
+ 	rest = append(rest, tail...)
+ 	seen := map[string]bool{}
+ 	dedupe := func(in []string) []string {
+@@ -72,6 +75,20 @@ func Addresses(addrs []netip.Addr, localHost string, port int, manual []string)
+ 	return slices.Concat(lan, rest)[:min(len(lan)+len(rest), MaxAddresses)]
+ }
+ 
++// withPort gives a host without a port the issuer's port, so a reader never falls back to its own
++// default: "host" → "host:port", "[v6]" → "[v6]:port". Addresses with a port and https URLs
++// stay as given.
++func withPort(addr, port string) string {
++	if strings.HasPrefix(addr, "https://") {
++		return addr
++	}
++	host, p, err := splitHostPort(addr)
++	if err != nil || p != "" {
++		return addr
++	}
++	return joinHostPort(host, port)
++}
++
+ // IsLAN reports whether a is an address Addresses lists as a LAN address: IPv4, not loopback,
+ // link-local, unspecified, multicast or Tailscale.
+ func IsLAN(a netip.Addr) bool {
+diff --git a/internal/synclink/addresses_test.go b/internal/synclink/addresses_test.go
+index 92b212a..61c297f 100644
+--- a/internal/synclink/addresses_test.go
++++ b/internal/synclink/addresses_test.go
+@@ -44,7 +44,7 @@ func TestAddresses(t *testing.T) {
+ 			addrs:     addrs("100.101.2.3", "192.168.1.20", "10.0.0.5"),
+ 			localHost: "Studio-Mac",
+ 			manual:    []string{"studio.tail1234.ts.net"},
+-			want:      []string{"192.168.1.20:7443", "10.0.0.5:7443", "Studio-Mac.local:7443", "studio.tail1234.ts.net", "100.101.2.3:7443"},
++			want:      []string{"192.168.1.20:7443", "10.0.0.5:7443", "Studio-Mac.local:7443", "studio.tail1234.ts.net:7443", "100.101.2.3:7443"},
+ 		},
+ 		{
+ 			name:  "loopback, link-local, IPv6, unspecified and multicast are left out",
+@@ -60,7 +60,7 @@ func TestAddresses(t *testing.T) {
+ 			name:   "duplicates are dropped",
+ 			addrs:  addrs("192.168.1.20", "192.168.1.20"),
+ 			manual: []string{"192.168.1.20:7443", "a.example", "a.example"},
+-			want:   []string{"192.168.1.20:7443", "a.example"},
++			want:   []string{"192.168.1.20:7443", "a.example:7443"},
+ 		},
+ 		{
+ 			name: "no host name: no .local address",
+@@ -76,6 +76,20 @@ func TestAddresses(t *testing.T) {
+ 	}
+ }
+ 
++// A manual address without a port gets the hub's port, whatever it is; one with a port, or an https
++// URL, stays as given (review r1 PRAC-2).
++func TestManualAddressesGetTheHubsPort(t *testing.T) {
++	manual := []string{"studio.tail1234.ts.net", "home.example.com:8443", "https://sync.example.com", "[fd00::1]"}
++	want := []string{"studio.tail1234.ts.net:9443", "home.example.com:8443", "https://sync.example.com", "[fd00::1]:9443"}
++	if got := Addresses(nil, "", 9443, manual); !slices.Equal(got, want) {
++		t.Fatalf("Addresses = %q, want %q", got, want)
++	}
++	l := Link{Addresses: want}
++	if got := l.URLs(7443); got[0] != "https://studio.tail1234.ts.net:9443" {
++		t.Fatalf("a reader with another default dials %q", got[0])
++	}
++}
++
+ func TestAddressesCapKeepsManualAndTailscale(t *testing.T) {
+ 	var lan []netip.Addr
+ 	for i := range 20 {
+@@ -90,7 +104,7 @@ func TestAddressesCapKeepsManualAndTailscale(t *testing.T) {
+ 	if len(got) != MaxAddresses {
+ 		t.Fatalf("%d addresses, want %d: %q", len(got), MaxAddresses, got)
+ 	}
+-	if got[len(got)-1] != "100.64.0.9:7443" || !slices.Contains(got, "m9.example") || !slices.Contains(got, "mac.local:7443") {
++	if got[len(got)-1] != "100.64.0.9:7443" || !slices.Contains(got, "m9.example:7443") || !slices.Contains(got, "mac.local:7443") {
+ 		t.Fatalf("lost a non-LAN address: %q", got)
+ 	}
+ }
+diff --git a/test/acceptance/mac-hub-pairing/README.md b/test/acceptance/mac-hub-pairing/README.md
+index f3eb0d3..c9205dd 100644
+--- a/test/acceptance/mac-hub-pairing/README.md
++++ b/test/acceptance/mac-hub-pairing/README.md
+@@ -39,7 +39,7 @@ ago", error messages, empty states), the QR code, Copy and confirmations are UI:
+ | AC-3 | Hub runs with the window closed | Given a hub Mac with its window closed (app still running), When a paired device pushes a change, Then the hub stores it and its own replica applies it. | acceptance: `hub_test.go` (`TestAC3_HubRunsWithTheWindowClosed`: no SyncControlService client attached; another device receives the stored change); manual: the installed app with its window closed |
+ | AC-4 | CLI changes appear in the panel | Given the panel shows Off, When `dayplan sync pair …` succeeds from the CLI, Then within ~5 s the panel shows Joined; and When `dayplan sync unpair` runs, Then within ~5 s it shows Off. | acceptance: `hub_test.go` (`TestAC4_CLIChangesAppearInThePanel`: through WatchSyncStatus; on a hub Mac both commands are refused and it stays the hub) |
+ | AC-5 | Pair a device shows a QR and link | Given a hub Mac, When the user opens *Pair a device*, Then a QR code and a pairing link are shown, both decode to the same payload, which holds the addresses, the fingerprint, a valid one-time code and the sync key, and *Copy* puts the link on the clipboard. | acceptance: `links_test.go` (`TestAC5_PairADeviceShowsAQRAndLink`: link content, one line ≤ `synclink.MaxLen`, 10-minute expiry, the code pairs once, a fresh code per call, no secret in the Mac's logs); vitest: `qr.test.ts` (QR decodes to the link); e2e: pair view and Copy |
+-| AC-6 | Hub link addresses and order | Given a hub Mac with LAN addresses, a manual address and a 100.64.0.0/10 address, When a link is created, Then its addresses are the LAN addresses with the port, the `.local` name, the manual addresses, then the Tailscale address, in that order, and no loopback address. | acceptance: `links_test.go` (`TestAC6_HubLinkAddressesAndOrder`: loopback, link-local and IPv6 dropped; addresses computed when shown; no LAN address → `lan_address_found` false); unit: `internal/synclink` `addresses_test.go` |
++| AC-6 | Hub link addresses and order | Given a hub Mac with LAN addresses, a manual address and a 100.64.0.0/10 address, When a link is created, Then its addresses are the LAN addresses with the port, the `.local` name, the manual addresses, then the Tailscale address, in that order, and no loopback address. | acceptance: `links_test.go` (`TestAC6_HubLinkAddressesAndOrder`: loopback, link-local and IPv6 dropped; a manual address without a port carries the hub's port in links (review r1 FX-2); addresses computed when shown; no LAN address → `lan_address_found` false); unit: `internal/synclink` `addresses_test.go` |
+ | AC-7 | Code expiry in the UI | Given *Pair a device* is open, When the code's 10 minutes pass, Then the QR and link are replaced by an expired state, and *New code* shows a fresh, valid one. | e2e: pair view expiry with the page clock (the 10-minute expiry itself: AC-5 and AC-12 here) |
+ | AC-8 | Joined Mac can pair others | Given a Mac joined to a worker, When the user opens *Pair a device*, Then the link holds that worker's addresses from the pairing, its fingerprint, a fresh code from it and the same sync key. | acceptance: `links_test.go` (`TestAC8_JoinedMacCanPairOthers`; also the rollout case: a CLI-paired Mac shows keyless links and a Mac joining with one holds no key) |
+ | AC-9 | Link format is versioned and round-trips | Given any pairing or setup link, When parsed, Then every field round-trips; a link with an unknown version or missing fields is refused as "not a dayplan pairing link". | unit: `internal/synclink` `link_test.go`; acceptance (through JoinWorker): `join_test.go` (`TestAC12_JoinErrors`, "not a dayplan link") |
+diff --git a/test/acceptance/mac-hub-pairing/links_test.go b/test/acceptance/mac-hub-pairing/links_test.go
+index 955904c..7c499d6 100644
+--- a/test/acceptance/mac-hub-pairing/links_test.go
++++ b/test/acceptance/mac-hub-pairing/links_test.go
+@@ -93,9 +93,12 @@ func TestAC6_HubLinkAddressesAndOrder(t *testing.T) {
+ 	setAddresses(t, m, manual...)
+ 	p := m.HubPort()
+ 	at := func(host string) string { return net.JoinHostPort(host, fmt.Sprint(p)) }
++	// In links a manual address without a port carries the hub's port (settled, review r1 FX-2);
++	// one with a port, or an https URL, stays as typed.
++	inLinks := []string{at("studio.tail1234.ts.net"), "home.example.com:8443", "https://sync.example.com"}
+ 
+ 	res, l := pairingLink(t, m)
+-	want := append(append([]string{at("192.168.1.20"), at("10.0.0.7"), at("Studio-Mac.local")}, manual...), at("100.100.1.2"))
++	want := append(append([]string{at("192.168.1.20"), at("10.0.0.7"), at("Studio-Mac.local")}, inLinks...), at("100.100.1.2"))
+ 	if !slices.Equal(res.GetAddresses(), want) || !slices.Equal(l.Addresses, want) {
+ 		t.Errorf("addresses %q (link %q), want %q", res.GetAddresses(), l.Addresses, want)
+ 	}
+@@ -106,7 +109,7 @@ func TestAC6_HubLinkAddressesAndOrder(t *testing.T) {
+ 	t.Run("computed when shown", func(t *testing.T) {
+ 		m.Network().Set(addrs(t, "192.168.7.7"), "Studio-Mac", "Studio Mac")
+ 		res, _ := pairingLink(t, m)
+-		want := append([]string{at("192.168.7.7"), at("Studio-Mac.local")}, manual...)
++		want := append([]string{at("192.168.7.7"), at("Studio-Mac.local")}, inLinks...)
+ 		if !slices.Equal(res.GetAddresses(), want) {
+ 			t.Errorf("addresses after the LAN address changed %q, want %q", res.GetAddresses(), want)
+ 		}
+@@ -115,7 +118,7 @@ func TestAC6_HubLinkAddressesAndOrder(t *testing.T) {
+ 	t.Run("no LAN address", func(t *testing.T) {
+ 		m.Network().Set(addrs(t, "127.0.0.1", "100.100.1.2"), "Studio-Mac", "Studio Mac")
+ 		res, _ := pairingLink(t, m)
+-		want := append(append([]string{at("Studio-Mac.local")}, manual...), at("100.100.1.2"))
++		want := append(append([]string{at("Studio-Mac.local")}, inLinks...), at("100.100.1.2"))
+ 		if !slices.Equal(res.GetAddresses(), want) {
+ 			t.Errorf("addresses without a LAN address %q, want %q", res.GetAddresses(), want)
+ 		}

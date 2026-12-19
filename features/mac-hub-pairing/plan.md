@@ -219,36 +219,8 @@ tested); e2e in `test/e2e/sync-panel.spec.ts`.
 - Depends on: 13
 
 ## Expected-failing tracker
-| AC | Turned green in slice |
-|---|---|
-| AC-1 | 6 (Go), 11 (UI) |
-| AC-2 | 6 |
-| AC-3 | 6 (+ manual check in 14) |
-| AC-4 | 6 |
-| AC-5 | 7 (link), 12 (QR, copy) |
-| AC-6 | 1 (pure), 7 |
-| AC-7 | 12 |
-| AC-8 | 7 |
-| AC-9 | 1 |
-| AC-10 | 7 (Go), 12 (UI) |
-| AC-11 | 7 |
-| AC-12 | 7 (codes), 12 (messages) |
-| AC-13 | 9 (Go), 12 (UI) |
-| AC-14 | 3 (CLI), 8 (API), 13 (UI) |
-| AC-15 | 8, 13 |
-| AC-16 | 13 |
-| AC-17 | 9 (Go), 13 (UI) |
-| AC-18 | 8, 13 |
-| AC-19 | 8, 13 |
-| AC-20 | 8, 13 |
-| AC-21 | 8, 13 |
-| AC-22 | 6, 11 |
-| AC-23 | 6, 11 |
-| AC-24 | 6, 11 |
-| AC-25 | 6, 11 |
-| AC-26 | 2 + 5 (darwin test locally; TXT unit in CI) |
-| AC-27 | 9 |
-| AC-28 | 9 |
-| AC-29 | 10 |
-| AC-30 | 6 |
-| AC-31 | 3 |
+All 31 ACs green at 4bf79fa: the 28 Go acceptance tests (most turned green in slice 8, when the
+SetHubAddresses/Join helpers existed; discovery ACs 13, 17, 27, 28, 30 in slice 9; AC-31 in slice
+3), AC-9 unit (slice 1), AC-29 lint (slice 10), AC-7 and the UI parts e2e (slices 11-13, built
+together in 682fdbd), AC-26 darwin integration (slice 2). Manual real-app checks listed in
+implementation-notes.md (slice 14).
