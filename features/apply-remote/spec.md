@@ -24,7 +24,7 @@ command's own changes and never validates on load.
 - `SyncService`, the worker, transport, pairing, encryption (features 5+). No public API or proto changes.
 - The late-reminder hold of ADR 0031 (feature 8). Tombstone collection.
 - Keeping the losing value of a conflict as a recoverable copy.
-- Automatic repair writes. Nothing writes because of a merge.
+- Automatic repair writes. A merge never writes by itself. The only exception: a local command whose own write would lose to an override also writes the current overrides out (design gate).
 
 ## Behavior
 
@@ -45,8 +45,8 @@ command's own changes and never validates on load.
   restarts, and is never interpreted. If the winning write of a known group has a version this app
   can't read, reads keep showing the last value of that group it could read. A later local write to
   the group replaces it as usual.
-- **Early writes are kept.** Writes arrive in any order. Groups of a task whose `alive` group hasn't
-  arrived are stored but the task isn't visible. A link, reminder or series group referring to
+- **Early writes are kept.** Writes arrive in any order. Groups of a task whose `alive`, `position` and `title` groups haven't
+  all arrived are stored, but the task isn't visible until they have (revised at the design gate). A link, reminder or series group referring to
   tasks that aren't live here is stored but has no effect. Each becomes visible once complete,
   with the merged values.
 - **No command logic.** No cascades (completing a parent remotely doesn't complete its subtasks
@@ -77,7 +77,7 @@ Derived from the stored registers whenever they change, identically on every rep
 - **Blocks links** (ADR 0018). Live links between live tasks are taken in increasing link stamp
   order. A link that would close a cycle with the links kept so far is treated as absent: in a
   single cycle the newest link loses.
-- **Order.** Tasks are ordered by (day, effective parent, rank, ID), so rank ties sort by ID.
+- **Order.** Tasks are ordered by (day, rank, ID) as today, so rank ties sort by ID (revised at the design gate: ADR 0029's wording is corrected).
 - **Done parent with open subtasks**, **two open occurrences of one series**: shown as stored.
 - The effective state is never written: merging, loading or restarting never produces an outbox
   entry or a changed register.
@@ -95,6 +95,10 @@ Derived from the stored registers whenever they change, identically on every rep
   values. A task whose parent is ignored gets its parent cleared in the store with a new stamp, even
   when the command only edited its title. Any command that writes a link pair stores its value
   explicitly. These are ordinary local writes (outbox, undo), never sync writes.
+- **Own writes stay effective.** If a structural local command (one that changes a parent, a day, a
+  liveness or a link) would otherwise have its own parent or link write overridden by a stored
+  override, it also writes the current overrides as their effective values. These are ordinary
+  local writes, outside undo history.
 - Generating an occurrence that revives a deleted successor (ADR 0029, occurrence-ids) never fails
   because the successor's kept links would close a blocks cycle. The effective state treats the
   offending link as absent.
@@ -113,7 +117,7 @@ its own database and replica ID.
 - **AC-4** Concurrent edits to the same group converge on the newer stamp
   Given R1 and R2 share T, When both rename T offline and each applies the other's outbox, Then both show the title with the higher stamp.
 - **AC-5** Order and duplication don't matter
-  Given a fixed set of remote writes, When it is applied to fresh replicas as one batch, as several batches in different orders, and with repeats, Then every replica ends with identical registers and identical `ListTasks` results.
+  Given a fixed set of remote writes, When it is applied to fresh replicas as one batch, as several batches in different orders, and with repeats, Then every replica ends with identical registers and identical `ListTasks` results (ignoring `updated_at`, which is replica-local).
 - **AC-6** A remote task materialises
   Given R2 created task N (with notes, priority, a reminder), When R1 applies R2's writes for N, Then `ListTasks` on R1 shows N on its day with all its fields, and N's creation time is the one R2 recorded.
 - **AC-7** Early writes wait for their entity
@@ -149,15 +153,15 @@ its own database and replica ID.
 - **AC-22** Rank ties sort by ID
   Given two tasks on the same day and parent with equal ranks after a merge, Then `ListTasks` orders them by ID on every replica.
 - **AC-23** Merged violations don't block commands
-  Given a merge left a done parent P with an open subtask C (or two open occurrences of a series), When the user renames P, edits C, completes C, or reopens P, Then each command succeeds. P stays shown as done with the open subtask until one of those commands resolves it.
+  Given a merge left a done parent P with an open subtask C (or two open occurrences of a series), When the user renames P, edits C, completes C, or reopens P, Then each command succeeds. P stays shown as done with the open subtask until one of those commands resolves it. Moving P to another day (C carried) also succeeds. Nesting another open task under a different done parent still fails with FAILED_PRECONDITION.
 - **AC-24** A local write stores the effective value
   Given AC-18's state on R1, where A's parent is ignored, When the user renames A on R1, Then R1's outbox holds a `position` write for A with no parent, as well as the `title` write. After exchange, both replicas show A top-level whatever happens to B later.
 - **AC-25** Effective state is stable across restarts and never written
-  Given a replica in any normalized state (AC-18 to AC-22), When it restarts, Then reads are identical, and its registers and outbox are unchanged.
+  Given a replica in any normalized state (AC-18 to AC-22), When it restarts, Then reads are identical (ignoring `updated_at`), and its registers and outbox are unchanged.
 - **AC-26** Reviving a successor never fails on a link cycle
   Given the occurrence-ids scenario (a deleted successor S whose kept link closes a blocks cycle once S is live again), When the user completes the occurrence again, Then the command succeeds, S is live, and the effective links have no cycle.
 - **AC-27** Property test: convergence and validity
-  Given 2–3 replicas and a random history of concurrent local commands (create, edit, move, nest, link and unlink, complete and reopen, delete and undo, reminders, series), When outbox writes are exchanged in random orders, partitions and duplicates until quiescent, Then every replica has identical registers and an identical effective state, and every effective state satisfies: depth ≤ 1, no parent cycle, parents live and on the same day, no blocks cycle, a total order. The test runs a few hundred histories under fixed seeds within ~10 s in `make test`, an environment variable raises the iteration count or picks a seed, and a failure prints its seed.
+  Given 2–3 replicas and a random history of concurrent local commands (create, edit, move, nest, link and unlink, complete and reopen, delete and undo, reminders, series), When outbox writes are exchanged in random orders, partitions and duplicates until quiescent, Then every replica has identical registers and an identical effective state, and every effective state satisfies: depth ≤ 1, no parent cycle, parents live and on the same day, no blocks cycle, a total order. After every local command, the parent and link writes the command made are effective. Concurrent completion of the same occurrence converges on one task with one creation time. `updated_at` is ignored, and only schema-version-1 writes are generated. The test runs a few hundred histories under fixed seeds within ~10 s in `make test`, an environment variable raises the iteration count or picks a seed, and a failure prints its seed.
 - **AC-28** ApplyRemote reports what it changed
   Given R1, When it applies a batch where some writes win and some lose, Then the result lists exactly the entities whose stored register changed.
 - **AC-29** Single-replica behaviour unchanged
@@ -199,9 +203,10 @@ None.
   command's own changes.
 
 ## Observability & success metrics
-- A debug log line per applied batch: source replica, writes received, won, ignored, and unknown
-  kept. Rejected batches are logged at warn with the reason, never with values (titles and notes are
-  private).
+- `ApplyRemote`'s result carries the batch's counts (received, won, ignored, held). The sync worker
+  (feature 5) logs a debug line per batch and a warn per rejected batch. Rejection errors name the
+  key and the rule, never the value (titles and notes are private). Revised at the design gate: the
+  core has no logger.
 - Success: AC-27 green in CI, and no existing test regresses (AC-29).
 
 ## Security & privacy considerations
