@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -769,5 +770,108 @@ func TestLoadDeleted(t *testing.T) {
 	}
 	if got, err = s.LoadDeleted(ctx); err != nil || len(got) != 0 {
 		t.Errorf("after the upsert: LoadDeleted = %v, %v; want none", got, err)
+	}
+}
+
+// rowsOf returns every row of query as strings, for comparing tables across a migration.
+func rowsOf(t *testing.T, db *sql.DB, query string) []string {
+	t.Helper()
+	rows, err := db.Query(query)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	defer func() { _ = rows.Close() }()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, fmt.Sprint(vals...))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Migration 0008 rebuilds tasks, task_links and reminders without foreign keys and keeps every
+// row and column, the indexes and the self-link trigger, and adds sync_held.
+func TestMigration0008DropsForeignKeys(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "dayplan.db")
+	openAtVersion(t, path, 7)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO tasks (id, parent_id, day, rank, title, notes, priority, phase, postpone_count, created_at,
+			updated_at, completed_at, deleted_at, collapsed, completed_with_parent, series_id, status_note, reopen_phase)
+		VALUES ('p', NULL, '2026-12-19', 'V', 'Parent', 'n', 2, 2, 1, 10, 11, 12, NULL, 1, 0, 's', 'note', 1),
+			('c', 'p', '2026-12-19', 'k', 'Child', '', 0, 2, 0, 20, 21, 22, NULL, 0, 1, NULL, '', 0),
+			('g', NULL, '2026-12-18', 'm', 'Gone', '', 0, 0, 0, 30, 31, NULL, 32, 0, 0, NULL, '', 0)`,
+		`INSERT INTO task_links (from_id, to_id, kind, present) VALUES ('p', 'g', 'blocks', 1), ('c', 'g', 'depends_on', 0)`,
+		`INSERT INTO reminders (task_id, remind_at, present) VALUES ('p', 100, 1), ('g', 200, 0)`,
+		`INSERT INTO series (id, cadence, weekdays, n, day_of_month, anchor_day, open_id, present)
+		VALUES ('s', 1, 0, 0, 0, '2026-12-19', 'p', 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	queries := []string{
+		`SELECT id, parent_id, day, rank, title, notes, priority, phase, postpone_count, created_at, updated_at,
+			completed_at, deleted_at, collapsed, completed_with_parent, series_id, status_note, reopen_phase FROM tasks ORDER BY id`,
+		`SELECT from_id, to_id, kind, present FROM task_links ORDER BY from_id`,
+		`SELECT task_id, remind_at, present FROM reminders ORDER BY task_id`,
+		`SELECT id, open_id, present FROM series`,
+		`SELECT entity, entity_id, grp, wall, counter, replica FROM sync_stamps ORDER BY entity, entity_id, grp`,
+		`SELECT seq, entity, entity_id, grp, value FROM sync_outbox ORDER BY seq`,
+	}
+	var before [][]string
+	for _, q := range queries {
+		before = append(before, rowsOf(t, db, q))
+	}
+	_ = db.Close()
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	for i, q := range queries {
+		if got := rowsOf(t, s.db, q); !slices.Equal(got, before[i]) {
+			t.Errorf("%s\n after 0008: %v\nbefore: %v", q, got, before[i])
+		}
+	}
+	for _, table := range []string{"tasks", "task_links", "reminders"} {
+		if fks := rowsOf(t, s.db, "SELECT * FROM pragma_foreign_key_list('"+table+"')"); len(fks) != 0 {
+			t.Errorf("%s keeps foreign keys %v", table, fks)
+		}
+	}
+	for _, name := range []string{"tasks_live_day", "task_links_pair", "task_links_no_self", "sync_held"} {
+		var n int
+		if err := s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name = ?", name).Scan(&n); err != nil || n != 1 {
+			t.Errorf("%s: %d in sqlite_master (%v), want 1", name, n, err)
+		}
+	}
+	if _, err := s.db.Exec("INSERT INTO task_links (from_id, to_id, kind) VALUES ('x', 'x', 'blocks')"); err == nil {
+		t.Error("a self link was stored after 0008")
+	}
+	if _, err := s.db.Exec("INSERT INTO task_links (from_id, to_id, kind) VALUES ('g', 'p', 'depends_on')"); err == nil {
+		t.Error("a second link on the pair (p, g) was stored after 0008")
+	}
+	// A link to a task this replica doesn't have is now storable.
+	if _, err := s.db.Exec("INSERT INTO task_links (from_id, to_id, kind) VALUES ('p', 'elsewhere', 'blocks')"); err != nil {
+		t.Errorf("a link to an unknown task: %v", err)
 	}
 }
