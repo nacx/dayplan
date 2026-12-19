@@ -42,11 +42,10 @@ func Addresses(addrs []netip.Addr, localHost string, port int, manual []string) 
 	for _, a := range addrs {
 		a = a.Unmap()
 		switch {
-		case !a.Is4() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsUnspecified() || a.IsMulticast():
-		case IsTailscale(a):
-			tail = append(tail, joinHostPort(a.String(), p))
-		default:
+		case IsLAN(a):
 			lan = append(lan, joinHostPort(a.String(), p))
+		case a.Is4() && IsTailscale(a):
+			tail = append(tail, joinHostPort(a.String(), p))
 		}
 	}
 	var rest []string
@@ -71,6 +70,13 @@ func Addresses(addrs []netip.Addr, localHost string, port int, manual []string) 
 		lan = lan[:max(room, 0)]
 	}
 	return slices.Concat(lan, rest)[:min(len(lan)+len(rest), MaxAddresses)]
+}
+
+// IsLAN reports whether a is an address Addresses lists as a LAN address: IPv4, not loopback,
+// link-local, unspecified, multicast or Tailscale.
+func IsLAN(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.Is4() && !a.IsLoopback() && !a.IsLinkLocalUnicast() && !a.IsUnspecified() && !a.IsMulticast() && !IsTailscale(a)
 }
 
 // IsTailscale reports whether a is in Tailscale's range, 100.64.0.0/10.

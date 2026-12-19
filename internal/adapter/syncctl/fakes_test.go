@@ -158,7 +158,7 @@ func (h *fakeHub) Advertising() (bool, error) {
 	return h.port != 0 && h.adErr == nil, h.adErr
 }
 
-func (h *fakeHub) Fingerprint() string { return "ab" }
+func (h *fakeHub) Fingerprint() string { return fp }
 func (h *fakeHub) WorkerID() string    { return "worker" }
 
 func (h *fakeHub) RegisterDevice(_ context.Context, name string) (synchub.Device, string, error) {

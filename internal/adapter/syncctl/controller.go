@@ -169,18 +169,6 @@ func New(s Settings, c Client, open OpenHub, remove RemoveHub, b Browser, n Netw
 	}
 }
 
-// Join pairs this device using a pairing or setup link. Errors: synclink.ErrInvalid,
-// syncclient.ErrCodeRefused, syncclient.ErrUnreachable, syncclient.ErrFingerprint, ErrRole.
-func (c *Controller) Join(_ context.Context, _ string) (Status, error) {
-	return Status{}, ErrUnimplemented
-}
-
-// CreatePairingLink creates a one-time code and the link that carries it. Errors: ErrRole
-// (off), ErrNotServing, syncclient.ErrUnreachable.
-func (c *Controller) CreatePairingLink(_ context.Context) (PairingLink, error) {
-	return PairingLink{}, ErrUnimplemented
-}
-
 // Devices lists the devices paired with this hub: this Mac first, then by paired time and ID.
 // Errors: ErrRole.
 func (c *Controller) Devices(_ context.Context) ([]Device, error) {

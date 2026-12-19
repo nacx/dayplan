@@ -76,11 +76,34 @@ func (s *server) BecomeHub(ctx context.Context, _ *connect.Request[dayplanv1.Bec
 	return connect.NewResponse(&dayplanv1.BecomeHubResponse{Status: statusToProto(st)}), nil
 }
 
+// JoinWorker implements dayplanv1connect.SyncControlServiceHandler.
+func (s *server) JoinWorker(ctx context.Context, req *connect.Request[dayplanv1.JoinWorkerRequest]) (*connect.Response[dayplanv1.JoinWorkerResponse], error) {
+	st, err := s.c.Join(ctx, req.Msg.GetLink())
+	if err != nil {
+		return nil, s.toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.JoinWorkerResponse{Status: statusToProto(st)}), nil
+}
+
+// CreatePairingLink implements dayplanv1connect.SyncControlServiceHandler.
+func (s *server) CreatePairingLink(ctx context.Context, _ *connect.Request[dayplanv1.CreatePairingLinkRequest]) (*connect.Response[dayplanv1.CreatePairingLinkResponse], error) {
+	l, err := s.c.CreatePairingLink(ctx)
+	if err != nil {
+		return nil, s.toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.CreatePairingLinkResponse{
+		Link:            l.Link,
+		ExpiresAt:       timestamp(l.ExpiresAt),
+		Addresses:       l.Addresses,
+		LanAddressFound: l.LANAddressFound,
+	}), nil
+}
+
 // toConnectError maps the controller's errors to Connect codes; unknown errors are logged and
 // become INTERNAL.
 func (s *server) toConnectError(err error) error {
 	switch {
-	case errors.Is(err, ErrRole), errors.Is(err, ErrThisDevice), errors.Is(err, ErrNotServing),
+	case errors.Is(err, ErrRole), errors.Is(err, ErrThisDevice), errors.Is(err, ErrNotServing), errors.Is(err, syncclient.ErrNotPaired),
 		errors.Is(err, core.ErrHub), errors.Is(err, core.ErrPrecondition):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, ErrInvalid), errors.Is(err, synclink.ErrInvalid), errors.Is(err, core.ErrInvalid):

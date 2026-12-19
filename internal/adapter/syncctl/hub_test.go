@@ -35,7 +35,7 @@ func TestBecomeHub(t *testing.T) {
 		t.Fatalf("status %+v / hub %+v", s, s.Hub)
 	}
 	p := r.settings.st.Pairing
-	if len(p.Key) != core.KeyLen || p.Fingerprint != "ab" || len(p.URLs) != 1 || p.URLs[0] != "https://127.0.0.1:7443" {
+	if len(p.Key) != core.KeyLen || p.Fingerprint != fp || len(p.URLs) != 1 || p.URLs[0] != "https://127.0.0.1:7443" {
 		t.Fatalf("stored pairing %+v", p)
 	}
 	if r.hub.devices[0].Name != "Studio Mac" || r.removes != 1 || r.client.kicks != 1 {
