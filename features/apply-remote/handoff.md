@@ -1,6 +1,6 @@
 # Handoff: apply-remote
 
-**Mode:** full (agreed in the roadmap: ADR 0029 calls this the riskiest change). **Target branch:** `mobile`.
+**Mode:** lean (user: all mobile features run lean). **Target branch:** `mobile`.
 
 ## Source
 Feature 3 of the mobile/sync roadmap. Implements the merge half of ADR 0029 (accepted):
