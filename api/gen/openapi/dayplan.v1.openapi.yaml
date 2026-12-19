@@ -3162,7 +3162,9 @@ components:
         originClientId:
           type: string
           title: origin_client_id
-          description: Client that issued the command that produced the change; empty on the baseline message.
+          description: |-
+            Client that issued the command that produced the change; empty on the baseline message.
+             Changes merged from another replica carry "sync:<replica>" (docs/adr/0029-sync-model.md).
         upserted:
           type: array
           items:

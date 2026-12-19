@@ -1628,6 +1628,7 @@ export type WatchChangesResponse = Message<"dayplan.v1.WatchChangesResponse"> & 
 
   /**
    * Client that issued the command that produced the change; empty on the baseline message.
+   * Changes merged from another replica carry "sync:<replica>" (docs/adr/0029-sync-model.md).
    *
    * @generated from field: string origin_client_id = 2;
    */

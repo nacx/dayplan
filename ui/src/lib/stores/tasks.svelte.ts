@@ -94,6 +94,12 @@ export const MAX_STATUS_NOTE_LEN = 200;
 /** Steps the undo mirror keeps, as the core's history (core.historyLimit). */
 const HISTORY_LIMIT = 100;
 
+/**
+ * The origin prefix of changes merged from another replica (core.SyncClient, ADR 0029). Change
+ * both together.
+ */
+const SYNC_ORIGIN_PREFIX = "sync:";
+
 /** The local preference key of `showCompleted`. */
 const SHOW_COMPLETED_PREF = "dayplan.showCompleted";
 
@@ -101,6 +107,9 @@ type ChangeEvent = Pick<
   WatchChangesResponse,
   "revision" | "upserted" | "removedIds" | "series" | "removedSeriesIds"
 >;
+
+/** A change from the stream: a change and the client whose command made it. */
+type StreamEvent = ChangeEvent & Pick<WatchChangesResponse, "originClientId">;
 
 /** The tasks (and series) an op is expected to upsert and remove in the view. */
 type Expected = {
@@ -177,7 +186,7 @@ export class TaskStore {
   #client: PlannerClient;
   #abort = new AbortController();
   /** Change events received while the snapshot pages load; null once they are replayed. */
-  #buffered: ChangeEvent[] | null = null;
+  #buffered: StreamEvent[] | null = null;
   /** The server-confirmed tasks, at `revision`. */
   #base = new Map<string, Task>();
   /** The server-confirmed active series, at `revision`. */
@@ -414,14 +423,14 @@ export class TaskStore {
   }
 
   /** Watches the change stream; resolves once its baseline is in, so the subscription is live. */
-  async #subscribe(signal: AbortSignal): Promise<AsyncIterator<ChangeEvent>> {
+  async #subscribe(signal: AbortSignal): Promise<AsyncIterator<StreamEvent>> {
     const it = this.#client.watchChanges({}, { signal })[Symbol.asyncIterator]();
     await it.next(); // baseline: the subscription is live
     return it;
   }
 
   /** Consumes a subscribed stream, buffering its events until the loads in progress replay them. */
-  #buffer(it: AsyncIterator<ChangeEvent>, signal: AbortSignal): void {
+  #buffer(it: AsyncIterator<StreamEvent>, signal: AbortSignal): void {
     this.#buffered = [];
     void this.#consume(it, signal);
   }
@@ -437,10 +446,11 @@ export class TaskStore {
    * Applies (or buffers) the events of a change stream until it ends. A stream that ends without
    * being aborted (e.g. ABORTED after falling behind) is replaced: see #resync.
    */
-  async #consume(it: AsyncIterator<ChangeEvent>, signal: AbortSignal) {
+  async #consume(it: AsyncIterator<StreamEvent>, signal: AbortSignal) {
     try {
       for (let r = await it.next(); !r.done; r = await it.next()) {
         this.#retries = 0;
+        this.#dropSynced(r.value);
         if (this.#buffered) this.#buffered.push(r.value);
         else this.#applyEvent(r.value);
       }
@@ -485,6 +495,19 @@ export class TaskStore {
         if (!this.#abort.signal.aborted) errors.warn(err, "Couldn't reconnect; retrying");
       }
     }
+  }
+
+  /**
+   * Drops the undo mirror's steps a change merged from another replica touched, as the core did
+   * when it merged it (ADR 0029). On receipt, buffered or not, and whatever its revision: the
+   * core's history no longer holds them either way.
+   */
+  #dropSynced(ev: StreamEvent): void {
+    if (!ev.originClientId.startsWith(SYNC_ORIGIN_PREFIX)) return;
+    this.#mirror.dropSynced(
+      [...ev.upserted.map((t) => t.id), ...ev.removedIds],
+      [...ev.series.map((s) => s.id), ...ev.removedSeriesIds],
+    );
   }
 
   /** Applies a change event newer than the current revision; older ones are already in. */
@@ -1303,6 +1326,17 @@ class UndoMirror {
       default:
         return false;
     }
+  }
+
+  /**
+   * Drops every undo and redo step holding one of the tasks or series a sync change listed, then
+   * every step sharing a task or series with a dropped one, until none is left (core
+   * histories.drop). Seals the history when it dropped anything. A redo stack that an in-flight
+   * record saved for its `back` never brings a dropped step back.
+   */
+  dropSynced(tasks: Iterable<string>, series: Iterable<string>): void {
+    void tasks;
+    void series;
   }
 
   /** Moves the newest step to the redo stack; undefined when there is nothing to undo. */

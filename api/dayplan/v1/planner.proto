@@ -1135,6 +1135,7 @@ message WatchChangesResponse {
   // Monotonic revision after applying this change.
   uint64 revision = 1;
   // Client that issued the command that produced the change; empty on the baseline message.
+  // Changes merged from another replica carry "sync:<replica>" (docs/adr/0029-sync-model.md).
   string origin_client_id = 2;
   // Tasks created or updated by the change, in their new state, including the tasks whose
   // links or blocked state it changed (e.g. the dependents of a completed blocker).
