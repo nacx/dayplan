@@ -73,8 +73,6 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrRegistered is a SetupCode request once a device is registered.
 	ErrRegistered = errors.New("a device is already registered")
-
-	errNotImplemented = errors.New("not implemented")
 )
 
 // Clock is the worker's time source. The default is systemClock (time.Now); testutil.Settable

@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base32"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -35,6 +36,18 @@ import (
 // tokenBytes is the entropy of a device token (256 bits); it is sent base64url without padding.
 const tokenBytes = 32
 
+// codeBytes is the entropy of a pairing or setup code (128 bits); it is base32 without padding.
+const codeBytes = 16
+
+// codeEncoding encodes codes: uppercase base32 without padding, 26 characters.
+var codeEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
+
+// Code kinds in the codes table.
+const (
+	kindPair  = "pair"
+	kindSetup = "setup"
+)
+
 // Device is a paired device.
 type Device struct {
 	// ID is a UUID.
@@ -45,8 +58,36 @@ type Device struct {
 
 // CreatePairingCode returns a fresh code (128 random bits, base32 without padding, 26
 // characters) and its expiry; it deletes expired codes and the oldest beyond MaxPairingCodes.
-func (w *Worker) CreatePairingCode(_ context.Context) (string, time.Time, error) {
-	return "", time.Time{}, errNotImplemented
+func (w *Worker) CreatePairingCode(ctx context.Context) (string, time.Time, error) {
+	code, err := newCode()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	now := w.opts.clock.Now()
+	expires := now.Add(PairingCodeTTL)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	err = sqlitedb.InTx(ctx, w.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM codes WHERE kind = ? AND expires_at <= ?", kindPair, now.UnixMilli()); err != nil {
+			return fmt.Errorf("delete expired codes: %w", err)
+		}
+		// Keep the newest MaxPairingCodes-1 codes, by insertion order, so the new one makes
+		// MaxPairingCodes.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM codes WHERE kind = ? AND rowid NOT IN
+			(SELECT rowid FROM codes WHERE kind = ? ORDER BY rowid DESC LIMIT ?)`,
+			kindPair, kindPair, MaxPairingCodes-1); err != nil {
+			return fmt.Errorf("evict codes: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO codes (hash, kind, created_at, expires_at) VALUES (?, ?, ?, ?)",
+			hashSecret(code), kindPair, now.UnixMilli(), expires.UnixMilli()); err != nil {
+			return fmt.Errorf("store code: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return code, expires, nil
 }
 
 // Pair consumes a pairing code, or the setup code while no device is registered, and registers
@@ -54,8 +95,64 @@ func (w *Worker) CreatePairingCode(_ context.Context) (string, time.Time, error)
 // code typed in groups still pairs. The name must be 1-64 code points, not blank after
 // trimming, with no control characters. Errors: ErrInvalid (name; the code is kept),
 // ErrPairingRefused.
-func (w *Worker) Pair(_ context.Context, _, _ string) (Device, string, error) {
-	return Device{}, "", errNotImplemented
+func (w *Worker) Pair(ctx context.Context, code, name string) (Device, string, error) {
+	if err := validDeviceName(name); err != nil {
+		return Device{}, "", err
+	}
+	hash := hashSecret(normalizeCode(code))
+	now := w.opts.clock.Now().UnixMilli()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var (
+		d     Device
+		token string
+	)
+	err := sqlitedb.InTx(ctx, w.db, func(tx *sql.Tx) error {
+		var (
+			kind    string
+			expires sql.NullInt64
+		)
+		err := tx.QueryRowContext(ctx, "SELECT kind, expires_at FROM codes WHERE hash = ?", hash).Scan(&kind, &expires)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrPairingRefused
+		}
+		if err != nil {
+			return fmt.Errorf("read code: %w", err)
+		}
+		switch kind {
+		case kindPair:
+			if !expires.Valid || now >= expires.Int64 {
+				return ErrPairingRefused
+			}
+		case kindSetup:
+			if registered, err := hasDevices(ctx, tx); err != nil {
+				return err
+			} else if registered {
+				return ErrPairingRefused
+			}
+		default:
+			return ErrPairingRefused
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM codes WHERE hash = ?", hash); err != nil {
+			return fmt.Errorf("consume code: %w", err)
+		}
+		d, token, err = w.insertDevice(ctx, tx, name)
+		return err
+	})
+	if err != nil {
+		return Device{}, "", err
+	}
+	w.opts.log.Info("device paired", "id", d.ID, "name", d.Name)
+	return d, token, nil
+}
+
+// hasDevices reports whether any device is registered.
+func hasDevices(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var n int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM devices").Scan(&n); err != nil {
+		return false, fmt.Errorf("count devices: %w", err)
+	}
+	return n > 0, nil
 }
 
 // RegisterDevice registers a device with no code (hub mode); same name rule as Pair. It returns
@@ -97,7 +194,33 @@ func (w *Worker) insertDevice(ctx context.Context, tx *sql.Tx, name string) (Dev
 }
 
 // SetupCode replaces the setup code while no device is registered. Errors: ErrRegistered.
-func (w *Worker) SetupCode(_ context.Context) (string, error) { return "", errNotImplemented }
+func (w *Worker) SetupCode(ctx context.Context) (string, error) {
+	code, err := newCode()
+	if err != nil {
+		return "", err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	err = sqlitedb.InTx(ctx, w.db, func(tx *sql.Tx) error {
+		if registered, err := hasDevices(ctx, tx); err != nil {
+			return err
+		} else if registered {
+			return ErrRegistered
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM codes WHERE kind = ?", kindSetup); err != nil {
+			return fmt.Errorf("replace setup code: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO codes (hash, kind, created_at) VALUES (?, ?, ?)",
+			hashSecret(code), kindSetup, w.opts.clock.Now().UnixMilli()); err != nil {
+			return fmt.Errorf("store setup code: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return code, nil
+}
 
 // authenticate returns the device ID of a token. Errors: ErrUnauthenticated.
 func (w *Worker) authenticate(ctx context.Context, token string) (string, error) {
@@ -170,6 +293,26 @@ func validDeviceName(name string) error {
 		return fmt.Errorf("%w: device name has a control character", ErrInvalid)
 	}
 	return nil
+}
+
+// newCode returns a new pairing or setup code: codeBytes random bytes in codeEncoding.
+func newCode() (string, error) {
+	b := make([]byte, codeBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate code: %w", err)
+	}
+	return codeEncoding.EncodeToString(b), nil
+}
+
+// normalizeCode turns a code as a person may type it (lowercase, in hyphen- or space-separated
+// groups) into the form it was issued in, before it is hashed.
+func normalizeCode(code string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || unicode.IsSpace(r) {
+			return -1
+		}
+		return unicode.ToUpper(r)
+	}, code)
 }
 
 // newToken returns a new device token: tokenBytes random bytes, base64url without padding.

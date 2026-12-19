@@ -25,6 +25,7 @@ import (
 	"connectrpc.com/connect"
 	"connectrpc.com/validate"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	syncv1 "github.com/nacx/dayplan/api/gen/dayplan/sync/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/sync/v1/syncv1connect"
@@ -112,8 +113,6 @@ func (w *Worker) toConnectError(err error) error {
 	w.opts.log.Error("sync request failed", "error", err)
 	return connect.NewError(connect.CodeInternal, errors.New("internal error"))
 }
-
-func unimplemented() error { return connect.NewError(connect.CodeUnimplemented, errNotImplemented) }
 
 // Push implements syncv1connect.SyncServiceHandler.
 func (s *server) Push(ctx context.Context, req *connect.Request[syncv1.PushRequest]) (*connect.Response[syncv1.PushResponse], error) {
@@ -222,11 +221,19 @@ func (s *server) Watch(ctx context.Context, _ *connect.Request[syncv1.WatchReque
 }
 
 // CreatePairingCode implements syncv1connect.SyncServiceHandler.
-func (s *server) CreatePairingCode(context.Context, *connect.Request[syncv1.CreatePairingCodeRequest]) (*connect.Response[syncv1.CreatePairingCodeResponse], error) {
-	return nil, unimplemented()
+func (s *server) CreatePairingCode(ctx context.Context, _ *connect.Request[syncv1.CreatePairingCodeRequest]) (*connect.Response[syncv1.CreatePairingCodeResponse], error) {
+	code, expires, err := s.w.CreatePairingCode(ctx)
+	if err != nil {
+		return nil, s.w.toConnectError(err)
+	}
+	return connect.NewResponse(&syncv1.CreatePairingCodeResponse{Code: code, ExpiresAt: timestamppb.New(expires)}), nil
 }
 
 // Pair implements syncv1connect.SyncServiceHandler.
-func (s *server) Pair(context.Context, *connect.Request[syncv1.PairRequest]) (*connect.Response[syncv1.PairResponse], error) {
-	return nil, unimplemented()
+func (s *server) Pair(ctx context.Context, req *connect.Request[syncv1.PairRequest]) (*connect.Response[syncv1.PairResponse], error) {
+	d, token, err := s.w.Pair(ctx, req.Msg.GetCode(), req.Msg.GetDeviceName())
+	if err != nil {
+		return nil, s.w.toConnectError(err)
+	}
+	return connect.NewResponse(&syncv1.PairResponse{DeviceId: d.ID, DeviceToken: token}), nil
 }
