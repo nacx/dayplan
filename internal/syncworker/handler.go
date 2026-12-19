@@ -42,16 +42,23 @@ var _ syncv1connect.SyncServiceHandler = (*server)(nil)
 // Handler returns the SyncService handler and its mount path. The Connect handler (with the
 // validate interceptor and connect.WithReadMaxBytes(MaxReadBytes)) is wrapped by requireToken,
 // which checks the Bearer token from the request header before the body is read; Pair is the
-// only procedure it lets through without a token, with its body capped at 4 KiB.
+// only procedure it lets through without a token, to a handler whose read limit is
+// maxPairBytes.
 func (w *Worker) Handler() (string, http.Handler) {
-	path, h := syncv1connect.NewSyncServiceHandler(&server{w: w},
+	srv := &server{w: w}
+	path, h := syncv1connect.NewSyncServiceHandler(srv,
 		connect.WithInterceptors(validate.NewInterceptor()),
 		connect.WithReadMaxBytes(MaxReadBytes))
-	return path, w.requireToken(h)
+	_, pair := syncv1connect.NewSyncServiceHandler(srv,
+		connect.WithInterceptors(validate.NewInterceptor()),
+		connect.WithReadMaxBytes(maxPairBytes))
+	return path, w.requireToken(h, pair)
 }
 
-// maxPairBytes caps a Pair request body: it needs no token, so an unauthenticated caller can't
-// make the worker read more than this.
+// maxPairBytes caps a Pair request, which needs no token, so an unauthenticated caller can't make
+// the worker read or decode more than this: the wire body is capped (http.MaxBytesReader), and so
+// is the decoded message (connect.WithReadMaxBytes, which also bounds a gzip body's expansion).
+// Both answer RESOURCE_EXHAUSTED.
 const maxPairBytes = 4 << 10
 
 // deviceKey is the context key of the authenticated device.
@@ -71,13 +78,14 @@ func callerFrom(ctx context.Context) (caller, bool) {
 
 // requireToken checks the request's Bearer token before the Connect handler reads the body, so an
 // unauthenticated caller gets UNAUTHENTICATED (never validation details) whatever it sent. Pair
-// is the only procedure that passes without a token, with its body capped at maxPairBytes.
-func (w *Worker) requireToken(next http.Handler) http.Handler {
+// is the only procedure that passes without a token, to pair: a handler built with a read limit
+// of maxPairBytes, with the wire body capped at the same size.
+func (w *Worker) requireToken(next, pair http.Handler) http.Handler {
 	errw := connect.NewErrorWriter()
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == syncv1connect.SyncServicePairProcedure {
 			r.Body = http.MaxBytesReader(rw, r.Body, maxPairBytes)
-			next.ServeHTTP(rw, r)
+			pair.ServeHTTP(rw, r)
 			return
 		}
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

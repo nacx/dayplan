@@ -119,7 +119,8 @@ func TestRequireToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	reached := false
-	h := w.requireToken(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	reach := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true })
+	h := w.requireToken(reach, reach)
 	tests := []struct {
 		name, path, auth string
 		pass             bool

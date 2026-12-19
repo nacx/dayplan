@@ -47,14 +47,30 @@ import (
 // DefaultListen is the address the worker listens on when --listen is not given.
 const DefaultListen = ":7443"
 
+// usage is each command's synopsis for --help; serving lists every command.
+var usage = map[string]string{
+	"": `  dayplan-sync [--listen ADDR] [--data DIR] [--debug]  serve the sync worker
+  dayplan-sync devices [--data DIR]                    list the paired devices
+  dayplan-sync revoke [--data DIR] <id>                revoke a device (IDs from devices)
+  dayplan-sync setup-code [--data DIR]                 issue a new setup code while no device is paired
+  dayplan-sync fingerprint [--data DIR]                print the certificate fingerprint devices pin
+
+Run "dayplan-sync <command> --help" for a command's flags.
+`,
+	"devices":     "  dayplan-sync devices [--data DIR]\n\nLists the paired devices: ID, name and pairing time, tab-separated.\n",
+	"revoke":      "  dayplan-sync revoke [--data DIR] <id>\n\nRevokes a device; its token stops working at once (see devices for IDs).\n",
+	"setup-code":  "  dayplan-sync setup-code [--data DIR]\n\nIssues a new setup code, replacing any earlier one, while no device is paired.\n",
+	"fingerprint": "  dayplan-sync fingerprint [--data DIR]\n\nPrints the SHA-256 fingerprint of the worker's certificate.\n",
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
 	stop()
-	if err != nil {
-		if !errors.Is(err, flag.ErrHelp) {
-			_, _ = fmt.Fprintln(os.Stderr, "dayplan-sync:", err)
-		}
+	switch {
+	case err == nil, errors.Is(err, flag.ErrHelp):
+	default:
+		_, _ = fmt.Fprintln(os.Stderr, "dayplan-sync:", err)
 		os.Exit(1)
 	}
 }
@@ -68,8 +84,12 @@ func run(ctx context.Context, args []string, env func(string) string, stdout, st
 			cmd, args = args[0], args[1:]
 		}
 	}
-	fs := flag.NewFlagSet("dayplan-sync "+cmd, flag.ContinueOnError)
+	fs := flag.NewFlagSet(strings.TrimSpace("dayplan-sync "+cmd), flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		_, _ = fmt.Fprintf(fs.Output(), "Usage:\n%s\nFlags:\n", usage[cmd])
+		fs.PrintDefaults()
+	}
 	data := fs.String("data", "", "data directory (default $XDG_DATA_HOME/dayplan-sync or ~/.local/share/dayplan-sync)")
 	var listen *string
 	var debug *bool

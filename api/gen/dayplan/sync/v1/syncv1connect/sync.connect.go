@@ -90,7 +90,7 @@ type SyncServiceClient interface {
 	// returns its device token. It needs no token.
 	// Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
 	// PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
-	// in every case.
+	// in every case; RESOURCE_EXHAUSTED for a request over 4 KiB, compressed or not.
 	Pair(context.Context, *connect.Request[v1.PairRequest]) (*connect.Response[v1.PairResponse], error)
 }
 
@@ -204,7 +204,7 @@ type SyncServiceHandler interface {
 	// returns its device token. It needs no token.
 	// Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
 	// PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
-	// in every case.
+	// in every case; RESOURCE_EXHAUSTED for a request over 4 KiB, compressed or not.
 	Pair(context.Context, *connect.Request[v1.PairRequest]) (*connect.Response[v1.PairResponse], error)
 }
 

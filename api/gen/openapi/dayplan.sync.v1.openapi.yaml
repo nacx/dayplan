@@ -14,7 +14,7 @@ paths:
          returns its device token. It needs no token.
          Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
          PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
-         in every case.
+         in every case; RESOURCE_EXHAUSTED for a request over 4 KiB, compressed or not.
       operationId: dayplan.sync.v1.SyncService.Pair
       requestBody:
         content:

@@ -78,7 +78,7 @@ service SyncService {
   // returns its device token. It needs no token.
   // Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
   // PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
-  // in every case.
+  // in every case; RESOURCE_EXHAUSTED for a request over 4 KiB, compressed or not.
   rpc Pair(PairRequest) returns (PairResponse) {
     option (google.api.http) = {
       post: "/sync/v1/devices:pair"

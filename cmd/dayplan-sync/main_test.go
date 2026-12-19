@@ -123,3 +123,20 @@ func TestSubcommands(t *testing.T) {
 		t.Error("devices on a missing data directory succeeded")
 	}
 }
+
+func TestHelpListsEveryCommand(t *testing.T) {
+	var out, errOut bytes.Buffer
+	err := run(context.Background(), []string{"--help"}, func(string) string { return "" }, &out, &errOut)
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("run(--help) = %v, want flag.ErrHelp (main exits 0 on it)", err)
+	}
+	help := errOut.String()
+	for _, want := range []string{"dayplan-sync devices", "dayplan-sync revoke [--data DIR] <id>", "dayplan-sync setup-code", "dayplan-sync fingerprint", `(default ":7443")`} {
+		if !strings.Contains(help, want) {
+			t.Errorf("--help lacks %q:\n%s", want, help)
+		}
+	}
+	if strings.Contains(help, "dayplan-sync :") {
+		t.Errorf("--help has a stray space in its header:\n%s", help)
+	}
+}
