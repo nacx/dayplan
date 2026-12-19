@@ -6,7 +6,7 @@ size: large
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: sync-client
 target: mobile
 base: 66ebdd19b832cc719682e57a1e1e0621027859b9
@@ -21,3 +21,4 @@ updated: 2026-12-19
 - 2026-12-19 spec: mode unset → lean (requested)
 - 2026-12-19 spec: spec approved (26 ACs, size large, full format) → design
 - 2026-12-19 design: approved (ADR 0035 amends 0003 for the adapter storage port; 6 spec refinements) → plan
+- 2026-12-19 plan: approved in lean mode (12 slices; full mode declined)
