@@ -49,7 +49,11 @@ in the same change, which needs the API's breaking check to accept a reserved fi
   the occurrence, redo brings back the same ids) and never generate again. The UI does not predict
   the occurrence; it arrives in the response's `upserted` and in the change event. *(Amended by
 ADR 0029: the occurrence and its copied subtasks get IDs derived from the series and the
-occurrence, no longer random ones; undo and redo still replay the same IDs.)* *(Amended by
+occurrence, no longer random ones: version-5 UUIDs under the namespace
+`1a98b967-57f6-4df1-b6b2-bd93aab4e351` of the names `occurrence/<series>/<occurrence>` and
+`subtask/<successor>/<template subtask>`, frozen forever. A deleted task holding the derived ID is
+brought back, keeping its first `created_at`; a live one is never touched and the generated task
+gets a random ID instead. Undo and redo still replay the same IDs.)* *(Amended by
   ADR 0025: `SetPhase` to Done shares `Service.complete` with `CompleteTask` instead of delegating
   to it; Blocked, like the waiting statuses, never generates.)*
 - **The open occurrence is the template.** The next occurrence copies its title, notes, priority,
