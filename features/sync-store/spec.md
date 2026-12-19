@@ -44,7 +44,8 @@ hard-deleted, so their removal can't be propagated. Nothing can sync until the s
   | Series | series ID | `present` · `rule` (rule, anchor) · `open` (open occurrence ID) |
   | Reminder | task ID | `reminder` (present, instant) |
 
-  Task `created at`/`updated at` are not synced groups. A group's value carries every field listed for it.
+  Task `created at`/`updated at` are not groups of their own; the immutable `created at` is carried in the
+  `alive` value (design gate), `updated at` is not synced. A group's value carries every field listed for it.
 
 ### Replica and clock
 - The replica ID is generated at random the first time a database is opened or migrated, stored in the
@@ -101,7 +102,7 @@ port of the same SQLite store the app runs on. Clock-receive ACs are unit-level.
 - **AC-2** Creating a task records all its groups
   Given an empty outbox, When a task is created through the API, Then the outbox holds exactly one entry
   per task group (`alive`, `position`, `status`, `title`, `notes`, `priority`, `collapsed`, `series`), each
-  with that task's ID, the values the API reports for the task, replica ID, schema version 1, and distinct stamps.
+  with that task's ID, the values the API reports for the task (`alive` includes its creation time), replica ID, schema version 1, and distinct stamps.
 - **AC-3** An edit records only the changed group
   Given a created task and an acknowledged outbox, When only its title is edited, Then the outbox holds
   exactly one entry: group `title` with the new title and a stamp greater than every earlier stamp.

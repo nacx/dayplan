@@ -5,3 +5,6 @@
 - [spec] The HLC is complete in this feature: local tick, receive-remote-stamp, and the 24h clamp, unit-tested; feature 3 only calls it.
 - [spec] Acceptance tests in test/acceptance/sync-store drive the app through the API and read the outbox through the core.Store port of the same SQLite store (harness hook); API-unchanged ACs stay pure API — the feature has no API surface.
 - [spec] Outbox entries carry a value schema version (1) from day one — ADR 0030 versioning; avoids migrating pending entries later.
+- [design] The task `alive` group value carries the immutable `created_at` (`{"alive":bool,"created_at":ms}`); ADR 0032 states it amends ADR 0029's group table — a receiving replica needs it to materialise a task, and it never causes a write.
+- [design] Group value codec lives in internal/domain (frozen …GroupsV1 encoders); migration 0007's Go seed (seed0007) is frozen like SQL with its own column lists; openAtVersion runs seeds — architecture critique ARCH-1/2.
+- [design] Approved; ADR 0032 (sync records in the store) is committed under docs/adr in the build's first slice, not BRAIN/decisions (project convention).

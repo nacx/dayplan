@@ -1,0 +1,2 @@
+- [design] [project] Migrations with a Go step are frozen like the SQL: own column lists for their schema version, versioned encoders; openAtVersion runs seeds too — evidence: sync-store design critique ARCH-1
+- [design] [project] Values that go between replicas (sync group values) are domain contracts, never store internals — evidence: sync-store design critique ARCH-2
