@@ -79,5 +79,11 @@ func (c *Client) CreatePairingCode(_ context.Context) (string, time.Time, error)
 	return "", time.Time{}, errors.ErrUnsupported
 }
 
-// Kick makes a running client read the pairing and sync now instead of at its next poll.
-func (c *Client) Kick() {}
+// Kick makes a running client read the pairing and sync now instead of at its next poll. It
+// never blocks, and does nothing while the client isn't running.
+func (c *Client) Kick() {
+	select {
+	case c.kick <- struct{}{}:
+	default:
+	}
+}

@@ -146,6 +146,8 @@ type Client struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	url     string // the URL that last answered, for Status
+	// kick asks the loop to read the pairing and sync now (Kick).
+	kick chan struct{}
 }
 
 // New returns a client for the replica and its storage. It does nothing until Start or
@@ -164,7 +166,7 @@ func New(r Replica, s Store, opts ...Option) *Client {
 	for _, o := range opts {
 		o(&cfg)
 	}
-	return &Client{replica: r, store: s, cfg: cfg}
+	return &Client{replica: r, store: s, cfg: cfg, kick: make(chan struct{}, 1)}
 }
 
 // SyncOnce pushes every pending write and pulls until the worker has nothing more. It returns
@@ -296,6 +298,8 @@ func (c *Client) Status() Status {
 		Pending:       pending,
 		Cursor:        p.Cursor,
 		Skipped:       p.Skipped,
+		PairedAtMs:    millis(st.Pairing.PairedAt),
+		HasKey:        st.Pairing.Key != nil,
 	}
 }
 

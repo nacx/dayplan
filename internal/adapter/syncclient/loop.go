@@ -178,6 +178,9 @@ func (c *Client) loop(ctx context.Context) {
 			return
 		case <-poll.C:
 			reconcile()
+		case <-c.kick:
+			reconcile()
+			needSync = true
 		case ev, ok := <-events:
 			if !ok {
 				events = nil // dropped as a slow subscriber: resubscribe at the next tick

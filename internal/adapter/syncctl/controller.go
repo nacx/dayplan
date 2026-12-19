@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/nacx/dayplan/internal/adapter/syncclient"
@@ -146,6 +147,14 @@ type Controller struct {
 	browser  Browser
 	network  Network
 	cfg      config
+
+	// mu serialises the commands and guards hub.
+	mu  sync.Mutex
+	hub Hub // open while this Mac is the hub
+	// watchers are the status watchers' wake-up channels (one slot each), signalled after every
+	// command so they recompute at once.
+	wmu      sync.Mutex
+	watchers map[chan struct{}]struct{}
 }
 
 // New returns a controller. It does nothing until Start.
@@ -154,30 +163,10 @@ func New(s Settings, c Client, open OpenHub, remove RemoveHub, b Browser, n Netw
 	for _, o := range opts {
 		o(&cfg)
 	}
-	return &Controller{settings: s, client: c, open: open, remove: remove, browser: b, network: n, cfg: cfg}
-}
-
-// Start starts the hub when this device is one and it isn't stopped. It does nothing while off.
-func (c *Controller) Start(_ context.Context) error { return nil }
-
-// Close stops and closes the hub, if open.
-func (c *Controller) Close() error { return nil }
-
-// Status returns this device's sync status.
-func (c *Controller) Status(_ context.Context) (Status, error) {
-	return Status{}, ErrUnimplemented
-}
-
-// WatchStatus sends the current status, then each new one, until ctx ends (latest-value).
-func (c *Controller) WatchStatus(_ context.Context) <-chan Status {
-	ch := make(chan Status)
-	close(ch)
-	return ch
-}
-
-// BecomeHub makes this Mac the hub. Errors: ErrRole when sync isn't off.
-func (c *Controller) BecomeHub(_ context.Context) (Status, error) {
-	return Status{}, ErrUnimplemented
+	return &Controller{
+		settings: s, client: c, open: open, remove: remove, browser: b, network: n, cfg: cfg,
+		watchers: map[chan struct{}]struct{}{},
+	}
 }
 
 // Join pairs this device using a pairing or setup link. Errors: synclink.ErrInvalid,
