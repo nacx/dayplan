@@ -5,7 +5,7 @@ source: ADR 0029 (docs/adr/0029-sync-model.md, "Generated IDs are deterministic"
 size: small
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: occurrence-ids
 target: mobile
@@ -30,3 +30,4 @@ updated: 2026-12-19
 - 2026-12-19 build: slice 3 docs 336da63; waiting for acceptance tests
 - 2026-12-19 build: done; acceptance tests f954b15, ADR 0022 fix e40ef31; lint, test, e2e (401) green
 - 2026-12-19 review: r1 DONE (combined + security + ux; PRAC-1 minor deferred to feature 3)
+- 2026-12-19 learn: 6 learnings promoted (architecture, abstractions, conventions x2, learnings, factory feedback); phase done
