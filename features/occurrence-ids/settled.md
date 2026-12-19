@@ -1,0 +1,4 @@
+- [spec] Re-generating after an undo revives the soft-deleted successor under the same derived ID, with freshly copied content — keeps determinism across replicas
+- [spec] The seed is the series ID plus the occurrence ID, not the occurrence alone (amends ADR 0029's wording) — a new series over the same task starts a new lineage, so stop → SetRecurrence → complete doesn't collide
+- [spec] If a derived ID is already a live task, fall back to a random ID; never overwrite or adopt a live task, never fail the command — safety net for sync/odd sequences
+- [spec] A revived successor keeps its original created_at — sync's alive value treats created_at as immutable
