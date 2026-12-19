@@ -12,7 +12,7 @@ target: mobile
 base: 8c3d9c4b3b14266d395489ecfb020f37e0d2e611
 slice: 6
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/70
 created: 2026-12-19
 updated: 2026-12-19
 ---
@@ -35,3 +35,4 @@ updated: 2026-12-19
 - 2026-12-19 review r1 fix: c942bd6 (FX-1, FX-2)
 - 2026-12-19 review r2: DONE (no blocking/major; 12 minors deferred) → learn
 - 2026-12-19 learn: promoted architecture (syncworker, sqlitedb, cmd/dayplan-sync, import rules), conventions (second service, secrets/auth wrapper, CLI tests), abstractions (sqlitedb, syncworker, SyncStack), project learning (clamp ACs, mutation notes), 2 global (unauth Connect cap, SQLite IMMEDIATE) → done
+- 2026-12-19 pr: https://github.com/nacx/dayplan/pull/70 (into mobile)
