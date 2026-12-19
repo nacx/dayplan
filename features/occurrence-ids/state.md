@@ -6,7 +6,7 @@ size: small
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: occurrence-ids
 target: mobile
 base: acc27ee6fc1b6423160eed6f41b0ac0c94cd1786
@@ -22,3 +22,4 @@ updated: 2026-12-19
 - 2026-12-19 spec: gate approved (12 ACs, size small, lean format)
 - 2026-12-19 design: architecture review r1 (2 major, 4 minor) all fixed
 - 2026-12-19 design: gate approved
+- 2026-12-19 plan: gate approved (4 slices, lean)
