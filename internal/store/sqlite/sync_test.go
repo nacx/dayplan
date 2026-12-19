@@ -408,3 +408,132 @@ func TestAckKeepsLaterReplacement(t *testing.T) {
 		t.Errorf("after ack: %+v, want only a's new title above seq %d", ws, upTo)
 	}
 }
+
+func linkRows(t *testing.T, s *Store) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRow("SELECT count(*) FROM task_links").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func valuesOf(ws []core.GroupWrite) []string {
+	var out []string
+	for _, w := range ws {
+		out = append(out, string(w.Entity)+" "+w.ID+" "+string(w.Group)+" "+string(w.Value))
+	}
+	return out
+}
+
+// AC-9–11 (store level): unlink leaves a tombstone row; relinking the pair the other way round
+// updates that row; removing nothing or a tombstone again records nothing.
+func TestLinkTombstones(t *testing.T) {
+	s, _, _ := openSync(t)
+	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a"), syncTask("b")}})
+	ackAll(t, s)
+	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
+	ba := domain.Link{Prereq: "b", Dependent: "a", Kind: domain.LinkDependsOn}
+	pair := []domain.Pair{ab.Pair()}
+
+	tests := []struct {
+		name  string
+		m     core.Mutation
+		want  []string
+		links int
+	}{
+		{
+			"link",
+			core.Mutation{LinkUpsert: []domain.Link{ab}},
+			[]string{`link a/b link {"present":true,"kind":"blocks","prereq":"a"}`},
+			1,
+		},
+		{"relink unchanged records nothing", core.Mutation{LinkRemove: pair, LinkUpsert: []domain.Link{ab}}, nil, 1},
+		{
+			"unlink",
+			core.Mutation{LinkRemove: pair},
+			[]string{`link a/b link {"present":false,"kind":"blocks","prereq":"a"}`},
+			0,
+		},
+		{"unlink again records nothing", core.Mutation{LinkRemove: pair}, nil, 0},
+		{"unlink a pair never linked records nothing", core.Mutation{LinkRemove: []domain.Pair{domain.PairOf("a", "zz")}}, nil, 0},
+		{
+			"relink the other way round",
+			core.Mutation{LinkUpsert: []domain.Link{ba}},
+			[]string{`link a/b link {"present":true,"kind":"depends_on","prereq":"b"}`},
+			1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			apply(t, s, tt.m)
+			if got := valuesOf(outbox(t, s)); !slices.Equal(got, tt.want) {
+				t.Errorf("recorded %q, want %q", got, tt.want)
+			}
+			if got := len(loadLinks(t, s)); got != tt.links {
+				t.Errorf("LoadLinks has %d links, want %d", got, tt.links)
+			}
+			if n := linkRows(t, s); n != 1 {
+				t.Errorf("task_links rows = %d, want the pair's single row", n)
+			}
+			ackAll(t, s)
+		})
+	}
+	if got := loadLinks(t, s); got[ab.Pair()] != ba {
+		t.Errorf("LoadLinks = %v, want %v", got, ba)
+	}
+}
+
+// AC-12–14 (store level): reminders and series are tombstoned with their last values, revived
+// by an upsert, and skipped by the loads.
+func TestReminderAndSeriesTombstones(t *testing.T) {
+	ctx := context.Background()
+	s, _, path := openSync(t)
+	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
+	ackAll(t, s)
+	r := domain.Reminder{Task: "a", At: time.UnixMilli(60_000)}
+	sr := domain.Series{ID: "s", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Anchor: domain.NewDay(2026, 12, 19), Open: "a"}
+
+	apply(t, s, core.Mutation{ReminderUpsert: []domain.Reminder{r}, SeriesUpsert: []domain.Series{sr}})
+	if got := len(outbox(t, s)); got != 4 {
+		t.Errorf("set reminder + series recorded %d writes, want 4", got)
+	}
+	ackAll(t, s)
+	apply(t, s, core.Mutation{ReminderRemove: []domain.ID{"a"}, SeriesRemove: []domain.ID{"s"}})
+	want := []string{
+		`series s present {"present":false}`,
+		`reminder a reminder {"present":false,"at":60000}`,
+	}
+	if got := valuesOf(outbox(t, s)); !slices.Equal(got, want) {
+		t.Errorf("tombstones recorded %q, want %q", got, want)
+	}
+	ackAll(t, s)
+	apply(t, s, core.Mutation{ReminderRemove: []domain.ID{"a", "zz"}, SeriesRemove: []domain.ID{"s", "zz"}})
+	if got := outbox(t, s); len(got) != 0 {
+		t.Errorf("removing tombstones or unknown rows recorded %q", valuesOf(got))
+	}
+	_ = s.Close()
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if got := loadReminders(t, s); len(got) != 0 {
+		t.Errorf("LoadReminders after restart = %v, want none", got)
+	}
+	if got := loadSeries(t, s); len(got) != 0 {
+		t.Errorf("LoadSeries after restart = %v, want none", got)
+	}
+	apply(t, s, core.Mutation{ReminderUpsert: []domain.Reminder{r}, SeriesUpsert: []domain.Series{sr}})
+	if got := loadReminders(t, s); !got["a"].Equal(r.At) {
+		t.Errorf("revived reminder = %v", got)
+	}
+	if got := loadSeries(t, s); got["s"] != sr {
+		t.Errorf("revived series = %v", got)
+	}
+	want = []string{`series s present {"present":true}`, `reminder a reminder {"present":true,"at":60000}`}
+	if got := valuesOf(outbox(t, s)); !slices.Equal(got, want) {
+		t.Errorf("revival recorded %q, want %q", got, want)
+	}
+}

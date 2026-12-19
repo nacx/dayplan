@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -240,8 +239,8 @@ func linkKindColumn(k domain.LinkKind) (string, error) {
 	return "", fmt.Errorf("unknown link kind %d", k)
 }
 
-// deletePairLink is the statement that removes the link on an unordered pair, if any.
-const deletePairLink = "DELETE FROM task_links WHERE min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
+// pairIs selects the task_links row of an unordered pair (Lo, Hi): there is at most one.
+const pairIs = "min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
 
 // Apply implements core.Store.
 //
@@ -255,26 +254,26 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 	rec := &recorder{clock: s.hlc, now: s.clock.Now()}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		rec.tx = tx
-		ids := touchedTasks(m)
-		before := make([]map[domain.Group][]byte, len(ids))
-		for i, id := range ids {
+		refs := touched(m)
+		before := make([]map[domain.Group][]byte, len(refs))
+		for i, r := range refs {
 			var err error
-			if before[i], err = taskGroups(ctx, tx, id); err != nil {
+			if before[i], err = r.groups(ctx, tx); err != nil {
 				return err
 			}
 		}
 		if err := s.write(ctx, tx, m); err != nil {
 			return err
 		}
-		for i, id := range ids {
-			after, err := taskGroups(ctx, tx, id)
+		for i, r := range refs {
+			after, err := r.groups(ctx, tx)
 			if err != nil {
 				return err
 			}
 			if after == nil {
-				continue // a remove of an unknown task
+				continue // a remove of something that was never stored
 			}
-			if err := rec.changed(ctx, domain.EntityTask, string(id), before[i], after); err != nil {
+			if err := rec.changed(ctx, r.entity, r.id, before[i], after); err != nil {
 				return err
 			}
 		}
@@ -285,17 +284,6 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 	}
 	s.hlc = rec.clock
 	return nil
-}
-
-// touchedTasks returns the IDs of the tasks m writes, once each, in ID order (the order their
-// group writes are stamped in).
-func touchedTasks(m core.Mutation) []domain.ID {
-	ids := slices.Concat(m.Remove)
-	for _, t := range slices.Concat(m.Insert, m.Upsert) {
-		ids = append(ids, t.ID)
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
 }
 
 // write applies m's rows in tx.
@@ -333,7 +321,8 @@ func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
 		}
 	}
 	for _, p := range m.LinkRemove {
-		if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE task_links SET present = 0 WHERE "+pairIs,
+			string(p.Lo), string(p.Hi)); err != nil {
 			return fmt.Errorf("unlink %s %s: %w", p.Lo, p.Hi, err)
 		}
 	}
@@ -342,9 +331,18 @@ func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
 		if err != nil {
 			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
 		}
+		// A pair keeps one row: relinking it (in any direction) updates its tombstone in place.
 		p := l.Pair()
-		if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
+		res, err := tx.ExecContext(ctx, "UPDATE task_links SET from_id = ?, to_id = ?, kind = ?, present = 1 WHERE "+pairIs,
+			string(l.Prereq), string(l.Dependent), kind, string(p.Lo), string(p.Hi))
+		if err != nil {
 			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
+			if err != nil {
+				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+			}
+			continue
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO task_links (from_id, to_id, kind) VALUES (?, ?, ?)",
 			string(l.Prereq), string(l.Dependent), kind); err != nil {
@@ -352,19 +350,19 @@ func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
 		}
 	}
 	for _, id := range m.ReminderRemove {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM reminders WHERE task_id = ?", string(id)); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE reminders SET present = 0 WHERE task_id = ?", string(id)); err != nil {
 			return fmt.Errorf("clear reminder of %s: %w", id, err)
 		}
 	}
 	for _, r := range m.ReminderUpsert {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO reminders (task_id, remind_at) VALUES (?, ?)
-			ON CONFLICT (task_id) DO UPDATE SET remind_at = excluded.remind_at`,
+			ON CONFLICT (task_id) DO UPDATE SET remind_at = excluded.remind_at, present = 1`,
 			string(r.Task), r.At.UnixMilli()); err != nil {
 			return fmt.Errorf("set reminder of %s: %w", r.Task, err)
 		}
 	}
 	for _, id := range m.SeriesRemove {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM series WHERE id = ?", string(id)); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE series SET present = 0 WHERE id = ?", string(id)); err != nil {
 			return fmt.Errorf("remove series %s: %w", id, err)
 		}
 	}
@@ -374,7 +372,7 @@ func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
 			ON CONFLICT (id) DO UPDATE SET
 				cadence = excluded.cadence, weekdays = excluded.weekdays, n = excluded.n,
 				day_of_month = excluded.day_of_month, anchor_day = excluded.anchor_day,
-				open_id = excluded.open_id`,
+				open_id = excluded.open_id, present = 1`,
 			string(sr.ID), int(sr.Rule.Cadence), int(sr.Rule.Weekdays), sr.Rule.N, sr.Rule.DayOfMonth,
 			sr.Anchor.String(), string(sr.Open),
 		); err != nil {
@@ -451,13 +449,14 @@ func scanTask(rows *sql.Rows, extra ...any) (domain.Task, error) {
 	return t, nil
 }
 
-func scanSeries(rows *sql.Rows) (domain.Series, error) {
+// scanSeries scans the seriesColumns of rows, then any extra columns into extra.
+func scanSeries(rows *sql.Rows, extra ...any) (domain.Series, error) {
 	var (
 		sr                               domain.Series
 		id, anchor, open                 string
 		cadence, weekdays, n, dayOfMonth int64
 	)
-	if err := rows.Scan(&id, &cadence, &weekdays, &n, &dayOfMonth, &anchor, &open); err != nil {
+	if err := rows.Scan(append([]any{&id, &cadence, &weekdays, &n, &dayOfMonth, &anchor, &open}, extra...)...); err != nil {
 		return domain.Series{}, fmt.Errorf("scan series: %w", err)
 	}
 	var err error

@@ -18,10 +18,12 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nacx/dayplan/internal/core"
@@ -160,4 +162,115 @@ func taskGroups(ctx context.Context, tx *sql.Tx, id domain.ID) (map[domain.Group
 		return nil, err
 	}
 	return domain.TaskGroupsV1(t, !deleted.Valid), nil
+}
+
+// entityRef is an entity a mutation touches, with how to read its groups in a transaction.
+type entityRef struct {
+	entity domain.Entity
+	id     string
+	groups func(context.Context, *sql.Tx) (map[domain.Group][]byte, error)
+}
+
+// touched returns every entity m writes, once each, ordered by entity type (tasks, links,
+// series, reminders) then ID: the order their group writes are stamped in.
+func touched(m core.Mutation) []entityRef {
+	var refs []entityRef
+	tasks := slices.Concat(m.Remove)
+	for _, t := range slices.Concat(m.Insert, m.Upsert) {
+		tasks = append(tasks, t.ID)
+	}
+	for _, id := range sortedUnique(tasks) {
+		refs = append(refs, entityRef{domain.EntityTask, string(id), func(ctx context.Context, tx *sql.Tx) (map[domain.Group][]byte, error) {
+			return taskGroups(ctx, tx, id)
+		}})
+	}
+	pairs := slices.Concat(m.LinkRemove)
+	for _, l := range m.LinkUpsert {
+		pairs = append(pairs, l.Pair())
+	}
+	slices.SortFunc(pairs, func(a, b domain.Pair) int { return strings.Compare(domain.PairID(a), domain.PairID(b)) })
+	for _, p := range slices.Compact(pairs) {
+		refs = append(refs, entityRef{domain.EntityLink, domain.PairID(p), func(ctx context.Context, tx *sql.Tx) (map[domain.Group][]byte, error) {
+			return linkGroups(ctx, tx, p)
+		}})
+	}
+	series := slices.Concat(m.SeriesRemove)
+	for _, sr := range m.SeriesUpsert {
+		series = append(series, sr.ID)
+	}
+	for _, id := range sortedUnique(series) {
+		refs = append(refs, entityRef{domain.EntitySeries, string(id), func(ctx context.Context, tx *sql.Tx) (map[domain.Group][]byte, error) {
+			return seriesGroups(ctx, tx, id)
+		}})
+	}
+	reminders := slices.Concat(m.ReminderRemove)
+	for _, r := range m.ReminderUpsert {
+		reminders = append(reminders, r.Task)
+	}
+	for _, id := range sortedUnique(reminders) {
+		refs = append(refs, entityRef{domain.EntityReminder, string(id), func(ctx context.Context, tx *sql.Tx) (map[domain.Group][]byte, error) {
+			return reminderGroups(ctx, tx, id)
+		}})
+	}
+	return refs
+}
+
+func sortedUnique(ids []domain.ID) []domain.ID {
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+// linkGroups returns the group of the link row on p as stored in tx, or nil if there is none.
+func linkGroups(ctx context.Context, tx *sql.Tx, p domain.Pair) (map[domain.Group][]byte, error) {
+	var (
+		from, to, kind string
+		present        bool
+	)
+	err := tx.QueryRowContext(ctx, "SELECT from_id, to_id, kind, present FROM task_links WHERE "+pairIs,
+		string(p.Lo), string(p.Hi)).Scan(&from, &to, &kind, &present)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read link %s: %w", domain.PairID(p), err)
+	}
+	k, ok := linkKinds[kind]
+	if !ok {
+		return nil, fmt.Errorf("link %s→%s: unknown kind %q", from, to, kind)
+	}
+	return domain.LinkGroupsV1(domain.Link{Prereq: domain.ID(from), Dependent: domain.ID(to), Kind: k}, present), nil
+}
+
+// seriesGroups returns the groups of series id as stored in tx, or nil if there is no such row.
+func seriesGroups(ctx context.Context, tx *sql.Tx, id domain.ID) (map[domain.Group][]byte, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT "+seriesColumns+", present FROM series WHERE id = ?", string(id))
+	if err != nil {
+		return nil, fmt.Errorf("read series %s: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		return nil, rows.Err()
+	}
+	var present bool
+	sr, err := scanSeries(rows, &present)
+	if err != nil {
+		return nil, err
+	}
+	return domain.SeriesGroupsV1(sr, present), nil
+}
+
+// reminderGroups returns the group of task id's reminder as stored in tx, or nil if it has none.
+func reminderGroups(ctx context.Context, tx *sql.Tx, id domain.ID) (map[domain.Group][]byte, error) {
+	var (
+		at      int64
+		present bool
+	)
+	err := tx.QueryRowContext(ctx, "SELECT remind_at, present FROM reminders WHERE task_id = ?", string(id)).Scan(&at, &present)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read reminder of %s: %w", id, err)
+	}
+	return domain.ReminderGroupsV1(domain.Reminder{Task: id, At: time.UnixMilli(at)}, present), nil
 }
