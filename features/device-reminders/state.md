@@ -33,3 +33,4 @@ updated: 2026-12-19
 - 2026-12-19 learn: promoted architecture (hold, Syncer, WatchNextReminder), conventions (core logging exception, hold/stream test patterns), abstractions (FakeSyncer, Syncer/attempts), project (breaking base for mobile), learnings (holds vs next-wake + shutdown order; AC19 load flake) → done
 - 2026-12-19 pr: https://github.com/nacx/dayplan/pull/73 (→ mobile)
 - 2026-12-19 pr: CI lint failed on a pre-existing mobile issue (mdns stubs/consts unused under linux purego, from #72); fixed in 47ac718 fix(mdns)
+- 2026-12-19 pr: CI test failed: AC-9 running-client race (9714fc4) and sync-client AC19 streak rule (d00d283, pre-existing); both fixed and pushed

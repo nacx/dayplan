@@ -288,10 +288,10 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Applies to: design, review
 - Source: features/device-reminders (2026-12-19)
 
-## sync-client AC19 flakes under load: re-run alone before calling a regression <!-- confirmed: device-reminders learn 2026-12-19 (branch: device-reminders → mobile) -->
-- `test/acceptance/sync-client` `TestAC19_BackoffWhileOffline` fails in a full `make test` on a busy machine (load around 6). The cut proxy fails an attempt either as "unexpected EOF" or as "connection reset by peer", and `record` re-records a changed message, so the "recorded once per streak" check fails. Re-run the package alone, and on the base commit, before treating it as a regression.
-- Fix candidates: normalise offline messages in `describe`, or have the test compare the streak rather than `LastErrorMs`.
-- Why: device-reminders' build failed it 3 times in package runs. Base `0001521` failed 3 of 4 parallel runs too, and the package passed alone on the feature branch.
+## One outage is one failure streak: compare failure kinds, not messages <!-- confirmed: device-reminders learn 2026-12-19 (branch: device-reminders → mobile) -->
+- A single outage fails attempts with different connection errors (refused, reset, EOF) depending on timing. A "record once per streak" rule that compares exact messages re-records on every variant, and it fails only under load: locally at load around 6, and on the CI runner. `syncclient.sameFailure` treats any two "worker unreachable" failures as one streak. Any other "same failure again" check compares the failure's class, not its text.
+- Tests on a running client: the client acts at once, so a negative intermediate check ("still held") races with the release it triggers. Prove the intermediate state through ordering (a marker delivered first) instead.
+- Why: sync-client `TestAC19_BackoffWhileOffline` failed 3 of 4 runs on base `0001521` under parallel load, and failed in PR #73's CI; fixed in `d00d283`. The device-reminders AC-9 "running client in a backoff" subtest failed in CI on its "held" check; fixed in `9714fc4`.
 - Applies to: build, review
 - Source: features/device-reminders (2026-12-19)
 
