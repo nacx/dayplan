@@ -190,7 +190,8 @@ func (s *server) resetSync(ctx context.Context, dir string, planner *core.Servic
 	control := syncctl.New(store, syncctl.NewClientPort(syncer, store, syncclient.WithLogger(log)),
 		func(ctx context.Context) (syncctl.Hub, error) {
 			return synchub.Open(ctx, hubDir, synchub.WithLogger(log), synchub.WithClock(s.clock),
-				synchub.WithAdvertiser(bus), synchub.WithInstanceName(network.ComputerName()))
+				synchub.WithAdvertiser(bus), synchub.WithInstanceName(network.ComputerName()),
+				synchub.WithListenHost("127.0.0.1"))
 		},
 		func() error { return synchub.Remove(hubDir) },
 		bus, network,

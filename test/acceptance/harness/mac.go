@@ -109,7 +109,7 @@ func (m *Mac) open(t testing.TB) {
 	m.control = syncctl.New(m.Store(), syncctl.NewClientPort(m.Client(), m.Store(), syncclient.WithLogger(log)),
 		func(ctx context.Context) (syncctl.Hub, error) {
 			return synchub.Open(ctx, dir, synchub.WithLogger(log), synchub.WithClock(m.Clock),
-				synchub.WithAdvertiser(m.bus), synchub.WithHeartbeat(MacHeartbeat),
+				synchub.WithAdvertiser(m.bus), synchub.WithHeartbeat(MacHeartbeat), synchub.WithListenHost("127.0.0.1"),
 				synchub.WithInstanceName(m.network.ComputerName()))
 		},
 		func() error { return synchub.Remove(dir) },
