@@ -3,6 +3,18 @@
 Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why, and the source feature.
 
 <!-- format:
+## Undo ACs use what a step really holds, and stay valid after a merge <!-- confirmed: device-undo learn 2026-12-19 (branch: device-undo → mobile) -->
+- An AC that names undo steps uses the step contents from the code: `Nest` holds only the nested task, a completion cascade holds the parent and its subtasks, a link step holds only the pair, a reminder step only the reminder. An AC that undoes a kept step after a remote merge checks that the undo is still valid in the merged state: steps hold whole values, so the old parent/day is re-applied and command validation can refuse it; of two conflicting nestings the **newer** is the one ignored (apply-remote AC-19).
+- Why: device-undo's AC-4 assumed a nest step held the parent too, and AC-7's nesting scenario neither normalized the task nor undid cleanly (FAILED_PRECONDITION); both were amended at build after the test writer and slice 1 hit them.
+- Applies to: spec, design
+- Source: features/device-undo (2026-12-19)
+
+## Vitest fake cores: catch up before a later event; order races with deferreds <!-- confirmed: device-undo learn 2026-12-19 (branch: device-undo → mobile) -->
+- The fake cores in `ui/src/lib/stores/tasks.test.ts` never stream this client's own commands, while the store's revision advances only on stream events: a test that pushes a later event (sync or another client) first pushes a catch-up event (the core's state at its revision), or the revision jump discards confirmed answers. To test a race between an answer and an event, compute the answer before the event and deliver it after (deferreds in the handler), use `setCollapsed` (never in the undo mirror, same serial queue) as a marker that the queue drained, and check the test fails with the fix disabled.
+- Why: device-undo's first AC-12 tests passed for the wrong reason (discarded answers), and the in-flight redo test passed without its fix until the ordering and marker were added; it then also showed the design's guard couldn't work.
+- Applies to: build, review
+- Source: features/device-undo (2026-12-19)
+
 ## <short rule>
 - Why: <what went wrong / right>
 - Applies to: <phase(s): spec|design|plan|build|review>

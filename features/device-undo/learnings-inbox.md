@@ -7,3 +7,7 @@
 - [build] [project] The fake cores in tasks.test.ts never stream this client's own commands; a test pushing a later event (sync or other) must first push a catch-up event, or the store's revision jump discards confirmed answers — evidence: device-undo slice 2 vitest.
 - [review] [global] An optimistic client mirror allowed to drop more than the authority predicts the next older step (a wrong-step flash, stacks misaligned until redo clears), not "no step"; specs that let a mirror diverge must name what the user sees on the next action — evidence: device-undo r1 PRAC-1.
 - [review] [project] When clients branch on a format convention in an output field (the `sync:` origin prefix), the proto doc states it and whether the server reserves it on input — evidence: device-undo r1 API-1.
+
+## Triage (learn 2026-12-19)
+- Promoted: undo drop abstractions (abstractions + architecture), mirror saved-copies rule + mirror pairs (conventions), acceptance no-op check (conventions testing), undo ACs use real step contents (project learnings), vitest catch-up/race ordering (project learnings), diverging-mirror UX (global learnings).
+- Dropped (user): proto output-format convention (API-1), Mermaid/port diagram lesson.

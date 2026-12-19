@@ -5,7 +5,7 @@ source: ADR 0029 (docs/adr/0029-sync-model.md, "Undo stays per device", amends A
 size: small
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: device-undo
 target: mobile
@@ -28,3 +28,4 @@ updated: 2026-12-19
 - 2026-12-19 build: slice 2 UI mirror 673f283, AC-12 green; full toolchain running
 - 2026-12-19 build: full toolchain green (make test; e2e 404 passed; 3 @perf specs flaky at load 5-6, also failing on base e775f16 UI; reorder-perf:120 passed 2/3 alone) → review
 - 2026-12-19 review: r1 DONE (combined + api; 4 minor deferred) → learn
+- 2026-12-19 learn: 6 lessons promoted (architecture, abstractions, conventions x2, project learnings x2, global x1) → done
