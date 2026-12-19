@@ -34,7 +34,9 @@ changed. Group values leave the device (ADR 0030) and outlive the app version th
   `Outbox(limit)` and `AckOutbox(upTo)`.
 - **The clock is a domain value.** `domain.HLC` returns its next state instead of mutating, so the
   store adopts it only after the transaction commits. Its state (replica ID, last stamp) lives in
-  `sync_replica`; stamps live in `sync_stamps`, keyed by (entity, ID, group).
+  `sync_replica`; stamps live in `sync_stamps`, keyed by (entity, ID, group). A local write reads
+  its group's stored stamp and is stamped above it (`HLC.TickAbove`), and `Apply` returns the
+  stamps it recorded (amended by [0033](0033-remote-merge-and-effective-state.md)).
 - **Group values are a domain contract.** Each group's value is a canonical JSON object written by
   frozen, versioned domain functions (`domain.TaskGroupsV1` and siblings, schema version 1), so
   comparing bytes compares values and the core can read them later. A new schema adds new functions

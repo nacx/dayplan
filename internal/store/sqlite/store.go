@@ -281,7 +281,7 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) (core.Stamps, error)
 				return err
 			}
 		}
-		if err := s.write(ctx, tx, m); err != nil {
+		if err := s.write(ctx, tx, m, rec.now); err != nil {
 			return err
 		}
 		for i, r := range refs {
@@ -302,11 +302,11 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) (core.Stamps, error)
 		return nil, err
 	}
 	s.hlc = rec.clock
-	return nil, nil
+	return rec.stamps, nil
 }
 
 // write applies m's rows in tx.
-func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
+func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation, at time.Time) error {
 	for _, t := range m.Insert {
 		// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
@@ -333,7 +333,7 @@ func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
 			return fmt.Errorf("upsert task %s: %w", t.ID, err)
 		}
 	}
-	now := time.Now().UnixMilli()
+	now := at.UnixMilli()
 	for _, id := range m.Remove {
 		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
 			return fmt.Errorf("delete task %s: %w", id, err)

@@ -114,7 +114,7 @@ func TestHLCTicksIncrease(t *testing.T) {
 	}
 }
 
-// AC-23: receiving a remote stamp within the skew moves the clock past it.
+// Receiving a remote stamp within the skew moves the clock past it.
 func TestHLCReceiveAdvancesPastRemote(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -132,15 +132,12 @@ func TestHLCReceiveAdvancesPastRemote(t *testing.T) {
 			Stamp{Wall: ms(hlcNow), Counter: 1},
 			Stamp{Wall: ms(hlcNow), Counter: 1, Replica: "zzz"},
 		},
-		{"exactly MaxSkew ahead is not clamped", Stamp{}, Stamp{Wall: ms(hlcNow.Add(MaxSkew)), Replica: "a"}},
+		{"exactly MaxSkew ahead is not capped", Stamp{}, Stamp{Wall: ms(hlcNow.Add(MaxSkew)), Replica: "a"}},
 		{"remote behind", Stamp{Wall: ms(hlcNow)}, Stamp{Wall: ms(hlcNow) - 1000, Replica: "a"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c, got := NewHLC("m", tt.last).Receive(tt.remote, hlcNow)
-			if got != tt.remote {
-				t.Errorf("Receive returned %+v, want the remote stamp unchanged %+v", got, tt.remote)
-			}
+			c := NewHLC("m", tt.last).Receive(tt.remote, hlcNow)
 			_, next := c.Tick(hlcNow)
 			if next.Compare(tt.remote) <= 0 {
 				t.Errorf("next Tick %+v not after remote %+v", next, tt.remote)
@@ -155,7 +152,7 @@ func TestHLCReceiveAdvancesPastRemote(t *testing.T) {
 // A remote stamp with a spent counter still leaves the next Tick after it (no uint32 wrap).
 func TestHLCReceiveSpentCounter(t *testing.T) {
 	remote := Stamp{Wall: ms(hlcNow) + 5, Counter: math.MaxUint32, Replica: "zzz"}
-	c, _ := NewHLC("m", Stamp{Wall: ms(hlcNow)}).Receive(remote, hlcNow)
+	c := NewHLC("m", Stamp{Wall: ms(hlcNow)}).Receive(remote, hlcNow)
 	c, next := c.Tick(hlcNow)
 	if next.Compare(remote) <= 0 {
 		t.Fatalf("Tick %+v not after remote %+v", next, remote)
@@ -165,26 +162,102 @@ func TestHLCReceiveSpentCounter(t *testing.T) {
 	}
 }
 
-// AC-24: a remote stamp more than MaxSkew ahead is clamped to the local wall clock.
-func TestHLCReceiveClampsFarFuture(t *testing.T) {
-	remote := Stamp{Wall: ms(hlcNow.Add(MaxSkew)) + 1, Counter: 4, Replica: "a"}
-	c, got := NewHLC("m", Stamp{Wall: ms(hlcNow) - 10}).Receive(remote, hlcNow)
-	want := Stamp{Wall: ms(hlcNow), Counter: 4, Replica: "a"}
-	if got != want {
-		t.Fatalf("Receive = %+v, want %+v", got, want)
+// A remote stamp more than MaxSkew ahead moves the clock only to now+MaxSkew: the stamp itself is
+// the caller's to store unchanged (AC-13).
+func TestHLCReceiveCapsTheClock(t *testing.T) {
+	remote := Stamp{Wall: ms(hlcNow.Add(2 * 365 * 24 * time.Hour)), Counter: 4, Replica: "a"}
+	c := NewHLC("m", Stamp{Wall: ms(hlcNow) - 10}).Receive(remote, hlcNow)
+	limit := ms(hlcNow.Add(MaxSkew))
+	if got := c.Last(); got.Wall != limit || got.Counter != 0 {
+		t.Fatalf("clock after Receive = %+v, want capped at (%d, 0)", got, limit)
 	}
-	later := hlcNow.Add(3 * time.Second)
-	_, next := c.Tick(later)
-	if next.Wall > ms(later) {
-		t.Errorf("next Tick wall %d is past the local clock %d: the far-future stamp leaked", next.Wall, ms(later))
+	_, next := c.Tick(hlcNow)
+	if next.Wall != limit || next.Counter != 1 {
+		t.Errorf("next Tick = %+v, want (%d, 1)", next, limit)
 	}
-	if next.Compare(got) <= 0 {
-		t.Errorf("next Tick %+v not after the clamped stamp %+v", next, got)
+	if next.Compare(remote) >= 0 {
+		t.Errorf("next Tick %+v caught up with the far-future stamp %+v", next, remote)
 	}
-	// Ticking in the same millisecond as the clamp still moves past it.
-	_, same := c.Tick(hlcNow)
-	if same.Compare(got) <= 0 || same.Wall != ms(hlcNow) {
-		t.Errorf("Tick at now = %+v, want after %+v at wall %d", same, got, ms(hlcNow))
+}
+
+// TickAbove stamps a local write above the group's stored stamp, and moves the clock only up to
+// now+MaxSkew (AC-12, AC-13).
+func TestHLCTickAbove(t *testing.T) {
+	limit := ms(hlcNow.Add(MaxSkew))
+	far := Stamp{Wall: ms(hlcNow.Add(2 * 365 * 24 * time.Hour)), Counter: 7, Replica: "a"}
+	tests := []struct {
+		name      string
+		last      Stamp
+		floor     Stamp
+		want      Stamp // the stamp issued
+		wantClock Stamp // the clock's Last afterwards (Replica "m")
+	}{
+		{
+			"no floor: a plain tick",
+			Stamp{Wall: ms(hlcNow) - 5},
+			Stamp{},
+			Stamp{Wall: ms(hlcNow), Replica: "m"},
+			Stamp{Wall: ms(hlcNow), Replica: "m"},
+		},
+		{
+			"floor behind the tick",
+			Stamp{Wall: ms(hlcNow) - 5},
+			Stamp{Wall: ms(hlcNow) - 1, Counter: 3, Replica: "zzz"},
+			Stamp{Wall: ms(hlcNow), Replica: "m"},
+			Stamp{Wall: ms(hlcNow), Replica: "m"},
+		},
+		{
+			"floor at the tick's position from a higher replica",
+			Stamp{Wall: ms(hlcNow) - 5},
+			Stamp{Wall: ms(hlcNow), Replica: "zzz"},
+			Stamp{Wall: ms(hlcNow), Counter: 1, Replica: "m"},
+			Stamp{Wall: ms(hlcNow), Counter: 1, Replica: "m"},
+		},
+		{
+			"floor an hour ahead",
+			Stamp{Wall: ms(hlcNow)},
+			Stamp{Wall: ms(hlcNow.Add(time.Hour)), Counter: 2, Replica: "a"},
+			Stamp{Wall: ms(hlcNow.Add(time.Hour)), Counter: 3, Replica: "m"},
+			Stamp{Wall: ms(hlcNow.Add(time.Hour)), Counter: 3, Replica: "m"},
+		},
+		{
+			"floor with a spent counter",
+			Stamp{Wall: ms(hlcNow)},
+			Stamp{Wall: ms(hlcNow) + 9, Counter: math.MaxUint32, Replica: "a"},
+			Stamp{Wall: ms(hlcNow) + 10, Replica: "m"},
+			Stamp{Wall: ms(hlcNow) + 10, Replica: "m"},
+		},
+		{
+			"floor past the cap",
+			Stamp{Wall: ms(hlcNow)},
+			far,
+			Stamp{Wall: far.Wall, Counter: far.Counter + 1, Replica: "m"},
+			Stamp{Wall: limit, Replica: "m"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, got := NewHLC("m", tt.last).TickAbove(hlcNow, tt.floor)
+			if got != tt.want {
+				t.Errorf("TickAbove = %+v, want %+v", got, tt.want)
+			}
+			if got.Compare(tt.floor) <= 0 {
+				t.Errorf("stamp %+v not above floor %+v", got, tt.floor)
+			}
+			if c.Last() != tt.wantClock {
+				t.Errorf("clock after TickAbove = %+v, want %+v", c.Last(), tt.wantClock)
+			}
+		})
+	}
+}
+
+// Two local writes to the same far-future group: each stamp is above the one before.
+func TestHLCTickAboveRepeated(t *testing.T) {
+	far := Stamp{Wall: ms(hlcNow.Add(2 * 365 * 24 * time.Hour)), Replica: "a"}
+	c, first := NewHLC("m", Stamp{}).TickAbove(hlcNow, far)
+	_, second := c.TickAbove(hlcNow, first)
+	if second.Compare(first) <= 0 {
+		t.Errorf("second write %+v not above the first %+v", second, first)
 	}
 }
 

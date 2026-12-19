@@ -54,6 +54,8 @@ type recorder struct {
 	clock   domain.HLC
 	now     time.Time
 	written bool
+	// stamps are the stamps recorded so far, by register.
+	stamps core.Stamps
 }
 
 // changed records every group of after whose value differs from before's (all of them when
@@ -70,11 +72,20 @@ func (r *recorder) changed(ctx context.Context, e domain.Entity, id string, befo
 	return nil
 }
 
-// record stamps one group write and replaces its pending outbox entry.
+// record stamps one group write above the group's stored stamp (a local write always wins over
+// the value it replaces) and replaces its pending outbox entry.
 func (r *recorder) record(ctx context.Context, e domain.Entity, id string, g domain.Group, value []byte) error {
+	floor, _, err := stampOf(ctx, r.tx, e, id, g)
+	if err != nil {
+		return err
+	}
 	var st domain.Stamp
-	r.clock, st = r.clock.Tick(r.now)
+	r.clock, st = r.clock.TickAbove(r.now, floor)
 	r.written = true
+	if r.stamps == nil {
+		r.stamps = core.Stamps{}
+	}
+	r.stamps[core.GroupKey{Entity: e, ID: id, Group: g}] = st
 	if err := putStamp(ctx, r.tx, e, id, g, st); err != nil {
 		return err
 	}
@@ -84,6 +95,27 @@ func (r *recorder) record(ctx context.Context, e domain.Entity, id string, g dom
 		return fmt.Errorf("outbox %s %s %s: %w", e, id, g, err)
 	}
 	return nil
+}
+
+// stampOf returns the stored stamp of the register (e, id, g), and whether it has one.
+func stampOf(ctx context.Context, tx *sql.Tx, e domain.Entity, id string, g domain.Group) (domain.Stamp, bool, error) {
+	var (
+		st      domain.Stamp
+		counter int64
+	)
+	err := tx.QueryRowContext(ctx, `SELECT wall, counter, replica FROM sync_stamps
+		WHERE entity = ? AND entity_id = ? AND grp = ?`, string(e), id, string(g)).Scan(&st.Wall, &counter, &st.Replica)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Stamp{}, false, nil
+	}
+	if err != nil {
+		return domain.Stamp{}, false, fmt.Errorf("read stamp %s %s %s: %w", e, id, g, err)
+	}
+	if counter < 0 || counter > math.MaxUint32 {
+		return domain.Stamp{}, false, fmt.Errorf("read stamp %s %s %s: invalid counter %d", e, id, g, counter)
+	}
+	st.Counter = uint32(counter)
+	return st, true, nil
 }
 
 // putStamp stores st as the stamp of the register (e, id, g), replacing any earlier one.
