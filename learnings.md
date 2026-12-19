@@ -280,3 +280,17 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Why: theme-switch slice 3's keyboard checks were refused twice and went to the user late; the test writer's `E2E_ARGS=theme-switch` ran 385 tests instead of 18; r1 TEST-1 was a README pointing at `theme.svelte.test.ts`, which had become `theme.test.ts`.
 - Applies to: plan, build
 - Source: features/theme-switch (2026-12-13)
+
+## Holds leave the next-wake calculation; check releases against the shutdown order <!-- confirmed: device-reminders learn 2026-12-19 (branch: device-reminders → mobile) -->
+- **Holds.** Scheduler state that keeps a past-due item unconsumed (a hold, a deferral) must count at the hold's deadline in the loop's next-wake calculation, never at the item's instant. Otherwise `waitFor`'s 1 ms `minWait` floor turns the hold into a busy loop that takes `mu` thousands of times. Test it with a counting clock and mutation-check it.
+- **Releases.** A contract that releases waiters "on stop" is checked against `main.go`'s shutdown order. `stopNotify()` runs before `syncer.Stop()`, and the core drops watchers asynchronously, so a release on stop can consume a reminder into a channel no one reads. Release only where no attempt can follow, and let the caller's cap end the rest.
+- Why: device-reminders' design critique raised ARCH-1 (blocking: a held, past-due reminder made the scheduler re-run every 1 ms for 10 s) and ARCH-2 (major: `releaseAll` on Stop could lose a reminder at shutdown).
+- Applies to: design, review
+- Source: features/device-reminders (2026-12-19)
+
+## sync-client AC19 flakes under load: re-run alone before calling a regression <!-- confirmed: device-reminders learn 2026-12-19 (branch: device-reminders → mobile) -->
+- `test/acceptance/sync-client` `TestAC19_BackoffWhileOffline` fails in a full `make test` on a busy machine (load around 6). The cut proxy fails an attempt either as "unexpected EOF" or as "connection reset by peer", and `record` re-records a changed message, so the "recorded once per streak" check fails. Re-run the package alone, and on the base commit, before treating it as a regression.
+- Fix candidates: normalise offline messages in `describe`, or have the test compare the streak rather than `LastErrorMs`.
+- Why: device-reminders' build failed it 3 times in package runs. Base `0001521` failed 3 of 4 parallel runs too, and the package passed alone on the feature branch.
+- Applies to: build, review
+- Source: features/device-reminders (2026-12-19)

@@ -5,7 +5,7 @@ source: ADR 0031 (docs/adr/0031-reminders-across-devices.md), mobile roadmap fea
 size: medium
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: device-reminders
 target: mobile
@@ -30,3 +30,4 @@ updated: 2026-12-19
 - 2026-12-19 build: slice 4 docs + ADR 0037 — 334eb00
 - 2026-12-19 build: done — lint, unit, acceptance (22/22; sync-client AC19 pre-existing load flake, reproduced on base), check, breaking, build, e2e 410/413 (3 @perf under load), app launch ui ready → review
 - 2026-12-19 review: round 1 DONE (combined + security + api; 4 minors deferred) → learn
+- 2026-12-19 learn: promoted architecture (hold, Syncer, WatchNextReminder), conventions (core logging exception, hold/stream test patterns), abstractions (FakeSyncer, Syncer/attempts), project (breaking base for mobile), learnings (holds vs next-wake + shutdown order; AC19 load flake) → done

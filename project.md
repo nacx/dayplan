@@ -29,7 +29,7 @@ CI is `.github/workflows/ci.yml`: one job per check, shared setup in `.github/ac
 | format | `make format` | `Makefile:152` |
 | license headers | `make license` (Apache 2.0 via addlicense + .svelte loop) | `Makefile:159` |
 | **check** | `make check` = gen + license + format, then **fails on any uncommitted change** | `ci.yml:71`, `Makefile:102` <!-- confirmed --> |
-| api breaking | `make breaking` (buf breaking vs `BREAKING_BASE ?= origin/main`, PRs only) | `ci.yml:84`, `Makefile:172-175` |
+| api breaking | `make breaking` (buf breaking vs `BREAKING_BASE ?= origin/main`, PRs only). A feature whose target is `mobile` runs `make breaking BREAKING_BASE=origin/mobile` <!-- confirmed: device-reminders learn 2026-12-19 (branch: device-reminders → mobile) --> | `ci.yml:84`, `Makefile:172-175` |
 | build | `make build` → `bin/dayplan.app` (macOS job) | `ci.yml:94`, `Makefile:71` |
 | plist check | `make plist-check`: `NSUserNotificationAlertStyle=alert` in both `build/darwin/Info.plist` and `Info.dev.plist` (part of lint) | `Makefile:143-150` |
 | benchmarks (budgets) | `make bench` | `Makefile:130` |
