@@ -1,0 +1,100 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package syncclient
+
+import (
+	"context"
+	"fmt"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	syncv1 "github.com/nacx/dayplan/api/gen/dayplan/sync/v1"
+	"github.com/nacx/dayplan/api/gen/dayplan/sync/v1/syncv1connect"
+	"github.com/nacx/dayplan/internal/core"
+)
+
+// Push limits, under the worker's (1000 records, 4 MiB by proto.Size) with a margin.
+const (
+	outboxPage     = 1000
+	maxPushRecords = 1000
+	maxPushBytes   = 3<<20 + 512<<10 // 3.5 MiB
+	recordOverhead = 8               // a repeated field's tag and length prefix, at most
+)
+
+// chunk splits writes, in order, into pushes of at most maxRecords records and maxBytes bytes
+// (by proto.Size). A record larger than maxBytes on its own goes alone.
+func chunk(ws []core.GroupWrite, maxRecords, maxBytes int) [][]core.GroupWrite {
+	var (
+		out  [][]core.GroupWrite
+		cur  []core.GroupWrite
+		size int
+	)
+	for _, w := range ws {
+		n := proto.Size(seal(w)) + recordOverhead
+		if len(cur) > 0 && (len(cur) == maxRecords || size+n > maxBytes) {
+			out = append(out, cur)
+			cur, size = nil, 0
+		}
+		cur = append(cur, w)
+		size += n
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// push sends the outbox to the worker in chunks and acks each chunk once the worker stored it,
+// until the outbox is drained (writes made meanwhile included). It stops at the first failure;
+// what was acked stays acked.
+func (c *Client) push(ctx context.Context, s *session) error {
+	for {
+		ws, err := c.store.Outbox(ctx, outboxPage)
+		if err != nil {
+			return fmt.Errorf("read the outbox: %w", err)
+		}
+		for _, part := range chunk(ws, maxPushRecords, maxPushBytes) {
+			if err := c.pushChunk(ctx, s, part); err != nil {
+				return err
+			}
+		}
+		if len(ws) < outboxPage {
+			return nil
+		}
+	}
+}
+
+// pushChunk pushes one chunk and acks it.
+func (c *Client) pushChunk(ctx context.Context, s *session, ws []core.GroupWrite) error {
+	req := &syncv1.PushRequest{Records: make([]*syncv1.Record, len(ws))}
+	var upTo uint64
+	for i, w := range ws {
+		req.Records[i] = seal(w)
+		upTo = max(upTo, w.Seq)
+	}
+	err := s.call(ctx, callTimeout, func(ctx context.Context, sc syncv1connect.SyncServiceClient) error {
+		_, err := sc.Push(ctx, connect.NewRequest(req))
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if err := c.store.AckOutbox(ctx, upTo); err != nil {
+		return fmt.Errorf("ack the outbox: %w", err)
+	}
+	c.cfg.logger.Debug("sync pushed", "records", len(ws))
+	return nil
+}
