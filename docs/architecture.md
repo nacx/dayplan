@@ -61,7 +61,7 @@ Each seam has one implementation today; the interface exists because a second is
 |---|---|---|---|
 | Consumers → app | `dayplan.v1.PlannerService` | Connect handler inside the Wails asset server | the same handler on a real HTTP server (phone/web UI, CLI, REST via Vanguard) |
 | Adapter → core | `core.Planner` | `core.Service` | — |
-| Core → persistence | `core.Store` | SQLite | sync-capable or remote store |
+| Core → persistence | `core.Store` (incl. the sync outbox) | SQLite, sync-capable (ADR 0032) | remote store |
 | Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
 | Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |
 | Core → consumers (due reminders) | `Planner.WatchReminders` → `DueReminder` | streamed by `WatchReminders`; read by `notify` | same |
@@ -110,7 +110,18 @@ Each seam has one implementation today; the interface exists because a second is
 task is deleted (ADR 0024). `task_links`: `from_id` (the prerequisite), `to_id` (the dependent), `kind`
 (`blocks` hard, `depends_on` soft); at most one link per unordered pair of tasks (ADR 0018).
 `series`: `id`, the rule (`cadence`, `weekdays`, `n`, `day_of_month`), `anchor_day` and `open_id`
-(the open occurrence); a stop deletes the row and its tasks keep `series_id` (ADR 0022).
+(the open occurrence); a stop leaves a tombstone and its tasks keep `series_id` (ADR 0022).
+
+**Sync records** (ADR 0029, 0032). `task_links`, `reminders` and `series` carry `present`: unlinking,
+consuming or clearing a reminder and stopping a series set it to 0 instead of deleting the row,
+and loads skip those tombstones. `sync_replica` holds this install's random replica ID and its
+hybrid logical clock; `sync_stamps` the stamp of every field group's last write; `sync_outbox` the
+newest pending write per group (entity, ID, group, JSON value, schema version, stamp) until sync
+acknowledges it. `Store.Apply` records them in the mutation's transaction: it reads every entity
+it touches before and after writing, and stamps only the groups whose value changed. Group
+values are encoded by the frozen, versioned `domain.…GroupsV1` functions. A migration may run a
+Go seed step in its transaction (0007 creates the replica and queues every existing group); a
+shipped seed is frozen like its SQL.
 
 Rules (in `domain` and `core`, unit-tested):
 - **Carry-over.** Unfinished tasks from past days show on today until done (`domain.Task.InRange`).

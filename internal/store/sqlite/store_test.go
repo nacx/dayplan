@@ -448,8 +448,8 @@ func equalTask(a, b domain.Task) bool {
 		a.StatusNote == b.StatusNote && a.ReopenPhase == b.ReopenPhase
 }
 
-// openAtVersion creates a database at path with the migrations up to version applied, the way
-// a build of that schema left it.
+// openAtVersion creates a database at path with the migrations up to version applied, their Go
+// seed steps included, the way a build of that schema left it.
 func openAtVersion(t *testing.T, path string, version int) {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+path)
@@ -462,13 +462,25 @@ func openAtVersion(t *testing.T, path string, version int) {
 		t.Fatal(err)
 	}
 	sort.Strings(files)
-	for _, f := range files[:version] {
+	for i, f := range files[:version] {
 		body, err := migrations.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(string(body)); err != nil {
 			t.Fatalf("%s: %v", f, err)
+		}
+		if seed := seeds[i+1]; seed != nil {
+			tx, err := db.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := seed(context.Background(), tx, time.Now()); err != nil {
+				t.Fatalf("%s seed: %v", f, err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {

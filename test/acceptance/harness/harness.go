@@ -83,6 +83,10 @@ func NewStack(t testing.TB, clock core.Clock, opts ...core.Option) *Stack {
 // Client returns a generated client for the stack's current server.
 func (s *Stack) Client() dayplanv1connect.PlannerServiceClient { return s.client }
 
+// Store returns the stack's current SQLite store (a new one after Restart), for tests that read
+// what the store records beside the API, such as the sync outbox.
+func (s *Stack) Store() *sqlite.Store { return s.store }
+
 // Restart closes the server, store and core, reopens them on the same SQLite file with the same
 // clock and options, and returns a client for the new server (also returned by Client from then
 // on).
@@ -97,7 +101,7 @@ func (s *Stack) Restart(t testing.TB) dayplanv1connect.PlannerServiceClient {
 func (s *Stack) open(t testing.TB) {
 	t.Helper()
 	ctx := context.Background()
-	store, err := sqlite.Open(ctx, s.path)
+	store, err := sqlite.Open(ctx, s.path, sqlite.WithClock(s.clock))
 	if err != nil {
 		t.Fatal(err)
 	}

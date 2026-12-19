@@ -74,14 +74,14 @@ func run() error {
 	logger, closeLog := openLog(logPath)
 	defer closeLog()
 	slog.SetDefault(logger)
-	store, err := sqlite.Open(ctx, dbPath)
+	clock := core.SystemClock{}
+	store, err := sqlite.Open(ctx, dbPath, sqlite.WithClock(clock))
 	if err != nil {
 		logger.Error("open database", "path", dbPath, "error", err)
 		return err
 	}
 	defer func() { _ = store.Close() }()
 
-	clock := core.SystemClock{}
 	planner, err := core.New(ctx, store, clock)
 	if err != nil {
 		return err

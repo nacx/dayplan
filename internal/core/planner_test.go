@@ -105,6 +105,10 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 	return nil
 }
 
+func (m *memStore) Outbox(context.Context, int) ([]GroupWrite, error) { return nil, nil }
+
+func (m *memStore) AckOutbox(context.Context, uint64) error { return nil }
+
 var (
 	now   = time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
 	today = domain.DayOf(now)

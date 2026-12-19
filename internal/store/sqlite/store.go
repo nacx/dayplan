@@ -27,6 +27,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	driver "modernc.org/sqlite" // registers the "sqlite" driver
@@ -41,13 +42,25 @@ var migrations embed.FS
 
 // Store persists tasks in a single SQLite file.
 type Store struct {
-	db *sql.DB
+	db    *sql.DB
+	clock core.Clock
+	// mu guards hlc, the replica's clock, adopted after every committed write. Apply has one
+	// serialised writer (core.Store), but a later remote merge must not race it.
+	mu  sync.Mutex
+	hlc domain.HLC
 }
 
 var _ core.Store = (*Store)(nil)
 
+// Option configures a Store.
+type Option func(*Store)
+
+// WithClock sets the wall clock the replica's hybrid logical clock reads (default
+// core.SystemClock).
+func WithClock(c core.Clock) Option { return func(s *Store) { s.clock = c } }
+
 // Open opens (creating if needed) the database at path and applies pending migrations.
-func Open(ctx context.Context, path string) (*Store, error) {
+func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	q := url.Values{}
 	for _, p := range []string{"journal_mode(WAL)", "synchronous(NORMAL)", "foreign_keys(1)", "busy_timeout(5000)"} {
 		q.Add("_pragma", p)
@@ -58,8 +71,15 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	// One connection: the core is the single writer, and SQLite serialises writes anyway.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
+	s := &Store{db: db, clock: core.SystemClock{}}
+	for _, o := range opts {
+		o(s)
+	}
 	if err := s.migrate(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.loadReplica(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -69,7 +89,14 @@ func Open(ctx context.Context, path string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-// migrate applies every migrations/NNNN_*.sql file whose number is above user_version.
+// seeds are the Go steps of migrations, run after the version's SQL in its transaction, with the
+// store clock's current time. A shipped seed is frozen like its SQL (see seed0007).
+var seeds = map[int]func(ctx context.Context, tx *sql.Tx, now time.Time) error{
+	7: seed0007,
+}
+
+// migrate applies every migrations/NNNN_*.sql file whose number is above user_version, each
+// with its Go seed step, if any, in one transaction.
 func (s *Store) migrate(ctx context.Context) error {
 	var current int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
@@ -96,6 +123,11 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err := s.inTx(ctx, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
 				return err
+			}
+			if seed := seeds[version]; seed != nil {
+				if err := seed(ctx, tx, s.clock.Now()); err != nil {
+					return err
+				}
 			}
 			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version))
 			return err
@@ -132,7 +164,7 @@ func (s *Store) Load(ctx context.Context) ([]domain.Task, error) {
 // LoadLinks implements core.Store. It returns every stored link, including links of
 // soft-deleted tasks.
 func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT from_id, to_id, kind FROM task_links")
+	rows, err := s.db.QueryContext(ctx, "SELECT from_id, to_id, kind FROM task_links WHERE present = 1")
 	if err != nil {
 		return nil, fmt.Errorf("load links: %w", err)
 	}
@@ -155,7 +187,7 @@ func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
 // LoadReminders implements core.Store. It returns every stored reminder, including reminders
 // of soft-deleted tasks.
 func (s *Store) LoadReminders(ctx context.Context) ([]domain.Reminder, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT task_id, remind_at FROM reminders")
+	rows, err := s.db.QueryContext(ctx, "SELECT task_id, remind_at FROM reminders WHERE present = 1")
 	if err != nil {
 		return nil, fmt.Errorf("load reminders: %w", err)
 	}
@@ -178,7 +210,7 @@ const seriesColumns = "id, cadence, weekdays, n, day_of_month, anchor_day, open_
 
 // LoadSeries implements core.Store.
 func (s *Store) LoadSeries(ctx context.Context) ([]domain.Series, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+seriesColumns+" FROM series")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+seriesColumns+" FROM series WHERE present = 1")
 	if err != nil {
 		return nil, fmt.Errorf("load series: %w", err)
 	}
@@ -207,95 +239,147 @@ func linkKindColumn(k domain.LinkKind) (string, error) {
 	return "", fmt.Errorf("unknown link kind %d", k)
 }
 
-// deletePairLink is the statement that removes the link on an unordered pair, if any.
-const deletePairLink = "DELETE FROM task_links WHERE min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
+// pairIs selects the task_links row of an unordered pair (Lo, Hi): there is at most one.
+const pairIs = "min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
 
 // Apply implements core.Store.
+//
+// Apply records the mutation's group writes in the same transaction (ADR 0032): it reads every
+// entity the mutation touches before and after writing it, and records each group whose value
+// changed, so the net effect counts and an unchanged save records nothing. The replica's clock
+// is adopted only once the transaction commits.
 func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
-		for _, t := range m.Insert {
-			// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
-			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
-			); err != nil {
-				if isPrimaryKeyViolation(err) {
-					return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
-				}
-				return fmt.Errorf("insert task %s: %w", t.ID, err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec := &recorder{clock: s.hlc, now: s.clock.Now()}
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		rec.tx = tx
+		refs := touched(m)
+		before := make([]map[domain.Group][]byte, len(refs))
+		for i, r := range refs {
+			var err error
+			if before[i], err = r.groups(ctx, tx); err != nil {
+				return err
 			}
 		}
-		for _, t := range m.Upsert {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-				ON CONFLICT (id) DO UPDATE SET
-					parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
-					title = excluded.title, notes = excluded.notes, priority = excluded.priority,
-					phase = excluded.phase, postpone_count = excluded.postpone_count,
-					updated_at = excluded.updated_at, completed_at = excluded.completed_at,
-					collapsed = excluded.collapsed, completed_with_parent = excluded.completed_with_parent,
-					series_id = excluded.series_id, status_note = excluded.status_note,
-					reopen_phase = excluded.reopen_phase, deleted_at = NULL`, taskArgs(t)...,
-			); err != nil {
-				return fmt.Errorf("upsert task %s: %w", t.ID, err)
+		if err := s.write(ctx, tx, m); err != nil {
+			return err
+		}
+		for i, r := range refs {
+			after, err := r.groups(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if after == nil {
+				continue // a remove of something that was never stored
+			}
+			if err := rec.changed(ctx, r.entity, r.id, before[i], after); err != nil {
+				return err
 			}
 		}
-		now := time.Now().UnixMilli()
-		for _, id := range m.Remove {
-			if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
-				return fmt.Errorf("delete task %s: %w", id, err)
+		return rec.saveClock(ctx)
+	})
+	if err != nil {
+		return err
+	}
+	s.hlc = rec.clock
+	return nil
+}
+
+// write applies m's rows in tx.
+func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
+	for _, t := range m.Insert {
+		// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
+		); err != nil {
+			if isPrimaryKeyViolation(err) {
+				return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
 			}
+			return fmt.Errorf("insert task %s: %w", t.ID, err)
 		}
-		for _, p := range m.LinkRemove {
-			if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
-				return fmt.Errorf("unlink %s %s: %w", p.Lo, p.Hi, err)
-			}
+	}
+	for _, t := range m.Upsert {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+			ON CONFLICT (id) DO UPDATE SET
+				parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
+				title = excluded.title, notes = excluded.notes, priority = excluded.priority,
+				phase = excluded.phase, postpone_count = excluded.postpone_count,
+				updated_at = excluded.updated_at, completed_at = excluded.completed_at,
+				collapsed = excluded.collapsed, completed_with_parent = excluded.completed_with_parent,
+				series_id = excluded.series_id, status_note = excluded.status_note,
+				reopen_phase = excluded.reopen_phase, deleted_at = NULL`, taskArgs(t)...,
+		); err != nil {
+			return fmt.Errorf("upsert task %s: %w", t.ID, err)
 		}
-		for _, l := range m.LinkUpsert {
-			kind, err := linkKindColumn(l.Kind)
+	}
+	now := time.Now().UnixMilli()
+	for _, id := range m.Remove {
+		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
+			return fmt.Errorf("delete task %s: %w", id, err)
+		}
+	}
+	for _, p := range m.LinkRemove {
+		if _, err := tx.ExecContext(ctx, "UPDATE task_links SET present = 0 WHERE "+pairIs,
+			string(p.Lo), string(p.Hi)); err != nil {
+			return fmt.Errorf("unlink %s %s: %w", p.Lo, p.Hi, err)
+		}
+	}
+	for _, l := range m.LinkUpsert {
+		kind, err := linkKindColumn(l.Kind)
+		if err != nil {
+			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+		}
+		// A pair keeps one row: relinking it (in any direction) updates its tombstone in place.
+		p := l.Pair()
+		res, err := tx.ExecContext(ctx, "UPDATE task_links SET from_id = ?, to_id = ?, kind = ?, present = 1 WHERE "+pairIs,
+			string(l.Prereq), string(l.Dependent), kind, string(p.Lo), string(p.Hi))
+		if err != nil {
+			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
 			if err != nil {
 				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
 			}
-			p := l.Pair()
-			if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
-				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
-			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO task_links (from_id, to_id, kind) VALUES (?, ?, ?)",
-				string(l.Prereq), string(l.Dependent), kind); err != nil {
-				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
-			}
+			continue
 		}
-		for _, id := range m.ReminderRemove {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM reminders WHERE task_id = ?", string(id)); err != nil {
-				return fmt.Errorf("clear reminder of %s: %w", id, err)
-			}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO task_links (from_id, to_id, kind) VALUES (?, ?, ?)",
+			string(l.Prereq), string(l.Dependent), kind); err != nil {
+			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
 		}
-		for _, r := range m.ReminderUpsert {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO reminders (task_id, remind_at) VALUES (?, ?)
-				ON CONFLICT (task_id) DO UPDATE SET remind_at = excluded.remind_at`,
-				string(r.Task), r.At.UnixMilli()); err != nil {
-				return fmt.Errorf("set reminder of %s: %w", r.Task, err)
-			}
+	}
+	for _, id := range m.ReminderRemove {
+		if _, err := tx.ExecContext(ctx, "UPDATE reminders SET present = 0 WHERE task_id = ?", string(id)); err != nil {
+			return fmt.Errorf("clear reminder of %s: %w", id, err)
 		}
-		for _, id := range m.SeriesRemove {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM series WHERE id = ?", string(id)); err != nil {
-				return fmt.Errorf("remove series %s: %w", id, err)
-			}
+	}
+	for _, r := range m.ReminderUpsert {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO reminders (task_id, remind_at) VALUES (?, ?)
+			ON CONFLICT (task_id) DO UPDATE SET remind_at = excluded.remind_at, present = 1`,
+			string(r.Task), r.At.UnixMilli()); err != nil {
+			return fmt.Errorf("set reminder of %s: %w", r.Task, err)
 		}
-		for _, sr := range m.SeriesUpsert {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO series (`+seriesColumns+`)
-				VALUES (?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT (id) DO UPDATE SET
-					cadence = excluded.cadence, weekdays = excluded.weekdays, n = excluded.n,
-					day_of_month = excluded.day_of_month, anchor_day = excluded.anchor_day,
-					open_id = excluded.open_id`,
-				string(sr.ID), int(sr.Rule.Cadence), int(sr.Rule.Weekdays), sr.Rule.N, sr.Rule.DayOfMonth,
-				sr.Anchor.String(), string(sr.Open),
-			); err != nil {
-				return fmt.Errorf("upsert series %s: %w", sr.ID, err)
-			}
+	}
+	for _, id := range m.SeriesRemove {
+		if _, err := tx.ExecContext(ctx, "UPDATE series SET present = 0 WHERE id = ?", string(id)); err != nil {
+			return fmt.Errorf("remove series %s: %w", id, err)
 		}
-		return nil
-	})
+	}
+	for _, sr := range m.SeriesUpsert {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO series (`+seriesColumns+`)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET
+				cadence = excluded.cadence, weekdays = excluded.weekdays, n = excluded.n,
+				day_of_month = excluded.day_of_month, anchor_day = excluded.anchor_day,
+				open_id = excluded.open_id, present = 1`,
+			string(sr.ID), int(sr.Rule.Cadence), int(sr.Rule.Weekdays), sr.Rule.N, sr.Rule.DayOfMonth,
+			sr.Anchor.String(), string(sr.Open),
+		); err != nil {
+			return fmt.Errorf("upsert series %s: %w", sr.ID, err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
@@ -326,7 +410,8 @@ func isPrimaryKeyViolation(err error) bool {
 	return errors.As(err, &serr) && serr.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
 }
 
-func scanTask(rows *sql.Rows) (domain.Task, error) {
+// scanTask scans the taskColumns of rows, then any extra columns into extra.
+func scanTask(rows *sql.Rows, extra ...any) (domain.Task, error) {
 	var (
 		t                            domain.Task
 		id, day                      string
@@ -335,9 +420,12 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
 		completed                    sql.NullInt64
 		priority, phase, reopen, ppc int
 	)
-	if err := rows.Scan(&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
+	dest := []any{
+		&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
 		&ppc, &created, &updated, &completed, &t.Collapsed, &t.CompletedWithParent, &series,
-		&t.StatusNote, &reopen); err != nil {
+		&t.StatusNote, &reopen,
+	}
+	if err := rows.Scan(append(dest, extra...)...); err != nil {
 		return domain.Task{}, fmt.Errorf("scan task: %w", err)
 	}
 	var err error
@@ -361,13 +449,14 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
 	return t, nil
 }
 
-func scanSeries(rows *sql.Rows) (domain.Series, error) {
+// scanSeries scans the seriesColumns of rows, then any extra columns into extra.
+func scanSeries(rows *sql.Rows, extra ...any) (domain.Series, error) {
 	var (
 		sr                               domain.Series
 		id, anchor, open                 string
 		cadence, weekdays, n, dayOfMonth int64
 	)
-	if err := rows.Scan(&id, &cadence, &weekdays, &n, &dayOfMonth, &anchor, &open); err != nil {
+	if err := rows.Scan(append([]any{&id, &cadence, &weekdays, &n, &dayOfMonth, &anchor, &open}, extra...)...); err != nil {
 		return domain.Series{}, fmt.Errorf("scan series: %w", err)
 	}
 	var err error

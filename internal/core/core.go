@@ -514,21 +514,52 @@ type ChangeEvent struct {
 	RemovedSeries []domain.ID
 }
 
-// Store persists tasks. The core keeps the whole task graph in memory, so the store is only
-// read once, at startup, and written through on every command.
-// See docs/adr/0009-in-memory-graph-write-through.md.
+// Store persists tasks. The core keeps the whole task graph in memory, so the store's data is
+// only read once, at startup, and written through on every command
+// (docs/adr/0009-in-memory-graph-write-through.md). The store also records every write as field
+// group writes in an outbox, read and acknowledged at runtime by sync
+// (docs/adr/0029-sync-model.md, docs/adr/0032-sync-store-records.md).
+//
+// Apply assumes one serialised writer: Service.apply calls it under Service.mu.
 type Store interface {
 	// Load returns every live task.
 	Load(ctx context.Context) ([]domain.Task, error)
 	// LoadLinks returns every stored link, whatever the state of its tasks (links of deleted
-	// tasks are kept, so undoing the delete restores them).
+	// tasks are kept, so undoing the delete restores them). Unlinked pairs (tombstones) are
+	// skipped.
 	LoadLinks(ctx context.Context) ([]domain.Link, error)
-	// LoadReminders returns every stored reminder, including those of deleted tasks.
+	// LoadReminders returns every stored reminder, including those of deleted tasks. Consumed
+	// and cleared reminders (tombstones) are skipped.
 	LoadReminders(ctx context.Context) ([]domain.Reminder, error)
-	// LoadSeries returns every stored series.
+	// LoadSeries returns every stored series. Stopped series (tombstones) are skipped.
 	LoadSeries(ctx context.Context) ([]domain.Series, error)
-	// Apply persists a mutation atomically.
+	// Apply persists a mutation atomically, with the group writes it makes (stamps and
+	// outbox entries for every field group whose value changed).
 	Apply(ctx context.Context, m Mutation) error
+	// Outbox returns up to limit (> 0) pending group writes in increasing Seq order. Reading
+	// doesn't remove them. A limit <= 0 is an error wrapping ErrInvalid.
+	Outbox(ctx context.Context, limit int) ([]GroupWrite, error)
+	// AckOutbox removes the pending group writes with Seq <= upTo. A write that replaced one of
+	// them after it was read has a higher Seq and stays.
+	AckOutbox(ctx context.Context, upTo uint64) error
+}
+
+// GroupWrite is one field group's latest local write, pending in the outbox (ADR 0029, 0032).
+// The outbox keeps one pending write per (Entity, ID, Group): a newer write replaces it with a
+// higher Seq.
+type GroupWrite struct {
+	// Seq orders pending writes; it increases with every write and is never reused.
+	Seq    uint64
+	Entity domain.Entity
+	// ID is the task or series ID, the task ID for a reminder, or domain.PairID for a link.
+	ID    string
+	Group domain.Group
+	// Value is the group's value as a JSON object of schema Version (domain.TaskGroupsV1 and
+	// siblings).
+	Value   []byte
+	Version int
+	// Stamp is the write's stamp; Stamp.Replica is the writing replica.
+	Stamp domain.Stamp
 }
 
 // Mutation is a set of changes that must be persisted atomically.
@@ -540,17 +571,18 @@ type Mutation struct {
 	Remove []domain.ID
 	// LinkUpsert stores links, each replacing any link on the same domain.Pair.
 	LinkUpsert []domain.Link
-	// LinkRemove deletes the link on each pair; an absent link is not an error. Removes are
-	// applied before upserts.
+	// LinkRemove unlinks each pair, leaving a tombstone; an absent link is not an error.
+	// Removes are applied before upserts.
 	LinkRemove []domain.Pair
 	// ReminderUpsert stores reminders, each replacing the task's reminder.
 	ReminderUpsert []domain.Reminder
-	// ReminderRemove deletes the reminder of each task; an absent reminder is not an error.
-	// Removes are applied before upserts.
+	// ReminderRemove consumes or clears the reminder of each task, leaving a tombstone; an
+	// absent reminder is not an error. Removes are applied before upserts.
 	ReminderRemove []domain.ID
 	// SeriesUpsert stores series, each replacing the row with the same ID.
 	SeriesUpsert []domain.Series
-	// SeriesRemove deletes the series with each ID; an absent row is not an error.
+	// SeriesRemove stops the series with each ID, leaving a tombstone; an absent row is not an
+	// error.
 	SeriesRemove []domain.ID
 }
 
