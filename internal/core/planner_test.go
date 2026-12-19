@@ -107,6 +107,10 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
 
 func (m *memStore) Outbox(context.Context, int) ([]GroupWrite, error) { return nil, nil }
 
+func (m *memStore) LoadDeleted(context.Context) (map[domain.ID]time.Time, error) {
+	return map[domain.ID]time.Time{}, nil // TODO(occurrence-ids slice 2)
+}
+
 func (m *memStore) AckOutbox(context.Context, uint64) error { return nil }
 
 var (

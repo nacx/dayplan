@@ -206,6 +206,11 @@ func (s *Store) LoadReminders(ctx context.Context) ([]domain.Reminder, error) {
 	return out, rows.Err()
 }
 
+// LoadDeleted implements core.Store.
+func (*Store) LoadDeleted(context.Context) (map[domain.ID]time.Time, error) {
+	return map[domain.ID]time.Time{}, nil // TODO(occurrence-ids slice 2)
+}
+
 const seriesColumns = "id, cadence, weekdays, n, day_of_month, anchor_day, open_id"
 
 // LoadSeries implements core.Store.
