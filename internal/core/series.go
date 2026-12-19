@@ -217,10 +217,10 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) 
 	if err != nil {
 		return step{}, fmt.Errorf("%w: rank the next occurrence last on %s: %w", ErrPrecondition, day, err)
 	}
-	next := t.Occurrence(s.newID(), "", day, rank, now)
+	next := t.Occurrence(s.occurrenceID(domain.OccurrenceID(ser.ID, t.ID)), "", day, rank, now)
 	st.before[next.ID], st.after[next.ID] = nil, &next
 	for _, c := range s.children(t) {
-		copied := c.Occurrence(s.newID(), next.ID, day, c.Rank, now)
+		copied := c.Occurrence(s.occurrenceID(domain.SubtaskOccurrenceID(next.ID, c.ID)), next.ID, day, c.Rank, now)
 		st.before[copied.ID], st.after[copied.ID] = nil, &copied
 	}
 	for _, l := range s.links.live(t.ID, s.isLive) {
@@ -239,6 +239,17 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) 
 	st.seriesBefore = map[domain.ID]*domain.Series{ser.ID: &ser}
 	st.seriesAfter = map[domain.ID]*domain.Series{ser.ID: &moved}
 	return st, nil
+}
+
+// occurrenceID returns the ID of a task generate creates whose derived ID is derived
+// (domain.OccurrenceID, domain.SubtaskOccurrenceID): derived itself, or a fresh random ID when a
+// live task already holds it, which is never touched (docs/adr/0029-sync-model.md). Must be
+// called with mu held.
+func (s *Service) occurrenceID(derived domain.ID) domain.ID {
+	if _, live := s.tasks[derived]; live {
+		return s.newID()
+	}
+	return derived
 }
 
 // keepOpen returns st with the current open occurrence of each series copied onto its after
