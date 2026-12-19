@@ -25,6 +25,7 @@ import (
 
 	syncv1 "github.com/nacx/dayplan/api/gen/dayplan/sync/v1"
 	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/syncworker"
 	"github.com/nacx/dayplan/test/acceptance/harness"
 )
 
@@ -82,7 +83,7 @@ func TestAC15_PushFollowsLocalWrites(t *testing.T) {
 func TestAC16_LargeBacklogsAreSplit(t *testing.T) {
 	st := harness.NewSyncStack(t)
 	a, b := harness.NewDesktop(t, harness.Now), harness.NewDesktop(t, harness.Now)
-	backlog(t, a, 80, 80, 60_000) // values under the worker's 64 KiB as well as its 520 KiB
+	backlog(t, a, 80, 80, 60_000) // values under the worker's old 64 KiB limit as well as its current one
 	for range 30 {
 		if n, _ := outboxSize(t, a); n > 1000 {
 			break
@@ -113,9 +114,9 @@ func TestAC16_LargeBacklogsAreSplit(t *testing.T) {
 	wantConverged(t, a, b)
 }
 
-// AC-17: a task whose notes make its value 512 KiB (domain.MaxGroupValue) shows the same notes on
-// the other desktop; the worker accepts a value of exactly 520 KiB and refuses one byte more with
-// INVALID_ARGUMENT.
+// AC-17: a task whose notes make its value the largest a group can encode to
+// (domain.MaxGroupValue) shows the same notes on the other desktop; the worker accepts a value of
+// exactly syncworker.MaxValueBytes and refuses one byte more with INVALID_ARGUMENT.
 func TestAC17_LargeValuesSync(t *testing.T) {
 	t.Run("a value at the domain maximum syncs", func(t *testing.T) {
 		st := harness.NewSyncStack(t)
@@ -130,14 +131,14 @@ func TestAC17_LargeValuesSync(t *testing.T) {
 		wantConverged(t, a, b)
 	})
 
-	t.Run("the worker accepts 520 KiB and refuses one byte more", func(t *testing.T) {
+	t.Run("the worker accepts its value limit and refuses one byte more", func(t *testing.T) {
 		st := harness.NewSyncStack(t)
 		c := rawClient(t, st)
 		replica := newReplicaID()
-		harness.SyncPush(t, c, taskRecord(newReplicaID(), domain.GroupNotes, replica, 0, bytes.Repeat([]byte("v"), 520<<10)))
-		over := taskRecord(newReplicaID(), domain.GroupNotes, replica, 0, bytes.Repeat([]byte("v"), 520<<10+1))
+		harness.SyncPush(t, c, taskRecord(newReplicaID(), domain.GroupNotes, replica, 0, bytes.Repeat([]byte("v"), syncworker.MaxValueBytes)))
+		over := taskRecord(newReplicaID(), domain.GroupNotes, replica, 0, bytes.Repeat([]byte("v"), syncworker.MaxValueBytes+1))
 		_, err := c.Push(context.Background(), connect.NewRequest(&syncv1.PushRequest{Records: []*syncv1.Record{over}}))
-		harness.WantCode(t, "Push of 520 KiB + 1 byte", err, connect.CodeInvalidArgument)
+		harness.WantCode(t, "Push of the value limit + 1 byte", err, connect.CodeInvalidArgument)
 	})
 }
 

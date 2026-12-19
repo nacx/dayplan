@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nacx/dayplan/internal/domain"
 	"github.com/nacx/dayplan/internal/sqlitedb"
 )
 
@@ -43,8 +44,8 @@ const (
 	// MaxReadBytes is the transport cap on any request: larger ones fail RESOURCE_EXHAUSTED.
 	MaxReadBytes = 8 << 20
 	// MaxValueBytes is the largest record value: a replica's largest group value
-	// (domain.MaxGroupValue, 512 KiB) plus headroom for sealing it (ADR 0035).
-	MaxValueBytes = 520 << 10
+	// (domain.MaxGroupValue, about 586 KiB) plus 8 KiB of headroom for sealing it (ADR 0035).
+	MaxValueBytes = domain.MaxGroupValue + 8<<10
 	// MaxNameBytes bounds a record's entity, ID, group and replica.
 	MaxNameBytes = 256
 	// MaxDeviceNameLen bounds a device name, in code points.

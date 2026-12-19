@@ -32,7 +32,7 @@ func TestStampBoundMatchesProto(t *testing.T) {
 // The value bound matches the proto's (buf.validate bytes.max_len on Record.value), and holds a
 // replica's largest group value.
 func TestValueBoundMatchesProto(t *testing.T) {
-	const protoMaxValue = 532480
+	const protoMaxValue = 608204
 	if MaxValueBytes != protoMaxValue {
 		t.Fatalf("MaxValueBytes = %d, proto bound = %d", MaxValueBytes, protoMaxValue)
 	}

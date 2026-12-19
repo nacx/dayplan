@@ -413,7 +413,7 @@ func TestAC11_InvalidRecordsRejectTheWholePush(t *testing.T) {
 		{"wall above MaxStampWall", func(r *syncv1.Record) { r.Stamp.WallMs = domain.MaxStampWall + 1 }},
 		{"schema version 0", func(r *syncv1.Record) { r.SchemaVersion = 0 }},
 		{"negative schema version", func(r *syncv1.Record) { r.SchemaVersion = -1 }},
-		{"value over 520 KiB", func(r *syncv1.Record) { r.Value = make([]byte, syncworker.MaxValueBytes+1) }},
+		{"value over the maximum", func(r *syncv1.Record) { r.Value = make([]byte, syncworker.MaxValueBytes+1) }},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -487,7 +487,7 @@ func TestAC12_PushSizeLimits(t *testing.T) {
 		}
 	})
 	t.Run("just under 4 MiB", func(t *testing.T) {
-		rs := sized(t, records(7, syncworker.MaxValueBytes, "fits"), 0, syncworker.MaxPushBytes)
+		rs := sized(t, records(6, syncworker.MaxValueBytes, "fits"), 0, syncworker.MaxPushBytes)
 		harness.SyncPush(t, c, rs...)
 	})
 	t.Run("exactly 1000 records", func(t *testing.T) {

@@ -127,10 +127,10 @@ message Record {
   int32 schema_version = 5 [(buf.validate.field).int32.gte = 1];
   // ID of the key the value is sealed with; 0 means the value is not encrypted.
   uint32 key_id = 6;
-  // Value of the group, opaque to the worker: any bytes, up to 520 KiB.
+  // Value of the group, opaque to the worker: any bytes, up to 608204 bytes (594 KiB).
   bytes value = 7 [
     debug_redact = true,
-    (buf.validate.field).bytes.max_len = 532480
+    (buf.validate.field).bytes.max_len = 608204
   ];
   // Seq the worker stored the record under. Set in pulled records; ignored on push.
   uint64 seq = 8;

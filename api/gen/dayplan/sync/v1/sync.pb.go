@@ -117,7 +117,7 @@ type Record struct {
 	SchemaVersion int32 `protobuf:"varint,5,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"`
 	// ID of the key the value is sealed with; 0 means the value is not encrypted.
 	KeyId uint32 `protobuf:"varint,6,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`
-	// Value of the group, opaque to the worker: any bytes, up to 520 KiB.
+	// Value of the group, opaque to the worker: any bytes, up to 608204 bytes (594 KiB).
 	Value []byte `protobuf:"bytes,7,opt,name=value,proto3" json:"value,omitempty"`
 	// Seq the worker stored the record under. Set in pulled records; ignored on push.
 	Seq           uint64 `protobuf:"varint,8,opt,name=seq,proto3" json:"seq,omitempty"`
@@ -740,7 +740,7 @@ const file_dayplan_sync_v1_sync_proto_rawDesc = "" +
 	"\x05stamp\x18\x04 \x01(\v2\x16.dayplan.sync.v1.StampB\x06\xbaH\x03\xc8\x01\x01R\x05stamp\x12.\n" +
 	"\x0eschema_version\x18\x05 \x01(\x05B\a\xbaH\x04\x1a\x02(\x01R\rschemaVersion\x12\x15\n" +
 	"\x06key_id\x18\x06 \x01(\rR\x05keyId\x12\"\n" +
-	"\x05value\x18\a \x01(\fB\f\xbaH\x06z\x04\x18\x80\xc0 \x80\x01\x01R\x05value\x12\x10\n" +
+	"\x05value\x18\a \x01(\fB\f\xbaH\x06z\x04\x18̏%\x80\x01\x01R\x05value\x12\x10\n" +
 	"\x03seq\x18\b \x01(\x04R\x03seq\"M\n" +
 	"\vPushRequest\x12>\n" +
 	"\arecords\x18\x01 \x03(\v2\x17.dayplan.sync.v1.RecordB\v\xbaH\b\x92\x01\x05\b\x01\x10\xe8\aR\arecords\")\n" +
