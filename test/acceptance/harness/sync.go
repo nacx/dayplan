@@ -17,10 +17,6 @@ package harness
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/tls"
-	"encoding/hex"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -30,6 +26,7 @@ import (
 
 	syncv1 "github.com/nacx/dayplan/api/gen/dayplan/sync/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/sync/v1/syncv1connect"
+	"github.com/nacx/dayplan/internal/adapter/syncclient"
 	"github.com/nacx/dayplan/internal/syncworker"
 )
 
@@ -115,49 +112,14 @@ func SyncClient(baseURL, fingerprint, token string) syncv1connect.SyncServiceCli
 }
 
 // PinnedHTTPClient returns an HTTP/2 client that accepts only the certificate whose DER SHA-256
-// is fingerprint (lowercase hex), whatever its name or issuer, as devices pin the worker.
+// is fingerprint, as devices pin the worker: the sync client's own (syncclient.PinnedHTTPClient).
 func PinnedHTTPClient(fingerprint string) *http.Client {
-	cfg := &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true, //nolint:gosec // verified by pin below, like a device pinning the QR fingerprint
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 {
-				return errors.New("no certificate")
-			}
-			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
-			if hex.EncodeToString(sum[:]) != fingerprint {
-				return errors.New("certificate fingerprint mismatch")
-			}
-			return nil
-		},
-	}
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: cfg, ForceAttemptHTTP2: true}}
+	return syncclient.PinnedHTTPClient(fingerprint)
 }
 
 // Bearer is a client interceptor that sends token in the Authorization header, on unary calls
-// and streams.
-func Bearer(token string) connect.Interceptor { return bearer(token) }
-
-type bearer string
-
-func (b bearer) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		req.Header().Set("Authorization", "Bearer "+string(b))
-		return next(ctx, req)
-	}
-}
-
-func (b bearer) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
-		conn := next(ctx, spec)
-		conn.RequestHeader().Set("Authorization", "Bearer "+string(b))
-		return conn
-	}
-}
-
-func (b bearer) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return next
-}
+// and streams: the sync client's own (syncclient.Bearer).
+func Bearer(token string) connect.Interceptor { return syncclient.Bearer(token) }
 
 // Register registers a device on the stack's worker through its Go API (hub mode, no code) and
 // returns it with its token.
