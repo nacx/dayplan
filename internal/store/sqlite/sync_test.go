@@ -19,6 +19,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -242,5 +243,168 @@ func TestOutboxLimitMustBePositive(t *testing.T) {
 		if _, err := s.Outbox(context.Background(), limit); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("Outbox(%d) error = %v, want ErrInvalid", limit, err)
 		}
+	}
+}
+
+// openSync opens a temporary store on a settable clock at syncNow.
+func openSync(t *testing.T) (*Store, *testutil.Settable, string) {
+	t.Helper()
+	clock := testutil.NewSettable(syncNow)
+	path := filepath.Join(t.TempDir(), "dayplan.db")
+	s, err := Open(context.Background(), path, WithClock(clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s, clock, path
+}
+
+func syncTask(id domain.ID) domain.Task {
+	return domain.Task{
+		ID: id, Day: domain.NewDay(2026, 12, 19), Rank: "V", Title: string(id),
+		CreatedAt: time.UnixMilli(1000), UpdatedAt: time.UnixMilli(1000),
+	}
+}
+
+func apply(t *testing.T, s *Store, m core.Mutation) {
+	t.Helper()
+	if err := s.Apply(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func ackAll(t *testing.T, s *Store) {
+	t.Helper()
+	if err := s.AckOutbox(context.Background(), ^uint64(0)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func groupsOf(ws []core.GroupWrite) []domain.Group {
+	var out []domain.Group
+	for _, w := range ws {
+		out = append(out, w.Group)
+	}
+	return out
+}
+
+func TestApplyRecordsTaskGroups(t *testing.T) {
+	s, _, _ := openSync(t)
+	a := syncTask("a")
+	apply(t, s, core.Mutation{Insert: []domain.Task{a}})
+	ws := outbox(t, s)
+	if len(ws) != 8 {
+		t.Fatalf("insert recorded %v, want all 8 task groups", groupsOf(ws))
+	}
+	for i, w := range ws {
+		if i > 0 && w.Stamp.Compare(ws[i-1].Stamp) <= 0 {
+			t.Errorf("stamps not increasing: %+v after %+v", w.Stamp, ws[i-1].Stamp)
+		}
+	}
+	ackAll(t, s)
+
+	tests := []struct {
+		name string
+		m    core.Mutation
+		want []domain.Group
+	}{
+		{"unchanged upsert records nothing", core.Mutation{Upsert: []domain.Task{a}}, nil},
+		{"updated_at alone records nothing", core.Mutation{Upsert: []domain.Task{func() domain.Task {
+			x := a
+			x.UpdatedAt = time.UnixMilli(5000)
+			return x
+		}()}}, nil},
+		{"title and priority", core.Mutation{Upsert: []domain.Task{func() domain.Task {
+			x := a
+			x.Title, x.Priority = "new", domain.PriorityHigh
+			return x
+		}()}}, []domain.Group{domain.GroupPriority, domain.GroupTitle}},
+		{"remove is alive=false", core.Mutation{Remove: []domain.ID{"a"}}, []domain.Group{domain.GroupAlive}},
+		{"removing again records nothing", core.Mutation{Remove: []domain.ID{"a"}}, nil},
+		{"remove of an unknown task records nothing", core.Mutation{Remove: []domain.ID{"zz"}}, nil},
+		{"upsert of a deleted row is alive=true", core.Mutation{Upsert: []domain.Task{func() domain.Task {
+			x := a
+			x.Title, x.Priority = "new", domain.PriorityHigh
+			return x
+		}()}}, []domain.Group{domain.GroupAlive}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			apply(t, s, tt.m)
+			ws := outbox(t, s)
+			if got := groupsOf(ws); !slices.Equal(got, tt.want) {
+				t.Errorf("recorded %v, want %v", got, tt.want)
+			}
+			ackAll(t, s)
+		})
+	}
+}
+
+// AC-18 (store level): a failed transaction records nothing and leaves the clock where it was.
+func TestApplyFailureRecordsNothing(t *testing.T) {
+	s, _, _ := openSync(t)
+	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
+	ackAll(t, s)
+	last := s.hlc.Last()
+	err := s.Apply(context.Background(), core.Mutation{
+		Upsert: []domain.Task{func() domain.Task { x := syncTask("a"); x.Title = "changed"; return x }()},
+		Insert: []domain.Task{syncTask("a")},
+	})
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("Apply = %v, want ErrConflict", err)
+	}
+	if ws := outbox(t, s); len(ws) != 0 {
+		t.Errorf("failed Apply recorded %v", groupsOf(ws))
+	}
+	if s.hlc.Last() != last {
+		t.Errorf("clock moved from %+v to %+v on a failed Apply", last, s.hlc.Last())
+	}
+	var stamps int
+	if err := s.db.QueryRow("SELECT count(*) FROM sync_stamps WHERE grp = 'title' AND wall > ?", last.Wall).Scan(&stamps); err != nil || stamps != 0 {
+		t.Errorf("stamps written by a failed Apply: %d, %v", stamps, err)
+	}
+}
+
+// AC-19 (store level): stamps keep increasing across a reopen with the wall clock set back.
+func TestClockPersistsAcrossReopen(t *testing.T) {
+	ctx := context.Background()
+	s, clock, path := openSync(t)
+	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
+	ws := outbox(t, s)
+	high := ws[len(ws)-1].Stamp
+	_ = s.Close()
+
+	clock.Set(syncNow.Add(-time.Hour))
+	s, err := Open(ctx, path, WithClock(clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	ackAll(t, s)
+	x := syncTask("a")
+	x.Title = "later"
+	apply(t, s, core.Mutation{Upsert: []domain.Task{x}})
+	ws = outbox(t, s)
+	if len(ws) != 1 || ws[0].Stamp.Compare(high) <= 0 {
+		t.Errorf("after reopen with the clock back: %+v, want one write after %+v", ws, high)
+	}
+}
+
+// AC-16 (store level): a write replacing a pending entry after it was read survives the ack.
+func TestAckKeepsLaterReplacement(t *testing.T) {
+	s, _, _ := openSync(t)
+	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a"), syncTask("b")}})
+	read := outbox(t, s)
+	upTo := read[len(read)-1].Seq
+	x := syncTask("a")
+	x.Title = "again"
+	apply(t, s, core.Mutation{Upsert: []domain.Task{x}})
+	if err := s.AckOutbox(context.Background(), upTo); err != nil {
+		t.Fatal(err)
+	}
+	ws := outbox(t, s)
+	if len(ws) != 1 || ws[0].ID != "a" || ws[0].Group != domain.GroupTitle || ws[0].Seq <= upTo ||
+		string(ws[0].Value) != `{"title":"again"}` {
+		t.Errorf("after ack: %+v, want only a's new title above seq %d", ws, upTo)
 	}
 }

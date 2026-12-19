@@ -15,9 +15,14 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
+	"time"
 
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
@@ -37,6 +42,62 @@ func (s *Store) loadReplica(ctx context.Context) error {
 		return fmt.Errorf("load replica: invalid clock counter %d", counter)
 	}
 	s.hlc = domain.NewHLC(replica, domain.Stamp{Wall: wall, Counter: uint32(counter)})
+	return nil
+}
+
+// recorder records the group writes of one transaction: a stamp per changed group and its
+// pending outbox entry. Its clock is adopted by the Store only after the transaction commits.
+type recorder struct {
+	tx      *sql.Tx
+	clock   domain.HLC
+	now     time.Time
+	written bool
+}
+
+// changed records every group of after whose value differs from before's (all of them when
+// before is nil), in group order, with the current value schema.
+func (r *recorder) changed(ctx context.Context, e domain.Entity, id string, before, after map[domain.Group][]byte) error {
+	for _, g := range slices.Sorted(maps.Keys(after)) {
+		if prev, ok := before[g]; ok && bytes.Equal(prev, after[g]) {
+			continue
+		}
+		if err := r.record(ctx, e, id, g, after[g]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// record stamps one group write and replaces its pending outbox entry.
+func (r *recorder) record(ctx context.Context, e domain.Entity, id string, g domain.Group, value []byte) error {
+	var st domain.Stamp
+	r.clock, st = r.clock.Tick(r.now)
+	r.written = true
+	if _, err := r.tx.ExecContext(ctx, `INSERT INTO sync_stamps (entity, entity_id, grp, wall, counter, replica)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (entity, entity_id, grp) DO UPDATE SET
+			wall = excluded.wall, counter = excluded.counter, replica = excluded.replica`,
+		string(e), id, string(g), st.Wall, int64(st.Counter), st.Replica); err != nil {
+		return fmt.Errorf("stamp %s %s %s: %w", e, id, g, err)
+	}
+	if _, err := r.tx.ExecContext(ctx, `INSERT OR REPLACE INTO sync_outbox
+		(entity, entity_id, grp, value, version, wall, counter, replica) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		string(e), id, string(g), string(value), domain.GroupSchemaV1, st.Wall, int64(st.Counter), st.Replica); err != nil {
+		return fmt.Errorf("outbox %s %s %s: %w", e, id, g, err)
+	}
+	return nil
+}
+
+// saveClock persists the clock if the transaction stamped anything.
+func (r *recorder) saveClock(ctx context.Context) error {
+	if !r.written {
+		return nil
+	}
+	last := r.clock.Last()
+	if _, err := r.tx.ExecContext(ctx, "UPDATE sync_replica SET wall = ?, counter = ? WHERE id = 1",
+		last.Wall, int64(last.Counter)); err != nil {
+		return fmt.Errorf("save clock: %w", err)
+	}
 	return nil
 }
 
@@ -81,4 +142,22 @@ func (s *Store) AckOutbox(ctx context.Context, upTo uint64) error {
 		return fmt.Errorf("ack outbox: %w", err)
 	}
 	return nil
+}
+
+// taskGroups returns the groups of task id as stored in tx, or nil if there is no such row.
+func taskGroups(ctx context.Context, tx *sql.Tx, id domain.ID) (map[domain.Group][]byte, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+", deleted_at FROM tasks WHERE id = ?", string(id))
+	if err != nil {
+		return nil, fmt.Errorf("read task %s: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		return nil, rows.Err()
+	}
+	var deleted sql.NullInt64
+	t, err := scanTask(rows, &deleted)
+	if err != nil {
+		return nil, err
+	}
+	return domain.TaskGroupsV1(t, !deleted.Valid), nil
 }

@@ -24,9 +24,11 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	driver "modernc.org/sqlite" // registers the "sqlite" driver
@@ -43,7 +45,9 @@ var migrations embed.FS
 type Store struct {
 	db    *sql.DB
 	clock core.Clock
-	// hlc is the replica's clock.
+	// mu guards hlc, the replica's clock, adopted after every committed write. Apply has one
+	// serialised writer (core.Store), but a later remote merge must not race it.
+	mu  sync.Mutex
 	hlc domain.HLC
 }
 
@@ -240,91 +244,144 @@ func linkKindColumn(k domain.LinkKind) (string, error) {
 const deletePairLink = "DELETE FROM task_links WHERE min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
 
 // Apply implements core.Store.
+//
+// Apply records the mutation's group writes in the same transaction (ADR 0032): it reads every
+// entity the mutation touches before and after writing it, and records each group whose value
+// changed, so the net effect counts and an unchanged save records nothing. The replica's clock
+// is adopted only once the transaction commits.
 func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
-		for _, t := range m.Insert {
-			// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
-			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
-			); err != nil {
-				if isPrimaryKeyViolation(err) {
-					return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
-				}
-				return fmt.Errorf("insert task %s: %w", t.ID, err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec := &recorder{clock: s.hlc, now: s.clock.Now()}
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		rec.tx = tx
+		ids := touchedTasks(m)
+		before := make([]map[domain.Group][]byte, len(ids))
+		for i, id := range ids {
+			var err error
+			if before[i], err = taskGroups(ctx, tx, id); err != nil {
+				return err
 			}
 		}
-		for _, t := range m.Upsert {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-				ON CONFLICT (id) DO UPDATE SET
-					parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
-					title = excluded.title, notes = excluded.notes, priority = excluded.priority,
-					phase = excluded.phase, postpone_count = excluded.postpone_count,
-					updated_at = excluded.updated_at, completed_at = excluded.completed_at,
-					collapsed = excluded.collapsed, completed_with_parent = excluded.completed_with_parent,
-					series_id = excluded.series_id, status_note = excluded.status_note,
-					reopen_phase = excluded.reopen_phase, deleted_at = NULL`, taskArgs(t)...,
-			); err != nil {
-				return fmt.Errorf("upsert task %s: %w", t.ID, err)
-			}
+		if err := s.write(ctx, tx, m); err != nil {
+			return err
 		}
-		now := time.Now().UnixMilli()
-		for _, id := range m.Remove {
-			if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
-				return fmt.Errorf("delete task %s: %w", id, err)
-			}
-		}
-		for _, p := range m.LinkRemove {
-			if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
-				return fmt.Errorf("unlink %s %s: %w", p.Lo, p.Hi, err)
-			}
-		}
-		for _, l := range m.LinkUpsert {
-			kind, err := linkKindColumn(l.Kind)
+		for i, id := range ids {
+			after, err := taskGroups(ctx, tx, id)
 			if err != nil {
-				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+				return err
 			}
-			p := l.Pair()
-			if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
-				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+			if after == nil {
+				continue // a remove of an unknown task
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO task_links (from_id, to_id, kind) VALUES (?, ?, ?)",
-				string(l.Prereq), string(l.Dependent), kind); err != nil {
-				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+			if err := rec.changed(ctx, domain.EntityTask, string(id), before[i], after); err != nil {
+				return err
 			}
 		}
-		for _, id := range m.ReminderRemove {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM reminders WHERE task_id = ?", string(id)); err != nil {
-				return fmt.Errorf("clear reminder of %s: %w", id, err)
-			}
-		}
-		for _, r := range m.ReminderUpsert {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO reminders (task_id, remind_at) VALUES (?, ?)
-				ON CONFLICT (task_id) DO UPDATE SET remind_at = excluded.remind_at`,
-				string(r.Task), r.At.UnixMilli()); err != nil {
-				return fmt.Errorf("set reminder of %s: %w", r.Task, err)
-			}
-		}
-		for _, id := range m.SeriesRemove {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM series WHERE id = ?", string(id)); err != nil {
-				return fmt.Errorf("remove series %s: %w", id, err)
-			}
-		}
-		for _, sr := range m.SeriesUpsert {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO series (`+seriesColumns+`)
-				VALUES (?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT (id) DO UPDATE SET
-					cadence = excluded.cadence, weekdays = excluded.weekdays, n = excluded.n,
-					day_of_month = excluded.day_of_month, anchor_day = excluded.anchor_day,
-					open_id = excluded.open_id`,
-				string(sr.ID), int(sr.Rule.Cadence), int(sr.Rule.Weekdays), sr.Rule.N, sr.Rule.DayOfMonth,
-				sr.Anchor.String(), string(sr.Open),
-			); err != nil {
-				return fmt.Errorf("upsert series %s: %w", sr.ID, err)
-			}
-		}
-		return nil
+		return rec.saveClock(ctx)
 	})
+	if err != nil {
+		return err
+	}
+	s.hlc = rec.clock
+	return nil
+}
+
+// touchedTasks returns the IDs of the tasks m writes, once each, in ID order (the order their
+// group writes are stamped in).
+func touchedTasks(m core.Mutation) []domain.ID {
+	ids := slices.Concat(m.Remove)
+	for _, t := range slices.Concat(m.Insert, m.Upsert) {
+		ids = append(ids, t.ID)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+// write applies m's rows in tx.
+func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
+	for _, t := range m.Insert {
+		// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
+		); err != nil {
+			if isPrimaryKeyViolation(err) {
+				return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
+			}
+			return fmt.Errorf("insert task %s: %w", t.ID, err)
+		}
+	}
+	for _, t := range m.Upsert {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+			ON CONFLICT (id) DO UPDATE SET
+				parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
+				title = excluded.title, notes = excluded.notes, priority = excluded.priority,
+				phase = excluded.phase, postpone_count = excluded.postpone_count,
+				updated_at = excluded.updated_at, completed_at = excluded.completed_at,
+				collapsed = excluded.collapsed, completed_with_parent = excluded.completed_with_parent,
+				series_id = excluded.series_id, status_note = excluded.status_note,
+				reopen_phase = excluded.reopen_phase, deleted_at = NULL`, taskArgs(t)...,
+		); err != nil {
+			return fmt.Errorf("upsert task %s: %w", t.ID, err)
+		}
+	}
+	now := time.Now().UnixMilli()
+	for _, id := range m.Remove {
+		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
+			return fmt.Errorf("delete task %s: %w", id, err)
+		}
+	}
+	for _, p := range m.LinkRemove {
+		if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
+			return fmt.Errorf("unlink %s %s: %w", p.Lo, p.Hi, err)
+		}
+	}
+	for _, l := range m.LinkUpsert {
+		kind, err := linkKindColumn(l.Kind)
+		if err != nil {
+			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+		}
+		p := l.Pair()
+		if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
+			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO task_links (from_id, to_id, kind) VALUES (?, ?, ?)",
+			string(l.Prereq), string(l.Dependent), kind); err != nil {
+			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+		}
+	}
+	for _, id := range m.ReminderRemove {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM reminders WHERE task_id = ?", string(id)); err != nil {
+			return fmt.Errorf("clear reminder of %s: %w", id, err)
+		}
+	}
+	for _, r := range m.ReminderUpsert {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO reminders (task_id, remind_at) VALUES (?, ?)
+			ON CONFLICT (task_id) DO UPDATE SET remind_at = excluded.remind_at`,
+			string(r.Task), r.At.UnixMilli()); err != nil {
+			return fmt.Errorf("set reminder of %s: %w", r.Task, err)
+		}
+	}
+	for _, id := range m.SeriesRemove {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM series WHERE id = ?", string(id)); err != nil {
+			return fmt.Errorf("remove series %s: %w", id, err)
+		}
+	}
+	for _, sr := range m.SeriesUpsert {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO series (`+seriesColumns+`)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET
+				cadence = excluded.cadence, weekdays = excluded.weekdays, n = excluded.n,
+				day_of_month = excluded.day_of_month, anchor_day = excluded.anchor_day,
+				open_id = excluded.open_id`,
+			string(sr.ID), int(sr.Rule.Cadence), int(sr.Rule.Weekdays), sr.Rule.N, sr.Rule.DayOfMonth,
+			sr.Anchor.String(), string(sr.Open),
+		); err != nil {
+			return fmt.Errorf("upsert series %s: %w", sr.ID, err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
@@ -355,7 +412,8 @@ func isPrimaryKeyViolation(err error) bool {
 	return errors.As(err, &serr) && serr.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
 }
 
-func scanTask(rows *sql.Rows) (domain.Task, error) {
+// scanTask scans the taskColumns of rows, then any extra columns into extra.
+func scanTask(rows *sql.Rows, extra ...any) (domain.Task, error) {
 	var (
 		t                            domain.Task
 		id, day                      string
@@ -364,9 +422,12 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
 		completed                    sql.NullInt64
 		priority, phase, reopen, ppc int
 	)
-	if err := rows.Scan(&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
+	dest := []any{
+		&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
 		&ppc, &created, &updated, &completed, &t.Collapsed, &t.CompletedWithParent, &series,
-		&t.StatusNote, &reopen); err != nil {
+		&t.StatusNote, &reopen,
+	}
+	if err := rows.Scan(append(dest, extra...)...); err != nil {
 		return domain.Task{}, fmt.Errorf("scan task: %w", err)
 	}
 	var err error
