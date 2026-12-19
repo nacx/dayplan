@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -261,7 +262,7 @@ func (c *Client) record(ctx context.Context, s *session, prog core.SyncProgress,
 		err = fmt.Errorf("%w: %w", ErrUnauthorized, err)
 	default:
 		msg := describe(err)
-		if inStreak(prog) && prog.LastError == msg {
+		if inStreak(prog) && sameFailure(prog.LastError, msg) {
 			return err // the same failure again: recorded once per streak
 		}
 		if !inStreak(prog) {
@@ -274,6 +275,14 @@ func (c *Client) record(ctx context.Context, s *session, prog core.SyncProgress,
 		return errors.Join(err, fmt.Errorf("save sync progress: %w", serr))
 	}
 	return err
+}
+
+// sameFailure reports whether two described failures are one failure streak: the same message,
+// or both an unreachable worker, however the connection happened to fail (refused, reset, EOF:
+// one outage shows several).
+func sameFailure(last, msg string) bool {
+	const unreachable = "worker unreachable: "
+	return last == msg || strings.HasPrefix(last, unreachable) && strings.HasPrefix(msg, unreachable)
 }
 
 // inStreak reports whether prog records a failure newer than the last success.
