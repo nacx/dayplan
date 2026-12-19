@@ -158,3 +158,15 @@ func TestCreatePairingLinkWhenJoined(t *testing.T) {
 		t.Fatalf("unreachable = %v", err)
 	}
 }
+
+func TestCreatePairingLinkWithNoAddress(t *testing.T) {
+	ctx := context.Background()
+	r := newRig()
+	r.c.network = fakeNet{} // no interface address, no Bonjour host name
+	if _, err := r.c.BecomeHub(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.c.CreatePairingLink(ctx); !errors.Is(err, ErrNotServing) || errors.Is(err, synclink.ErrInvalid) {
+		t.Fatalf("a link with no address = %v, want ErrNotServing (never invalid input)", err)
+	}
+}

@@ -154,3 +154,17 @@ export function stepTime(time: string, part: TimePart, by: number): string {
   const min = part === "minute" ? wrap(t.getMinutes() + by, 60) : t.getMinutes();
   return hhmm(new Date(2000, 0, 1, h, min));
 }
+
+/**
+ * How long ago `then` was, for a status line: "just now" under a minute, "5 min ago", "3 h ago",
+ * then "2 days ago". A time in the future (clock skew) reads "just now".
+ */
+export function relativeTime(then: Date, now: Date): string {
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1 day ago" : `${days} days ago`;
+}

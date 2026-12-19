@@ -18,6 +18,7 @@
   import { onMount, tick } from "svelte";
   import { Browser, Events, Window } from "@wailsio/runtime";
   import { createPlannerClient } from "./lib/api/client";
+  import { createSyncClient } from "./lib/api/sync";
   import { addDays, monthParts } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
@@ -29,6 +30,7 @@
   import { PRIORITY_KEYS, type PriorityCounts } from "./lib/priority";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { Minute } from "./lib/minute.svelte";
+  import { SyncState } from "./lib/sync.svelte";
   import { wailsShell } from "./lib/shell";
   import { swipeable } from "./lib/swipe";
   import { THEME_SYSTEM_NOTICE, ThemeState } from "./lib/theme.svelte";
@@ -45,6 +47,7 @@
   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
   import ShortcutHelp from "./lib/components/ShortcutHelp.svelte";
   import ThemeMenu from "./lib/components/ThemeMenu.svelte";
+  import SyncMenu from "./lib/components/SyncMenu.svelte";
   import { errors } from "./lib/errors.svelte";
 
   // Notes links open in the system's default handler, through the shell (ADR 0023).
@@ -55,6 +58,8 @@
   const today = new Today();
   // The time of day, by the minute: reminder chips take the accent within the hour.
   const minute = new Minute();
+  // Sync (ADR 0036): this device's sync status, kept current while the app runs.
+  const sync = new SyncState(createSyncClient());
   // The grace periods and the `/` filter belong to the app, not to a view, so they survive a
   // switch of view.
   const grace = new Grace();
@@ -132,6 +137,7 @@
    */
   let help = $state(false);
   let appearance = $state(false);
+  let syncing = $state(false);
   $effect(() => {
     void view.mode;
     help = false;
@@ -184,6 +190,7 @@
   onMount(() => {
     today.start();
     minute.start();
+    sync.start();
     // A click on a notification shows its task (the list honours view.pendingReveal once the
     // task is loaded). Listening first, then ready: the shell keeps a click that launched the
     // app until then.
@@ -207,6 +214,7 @@
       stopReveal();
       today.stop();
       minute.stop();
+      sync.stop();
       store.stop();
       grace.dispose();
       prioGrace.dispose();
@@ -259,6 +267,17 @@
       </TaskList>
     {/if}
   {/if}
+  <SyncMenu
+    {sync}
+    now={minute.date}
+    open={syncing}
+    ontoggle={() => {
+      syncing = !syncing;
+      appearance = false;
+      help = false;
+    }}
+    onclose={() => (syncing = false)}
+  />
   <ThemeMenu
     choice={theme.choice}
     system={theme.system}
@@ -266,6 +285,7 @@
     ontoggle={() => {
       appearance = !appearance;
       help = false;
+      syncing = false;
     }}
     onclose={() => (appearance = false)}
     onchoose={chooseTheme}
@@ -276,6 +296,7 @@
     ontoggle={() => {
       help = !help;
       appearance = false;
+      syncing = false;
     }}
     onclose={() => (help = false)}
   />

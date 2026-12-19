@@ -147,8 +147,12 @@ func (c *Controller) CreatePairingLink(ctx context.Context) (PairingLink, error)
 			return PairingLink{}, err
 		}
 	}
+	if len(l.Addresses) == 0 {
+		return PairingLink{}, fmt.Errorf("%w: this Mac has no network address; add one in Hub settings", ErrNotServing)
+	}
 	if out.Link, err = l.Encode(); err != nil {
-		return PairingLink{}, fmt.Errorf("encode the pairing link: %w", err)
+		// Not the caller's input: never INVALID_ARGUMENT.
+		return PairingLink{}, fmt.Errorf("encode the pairing link: %v", err) //nolint:errorlint // deliberately unwrapped
 	}
 	out.Addresses = l.Addresses
 	c.cfg.log.Info("pairing code created", "expires", out.ExpiresAt)

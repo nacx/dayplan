@@ -65,6 +65,7 @@ type server struct {
 	syncer     *syncclient.Client  // the current core's sync client
 	control    *syncctl.Controller // the current core's sync control
 	bus        atomic.Pointer[syncfake.Bus]
+	other      *otherHub // the hub /__e2e/sync/hub stands up, per reset
 	network    atomic.Pointer[syncfake.Network]
 	planner    atomic.Pointer[core.Service]
 	notes      atomic.Pointer[recorder] // what the current core's notify.Run delivered
@@ -104,6 +105,10 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /__e2e/reports", s.handleReports)
 	mux.HandleFunc("GET /__e2e/notifications", s.handleNotifications)
 	mux.HandleFunc("POST /__e2e/respond", s.handleRespond)
+	mux.HandleFunc("POST /__e2e/sync/hub", s.handleSyncHub)
+	mux.HandleFunc("POST /__e2e/sync/hub/state", s.handleSyncHubState)
+	mux.HandleFunc("POST /__e2e/sync/advertise", s.handleSyncAdvertise)
+	mux.HandleFunc("POST /__e2e/sync/peer", s.handleSyncPeer)
 	// The app's own routing (apphttp.Route), inside the Wails asset server's response
 	// semantics (a response without a status is a 501), so the browser sees what the app's
 	// webview sees.
@@ -183,6 +188,8 @@ func (s *server) resetSync(ctx context.Context, dir string, planner *core.Servic
 		return err
 	}
 	bus, network := syncfake.NewBus(), syncfake.NewNetwork()
+	// A Bonjour host name, as every Mac has, so links always carry an address.
+	network.Set(nil, "dayplan-e2e", "Test Mac")
 	log := slog.Default()
 	syncer := syncclient.New(planner, store, syncclient.WithLogger(log), syncclient.WithClock(s.clock),
 		syncclient.WithDiscovery(bus))
@@ -210,6 +217,10 @@ func (s *server) resetSync(ctx context.Context, dir string, planner *core.Servic
 
 // stopSync stops the current sync client and closes the current sync control.
 func (s *server) stopSync() {
+	if s.other != nil {
+		s.other.close()
+		s.other = nil
+	}
 	if s.control != nil {
 		_ = s.control.Close()
 		s.control = nil
