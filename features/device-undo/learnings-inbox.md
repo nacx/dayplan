@@ -1,0 +1,3 @@
+- [design] [project] UndoMirror `Recorded` closures (`back` in tasks.svelte.ts) save redo/undo copies from before the op; any new operation removing mirror steps outside record/undo/redo must invalidate those copies — evidence: device-undo design critique ARCH-3.
+- [design] [global] Mermaid sequenceDiagram message text ends at `;` or `#`; render designs with mmdc (/opt/homebrew/bin/mmdc) before the critique — evidence: device-undo ARCH-1.
+- [design] [project] Placement diagrams draw core → store through the `core.Store` port, sqlite implementing it — evidence: device-undo ARCH-2.
