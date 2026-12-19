@@ -21,7 +21,14 @@ package mdns
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ErrUnsupported is returned where the platform has no mDNS responder this package drives.
@@ -60,4 +67,81 @@ func New(log *slog.Logger) *Responder {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Responder{log: log}
+}
+
+// The TXT keys a worker advertises (synchub's TXT record).
+const (
+	txtWorkerID    = "id"
+	txtFingerprint = "fp"
+)
+
+// discoverTimeout bounds a Discover browse (syncclient.DiscoveryTimeout).
+const discoverTimeout = 3 * time.Second
+
+// maxTXTEntry is the longest "key=value" a TXT record entry holds.
+const maxTXTEntry = 255
+
+// encodeTXT encodes a TXT record: each "key=value" prefixed by its length, keys sorted.
+func encodeTXT(txt map[string]string) ([]byte, error) {
+	var b []byte
+	for _, k := range slices.Sorted(maps.Keys(txt)) {
+		e := k + "=" + txt[k]
+		n := len(e)
+		if k == "" || strings.Contains(k, "=") || n > maxTXTEntry {
+			return nil, fmt.Errorf("mdns: bad TXT entry %q", e)
+		}
+		b = append(b, byte(n)) //nolint:gosec // n <= maxTXTEntry (255), checked above
+		b = append(b, e...)
+	}
+	return b, nil
+}
+
+// decodeTXT decodes a TXT record, keeping the first value of each key; malformed entries are
+// skipped.
+func decodeTXT(b []byte) map[string]string {
+	out := map[string]string{}
+	for len(b) > 0 {
+		n := int(b[0])
+		if n+1 > len(b) {
+			break
+		}
+		e := string(b[1 : n+1])
+		b = b[n+1:]
+		k, v, ok := strings.Cut(e, "=")
+		if !ok || k == "" {
+			continue
+		}
+		if _, seen := out[k]; !seen {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// sanitizeName makes an instance name read from the network safe to show: valid UTF-8, no
+// control characters, trimmed, at most MaxNameLen characters.
+func sanitizeName(s string) string {
+	s = strings.ToValidUTF8(s, "")
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+	if utf8.RuneCountInString(s) > MaxNameLen {
+		s = strings.TrimSpace(string([]rune(s)[:MaxNameLen]))
+	}
+	return s
+}
+
+// matching returns the URLs of the found workers whose TXT fingerprint is fingerprint (compared
+// case-insensitively).
+func matching(found []Found, fingerprint string) []string {
+	var urls []string
+	for _, f := range found {
+		if fingerprint != "" && strings.EqualFold(f.Fingerprint, fingerprint) {
+			urls = append(urls, f.URLs...)
+		}
+	}
+	return urls
 }
