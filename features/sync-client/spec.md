@@ -117,6 +117,17 @@ nothing to build on.
   the encryption that feature 17 adds), so every valid local write can sync. Request limits are unchanged: a single
   record of the new maximum fits in one push.
 
+### Refinements accepted at the design gate
+- A Pull page also ends early, with `more` set, before its values exceed 4 MiB. It always holds at least one record.
+- `SyncOnce` returns an error (`ErrRunning`) while continuous syncing is running.
+- `dayplan sync status` derives the state from the persisted fields.
+- A push the worker refuses as invalid isolates the refused record. The rest keeps syncing, and the last error names the
+  register (never the value).
+- A worker head below the stored cursor (a worker restored from an older backup) resets the cursor to 0.
+- Pair moves to the next URL only when the request was never sent. It sends no stored token, and it validates the code
+  and name before dialing.
+- The default device name is the host name, trimmed, with control characters removed, at most 64 characters.
+
 ## Acceptance criteria
 
 Unless stated otherwise, "two desktops" means two replicas with their own database files and real sync clients,
