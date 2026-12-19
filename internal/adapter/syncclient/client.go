@@ -148,6 +148,10 @@ type Client struct {
 	url     string // the URL that last answered, for Status
 	// kick asks the loop to read the pairing and sync now (Kick).
 	kick chan struct{}
+	// attempt asks the loop for a pass now, ending a backoff wait (Attempt); attempts numbers
+	// the passes for the waiters.
+	attempt  chan struct{}
+	attempts attempts
 }
 
 // New returns a client for the replica and its storage. It does nothing until Start or
@@ -166,7 +170,7 @@ func New(r Replica, s Store, opts ...Option) *Client {
 	for _, o := range opts {
 		o(&cfg)
 	}
-	return &Client{replica: r, store: s, cfg: cfg, kick: make(chan struct{}, 1)}
+	return &Client{replica: r, store: s, cfg: cfg, kick: make(chan struct{}, 1), attempt: make(chan struct{}, 1)}
 }
 
 // SyncOnce pushes every pending write and pulls until the worker has nothing more. It returns
@@ -190,8 +194,15 @@ func (c *Client) SyncOnce(ctx context.Context) error {
 	return c.pass(ctx, newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger), st.Progress)
 }
 
-// pass runs one sync pass for the session, starting from prog, and records its outcome.
-func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress) error {
+// pass runs one sync pass for the session, starting from prog, and records its outcome. A pass
+// that ends, other than cancelled, releases the waiters registered before it started (Attempt).
+func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress) (err error) {
+	n := c.attempts.start()
+	defer func() {
+		if classify(err) != classCanceled {
+			c.attempts.finish(n)
+		}
+	}()
 	out, err := c.push(ctx, s)
 	if err == nil {
 		c.checkHead(out.head, &prog)
