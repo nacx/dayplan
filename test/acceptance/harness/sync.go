@@ -15,6 +15,7 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -22,10 +23,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
 
+	syncv1 "github.com/nacx/dayplan/api/gen/dayplan/sync/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/sync/v1/syncv1connect"
 	"github.com/nacx/dayplan/internal/syncworker"
 )
@@ -154,4 +157,133 @@ func (b bearer) WrapStreamingClient(next connect.StreamingClientFunc) connect.St
 
 func (b bearer) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return next
+}
+
+// Register registers a device on the stack's worker through its Go API (hub mode, no code) and
+// returns it with its token.
+func (s *SyncStack) Register(t testing.TB, name string) (syncworker.Device, string) {
+	t.Helper()
+	d, token, err := s.worker.RegisterDevice(context.Background(), name)
+	if err != nil {
+		t.Fatalf("RegisterDevice(%q): %v", name, err)
+	}
+	return d, token
+}
+
+// SyncStamp builds a record stamp.
+func SyncStamp(wall int64, counter uint32, replica string) *syncv1.Stamp {
+	return &syncv1.Stamp{WallMs: wall, Counter: counter, Replica: replica}
+}
+
+// SyncRecord builds a plaintext (key ID 0), schema-1 record of register (entity, id, group).
+func SyncRecord(entity, id, group string, stamp *syncv1.Stamp, value []byte) *syncv1.Record {
+	return &syncv1.Record{Entity: entity, EntityId: id, Group: group, Stamp: stamp, SchemaVersion: 1, Value: value}
+}
+
+// SyncPush pushes records and returns the head seq; it fails the test on an error.
+func SyncPush(t testing.TB, c syncv1connect.SyncServiceClient, records ...*syncv1.Record) uint64 {
+	t.Helper()
+	res, err := c.Push(context.Background(), connect.NewRequest(&syncv1.PushRequest{Records: records}))
+	if err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	return res.Msg.GetHeadSeq()
+}
+
+// SyncPull pulls one page above after; it fails the test on an error.
+func SyncPull(t testing.TB, c syncv1connect.SyncServiceClient, after uint64, pageSize int32) *syncv1.PullResponse {
+	t.Helper()
+	res, err := c.Pull(context.Background(), connect.NewRequest(&syncv1.PullRequest{AfterSeq: after, PageSize: pageSize}))
+	if err != nil {
+		t.Fatalf("Pull(%d, %d): %v", after, pageSize, err)
+	}
+	return res.Msg
+}
+
+// SyncPullAll pulls every record above after, page by page with pageSize, until more is false,
+// and returns them with the final cursor.
+func SyncPullAll(t testing.TB, c syncv1connect.SyncServiceClient, after uint64, pageSize int32) ([]*syncv1.Record, uint64) {
+	t.Helper()
+	var all []*syncv1.Record
+	for range 100_000 {
+		page := SyncPull(t, c, after, pageSize)
+		all = append(all, page.GetRecords()...)
+		after = page.GetNextSeq()
+		if !page.GetMore() {
+			return all, after
+		}
+	}
+	t.Fatalf("Pull never reported more = false")
+	return nil, 0
+}
+
+// SyncCreatePairingCode creates a pairing code with c; it fails the test on an error.
+func SyncCreatePairingCode(t testing.TB, c syncv1connect.SyncServiceClient) *syncv1.CreatePairingCodeResponse {
+	t.Helper()
+	res, err := c.CreatePairingCode(context.Background(), connect.NewRequest(&syncv1.CreatePairingCodeRequest{}))
+	if err != nil {
+		t.Fatalf("CreatePairingCode: %v", err)
+	}
+	return res.Msg
+}
+
+// SyncPair pairs a device named name with code; it fails the test on an error.
+func SyncPair(t testing.TB, c syncv1connect.SyncServiceClient, code, name string) *syncv1.PairResponse {
+	t.Helper()
+	res, err := c.Pair(context.Background(), connect.NewRequest(&syncv1.PairRequest{Code: code, DeviceName: name}))
+	if err != nil {
+		t.Fatalf("Pair(%q): %v", name, err)
+	}
+	return res.Msg
+}
+
+// SyncWatch opens a Watch stream that lives as long as ctx; it fails the test on an error.
+func SyncWatch(ctx context.Context, t testing.TB, c syncv1connect.SyncServiceClient) *connect.ServerStreamForClient[syncv1.WatchResponse] {
+	t.Helper()
+	s, err := c.Watch(ctx, connect.NewRequest(&syncv1.WatchRequest{}))
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+// SyncRecv returns the next Watch message, failing the test when the stream ends. It also fails
+// on a message carrying fields the API doesn't define (Watch messages never carry records).
+func SyncRecv(t testing.TB, s *connect.ServerStreamForClient[syncv1.WatchResponse]) *syncv1.WatchResponse {
+	t.Helper()
+	if !s.Receive() {
+		t.Fatalf("Watch ended: %v", s.Err())
+	}
+	m := s.Msg()
+	if u := m.ProtoReflect().GetUnknown(); len(u) != 0 {
+		t.Errorf("Watch message carries %d bytes of unknown fields", len(u))
+	}
+	return m
+}
+
+// SyncWatchEnd receives Watch messages until the stream ends and returns its error.
+func SyncWatchEnd(s *connect.ServerStreamForClient[syncv1.WatchResponse]) error {
+	for s.Receive() {
+	}
+	return s.Err()
+}
+
+// LogBuffer is a concurrency-safe buffer for a test logger (slog.NewTextHandler(buf, …)).
+type LogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *LogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+// String returns everything written so far.
+func (b *LogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
