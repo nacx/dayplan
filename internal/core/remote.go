@@ -175,7 +175,7 @@ func checkWrite(w GroupWrite) error {
 	switch {
 	case !canonicalUUID(domain.ID(w.Stamp.Replica)):
 		return fmt.Errorf("stamp replica must be a canonical UUID")
-	case w.Stamp.Wall <= 0 || w.Stamp.Wall > domain.MaxStampWall:
+	case !domain.ValidStamp(w.Stamp):
 		return fmt.Errorf("stamp wall time must be in 1..%d ms", domain.MaxStampWall)
 	case w.Version < 1:
 		return fmt.Errorf("schema version %d", w.Version)

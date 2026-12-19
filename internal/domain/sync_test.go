@@ -287,3 +287,33 @@ func TestHLCTickAboveNeverWraps(t *testing.T) {
 		t.Errorf("MaxStampWall = %d, want a far-future bound well below MaxInt64", MaxStampWall)
 	}
 }
+
+// One rule for received and issued stamps: a stamp issued above the highest valid one is invalid
+// (the caller refuses the write); one issued above any lower valid stamp is valid (review r2).
+func TestValidStampRoundTrip(t *testing.T) {
+	for _, tt := range []struct {
+		floor Stamp
+		valid bool // whether the stamp TickAbove issues above floor is valid
+	}{
+		{Stamp{Wall: MaxStampWall, Counter: math.MaxUint32 - 1, Replica: "a"}, true},
+		{Stamp{Wall: MaxStampWall - 1, Counter: math.MaxUint32, Replica: "a"}, true},
+		{Stamp{Wall: MaxStampWall, Counter: math.MaxUint32, Replica: "a"}, false},
+		{Stamp{Wall: 1, Replica: "a"}, true},
+	} {
+		if !ValidStamp(tt.floor) {
+			t.Fatalf("floor %+v is not valid", tt.floor)
+		}
+		_, got := NewHLC("m", Stamp{}).TickAbove(hlcNow, tt.floor)
+		if got.Compare(tt.floor) <= 0 {
+			t.Errorf("TickAbove(%+v) = %+v, not above it", tt.floor, got)
+		}
+		if ValidStamp(got) != tt.valid {
+			t.Errorf("TickAbove(%+v) = %+v, valid %v, want %v", tt.floor, got, ValidStamp(got), tt.valid)
+		}
+	}
+	for _, s := range []Stamp{{Wall: 0}, {Wall: -1}, {Wall: MaxStampWall + 1}, {Wall: math.MaxInt64}} {
+		if ValidStamp(s) {
+			t.Errorf("ValidStamp(%+v) = true", s)
+		}
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
+	"math"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -624,5 +625,52 @@ func TestDeleteUsesStoreClock(t *testing.T) {
 	}
 	if deleted != syncNow.UnixMilli() {
 		t.Errorf("deleted_at = %d, want the store clock's %d", deleted, syncNow.UnixMilli())
+	}
+}
+
+// A register another device wrote at the very limit of the stamp range can't be changed locally:
+// any stamp above it would be invalid for every peer, so the write is refused whole (review r2).
+func TestApplyRefusesStampPastTheLimit(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := openSync(t)
+	a := syncTask("a")
+	apply(t, s, core.Mutation{Insert: []domain.Task{a}})
+	top := domain.Stamp{Wall: domain.MaxStampWall, Counter: math.MaxUint32, Replica: "zzzz"}
+	if err := s.inTx(ctx, func(tx *sql.Tx) error {
+		return putStamp(ctx, tx, domain.EntityTask, "a", domain.GroupTitle, top)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ackAll(t, s)
+	clock := s.LastStamp()
+	renamed := a
+	renamed.Title, renamed.Notes = "renamed", "notes"
+	if _, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{renamed}}); !errors.Is(err, core.ErrPrecondition) {
+		t.Fatalf("Apply = %v, want ErrPrecondition", err)
+	}
+	if ws := outbox(t, s); len(ws) != 0 {
+		t.Errorf("a refused write queued %v", groupsOf(ws))
+	}
+	if s.LastStamp() != clock {
+		t.Errorf("clock moved to %+v, want %+v", s.LastStamp(), clock)
+	}
+	var title string
+	if err := s.db.QueryRow("SELECT title FROM tasks WHERE id = 'a'").Scan(&title); err != nil || title != a.Title {
+		t.Errorf("title %q (%v), want the stored %q", title, err, a.Title)
+	}
+	// One step below the limit still leaves room: the write goes through with a valid stamp.
+	below := top
+	below.Counter--
+	if err := s.inTx(ctx, func(tx *sql.Tx) error {
+		return putStamp(ctx, tx, domain.EntityTask, "a", domain.GroupTitle, below)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stamps, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{renamed}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := stamps[core.GroupKey{Entity: domain.EntityTask, ID: "a", Group: domain.GroupTitle}]; !domain.ValidStamp(st) || st.Compare(below) <= 0 {
+		t.Errorf("title stamped %+v, want valid and above %+v", st, below)
 	}
 }

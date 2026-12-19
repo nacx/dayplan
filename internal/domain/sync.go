@@ -46,9 +46,14 @@ func (s Stamp) Compare(o Stamp) int {
 const MaxSkew = 24 * time.Hour
 
 // MaxStampWall is the latest wall time a stamp may carry: the end of LastDay, in Unix
-// milliseconds. A received stamp past it is malformed, so local stamps above a stored one never
-// run out of room (docs/adr/0033-remote-merge-and-effective-state.md).
+// milliseconds (docs/adr/0033-remote-merge-and-effective-state.md).
 var MaxStampWall = time.Date(LastDay.Year, LastDay.Month, LastDay.Day, 23, 59, 59, 999_000_000, time.UTC).UnixMilli()
+
+// ValidStamp reports whether s may be stored and sent: its wall time is in 1..MaxStampWall. One
+// rule for received and issued stamps: a replica never issues a stamp its peers would reject, so a
+// local write whose stamp above a stored one would be invalid (another device wrote that register
+// at the very limit) is refused instead of splitting the register across replicas.
+func ValidStamp(s Stamp) bool { return s.Wall > 0 && s.Wall <= MaxStampWall }
 
 // HLC is a hybrid logical clock (ADR 0029). It is a value: Tick and Receive return the next
 // state, so a caller adopts it only once the writes it stamped are committed.

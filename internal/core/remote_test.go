@@ -107,3 +107,18 @@ func TestSyncClient(t *testing.T) {
 		t.Errorf("SyncClient = %q", got)
 	}
 }
+
+// The stamp a replica issues above the highest stamp it accepted from a peer passes the peers'
+// checkWrite in turn, unless it would be past the limit, which the store refuses to issue (r2).
+func TestIssuedStampPassesCheckWrite(t *testing.T) {
+	task := domain.Task{ID: taskA, Day: domain.NewDay(2026, 12, 1), Rank: "m", Title: "a"}
+	floor := domain.Stamp{Wall: domain.MaxStampWall, Counter: math.MaxUint32 - 1, Replica: replicaA}
+	w := GroupWrite{Entity: domain.EntityTask, ID: taskA, Group: domain.GroupTitle, Value: domain.TaskGroupsV1(task, true)[domain.GroupTitle], Version: 1, Stamp: floor}
+	if err := checkWrite(w); err != nil {
+		t.Fatalf("fixture: the floor write is rejected: %v", err)
+	}
+	_, w.Stamp = domain.NewHLC(replicaA, domain.Stamp{}).TickAbove(now, floor)
+	if err := checkWrite(w); err != nil {
+		t.Errorf("the stamp issued above %+v (%+v) fails a peer's checkWrite: %v", floor, w.Stamp, err)
+	}
+}

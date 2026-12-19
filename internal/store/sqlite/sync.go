@@ -79,8 +79,14 @@ func (r *recorder) record(ctx context.Context, e domain.Entity, id string, g dom
 	if err != nil {
 		return err
 	}
-	var st domain.Stamp
-	r.clock, st = r.clock.TickAbove(r.now, floor)
+	clock, st := r.clock.TickAbove(r.now, floor)
+	if !domain.ValidStamp(st) {
+		// Another device wrote this register at the very limit of the stamp range: a stamp above
+		// it would be rejected by every peer, so the write is refused (ADR 0033).
+		return fmt.Errorf("%w: %s %s %s was written by another device with a time past year 9999; it can't be changed",
+			core.ErrPrecondition, e, id, g)
+	}
+	r.clock = clock
 	r.written = true
 	if r.stamps == nil {
 		r.stamps = core.Stamps{}
