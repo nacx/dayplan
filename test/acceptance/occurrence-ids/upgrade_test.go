@@ -66,7 +66,7 @@ func legacySeries(t *testing.T, r replica) (sid, o, sub string) {
 	if len(m.Upsert) != 2 || len(m.SeriesUpsert) != 1 {
 		t.Fatalf("fixture: legacy mutation %+v, want P, O and the series", m)
 	}
-	if err := r.Store().Apply(ctx, m); err != nil {
+	if _, err := r.Store().Apply(ctx, m); err != nil {
 		t.Fatalf("Apply(legacy state): %v", err)
 	}
 	r.Restart(t)

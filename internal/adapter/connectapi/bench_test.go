@@ -45,13 +45,20 @@ type nopStore struct {
 }
 
 func (s nopStore) Load(context.Context) ([]domain.Task, error)                { return s.tasks, nil }
-func (nopStore) Apply(context.Context, core.Mutation) error                   { return nil }
+func (nopStore) Apply(context.Context, core.Mutation) (core.Stamps, error)    { return nil, nil }
 func (nopStore) LoadLinks(context.Context) ([]domain.Link, error)             { return nil, nil }
 func (nopStore) LoadReminders(context.Context) ([]domain.Reminder, error)     { return nil, nil }
 func (s nopStore) LoadSeries(context.Context) ([]domain.Series, error)        { return s.series, nil }
 func (nopStore) LoadDeleted(context.Context) (map[domain.ID]time.Time, error) { return nil, nil }
 func (nopStore) Outbox(context.Context, int) ([]core.GroupWrite, error)       { return nil, nil }
 func (nopStore) AckOutbox(context.Context, uint64) error                      { return nil }
+func (nopStore) LoadStamps(context.Context, domain.Entity, domain.Group) (map[string]domain.Stamp, error) {
+	return nil, nil
+}
+
+func (nopStore) Merge(context.Context, []core.GroupWrite) (core.Merged, error) {
+	return core.Merged{}, nil
+}
 
 // benchNow is the benchmarks' clock; benchHandler spreads its tasks around its day.
 var benchNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)

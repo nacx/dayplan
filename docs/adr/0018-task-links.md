@@ -17,7 +17,8 @@
 # 18. Task links: live-derived relations on reads
 
 **Status:** accepted (2026-12-02), refines [0011](0011-api-pagination-and-intent-rpcs.md) and
-[0013](0013-undo-steps.md); amended by [0025](0025-status-notes-and-reopen-restore.md): a task whose status is Blocked is blocked too
+[0013](0013-undo-steps.md); amended by [0025](0025-status-notes-and-reopen-restore.md): a task whose status is Blocked is blocked too; amended by [0033](0033-remote-merge-and-effective-state.md): cycle checks run on the effective
+links, and generation writes a revived link that would close a cycle as absent
 
 **Context.** Tasks can wait on other tasks: a hard "blocked by" link or a soft "depends on" link.
 Blocked is derived, a hard link must never close a cycle, and a deleted task's links must be

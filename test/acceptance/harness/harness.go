@@ -62,12 +62,13 @@ func NewClientWith(t testing.TB, clock core.Clock, opts ...core.Option) dayplanv
 // Stack is the real stack on one SQLite file. Restart closes the store and core and reopens
 // them on the same file, as a relaunch of the app would.
 type Stack struct {
-	path   string
-	clock  core.Clock
-	opts   []core.Option
-	client dayplanv1connect.PlannerServiceClient
-	store  *sqlite.Store
-	srv    *httptest.Server
+	path    string
+	clock   core.Clock
+	opts    []core.Option
+	client  dayplanv1connect.PlannerServiceClient
+	store   *sqlite.Store
+	planner *core.Service
+	srv     *httptest.Server
 }
 
 // NewStack wires the real stack (sqlite store, core, Connect handler) on a new SQLite file
@@ -86,6 +87,10 @@ func (s *Stack) Client() dayplanv1connect.PlannerServiceClient { return s.client
 // Store returns the stack's current SQLite store (a new one after Restart), for tests that read
 // what the store records beside the API, such as the sync outbox.
 func (s *Stack) Store() *sqlite.Store { return s.store }
+
+// Planner returns the stack's current core (a new one after Restart), for tests that reach the
+// core beside the API, such as merging remote writes with ApplyRemote.
+func (s *Stack) Planner() *core.Service { return s.planner }
 
 // Restart closes the server, store and core, reopens them on the same SQLite file with the same
 // clock and options, and returns a client for the new server (also returned by Client from then
@@ -110,6 +115,7 @@ func (s *Stack) open(t testing.TB) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.planner = planner
 	mux := http.NewServeMux()
 	mux.Handle(connectapi.NewHandler(planner))
 	s.srv = httptest.NewUnstartedServer(mux)

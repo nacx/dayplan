@@ -791,7 +791,7 @@ type insertLog struct {
 	inserts [][]domain.ID
 }
 
-func (l *insertLog) Apply(ctx context.Context, m Mutation) error {
+func (l *insertLog) Apply(ctx context.Context, m Mutation) (Stamps, error) {
 	l.inserts = append(l.inserts, ids(m.Insert))
 	return l.memStore.Apply(ctx, m)
 }

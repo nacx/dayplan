@@ -19,7 +19,8 @@
 **Status:** accepted (2026-12-18); refined by [0032](0032-sync-store-records.md) (group
 values, store records; the task `alive` value carries `created_at`); amends [0002](0002-local-sqlite-store.md),
 [0009](0009-in-memory-graph-write-through.md), [0013](0013-undo-steps.md),
-[0018](0018-task-links.md) and [0022](0022-recurring-series.md)
+[0018](0018-task-links.md) and [0022](0022-recurring-series.md); refined by [0033](0033-remote-merge-and-effective-state.md) (the merge, the
+effective state, the clock cap and per-group floor)
 
 **Context.** With the Android app (ADR 0028), one person uses dayplan on several devices. Every
 device is a full replica that works offline for as long as it likes, so two devices can change the

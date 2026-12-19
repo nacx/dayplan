@@ -1002,7 +1002,7 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 		m.Upsert = upsert
 	}
 	changed, removed := s.seriesDiff(m)
-	if err := s.store.Apply(ctx, m); err != nil {
+	if _, err := s.store.Apply(ctx, m); err != nil {
 		return ChangeEvent{}, err
 	}
 	for _, ts := range [][]domain.Task{m.Insert, m.Upsert} {

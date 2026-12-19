@@ -537,8 +537,18 @@ type Store interface {
 	// bring a generated occurrence back under its derived ID (docs/adr/0029-sync-model.md).
 	LoadDeleted(ctx context.Context) (map[domain.ID]time.Time, error)
 	// Apply persists a mutation atomically, with the group writes it makes (stamps and
-	// outbox entries for every field group whose value changed).
-	Apply(ctx context.Context, m Mutation) error
+	// outbox entries for every field group whose value changed), and returns the stamp it
+	// recorded for each of those groups (empty when nothing changed).
+	Apply(ctx context.Context, m Mutation) (Stamps, error)
+	// LoadStamps returns the stored stamp of group g of every entity of kind e that has one, by
+	// entity ID (domain.PairID for links).
+	LoadStamps(ctx context.Context, e domain.Entity, g domain.Group) (map[string]domain.Stamp, error)
+	// Merge merges other replicas' group writes (docs/adr/0029-sync-model.md,
+	// docs/adr/0033-remote-merge-and-effective-state.md), validated by the caller,
+	// last-writer-wins per register, in one transaction: nothing changes on error. It never
+	// writes the outbox, and it advances the clock past every received stamp (capped at the
+	// wall clock plus domain.MaxSkew).
+	Merge(ctx context.Context, ws []GroupWrite) (Merged, error)
 	// Outbox returns up to limit (> 0) pending group writes in increasing Seq order. Reading
 	// doesn't remove them. A limit <= 0 is an error wrapping ErrInvalid.
 	Outbox(ctx context.Context, limit int) ([]GroupWrite, error)
@@ -563,6 +573,35 @@ type GroupWrite struct {
 	Version int
 	// Stamp is the write's stamp; Stamp.Replica is the writing replica.
 	Stamp domain.Stamp
+}
+
+// GroupKey names one register: a field group of one synced entity.
+type GroupKey struct {
+	Entity domain.Entity
+	// ID is the task or series ID, the task ID for a reminder, or domain.PairID for a link.
+	ID    string
+	Group domain.Group
+}
+
+// Stamps are the stamps a write recorded, by register.
+type Stamps map[GroupKey]domain.Stamp
+
+// Merged is what a Store.Merge changed.
+type Merged struct {
+	// Mutation holds the current stored value of every materialised entity whose rows changed:
+	// live tasks in Upsert, deleted tasks in Remove (DeletedTasks gives their values), and
+	// links, reminders and series in their Upsert lists, or their Remove lists when no longer
+	// present.
+	Mutation     Mutation
+	DeletedTasks map[domain.ID]domain.Task
+	// Stamps holds the new stamp of every changed register, plus the position stamp of every
+	// task and the link stamp of every link in Mutation.
+	Stamps Stamps
+	// Changed lists every entity with a changed register, materialised or held.
+	Changed []EntityRef
+	// Received, Won, Ignored and Held count the batch's writes: won (newer, applied or held),
+	// ignored (not newer than the stored register), held (kept in sync_held).
+	Received, Won, Ignored, Held int
 }
 
 // Mutation is a set of changes that must be persisted atomically.

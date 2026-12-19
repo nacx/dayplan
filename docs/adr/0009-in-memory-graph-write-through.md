@@ -1,7 +1,8 @@
 # 9. In-memory task graph, written through
 
 **Status:** accepted (2026-12-01); amended by [0029](0029-sync-model.md): the core also keeps
-the creation time of every deleted task
+the creation time of every deleted task; amended by [0033](0033-remote-merge-and-effective-state.md): remote writes enter through
+`ApplyRemote`, a second entry beside `apply`, and the graph holds the effective state
 
 **Context.** Tenet 9: never make the user wait. A personal planner holds thousands of tasks, not
 millions.

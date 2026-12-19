@@ -268,7 +268,7 @@ func syncTask(id domain.ID) domain.Task {
 
 func apply(t *testing.T, s *Store, m core.Mutation) {
 	t.Helper()
-	if err := s.Apply(context.Background(), m); err != nil {
+	if _, err := s.Apply(context.Background(), m); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -346,7 +346,7 @@ func TestApplyFailureRecordsNothing(t *testing.T) {
 	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
 	ackAll(t, s)
 	last := s.hlc.Last()
-	err := s.Apply(context.Background(), core.Mutation{
+	_, err := s.Apply(context.Background(), core.Mutation{
 		Upsert: []domain.Task{func() domain.Task { x := syncTask("a"); x.Title = "changed"; return x }()},
 		Insert: []domain.Task{syncTask("a")},
 	})
@@ -551,7 +551,7 @@ func TestApplyFailureAfterRecording(t *testing.T) {
 	last := s.hlc.Last()
 	x := syncTask("a")
 	x.Title = "changed"
-	if err := s.Apply(context.Background(), core.Mutation{Upsert: []domain.Task{x}}); err == nil {
+	if _, err := s.Apply(context.Background(), core.Mutation{Upsert: []domain.Task{x}}); err == nil {
 		t.Fatal("Apply succeeded with a failing clock write")
 	}
 	if ws := outbox(t, s); len(ws) != 0 {

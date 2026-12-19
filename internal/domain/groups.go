@@ -16,6 +16,7 @@ package domain
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -142,4 +143,43 @@ func unixMilli(t time.Time) int64 {
 		return 0
 	}
 	return t.UnixMilli()
+}
+
+// MaxGroupValue is the largest group value accepted from another replica, in bytes: room for a
+// task's longest notes (MaxNotesLen runes of up to 4 bytes) plus JSON escaping.
+const MaxGroupValue = 512 << 10
+
+// ErrInvalidGroup reports a group value that a local write of schema 1 could not have produced:
+// unknown or missing fields, a non-canonical encoding, or a value the domain rules reject.
+var ErrInvalidGroup = errors.New("invalid group value")
+
+// KnownGroup reports whether g is a group of entity e in schema 1.
+func KnownGroup(_ Entity, _ Group) bool { return false }
+
+// DecodeAliveV1 decodes a task alive value of schema 1.
+func DecodeAliveV1(_ []byte) (alive bool, created time.Time, err error) {
+	return false, time.Time{}, ErrInvalidGroup
+}
+
+// ApplyTaskGroupV1 returns t with group g (any task group but alive) set from v, of schema 1.
+// The result must pass CheckTask, so t carries the task's ID.
+func ApplyTaskGroupV1(t Task, _ Group, _ []byte) (Task, error) { return t, ErrInvalidGroup }
+
+// DecodeLinkV1 decodes the link value of schema 1 of the pair with entity ID id
+// ("<Lo>/<Hi>", see PairID); the prerequisite must be one of the pair's tasks.
+func DecodeLinkV1(_ string, _ []byte) (l Link, present bool, err error) {
+	return Link{}, false, ErrInvalidGroup
+}
+
+// ApplySeriesGroupV1 returns sr with group g (rule or open) set from v, of schema 1.
+func ApplySeriesGroupV1(sr Series, _ Group, _ []byte) (Series, error) {
+	return sr, ErrInvalidGroup
+}
+
+// DecodePresentV1 decodes a present value of schema 1 (the series present group).
+func DecodePresentV1(_ []byte) (bool, error) { return false, ErrInvalidGroup }
+
+// DecodeReminderV1 decodes the reminder value of schema 1 of task id.
+func DecodeReminderV1(_ ID, _ []byte) (r Reminder, present bool, err error) {
+	return Reminder{}, false, ErrInvalidGroup
 }

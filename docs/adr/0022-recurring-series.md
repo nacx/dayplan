@@ -19,7 +19,8 @@
 **Status:** accepted (2026-12-05), refines [0013](0013-undo-steps.md),
 [0018](0018-task-links.md) and [0019](0019-subtasks.md); amended by [0025](0025-status-notes-and-reopen-restore.md): `SetPhase` to Done
 shares `Service.complete` with `CompleteTask`; amended by [0029](0029-sync-model.md): generated
-occurrences get derived IDs
+occurrences get derived IDs; amended by [0033](0033-remote-merge-and-effective-state.md): series checks never blame a
+command for a violation a merge left
 
 **Context.** A task can repeat on a cadence (daily, weekdays, weekly on some days, every N days,
 every N weeks, monthly on a day). The user wants one open occurrence at a time: the next one shows

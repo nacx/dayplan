@@ -18,7 +18,8 @@
 
 **Status:** accepted (2026-12-02), refines [0017](0017-explicit-neighbour-moves.md) and amends
 [0013](0013-undo-steps.md); amended by [0025](0025-status-notes-and-reopen-restore.md): a reopen cascade restores each task's earlier
-status
+status; amended by [0033](0033-remote-merge-and-effective-state.md): parents are effective (normalized on
+read), and a merged violation never fails a command that didn't create it
 
 **Context.** Tasks can be broken into subtasks. The data model already had a parent and a rank
 scoped to (day, parent), but no command set a parent and the UI hid subtasks. A subtask lives on

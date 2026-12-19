@@ -43,7 +43,7 @@ func benchStore(b *testing.B, n int) (*Store, []domain.Task) {
 			Title: fmt.Sprintf("task %d", i), CreatedAt: ts, UpdatedAt: ts,
 		}
 	}
-	if err := s.Apply(ctx, core.Mutation{Insert: tasks}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Insert: tasks}); err != nil {
 		b.Fatal(err)
 	}
 	return s, tasks
@@ -57,7 +57,7 @@ func BenchmarkApplyEdit(b *testing.B) {
 	b.ResetTimer()
 	for i := range b.N {
 		t.Title = fmt.Sprintf("edit %d", i)
-		if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{t}}); err != nil {
+		if _, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{t}}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -73,7 +73,7 @@ func BenchmarkApplyCascade(b *testing.B) {
 		c.ID, c.ParentID, c.Title = domain.ID(fmt.Sprintf("c%02d", i)), tasks[0].ID, fmt.Sprintf("child %d", i)
 		family = append(family, c)
 	}
-	if err := s.Apply(ctx, core.Mutation{Upsert: family}); err != nil {
+	if _, err := s.Apply(ctx, core.Mutation{Upsert: family}); err != nil {
 		b.Fatal(err)
 	}
 	ids := make([]domain.ID, len(family))
@@ -86,7 +86,7 @@ func BenchmarkApplyCascade(b *testing.B) {
 		if i%2 == 1 {
 			m = core.Mutation{Upsert: family}
 		}
-		if err := s.Apply(ctx, m); err != nil {
+		if _, err := s.Apply(ctx, m); err != nil {
 			b.Fatal(err)
 		}
 	}

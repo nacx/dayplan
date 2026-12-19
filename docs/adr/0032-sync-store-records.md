@@ -16,7 +16,8 @@
 # 32. Sync records in the store: stamps, outbox, tombstones and group values
 
 **Status:** accepted (2026-12-19); refines [0029](0029-sync-model.md) (and amends its group table:
-the task `alive` value carries `created_at`), builds on [0002](0002-local-sqlite-store.md)
+the task `alive` value carries `created_at`), builds on [0002](0002-local-sqlite-store.md); amended by [0033](0033-remote-merge-and-effective-state.md): `Store.Merge`, `sync_held`,
+the clock cap and per-group floor, and `Apply` returns its stamps
 
 **Context.** ADR 0029 makes each install a replica that keeps a stamp per field group, writes every
 group change to an outbox in the same transaction as the mutation, and keeps tombstones instead of

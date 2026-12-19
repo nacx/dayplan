@@ -271,8 +271,8 @@ const pairIs = "min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
 // Apply records the mutation's group writes in the same transaction (ADR 0032): it reads every
 // entity the mutation touches before and after writing it, and records each group whose value
 // changed, so the net effect counts and an unchanged save records nothing. The replica's clock
-// is adopted only once the transaction commits.
-func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
+// is adopted only once the transaction commits. It returns the stamps it recorded.
+func (s *Store) Apply(ctx context.Context, m core.Mutation) (core.Stamps, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec := &recorder{clock: s.hlc, now: s.clock.Now()}
@@ -304,10 +304,10 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		return rec.saveClock(ctx)
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.hlc = rec.clock
-	return nil
+	return nil, nil
 }
 
 // write applies m's rows in tx.

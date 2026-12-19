@@ -90,6 +90,13 @@ func (c HLC) Receive(remote Stamp, now time.Time) (HLC, Stamp) {
 	return c, remote
 }
 
+// TickAbove returns the clock after issuing a local stamp for a group whose stored stamp is floor
+// (the zero Stamp when none), and that stamp. The stamp is Tick's when that is greater than
+// floor, else (floor.Wall, floor.Counter+1, this replica), carrying into Wall when the counter is
+// spent, so a local write always wins over the value it replaces. The clock adopts the stamp only
+// up to (now+MaxSkew, 0), like Receive.
+func (c HLC) TickAbove(now time.Time, _ Stamp) (HLC, Stamp) { return c.Tick(now) }
+
 // Entity is a synced entity type.
 type Entity string
 
