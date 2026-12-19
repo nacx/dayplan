@@ -16,6 +16,7 @@ package syncworker
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -77,5 +78,20 @@ func TestPairRequestSizeCap(t *testing.T) {
 				t.Fatalf("Pair() = %v (%v), want %v", got, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestNewServerServesTheWorker(t *testing.T) {
+	w := openWorker(t, t.TempDir())
+	srv := w.NewServer(slog.New(slog.DiscardHandler))
+	if srv.TLSConfig == nil || srv.Handler == nil || srv.ReadHeaderTimeout == 0 || srv.ErrorLog == nil {
+		t.Fatalf("server not fully configured: %+v", srv)
+	}
+	path, _ := w.Handler()
+	req := httptest.NewRequest(http.MethodPost, path+"Pull", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, req)
+	if rec.Code == http.StatusNotFound {
+		t.Fatalf("worker handler not mounted at %s", path)
 	}
 }

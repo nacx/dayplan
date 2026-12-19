@@ -33,7 +33,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -163,15 +162,7 @@ func serve(ctx context.Context, dir, listen string, debug bool, stdout, stderr i
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	mux := http.NewServeMux()
-	mux.Handle(w.Handler())
-	srv := &http.Server{
-		Handler:           mux,
-		TLSConfig:         w.TLSConfig(),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
-	}
+	srv := w.NewServer(log)
 	log.Info("sync worker started", "addr", ln.Addr().String(), "data", dir, "fingerprint", w.Fingerprint())
 	switch code, err := w.SetupCode(ctx); {
 	case err == nil:

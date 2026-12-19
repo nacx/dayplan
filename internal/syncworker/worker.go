@@ -155,8 +155,16 @@ func (w *Worker) ID() string { return "" }
 
 // NewServer returns the HTTP server every host serves the worker with: its handler and TLS
 // configuration, header and idle timeouts, and server errors logged to log at Debug.
-func (w *Worker) NewServer(_ *slog.Logger) *http.Server {
-	return &http.Server{ReadHeaderTimeout: 10 * time.Second}
+func (w *Worker) NewServer(log *slog.Logger) *http.Server {
+	mux := http.NewServeMux()
+	mux.Handle(w.Handler())
+	return &http.Server{
+		Handler:           mux,
+		TLSConfig:         w.TLSConfig(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+	}
 }
 
 // Close closes the worker's database.
