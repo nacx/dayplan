@@ -45,6 +45,8 @@ linters:
               desc: "core is UI-agnostic"
             - pkg: modernc.org/sqlite
               desc: "core is storage-agnostic"
+            - pkg: github.com/nacx/dayplan/internal/syncworker
+              desc: "the sync worker is a separate relay; core never hosts it"
         store:
           files: ["**/internal/store/**"]
           deny:
@@ -63,6 +65,8 @@ linters:
               desc: "only main imports Wails"
             - pkg: modernc.org/sqlite
               desc: "only internal/store/sqlite imports the driver"
+            - pkg: github.com/nacx/dayplan/internal/syncworker
+              desc: "adapters talk to core.Planner only; main hosts the sync worker"
         dockbadge:
           files: ["**/internal/adapter/dockbadge/**", "!$test"]
           deny:
@@ -83,6 +87,21 @@ linters:
               desc: "only internal/store/sqlite imports the driver"
             - pkg: github.com/nacx/dayplan/internal/adapter
               desc: "adapters don't depend on each other"
+        syncworker:
+          files: ["**/internal/syncworker/**", "**/cmd/dayplan-sync/**"]
+          deny:
+            - pkg: github.com/nacx/dayplan/internal/core
+              desc: "the sync worker is a relay: it never merges or interprets records (ADR 0030)"
+            - pkg: github.com/nacx/dayplan/internal/store
+              desc: "the sync worker has its own storage; it never opens the planner's"
+            - pkg: github.com/nacx/dayplan/internal/adapter
+              desc: "the sync worker is not a planner adapter"
+            - pkg: github.com/nacx/dayplan/api/gen/dayplan/v1
+              desc: "the sync worker serves the sync API only"
+            - pkg: github.com/wailsapp/wails
+              desc: "only main imports Wails"
+            - pkg: modernc.org/sqlite
+              desc: "the sync worker opens SQLite through internal/sqlitedb"
         testutil:
           files: ["**/internal/testutil/**", "!$test"]
           deny:

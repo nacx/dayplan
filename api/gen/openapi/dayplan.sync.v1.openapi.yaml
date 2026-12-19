@@ -1,0 +1,403 @@
+openapi: 3.1.0
+info:
+  title: API
+  description: API documentation for API
+  version: 1.0.0
+paths:
+  /sync/v1/devices:pair:
+    post:
+      tags:
+        - dayplan.sync.v1.SyncService
+      summary: Pair
+      description: |-
+        Pair registers a new device with a pairing code (or a standalone worker's setup code) and
+         returns its device token. It needs no token.
+         Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
+         PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
+         in every case.
+      operationId: dayplan.sync.v1.SyncService.Pair
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.sync.v1.PairRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.sync.v1.PairResponse'
+  /sync/v1/pairingCodes:
+    post:
+      tags:
+        - dayplan.sync.v1.SyncService
+      summary: CreatePairingCode
+      description: |-
+        CreatePairingCode creates a one-time code a new device uses with Pair. It is valid for 10
+         minutes; at most 5 codes are outstanding, and creating another invalidates the oldest.
+         Errors: UNAUTHENTICATED.
+      operationId: dayplan.sync.v1.SyncService.CreatePairingCode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.sync.v1.CreatePairingCodeRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.sync.v1.CreatePairingCodeResponse'
+  /sync/v1/records:
+    get:
+      tags:
+        - dayplan.sync.v1.SyncService
+      summary: Pull
+      description: |-
+        Pull returns the stored records above a cursor in seq order. A record replaced by a newer one
+         is no longer returned.
+         Errors: UNAUTHENTICATED; INVALID_ARGUMENT for a negative page_size.
+      operationId: dayplan.sync.v1.SyncService.Pull
+      parameters:
+        - name: afterSeq
+          in: query
+          description: 'Cursor: records with a seq above it are returned. 0 pulls everything.'
+          schema:
+            type: string
+            title: after_seq
+            format: int64
+        - name: pageSize
+          in: query
+          description: 'Maximum records to return: 0 means 500, larger than 1000 means 1000.'
+          schema:
+            type: integer
+            title: page_size
+            minimum: 0
+            format: int32
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.sync.v1.PullResponse'
+  /sync/v1/records:push:
+    post:
+      tags:
+        - dayplan.sync.v1.SyncService
+      summary: Push
+      description: |-
+        Push stores records. Each record replaces the stored record of its register only when its
+         stamp is newer; a record whose stamp is equal or older is acknowledged and skipped. The whole
+         request is stored atomically.
+         Pushing the same records again is safe: duplicates are skipped.
+         Errors: UNAUTHENTICATED; INVALID_ARGUMENT for an invalid record, no records, more than 1000
+         records or a request over 4 MiB (nothing is stored); RESOURCE_EXHAUSTED for a request over
+         8 MiB.
+      operationId: dayplan.sync.v1.SyncService.Push
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dayplan.sync.v1.PushRequest'
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.sync.v1.PushResponse'
+components:
+  schemas:
+    dayplan.sync.v1.CreatePairingCodeRequest:
+      type: object
+      title: CreatePairingCodeRequest
+      additionalProperties: false
+      description: CreatePairingCodeRequest asks for a new pairing code.
+    dayplan.sync.v1.CreatePairingCodeResponse:
+      type: object
+      properties:
+        code:
+          type: string
+          title: code
+          description: 'One-time pairing code for Pair: 26 base32 characters.'
+        expiresAt:
+          title: expires_at
+          description: Time after which the code no longer pairs.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: CreatePairingCodeResponse
+      additionalProperties: false
+      description: CreatePairingCodeResponse holds a new pairing code.
+    dayplan.sync.v1.PairRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          title: code
+          maxLength: 64
+          minLength: 1
+          description: |-
+            Pairing code or setup code: 26 base32 characters, case-insensitive; spaces and hyphens are
+             ignored.
+        deviceName:
+          type: string
+          title: device_name
+          maxLength: 64
+          minLength: 1
+          pattern: ^[^\p{Cc}]+$
+          description: 'Name of the device shown when listing devices: 1 to 64 characters, no control characters.'
+      title: PairRequest
+      additionalProperties: false
+      description: PairRequest registers a new device.
+    dayplan.sync.v1.PairResponse:
+      type: object
+      properties:
+        deviceId:
+          type: string
+          title: device_id
+          description: ID of the new device (a UUID), used to revoke it.
+        deviceToken:
+          type: string
+          title: device_token
+          description: Device token for the Authorization header; it is returned only once.
+      title: PairResponse
+      additionalProperties: false
+      description: PairResponse holds the new device's credentials.
+    dayplan.sync.v1.PullRequest:
+      type: object
+      properties:
+        afterSeq:
+          type: string
+          title: after_seq
+          format: int64
+          description: 'Cursor: records with a seq above it are returned. 0 pulls everything.'
+        pageSize:
+          type: integer
+          title: page_size
+          minimum: 0
+          format: int32
+          description: 'Maximum records to return: 0 means 500, larger than 1000 means 1000.'
+      title: PullRequest
+      additionalProperties: false
+      description: PullRequest asks for the records above a cursor.
+    dayplan.sync.v1.PullResponse:
+      type: object
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.sync.v1.Record'
+          title: records
+          description: Records in increasing seq order.
+        nextSeq:
+          type: string
+          title: next_seq
+          format: int64
+          description: 'Cursor for the next pull: the seq of the last record, or after_seq when there is none.'
+        more:
+          type: boolean
+          title: more
+          description: Whether records above next_seq exist.
+      title: PullResponse
+      additionalProperties: false
+      description: PullResponse is one page of records.
+    dayplan.sync.v1.PushRequest:
+      type: object
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.sync.v1.Record'
+          title: records
+          maxItems: 1000
+          minItems: 1
+          description: Records to store, applied in order.
+      title: PushRequest
+      additionalProperties: false
+      description: PushRequest carries records to store.
+    dayplan.sync.v1.PushResponse:
+      type: object
+      properties:
+        headSeq:
+          type: string
+          title: head_seq
+          format: int64
+          description: Highest seq stored on the worker after the push.
+      title: PushResponse
+      additionalProperties: false
+      description: PushResponse acknowledges a push.
+    dayplan.sync.v1.Record:
+      type: object
+      properties:
+        entity:
+          type: string
+          title: entity
+          minLength: 1
+          description: |
+            Kind of entity, such as "task" or "link", 1 to 256 bytes; unknown kinds are relayed.
+            string.max_bytes = 256
+        entityId:
+          type: string
+          title: entity_id
+          minLength: 1
+          description: |
+            ID of the entity within its kind, 1 to 256 bytes.
+            string.max_bytes = 256
+        group:
+          type: string
+          title: group
+          minLength: 1
+          description: |
+            Field group of the entity the value holds, 1 to 256 bytes; unknown groups are relayed.
+            string.max_bytes = 256
+        stamp:
+          title: stamp
+          description: Stamp of the write.
+          $ref: '#/components/schemas/dayplan.sync.v1.Stamp'
+        schemaVersion:
+          type: integer
+          title: schema_version
+          minimum: 1
+          format: int32
+          description: Schema version of the value, 1 or more.
+        keyId:
+          type: integer
+          title: key_id
+          description: ID of the key the value is sealed with; 0 means the value is not encrypted.
+        value:
+          type: string
+          title: value
+          format: byte
+          description: |
+            Value of the group, opaque to the worker: any bytes, up to 64 KiB.
+            bytes.max_len = 65536
+        seq:
+          type: string
+          title: seq
+          format: int64
+          description: Seq the worker stored the record under. Set in pulled records; ignored on push.
+      title: Record
+      required:
+        - stamp
+      additionalProperties: false
+      description: Record is one register write.
+    dayplan.sync.v1.Stamp:
+      type: object
+      properties:
+        wallMs:
+          type: string
+          title: wall_ms
+          format: int64
+          description: |
+            Wall time of the write in Unix milliseconds, 1 up to the end of 9999-12-31.
+            int64.lte = 253402300799999
+            int64.gte = 1
+        counter:
+          type: integer
+          title: counter
+          description: Logical counter for writes in the same millisecond; any value.
+        replica:
+          type: string
+          title: replica
+          minLength: 1
+          description: |
+            ID of the replica that wrote the record, 1 to 256 bytes.
+            string.max_bytes = 256
+      title: Stamp
+      additionalProperties: false
+      description: 'Stamp orders writes to a register: wall time, then counter, then replica.'
+    dayplan.sync.v1.WatchRequest:
+      type: object
+      title: WatchRequest
+      additionalProperties: false
+      description: WatchRequest opens a head-seq stream.
+    dayplan.sync.v1.WatchResponse:
+      type: object
+      properties:
+        headSeq:
+          type: string
+          title: head_seq
+          format: int64
+          description: Highest seq stored on the worker.
+        heartbeat:
+          type: boolean
+          title: heartbeat
+          description: Whether this message is a periodic heartbeat rather than news of stored records.
+      title: WatchResponse
+      additionalProperties: false
+      description: WatchResponse reports the head seq.
+    google.protobuf.Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+          description: A URL/resource name that uniquely identifies the type of the serialized message.
+      additionalProperties: true
+      description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message.
+    google.protobuf.Timestamp:
+      type: string
+      examples:
+        - "2023-01-15T01:30:15.01Z"
+        - "2024-12-25T12:00:00Z"
+      format: date-time
+      description: A point in time in RFC 3339 format, with up to nanosecond precision. Output uses UTC (`Z`); input may use an offset from UTC.
+    google.rpc.Status:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: The status code, which should be an enum value of google.rpc.Code.
+        message:
+          type: string
+          description: A developer-facing error message.
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/google.protobuf.Any'
+          description: A list of messages that carry the error details.
+      description: The Status type defines a logical error model suitable for gRPC and REST APIs.
+security: []
+tags:
+  - name: dayplan.sync.v1.SyncService
+    description: |-
+      SyncService relays change records between a user's devices. The worker that serves it stores
+       records and hands them out; it never reads or merges their values.
+
+       Conventions:
+       - Every RPC except Pair requires a device token in the `Authorization: Bearer <token>` header;
+         a missing, unknown or revoked token fails with UNAUTHENTICATED.
+       - A register is (entity, entity_id, group). The worker keeps only the newest record of each
+         register (by stamp), so pulling from seq 0 returns current state, not history.
+       - Seqs increase with every stored record and are never reused; a device keeps its own cursor.
+       - A record's routing fields are frozen: anything new about a record travels inside its value,
+         versioned by schema_version, or in a new API version. A worker drops fields it doesn't know.
