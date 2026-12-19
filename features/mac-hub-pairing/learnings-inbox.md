@@ -1,0 +1,5 @@
+- [design] [project] conventions.md's "second service gets dayplan.<svc>.v1" rule applies to network-served services; a local UI control API served through apphttp.Route stays in dayplan.v1 (TS client, shared OpenAPI) — evidence: mac-hub-pairing API-12.
+- [design] [project] Timestamp fields end in `_at` (created_at, remind_at, expires_at), never AIP's `_time`; say it in conventions.md — evidence: mac-hub-pairing API-3.
+- [design] [project] A design's proto is the full commented contract, pasted into a scratch api/ and checked with buf lint/format/breaking, results quoted — evidence: first draft had 86 COMMENTS lint failures (API-2).
+- [design] [project] A host library an adapter imports (synchub) re-exports plain types and sentinels so the adapter's depguard deny of syncworker holds — evidence: ARCH-1.
+- [design] [project] Where cgo may live: package main and darwin-only OS adapters with an _other stub, covered by the purego vet check (ADR 0036 amends 0027) — evidence: ARCH-2.

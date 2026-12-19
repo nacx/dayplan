@@ -1,0 +1,563 @@
+<title>Dayplan Sync Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: prototype controls on top, then a mock dayplan window using the app's real tokens
+   (ui/src/styles/tokens.css); the three options differ in entry point, container and density. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text-2xs: 11px; --text-xs: 11.5px; --text-popover-title: 12px; --text-popover: 12.5px;
+  --text-sm: 13px; --text-md: 14px; --text-lg: 18px;
+  --space-1: 4px; --space-2: 6px; --space-3: 10px; --space-4: 16px; --space-6: 32px;
+  --space-corner: 12px; --space-panel: 14px; --radius: 6px; --radius-row: 8px; --radius-bar: 14px;
+  --glyph: 14px; --glyph-stroke: 1.5px; --motion-fast: 120ms; --motion: 160ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --bg: #f4f4f5; --surface: #ffffff;
+  --bar-shadow: 0 1px 1px rgb(0 0 0 / 4%), 0 8px 28px -8px rgb(0 0 0 / 18%);
+  --popover-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 10px 32px -6px rgb(0 0 0 / 22%);
+  --surface-hover: rgb(0 0 0 / 3.5%); --surface-selected: rgb(242 84 27 / 9%);
+  --chip: rgb(0 0 0 / 5%); --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%); --accent: #f2541b; --focus: rgb(242 84 27 / 45%);
+  --notice: #71717a; --error: #c4322b; --error-bg: rgb(196 50 43 / 8%);
+  --priority-med: #d99a0b; --ok: #3f8f5a;
+  --chrome-bg: #e9e9ec; --qr-ink: #18181b; --qr-paper: #ffffff;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --chip: rgb(255 255 255 / 7%); --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%); --accent: #ff7a45; --focus: rgb(255 122 69 / 50%);
+  --notice: #8b8b94; --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --priority-med: #f2b33d;
+  --ok: #6cc08b; --chrome-bg: #0d0d0f; --qr-ink: #18181b; --qr-paper: #ffffff; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #141416; --surface: #202024;
+  --bar-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 12px 32px -8px rgb(0 0 0 / 60%);
+  --popover-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 14px 36px -6px rgb(0 0 0 / 65%);
+  --surface-hover: rgb(255 255 255 / 4.5%); --surface-selected: rgb(255 122 69 / 13%);
+  --chip: rgb(255 255 255 / 7%); --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c;
+  --separator: rgb(255 255 255 / 8%); --accent: #ff7a45; --focus: rgb(255 122 69 / 50%);
+  --notice: #8b8b94; --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --priority-med: #f2b33d;
+  --ok: #6cc08b; --chrome-bg: #0d0d0f; color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion-fast: 0ms; --motion: 0ms; } }
+body { background: var(--chrome-bg); color: var(--text); font: var(--text-md)/1.45 var(--font);
+  -webkit-font-smoothing: antialiased; padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* ---- prototype chrome ---- */
+.chrome { max-width: 1040px; margin: 0 auto 14px; display: grid; gap: 10px; }
+.chrome h1 { margin: 0; font-size: var(--text-lg); font-weight: 600; text-wrap: balance; }
+.chrome p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); max-width: 75ch; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.seg { display: inline-flex; flex-wrap: wrap; background: var(--surface); border-radius: 8px; padding: 2px;
+  box-shadow: var(--bar-shadow); }
+.seg button { all: unset; padding: 3px 10px; border-radius: 6px; font-size: var(--text-xs); color: var(--text-muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface-selected); color: var(--accent); font-weight: 600; }
+.seg button:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.ctl-label { font-size: var(--text-2xs); font-variant: all-small-caps; letter-spacing: .05em; color: var(--text-muted); font-weight: 600; margin-right: 6px; }
+.tradeoffs { background: var(--surface); border-radius: 10px; padding: 10px 14px; box-shadow: var(--bar-shadow);
+  font-size: var(--text-sm); display: grid; gap: 4px; }
+.tradeoffs b { font-weight: 600; }
+.tradeoffs ul { margin: 2px 0 0; padding-left: 18px; color: var(--text-muted); }
+.sim { all: unset; font-size: var(--text-xs); color: var(--accent); cursor: pointer; }
+
+/* ---- mock app window ---- */
+.window { position: relative; max-width: 1040px; height: 640px; margin: 0 auto; background: var(--bg);
+  border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--separator), 0 20px 50px -20px rgb(0 0 0 / 35%); }
+.app { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 18px 28px 48px; }
+.app header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.app h2 { margin: 0; font-size: var(--text-xl, 22px); font-weight: 650; letter-spacing: -.01em; }
+.app .sub { color: var(--text-muted); font-size: var(--text-sm); }
+.spacer { flex: 1; }
+.tabs { display: inline-flex; gap: 2px; font-size: var(--text-xs); color: var(--text-muted); }
+.tabs span { padding: 2px 8px; border-radius: 6px; }
+.tabs span.on { background: var(--chip); color: var(--text); }
+.counts { font-size: var(--text-xs); color: var(--text-muted); display: flex; gap: 8px; }
+.list { margin-top: 18px; display: grid; gap: 2px; max-width: 640px; }
+.row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--radius-row); font-size: var(--text-md); }
+.row:hover { background: var(--surface-hover); }
+.check { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--text-faint); flex: none; }
+.pdot { width: 7px; height: 7px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1.2px var(--text-faint); }
+.pdot.m { background: var(--priority-med); box-shadow: none; }
+.row .t { flex: 1; min-width: 0; }
+.row.done .t { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--text-faint); }
+.row.done .check { background: var(--text-faint); border-color: transparent; }
+
+/* corner strip (ShortcutHelp's ? + ThemeMenu) */
+.corner { position: absolute; width: 24px; height: 24px; border-radius: 50%; background: var(--surface);
+  box-shadow: var(--bar-shadow); display: grid; place-items: center; color: var(--text-muted); bottom: var(--space-corner);
+  border: 0; padding: 0; cursor: default; transition: color var(--motion-fast) var(--ease); }
+.corner:hover { color: var(--text); }
+.corner[aria-expanded="true"] { color: var(--accent); }
+.corner.help { right: var(--space-corner); font-size: 12px; font-weight: 600; }
+.corner.theme { right: calc(var(--space-corner) + 24px + var(--space-2)); }
+.corner.sync { right: calc(var(--space-corner) + 2 * (24px + var(--space-2))); }
+svg.g { width: var(--glyph); height: var(--glyph); fill: none; stroke: currentColor; stroke-width: var(--glyph-stroke);
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.mark { position: absolute; top: 1px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: var(--error);
+  box-shadow: 0 0 0 1.5px var(--surface); }
+.mark.quiet { background: var(--priority-med); }
+.corner-label { position: absolute; bottom: calc(var(--space-corner) + 4px); font-size: var(--text-xs); color: var(--text-muted);
+  right: calc(var(--space-corner) + 3 * (24px + var(--space-2)) - 2px); white-space: nowrap; }
+.corner-label.alert { color: var(--error); }
+
+/* header status (option B) */
+.hstatus { all: unset; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--text-muted);
+  padding: 3px 8px; border-radius: 6px; cursor: default; }
+.hstatus:hover { background: var(--surface-hover); color: var(--text); }
+.hstatus[aria-expanded="true"] { color: var(--accent); background: var(--surface-selected); }
+.hstatus.alert { color: var(--error); }
+.hstatus:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+
+/* popover (shared look: Popover.svelte) */
+.pop { position: absolute; z-index: 4; background: var(--surface); border-radius: 10px; box-shadow: var(--popover-shadow);
+  font-size: var(--text-popover); max-height: calc(100% - 70px); overflow: auto; animation: in var(--motion) var(--ease); }
+@keyframes in { from { opacity: 0; transform: translateY(4px); } }
+.pop.a { width: 300px; right: var(--space-corner); bottom: calc(var(--space-corner) + 30px); }
+.pop.b { width: 392px; right: 28px; top: 54px; }
+.drawer { position: absolute; z-index: 4; top: 8px; right: 8px; bottom: 44px; width: 320px; background: var(--surface);
+  border-radius: 12px; box-shadow: var(--popover-shadow); overflow: auto; font-size: var(--text-popover);
+  animation: slide var(--motion) var(--ease); }
+@keyframes slide { from { opacity: 0; transform: translateX(12px); } }
+.ptitle { display: flex; align-items: center; gap: 6px; padding: var(--space-3) var(--space-panel) 0; font-size: var(--text-2xs);
+  font-weight: 600; font-variant: all-small-caps; letter-spacing: .04em; color: var(--text-muted); }
+.ptitle .back { all: unset; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; color: var(--text-muted); }
+.ptitle .back:hover { background: var(--surface-hover); color: var(--text); }
+.ptitle .back:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.body { padding: 8px var(--space-panel) var(--space-panel); display: grid; gap: 10px; }
+.status { display: flex; align-items: flex-start; gap: 8px; }
+.status .dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 6px; background: var(--ok); flex: none; }
+.status .dot.off { background: var(--text-faint); }
+.status .dot.err { background: var(--error); }
+.status .dot.warn { background: var(--priority-med); }
+.status .line { font-size: var(--text-sm); }
+.status .line.err { color: var(--error); }
+.status .meta { font-size: var(--text-xs); color: var(--text-muted); }
+.sep { height: 1px; background: var(--separator); margin: 0 calc(-1 * var(--space-panel)); }
+.items { display: grid; gap: 1px; margin: 0 -6px; }
+.item { all: unset; display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: var(--radius); cursor: default; }
+.item:hover, .item:focus-visible { background: var(--surface-hover); }
+.item .n { flex: 1; }
+.item .v { color: var(--text-muted); font-size: var(--text-xs); }
+.item.danger { color: var(--error); }
+.btn { all: unset; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 12px; border-radius: var(--radius);
+  background: var(--chip); font-size: var(--text-popover); cursor: default; }
+.btn:hover { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--separator); }
+.btn:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.btn.primary { background: var(--accent); color: #fff; font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.05); box-shadow: none; }
+.btn.danger { background: var(--error-bg); color: var(--error); }
+.btn.link { background: none; padding: 2px 0; color: var(--text-muted); }
+.btn.link:hover { color: var(--text); box-shadow: none; }
+.choice { all: unset; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px; border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--separator); cursor: default; }
+.choice:hover, .choice:focus-visible { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--focus); }
+.choice svg { grid-row: span 2; margin-top: 2px; color: var(--accent); }
+.choice b { font-weight: 600; font-size: var(--text-sm); }
+.choice span { color: var(--text-muted); font-size: var(--text-xs); }
+.field { display: grid; gap: 4px; }
+.field label { font-size: var(--text-xs); color: var(--text-muted); }
+input[type=text], textarea { font: var(--text-popover) var(--font); color: var(--text); background: var(--bg); border: 0;
+  border-radius: var(--radius); padding: 6px 8px; box-shadow: inset 0 0 0 1px var(--separator); resize: none; min-width: 0; }
+input[type=text]:focus, textarea:focus { outline: none; box-shadow: inset 0 0 0 1px var(--focus); }
+input.mono, textarea.mono { font-family: var(--font-mono); font-size: 11.5px; }
+.err { color: var(--error); font-size: var(--text-xs); }
+.hint { color: var(--text-muted); font-size: var(--text-xs); }
+.found { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--text-muted); }
+.found .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.qrbox { display: grid; justify-items: center; gap: 6px; }
+.qr { background: var(--qr-paper); padding: 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--separator); line-height: 0; }
+.qr svg { display: block; }
+.qr.expired { opacity: .12; }
+.qrwrap { position: relative; }
+.qrwrap .over { position: absolute; inset: 0; display: grid; place-content: center; gap: 6px; text-align: center; font-size: var(--text-sm); }
+.linkbox { display: flex; gap: 6px; align-items: stretch; width: 100%; }
+.linkbox code { flex: 1; min-width: 0; font: 11px/1.4 var(--font-mono); color: var(--text-muted); background: var(--bg); border-radius: var(--radius);
+  padding: 5px 7px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; box-shadow: inset 0 0 0 1px var(--separator); }
+.expires { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.dev { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: var(--radius); margin: 0 -6px; }
+.dev:hover { background: var(--surface-hover); }
+.dev .ic { color: var(--text-muted); display: grid; }
+.dev .n { flex: 1; min-width: 0; }
+.dev .n b { font-weight: 500; display: block; }
+.dev .n span { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.dev .rm { all: unset; opacity: 0; font-size: var(--text-xs); color: var(--text-muted); padding: 2px 6px; border-radius: 4px; }
+.dev:hover .rm, .dev .rm:focus-visible { opacity: 1; }
+.dev .rm:hover { color: var(--error); background: var(--error-bg); }
+.dev .rm:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.dev .me { font-size: var(--text-2xs); color: var(--text-faint); font-variant: all-small-caps; letter-spacing: .04em; }
+.confirm { display: grid; gap: 6px; padding: 8px; border-radius: 8px; background: var(--error-bg); }
+.confirm p { margin: 0; font-size: var(--text-xs); }
+.confirm .acts { display: flex; gap: 6px; justify-content: flex-end; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chipx { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 8px; border-radius: 10px; background: var(--chip);
+  font: 11px var(--font-mono); }
+.chipx button { all: unset; width: 14px; height: 14px; display: grid; place-items: center; border-radius: 50%; color: var(--text-muted); }
+.chipx button:hover { background: var(--surface-hover); color: var(--text); }
+.row2 { display: flex; gap: 6px; align-items: center; }
+.row2 input { flex: 1; }
+.port { width: 64px; flex: none !important; font-variant-numeric: tabular-nums; }
+.section { font-size: var(--text-2xs); font-weight: 600; font-variant: all-small-caps; letter-spacing: .04em; color: var(--text-muted); }
+.tabsB { display: flex; gap: 2px; padding: 0 var(--space-panel); margin-top: 8px; border-bottom: 1px solid var(--separator); }
+.tabsB button { all: unset; padding: 5px 10px 6px; font-size: var(--text-xs); color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabsB button[aria-selected="true"] { color: var(--text); border-color: var(--accent); }
+.tabsB button:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.twocol { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
+.twocol .side { display: grid; gap: 8px; min-width: 0; }
+.card { border-radius: 8px; box-shadow: inset 0 0 0 1px var(--separator); padding: 10px; display: grid; gap: 8px; }
+.toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--surface); box-shadow: var(--bar-shadow);
+  border-radius: 8px; padding: 4px 12px; font-size: var(--text-xs); color: var(--notice); z-index: 5; }
+@media (max-width: 700px) {
+  .window { height: 720px; }
+  .app { padding: 14px 14px 48px; }
+  .pop.b { left: 8px; right: 8px; width: auto; }
+  .drawer { left: 8px; width: auto; }
+  .twocol { grid-template-columns: 1fr; justify-items: center; }
+}
+</style>
+
+<div class="chrome">
+  <h1>Sync panel: three directions</h1>
+  <p>Mock dayplan window built from the app's tokens. Pick an option, then switch the role and the state to see every panel. Click the sync entry point to open it; Esc closes. Try a bad link ("abc") or an expired one ("dayplan://pair?v=1&amp;expired") in Join, the port field (try 80), removing a device and resetting sync.</p>
+  <div class="controls">
+    <span><span class="ctl-label">Option</span><span class="seg" id="optSeg"></span></span>
+    <span><span class="ctl-label">Role</span><span class="seg" id="roleSeg"></span></span>
+    <span><span class="ctl-label">State</span><span class="seg" id="stateSeg"></span></span>
+    <span><span class="ctl-label">Theme</span><span class="seg" id="themeSeg"></span></span>
+    <button class="sim" id="expire" type="button">Simulate code expiry</button>
+  </div>
+  <div class="tradeoffs" id="trade"></div>
+</div>
+
+<div class="window" id="win">
+  <div class="app">
+    <header>
+      <div><h2>Saturday</h2><div class="sub">December 19</div></div>
+      <div class="spacer"></div>
+      <span id="hslot"></span>
+      <div class="counts"><span>3 to do</span><span>1 doing</span></div>
+      <div class="tabs"><span class="on">Day</span><span>Week</span><span>Month</span></div>
+    </header>
+    <div class="list">
+      <div class="row"><span class="check"></span><span class="pdot m"></span><span class="t">Review the sync worker PR</span></div>
+      <div class="row"><span class="check"></span><span class="pdot"></span><span class="t">Book the dentist</span></div>
+      <div class="row"><span class="check"></span><span class="pdot"></span><span class="t">Pick up the phone from repair</span></div>
+      <div class="row"><span class="check"></span><span class="pdot m"></span><span class="t">Plan the Android shell</span></div>
+      <div class="row done"><span class="check"></span><span class="pdot"></span><span class="t">Water the plants</span></div>
+    </div>
+  </div>
+  <span id="cornerSlot"></span>
+  <button class="corner theme" type="button" aria-label="Appearance: System" title="Appearance"><svg class="g" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/></svg></button>
+  <button class="corner help" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+  <div id="panelSlot"></div>
+  <div id="toastSlot"></div>
+</div>
+
+<script type="module">
+let QR = null;
+try { QR = await import("https://cdn.jsdelivr.net/npm/uqr@0.1.2/+esm"); } catch { QR = null; }
+
+const OPTIONS = {
+  A: { name: "A · Corner popover",
+    pitch: "A third button in the corner strip, beside Appearance and ?. It opens the shared popover with a short menu that drills into Pair, Devices and Hub settings, with a back arrow.",
+    pros: ["Matches ThemeMenu and ShortcutHelp exactly: no new pattern, nothing added to the header.",
+           "Quietest: no status anywhere until you look; the attention mark is a 7px dot on the glyph."],
+    cons: ["Two clicks to reach devices or settings; status is hidden behind the button.",
+           "QR at 168px in a 300px popover is fine for a phone at arm's length, not more."] },
+  B: { name: "B · Status in the header",
+    pitch: "A quiet text status (\"Synced 5 min ago\") in the header beside the counts, always visible while sync is on. It opens a wider popover with three tabs: Status (with the QR beside the link), Devices, Hub.",
+    pros: ["\"Last synced\" sits where status already lives (counts), as ADR 0030 says; failures turn the text red in place.",
+           "One click to any tab; the QR and the address list sit side by side."],
+    cons: ["Adds always-on text to the header, which is busy at narrow widths.",
+           "Tabs are a new pattern in the app."] },
+  C: { name: "C · Side drawer",
+    pitch: "The corner glyph opens a tall panel at the window's right edge, in place (no backdrop; the list stays usable). Everything is on one scroll: status, add a device, devices, hub settings. A short label appears beside the glyph only when something is off.",
+    pros: ["Everything visible at once; the QR is big (200px) and easy to scan.",
+           "The status label shows up only when it matters (offline, failing, removed), otherwise just the glyph."],
+    cons: ["A new container type (drawer) that covers the right part of the week and month views while open.",
+           "Heavier than the rest of the app's popovers."] },
+};
+const ROLES = { off: "Off", hub: "Hub", joined: "Joined" };
+const STATES = { ok: "Synced", wait: "First sync", offline: "Offline < 1 day", failing: "Failing > 1 day", removed: "Removed", stopped: "Hub stopped", port: "Port in use" };
+
+const st = {
+  opt: "A", role: "hub", state: "ok", theme: "system", open: false, view: "main", tabB: "status",
+  devices: [
+    { id: "mac", name: "Studio Mac", me: true, paired: "Dec 19", seen: "now" },
+    { id: "pix", name: "Pixel 9", paired: "Dec 19", seen: "2 h ago" },
+    { id: "air", name: "MacBook Air", paired: "Dec 12", seen: "3 days ago" },
+  ],
+  confirming: null, port: "7443", portErr: "", addrs: ["studio.tail1234.ts.net"], addrInput: "", addrErr: "",
+  link: "", linkErr: "", joining: false, expiresAt: 0, expired: false, resetConfirm: false, toast: "",
+};
+const LINK = "dayplan://pair?v=1&f=q2V4cWx1ZXN0X2ZpbmdlcnByaW50X3NoYTI1Nl9oZXg&c=GEZDGNBVGY3TQOJQGEZDGNBVGY&k=7vQ2c1qQjQe0n3xg0r2O0a9Kf1x8Zl2pQd4mY6sT0uE&a=192.168.1.20:7443&a=Studio-Mac.local:7443&a=studio.tail1234.ts.net&a=100.101.2.3:7443";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+const G = {
+  sync: '<svg class="g" viewBox="0 0 16 16"><path d="M2.8 6.2A5.4 5.4 0 0 1 12.6 4.6"/><path d="M12.9 2.2v2.6h-2.6"/><path d="M13.2 9.8A5.4 5.4 0 0 1 3.4 11.4"/><path d="M3.1 13.8v-2.6h2.6"/></svg>',
+  back: '<svg class="g" viewBox="0 0 16 16"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>',
+  chev: '<svg class="g" viewBox="0 0 16 16" style="color:var(--text-faint)"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
+  hub: '<svg class="g" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"/><path d="M6 13h4M8 10.5V13"/></svg>',
+  join: '<svg class="g" viewBox="0 0 16 16"><path d="M6.6 9.4 9.4 6.6"/><path d="M7.3 4.3 8.6 3a2.6 2.6 0 0 1 3.7 3.7l-1.3 1.3"/><path d="M8.7 11.7 7.4 13a2.6 2.6 0 0 1-3.7-3.7L5 8"/></svg>',
+  phone: '<svg class="g" viewBox="0 0 16 16"><rect x="4.5" y="1.8" width="7" height="12.4" rx="1.6"/><path d="M7.2 11.8h1.6"/></svg>',
+  laptop: '<svg class="g" viewBox="0 0 16 16"><rect x="3" y="3.5" width="10" height="7" rx="1"/><path d="M1.8 12.5h12.4"/></svg>',
+  plus: '<svg class="g" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>',
+  x: '<svg class="g" viewBox="0 0 16 16" style="width:10px;height:10px"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  copy: '<svg class="g" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/><path d="M10.5 3.2A1.2 1.2 0 0 0 9.3 2.5H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 .7 1.1"/></svg>',
+};
+
+function status() {
+  if (st.role === "off") return { dot: "off", line: "Sync is off", meta: "Keep this Mac's tasks on your other devices.", attention: false, short: "" };
+  const S = {
+    ok: { dot: "", line: "Synced 5 min ago", meta: "", attention: false, short: "" },
+    wait: { dot: "warn", line: "Waiting for first sync", meta: "", attention: false, short: "" },
+    offline: { dot: "warn", line: "Offline · last synced 3 h ago", meta: "Changes are kept and sync when the hub is back.", attention: false, short: "Offline" },
+    failing: { dot: "err", line: "Not synced since Dec 17", meta: "Couldn't reach the hub at any address.", attention: true, short: "Not synced since Dec 17" },
+    removed: { dot: "err", line: "This device was removed from sync", meta: "Reset sync, then join again with a new link.", attention: true, short: "Removed from sync" },
+    stopped: { dot: "off", line: "Hub stopped", meta: "Other devices sync again when you start it.", attention: false, short: "Hub stopped" },
+    port: { dot: "err", line: "Can't listen on port " + st.port + ": address already in use", meta: "Choose another port below.", attention: true, short: "Port " + st.port + " in use" },
+  };
+  let s = S[st.state];
+  if (st.role === "joined" && (st.state === "stopped" || st.state === "port")) s = S.offline;
+  if (st.role === "hub" && st.state === "removed") s = S.ok;
+  if (st.state === "ok" && st.role !== "off") s = { ...s, meta: "2 changes waiting" };
+  return s;
+}
+
+function seg(id, map, key, after) {
+  const el = $(id);
+  el.innerHTML = Object.entries(map).map(([k, v]) => `<button type="button" data-k="${k}" aria-pressed="${st[key] === k}">${esc(typeof v === "string" ? v : v.name)}</button>`).join("");
+  el.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; st[key] = b.dataset.k; after?.(); render(); };
+}
+
+function statusBlock() {
+  const s = status();
+  return `<div class="status"><span class="dot ${s.dot}"></span><div><div class="line ${s.dot === "err" ? "err" : ""}">${esc(s.line)}</div>${s.meta ? `<div class="meta">${esc(s.meta)}</div>` : ""}</div></div>`;
+}
+
+function offBody() {
+  if (st.view === "join") return joinBody();
+  return `<div class="hint" style="font-size:var(--text-sm);color:var(--text)">Keep your tasks on your phone and other Macs. Nothing leaves your devices.</div>
+    <button class="choice" type="button" data-act="hub">${G.hub}<b>Make this Mac the hub</b><span>Other devices sync through this Mac while dayplan runs.</span></button>
+    <button class="choice" type="button" data-act="toJoin">${G.join}<b>Join an existing hub</b><span>Paste a pairing link from another Mac or a sync server.</span></button>`;
+}
+
+function joinBody() {
+  return `<div class="field"><label for="linkIn">Pairing link</label>
+      <textarea id="linkIn" class="mono" rows="3" placeholder="dayplan://pair?…">${esc(st.link)}</textarea>
+      ${st.linkErr ? `<div class="err" role="alert">${esc(st.linkErr)}</div>` : `<div class="hint">On the other Mac: Sync › Pair a device › Copy link.</div>`}</div>
+    <div class="found"><span class="pulse"></span>Found on this network: <b style="font-weight:500;color:var(--text)">Studio Mac</b>. Ask it for a link.</div>
+    <div class="row2" style="justify-content:flex-end"><button class="btn" type="button" data-act="cancelJoin">Cancel</button><button class="btn primary" type="button" data-act="join">${st.joining ? "Joining…" : "Join"}</button></div>`;
+}
+
+function qr(size) {
+  let svg;
+  if (QR) {
+    const { data } = QR.encode(LINK, { ecc: "M", border: 0 });
+    const n = data.length; let d = "";
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (data[y][x]) d += `M${x} ${y}h1v1h-1z`;
+    svg = `<svg width="${size}" height="${size}" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><path fill="var(--qr-ink)" d="${d}"/></svg>`;
+  } else {
+    svg = `<svg width="${size}" height="${size}" viewBox="0 0 10 10"><rect width="10" height="10" fill="var(--chip)"/><text x="5" y="5.4" font-size="1" text-anchor="middle" fill="var(--text-muted)">QR</text></svg>`;
+  }
+  return `<div class="qrwrap"><div class="qr ${st.expired ? "expired" : ""}">${svg}</div>${st.expired ? `<div class="over"><span>Code expired</span><button class="btn" type="button" data-act="newCode">New code</button></div>` : ""}</div>`;
+}
+
+function remaining() {
+  const ms = Math.max(0, st.expiresAt - Date.now()); const m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function pairBody(size) {
+  if (st.role === "hub" && (st.state === "stopped" || st.state === "port")) return `<div class="hint">Start the hub to pair a device.</div>`;
+  if (st.role === "joined" && st.state === "removed") return `<div class="hint">This device was removed; it can't add others.</div>`;
+  return `<div class="qrbox">${qr(size)}
+      <div class="expires" id="exp">${st.expired ? "" : `Scan with dayplan on your phone · expires in <span>${remaining()}</span>`}</div>
+      <div class="linkbox"><code title="${esc(LINK)}">${esc(LINK)}</code><button class="btn" type="button" data-act="copy" aria-label="Copy pairing link">${G.copy}Copy</button></div>
+      <div class="hint">Works once, for 10 minutes. The link holds your sync key: share it only with your own devices.</div></div>`;
+}
+
+function devicesBody() {
+  if (st.role !== "hub") return `<div class="hint">Devices are managed on the hub Mac.</div>`;
+  const others = st.devices.filter((d) => !d.me);
+  return st.devices.map((d) => {
+    if (st.confirming === d.id) return `<div class="confirm" role="group" aria-label="Remove ${esc(d.name)}"><p><b>Remove ${esc(d.name)}?</b> It stops syncing and has to pair again.</p>
+      <div class="acts"><button class="btn" type="button" data-act="cancelRm">Cancel</button><button class="btn danger" type="button" data-act="rm" data-id="${d.id}">Remove</button></div></div>`;
+    return `<div class="dev"><span class="ic">${d.id === "pix" ? G.phone : G.laptop}</span><div class="n"><b>${esc(d.name)} ${d.me ? '<span class="me">this Mac</span>' : ""}</b>
+      <span>${d.me ? "Hub · paired " + d.paired : "Last seen " + d.seen + " · paired " + d.paired}</span></div>
+      ${d.me ? "" : `<button class="rm" type="button" data-act="askRm" data-id="${d.id}" aria-label="Remove ${esc(d.name)}">Remove</button>`}</div>`;
+  }).join("") + (others.length ? "" : `<div class="hint">No other devices yet. <button class="btn link" type="button" data-act="toPair" style="color:var(--accent)">Pair a device</button></div>`);
+}
+
+function hubBody() {
+  if (st.role !== "hub") return "";
+  const stopped = st.state === "stopped";
+  return `<div class="field"><label for="portIn">Port</label><div class="row2"><input id="portIn" class="port" type="text" inputmode="numeric" value="${esc(st.port)}">
+      <span class="hint">Devices find the new port on this network by themselves.</span></div>${st.portErr ? `<div class="err">${esc(st.portErr)}</div>` : ""}</div>
+    <div class="field"><label for="addrIn">Extra addresses for links</label>
+      <div class="chips">${st.addrs.map((a, i) => `<span class="chipx">${esc(a)}<button type="button" data-act="rmAddr" data-i="${i}" aria-label="Remove ${esc(a)}">${G.x}</button></span>`).join("")}</div>
+      <div class="row2"><input id="addrIn" type="text" class="mono" placeholder="host, host:port or https URL" value="${esc(st.addrInput)}"><button class="btn" type="button" data-act="addAddr">Add</button></div>
+      ${st.addrErr ? `<div class="err">${esc(st.addrErr)}</div>` : `<div class="hint">LAN, studio-mac.local and Tailscale are included by themselves.</div>`}</div>
+    <div class="row2"><button class="btn" type="button" data-act="${stopped ? "start" : "stop"}">${stopped ? "Start hub" : "Stop hub"}</button>
+      <span class="hint">${stopped ? "Not reachable by other devices." : "Listening on port " + esc(st.port) + "."}</span></div>`;
+}
+
+function resetBlock() {
+  if (st.resetConfirm) return `<div class="confirm"><p><b>Reset sync?</b> ${st.role === "hub" ? "This Mac stops being the hub and forgets its devices; they stop syncing until they pair with a new hub." : "This Mac leaves the hub and forgets the sync key."} Your tasks stay on this Mac.</p>
+    <div class="acts"><button class="btn" type="button" data-act="cancelReset">Cancel</button><button class="btn danger" type="button" data-act="reset">Reset sync</button></div></div>`;
+  return `<button class="btn link" type="button" data-act="askReset">Reset sync…</button>`;
+}
+
+/* ---------- option A: corner popover with drill-in ---------- */
+function panelA() {
+  const titles = { main: "Sync", pair: "Pair a device", devices: "Devices", hub: "Hub settings", join: "Join a hub" };
+  const back = st.view !== "main" ? `<button class="back" type="button" data-act="back" aria-label="Back">${G.back}</button>` : "";
+  let body;
+  if (st.role === "off") body = offBody();
+  else if (st.view === "pair") body = pairBody(168);
+  else if (st.view === "devices") body = devicesBody();
+  else if (st.view === "hub") body = hubBody() + `<div class="sep"></div>` + resetBlock();
+  else {
+    body = statusBlock() + `<div class="sep"></div><div class="items">
+      <button class="item" type="button" data-act="toPair">${G.plus}<span class="n">Pair a device</span>${G.chev}</button>
+      ${st.role === "hub" ? `<button class="item" type="button" data-act="toDevices">${G.laptop}<span class="n">Devices</span><span class="v">${st.devices.length}</span>${G.chev}</button>
+      <button class="item" type="button" data-act="toHub">${G.hub}<span class="n">Hub settings</span><span class="v">${st.state === "stopped" ? "Stopped" : "Port " + esc(st.port)}</span>${G.chev}</button>` : ""}
+      </div>${st.role === "joined" ? `<div class="sep"></div>` + resetBlock() : ""}`;
+  }
+  return `<div class="pop a" role="dialog" aria-label="Sync"><div class="ptitle">${back}${titles[st.view] ?? "Sync"}</div><div class="body">${body}</div></div>`;
+}
+
+/* ---------- option B: header status + tabbed popover ---------- */
+function panelB() {
+  if (st.role === "off") return `<div class="pop b" role="dialog" aria-label="Sync"><div class="ptitle">${st.view === "join" ? `<button class="back" type="button" data-act="back" aria-label="Back">${G.back}</button>Join a hub` : "Sync"}</div><div class="body">${offBody()}</div></div>`;
+  const tabs = st.role === "hub" ? [["status", "Status"], ["devices", "Devices"], ["hub", "Hub"]] : [["status", "Status"]];
+  let body;
+  if (st.tabB === "devices") body = devicesBody();
+  else if (st.tabB === "hub") body = hubBody() + `<div class="sep"></div>` + resetBlock();
+  else body = statusBlock() + `<div class="sep"></div><div class="section">Pair a device</div>` +
+    ((st.role === "hub" && (st.state === "stopped" || st.state === "port")) || (st.role === "joined" && st.state === "removed")
+      ? pairBody(132)
+      : `<div class="twocol">${qr(132)}<div class="side"><div class="expires">${st.expired ? "Code expired" : `Expires in <span id="exp2">${remaining()}</span>`}</div>
+        <div class="hint">Scan with dayplan on your phone, or copy the link to another Mac.</div>
+        <button class="btn" type="button" data-act="copy">${G.copy}Copy link</button>
+        <div class="hint">Works once. Holds your sync key.</div></div></div>`) +
+    (st.role === "joined" ? `<div class="sep"></div>` + resetBlock() : "");
+  return `<div class="pop b" role="dialog" aria-label="Sync"><div class="tabsB" role="tablist">${tabs.map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${st.tabB === k}">${v}</button>`).join("")}</div><div class="body">${body}</div></div>`;
+}
+
+/* ---------- option C: drawer, everything on one scroll ---------- */
+function panelC() {
+  if (st.role === "off") return `<div class="drawer" role="dialog" aria-label="Sync"><div class="ptitle">${st.view === "join" ? `<button class="back" type="button" data-act="back" aria-label="Back">${G.back}</button>Join a hub` : "Sync"}</div><div class="body">${offBody()}</div></div>`;
+  return `<div class="drawer" role="dialog" aria-label="Sync"><div class="ptitle">Sync</div><div class="body">
+    ${statusBlock()}
+    <div class="card"><div class="section">Add a device</div>${st.view === "pair" ? pairBody(200) : `<button class="btn primary" type="button" data-act="toPair">${G.plus}Show pairing code</button>`}</div>
+    ${st.role === "hub" ? `<div class="section">Devices</div>${devicesBody()}<div class="section">Hub</div>${hubBody()}` : ""}
+    <div class="sep"></div>${resetBlock()}</div></div>`;
+}
+
+function entry() {
+  const s = status();
+  const markCls = s.attention ? "mark" : (s.short && st.opt !== "C" ? "" : "");
+  const mark = s.attention ? `<span class="${markCls}"></span>` : "";
+  if (st.opt === "B") {
+    const text = st.role === "off" ? "Sync off" : (s.short || s.line);
+    $("#hslot").innerHTML = `<button class="hstatus ${s.attention ? "alert" : ""}" type="button" id="entry" aria-haspopup="dialog" aria-expanded="${st.open}" title="Sync">${G.sync}<span>${esc(text)}</span></button>`;
+    $("#cornerSlot").innerHTML = "";
+  } else {
+    $("#hslot").innerHTML = "";
+    const label = st.opt === "C" && s.short ? `<span class="corner-label ${s.attention ? "alert" : ""}">${esc(s.short)}</span>` : "";
+    $("#cornerSlot").innerHTML = `${label}<button class="corner sync" type="button" id="entry" aria-haspopup="dialog" aria-expanded="${st.open}" aria-label="Sync: ${esc(s.line)}" title="Sync: ${esc(s.line)}">${G.sync}${mark}</button>`;
+  }
+}
+
+function render() {
+  seg("#optSeg", OPTIONS, "opt", () => { st.view = "main"; st.tabB = "status"; st.confirming = null; st.resetConfirm = false; });
+  seg("#roleSeg", ROLES, "role", () => { st.view = "main"; st.tabB = "status"; st.resetConfirm = false; });
+  seg("#stateSeg", STATES, "state");
+  seg("#themeSeg", { system: "System", light: "Light", dark: "Dark" }, "theme", () => {
+    if (st.theme === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = st.theme; });
+  const o = OPTIONS[st.opt];
+  $("#trade").innerHTML = `<div><b>${esc(o.name)}.</b> ${esc(o.pitch)}</div><ul>${o.pros.map((p) => `<li>+ ${esc(p)}</li>`).join("")}${o.cons.map((p) => `<li>− ${esc(p)}</li>`).join("")}</ul>`;
+  entry();
+  const keep = document.activeElement?.id;
+  $("#panelSlot").innerHTML = st.open ? (st.opt === "A" ? panelA() : st.opt === "B" ? panelB() : panelC()) : "";
+  $("#toastSlot").innerHTML = st.toast ? `<div class="toast" role="status">${esc(st.toast)}</div>` : "";
+  if (keep && document.getElementById(keep)) document.getElementById(keep).focus();
+}
+
+function toast(t) { st.toast = t; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { st.toast = ""; render(); }, 1800); }
+function freshCode() { st.expiresAt = Date.now() + 10 * 60000; st.expired = false; }
+
+function act(a, el) {
+  switch (a) {
+    case "hub": st.role = "hub"; st.state = "ok"; st.view = "main"; toast("This Mac is now the hub"); return;
+    case "toJoin": st.view = "join"; st.linkErr = ""; break;
+    case "cancelJoin": case "back": st.view = "main"; st.confirming = null; break;
+    case "join": {
+      st.link = $("#linkIn")?.value ?? st.link; const v = st.link.trim();
+      if (!/^dayplan:\/\/(pair|setup)\?v=1/.test(v)) st.linkErr = "This isn't a dayplan pairing link.";
+      else if (v.includes("expired")) st.linkErr = "This link has expired or was already used. Ask for a new one.";
+      else if (v.includes("unreach")) st.linkErr = "Couldn't reach the hub. Check that it's running and on this network.";
+      else { st.joining = true; render(); setTimeout(() => { st.joining = false; st.role = "joined"; st.state = "wait"; st.view = "main"; st.link = ""; st.linkErr = ""; render(); }, 700); return; }
+      break;
+    }
+    case "toPair": freshCode(); st.view = "pair"; if (st.opt === "B") st.tabB = "status"; break;
+    case "toDevices": st.view = "devices"; break;
+    case "toHub": st.view = "hub"; break;
+    case "newCode": freshCode(); break;
+    case "copy": navigator.clipboard?.writeText(LINK).catch(() => {}); toast("Pairing link copied"); return;
+    case "askRm": st.confirming = el.dataset.id; break;
+    case "cancelRm": st.confirming = null; break;
+    case "rm": { const d = st.devices.find((x) => x.id === el.dataset.id); st.devices = st.devices.filter((x) => x.id !== el.dataset.id); st.confirming = null; toast(`${d.name} removed`); return; }
+    case "stop": st.state = "stopped"; break;
+    case "start": st.state = "ok"; break;
+    case "addAddr": {
+      const v = ($("#addrIn")?.value ?? "").trim();
+      if (!v) break;
+      if (st.addrs.length >= 10) st.addrErr = "Up to 10 addresses.";
+      else if (!/^(https:\/\/)?[a-z0-9.-]+(:\d{1,5})?\/?$/i.test(v)) st.addrErr = "Use a host name, host:port or an https URL.";
+      else { st.addrs = [...st.addrs, v]; st.addrErr = ""; st.addrInput = ""; }
+      if (st.addrErr) st.addrInput = v;
+      break;
+    }
+    case "rmAddr": st.addrs = st.addrs.filter((_, i) => i !== +el.dataset.i); break;
+    case "askReset": st.resetConfirm = true; break;
+    case "cancelReset": st.resetConfirm = false; break;
+    case "reset": st.role = "off"; st.state = "ok"; st.view = "main"; st.resetConfirm = false; st.devices = st.devices.filter((d) => d.me); toast("Sync reset"); return;
+  }
+  render();
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  if (t.closest("#entry")) { st.open = !st.open; st.view = "main"; st.confirming = null; st.resetConfirm = false; render(); return; }
+  const tab = t.closest("[data-tab]"); if (tab) { st.tabB = tab.dataset.tab; st.confirming = null; render(); return; }
+  const b = t.closest("[data-act]"); if (b) { act(b.dataset.act, b); return; }
+  if (st.open && !t.closest(".pop,.drawer,.chrome")) { st.open = false; render(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && st.open) { if (st.confirming || st.resetConfirm) { st.confirming = null; st.resetConfirm = false; } else st.open = false; render(); $("#entry")?.focus(); }
+  if (e.key === "Enter" && e.target.id === "portIn") {
+    const v = e.target.value.trim(), n = Number(v);
+    if (!/^\d+$/.test(v) || n < 1024 || n > 65535) st.portErr = "Use a port from 1024 to 65535."; else { st.port = v; st.portErr = ""; if (st.state === "port") st.state = "ok"; toast(`Hub moved to port ${v}`); }
+    render();
+  }
+  if (e.key === "Enter" && e.target.id === "addrIn") { e.preventDefault(); act("addAddr"); }
+});
+document.addEventListener("input", (e) => { if (e.target.id === "linkIn") { st.link = e.target.value; } if (e.target.id === "addrIn") st.addrInput = e.target.value; });
+$("#expire").onclick = () => { st.expired = true; st.expiresAt = Date.now(); render(); };
+setInterval(() => {
+  if (!st.open || st.expired || !st.expiresAt) return;
+  if (Date.now() >= st.expiresAt) { st.expired = true; render(); return; }
+  for (const id of ["#exp span", "#exp2"]) { const el = document.querySelector(id); if (el) el.textContent = remaining(); }
+}, 1000);
+freshCode();
+st.open = true;
+render();
+</script>
