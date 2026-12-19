@@ -289,7 +289,7 @@ func (s *Service) UpdateTask(ctx context.Context, cmd UpdateTask) (Result, error
 			return Result{}, err
 		}
 	}
-	if cmd.Notes != nil && utf8.RuneCountInString(*cmd.Notes) > domain.MaxNotesLen {
+	if cmd.Notes != nil && !domain.ValidNotes(*cmd.Notes) {
 		return Result{}, fmt.Errorf("%w: notes must have at most %d characters", ErrInvalid, domain.MaxNotesLen)
 	}
 	if utf8.RuneCountInString(cmd.Session) > maxSessionLen {
@@ -1191,7 +1191,7 @@ func canonicalUUID(id domain.ID) bool {
 // validTitle trims title and checks it has 1..domain.MaxTitleLen characters.
 func validTitle(title string) (string, error) {
 	title = strings.TrimSpace(title)
-	if title == "" || utf8.RuneCountInString(title) > domain.MaxTitleLen {
+	if !domain.ValidTitle(title) {
 		return "", fmt.Errorf("%w: title must have 1..%d characters", ErrInvalid, domain.MaxTitleLen)
 	}
 	return title, nil
@@ -1204,7 +1204,7 @@ func validStatusNote(note string) (string, error) {
 	if utf8.RuneCountInString(note) > domain.MaxStatusNoteLen {
 		return "", fmt.Errorf("%w: status note must have at most %d characters", ErrInvalid, domain.MaxStatusNoteLen)
 	}
-	if strings.ContainsAny(note, "\r\n\v\f\u0085\u2028\u2029") {
+	if strings.ContainsAny(note, domain.LineBreaks) {
 		return "", fmt.Errorf("%w: status note must be a single line", ErrInvalid)
 	}
 	return strings.TrimSpace(note), nil

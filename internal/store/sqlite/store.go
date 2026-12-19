@@ -175,7 +175,7 @@ func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
 		if err := rows.Scan(&from, &to, &kind); err != nil {
 			return nil, fmt.Errorf("scan link: %w", err)
 		}
-		k, ok := linkKinds[kind]
+		k, ok := domain.ParseLinkKindV1(kind)
 		if !ok {
 			return nil, fmt.Errorf("link %s→%s: unknown kind %q", from, to, kind)
 		}
@@ -250,15 +250,10 @@ func (s *Store) LoadSeries(ctx context.Context) ([]domain.Series, error) {
 	return out, rows.Err()
 }
 
-// linkKinds maps the task_links.kind column to domain link kinds.
-var linkKinds = map[string]domain.LinkKind{"blocks": domain.LinkBlocks, "depends_on": domain.LinkDependsOn}
-
-// linkKindColumn returns the task_links.kind value of k.
+// linkKindColumn returns the task_links.kind value of k: its schema-1 name.
 func linkKindColumn(k domain.LinkKind) (string, error) {
-	for col, kind := range linkKinds {
-		if kind == k {
-			return col, nil
-		}
+	if col, ok := domain.LinkKindV1(k); ok {
+		return col, nil
 	}
 	return "", fmt.Errorf("unknown link kind %d", k)
 }

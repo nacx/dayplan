@@ -234,7 +234,7 @@ func linkGroups(ctx context.Context, tx *sql.Tx, p domain.Pair) (map[domain.Grou
 	if err != nil {
 		return nil, fmt.Errorf("read link %s: %w", domain.PairID(p), err)
 	}
-	k, ok := linkKinds[kind]
+	k, ok := domain.ParseLinkKindV1(kind)
 	if !ok {
 		return nil, fmt.Errorf("link %s→%s: unknown kind %q", from, to, kind)
 	}
