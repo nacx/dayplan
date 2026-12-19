@@ -72,6 +72,10 @@ build: ui-build ## Build the production .app bundle into bin/
 	go build $(PROD_FLAGS) -o $(BIN)/$(APP) .
 	$(call bundle,$(APP_NAME).app,Info.plist)
 
+.PHONY: build-sync
+build-sync: ## Build the standalone sync worker into bin/dayplan-sync
+	go build $(PROD_FLAGS) -o $(BIN)/dayplan-sync ./cmd/dayplan-sync
+
 .PHONY: install
 install: build ## Build and install Dayplan.app into INSTALL_DIR (default ~/Applications)
 	@$(call quit_app)
@@ -112,7 +116,7 @@ test: test-unit test-acceptance ## Run unit and acceptance tests
 
 .PHONY: test-unit
 test-unit: ui-deps ui-dist ## Run unit tests (Go packages and UI)
-	go test -race ./internal/... .
+	go test -race ./internal/... ./cmd/... .
 	cd $(API) && go test ./...
 	cd $(UI) && npm test
 

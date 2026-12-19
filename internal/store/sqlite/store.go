@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package sqlite is the SQLite implementation of core.Store. It is the only package that
-// imports the SQLite driver. See docs/adr/0002-local-sqlite-store.md.
+// Package sqlite is the SQLite implementation of core.Store. It opens and migrates its database
+// through internal/sqlitedb, and imports the driver only for its error codes. See
+// docs/adr/0002-local-sqlite-store.md.
 package sqlite
 
 import (
@@ -23,18 +24,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
-	"sort"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
-	driver "modernc.org/sqlite" // registers the "sqlite" driver
+	driver "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/sqlitedb"
 )
 
 //go:embed migrations/*.sql
@@ -61,21 +59,15 @@ func WithClock(c core.Clock) Option { return func(s *Store) { s.clock = c } }
 
 // Open opens (creating if needed) the database at path and applies pending migrations.
 func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
-	q := url.Values{}
-	for _, p := range []string{"journal_mode(WAL)", "synchronous(NORMAL)", "foreign_keys(1)", "busy_timeout(5000)"} {
-		q.Add("_pragma", p)
-	}
-	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	db, err := sqlitedb.Open(ctx, path)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
+		return nil, err
 	}
-	// One connection: the core is the single writer, and SQLite serialises writes anyway.
-	db.SetMaxOpenConns(1)
 	s := &Store{db: db, clock: core.SystemClock{}}
 	for _, o := range opts {
 		o(s)
 	}
-	if err := s.migrate(ctx); err != nil {
+	if err := sqlitedb.Migrate(ctx, db, migrationFS(), steps(s.clock)); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -89,53 +81,21 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-// seeds are the Go steps of migrations, run after the version's SQL in its transaction, with the
-// store clock's current time. A shipped seed is frozen like its SQL (see seed0007).
-var seeds = map[int]func(ctx context.Context, tx *sql.Tx, now time.Time) error{
-	7: seed0007,
+// migrationFS is the embedded migrations directory, as sqlitedb.Migrate reads it.
+func migrationFS() fs.FS {
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		panic(err) // the embedded directory always exists
+	}
+	return sub
 }
 
-// migrate applies every migrations/NNNN_*.sql file whose number is above user_version, each
-// with its Go seed step, if any, in one transaction.
-func (s *Store) migrate(ctx context.Context) error {
-	var current int
-	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
-		return fmt.Errorf("read schema version: %w", err)
+// steps are the Go steps of migrations, run after the version's SQL in its transaction, with
+// clock's current time. A shipped step is frozen like its SQL (see seed0007).
+func steps(clock core.Clock) map[int]sqlitedb.Step {
+	return map[int]sqlitedb.Step{
+		7: func(ctx context.Context, tx *sql.Tx) error { return seed0007(ctx, tx, clock.Now()) },
 	}
-	files, err := fs.Glob(migrations, "migrations/*.sql")
-	if err != nil {
-		return err
-	}
-	sort.Strings(files)
-	for _, f := range files {
-		name := strings.TrimPrefix(f, "migrations/")
-		version, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
-		if err != nil {
-			return fmt.Errorf("migration %s: bad name: %w", name, err)
-		}
-		if version <= current {
-			continue
-		}
-		body, err := migrations.ReadFile(f)
-		if err != nil {
-			return err
-		}
-		if err := s.inTx(ctx, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
-				return err
-			}
-			if seed := seeds[version]; seed != nil {
-				if err := seed(ctx, tx, s.clock.Now()); err != nil {
-					return err
-				}
-			}
-			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version))
-			return err
-		}); err != nil {
-			return fmt.Errorf("migration %s: %w", name, err)
-		}
-	}
-	return nil
 }
 
 // taskColumns are the tasks columns the store reads and writes.
@@ -402,14 +362,7 @@ func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation, at time.Ti
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	if err := fn(tx); err != nil {
-		return errors.Join(err, tx.Rollback())
-	}
-	return tx.Commit()
+	return sqlitedb.InTx(ctx, s.db, fn)
 }
 
 // taskArgs returns the values of t for the taskColumns, in order.

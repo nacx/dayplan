@@ -19,16 +19,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/sqlitedb"
 )
 
 func openTemp(t *testing.T) (*Store, string) {
@@ -458,33 +457,7 @@ func openAtVersion(t *testing.T, path string, version int) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	files, err := fs.Glob(migrations, "migrations/*.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sort.Strings(files)
-	for i, f := range files[:version] {
-		body, err := migrations.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(string(body)); err != nil {
-			t.Fatalf("%s: %v", f, err)
-		}
-		if seed := seeds[i+1]; seed != nil {
-			tx, err := db.Begin()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := seed(context.Background(), tx, time.Now()); err != nil {
-				t.Fatalf("%s seed: %v", f, err)
-			}
-			if err := tx.Commit(); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+	if err := sqlitedb.MigrateTo(context.Background(), db, migrationFS(), steps(core.SystemClock{}), version); err != nil {
 		t.Fatal(err)
 	}
 }

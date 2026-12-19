@@ -24,13 +24,16 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 
 | Package | Role | May import |
 |---|---|---|
-| `api/` (own Go module) | The contract: `dayplan/v1/*.proto`, buf config, generated Go and OpenAPI. Importable by other projects without the app | protobuf, connect |
+| `api/` (own Go module) | The contract: `dayplan/v1/*.proto` (planner) and `dayplan/sync/v1/*.proto` (sync, [ADR 0030](adr/0030-sync-transport-and-pairing.md)), buf config, generated Go and OpenAPI. Importable by other projects without the app | protobuf, connect |
 | `internal/domain` | Pure domain: `Task`, `Day`, `Priority`, `Phase`, ranks, recurrence rules and `Series`. No I/O | stdlib |
 | `internal/core` | The application. Defines `Planner` (what consumers use) and the `Store` and `Clock` seams it needs | `domain` |
-| `internal/store/sqlite` | `core.Store` on SQLite; the only importer of the driver | `core`, `domain` |
-| `internal/adapter/connectapi` | `core.Planner` as the Connect API; the only importer of generated API code | `core`, `domain`, `api` |
+| `internal/store/sqlite` | `core.Store` on SQLite; with `internal/sqlitedb`, the only importer of the driver | `core`, `domain`, `sqlitedb` |
+| `internal/sqlitedb` | Opens SQLite (pragmas, one connection, IMMEDIATE transactions) and applies embedded numbered migrations, for the store and the sync worker ([ADR 0034](adr/0034-sync-worker.md)) | stdlib, the driver |
+| `internal/adapter/connectapi` | `core.Planner` as the Connect API; the only importer of the generated planner API | `core`, `domain`, `api` |
+| `internal/syncworker` | The sync relay ([ADR 0030](adr/0030-sync-transport-and-pairing.md), [ADR 0034](adr/0034-sync-worker.md)): stores records and hands them out, never merging or reading them; devices, pairing, TLS and the `SyncService` handler, with a plain-type Go API for hosts | `domain`, `sqlitedb`, the sync API (never `core`, stores, adapters or the planner API) |
 | `internal/adapter/dockbadge` | Keeps the app icon's badge in sync with the pending count; drives the `Badge` port that `main.go` implements over Wails ([ADR 0016](adr/0016-pending-count-and-background-lifetime.md)) | stdlib (it gets the count channel from `main.go`) |
 | `internal/adapter/notify` | Delivers due reminders as OS notifications, withdraws them when their task is completed or deleted, and turns Snooze answers into `SetReminder`; drives the `Notifier` port that `main.go` implements over Wails ([ADR 0024](adr/0024-reminders-and-notifications.md)) | stdlib, `core`, `domain` (no Wails, stores, API or other adapters) |
+| `cmd/dayplan-sync` | The standalone sync worker: serves `internal/syncworker` over TLS and manages its devices from the command line | `syncworker` |
 | `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails. Platform code beyond Wails' API lives beside it in package main (`bundle_darwin.go`; `appearance_darwin.go`, the repo's only cgo, sets the window's `NSAppearance`, [ADR 0027](adr/0027-theme-choice.md)) | everything |
 | `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts` | generated TS in `ui/src/gen` |
 

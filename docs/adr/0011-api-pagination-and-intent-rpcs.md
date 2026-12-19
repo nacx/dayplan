@@ -16,7 +16,9 @@
 
 # 11. Intent RPCs, paginated reads, optimistic UI
 
-**Status:** accepted (2026-12-01), refined by [0014](0014-optimistic-overlay-client-ids.md)
+**Status:** accepted (2026-12-01), refined by [0014](0014-optimistic-overlay-client-ids.md); amended by
+[0034](0034-sync-worker.md): its `client_id` and page-token rules govern `PlannerService`;
+`SyncService` identifies devices by token and pages with a seq cursor
 
 **Context.** The core is command-based: one undoable command per user intent (ADR 0005). The UI
 must never wait (tenet 9) and never make the user click through pages (tenet 3). Lists of tasks

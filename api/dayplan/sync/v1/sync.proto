@@ -1,0 +1,218 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package dayplan.sync.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// SyncService relays change records between a user's devices. The worker that serves it stores
+// records and hands them out; it never reads or merges their values.
+//
+// Conventions:
+// - Every RPC except Pair requires a device token in the `Authorization: Bearer <token>` header;
+//   a missing, unknown or revoked token fails with UNAUTHENTICATED.
+// - A register is (entity, entity_id, group). The worker keeps only the newest record of each
+//   register (by stamp), so pulling from seq 0 returns current state, not history.
+// - Seqs increase with every stored record and are never reused; a device keeps its own cursor.
+// - A record's routing fields are frozen: anything new about a record travels inside its value,
+//   versioned by schema_version, or in a new API version. A worker drops fields it doesn't know.
+service SyncService {
+  // Push stores records. Each record replaces the stored record of its register only when its
+  // stamp is newer; a record whose stamp is equal or older is acknowledged and skipped. The whole
+  // request is stored atomically.
+  // Pushing the same records again is safe: duplicates are skipped.
+  // Errors: UNAUTHENTICATED; INVALID_ARGUMENT for an invalid record, no records, more than 1000
+  // records or a request over 4 MiB (nothing is stored); RESOURCE_EXHAUSTED for a request over
+  // 8 MiB.
+  rpc Push(PushRequest) returns (PushResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (google.api.http) = {
+      post: "/sync/v1/records:push"
+      body: "*"
+    };
+  }
+
+  // Pull returns the stored records above a cursor in seq order. A record replaced by a newer one
+  // is no longer returned.
+  // Errors: UNAUTHENTICATED; INVALID_ARGUMENT for a negative page_size.
+  rpc Pull(PullRequest) returns (PullResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {get: "/sync/v1/records"};
+  }
+
+  // Watch streams the head seq: an opening message with the current head (always, so the
+  // client knows the stream is live and pulls if the head is above its cursor), then the new head
+  // whenever records are stored (bursts may be coalesced into one message), and a heartbeat
+  // every 30 seconds. Messages carry no records: the client pulls from its cursor when the head
+  // is above it. The stream ends with UNAUTHENTICATED within 30 seconds of the device being
+  // revoked; the client resubscribes after any other end.
+  // Errors: UNAUTHENTICATED.
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+
+  // CreatePairingCode creates a one-time code a new device uses with Pair. It is valid for 10
+  // minutes; at most 5 codes are outstanding, and creating another invalidates the oldest.
+  // Errors: UNAUTHENTICATED.
+  rpc CreatePairingCode(CreatePairingCodeRequest) returns (CreatePairingCodeResponse) {
+    option (google.api.http) = {
+      post: "/sync/v1/pairingCodes"
+      body: "*"
+    };
+  }
+
+  // Pair registers a new device with a pairing code (or a standalone worker's setup code) and
+  // returns its device token. It needs no token.
+  // Errors: INVALID_ARGUMENT for a malformed code or device name (the code is kept);
+  // PERMISSION_DENIED for an unknown, expired, used or invalidated code, with the same message
+  // in every case; RESOURCE_EXHAUSTED for a request over 4 KiB, compressed or not.
+  rpc Pair(PairRequest) returns (PairResponse) {
+    option (google.api.http) = {
+      post: "/sync/v1/devices:pair"
+      body: "*"
+    };
+  }
+}
+
+// Stamp orders writes to a register: wall time, then counter, then replica.
+message Stamp {
+  // Wall time of the write in Unix milliseconds, 1 up to the end of 9999-12-31.
+  int64 wall_ms = 1 [(buf.validate.field).int64 = {
+    gte: 1
+    lte: 253402300799999
+  }];
+  // Logical counter for writes in the same millisecond; any value.
+  uint32 counter = 2;
+  // ID of the replica that wrote the record, 1 to 256 bytes.
+  string replica = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 256
+  }];
+}
+
+// Record is one register write.
+message Record {
+  // Kind of entity, such as "task" or "link", 1 to 256 bytes; unknown kinds are relayed.
+  string entity = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 256
+  }];
+  // ID of the entity within its kind, 1 to 256 bytes.
+  string entity_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 256
+  }];
+  // Field group of the entity the value holds, 1 to 256 bytes; unknown groups are relayed.
+  string group = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 256
+  }];
+  // Stamp of the write.
+  Stamp stamp = 4 [(buf.validate.field).required = true];
+  // Schema version of the value, 1 or more.
+  int32 schema_version = 5 [(buf.validate.field).int32.gte = 1];
+  // ID of the key the value is sealed with; 0 means the value is not encrypted.
+  uint32 key_id = 6;
+  // Value of the group, opaque to the worker: any bytes, up to 64 KiB.
+  bytes value = 7 [
+    debug_redact = true,
+    (buf.validate.field).bytes.max_len = 65536
+  ];
+  // Seq the worker stored the record under. Set in pulled records; ignored on push.
+  uint64 seq = 8;
+}
+
+// PushRequest carries records to store.
+message PushRequest {
+  // Records to store, applied in order.
+  repeated Record records = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 1000
+  }];
+}
+
+// PushResponse acknowledges a push.
+message PushResponse {
+  // Highest seq stored on the worker after the push.
+  uint64 head_seq = 1;
+}
+
+// PullRequest asks for the records above a cursor.
+message PullRequest {
+  // Cursor: records with a seq above it are returned. 0 pulls everything.
+  uint64 after_seq = 1;
+  // Maximum records to return: 0 means 500, larger than 1000 means 1000.
+  int32 page_size = 2 [(buf.validate.field).int32.gte = 0];
+}
+
+// PullResponse is one page of records.
+message PullResponse {
+  // Records in increasing seq order.
+  repeated Record records = 1;
+  // Cursor for the next pull: the seq of the last record, or after_seq when there is none.
+  uint64 next_seq = 2;
+  // Whether records above next_seq exist.
+  bool more = 3;
+}
+
+// WatchRequest opens a head-seq stream.
+message WatchRequest {}
+
+// WatchResponse reports the head seq.
+message WatchResponse {
+  // Highest seq stored on the worker.
+  uint64 head_seq = 1;
+  // Whether this message is a periodic heartbeat rather than news of stored records.
+  bool heartbeat = 2;
+}
+
+// CreatePairingCodeRequest asks for a new pairing code.
+message CreatePairingCodeRequest {}
+
+// CreatePairingCodeResponse holds a new pairing code.
+message CreatePairingCodeResponse {
+  // One-time pairing code for Pair: 26 base32 characters.
+  string code = 1 [debug_redact = true];
+  // Time after which the code no longer pairs.
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+// PairRequest registers a new device.
+message PairRequest {
+  // Pairing code or setup code: 26 base32 characters, case-insensitive; spaces and hyphens are
+  // ignored.
+  string code = 1 [
+    debug_redact = true,
+    (buf.validate.field).string = {
+      min_len: 1
+      max_len: 64
+    }
+  ];
+  // Name of the device shown when listing devices: 1 to 64 characters, no control characters.
+  string device_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[^\\p{Cc}]+$"
+  }];
+}
+
+// PairResponse holds the new device's credentials.
+message PairResponse {
+  // ID of the new device (a UUID), used to revoke it.
+  string device_id = 1;
+  // Device token for the Authorization header; it is returned only once.
+  string device_token = 2 [debug_redact = true];
+}
