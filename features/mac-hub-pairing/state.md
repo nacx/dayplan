@@ -12,7 +12,7 @@ target: mobile
 base: 0a537bd62a6850b40fcc1807eb4e04ecd92d813b
 slice: 14
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/72
 created: 2026-12-19
 updated: 2026-12-19
 ---
@@ -29,3 +29,4 @@ updated: 2026-12-19
 - 2026-12-19 review r1: FIX (PRAC-1 mDNS discover under deadline, PRAC-2 port-less addresses, SPEC-1 logs, CONS-1 sanitiser); 15 items deferred
 - 2026-12-19 review r1: fixes 83af15e; r2: DONE (2 minor deferred) → learn
 - 2026-12-19 learn: promoted architecture (syncctl/synchub/synclink/mdns, cgo rule), abstractions (sync packages, syncfake/harness.Mac, UI sync panel), conventions (local API package rule, _at timestamps, proto contract checked with buf; CLI test helpers due to move), project learning (fakes model the real environment; links carry the issuer port), global learning (OS-call adapters under the caller deadline; untrusted discovery) → done
+- 2026-12-19 pr: opened https://github.com/nacx/dayplan/pull/72 (into mobile)
