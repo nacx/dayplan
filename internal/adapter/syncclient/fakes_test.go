@@ -130,6 +130,12 @@ func (f *fakeReplica) Subscribe(context.Context) <-chan core.ChangeEvent {
 	return f.events
 }
 
+func (f *fakeReplica) applied() []core.RemoteBatch {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.batches)
+}
+
 // fakeWorker is a programmable SyncService: it stores pushed records in arrival order (with
 // seqs) and serves them to Pull; push, if set, answers each Push instead.
 type fakeWorker struct {

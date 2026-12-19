@@ -58,43 +58,50 @@ func chunk(ws []core.GroupWrite, maxRecords, maxBytes int) [][]core.GroupWrite {
 }
 
 // push sends the outbox to the worker in chunks and acks each chunk once the worker stored it,
-// until the outbox is drained (writes made meanwhile included). It stops at the first failure;
-// what was acked stays acked.
-func (c *Client) push(ctx context.Context, s *session) error {
+// until the outbox is drained (writes made meanwhile included), and returns the worker's head
+// seq after the last push (0 when nothing was pushed). It stops at the first failure; what was
+// acked stays acked.
+func (c *Client) push(ctx context.Context, s *session) (uint64, error) {
+	var head uint64
 	for {
 		ws, err := c.store.Outbox(ctx, outboxPage)
 		if err != nil {
-			return fmt.Errorf("read the outbox: %w", err)
+			return head, fmt.Errorf("read the outbox: %w", err)
 		}
 		for _, part := range chunk(ws, maxPushRecords, maxPushBytes) {
-			if err := c.pushChunk(ctx, s, part); err != nil {
-				return err
+			if head, err = c.pushChunk(ctx, s, part); err != nil {
+				return head, err
 			}
 		}
 		if len(ws) < outboxPage {
-			return nil
+			return head, nil
 		}
 	}
 }
 
-// pushChunk pushes one chunk and acks it.
-func (c *Client) pushChunk(ctx context.Context, s *session, ws []core.GroupWrite) error {
+// pushChunk pushes one chunk, acks it and returns the worker's head seq.
+func (c *Client) pushChunk(ctx context.Context, s *session, ws []core.GroupWrite) (uint64, error) {
 	req := &syncv1.PushRequest{Records: make([]*syncv1.Record, len(ws))}
 	var upTo uint64
 	for i, w := range ws {
 		req.Records[i] = seal(w)
 		upTo = max(upTo, w.Seq)
 	}
+	var head uint64
 	err := s.call(ctx, callTimeout, func(ctx context.Context, sc syncv1connect.SyncServiceClient) error {
-		_, err := sc.Push(ctx, connect.NewRequest(req))
-		return err
+		res, err := sc.Push(ctx, connect.NewRequest(req))
+		if err != nil {
+			return err
+		}
+		head = res.Msg.GetHeadSeq()
+		return nil
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if err := c.store.AckOutbox(ctx, upTo); err != nil {
-		return fmt.Errorf("ack the outbox: %w", err)
+		return 0, fmt.Errorf("ack the outbox: %w", err)
 	}
 	c.cfg.logger.Debug("sync pushed", "records", len(ws))
-	return nil
+	return head, nil
 }

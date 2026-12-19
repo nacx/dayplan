@@ -17,7 +17,9 @@ package syncclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/nacx/dayplan/internal/core"
@@ -135,6 +137,10 @@ type Client struct {
 	replica Replica
 	store   Store
 	cfg     config
+
+	mu      sync.Mutex
+	running bool
+	url     string // the URL that last answered, for Status
 }
 
 // New returns a client for the replica and its storage. It does nothing until Start or
@@ -167,7 +173,134 @@ func (c *Client) Stop() {}
 
 // SyncOnce pushes every pending write and pulls until the worker has nothing more. It returns
 // ErrNotPaired, ErrUnauthorized, ErrRunning while Start is in effect, or the failure.
-func (c *Client) SyncOnce(_ context.Context) error { return errors.ErrUnsupported }
+func (c *Client) SyncOnce(ctx context.Context) error {
+	c.mu.Lock()
+	running := c.running
+	c.mu.Unlock()
+	if running {
+		return ErrRunning
+	}
+	st, err := c.store.SyncState(ctx)
+	switch {
+	case err != nil:
+		return err
+	case !st.Paired:
+		return ErrNotPaired
+	case st.Progress.Unauthorized:
+		return ErrUnauthorized
+	}
+	return c.pass(ctx, newSession(st.Pairing), st.Progress)
+}
 
-// Status returns a copy of the client's state.
-func (c *Client) Status() Status { return Status{} }
+// pass runs one sync pass for the session, starting from prog, and records its outcome.
+func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress) error {
+	head, err := c.push(ctx, s)
+	if err == nil {
+		c.checkHead(head, &prog)
+		err = c.pull(ctx, s, &prog)
+	}
+	c.mu.Lock()
+	c.url = s.url()
+	c.mu.Unlock()
+	return c.record(ctx, s, prog, err)
+}
+
+// checkHead resets the cursor when the worker's head is below it: the worker was restored from
+// an older copy (its seqs are otherwise never reused), so everything is pulled again, which is
+// harmless (ApplyRemote merges by stamp). A head of 0 means unknown.
+func (c *Client) checkHead(head uint64, prog *core.SyncProgress) {
+	if head == 0 || prog.Cursor <= 0 || head >= uint64(prog.Cursor) {
+		return
+	}
+	c.cfg.logger.Warn("sync: the worker is behind this device's cursor; pulling everything again", "head", head, "cursor", prog.Cursor)
+	prog.Cursor = 0
+}
+
+// record saves the outcome of a pass (or of a failed call) on top of prog and returns the
+// error the caller sees: nil, ErrUnauthorized, or the failure. A cancellation is not recorded.
+func (c *Client) record(ctx context.Context, s *session, prog core.SyncProgress, err error) error {
+	now := c.cfg.clock.Now()
+	switch {
+	case err == nil:
+		prog.LastSuccess, prog.LastError, prog.LastErrorAt = now, "", time.Time{}
+	case classify(err) == classCanceled:
+		return err
+	case classify(err) == classUnauthorized:
+		prog.Unauthorized = true
+		prog.LastError, prog.LastErrorAt = "device not authorized", now
+		c.cfg.logger.Warn("sync: the worker no longer accepts this device; pair it again", "worker", s.url())
+		err = fmt.Errorf("%w: %w", ErrUnauthorized, err)
+	default:
+		msg := describe(err)
+		if inStreak(prog) && prog.LastError == msg {
+			return err // the same failure again: recorded once per streak
+		}
+		if !inStreak(prog) {
+			c.cfg.logger.Warn("sync failed; retrying", "worker", s.url(), "error", msg)
+		}
+		prog.LastError, prog.LastErrorAt = msg, now
+	}
+	// A cancelled ctx must not lose the outcome of a pass that finished.
+	if serr := c.store.SaveProgress(context.WithoutCancel(ctx), s.pairing.DeviceID, prog); serr != nil {
+		return errors.Join(err, fmt.Errorf("save sync progress: %w", serr))
+	}
+	return err
+}
+
+// inStreak reports whether prog records a failure newer than the last success.
+func inStreak(p core.SyncProgress) bool {
+	return p.LastError != "" && !p.LastErrorAt.Before(p.LastSuccess)
+}
+
+// Status returns a copy of the client's state, read from the stored progress.
+func (c *Client) Status() Status {
+	ctx := context.Background()
+	st, err := c.store.SyncState(ctx)
+	if err != nil {
+		return Status{State: StateOffline, LastError: err.Error()}
+	}
+	if !st.Paired {
+		return Status{State: StateUnpaired}
+	}
+	pending, err := c.store.PendingWrites(ctx)
+	if err != nil {
+		pending = -1
+	}
+	c.mu.Lock()
+	url := c.url
+	c.mu.Unlock()
+	if url == "" {
+		url = st.Pairing.URLs[0]
+	}
+	p := st.Progress
+	return Status{
+		State:         stateOf(p),
+		DeviceID:      st.Pairing.DeviceID,
+		URL:           url,
+		LastSuccessMs: millis(p.LastSuccess),
+		LastError:     p.LastError,
+		LastErrorMs:   millis(p.LastErrorAt),
+		Pending:       pending,
+		Cursor:        p.Cursor,
+		Skipped:       p.Skipped,
+	}
+}
+
+// stateOf is the state the stored progress of a pairing implies.
+func stateOf(p core.SyncProgress) State {
+	switch {
+	case p.Unauthorized:
+		return StateUnauthorized
+	case inStreak(p):
+		return StateOffline
+	}
+	return StateSyncing
+}
+
+// millis is t in Unix milliseconds, 0 for the zero time.
+func millis(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
