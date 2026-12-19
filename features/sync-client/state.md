@@ -5,7 +5,7 @@ source: ADR 0029/0030, mobile roadmap feature 6
 size: large
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: sync-client
 target: mobile
@@ -33,3 +33,4 @@ updated: 2026-12-19
 - 2026-12-19 build: full toolchain green (check, lint, test, e2e 401 passed) + real-app check → review
 - 2026-12-19 review: round 1 FIX (FX-1 https only, FX-2 log lines, FX-3 one state derivation; 11 minors deferred)
 - 2026-12-19 review: round 1 fix 3313bbc; round 2 DONE (4 minors deferred) → learn
+- 2026-12-19 learn: learnings promoted (architecture, abstractions, conventions, project + global learnings) → done

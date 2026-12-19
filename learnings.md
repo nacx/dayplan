@@ -27,6 +27,18 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Source: features/<slug> (<YYYY-MM-DD>)
 -->
 
+## A stream message queued behind a pass is stale; one loop, one backoff <!-- confirmed: sync-client learn 2026-12-19 (branch: sync-client → mobile) -->
+- A message from a stream (Watch heads) read after a synchronous pass finished may predate it: never derive a destructive action (a cursor reset) from it; use the synchronous call's own answer (Push's head). A loop that runs passes and keeps a stream uses **one** backoff: a dropped stream schedules a pass, and the stream reopens only after a pass succeeds.
+- Why: sync-client AC-12 counted skipped records twice (a stale head reset the cursor) and AC-19 saw shrinking retry gaps (pass and Watch backoffs interleaved), both after the slices were "green" on unit tests.
+- Applies to: design, build
+- Source: features/sync-client (2026-12-19)
+
+## Observability lines are traced like ACs; contracts checked in a scratch worktree <!-- confirmed: sync-client learn 2026-12-19 (branch: sync-client → mobile) -->
+- Every log line a spec's Observability section lists (start/stop, first error, **recovery**, **stopped**) is traced to a logger call in build and review, like an AC: no acceptance test exercises them. When build slices land while the test writer works, "compile and fail against the contracts" is checked in a scratch `git worktree add --detach <contracts-sha>` with the test folder copied in, and the branch-head run shows which ACs are already green.
+- Why: sync-client r1 SPEC-2 (major): "sync recovered" and "sync stopped" were missing; the test writer's run overlapped slices 1–5a.
+- Applies to: spec, build, review
+- Source: features/sync-client (2026-12-19)
+
 ## Replicated merge rules are deterministic, closed, and never defeat a command's own write <!-- confirmed: apply-remote learn 2026-12-19 (branch: apply-remote → mobile) -->
 - A clamp or bound in a replicated merge is a pure function of the write (every replica decides alike) or applies only to the local clock; clamping a stored stamp to the receiver's own `now` diverges replicas. One validity predicate covers received **and** issued values, with a round-trip test (the value issued above the highest accepted one passes the peers' check, or the write is refused). Then list every path that writes registers the user didn't target (override flushes, generation, follow-up writes): a refusal or a normalization reaches each of them. Normalization overrides must never make a command's accepted write ineffective (a greedy-by-stamp rule judges the newest write last).
 - Why: apply-remote's spec found sync-store's `HLC.Receive` clamp diverging replicas; design critique ARCH-1 found an override out-ranking the user's own nesting; review took 3 rounds on the stamp bound (r1 int64 wrap, r2 the bound itself, r3 the flush reaching a frozen register).
