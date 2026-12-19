@@ -16,7 +16,9 @@ package syncclient
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -247,22 +249,33 @@ func (c *Client) runPass(cur *active, back *backoff, retry *time.Timer, waiting 
 // startWatch opens a Watch stream for cur in the background; it reports heads and its end.
 func (c *Client) startWatch(cur *active, out chan<- watchEvent) {
 	cur.watching = true
-	s, ctx := cur.s, cur.ctx
+	s, ctx, watchdog := cur.s, cur.ctx, c.cfg.watchdog
 	go func() {
 		err := s.call(ctx, 0, func(ctx context.Context, sc syncv1connect.SyncServiceClient) error {
-			stream, err := sc.Watch(ctx, connect.NewRequest(&syncv1.WatchRequest{}))
-			if err != nil {
-				return err
-			}
-			defer func() { _ = stream.Close() }()
-			for stream.Receive() {
-				select {
-				case out <- watchEvent{s: s, head: stream.Msg().GetHeadSeq()}:
-				case <-ctx.Done():
-					return ctx.Err()
+			// The watchdog ends a stream that stays silent past a few heartbeats (a connection
+			// that died during sleep), so it is reopened instead of waiting on TCP.
+			wctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			var silent atomic.Bool
+			dog := time.AfterFunc(watchdog, func() { silent.Store(true); cancel() })
+			defer dog.Stop()
+			stream, err := sc.Watch(wctx, connect.NewRequest(&syncv1.WatchRequest{}))
+			if err == nil {
+				defer func() { _ = stream.Close() }()
+				for stream.Receive() {
+					dog.Reset(watchdog)
+					select {
+					case out <- watchEvent{s: s, head: stream.Msg().GetHeadSeq()}:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
 				}
+				err = stream.Err()
 			}
-			return stream.Err()
+			if silent.Load() && ctx.Err() == nil {
+				return errSilent
+			}
+			return err
 		})
 		select {
 		case out <- watchEvent{s: s, ended: true, err: err}:
@@ -270,6 +283,9 @@ func (c *Client) startWatch(cur *active, out chan<- watchEvent) {
 		}
 	}()
 }
+
+// errSilent ends a Watch stream that sent nothing for longer than the watchdog allows.
+var errSilent = errors.New("watch stream silent")
 
 // stopTimer stops t and drains it.
 func stopTimer(t *time.Timer) {

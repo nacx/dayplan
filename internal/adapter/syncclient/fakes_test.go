@@ -246,6 +246,12 @@ func (w *fakeWorker) stored() []*syncv1.Record {
 // serve runs w over HTTP/2 TLS and returns a pairing for it.
 func serve(t *testing.T, w *fakeWorker) core.Pairing {
 	t.Helper()
+	return serveHandler(t, w)
+}
+
+// serveHandler runs any SyncService over HTTP/2 TLS and returns a pairing for it.
+func serveHandler(t *testing.T, w syncv1connect.SyncServiceHandler) core.Pairing {
+	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle(syncv1connect.NewSyncServiceHandler(w))
 	srv := httptest.NewUnstartedServer(mux)

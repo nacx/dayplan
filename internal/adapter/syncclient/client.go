@@ -189,14 +189,26 @@ func (c *Client) SyncOnce(ctx context.Context) error {
 // is the worker's head seq as last seen (0 when unknown).
 func (c *Client) pass(ctx context.Context, s *session, prog core.SyncProgress, head uint64) error {
 	c.checkHead(head, &prog)
-	pushed, err := c.push(ctx, s)
+	out, err := c.push(ctx, s)
 	if err == nil {
-		c.checkHead(pushed, &prog)
+		c.checkHead(out.head, &prog)
+		prog.Skipped += int64(len(out.refused))
 		err = c.pull(ctx, s, &prog)
 	}
 	c.mu.Lock()
 	c.url = s.url()
 	c.mu.Unlock()
+	if err == nil && len(out.refused) > 0 {
+		// Everything else synced, but a write was dropped: keep it visible until a pass with
+		// no failure.
+		w := out.refused[len(out.refused)-1]
+		prog.LastError = fmt.Sprintf("worker refused %s %s %s", w.Entity, w.ID, w.Group)
+		prog.LastErrorAt = c.cfg.clock.Now()
+		if serr := c.store.SaveProgress(context.WithoutCancel(ctx), s.pairing.DeviceID, prog); serr != nil {
+			return fmt.Errorf("save sync progress: %w", serr)
+		}
+		return nil
+	}
 	return c.record(ctx, s, prog, err)
 }
 
