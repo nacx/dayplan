@@ -129,6 +129,8 @@ func message(err error) string {
 		return "certificate fingerprint mismatch"
 	case errors.Is(err, ErrCodeRefused):
 		return "pairing code refused"
+	case errors.Is(err, core.ErrHub):
+		return "this Mac is the sync hub; reset sync in the app first"
 	}
 	return err.Error()
 }

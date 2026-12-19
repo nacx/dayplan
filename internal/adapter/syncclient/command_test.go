@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -227,5 +228,12 @@ func TestPairRefusesNonHTTPSURLs(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if n := accepted.Load(); n != 0 {
 		t.Errorf("the listener accepted %d connections, want none", n)
+	}
+}
+
+func TestMessageNamesTheHub(t *testing.T) {
+	err := fmt.Errorf("pair: %w", core.ErrHub)
+	if got := message(err); got != "this Mac is the sync hub; reset sync in the app first" {
+		t.Fatalf("message = %q", got)
 	}
 }
