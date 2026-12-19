@@ -6,7 +6,7 @@ size: medium
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: device-reminders
 target: mobile
 base: 0001521e61189f45228b5f8d8c0ac836a3ae8093
@@ -21,3 +21,4 @@ updated: 2026-12-19
 - 2026-12-19 spec: mode unset → lean (requested)
 - 2026-12-19 spec: approved (22 ACs, size medium, lean format) → design
 - 2026-12-19 design: approved (core.Syncer + UseSyncer, hold in fireDue, syncclient pass numbering, WatchNextReminder; ADR 0037 committed in build per repo convention) → plan
+- 2026-12-19 plan: approved (5 slices, lean)
