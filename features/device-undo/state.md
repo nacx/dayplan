@@ -12,7 +12,7 @@ target: mobile
 base: e775f1673bc12f319dfc28df023f6e1efa98c952
 slice: 2
 review_round: 1
-pr:
+pr: https://github.com/nacx/dayplan/pull/69
 created: 2026-12-19
 updated: 2026-12-19
 ---
@@ -29,3 +29,4 @@ updated: 2026-12-19
 - 2026-12-19 build: full toolchain green (make test; e2e 404 passed; 3 @perf specs flaky at load 5-6, also failing on base e775f16 UI; reorder-perf:120 passed 2/3 alone) → review
 - 2026-12-19 review: r1 DONE (combined + api; 4 minor deferred) → learn
 - 2026-12-19 learn: 6 lessons promoted (architecture, abstractions, conventions x2, project learnings x2, global x1) → done
+- 2026-12-19 done: PR #69 opened against mobile
