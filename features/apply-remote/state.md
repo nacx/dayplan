@@ -12,7 +12,7 @@ target: mobile
 base: 4c4b86b01aaf2e62955e32705947fb5100b59b75
 slice:
 review_round: 3
-pr:
+pr: https://github.com/nacx/dayplan/pull/68
 created: 2026-12-19
 updated: 2026-12-19
 ---
@@ -30,3 +30,4 @@ updated: 2026-12-19
 - 2026-12-19 review: r2 FIX (stamp bound round trip); user chose refusing the local write at the limit
 - 2026-12-19 review: r3 DONE (3 rounds, lean); final e2e 401 passed; 7 minors deferred
 - 2026-12-19 learn: promoted architecture (merge + effective state, undo/bookkeeping step rule, FK rule updated), abstractions (HLC row fixed; decoders, validators, normalize, merge seam, replica harness), learnings (replicated merge rules; sync spec precision), global (untrusted HLC stamps); dropped: test-writer scratch-worktree note
+- 2026-12-19 pr: opened https://github.com/nacx/dayplan/pull/68 (apply-remote → mobile)
