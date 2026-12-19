@@ -1,0 +1,7 @@
+- [spec] Size large, spec format full; feature mode stays lean — data migration + cross-cutting store change.
+- [spec] Migration seeds the outbox with every group of every existing entity (soft-deleted tasks as alive=false), stamped by this replica — first sync then needs no special bootstrap path.
+- [spec] Outbox keeps only the newest unacked entry per (entity, ID, group) — bounded by state size while unpaired; matches the worker's compaction (ADR 0030).
+- [spec] Only groups whose value changed get a new stamp and outbox entry; a new entity stamps all its groups — whole-task saves (edits, undo) must not override concurrent edits to other groups.
+- [spec] The HLC is complete in this feature: local tick, receive-remote-stamp, and the 24h clamp, unit-tested; feature 3 only calls it.
+- [spec] Acceptance tests in test/acceptance/sync-store drive the app through the API and read the outbox through the core.Store port of the same SQLite store (harness hook); API-unchanged ACs stay pure API — the feature has no API surface.
+- [spec] Outbox entries carry a value schema version (1) from day one — ADR 0030 versioning; avoids migrating pending entries later.
