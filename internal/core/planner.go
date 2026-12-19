@@ -90,8 +90,10 @@ type Service struct {
 	remindersDone chan struct{}
 	// reminderCheck caps the reminder scheduler's sleep (see reminders.go).
 	reminderCheck time.Duration
-	// syncer is the sync client the late-reminder hold asks (UseSyncer); nil: no hold.
+	// syncer is the sync client the late-reminder hold asks (UseSyncer); nil: no hold. held
+	// holds the late reminders waiting for one of its attempts, by task, while the scheduler runs.
 	syncer Syncer
+	held   map[domain.ID]heldReminder
 	// log carries the reminder scheduler's debug lines (WithLogger); discards by default.
 	log *slog.Logger
 
@@ -149,6 +151,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 
 		reminderSubs:  make(map[chan DueReminder]struct{}),
 		reminderCheck: DefaultReminderCheck,
+		held:          make(map[domain.ID]heldReminder),
 		log:           slog.New(slog.DiscardHandler),
 
 		eff: eff,

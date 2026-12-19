@@ -144,6 +144,8 @@ func (s *Service) dropReminderWatcher(ch chan DueReminder) {
 	delete(s.reminderSubs, ch)
 	close(ch)
 	if len(s.reminderSubs) == 0 && s.stopReminders != nil {
+		// Held reminders stay stored: the next watcher finds them due and holds them again.
+		clear(s.held)
 		s.stopReminders()
 		s.stopReminders, s.reminderKick, s.remindersDone = nil, nil, nil
 	}
@@ -165,7 +167,7 @@ func (s *Service) watchReminders(ctx context.Context, kick chan struct{}) {
 		case left:
 			wait, wake = reminderDrain, nil
 		case stored:
-			if next, ok := s.nextReminder(); ok {
+			if next, ok := s.nextWake(); ok {
 				wait = min(next.Sub(s.clock.Now()), wait)
 			}
 		}
@@ -188,15 +190,32 @@ func (s *Service) watchReminders(ctx context.Context, kick chan struct{}) {
 // room at all first (they fell behind). It reports whether the store succeeded (on failure the
 // reminders are kept and retried at the next wake) and whether due reminders are left over for
 // lack of room. Must be called with mu held.
+//
+// On a paired device a late reminder is held instead (docs/adr/0037-late-reminder-hold.md): it
+// waits, unconsumed, for a sync attempt that started after the hold, or HoldMax. When the hold
+// ends it is delivered if it is still active and due at the same instant; otherwise the sync
+// brought news (consumed, cleared, finished or moved elsewhere) and the hold is dropped.
 func (s *Service) fireDue(ctx context.Context) (ok, left bool) {
 	now := s.clock.Now()
-	var due []DueReminder
+	s.settleHeld(now)
+	var due, late []DueReminder
 	for id := range s.reminders {
-		if at := s.reminderOf(id); !at.IsZero() && !at.After(now) {
-			t := s.tasks[id]
-			due = append(due, DueReminder{TaskID: id, Title: t.Title, Day: t.Day, At: at, Late: now.Sub(at) >= LateAfter})
+		at := s.reminderOf(id)
+		if at.IsZero() || at.After(now) {
+			continue
+		}
+		t := s.tasks[id]
+		d := DueReminder{TaskID: id, Title: t.Title, Day: t.Day, At: at, Late: now.Sub(at) >= LateAfter}
+		switch h, held := s.held[id]; {
+		case !d.Late || s.syncer == nil:
+			due = append(due, d)
+		case !held:
+			late = append(late, d)
+		case h.released(now) != "":
+			due = append(due, d)
 		}
 	}
+	due = append(due, s.hold(ctx, now, late)...)
 	if len(due) == 0 {
 		return true, false
 	}
@@ -231,6 +250,10 @@ func (s *Service) fireDue(ctx context.Context) (ok, left bool) {
 		return false, false
 	}
 	for _, d := range due {
+		if h, held := s.held[d.TaskID]; held {
+			s.log.Debug("reminder hold released", "task", d.TaskID, "reason", h.released(now))
+			delete(s.held, d.TaskID)
+		}
 		for ch := range s.reminderSubs {
 			ch <- d // never blocks: each watcher has room for all of due, and mu is held
 		}
@@ -238,11 +261,92 @@ func (s *Service) fireDue(ctx context.Context) (ok, left bool) {
 	return true, left
 }
 
-// nextReminder returns the earliest active reminder, if any. Must be called with mu held.
-func (s *Service) nextReminder() (time.Time, bool) {
+// heldReminder is a late reminder waiting for a sync attempt (fireDue).
+type heldReminder struct {
+	at    time.Time       // the instant that was held; a different stored instant ends the hold
+	since time.Time       // clock time the hold started; released at since+HoldMax
+	done  <-chan struct{} // the attempt it waits for
+}
+
+// released returns why the hold is over ("synced" or "timed out"), or "" while it holds.
+func (h heldReminder) released(now time.Time) string {
+	select {
+	case <-h.done:
+		return "synced"
+	default:
+	}
+	if !now.Before(h.since.Add(HoldMax)) {
+		return "timed out"
+	}
+	return ""
+}
+
+// hold holds the newly found late reminders on a paired device, sharing one sync attempt, and
+// returns them instead when the device is unpaired (delivered at once, as before sync). The
+// attempt's end kicks the scheduler; the goroutine waiting for it ends with the scheduler run
+// (ctx), so nothing outlives the watchers. Must be called with mu held.
+func (s *Service) hold(ctx context.Context, now time.Time, late []DueReminder) []DueReminder {
+	if len(late) == 0 || !s.syncer.Paired(ctx) {
+		return late
+	}
+	done := s.syncer.Attempt(ctx)
+	for _, d := range late {
+		s.held[d.TaskID] = heldReminder{at: d.At, since: now, done: done}
+		s.log.Debug("reminder held", "task", d.TaskID, "late", now.Sub(d.At).Round(time.Second))
+	}
+	go func() {
+		select {
+		case <-done:
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.kickReminders()
+		case <-ctx.Done():
+		}
+	}()
+	return nil
+}
+
+// settleHeld ends the holds whose reminder changed meanwhile: no longer active (consumed or
+// cleared, or its task finished or deleted, here or on another device), moved to another
+// instant, or no longer due (the clock went back). A moved reminder is due again at its new
+// instant, held again if it is late then. Must be called with mu held.
+func (s *Service) settleHeld(now time.Time) {
+	for id, h := range s.held {
+		reason := ""
+		switch at := s.reminderOf(id); {
+		case at.IsZero():
+			reason = "consumed, cleared or finished"
+		case !at.Equal(h.at):
+			reason = "moved"
+		case at.After(now):
+			reason = "no longer due"
+		default:
+			continue
+		}
+		s.log.Debug("held reminder dropped", "task", id, "reason", reason)
+		delete(s.held, id)
+	}
+}
+
+// nextWake returns when the scheduler must look again: the earliest active reminder, except
+// that a held one counts at its hold's deadline. A held reminder is past due, and counting its
+// instant would collapse every wait to minWait and spin through the hold. Must be called with
+// mu held, after fireDue (so the holds are settled).
+func (s *Service) nextWake() (time.Time, bool) { return s.earliestReminder(true) }
+
+// earliestReminder returns the earliest active reminder, if any; with holds, a held reminder
+// counts at its hold's deadline instead of its instant. Must be called with mu held.
+func (s *Service) earliestReminder(holds bool) (time.Time, bool) {
 	var next time.Time
 	for id := range s.reminders {
-		if at := s.reminderOf(id); !at.IsZero() && (next.IsZero() || at.Before(next)) {
+		at := s.reminderOf(id)
+		if at.IsZero() {
+			continue
+		}
+		if h, held := s.held[id]; holds && held && h.at.Equal(at) {
+			at = h.since.Add(HoldMax)
+		}
+		if next.IsZero() || at.Before(next) {
 			next = at
 		}
 	}
