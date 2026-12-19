@@ -32,8 +32,15 @@ type Replica struct {
 // NewReplica returns a replica on a settable clock set to start.
 func NewReplica(t testing.TB, start time.Time) *Replica {
 	t.Helper()
+	return NewReplicaWith(t, start)
+}
+
+// NewReplicaWith is NewReplica with core options, e.g. core.WithReminderCheck(time.Millisecond)
+// for reminder delivery after a Clock.Set.
+func NewReplicaWith(t testing.TB, start time.Time, opts ...core.Option) *Replica {
+	t.Helper()
 	clock := NewSettableClock(start)
-	return &Replica{Stack: NewStack(t, clock), Clock: clock}
+	return &Replica{Stack: NewStack(t, clock, opts...), Clock: clock}
 }
 
 // ID returns the replica's ID.
