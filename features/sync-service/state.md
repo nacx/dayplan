@@ -5,7 +5,7 @@ source: ADR 0030 (docs/adr/0030-sync-transport-and-pairing.md), mobile roadmap f
 size: large
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: sync-service
 target: mobile
@@ -34,3 +34,4 @@ updated: 2026-12-19
 - 2026-12-19 review r1: FIX (FX-1 Pair cap on decoded body + tests + docs; FX-2 --help); 8 minors deferred
 - 2026-12-19 review r1 fix: c942bd6 (FX-1, FX-2)
 - 2026-12-19 review r2: DONE (no blocking/major; 12 minors deferred) → learn
+- 2026-12-19 learn: promoted architecture (syncworker, sqlitedb, cmd/dayplan-sync, import rules), conventions (second service, secrets/auth wrapper, CLI tests), abstractions (sqlitedb, syncworker, SyncStack), project learning (clamp ACs, mutation notes), 2 global (unauth Connect cap, SQLite IMMEDIATE) → done

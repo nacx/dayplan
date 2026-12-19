@@ -4,6 +4,12 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 
 <!-- format:
 ## Undo ACs use what a step really holds, and stay valid after a merge <!-- confirmed: device-undo learn 2026-12-19 (branch: device-undo → mobile) -->
+
+## Clamp ACs reach the clamp; mutation notes name each guard <!-- confirmed: sync-service learn 2026-12-19 (branch: sync-service → mobile) -->
+- An AC that tests a page-size clamp names a page sequence that actually reaches it (with 1200 records, page 500 then 5000 never hits the 1000 clamp: pull 5000 from 0). A mutation check recorded in `checks.md` or the notes names each guard removed separately ("fails without cap A; fails without cap B"), so a redundant guard isn't recorded as tested.
+- Why: sync-service AC-6 was amended at build after the test writer found the clamp unreachable; round 2 TEST-1 found the Pair wire cap untested on its own although the notes said "fails without either cap".
+- Applies to: spec, build, review
+- Source: features/sync-service (2026-12-19)
 - An AC that names undo steps uses the step contents from the code: `Nest` holds only the nested task, a completion cascade holds the parent and its subtasks, a link step holds only the pair, a reminder step only the reminder. An AC that undoes a kept step after a remote merge checks that the undo is still valid in the merged state: steps hold whole values, so the old parent/day is re-applied and command validation can refuse it; of two conflicting nestings the **newer** is the one ignored (apply-remote AC-19).
 - Why: device-undo's AC-4 assumed a nest step held the parent too, and AC-7's nesting scenario neither normalized the task nor undid cleanly (FAILED_PRECONDITION); both were amended at build after the test writer and slice 1 hit them.
 - Applies to: spec, design
