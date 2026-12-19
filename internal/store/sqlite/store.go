@@ -43,6 +43,8 @@ var migrations embed.FS
 type Store struct {
 	db    *sql.DB
 	clock core.Clock
+	// hlc is the replica's clock.
+	hlc domain.HLC
 }
 
 var _ core.Store = (*Store)(nil)
@@ -74,13 +76,24 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := s.loadReplica(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-// migrate applies every migrations/NNNN_*.sql file whose number is above user_version.
+// seeds are the Go steps of migrations, run after the version's SQL in its transaction, with the
+// store clock's current time. A shipped seed is frozen like its SQL (see seed0007).
+var seeds = map[int]func(ctx context.Context, tx *sql.Tx, now time.Time) error{
+	7: seed0007,
+}
+
+// migrate applies every migrations/NNNN_*.sql file whose number is above user_version, each
+// with its Go seed step, if any, in one transaction.
 func (s *Store) migrate(ctx context.Context) error {
 	var current int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
@@ -107,6 +120,11 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err := s.inTx(ctx, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
 				return err
+			}
+			if seed := seeds[version]; seed != nil {
+				if err := seed(ctx, tx, s.clock.Now()); err != nil {
+					return err
+				}
 			}
 			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version))
 			return err
@@ -143,7 +161,7 @@ func (s *Store) Load(ctx context.Context) ([]domain.Task, error) {
 // LoadLinks implements core.Store. It returns every stored link, including links of
 // soft-deleted tasks.
 func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT from_id, to_id, kind FROM task_links")
+	rows, err := s.db.QueryContext(ctx, "SELECT from_id, to_id, kind FROM task_links WHERE present = 1")
 	if err != nil {
 		return nil, fmt.Errorf("load links: %w", err)
 	}
@@ -166,7 +184,7 @@ func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
 // LoadReminders implements core.Store. It returns every stored reminder, including reminders
 // of soft-deleted tasks.
 func (s *Store) LoadReminders(ctx context.Context) ([]domain.Reminder, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT task_id, remind_at FROM reminders")
+	rows, err := s.db.QueryContext(ctx, "SELECT task_id, remind_at FROM reminders WHERE present = 1")
 	if err != nil {
 		return nil, fmt.Errorf("load reminders: %w", err)
 	}
@@ -189,7 +207,7 @@ const seriesColumns = "id, cadence, weekdays, n, day_of_month, anchor_day, open_
 
 // LoadSeries implements core.Store.
 func (s *Store) LoadSeries(ctx context.Context) ([]domain.Series, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+seriesColumns+" FROM series")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+seriesColumns+" FROM series WHERE present = 1")
 	if err != nil {
 		return nil, fmt.Errorf("load series: %w", err)
 	}
@@ -308,17 +326,6 @@ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
 		return nil
 	})
 }
-
-// errNotImplemented is returned by the sync operations until they are built.
-var errNotImplemented = errors.New("not implemented")
-
-// Outbox implements core.Store.
-func (s *Store) Outbox(context.Context, int) ([]core.GroupWrite, error) {
-	return nil, errNotImplemented
-}
-
-// AckOutbox implements core.Store.
-func (s *Store) AckOutbox(context.Context, uint64) error { return errNotImplemented }
 
 func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
