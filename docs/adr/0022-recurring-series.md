@@ -84,6 +84,10 @@ gets a random ID instead. Undo and redo still replay the same IDs.)* *(Amended b
   0005 drops `snoozed_until_day` (keeping every task, its other fields and its reminder) while
   adding `series_id` and the `series` table.
 
+*(Amended by ADR 0033: a series rule a merge left broken (a member that is a subtask, an open
+occurrence that isn't live, is a subtask or is in another series) fails no command that doesn't
+create that violation: the checks judge each task and series against its current state.)*
+
 **Consequences.** Recurrence costs one row per series, so stopping or changing a daily series
 after a year is constant-size, guarded by benchmarks with 10k tasks. Every client keeps a series
 map beside its tasks and folds `series[]` and `removed_series_ids[]` from every message; the UI's

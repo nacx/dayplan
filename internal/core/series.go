@@ -350,8 +350,13 @@ func (s *Service) checkSeries(st step) error {
 		_, ok := s.series.active(id)
 		return ok
 	}
+	// A violation a merge left in memory never fails a step that didn't create it
+	// (docs/adr/0033-remote-merge-and-effective-state.md): each rule is judged per task or series.
 	for id, t := range st.after {
 		if t != nil && t.ParentID != "" && t.SeriesID != "" && active(t.SeriesID) {
+			if cur, ok := s.tasks[id]; ok && cur.ParentID != "" && cur.SeriesID == t.SeriesID && seriesActive(s.series, t.SeriesID) {
+				continue
+			}
 			return fmt.Errorf("%w: task %q of a repeating series can't be a subtask", ErrPrecondition, id)
 		}
 	}
@@ -366,16 +371,17 @@ func (s *Service) checkSeries(st step) error {
 				open = *t
 			}
 		}
-		switch {
-		case !live:
-			return fmt.Errorf("%w: the open occurrence %q of series %q is deleted",
-				ErrPrecondition, ser.Open, id)
-		case open.ParentID != "":
-			return fmt.Errorf("%w: the open occurrence %q of series %q is a subtask",
-				ErrPrecondition, ser.Open, id)
-		case open.SeriesID != id:
-			return fmt.Errorf("%w: the open occurrence %q of series %q repeats in series %q",
-				ErrPrecondition, ser.Open, id, open.SeriesID)
+		err := openViolation(id, ser.Open, open, live)
+		if err != nil {
+			if cur, ok := s.series.active(id); ok {
+				now, nowLive := s.tasks[cur.Open]
+				if openViolation(id, cur.Open, now, nowLive) != nil {
+					err = nil
+				}
+			}
+		}
+		if err != nil {
+			return err
 		}
 		if _, ok := s.series.active(id); !ok {
 			if err := s.checkMembers(st, id); err != nil {
@@ -412,4 +418,25 @@ func (s *Service) checkMembers(st step, id domain.ID) error {
 		}
 	}
 	return nil
+}
+
+// openViolation reports ErrPrecondition when the open occurrence open (task id openID, live or
+// not) of series id breaks a series rule: it must be live, top-level and in series id.
+func openViolation(id, openID domain.ID, open domain.Task, live bool) error {
+	switch {
+	case !live:
+		return fmt.Errorf("%w: the open occurrence %q of series %q is deleted", ErrPrecondition, openID, id)
+	case open.ParentID != "":
+		return fmt.Errorf("%w: the open occurrence %q of series %q is a subtask", ErrPrecondition, openID, id)
+	case open.SeriesID != id:
+		return fmt.Errorf("%w: the open occurrence %q of series %q repeats in series %q",
+			ErrPrecondition, openID, id, open.SeriesID)
+	}
+	return nil
+}
+
+// seriesActive reports whether series id is active in x.
+func seriesActive(x seriesIndex, id domain.ID) bool {
+	_, ok := x.active(id)
+	return ok
 }

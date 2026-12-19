@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -1011,6 +1012,18 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 		}
 		m.Upsert = upsert
 	}
+	// A structural step while overrides exist could bring an override back into effect over the
+	// step's own parents or links: then the step also writes every override out (in the store
+	// only, never in its undo step), so its own writes stay effective (ADR 0033).
+	var o own
+	if s.eff.overridden() && s.structural(st) {
+		o = s.ownWrites(st)
+		if s.wouldLose(st, o) {
+			f := s.flush(keys(st.after), keys(st.linksAfter))
+			m.Upsert, m.LinkRemove = append(m.Upsert, f.Upsert...), append(m.LinkRemove, f.LinkRemove...)
+			touched = mergeIDs(touched, taskIDs(f.Upsert))
+		}
+	}
 	changed, removed := s.seriesDiff(m)
 	stamps, err := s.store.Apply(ctx, m)
 	if err != nil {
@@ -1020,17 +1033,48 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	if s.eff.overridden() {
 		// A write can unblock an override: the effective state is recomputed and every task it
 		// moves joins the event.
-		for id := range s.normalize() {
-			touched = append(touched, id)
+		touched = mergeIDs(touched, slices.Collect(maps.Keys(s.normalize())))
+		if s.lost(o) {
+			// Only a far-future stamp from another replica can out-rank the step's own writes:
+			// write the overrides out after all. The step is committed either way, and memory
+			// stays consistent if this write fails (the overrides then stay in effect).
+			f := s.flush(nil, nil)
+			if stamps, err := s.store.Apply(ctx, f); err == nil {
+				s.commit(f, stamps)
+				touched = mergeIDs(touched, slices.Collect(maps.Keys(s.normalize())))
+			}
 		}
-		slices.Sort(touched)
-		touched = slices.Compact(touched)
 	}
 	s.kickReminders()
 	if record {
 		s.history.getOrCreate(client).push(st)
 	}
 	return s.announce(client, touched, rel0, m.Remove, changed, removed), nil
+}
+
+// keys returns the keys of m as a set.
+func keys[K comparable, V any](m map[K]V) map[K]bool {
+	out := make(map[K]bool, len(m))
+	for k := range m {
+		out[k] = true
+	}
+	return out
+}
+
+// taskIDs returns the IDs of ts, in order.
+func taskIDs(ts []domain.Task) []domain.ID {
+	out := make([]domain.ID, len(ts))
+	for i, t := range ts {
+		out[i] = t.ID
+	}
+	return out
+}
+
+// mergeIDs returns the sorted union of a and b, each once.
+func mergeIDs(a, b []domain.ID) []domain.ID {
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // commit applies a mutation the store has persisted to the in-memory graph: tasks (through put

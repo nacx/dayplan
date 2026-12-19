@@ -68,7 +68,10 @@ restarts, but it is not a change they expect to undo.
 *(Amended by ADR 0033: after a merge, stored parents may form a cycle, nest two levels, or point
 at a task that isn't live or is on another day. The graph holds the effective parents: taken
 oldest position stamp first, a parent that would break one of these rules is ignored and the task
-shows top-level on its own day; a command that writes the task stores that effective value.)*
+shows top-level on its own day; a command that writes the task stores that effective value. A
+done parent with an open subtask that a merge left fails no command that didn't create that pair:
+moving the parent (the subtask carried) or editing either passes, nesting another open task under a
+done parent still fails.)*
 
 **Consequences.** Every structural rule and cascade is enforced and tested in the core; the UI
 keeps a prediction-only mirror of the cascades (`ui/src/lib/subtasks.ts`) and its own reading of

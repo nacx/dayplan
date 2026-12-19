@@ -17,6 +17,8 @@ package core
 import (
 	"context"
 	"fmt"
+	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -191,4 +193,148 @@ func (e effective) forget(m Mutation) {
 	for _, l := range m.LinkUpsert {
 		delete(e.absent, l.Pair())
 	}
+}
+
+// own are the parents and Blocks links a step writes itself: the tasks whose stored position
+// it changes (with their new parent) and the links it stores.
+type own struct {
+	parents map[domain.ID]domain.ID
+	links   map[domain.Pair]domain.Link
+}
+
+// ownWrites returns what st writes itself among parents and links, against the stored values
+// (memory plus the overrides). Must be called with mu held.
+func (s *Service) ownWrites(st step) own {
+	o := own{parents: map[domain.ID]domain.ID{}, links: map[domain.Pair]domain.Link{}}
+	for id, t := range st.after {
+		if t == nil {
+			continue
+		}
+		cur, ok := s.tasks[id]
+		if p, over := s.eff.parents[id]; over {
+			cur.ParentID = p
+		}
+		if !ok || cur.ParentID != t.ParentID || cur.Day != t.Day || cur.Rank != t.Rank || cur.PostponeCount != t.PostponeCount {
+			o.parents[id] = t.ParentID
+		}
+	}
+	for p, l := range st.linksAfter {
+		if l != nil && l.Kind == domain.LinkBlocks {
+			o.links[p] = *l
+		}
+	}
+	return o
+}
+
+// structural reports whether st changes a task's parent, day or liveness, or writes a link: the
+// steps that can bring an override back into effect. Must be called with mu held.
+func (s *Service) structural(st step) bool {
+	if len(st.linksAfter) > 0 {
+		return true
+	}
+	for id, t := range st.after {
+		cur, live := s.tasks[id]
+		if t == nil || !live || cur.ParentID != t.ParentID || cur.Day != t.Day {
+			return true
+		}
+	}
+	return false
+}
+
+// newest orders a step's own writes after every stamp the core knows.
+var newest = domain.Stamp{Wall: math.MaxInt64}
+
+// wouldLose reports whether the rules over the stored values plus st, with st's own writes taken
+// as the newest, would ignore one of st's own parents or links. Must be called with mu held.
+func (s *Service) wouldLose(st step, o own) bool {
+	tasks := make(map[domain.ID]domain.Task, len(s.tasks))
+	for id, t := range s.tasks {
+		if p, ok := s.eff.parents[id]; ok {
+			t.ParentID = p
+		}
+		tasks[id] = t
+	}
+	for id, t := range st.after {
+		if t == nil {
+			delete(tasks, id)
+		} else {
+			tasks[id] = *t
+		}
+	}
+	ignored := domain.IgnoredParents(tasks, func(id domain.ID) domain.Stamp {
+		if _, ok := o.parents[id]; ok {
+			return newest
+		}
+		return s.eff.position[id]
+	})
+	for id, p := range o.parents {
+		if p != "" && ignored[id] {
+			return true
+		}
+	}
+	links := make(map[domain.Pair]domain.Link, len(s.links.byPair)+len(s.eff.absent))
+	maps.Copy(links, s.links.byPair)
+	maps.Copy(links, s.eff.absent)
+	for p, l := range st.linksAfter {
+		if l == nil {
+			delete(links, p)
+		} else {
+			links[p] = *l
+		}
+	}
+	var live []domain.Link
+	for _, l := range links {
+		_, a := tasks[l.Prereq]
+		_, b := tasks[l.Dependent]
+		if a && b {
+			live = append(live, l)
+		}
+	}
+	absent := domain.AbsentLinks(live, func(p domain.Pair) domain.Stamp {
+		if _, ok := o.links[p]; ok {
+			return newest
+		}
+		return s.eff.link[p]
+	})
+	for p := range o.links {
+		if absent[p] {
+			return true
+		}
+	}
+	return false
+}
+
+// lost reports whether, in memory, one of the own writes isn't effective. Must be called with
+// mu held.
+func (s *Service) lost(o own) bool {
+	for id, p := range o.parents {
+		if t, ok := s.tasks[id]; ok && t.ParentID != p {
+			return true
+		}
+	}
+	for p := range o.links {
+		if _, ok := s.links.get(p); !ok && s.isLive(p.Lo) && s.isLive(p.Hi) {
+			return true
+		}
+	}
+	return false
+}
+
+// flush returns every current override as its effective value, except those of the entities
+// in skip: an ignored parent as the in-memory task (top-level), an absent link as its pair
+// removed. Writing them makes the stored values equal the effective ones, so nothing can come back
+// into effect over a command's own writes. Must be called with mu held.
+func (s *Service) flush(skipTasks map[domain.ID]bool, skipLinks map[domain.Pair]bool) Mutation {
+	var m Mutation
+	for _, id := range slices.Sorted(maps.Keys(s.eff.parents)) {
+		if t, ok := s.tasks[id]; ok && !skipTasks[id] {
+			m.Upsert = append(m.Upsert, t)
+		}
+	}
+	for _, p := range slices.SortedFunc(maps.Keys(s.eff.absent), comparePairs) {
+		if !skipLinks[p] {
+			m.LinkRemove = append(m.LinkRemove, p)
+		}
+	}
+	return m
 }

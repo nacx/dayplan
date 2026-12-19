@@ -130,3 +130,87 @@ func BenchmarkNormalize(b *testing.B) {
 		s.normalize()
 	}
 }
+
+// ARCH-1: with A→B kept and B→A ignored, moving A under C would let B→A back into effect over
+// A's new parent. The step writes B's override out (store only), so A ends under C; the undo
+// step holds only A, and undoing it never touches B.
+func TestStructuralStepFlushesOverrides(t *testing.T) {
+	ia, ib, ic := uid(1), uid(2), uid(3)
+	a := domain.Task{ID: ia, ParentID: ib, Day: today, Rank: "a"}
+	b := domain.Task{ID: ib, ParentID: ia, Day: today, Rank: "b"}
+	c := domain.Task{ID: ic, Day: today, Rank: "c"}
+	store := newMemStore(a, b, c)
+	store.stamps = Stamps{}
+	for id, wall := range map[domain.ID]int64{ia: 1, ib: 2} {
+		k, st := positionAt(id, wall)
+		store.stamps[k] = st
+	}
+	s := newService(t, store)
+	if s.tasks[ib].ParentID != "" || s.eff.parents[ib] != ia {
+		t.Fatalf("fixture: b %+v, overrides %v; want b's parent a ignored", s.tasks[ib], s.eff.parents)
+	}
+	// a is b's subtask in effect; moving it under c makes b's stored parent (a) valid again,
+	// older than a's new nesting, which would then lose.
+	ctx := context.Background()
+	parent := ic
+	if _, err := s.MoveTask(ctx, MoveTask{Client: "c1", ID: ia, Parent: &parent}); err != nil {
+		t.Fatalf("MoveTask(a under c): %v", err)
+	}
+	if got := s.tasks[ia].ParentID; got != ic {
+		t.Errorf("a's effective parent %q, want c (the command's own write)", got)
+	}
+	if got := store.tasks[ib].ParentID; got != "" {
+		t.Errorf("b's stored parent %q, want the override written out (top-level)", got)
+	}
+	if len(s.eff.parents) != 0 {
+		t.Errorf("overrides left: %v", s.eff.parents)
+	}
+	h := s.history.getOrCreate("c1")
+	if st := h.undo[len(h.undo)-1]; len(st.after) != 1 || st.after[ia] == nil {
+		t.Errorf("undo step holds %v, want only a", keys(st.after))
+	}
+	// Another client renames b; undoing the nest must not revert it.
+	title := "renamed b"
+	if _, err := s.UpdateTask(ctx, UpdateTask{Client: "c2", ID: ib, Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatalf("Undo: %v", err)
+	}
+	if got := s.tasks[ib].Title; got != title {
+		t.Errorf("b's title %q after undoing the nest, want %q kept", got, title)
+	}
+}
+
+// Unlinking a→b brings the absent c→a back into effect, so re-linking a→b closes a cycle in the
+// effective state and is refused like any cycle: checks see the effective links.
+func TestRelinkClosingACycleInEffectIsRefused(t *testing.T) {
+	ia, ib, ic := uid(1), uid(2), uid(3)
+	store := newMemStore(
+		domain.Task{ID: ia, Day: today, Rank: "a"}, domain.Task{ID: ib, Day: today, Rank: "b"}, domain.Task{ID: ic, Day: today, Rank: "c"},
+	)
+	store.stamps = Stamps{}
+	ab := domain.Link{Prereq: ia, Dependent: ib, Kind: domain.LinkBlocks}
+	bc := domain.Link{Prereq: ib, Dependent: ic, Kind: domain.LinkBlocks}
+	ca := domain.Link{Prereq: ic, Dependent: ia, Kind: domain.LinkBlocks}
+	for i, l := range []domain.Link{ab, bc, ca} {
+		store.links[l.Pair()] = l
+		store.stamps[GroupKey{Entity: domain.EntityLink, ID: domain.PairID(l.Pair()), Group: domain.GroupLink}] = domain.Stamp{Wall: int64(i + 1)}
+	}
+	s := newService(t, store)
+	if _, ok := s.eff.absent[ca.Pair()]; !ok {
+		t.Fatalf("fixture: overrides %v, want c→a absent", s.eff.absent)
+	}
+	ctx := context.Background()
+	if _, err := s.UnlinkTasks(ctx, UnlinkTasks{Client: "c1", A: ia, B: ib}); err != nil {
+		t.Fatal(err)
+	}
+	// With a→b gone, c→a comes back into effect (no cycle any more).
+	if _, ok := s.links.get(ca.Pair()); !ok {
+		t.Fatal("c→a not in effect after unlinking a→b")
+	}
+	if _, err := s.LinkTasks(ctx, LinkTasks{Client: "c1", Prereq: ia, Dependent: ib, Kind: domain.LinkBlocks}); err == nil {
+		// a→b now closes a→b→c→a in effect: the command is refused, as any cycle is.
+		t.Fatal("LinkTasks(a blocks b) closing a cycle in effect succeeded")
+	}
+}
