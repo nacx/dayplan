@@ -47,6 +47,8 @@ linters:
               desc: "core is storage-agnostic"
             - pkg: github.com/nacx/dayplan/internal/syncworker
               desc: "the sync worker is a separate relay; core never hosts it"
+            - pkg: github.com/nacx/dayplan/internal/sqlitedb
+              desc: "core is storage-agnostic"
         store:
           files: ["**/internal/store/**"]
           deny:
@@ -64,9 +66,11 @@ linters:
             - pkg: github.com/wailsapp/wails
               desc: "only main imports Wails"
             - pkg: modernc.org/sqlite
-              desc: "only internal/store/sqlite imports the driver"
+              desc: "only internal/sqlitedb and internal/store/sqlite import the driver"
             - pkg: github.com/nacx/dayplan/internal/syncworker
               desc: "adapters talk to core.Planner only; main hosts the sync worker"
+            - pkg: github.com/nacx/dayplan/internal/sqlitedb
+              desc: "adapters talk to core.Planner only"
         dockbadge:
           files: ["**/internal/adapter/dockbadge/**", "!$test"]
           deny:
@@ -84,9 +88,14 @@ linters:
             - pkg: github.com/nacx/dayplan/api
               desc: "notify uses core types, not API types"
             - pkg: modernc.org/sqlite
-              desc: "only internal/store/sqlite imports the driver"
+              desc: "only internal/sqlitedb and internal/store/sqlite import the driver"
             - pkg: github.com/nacx/dayplan/internal/adapter
               desc: "adapters don't depend on each other"
+        sqlitedb:
+          files: ["**/internal/sqlitedb/**"]
+          deny:
+            - pkg: github.com/nacx/dayplan
+              desc: "sqlitedb is a leaf: the stdlib and the driver only"
         syncworker:
           files: ["**/internal/syncworker/**", "**/cmd/dayplan-sync/**"]
           deny:
