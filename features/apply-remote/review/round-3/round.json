@@ -1,0 +1,43 @@
+{
+  "round": 3,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-apply-remote",
+  "range": "52e000cf55d1eab6700fa37453e0bf207df29006..a92e2d08d5c37eee27f1517cba237f4fad6e0b0a",
+  "full_range": "4c4b86b01aaf2e62955e32705947fb5100b59b75..a92e2d08d5c37eee27f1517cba237f4fad6e0b0a",
+  "head": "a92e2d08d5c37eee27f1517cba237f4fad6e0b0a",
+  "stats": {
+    "files": 7,
+    "added": 114,
+    "deleted": 7,
+    "tier": "small"
+  },
+  "triggers": {
+    "security": [
+      "added code uses select title from"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "added code uses select title from"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/apply-remote/review/round-3/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/apply-remote/review/round-3/diff.patch"
+}

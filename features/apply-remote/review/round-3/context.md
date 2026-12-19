@@ -1,0 +1,158 @@
+# Review context: round 3 (lean mode)
+
+Built once per round by `factory.py review-round` and shared by every reviewer. Start here: read
+`diff.patch` instead of re-running `git diff`, and explore beyond these files only as far as a
+finding needs.
+
+- Worktree: `/Users/nacx/src/git-worktrees/dayplan-apply-remote`
+- Diff range for this round: `52e000cf55d1eab6700fa37453e0bf207df29006..a92e2d08d5c37eee27f1517cba237f4fad6e0b0a` (fixes since round 2)
+- Full feature range: `4c4b86b01aaf2e62955e32705947fb5100b59b75..a92e2d08d5c37eee27f1517cba237f4fad6e0b0a`
+- Diff: `/Users/nacx/src/dayplan/.factory/features/apply-remote/review/round-3/diff.patch` · 7 files, +114 −7 (excluding generated) · small
+- Checks: `/Users/nacx/src/dayplan/.factory/features/apply-remote/review/round-3/checks.md`
+- Round 3 of at most 5
+
+## Commits in range
+
+- a92e2d0 fix(apply-remote): review round 2
+
+## Changed files
+
+| status | file | lines |
+|---|---|---|
+| M | `docs/adr/0033-remote-merge-and-effective-state.md` | +5 −2 |
+| M | `internal/core/remote.go` | +1 −1 |
+| M | `internal/core/remote_test.go` | +15 −0 |
+| M | `internal/domain/sync.go` | +7 −2 |
+| M | `internal/domain/sync_test.go` | +30 −0 |
+| M | `internal/store/sqlite/sync.go` | +8 −2 |
+| M | `internal/store/sqlite/sync_test.go` | +48 −0 |
+
+## Related code (references a changed file's name; not in the diff)
+
+- `docs/adr/0009-in-memory-graph-write-through.md` (mentions `0033-remote-merge-and-effective-state`)
+- `docs/adr/0018-task-links.md` (mentions `0033-remote-merge-and-effective-state`)
+- `docs/adr/0019-subtasks.md` (mentions `0033-remote-merge-and-effective-state`)
+- `docs/adr/0022-recurring-series.md` (mentions `0033-remote-merge-and-effective-state`)
+- `docs/adr/0029-sync-model.md` (mentions `0033-remote-merge-and-effective-state`)
+- `docs/adr/0032-sync-store-records.md` (mentions `0033-remote-merge-and-effective-state`)
+- `internal/core/core.go` (mentions `0033-remote-merge-and-effective-state`)
+- `internal/core/effective.go` (mentions `0033-remote-merge-and-effective-state`)
+- `internal/core/series.go` (mentions `0033-remote-merge-and-effective-state`)
+- `internal/core/tree.go` (mentions `0033-remote-merge-and-effective-state`)
+- `internal/domain/normalize.go` (mentions `0033-remote-merge-and-effective-state`)
+- `Makefile` (mentions `remote`)
+- `docs/adr/0028-android-shell.md` (mentions `remote`)
+- `docs/architecture.md` (mentions `remote`)
+- `internal/core/planner_test.go` (mentions `remote`)
+- `docs/adr/0002-local-sqlite-store.md` (mentions `sync`)
+- `docs/adr/0030-sync-transport-and-pairing.md` (mentions `sync`)
+- `docs/adr/0031-reminders-across-devices.md` (mentions `sync`)
+- `docs/tenets.md` (mentions `sync`)
+- `test/acceptance/sync-store/README.md` (mentions `sync_test`)
+
+## Brain
+
+- `/Users/nacx/src/dayplan/.factory/project.md`
+- `/Users/nacx/src/dayplan/.factory/architecture.md`
+- `/Users/nacx/src/dayplan/.factory/conventions.md`
+- `/Users/nacx/src/dayplan/.factory/abstractions.md`
+- `/Users/nacx/src/dayplan/.factory/learnings.md`
+- `/Users/nacx/src/dayplan/.factory/decisions/`
+
+## Learnings that apply to review
+
+## A revive lists every check that treats brought-back rows specially 
+- When a design brings a soft-deleted row back under the same ID, list every invariant check that treats "brought back" rows specially (`checkCycles` re-checks a revived task's stored links, `checkTree`, reminders kept for deleted tasks) and decide for each whether the revive may fail the command or resurrect hidden state. Links and reminders kept for undo come back with the row.
+- Why: occurrence-ids revived a deleted successor; review r1 PRAC-1 found its stored Blocks links (added by another client) can close a cycle and fail the completion, which the spec said always succeeds. Deferred to feature 3.
+- Applies to: design, review
+- Source: features/occurrence-ids (2026-12-19)
+## "Nothing recorded" asserts first prove the fixture was recorded; store rollback via a trigger 
+- An assertion that something stays empty (a no-op write records nothing, a rejected write leaves no trace) first asserts the fixture's own changes *were* recorded; otherwise it passes against a stub that records nothing. To prove a store transaction rolls back everything it wrote, fail its **last** statement with a test-only SQLite `BEFORE UPDATE … RAISE(ABORT)` trigger (check the statement is a real UPDATE: `INSERT OR REPLACE` doesn't fire UPDATE triggers), then assert rows and in-memory state are unchanged.
+- Why: sync-store's AC-4 and AC-18 acceptance tests passed against the slice-0 stub until the test writer added the guard; review r1 TEST-1 found the store failure test only failed before anything was recorded.
+- Applies to: build, review
+- Source: features/sync-store (2026-12-19)
+## A build deviation from a mechanism an ADR states updates the ADR in the same slice 
+- When a slice deviates from the design in a way that changes what a committed ADR (or the design text it came from) says happens, the same slice rewrites those ADR sentences, not only `docs/architecture.md` and `implementation-notes.md`.
+- Why: sync-store slice 3 replaced the in-memory mutation fold with before/after reads; architecture.md and the notes were updated, ADR 0032 wasn't, and review r1 raised it (ARCH-1).
+- Applies to: build, review
+- Source: features/sync-store (2026-12-19)
+## Negative tests reach the mechanism; e2e locators and clicks measure what settles 
+- When something can be hidden for two separate reasons (a prop that turns it off, a measured fit), each reason gets its own negative test. A test that relies on a layout condition ("the area is shorter than the hint") measures and asserts it first, and a mutation run (remove the mechanism, the test must fail) shows it reaches it.
+- e2e pitfalls for the test writer: Playwright `filter({ has })` is queried inside each match, so its inner locator is rooted at the page, never at the outer scope (it never matches otherwise); a click point is measured after `settled(page)` when a day change slides the page in; in the week, a click on an unfocused column focuses and widens it, so pixel-alignment checks focus the column first.
+- Why: list-inline-add's only major review finding was a "too short" case covered only through the "+N more" prop (r1 TEST-1); the build fixed three acceptance-test bugs (a scope-rooted `has`, a click measured mid-slide, the week column widening on click).
+- Applies to: design, build, review
+- Source: features/list-inline-add (2026-12-15)
+## A scratch checkout for e2e comparisons gets its own npm ci 
+- To compare e2e runs against an earlier commit (or main) in a scratch `git worktree`, run `make test-e2e` there with its own dependencies; never symlink `ui/node_modules` or `test/e2e/node_modules` from the feature worktree. `make test-e2e` runs `npm ci`, which follows the link and empties the real worktree's folders (restore with `make ui-deps e2e-deps`). Remove the scratch worktree with `git worktree remove --force` when done.
+- Why: shortcut-help's test writer emptied the feature worktree's node_modules this way; the build's later base comparison (main vs feature, perf and layout specs) used a plain scratch worktree and worked.
+- Applies to: build, review
+- Source: features/shortcut-help (2026-12-12)
+## One e2e trigger per view call site, and required callback props 
+- When the views wire a behaviour at separate call sites (TaskList `add`/`submitBelow`, CalendarGrid `add`/`submitLine`, a CommandBar callback passed by each view), the e2e map covers at least one trigger per view's call site, not one trigger overall. A callback prop that every caller must pass for a spec'd behaviour is required (`onclear: () => void`), never `cb?.()`, which turns a missing wiring into a silent no-op.
+- Why: priority-filter's only major review findings in both rounds were this gap: the grid add paths in r1 (AC-12) and the grid's bar Esc in r2 (AC-13).
+- Applies to: design, build, review
+- Source: features/priority-filter (2026-12-06)
+## Verify what a design leans on: named tests and in-flight branches 
+- When a design or note says an existing test guards behaviour being moved or removed, grep for that test first. Before taking a "Do NOT imitate" duty or adding a cross-view recipe, check the in-flight branches the brain names (`branch: …`) and reuse or reconcile with their version.
+- Why: link-ui removed a row guard on the strength of a notes-glyph blank-title test that didn't exist (r1 TEST-1); reminders had already done the same duty in another spelling, and task-statuses solved the trigger-toggle race differently (r1 ARCH-1/2).
+- Applies to: design, review
+- Source: features/link-ui (2026-12-06)
+## @perf e2e specs flake under load: re-run before calling a regression 
+- The frame-budget specs (`reorder-perf`, `swipe-perf`) can fail in a full `make test-e2e` on a busy machine (several worktrees building at once) and pass alone. Re-run the failing spec alone, and on the previous slice's UI if it still fails, before treating it as a regression; report the rerun in the slice report and checks. Compare `reorder-perf` against main before treating it as a regression: main itself fails it about 2 runs in 3 at load average 5–8 (parallel worktree sessions). 
+- Why: task-statuses slices 3, 5 and r1 each saw one or more perf failures (33 ms vs 32.3 ms) that reproduced on the pre-slice UI and passed alone; recurring-tasks' full toolchain (2026-12-06) saw the same spec fail on main ca09ddf.
+- Applies to: build, review
+- Source: features/task-statuses (2026-12-06)
+## Azure custom roles: no condition on a built-in role, and one role name per scope 
+- An ABAC delegation condition narrows only the roleAssignments actions; every other action of a built-in role stays unconditioned (Role Based Access Control Administrator also carries `*/read` and `Microsoft.Support/*`). Grant a custom role holding exactly the conditioned actions. Custom role display names are unique per Entra tenant, so a fixed-name role assignable at one subscription breaks the customer's second subscription: name custom roles per scope (or manage AssignableScopes tenant-wide) and say which in the design.
+- Why: patch-service azure-aks-discovery r1 SEC-1 (install tier was Reader-wide), r2 PRAC-1 (second subscription's setup collided).
+- Stacks: azure, terraform, any
+- Applies to: design, review
+- Source: patch-service/features/azure-aks-discovery (2026-12-15)
+## Hand-written adapters to third-party APIs: every documented status, faithful fakes 
+- Handle every documented success code (an upsert of an existing object may answer 204 with no body, whatever `Prefer` asks) and model "already exists" in the fake, not only "created". A probe that turns "no useful answer" into "not found" must whitelist the statuses that mean absence (404, a challenge naming nothing); throttling and outages are ours, or they become INVALID_ARGUMENT that clients never retry.
+- Why: patch-service azure-aks-discovery r1 PRAC-1 (Graph upsert 204 would fail every second connect), API-1 (ARM 429/5xx reported as "subscription not found").
+- Stacks: any
+- Applies to: design, build, review
+- Source: patch-service/features/azure-aks-discovery (2026-12-15)
+## Review customer-run setup against every multi-account case; copied constructs inherit defects 
+- Scripts and Terraform the customer runs are never exercised by fakes: walk them through each multi-account case the spec lists (second account, same tenant/org, reconnect), not only the first connect. A fix that adds a second instance of an existing construct copies its latent defects, so re-check the original's assumptions in the same pass.
+- Why: patch-service azure-aks-discovery r2 PRAC-1 (the discovery role's fixed name had been wrong since round 1; the new install role copied it).
+- Stacks: any
+- Applies to: design, review
+- Source: patch-service/features/azure-aks-discovery (2026-12-15)
+## A UI list that gates other controls needs its own error state 
+- When a fetched list decides what is enabled (available providers, permissions), a failed read must show as a failure with a retry, never as "none offered"; label items unavailable only once the answer has arrived.
+- Why: patch-service azure-aks-discovery r1 UX-1/UI-1 (a 5xx rendered every cloud "Not available").
+- Stacks: typescript, any
+- Applies to: design, build, review
+- Source: patch-service/features/azure-aks-discovery (2026-12-15)
+## Bound "start of the current run" lookups with an index, and plan-check the worst case 
+- A SQL lookup that dates a run (the latest row NOT matching a predicate, scanned backwards with LIMIT 1) costs as much as the run is long when no index covers the predicate, and the longest runs are often the ones the feature exists to catch. Cover the predicate with a partial index and check the plan on the worst case (a long history with no breaking row), not a small fixture. A partial index serves only a query that repeats its predicate: comment the dependency at both sites.
+- Why: patch-service sidecars-unobserved-alarm review r1 major (PRAC-1): an append-only, never-pruned table scanned every 5 minutes; fixed by a partial index (one probe, 0.08 ms over 35k flagged rows).
+- Stacks: any (PostgreSQL)
+- Applies to: design, review
+- Source: patch-service/features/sidecars-unobserved-alarm (2026-12-13)
+## Hand-edited generated files: validate path fields; render-and-compare skew is per value 
+- Once a generated file becomes the hand-edited source of truth, every reader that turns its fields into paths validates them first (or renders first and bails out on failure), so a `..` name can't steer reads or deletions outside the tree.
+- Render-and-compare checks with a template-skew downgrade decide per value whether skew may downgrade: values derived from the hand-edited input always fail; template literals follow the skew rule; renaming a literal other files depend on needs an input-version bump. Key the skew digest on everything that shapes the output (templates plus rendering code, or a manual render-version constant), not on the binary's version.
+- Why: patch-service byor-onboarding-skill revision R review round 4 SEC-1 (a bad product name in hand-edited setup.yaml produced stale-dir items that could lead the coding agent to delete the customer's directories outside `.tetrate`), round 4 PRAC-1/PRAC-2 and round 5 PRAC-1 (skew hid the input-derived podNamespaces rule; the digest ignores the Go rendering code; the settings item's fixed template literals).
+- Stacks: any, go
+- Applies to: design, review
+- Source: patch-service/features/byor-onboarding-skill (2026-12-07)
+## Go: reading untrusted checkouts, MapFS fakes, stray binaries 
+- Read an untrusted checkout through `os.OpenRoot(dir).FS()` plus a reader that stats before opening and accepts only regular files (opening a FIFO blocks), never `os.DirFS`, which follows symlinks out of the tree. Test fakes embedding `fstest.MapFS` that override `Open` must override `Stat` too (MapFS.Stat is promoted, so `fs.Stat` bypasses the fake). `go build ./pkg` from the repo root drops a binary in the cwd; compile-check with `go vet` or `go build -o /dev/null`.
+- Why: patch-service byor-onboarding-skill review r1 SEC-1/PRAC-3 (`os.DirFS` over a customer repo), FX-2 (FIFO), slice 7 (`statFailFS`), a stray `eval` binary at the worktree root.
+- Stacks: go
+- Applies to: build, review
+- Source: patch-service/features/byor-onboarding-skill (2026-12-07)
+## Assert whole safety sentences; trace UI states before calling a branch unreachable 
+- Tests of generated safety or instruction text assert the whole negated/imperative sentence, not a keyword, so inverting the rule fails the test. Before calling a UI branch unreachable, trace loading, error and empty-state values, not only the server contract; keep guards on values that build command strings (no line may start with an empty interpolation).
+- Why: patch-service byor-onboarding-skill review r1 TEST-1; r2 UI-1 rejected as unreachable, reversed in r3.
+- Stacks: any
+- Applies to: build, review
+- Source: patch-service/features/byor-onboarding-skill (2026-12-07)
+
+## Risk triggers
+
+- security: added code uses select title from
+- ux: added code prints output, defines flags or returns user-facing errors

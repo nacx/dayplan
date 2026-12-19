@@ -1,0 +1,35 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-apply-remote",
+  "range": "89dabac7cc6c4f8a887ba052e34a7a6256518fdf..52e000cf55d1eab6700fa37453e0bf207df29006",
+  "full_range": "4c4b86b01aaf2e62955e32705947fb5100b59b75..52e000cf55d1eab6700fa37453e0bf207df29006",
+  "head": "52e000cf55d1eab6700fa37453e0bf207df29006",
+  "stats": {
+    "files": 7,
+    "added": 56,
+    "deleted": 13,
+    "tier": "small"
+  },
+  "triggers": {
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/apply-remote/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/apply-remote/review/round-2/diff.patch"
+}

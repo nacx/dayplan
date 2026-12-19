@@ -238,11 +238,11 @@ Contract stubs name unused parameters `_`. An unexported stub with no caller get
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |---|---|
-| AC-1, AC-2, AC-3, AC-4, AC-6, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-28 | 4 |
-| AC-7, AC-17 | 5 |
-| AC-5 | 5 (acceptance cases); 9 (property generalisation) |
-| AC-18, AC-19, AC-20, AC-21, AC-22, AC-25 | 6 |
-| AC-23, AC-24 | 7 |
-| AC-26 | 8 |
-| AC-27 | 9 |
-| AC-29 | every slice (existing suites stay green); confirmed in 10 |
+| AC-1, AC-2, AC-3, AC-4, AC-6, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-28 | 4 (3ef816f) |
+| AC-5, AC-7, AC-17 | 4 (merge implemented holding/materialisation); slice 5 added the local-write unhold and store tests |
+| AC-22 | already green (reads sort by (day, rank, ID)) |
+| AC-18, AC-19, AC-20, AC-21, AC-24, AC-25, AC-27 (default N) | 6 (4811c5c) |
+| AC-23 | 7 (4ae7313) |
+| AC-26 | 8 (475ead0) |
+| AC-27 (tuned, 1,000 seeds stress) | 9 (ab6753f) |
+| AC-29 | every slice; final toolchain at 89dabac (check, lint, test, e2e 401 passed) |

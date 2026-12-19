@@ -1,0 +1,184 @@
+diff --git a/docs/adr/0033-remote-merge-and-effective-state.md b/docs/adr/0033-remote-merge-and-effective-state.md
+index 5566e6b..9c01bc8 100644
+--- a/docs/adr/0033-remote-merge-and-effective-state.md
++++ b/docs/adr/0033-remote-merge-and-effective-state.md
+@@ -49,7 +49,8 @@ and the core do the merge and keep the effective state, and corrects two stateme
+   `REFERENCES` (migration 0008). The core keeps integrity.
+ - **Clock.**
+   - Received stamps are stored exactly as received, so every replica decides each merge the same
+-    way.
++    way. A stamp whose wall time is outside 1 ms to the end of `domain.LastDay` makes its batch
++    malformed, so a local stamp above any stored one always fits.
+   - The clock advances past received stamps, but never beyond the local wall clock + 24 h.
+   - A local write to a group is stamped above that group's stored stamp (`HLC.TickAbove`), so a
+     local edit always wins over the value it replaces, even when a device with a wrong clock wrote
+diff --git a/internal/core/remote.go b/internal/core/remote.go
+index d43f41e..6c7ea1b 100644
+--- a/internal/core/remote.go
++++ b/internal/core/remote.go
+@@ -54,8 +54,12 @@ type RemoteResult struct {
+ // SyncClient is the origin of the changes merged from replica.
+ func SyncClient(replica string) ClientID { return ClientID("sync:" + replica) }
+ 
+-// maxForeignID bounds the ID of an entity kind this app doesn't know (kept, never interpreted).
+-const maxForeignID = 256
++// maxForeignID bounds the ID of an entity kind this app doesn't know (kept, never interpreted),
++// and maxName the name of an entity kind or group.
++const (
++	maxForeignID = 256
++	maxName      = 64
++)
+ 
+ // ApplyRemote merges a batch of other replicas' group writes
+ // (docs/adr/0033-remote-merge-and-effective-state.md). It validates every write first and fails
+@@ -68,7 +72,7 @@ func (s *Service) ApplyRemote(ctx context.Context, b RemoteBatch) (RemoteResult,
+ 	}
+ 	for i, w := range b.Writes {
+ 		if err := checkWrite(w); err != nil {
+-			return RemoteResult{}, fmt.Errorf("%w: write %d (%s %s %s): %w", ErrInvalid, i, w.Entity, w.ID, w.Group, err)
++			return RemoteResult{}, fmt.Errorf("%w: write %d (%.64s %.256s %.64s): %w", ErrInvalid, i, w.Entity, w.ID, w.Group, err)
+ 		}
+ 	}
+ 	if len(b.Writes) == 0 {
+@@ -171,10 +175,12 @@ func checkWrite(w GroupWrite) error {
+ 	switch {
+ 	case !canonicalUUID(domain.ID(w.Stamp.Replica)):
+ 		return fmt.Errorf("stamp replica must be a canonical UUID")
++	case w.Stamp.Wall <= 0 || w.Stamp.Wall > domain.MaxStampWall:
++		return fmt.Errorf("stamp wall time must be in 1..%d ms", domain.MaxStampWall)
+ 	case w.Version < 1:
+ 		return fmt.Errorf("schema version %d", w.Version)
+-	case w.Entity == "" || w.Group == "":
+-		return fmt.Errorf("missing entity or group")
++	case w.Entity == "" || w.Group == "" || len(w.Entity) > maxName || len(w.Group) > maxName:
++		return fmt.Errorf("entity and group names must have 1..%d bytes", maxName)
+ 	case len(w.Value) > domain.MaxGroupValue:
+ 		return fmt.Errorf("value larger than %d bytes", domain.MaxGroupValue)
+ 	case !json.Valid(w.Value) || !bytes.HasPrefix(w.Value, []byte("{")):
+diff --git a/internal/core/remote_test.go b/internal/core/remote_test.go
+index ab24c48..174c9f2 100644
+--- a/internal/core/remote_test.go
++++ b/internal/core/remote_test.go
+@@ -17,6 +17,7 @@ package core
+ import (
+ 	"context"
+ 	"errors"
++	"math"
+ 	"strings"
+ 	"testing"
+ 
+@@ -49,6 +50,12 @@ func TestCheckWrite(t *testing.T) {
+ 		{"link", w(domain.EntityLink, taskA+"/"+taskB, domain.GroupLink, `{"present":true,"kind":"blocks","prereq":"`+taskA+`"}`), true},
+ 		{"stamp replica not a UUID", func() GroupWrite { x := ok; x.Stamp.Replica = "r1"; return x }(), false},
+ 		{"no stamp replica", func() GroupWrite { x := ok; x.Stamp.Replica = ""; return x }(), false},
++		{"stamp wall at the int64 limit", func() GroupWrite { x := ok; x.Stamp.Wall, x.Stamp.Counter = math.MaxInt64, math.MaxUint32; return x }(), false},
++		{"stamp wall past MaxStampWall", func() GroupWrite { x := ok; x.Stamp.Wall = domain.MaxStampWall + 1; return x }(), false},
++		{"stamp wall at MaxStampWall", func() GroupWrite { x := ok; x.Stamp.Wall = domain.MaxStampWall; return x }(), true},
++		{"zero stamp wall", func() GroupWrite { x := ok; x.Stamp.Wall = 0; return x }(), false},
++		{"long group name", w(domain.EntityTask, taskA, domain.Group(strings.Repeat("g", maxName+1)), `{}`), false},
++		{"long entity name", w(domain.Entity(strings.Repeat("e", maxName+1)), "x", "name", `{}`), false},
+ 		{"version 0", func() GroupWrite { x := ok; x.Version = 0; return x }(), false},
+ 		{"task ID not a UUID", w(domain.EntityTask, "a", domain.GroupTitle, `{"title":"a"}`), false},
+ 		{"upper-case task ID", w(domain.EntityTask, strings.ToUpper(taskA), domain.GroupTitle, `{"title":"a"}`), false},
+diff --git a/internal/core/series.go b/internal/core/series.go
+index 3d41ec8..0216b9c 100644
+--- a/internal/core/series.go
++++ b/internal/core/series.go
+@@ -396,7 +396,8 @@ func (s *Service) checkSeries(st step) error {
+ 	// (docs/adr/0033-remote-merge-and-effective-state.md): each rule is judged per task or series.
+ 	for id, t := range st.after {
+ 		if t != nil && t.ParentID != "" && t.SeriesID != "" && active(t.SeriesID) {
+-			if cur, ok := s.tasks[id]; ok && cur.ParentID != "" && cur.SeriesID == t.SeriesID && seriesActive(s.series, t.SeriesID) {
++			_, activeNow := s.series.active(t.SeriesID)
++			if cur, ok := s.tasks[id]; ok && cur.ParentID != "" && cur.SeriesID == t.SeriesID && activeNow {
+ 				continue
+ 			}
+ 			return fmt.Errorf("%w: task %q of a repeating series can't be a subtask", ErrPrecondition, id)
+@@ -476,9 +477,3 @@ func openViolation(id, openID domain.ID, open domain.Task, live bool) error {
+ 	}
+ 	return nil
+ }
+-
+-// seriesActive reports whether series id is active in x.
+-func seriesActive(x seriesIndex, id domain.ID) bool {
+-	_, ok := x.active(id)
+-	return ok
+-}
+diff --git a/internal/domain/sync.go b/internal/domain/sync.go
+index e55ce77..ca43acd 100644
+--- a/internal/domain/sync.go
++++ b/internal/domain/sync.go
+@@ -45,6 +45,11 @@ func (s Stamp) Compare(o Stamp) int {
+ // can't drag every replica's stamps years ahead.
+ const MaxSkew = 24 * time.Hour
+ 
++// MaxStampWall is the latest wall time a stamp may carry: the end of LastDay, in Unix
++// milliseconds. A received stamp past it is malformed, so local stamps above a stored one never
++// run out of room (docs/adr/0033-remote-merge-and-effective-state.md).
++var MaxStampWall = time.Date(LastDay.Year, LastDay.Month, LastDay.Day, 23, 59, 59, 999_000_000, time.UTC).UnixMilli()
++
+ // HLC is a hybrid logical clock (ADR 0029). It is a value: Tick and Receive return the next
+ // state, so a caller adopts it only once the writes it stamped are committed.
+ type HLC struct{ last Stamp }
+@@ -95,6 +100,11 @@ func (c HLC) TickAbove(now time.Time, floor Stamp) (HLC, Stamp) {
+ 	st = Stamp{Wall: floor.Wall, Counter: floor.Counter + 1, Replica: c.last.Replica}
+ 	if floor.Counter == math.MaxUint32 {
+ 		st.Wall, st.Counter = floor.Wall+1, 0
++		if floor.Wall == math.MaxInt64 {
++			// Saturate rather than wrap below the floor. Received stamps are bounded by
++			// MaxStampWall, so only a corrupt stored stamp gets here.
++			st.Wall, st.Counter = math.MaxInt64, math.MaxUint32
++		}
+ 	}
+ 	return c.adopt(st, now), st
+ }
+diff --git a/internal/domain/sync_test.go b/internal/domain/sync_test.go
+index 9d5aeef..b7b0f82 100644
+--- a/internal/domain/sync_test.go
++++ b/internal/domain/sync_test.go
+@@ -270,3 +270,20 @@ func TestPairID(t *testing.T) {
+ 		t.Errorf("PairID = %q", got)
+ 	}
+ }
++
++// A floor at the very top of the stamp range saturates instead of wrapping below it, and a floor
++// at MaxStampWall still leaves room (apply-remote review r1 FX-1).
++func TestHLCTickAboveNeverWraps(t *testing.T) {
++	top := Stamp{Wall: math.MaxInt64, Counter: math.MaxUint32, Replica: "a"}
++	_, got := NewHLC("m", Stamp{}).TickAbove(hlcNow, top)
++	if got.Wall != math.MaxInt64 || got.Counter != math.MaxUint32 {
++		t.Errorf("TickAbove at the top = %+v, want saturated at (MaxInt64, MaxUint32)", got)
++	}
++	bound := Stamp{Wall: MaxStampWall, Counter: math.MaxUint32, Replica: "a"}
++	if _, got := NewHLC("m", Stamp{}).TickAbove(hlcNow, bound); got.Compare(bound) <= 0 {
++		t.Errorf("TickAbove(%+v) = %+v, want above it", bound, got)
++	}
++	if MaxStampWall <= 0 || MaxStampWall >= math.MaxInt64/2 {
++		t.Errorf("MaxStampWall = %d, want a far-future bound well below MaxInt64", MaxStampWall)
++	}
++}
+diff --git a/test/acceptance/apply-remote/merge_test.go b/test/acceptance/apply-remote/merge_test.go
+index 7a1a893..e54290d 100644
+--- a/test/acceptance/apply-remote/merge_test.go
++++ b/test/acceptance/apply-remote/merge_test.go
+@@ -17,6 +17,7 @@ package applyremote_test
+ import (
+ 	"errors"
+ 	"fmt"
++	"math"
+ 	"slices"
+ 	"strings"
+ 	"testing"
+@@ -202,6 +203,12 @@ func TestAC16_MalformedBatchIsRejectedWhole(t *testing.T) {
+ 		{"undecodable value", rawWrite(domain.EntityTask, tk.GetId(), domain.GroupNotes, `{"notes":`, domain.GroupSchemaV1, stampAt(time.Minute))},
+ 		{"missing ID", titleWrite("", "No ID", stampAt(time.Minute))},
+ 		{"title over the API limit", titleWrite(tk.GetId(), strings.Repeat("x", domain.MaxTitleLen+1), stampAt(2*time.Minute))},
++		// Review r1 FX-1: a stamp at the int64 limit would make the next local write's stamp wrap.
++		{"stamp at the int64 limit", func() core.GroupWrite {
++			w := titleWrite(tk.GetId(), "Far", stampAt(time.Minute))
++			w.Stamp.Wall, w.Stamp.Counter = math.MaxInt64, math.MaxUint32
++			return w
++		}()},
+ 	} {
+ 		t.Run(tt.name, func(t *testing.T) {
+ 			tasks, rev := view(t, c), revision(t, c)

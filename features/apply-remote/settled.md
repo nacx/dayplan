@@ -15,3 +15,5 @@
 - [design] Undo of a delete still fails on a link cycle (ADR 0018 unchanged there); generate's final pass writes cycle-closing revived links as absent (AC-26).
 - [design] Mixed-version limit accepted: registers converge, effective state can differ while a v>1 value wins a known group; AC-27 generates v1 only.
 - [plan] Plan approved (13 slices); build and review stay in LEAN mode (user declined the full-mode recommendation).
+- [build] AC-21 amended: two tasks converge on the newer link (pair register); a 3+ cycle drops its newest link. AC-23 series case narrowed to rename X / edit S / complete S; AC-1 'GetTask' → reads (test-writer report, user approved).
+- [review] r2 SEC-1/FX-1: no finite stamp bound can accept every stamp issued above an accepted one; one validity rule (domain.ValidStamp: wall 1..end of 9999) for received and issued stamps, and a local write whose stamp would be invalid is refused with FAILED_PRECONDITION (no divergence; worst case a field planted at the limit can't be edited) — user decision.

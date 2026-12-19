@@ -109,7 +109,7 @@ outbox, registers and clock through the store port. A "replica" is a full stack 
 its own database and replica ID.
 
 - **AC-1** Newer remote write wins
-  Given task T titled "a" on replica R1, When R1 applies a remote `title` write "b" for T with a higher stamp, Then `GetTask(T)` shows "b" and every other field of T is unchanged.
+  Given task T titled "a" on replica R1, When R1 applies a remote `title` write "b" for T with a higher stamp, Then reads of T show "b" and every other field of T is unchanged.
 - **AC-2** Older or duplicate write is ignored
   Given T's title stamp S on R1, When R1 applies a `title` write with a stamp ≤ S (older, or the exact write again), Then T keeps its title, the revision is unchanged and no `WatchChanges` event is published.
 - **AC-3** Concurrent edits to different groups both survive
@@ -149,11 +149,11 @@ its own database and replica ID.
 - **AC-20** Parent that isn't live or is on another day is ignored
   Given P with subtask C on R1 and R2, When R1 deletes P while R2 adds subtask D under P (or R1 moves P to another day while R2 adds D), and they exchange, Then D shows top-level on its own day on both replicas.
 - **AC-21** Blocks-link cycle normalizes
-  Given A, B (and C) on R1 and R2, When R1 links A blocks B and R2 links B blocks A (or a three-task cycle across replicas), and they exchange, Then on both replicas the newest link of the cycle is absent from every read, the rest are present, and blocked states follow the remaining links.
+  Given A, B, C on R1 and R2, When R1 links A blocks B and B blocks C and R2 links C blocks A offline, and they exchange, Then on both replicas the newest link of the cycle is absent from every read, the rest are present, and blocked states follow the remaining links. (Two tasks can't form a cycle: a link's register is the unordered pair, so "A blocks B" and "B blocks A" written concurrently converge on the newer one, which both replicas show. Amended at build.)
 - **AC-22** Rank ties sort by ID
   Given two tasks on the same day and parent with equal ranks after a merge, Then `ListTasks` orders them by ID on every replica.
 - **AC-23** Merged violations don't block commands
-  Given a merge left a done parent P with an open subtask C (or two open occurrences of a series), When the user renames P, edits C, completes C, or reopens P, Then each command succeeds. P stays shown as done with the open subtask until one of those commands resolves it. Moving P to another day (C carried) also succeeds. Nesting another open task under a different done parent still fails with FAILED_PRECONDITION.
+  Given a merge left a done parent P with an open subtask C , When the user renames P, edits C, completes C, or reopens P, Then each command succeeds. P stays shown as done with the open subtask until one of those commands resolves it. Moving P to another day (C carried) also succeeds. Nesting another open task under a different done parent still fails with FAILED_PRECONDITION. With two open occurrences X and S of one series, renaming X, editing S and completing S succeed, and both stay open until then. (Series case narrowed at build: completing the older occurrence is not specified.)
 - **AC-24** A local write stores the effective value
   Given AC-18's state on R1, where A's parent is ignored, When the user renames A on R1, Then R1's outbox holds a `position` write for A with no parent, as well as the `title` write. After exchange, both replicas show A top-level whatever happens to B later.
 - **AC-25** Effective state is stable across restarts and never written

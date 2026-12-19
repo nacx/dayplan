@@ -1,0 +1,198 @@
+diff --git a/docs/adr/0033-remote-merge-and-effective-state.md b/docs/adr/0033-remote-merge-and-effective-state.md
+index 9c01bc8..7b16172 100644
+--- a/docs/adr/0033-remote-merge-and-effective-state.md
++++ b/docs/adr/0033-remote-merge-and-effective-state.md
+@@ -49,8 +49,11 @@ and the core do the merge and keep the effective state, and corrects two stateme
+   `REFERENCES` (migration 0008). The core keeps integrity.
+ - **Clock.**
+   - Received stamps are stored exactly as received, so every replica decides each merge the same
+-    way. A stamp whose wall time is outside 1 ms to the end of `domain.LastDay` makes its batch
+-    malformed, so a local stamp above any stored one always fits.
++    way. One validity rule holds for received and issued stamps (`domain.ValidStamp`: wall time
++    from 1 ms to the end of `domain.LastDay`): a received stamp outside it makes its batch
++    malformed, and a local write whose stamp above the stored one would fall outside it (another
++    device wrote that register at the very limit) is refused with a failed precondition, so a
++    replica never issues a stamp its peers would reject and registers never split.
+   - The clock advances past received stamps, but never beyond the local wall clock + 24 h.
+   - A local write to a group is stamped above that group's stored stamp (`HLC.TickAbove`), so a
+     local edit always wins over the value it replaces, even when a device with a wrong clock wrote
+diff --git a/internal/core/remote.go b/internal/core/remote.go
+index 6c7ea1b..6b75fb4 100644
+--- a/internal/core/remote.go
++++ b/internal/core/remote.go
+@@ -175,7 +175,7 @@ func checkWrite(w GroupWrite) error {
+ 	switch {
+ 	case !canonicalUUID(domain.ID(w.Stamp.Replica)):
+ 		return fmt.Errorf("stamp replica must be a canonical UUID")
+-	case w.Stamp.Wall <= 0 || w.Stamp.Wall > domain.MaxStampWall:
++	case !domain.ValidStamp(w.Stamp):
+ 		return fmt.Errorf("stamp wall time must be in 1..%d ms", domain.MaxStampWall)
+ 	case w.Version < 1:
+ 		return fmt.Errorf("schema version %d", w.Version)
+diff --git a/internal/core/remote_test.go b/internal/core/remote_test.go
+index 174c9f2..cded3a5 100644
+--- a/internal/core/remote_test.go
++++ b/internal/core/remote_test.go
+@@ -107,3 +107,18 @@ func TestSyncClient(t *testing.T) {
+ 		t.Errorf("SyncClient = %q", got)
+ 	}
+ }
++
++// The stamp a replica issues above the highest stamp it accepted from a peer passes the peers'
++// checkWrite in turn, unless it would be past the limit, which the store refuses to issue (r2).
++func TestIssuedStampPassesCheckWrite(t *testing.T) {
++	task := domain.Task{ID: taskA, Day: domain.NewDay(2026, 12, 1), Rank: "m", Title: "a"}
++	floor := domain.Stamp{Wall: domain.MaxStampWall, Counter: math.MaxUint32 - 1, Replica: replicaA}
++	w := GroupWrite{Entity: domain.EntityTask, ID: taskA, Group: domain.GroupTitle, Value: domain.TaskGroupsV1(task, true)[domain.GroupTitle], Version: 1, Stamp: floor}
++	if err := checkWrite(w); err != nil {
++		t.Fatalf("fixture: the floor write is rejected: %v", err)
++	}
++	_, w.Stamp = domain.NewHLC(replicaA, domain.Stamp{}).TickAbove(now, floor)
++	if err := checkWrite(w); err != nil {
++		t.Errorf("the stamp issued above %+v (%+v) fails a peer's checkWrite: %v", floor, w.Stamp, err)
++	}
++}
+diff --git a/internal/domain/sync.go b/internal/domain/sync.go
+index ca43acd..5547749 100644
+--- a/internal/domain/sync.go
++++ b/internal/domain/sync.go
+@@ -46,10 +46,15 @@ func (s Stamp) Compare(o Stamp) int {
+ const MaxSkew = 24 * time.Hour
+ 
+ // MaxStampWall is the latest wall time a stamp may carry: the end of LastDay, in Unix
+-// milliseconds. A received stamp past it is malformed, so local stamps above a stored one never
+-// run out of room (docs/adr/0033-remote-merge-and-effective-state.md).
++// milliseconds (docs/adr/0033-remote-merge-and-effective-state.md).
+ var MaxStampWall = time.Date(LastDay.Year, LastDay.Month, LastDay.Day, 23, 59, 59, 999_000_000, time.UTC).UnixMilli()
+ 
++// ValidStamp reports whether s may be stored and sent: its wall time is in 1..MaxStampWall. One
++// rule for received and issued stamps: a replica never issues a stamp its peers would reject, so a
++// local write whose stamp above a stored one would be invalid (another device wrote that register
++// at the very limit) is refused instead of splitting the register across replicas.
++func ValidStamp(s Stamp) bool { return s.Wall > 0 && s.Wall <= MaxStampWall }
++
+ // HLC is a hybrid logical clock (ADR 0029). It is a value: Tick and Receive return the next
+ // state, so a caller adopts it only once the writes it stamped are committed.
+ type HLC struct{ last Stamp }
+diff --git a/internal/domain/sync_test.go b/internal/domain/sync_test.go
+index b7b0f82..739763d 100644
+--- a/internal/domain/sync_test.go
++++ b/internal/domain/sync_test.go
+@@ -287,3 +287,33 @@ func TestHLCTickAboveNeverWraps(t *testing.T) {
+ 		t.Errorf("MaxStampWall = %d, want a far-future bound well below MaxInt64", MaxStampWall)
+ 	}
+ }
++
++// One rule for received and issued stamps: a stamp issued above the highest valid one is invalid
++// (the caller refuses the write); one issued above any lower valid stamp is valid (review r2).
++func TestValidStampRoundTrip(t *testing.T) {
++	for _, tt := range []struct {
++		floor Stamp
++		valid bool // whether the stamp TickAbove issues above floor is valid
++	}{
++		{Stamp{Wall: MaxStampWall, Counter: math.MaxUint32 - 1, Replica: "a"}, true},
++		{Stamp{Wall: MaxStampWall - 1, Counter: math.MaxUint32, Replica: "a"}, true},
++		{Stamp{Wall: MaxStampWall, Counter: math.MaxUint32, Replica: "a"}, false},
++		{Stamp{Wall: 1, Replica: "a"}, true},
++	} {
++		if !ValidStamp(tt.floor) {
++			t.Fatalf("floor %+v is not valid", tt.floor)
++		}
++		_, got := NewHLC("m", Stamp{}).TickAbove(hlcNow, tt.floor)
++		if got.Compare(tt.floor) <= 0 {
++			t.Errorf("TickAbove(%+v) = %+v, not above it", tt.floor, got)
++		}
++		if ValidStamp(got) != tt.valid {
++			t.Errorf("TickAbove(%+v) = %+v, valid %v, want %v", tt.floor, got, ValidStamp(got), tt.valid)
++		}
++	}
++	for _, s := range []Stamp{{Wall: 0}, {Wall: -1}, {Wall: MaxStampWall + 1}, {Wall: math.MaxInt64}} {
++		if ValidStamp(s) {
++			t.Errorf("ValidStamp(%+v) = true", s)
++		}
++	}
++}
+diff --git a/internal/store/sqlite/sync.go b/internal/store/sqlite/sync.go
+index 4604bee..55ebe6f 100644
+--- a/internal/store/sqlite/sync.go
++++ b/internal/store/sqlite/sync.go
+@@ -79,8 +79,14 @@ func (r *recorder) record(ctx context.Context, e domain.Entity, id string, g dom
+ 	if err != nil {
+ 		return err
+ 	}
+-	var st domain.Stamp
+-	r.clock, st = r.clock.TickAbove(r.now, floor)
++	clock, st := r.clock.TickAbove(r.now, floor)
++	if !domain.ValidStamp(st) {
++		// Another device wrote this register at the very limit of the stamp range: a stamp above
++		// it would be rejected by every peer, so the write is refused (ADR 0033).
++		return fmt.Errorf("%w: %s %s %s was written by another device with a time past year 9999; it can't be changed",
++			core.ErrPrecondition, e, id, g)
++	}
++	r.clock = clock
+ 	r.written = true
+ 	if r.stamps == nil {
+ 		r.stamps = core.Stamps{}
+diff --git a/internal/store/sqlite/sync_test.go b/internal/store/sqlite/sync_test.go
+index f8fb08e..bbeda2c 100644
+--- a/internal/store/sqlite/sync_test.go
++++ b/internal/store/sqlite/sync_test.go
+@@ -19,6 +19,7 @@ import (
+ 	"database/sql"
+ 	"errors"
+ 	"maps"
++	"math"
+ 	"path/filepath"
+ 	"slices"
+ 	"testing"
+@@ -626,3 +627,50 @@ func TestDeleteUsesStoreClock(t *testing.T) {
+ 		t.Errorf("deleted_at = %d, want the store clock's %d", deleted, syncNow.UnixMilli())
+ 	}
+ }
++
++// A register another device wrote at the very limit of the stamp range can't be changed locally:
++// any stamp above it would be invalid for every peer, so the write is refused whole (review r2).
++func TestApplyRefusesStampPastTheLimit(t *testing.T) {
++	ctx := context.Background()
++	s, _, _ := openSync(t)
++	a := syncTask("a")
++	apply(t, s, core.Mutation{Insert: []domain.Task{a}})
++	top := domain.Stamp{Wall: domain.MaxStampWall, Counter: math.MaxUint32, Replica: "zzzz"}
++	if err := s.inTx(ctx, func(tx *sql.Tx) error {
++		return putStamp(ctx, tx, domain.EntityTask, "a", domain.GroupTitle, top)
++	}); err != nil {
++		t.Fatal(err)
++	}
++	ackAll(t, s)
++	clock := s.LastStamp()
++	renamed := a
++	renamed.Title, renamed.Notes = "renamed", "notes"
++	if _, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{renamed}}); !errors.Is(err, core.ErrPrecondition) {
++		t.Fatalf("Apply = %v, want ErrPrecondition", err)
++	}
++	if ws := outbox(t, s); len(ws) != 0 {
++		t.Errorf("a refused write queued %v", groupsOf(ws))
++	}
++	if s.LastStamp() != clock {
++		t.Errorf("clock moved to %+v, want %+v", s.LastStamp(), clock)
++	}
++	var title string
++	if err := s.db.QueryRow("SELECT title FROM tasks WHERE id = 'a'").Scan(&title); err != nil || title != a.Title {
++		t.Errorf("title %q (%v), want the stored %q", title, err, a.Title)
++	}
++	// One step below the limit still leaves room: the write goes through with a valid stamp.
++	below := top
++	below.Counter--
++	if err := s.inTx(ctx, func(tx *sql.Tx) error {
++		return putStamp(ctx, tx, domain.EntityTask, "a", domain.GroupTitle, below)
++	}); err != nil {
++		t.Fatal(err)
++	}
++	stamps, err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{renamed}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if st := stamps[core.GroupKey{Entity: domain.EntityTask, ID: "a", Group: domain.GroupTitle}]; !domain.ValidStamp(st) || st.Compare(below) <= 0 {
++		t.Errorf("title stamped %+v, want valid and above %+v", st, below)
++	}
++}

@@ -5,13 +5,13 @@ source: ADR 0029 (docs/adr/0029-sync-model.md), mobile roadmap feature 3
 size: large
 max_rounds: 5
 mode: lean
-phase: plan
+phase: learn
 gates: { spec: approved, design: approved, plan: approved }
 branch: apply-remote
 target: mobile
 base: 4c4b86b01aaf2e62955e32705947fb5100b59b75
 slice:
-review_round: 0
+review_round: 3
 pr:
 created: 2026-12-19
 updated: 2026-12-19
@@ -23,3 +23,9 @@ updated: 2026-12-19
 - 2026-12-19 spec: approved (29 ACs, lean mode); clock-clamp divergence found and fixed by per-group floor
 - 2026-12-19 design: approved after 2 critique passes (19 findings fixed); 6 spec revisions applied
 - 2026-12-19 plan: approved (13 slices, lean)
+- 2026-12-19 build: base in sync with origin/mobile 4c4b86b; build starts
+- 2026-12-19 build: slice 0 contracts c4facaf; test-writer launched
+- 2026-12-19 build: all 13 slices committed (c4facaf..89dabac) + acceptance tests 534e9d4; full toolchain green; e2e 401 passed
+- 2026-12-19 review: r1 FIX (combined + security + ux): FX-1 bound remote stamps; 6 minors deferred
+- 2026-12-19 review: r2 FIX (stamp bound round trip); user chose refusing the local write at the limit
+- 2026-12-19 review: r3 DONE (3 rounds, lean); final e2e 401 passed; 7 minors deferred
