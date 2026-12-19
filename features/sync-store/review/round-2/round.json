@@ -1,0 +1,35 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-sync-store",
+  "range": "aa628b787693188475164d5cf02becf1c7f123a9..585774af61d68529045d5419fffabc9cb3964472",
+  "full_range": "186dc017bf1b0ae7d6fdf80da712024251188caa..585774af61d68529045d5419fffabc9cb3964472",
+  "head": "585774af61d68529045d5419fffabc9cb3964472",
+  "stats": {
+    "files": 4,
+    "added": 63,
+    "deleted": 7,
+    "tier": "small"
+  },
+  "triggers": {
+    "security": [
+      "added code uses .exec(, select count(*) from, select title from"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "added code uses .exec(, select count(*) from, select title from"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/sync-store/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/sync-store/review/round-2/diff.patch"
+}

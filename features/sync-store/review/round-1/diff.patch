@@ -1,0 +1,3943 @@
+diff --git a/docs/adr/0029-sync-model.md b/docs/adr/0029-sync-model.md
+index c23e600..bd68d32 100644
+--- a/docs/adr/0029-sync-model.md
++++ b/docs/adr/0029-sync-model.md
+@@ -16,7 +16,8 @@
+ 
+ # 29. Sync model: per-field last-writer-wins replicas, normalized on read
+ 
+-**Status:** accepted (2026-12-18); amends [0002](0002-local-sqlite-store.md),
++**Status:** accepted (2026-12-18); refined by [0032](0032-sync-store-records.md) (group
++values, store records; the task `alive` value carries `created_at`); amends [0002](0002-local-sqlite-store.md),
+ [0009](0009-in-memory-graph-write-through.md), [0013](0013-undo-steps.md),
+ [0018](0018-task-links.md) and [0022](0022-recurring-series.md)
+ 
+diff --git a/docs/adr/0032-sync-store-records.md b/docs/adr/0032-sync-store-records.md
+new file mode 100644
+index 0000000..1aab567
+--- /dev/null
++++ b/docs/adr/0032-sync-store-records.md
+@@ -0,0 +1,66 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++# 32. Sync records in the store: stamps, outbox, tombstones and group values
++
++**Status:** accepted (2026-12-19); refines [0029](0029-sync-model.md) (and amends its group table:
++the task `alive` value carries `created_at`), builds on [0002](0002-local-sqlite-store.md)
++
++**Context.** ADR 0029 makes each install a replica that keeps a stamp per field group, writes every
++group change to an outbox in the same transaction as the mutation, and keeps tombstones instead of
++deleting links, series and reminders. It leaves open where that bookkeeping lives, how group values
++are encoded for other replicas, and how an existing database joins. The core writes through one
++port, `Store.Apply(Mutation)`, whose mutation carries whole entities after the change, not what
++changed. Group values leave the device (ADR 0030) and outlive the app version that wrote them.
++
++**Decision.**
++- **The store records group writes.** Inside `Apply`'s transaction, the SQLite store folds the
++  mutation into one final state per entity, reads each entity's stored row, and compares old and
++  new values per group. Only groups whose value changed get a new stamp and an outbox entry; a new
++  entity records all its groups. The core and its write path are unchanged, and the port gains
++  `Outbox(limit)` and `AckOutbox(upTo)`.
++- **The clock is a domain value.** `domain.HLC` returns its next state instead of mutating, so the
++  store adopts it only after the transaction commits. Its state (replica ID, last stamp) lives in
++  `sync_replica`; stamps live in `sync_stamps`, keyed by (entity, ID, group).
++- **Group values are a domain contract.** Each group's value is a canonical JSON object written by
++  frozen, versioned domain functions (`domain.TaskGroupsV1` and siblings, schema version 1), so
++  comparing bytes compares values and the core can read them later. A new schema adds new functions
++  and a version; it never edits the old ones. Link entities are identified by their unordered pair,
++  `"<Lo>/<Hi>"`, with the prerequisite inside the value. The task `alive` value carries the
++  immutable `created_at`, which a replica needs to materialise a task and which never causes a write.
++- **The outbox keeps the newest pending write per group.** A newer write replaces the pending one
++  and takes a fresh, never-reused sequence number, so acknowledging what was read never removes a
++  write made after it. The outbox stays bounded by the size of the state while no device is paired.
++- **Tombstones are a `present` flag** on links, reminders and series. Loads skip them, so the API
++  behaves as before.
++- **A migration may run a Go step** in its transaction, after its SQL. Migration 0007 uses it to
++  create the replica and queue every existing group, so the first sync publishes the whole state.
++  Such a step is frozen like the SQL: it reads with its own column lists for its schema version and
++  encodes with versioned functions.
++
++**Alternatives.**
++- *The core computes changed groups* (the mutation carries before-states): splits the sync rules
++  between core and store, and the store still needs the diff for the migration and remote merges.
++- *Stamp columns on every table:* dozens of columns, a different shape per entity.
++- *Seeding in SQL:* a second encoder that must match the Go one byte for byte.
++- *Protobuf values:* the store can't import the API; a sync proto belongs with the transport, and
++  the schema version lets a later version switch.
++- *An append-only outbox:* grows without bound while no device is paired; history isn't used by the merge.
++
++**Consequences.**
++- Every write reads each written row once more, and each changed group adds a stamp upsert and an
++  outbox replace; a store benchmark watches the cost.
++- After the upgrade the outbox holds one entry per group of every entity, soft-deleted tasks included.
++- Tombstones are never collected yet (ADR 0029).
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 9eb0724..f2eaf4a 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -61,7 +61,7 @@ Each seam has one implementation today; the interface exists because a second is
+ |---|---|---|---|
+ | Consumers → app | `dayplan.v1.PlannerService` | Connect handler inside the Wails asset server | the same handler on a real HTTP server (phone/web UI, CLI, REST via Vanguard) |
+ | Adapter → core | `core.Planner` | `core.Service` | — |
+-| Core → persistence | `core.Store` | SQLite | sync-capable or remote store |
++| Core → persistence | `core.Store` (incl. the sync outbox) | SQLite, sync-capable (ADR 0032) | remote store |
+ | Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
+ | Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |
+ | Core → consumers (due reminders) | `Planner.WatchReminders` → `DueReminder` | streamed by `WatchReminders`; read by `notify` | same |
+@@ -110,7 +110,18 @@ Each seam has one implementation today; the interface exists because a second is
+ task is deleted (ADR 0024). `task_links`: `from_id` (the prerequisite), `to_id` (the dependent), `kind`
+ (`blocks` hard, `depends_on` soft); at most one link per unordered pair of tasks (ADR 0018).
+ `series`: `id`, the rule (`cadence`, `weekdays`, `n`, `day_of_month`), `anchor_day` and `open_id`
+-(the open occurrence); a stop deletes the row and its tasks keep `series_id` (ADR 0022).
++(the open occurrence); a stop leaves a tombstone and its tasks keep `series_id` (ADR 0022).
++
++**Sync records** (ADR 0029, 0032). `task_links`, `reminders` and `series` carry `present`: unlinking,
++consuming or clearing a reminder and stopping a series set it to 0 instead of deleting the row,
++and loads skip those tombstones. `sync_replica` holds this install's random replica ID and its
++hybrid logical clock; `sync_stamps` the stamp of every field group's last write; `sync_outbox` the
++newest pending write per group (entity, ID, group, JSON value, schema version, stamp) until sync
++acknowledges it. `Store.Apply` records them in the mutation's transaction: it reads every entity
++it touches before and after writing, and stamps only the groups whose value changed. Group
++values are encoded by the frozen, versioned `domain.…GroupsV1` functions. A migration may run a
++Go seed step in its transaction (0007 creates the replica and queues every existing group); a
++shipped seed is frozen like its SQL.
+ 
+ Rules (in `domain` and `core`, unit-tested):
+ - **Carry-over.** Unfinished tasks from past days show on today until done (`domain.Task.InRange`).
+diff --git a/internal/adapter/connectapi/bench_test.go b/internal/adapter/connectapi/bench_test.go
+index 81bca67..ac587dc 100644
+--- a/internal/adapter/connectapi/bench_test.go
++++ b/internal/adapter/connectapi/bench_test.go
+@@ -49,6 +49,8 @@ func (nopStore) Apply(context.Context, core.Mutation) error               { retu
+ func (nopStore) LoadLinks(context.Context) ([]domain.Link, error)         { return nil, nil }
+ func (nopStore) LoadReminders(context.Context) ([]domain.Reminder, error) { return nil, nil }
+ func (s nopStore) LoadSeries(context.Context) ([]domain.Series, error)    { return s.series, nil }
++func (nopStore) Outbox(context.Context, int) ([]core.GroupWrite, error)   { return nil, nil }
++func (nopStore) AckOutbox(context.Context, uint64) error                  { return nil }
+ 
+ // benchNow is the benchmarks' clock; benchHandler spreads its tasks around its day.
+ var benchNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
+diff --git a/internal/core/core.go b/internal/core/core.go
+index 8ec37ce..bdf1a09 100644
+--- a/internal/core/core.go
++++ b/internal/core/core.go
+@@ -514,21 +514,52 @@ type ChangeEvent struct {
+ 	RemovedSeries []domain.ID
+ }
+ 
+-// Store persists tasks. The core keeps the whole task graph in memory, so the store is only
+-// read once, at startup, and written through on every command.
+-// See docs/adr/0009-in-memory-graph-write-through.md.
++// Store persists tasks. The core keeps the whole task graph in memory, so the store's data is
++// only read once, at startup, and written through on every command
++// (docs/adr/0009-in-memory-graph-write-through.md). The store also records every write as field
++// group writes in an outbox, read and acknowledged at runtime by sync
++// (docs/adr/0029-sync-model.md, docs/adr/0032-sync-store-records.md).
++//
++// Apply assumes one serialised writer: Service.apply calls it under Service.mu.
+ type Store interface {
+ 	// Load returns every live task.
+ 	Load(ctx context.Context) ([]domain.Task, error)
+ 	// LoadLinks returns every stored link, whatever the state of its tasks (links of deleted
+-	// tasks are kept, so undoing the delete restores them).
++	// tasks are kept, so undoing the delete restores them). Unlinked pairs (tombstones) are
++	// skipped.
+ 	LoadLinks(ctx context.Context) ([]domain.Link, error)
+-	// LoadReminders returns every stored reminder, including those of deleted tasks.
++	// LoadReminders returns every stored reminder, including those of deleted tasks. Consumed
++	// and cleared reminders (tombstones) are skipped.
+ 	LoadReminders(ctx context.Context) ([]domain.Reminder, error)
+-	// LoadSeries returns every stored series.
++	// LoadSeries returns every stored series. Stopped series (tombstones) are skipped.
+ 	LoadSeries(ctx context.Context) ([]domain.Series, error)
+-	// Apply persists a mutation atomically.
++	// Apply persists a mutation atomically, with the group writes it makes (stamps and
++	// outbox entries for every field group whose value changed).
+ 	Apply(ctx context.Context, m Mutation) error
++	// Outbox returns up to limit (> 0) pending group writes in increasing Seq order. Reading
++	// doesn't remove them. A limit <= 0 is an error wrapping ErrInvalid.
++	Outbox(ctx context.Context, limit int) ([]GroupWrite, error)
++	// AckOutbox removes the pending group writes with Seq <= upTo. A write that replaced one of
++	// them after it was read has a higher Seq and stays.
++	AckOutbox(ctx context.Context, upTo uint64) error
++}
++
++// GroupWrite is one field group's latest local write, pending in the outbox (ADR 0029, 0032).
++// The outbox keeps one pending write per (Entity, ID, Group): a newer write replaces it with a
++// higher Seq.
++type GroupWrite struct {
++	// Seq orders pending writes; it increases with every write and is never reused.
++	Seq    uint64
++	Entity domain.Entity
++	// ID is the task or series ID, the task ID for a reminder, or domain.PairID for a link.
++	ID    string
++	Group domain.Group
++	// Value is the group's value as a JSON object of schema Version (domain.TaskGroupsV1 and
++	// siblings).
++	Value   []byte
++	Version int
++	// Stamp is the write's stamp; Stamp.Replica is the writing replica.
++	Stamp domain.Stamp
+ }
+ 
+ // Mutation is a set of changes that must be persisted atomically.
+@@ -540,17 +571,18 @@ type Mutation struct {
+ 	Remove []domain.ID
+ 	// LinkUpsert stores links, each replacing any link on the same domain.Pair.
+ 	LinkUpsert []domain.Link
+-	// LinkRemove deletes the link on each pair; an absent link is not an error. Removes are
+-	// applied before upserts.
++	// LinkRemove unlinks each pair, leaving a tombstone; an absent link is not an error.
++	// Removes are applied before upserts.
+ 	LinkRemove []domain.Pair
+ 	// ReminderUpsert stores reminders, each replacing the task's reminder.
+ 	ReminderUpsert []domain.Reminder
+-	// ReminderRemove deletes the reminder of each task; an absent reminder is not an error.
+-	// Removes are applied before upserts.
++	// ReminderRemove consumes or clears the reminder of each task, leaving a tombstone; an
++	// absent reminder is not an error. Removes are applied before upserts.
+ 	ReminderRemove []domain.ID
+ 	// SeriesUpsert stores series, each replacing the row with the same ID.
+ 	SeriesUpsert []domain.Series
+-	// SeriesRemove deletes the series with each ID; an absent row is not an error.
++	// SeriesRemove stops the series with each ID, leaving a tombstone; an absent row is not an
++	// error.
+ 	SeriesRemove []domain.ID
+ }
+ 
+diff --git a/internal/core/planner_test.go b/internal/core/planner_test.go
+index 385ac52..7e71ce2 100644
+--- a/internal/core/planner_test.go
++++ b/internal/core/planner_test.go
+@@ -105,6 +105,10 @@ func (m *memStore) Apply(_ context.Context, mu Mutation) error {
+ 	return nil
+ }
+ 
++func (m *memStore) Outbox(context.Context, int) ([]GroupWrite, error) { return nil, nil }
++
++func (m *memStore) AckOutbox(context.Context, uint64) error { return nil }
++
+ var (
+ 	now   = time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+ 	today = domain.DayOf(now)
+diff --git a/internal/domain/groups.go b/internal/domain/groups.go
+new file mode 100644
+index 0000000..8a3e859
+--- /dev/null
++++ b/internal/domain/groups.go
+@@ -0,0 +1,145 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package domain
++
++import (
++	"encoding/json"
++	"fmt"
++	"time"
++)
++
++// The group value codec, schema 1 (ADR 0032). Group values travel between replicas, so this is a
++// contract: these functions are frozen once shipped. A new schema adds …V2 functions and a new
++// version; it never edits these.
++//
++// Each function returns every group of the entity as a canonical JSON object, so comparing the
++// bytes compares the values. Times are Unix milliseconds (0 when unset), days YYYY-MM-DD, enums the
++// domain integers, absent IDs "".
++//
++//	task · alive      {"alive":bool,"created_at":ms}  (created_at never changes)
++//	task · position   {"day":"…","parent":"…","rank":"…","postpone_count":n}
++//	task · status     {"phase":n,"completed_at":ms,"completed_with_parent":bool,"reopen_phase":n,"status_note":"…"}
++//	task · title      {"title":"…"}
++//	task · notes      {"notes":"…"}
++//	task · priority   {"priority":n}
++//	task · collapsed  {"collapsed":bool}
++//	task · series     {"series":"…"}
++//	link · link       {"present":bool,"kind":"blocks"|"depends_on","prereq":"…"}
++//	series · present  {"present":bool}
++//	series · rule     {"cadence":n,"weekdays":n,"n":n,"day_of_month":n,"anchor":"YYYY-MM-DD"}
++//	series · open     {"open":"…"}
++//	reminder · reminder {"present":bool,"at":ms}
++
++// GroupSchemaV1 is the value schema version the …GroupsV1 functions write.
++const GroupSchemaV1 = 1
++
++// TaskGroupsV1 returns every group of t; alive is false for a deleted task.
++func TaskGroupsV1(t Task, alive bool) map[Group][]byte {
++	return map[Group][]byte{
++		GroupAlive: encodeV1(struct {
++			Alive     bool  `json:"alive"`
++			CreatedAt int64 `json:"created_at"`
++		}{alive, unixMilli(t.CreatedAt)}),
++		GroupPosition: encodeV1(struct {
++			Day           string `json:"day"`
++			Parent        string `json:"parent"`
++			Rank          string `json:"rank"`
++			PostponeCount int    `json:"postpone_count"`
++		}{t.Day.String(), string(t.ParentID), t.Rank, t.PostponeCount}),
++		GroupStatus: encodeV1(struct {
++			Phase               int    `json:"phase"`
++			CompletedAt         int64  `json:"completed_at"`
++			CompletedWithParent bool   `json:"completed_with_parent"`
++			ReopenPhase         int    `json:"reopen_phase"`
++			StatusNote          string `json:"status_note"`
++		}{int(t.Phase), unixMilli(t.CompletedAt), t.CompletedWithParent, int(t.ReopenPhase), t.StatusNote}),
++		GroupTitle: encodeV1(struct {
++			Title string `json:"title"`
++		}{t.Title}),
++		GroupNotes: encodeV1(struct {
++			Notes string `json:"notes"`
++		}{t.Notes}),
++		GroupPriority: encodeV1(struct {
++			Priority int `json:"priority"`
++		}{int(t.Priority)}),
++		GroupCollapsed: encodeV1(struct {
++			Collapsed bool `json:"collapsed"`
++		}{t.Collapsed}),
++		GroupSeries: encodeV1(struct {
++			Series string `json:"series"`
++		}{string(t.SeriesID)}),
++	}
++}
++
++// LinkGroupsV1 returns the group of the link l on its pair; present is false for an unlinked pair.
++func LinkGroupsV1(l Link, present bool) map[Group][]byte {
++	return map[Group][]byte{
++		GroupLink: encodeV1(struct {
++			Present bool   `json:"present"`
++			Kind    string `json:"kind"`
++			Prereq  string `json:"prereq"`
++		}{present, linkKindV1[l.Kind], string(l.Prereq)}),
++	}
++}
++
++// SeriesGroupsV1 returns every group of sr; present is false for a stopped series.
++func SeriesGroupsV1(sr Series, present bool) map[Group][]byte {
++	return map[Group][]byte{
++		GroupPresent: encodeV1(struct {
++			Present bool `json:"present"`
++		}{present}),
++		GroupRule: encodeV1(struct {
++			Cadence    int    `json:"cadence"`
++			Weekdays   int    `json:"weekdays"`
++			N          int    `json:"n"`
++			DayOfMonth int    `json:"day_of_month"`
++			Anchor     string `json:"anchor"`
++		}{int(sr.Rule.Cadence), int(sr.Rule.Weekdays), sr.Rule.N, sr.Rule.DayOfMonth, sr.Anchor.String()}),
++		GroupOpen: encodeV1(struct {
++			Open string `json:"open"`
++		}{string(sr.Open)}),
++	}
++}
++
++// ReminderGroupsV1 returns the group of r; present is false for a consumed or cleared reminder.
++func ReminderGroupsV1(r Reminder, present bool) map[Group][]byte {
++	return map[Group][]byte{
++		GroupReminder: encodeV1(struct {
++			Present bool  `json:"present"`
++			At      int64 `json:"at"`
++		}{present, unixMilli(r.At)}),
++	}
++}
++
++// linkKindV1 names link kinds in schema 1 (the store's task_links.kind values).
++var linkKindV1 = map[LinkKind]string{LinkBlocks: "blocks", LinkDependsOn: "depends_on"}
++
++// encodeV1 marshals a group value struct. The structs hold only plain strings, ints and booleans
++// (never domain types, whose encoding could change), so marshalling can't fail.
++func encodeV1(v any) []byte {
++	b, err := json.Marshal(v)
++	if err != nil {
++		panic(fmt.Sprintf("encode group value: %v", err))
++	}
++	return b
++}
++
++// unixMilli is t in Unix milliseconds, or 0 for the zero time.
++func unixMilli(t time.Time) int64 {
++	if t.IsZero() {
++		return 0
++	}
++	return t.UnixMilli()
++}
+diff --git a/internal/domain/groups_test.go b/internal/domain/groups_test.go
+new file mode 100644
+index 0000000..2f42bc8
+--- /dev/null
++++ b/internal/domain/groups_test.go
+@@ -0,0 +1,169 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package domain
++
++import (
++	"maps"
++	"slices"
++	"testing"
++	"time"
++)
++
++func groupDay(t *testing.T, s string) Day {
++	t.Helper()
++	d, err := ParseDay(s)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return d
++}
++
++func groupTask(t *testing.T) Task {
++	return Task{
++		ID: "t1", ParentID: "p1", Day: groupDay(t, "2026-12-01"), Rank: "m", Title: "Buy \"milk\"",
++		Notes: "line\n<b>", Priority: PriorityHigh, Phase: PhaseDone, PostponeCount: 2,
++		CreatedAt: time.UnixMilli(1_000), UpdatedAt: time.UnixMilli(9_999), CompletedAt: time.UnixMilli(2_000),
++		Collapsed: true, CompletedWithParent: true, SeriesID: "s1", StatusNote: "ok", ReopenPhase: PhaseDoing,
++	}
++}
++
++func asStrings(m map[Group][]byte) map[Group]string {
++	out := map[Group]string{}
++	for g, b := range m {
++		out[g] = string(b)
++	}
++	return out
++}
++
++// The V1 bytes are a contract between replicas: these goldens must never change.
++func TestGroupsV1Golden(t *testing.T) {
++	tests := []struct {
++		name string
++		got  map[Group][]byte
++		want map[Group]string
++	}{
++		{"task", TaskGroupsV1(groupTask(t), true), map[Group]string{
++			GroupAlive:     `{"alive":true,"created_at":1000}`,
++			GroupPosition:  `{"day":"2026-12-01","parent":"p1","rank":"m","postpone_count":2}`,
++			GroupStatus:    `{"phase":2,"completed_at":2000,"completed_with_parent":true,"reopen_phase":1,"status_note":"ok"}`,
++			GroupTitle:     `{"title":"Buy \"milk\""}`,
++			GroupNotes:     `{"notes":"line\n\u003cb\u003e"}`,
++			GroupPriority:  `{"priority":3}`,
++			GroupCollapsed: `{"collapsed":true}`,
++			GroupSeries:    `{"series":"s1"}`,
++		}},
++		{"deleted plain task", TaskGroupsV1(Task{
++			ID: "t2", Day: groupDay(t, "2026-01-02"), Rank: "a",
++			CreatedAt: time.UnixMilli(5), Phase: PhaseTodo, ReopenPhase: PhaseTodo,
++		}, false), map[Group]string{
++			GroupAlive:     `{"alive":false,"created_at":5}`,
++			GroupPosition:  `{"day":"2026-01-02","parent":"","rank":"a","postpone_count":0}`,
++			GroupStatus:    `{"phase":0,"completed_at":0,"completed_with_parent":false,"reopen_phase":0,"status_note":""}`,
++			GroupTitle:     `{"title":""}`,
++			GroupNotes:     `{"notes":""}`,
++			GroupPriority:  `{"priority":0}`,
++			GroupCollapsed: `{"collapsed":false}`,
++			GroupSeries:    `{"series":""}`,
++		}},
++		{"blocks link", LinkGroupsV1(Link{Prereq: "b", Dependent: "a", Kind: LinkBlocks}, true), map[Group]string{
++			GroupLink: `{"present":true,"kind":"blocks","prereq":"b"}`,
++		}},
++		{"unlinked depends-on", LinkGroupsV1(Link{Prereq: "a", Dependent: "b", Kind: LinkDependsOn}, false), map[Group]string{
++			GroupLink: `{"present":false,"kind":"depends_on","prereq":"a"}`,
++		}},
++		{"series", SeriesGroupsV1(Series{
++			ID: "s1", Rule: Rule{Cadence: CadenceWeekly, Weekdays: 0b0100010},
++			Anchor: groupDay(t, "2026-12-01"), Open: "t1",
++		}, true), map[Group]string{
++			GroupPresent: `{"present":true}`,
++			GroupRule:    `{"cadence":3,"weekdays":34,"n":0,"day_of_month":0,"anchor":"2026-12-01"}`,
++			GroupOpen:    `{"open":"t1"}`,
++		}},
++		{"stopped series", SeriesGroupsV1(Series{
++			ID: "s2", Rule: Rule{Cadence: CadenceMonthly, DayOfMonth: 15},
++			Anchor: groupDay(t, "2026-11-15"),
++		}, false), map[Group]string{
++			GroupPresent: `{"present":false}`,
++			GroupRule:    `{"cadence":6,"weekdays":0,"n":0,"day_of_month":15,"anchor":"2026-11-15"}`,
++			GroupOpen:    `{"open":""}`,
++		}},
++		{"reminder", ReminderGroupsV1(Reminder{Task: "t1", At: time.UnixMilli(1_764_576_000_000)}, true), map[Group]string{
++			GroupReminder: `{"present":true,"at":1764576000000}`,
++		}},
++		{"consumed reminder", ReminderGroupsV1(Reminder{Task: "t1", At: time.UnixMilli(60_000)}, false), map[Group]string{
++			GroupReminder: `{"present":false,"at":60000}`,
++		}},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			got := asStrings(tt.got)
++			if !maps.Equal(got, tt.want) {
++				for _, g := range slices.Sorted(maps.Keys(tt.want)) {
++					if got[g] != tt.want[g] {
++						t.Errorf("%s:\n got %s\nwant %s", g, got[g], tt.want[g])
++					}
++				}
++				for g := range got {
++					if _, ok := tt.want[g]; !ok {
++						t.Errorf("unexpected group %s", g)
++					}
++				}
++			}
++		})
++	}
++}
++
++// Every task field belongs to exactly one group (except UpdatedAt, which isn't synced, and ID,
++// which is the entity), so changing it changes that group's bytes and no other's.
++func TestTaskGroupsV1FieldOwnership(t *testing.T) {
++	tests := []struct {
++		field string
++		group Group // "" = no group
++		edit  func(*Task)
++	}{
++		{"CreatedAt", GroupAlive, func(x *Task) { x.CreatedAt = x.CreatedAt.Add(time.Second) }},
++		{"Day", GroupPosition, func(x *Task) { x.Day = groupDay(t, "2026-12-02") }},
++		{"ParentID", GroupPosition, func(x *Task) { x.ParentID = "" }},
++		{"Rank", GroupPosition, func(x *Task) { x.Rank = "n" }},
++		{"PostponeCount", GroupPosition, func(x *Task) { x.PostponeCount++ }},
++		{"Phase", GroupStatus, func(x *Task) { x.Phase = PhaseTodo }},
++		{"CompletedAt", GroupStatus, func(x *Task) { x.CompletedAt = time.Time{} }},
++		{"CompletedWithParent", GroupStatus, func(x *Task) { x.CompletedWithParent = false }},
++		{"ReopenPhase", GroupStatus, func(x *Task) { x.ReopenPhase = PhaseTodo }},
++		{"StatusNote", GroupStatus, func(x *Task) { x.StatusNote = "" }},
++		{"Title", GroupTitle, func(x *Task) { x.Title = "x" }},
++		{"Notes", GroupNotes, func(x *Task) { x.Notes = "x" }},
++		{"Priority", GroupPriority, func(x *Task) { x.Priority = PriorityLow }},
++		{"Collapsed", GroupCollapsed, func(x *Task) { x.Collapsed = false }},
++		{"SeriesID", GroupSeries, func(x *Task) { x.SeriesID = "" }},
++		{"UpdatedAt", "", func(x *Task) { x.UpdatedAt = x.UpdatedAt.Add(time.Hour) }},
++	}
++	base := TaskGroupsV1(groupTask(t), true)
++	for _, tt := range tests {
++		t.Run(tt.field, func(t *testing.T) {
++			x := groupTask(t)
++			tt.edit(&x)
++			got := TaskGroupsV1(x, true)
++			for g, b := range base {
++				if changed := string(got[g]) != string(b); changed != (g == tt.group) {
++					t.Errorf("group %s changed = %v", g, changed)
++				}
++			}
++		})
++	}
++	if string(TaskGroupsV1(groupTask(t), false)[GroupAlive]) == string(base[GroupAlive]) {
++		t.Error("alive=false encodes like alive=true")
++	}
++}
+diff --git a/internal/domain/sync.go b/internal/domain/sync.go
+new file mode 100644
+index 0000000..834c64a
+--- /dev/null
++++ b/internal/domain/sync.go
+@@ -0,0 +1,121 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package domain
++
++import (
++	"cmp"
++	"time"
++)
++
++// Stamp orders writes across replicas (ADR 0029): wall-clock milliseconds, then a counter, then
++// the replica ID. Two replicas never issue the same stamp, so stamps never tie.
++type Stamp struct {
++	// Wall is a Unix time in milliseconds.
++	Wall    int64
++	Counter uint32
++	Replica string
++}
++
++// Compare returns -1, 0 or +1 as s is before, equal to or after o, by (Wall, Counter, Replica).
++func (s Stamp) Compare(o Stamp) int {
++	if c := cmp.Compare(s.Wall, o.Wall); c != 0 {
++		return c
++	}
++	if c := cmp.Compare(s.Counter, o.Counter); c != 0 {
++		return c
++	}
++	return cmp.Compare(s.Replica, o.Replica)
++}
++
++// MaxSkew is how far ahead of the local wall clock a received stamp may be before it is clamped,
++// so a device with a wrong clock can't win every conflict for years.
++const MaxSkew = 24 * time.Hour
++
++// HLC is a hybrid logical clock (ADR 0029). It is a value: Tick and Receive return the next
++// state, so a caller adopts it only once the writes it stamped are committed.
++type HLC struct{ last Stamp }
++
++// NewHLC returns the clock of replica, resuming after last (the zero Stamp for a new replica;
++// last.Replica is ignored).
++func NewHLC(replica string, last Stamp) HLC {
++	last.Replica = replica
++	return HLC{last: last}
++}
++
++// Last returns the latest stamp issued or received.
++func (c HLC) Last() Stamp { return c.last }
++
++// Tick returns the clock after issuing a local stamp, and that stamp: greater than Last, with
++// Wall = max(now, Last.Wall) and the counter reset to 0 when Wall moves forward.
++func (c HLC) Tick(now time.Time) (HLC, Stamp) {
++	next := Stamp{Wall: now.UnixMilli(), Replica: c.last.Replica}
++	if next.Wall <= c.last.Wall {
++		next.Wall, next.Counter = c.last.Wall, c.last.Counter+1
++	}
++	return HLC{last: next}, next
++}
++
++// Receive returns the clock after observing remote, and remote as the caller must store it:
++// clamped to Wall = now (counter and replica kept) when remote.Wall is more than MaxSkew after
++// now. The clock's next Tick is greater than the returned stamp.
++func (c HLC) Receive(remote Stamp, now time.Time) (HLC, Stamp) {
++	if limit := now.Add(MaxSkew).UnixMilli(); remote.Wall > limit {
++		remote.Wall = now.UnixMilli()
++	}
++	// Keep this replica's ID: only the (Wall, Counter) position moves past the remote stamp, so
++	// the next Tick is greater than it whatever the replica IDs.
++	if c.last.Wall < remote.Wall || (c.last.Wall == remote.Wall && c.last.Counter < remote.Counter) {
++		c.last.Wall, c.last.Counter = remote.Wall, remote.Counter
++	}
++	return c, remote
++}
++
++// Entity is a synced entity type.
++type Entity string
++
++// Synced entity types.
++const (
++	EntityTask     Entity = "task"
++	EntityLink     Entity = "link"
++	EntitySeries   Entity = "series"
++	EntityReminder Entity = "reminder"
++)
++
++// Group is a field group of an entity: the unit a merge keeps or replaces (ADR 0029's table).
++type Group string
++
++// Field groups, by entity.
++const (
++	// Task groups.
++	GroupAlive     Group = "alive"
++	GroupPosition  Group = "position"
++	GroupStatus    Group = "status"
++	GroupTitle     Group = "title"
++	GroupNotes     Group = "notes"
++	GroupPriority  Group = "priority"
++	GroupCollapsed Group = "collapsed"
++	GroupSeries    Group = "series"
++	// GroupLink is a link's only group.
++	GroupLink Group = "link"
++	// Series groups.
++	GroupPresent Group = "present"
++	GroupRule    Group = "rule"
++	GroupOpen    Group = "open"
++	// GroupReminder is a reminder's only group.
++	GroupReminder Group = "reminder"
++)
++
++// PairID is the entity ID of the link on p: "<Lo>/<Hi>", whatever the link's direction.
++func PairID(p Pair) string { return string(p.Lo) + "/" + string(p.Hi) }
+diff --git a/internal/domain/sync_test.go b/internal/domain/sync_test.go
+new file mode 100644
+index 0000000..10fbefa
+--- /dev/null
++++ b/internal/domain/sync_test.go
+@@ -0,0 +1,185 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package domain
++
++import (
++	"testing"
++	"time"
++)
++
++var hlcNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
++
++func ms(t time.Time) int64 { return t.UnixMilli() }
++
++func TestStampCompare(t *testing.T) {
++	base := Stamp{Wall: 10, Counter: 2, Replica: "b"}
++	tests := []struct {
++		name string
++		o    Stamp
++		want int
++	}{
++		{"equal", base, 0},
++		{"later wall", Stamp{Wall: 11, Counter: 0, Replica: "a"}, -1},
++		{"earlier wall", Stamp{Wall: 9, Counter: 9, Replica: "z"}, 1},
++		{"higher counter", Stamp{Wall: 10, Counter: 3, Replica: "a"}, -1},
++		{"lower counter", Stamp{Wall: 10, Counter: 1, Replica: "z"}, 1},
++		{"replica breaks the tie", Stamp{Wall: 10, Counter: 2, Replica: "c"}, -1},
++		{"lower replica", Stamp{Wall: 10, Counter: 2, Replica: "a"}, 1},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			if got := base.Compare(tt.o); got != tt.want {
++				t.Errorf("Compare(%+v) = %d, want %d", tt.o, got, tt.want)
++			}
++		})
++	}
++}
++
++func TestHLCTick(t *testing.T) {
++	tests := []struct {
++		name string
++		last Stamp
++		now  time.Time
++		want Stamp
++	}{
++		{"new replica", Stamp{}, hlcNow, Stamp{Wall: ms(hlcNow), Replica: "r"}},
++		{
++			"wall moves forward: counter resets",
++			Stamp{Wall: ms(hlcNow) - 5, Counter: 7},
++			hlcNow,
++			Stamp{Wall: ms(hlcNow), Replica: "r"},
++		},
++		{
++			"same millisecond: counter grows",
++			Stamp{Wall: ms(hlcNow), Counter: 3},
++			hlcNow,
++			Stamp{Wall: ms(hlcNow), Counter: 4, Replica: "r"},
++		},
++		{
++			"wall clock went back: keeps last wall",
++			Stamp{Wall: ms(hlcNow) + 60_000, Counter: 1},
++			hlcNow,
++			Stamp{Wall: ms(hlcNow) + 60_000, Counter: 2, Replica: "r"},
++		},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			c := NewHLC("r", tt.last)
++			next, got := c.Tick(tt.now)
++			if got != tt.want {
++				t.Fatalf("Tick = %+v, want %+v", got, tt.want)
++			}
++			if got.Compare(c.Last()) <= 0 {
++				t.Errorf("Tick %+v not after Last %+v", got, c.Last())
++			}
++			if next.Last() != got {
++				t.Errorf("next.Last = %+v, want %+v", next.Last(), got)
++			}
++		})
++	}
++}
++
++func TestHLCTickIsAValue(t *testing.T) {
++	c := NewHLC("r", Stamp{})
++	_, first := c.Tick(hlcNow)
++	_, again := c.Tick(hlcNow)
++	if first != again {
++		t.Errorf("ticking the same clock twice: %+v then %+v; Tick must not mutate", first, again)
++	}
++}
++
++func TestHLCTicksIncrease(t *testing.T) {
++	c := NewHLC("r", Stamp{})
++	var prev Stamp
++	for i, now := range []time.Time{hlcNow, hlcNow, hlcNow.Add(-time.Hour), hlcNow.Add(time.Millisecond), hlcNow} {
++		var s Stamp
++		c, s = c.Tick(now)
++		if i > 0 && s.Compare(prev) <= 0 {
++			t.Fatalf("tick %d: %+v not after %+v", i, s, prev)
++		}
++		prev = s
++	}
++}
++
++// AC-23: receiving a remote stamp within the skew moves the clock past it.
++func TestHLCReceiveAdvancesPastRemote(t *testing.T) {
++	tests := []struct {
++		name   string
++		last   Stamp
++		remote Stamp
++	}{
++		{"remote ahead by an hour", Stamp{Wall: ms(hlcNow)}, Stamp{Wall: ms(hlcNow.Add(time.Hour)), Counter: 5, Replica: "a"}},
++		{
++			"same wall, higher counter, lower replica",
++			Stamp{Wall: ms(hlcNow), Counter: 1},
++			Stamp{Wall: ms(hlcNow), Counter: 9, Replica: "a"},
++		},
++		{
++			"same position, higher replica",
++			Stamp{Wall: ms(hlcNow), Counter: 1},
++			Stamp{Wall: ms(hlcNow), Counter: 1, Replica: "zzz"},
++		},
++		{"exactly MaxSkew ahead is not clamped", Stamp{}, Stamp{Wall: ms(hlcNow.Add(MaxSkew)), Replica: "a"}},
++		{"remote behind", Stamp{Wall: ms(hlcNow)}, Stamp{Wall: ms(hlcNow) - 1000, Replica: "a"}},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			c, got := NewHLC("m", tt.last).Receive(tt.remote, hlcNow)
++			if got != tt.remote {
++				t.Errorf("Receive returned %+v, want the remote stamp unchanged %+v", got, tt.remote)
++			}
++			_, next := c.Tick(hlcNow)
++			if next.Compare(tt.remote) <= 0 {
++				t.Errorf("next Tick %+v not after remote %+v", next, tt.remote)
++			}
++			if next.Replica != "m" {
++				t.Errorf("next Tick replica %q, want this replica's", next.Replica)
++			}
++		})
++	}
++}
++
++// AC-24: a remote stamp more than MaxSkew ahead is clamped to the local wall clock.
++func TestHLCReceiveClampsFarFuture(t *testing.T) {
++	remote := Stamp{Wall: ms(hlcNow.Add(MaxSkew)) + 1, Counter: 4, Replica: "a"}
++	c, got := NewHLC("m", Stamp{Wall: ms(hlcNow) - 10}).Receive(remote, hlcNow)
++	want := Stamp{Wall: ms(hlcNow), Counter: 4, Replica: "a"}
++	if got != want {
++		t.Fatalf("Receive = %+v, want %+v", got, want)
++	}
++	later := hlcNow.Add(3 * time.Second)
++	_, next := c.Tick(later)
++	if next.Wall > ms(later) {
++		t.Errorf("next Tick wall %d is past the local clock %d: the far-future stamp leaked", next.Wall, ms(later))
++	}
++	if next.Compare(got) <= 0 {
++		t.Errorf("next Tick %+v not after the clamped stamp %+v", next, got)
++	}
++	// Ticking in the same millisecond as the clamp still moves past it.
++	_, same := c.Tick(hlcNow)
++	if same.Compare(got) <= 0 || same.Wall != ms(hlcNow) {
++		t.Errorf("Tick at now = %+v, want after %+v at wall %d", same, got, ms(hlcNow))
++	}
++}
++
++func TestPairID(t *testing.T) {
++	a, b := ID("0192-aaaa"), ID("0192-bbbb")
++	if PairID(PairOf(a, b)) != PairID(PairOf(b, a)) {
++		t.Fatal("PairID depends on orientation")
++	}
++	if got := PairID(Link{Prereq: b, Dependent: a, Kind: LinkBlocks}.Pair()); got != "0192-aaaa/0192-bbbb" {
++		t.Errorf("PairID = %q", got)
++	}
++}
+diff --git a/internal/store/sqlite/bench_test.go b/internal/store/sqlite/bench_test.go
+new file mode 100644
+index 0000000..932efb3
+--- /dev/null
++++ b/internal/store/sqlite/bench_test.go
+@@ -0,0 +1,93 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package sqlite
++
++import (
++	"context"
++	"fmt"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/domain"
++)
++
++// benchStore opens a store holding n top-level tasks (ADR 0032: Apply's write cost, with the
++// sync records, is watched here; the API benchmarks use in-memory stores).
++func benchStore(b *testing.B, n int) (*Store, []domain.Task) {
++	b.Helper()
++	ctx := context.Background()
++	s, err := Open(ctx, filepath.Join(b.TempDir(), "dayplan.db"))
++	if err != nil {
++		b.Fatal(err)
++	}
++	b.Cleanup(func() { _ = s.Close() })
++	ts := time.UnixMilli(1_000)
++	tasks := make([]domain.Task, n)
++	for i := range tasks {
++		tasks[i] = domain.Task{
++			ID: domain.ID(fmt.Sprintf("t%04d", i)), Day: domain.NewDay(2026, 12, 1), Rank: fmt.Sprintf("V%04d1", i),
++			Title: fmt.Sprintf("task %d", i), CreatedAt: ts, UpdatedAt: ts,
++		}
++	}
++	if err := s.Apply(ctx, core.Mutation{Insert: tasks}); err != nil {
++		b.Fatal(err)
++	}
++	return s, tasks
++}
++
++// BenchmarkApplyEdit is one title edit: the most common write.
++func BenchmarkApplyEdit(b *testing.B) {
++	ctx := context.Background()
++	s, tasks := benchStore(b, 500)
++	t := tasks[250]
++	b.ResetTimer()
++	for i := range b.N {
++		t.Title = fmt.Sprintf("edit %d", i)
++		if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{t}}); err != nil {
++			b.Fatal(err)
++		}
++	}
++}
++
++// BenchmarkApplyCascade deletes and restores a parent with ten subtasks: a wide write.
++func BenchmarkApplyCascade(b *testing.B) {
++	ctx := context.Background()
++	s, tasks := benchStore(b, 500)
++	family := []domain.Task{tasks[0]}
++	for i := range 10 {
++		c := tasks[0]
++		c.ID, c.ParentID, c.Title = domain.ID(fmt.Sprintf("c%02d", i)), tasks[0].ID, fmt.Sprintf("child %d", i)
++		family = append(family, c)
++	}
++	if err := s.Apply(ctx, core.Mutation{Upsert: family}); err != nil {
++		b.Fatal(err)
++	}
++	ids := make([]domain.ID, len(family))
++	for i, t := range family {
++		ids[i] = t.ID
++	}
++	b.ResetTimer()
++	for i := range b.N {
++		m := core.Mutation{Remove: ids}
++		if i%2 == 1 {
++			m = core.Mutation{Upsert: family}
++		}
++		if err := s.Apply(ctx, m); err != nil {
++			b.Fatal(err)
++		}
++	}
++}
+diff --git a/internal/store/sqlite/migrations/0007_sync.sql b/internal/store/sqlite/migrations/0007_sync.sql
+new file mode 100644
+index 0000000..c324d21
+--- /dev/null
++++ b/internal/store/sqlite/migrations/0007_sync.sql
+@@ -0,0 +1,60 @@
++-- Copyright 2026 Ignasi Barrera
++--
++-- Licensed under the Apache License, Version 2.0 (the "License");
++-- you may not use this file except in compliance with the License.
++-- You may obtain a copy of the License at
++--
++--     http://www.apache.org/licenses/LICENSE-2.0
++--
++-- Unless required by applicable law or agreed to in writing, software
++-- distributed under the License is distributed on an "AS IS" BASIS,
++-- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++-- See the License for the specific language governing permissions and
++-- limitations under the License.
++
++-- Sync records (ADR 0029, 0032). Migration 0007 also runs a Go step (seed0007) in the same
++-- transaction: it creates this install's replica and queues every existing group in the outbox.
++
++-- sync_replica is this install's replica: its random ID and its hybrid logical clock (the last
++-- stamp issued or received: wall ms and counter). It holds exactly one row.
++CREATE TABLE sync_replica (
++    id      INTEGER PRIMARY KEY CHECK (id = 1),
++    replica TEXT    NOT NULL,
++    wall    INTEGER NOT NULL,
++    counter INTEGER NOT NULL CHECK (counter >= 0)
++) STRICT;
++
++-- sync_stamps holds the stamp of every field group's last write (entity is domain.Entity, grp
++-- domain.Group, entity_id the task/series ID, the task ID of a reminder or the link's pair ID).
++CREATE TABLE sync_stamps (
++    entity    TEXT    NOT NULL,
++    entity_id TEXT    NOT NULL,
++    grp       TEXT    NOT NULL,
++    wall      INTEGER NOT NULL,
++    counter   INTEGER NOT NULL CHECK (counter >= 0),
++    replica   TEXT    NOT NULL,
++    PRIMARY KEY (entity, entity_id, grp)
++) STRICT, WITHOUT ROWID;
++
++-- sync_outbox holds the pending (not yet acknowledged) group writes, at most one per group: a
++-- newer write replaces it (INSERT OR REPLACE) and takes a new seq. AUTOINCREMENT never reuses a
++-- seq, so acknowledging what was read never removes a later write. value is the group's JSON
++-- value of schema version.
++CREATE TABLE sync_outbox (
++    seq       INTEGER PRIMARY KEY AUTOINCREMENT,
++    entity    TEXT    NOT NULL,
++    entity_id TEXT    NOT NULL,
++    grp       TEXT    NOT NULL,
++    value     TEXT    NOT NULL,
++    version   INTEGER NOT NULL,
++    wall      INTEGER NOT NULL,
++    counter   INTEGER NOT NULL CHECK (counter >= 0),
++    replica   TEXT    NOT NULL,
++    UNIQUE (entity, entity_id, grp)
++) STRICT;
++
++-- present is 0 for a tombstone: an unlinked pair, a consumed or cleared reminder, a stopped
++-- series. Rows are kept so the removal syncs; loads skip them. Existing rows are present.
++ALTER TABLE task_links ADD COLUMN present INTEGER NOT NULL DEFAULT 1 CHECK (present IN (0, 1));
++ALTER TABLE reminders ADD COLUMN present INTEGER NOT NULL DEFAULT 1 CHECK (present IN (0, 1));
++ALTER TABLE series ADD COLUMN present INTEGER NOT NULL DEFAULT 1 CHECK (present IN (0, 1));
+diff --git a/internal/store/sqlite/seed0007.go b/internal/store/sqlite/seed0007.go
+new file mode 100644
+index 0000000..30a7e01
+--- /dev/null
++++ b/internal/store/sqlite/seed0007.go
+@@ -0,0 +1,217 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package sqlite
++
++import (
++	"context"
++	"database/sql"
++	"errors"
++	"fmt"
++	"maps"
++	"slices"
++	"time"
++
++	"github.com/google/uuid"
++
++	"github.com/nacx/dayplan/internal/domain"
++)
++
++// seed0007 is migration 0007's Go step (ADR 0032): it creates this install's replica and stamps
++// and queues every existing group (soft-deleted tasks as alive=false), so the first sync publishes
++// the whole state. It runs right after 0007's SQL, so it always sees schema 7.
++//
++// It is frozen like a shipped SQL migration: it reads with its own column lists for schema 7 and
++// writes its own statements (never taskColumns, scanTask or the recorder, which follow later
++// schemas), and encodes with the frozen schema-1 functions. Never edit it; a later migration that
++// needs Go adds its own step.
++func seed0007(ctx context.Context, tx *sql.Tx, now time.Time) error {
++	s := seeder0007{tx: tx, clock: domain.NewHLC(uuid.NewString(), domain.Stamp{}), now: now}
++	steps := []func(context.Context) error{s.tasks, s.links, s.series, s.reminders}
++	for _, step := range steps {
++		if err := step(ctx); err != nil {
++			return err
++		}
++	}
++	last := s.clock.Last()
++	_, err := tx.ExecContext(ctx, "INSERT INTO sync_replica (id, replica, wall, counter) VALUES (1, ?, ?, ?)",
++		last.Replica, last.Wall, int64(last.Counter))
++	return err
++}
++
++type seeder0007 struct {
++	tx    *sql.Tx
++	clock domain.HLC
++	now   time.Time
++}
++
++// record stamps every group of one entity, in group order, and queues it.
++func (s *seeder0007) record(ctx context.Context, e domain.Entity, id string, groups map[domain.Group][]byte) error {
++	for _, g := range slices.Sorted(maps.Keys(groups)) {
++		var st domain.Stamp
++		s.clock, st = s.clock.Tick(s.now)
++		if _, err := s.tx.ExecContext(ctx, `INSERT INTO sync_stamps (entity, entity_id, grp, wall, counter, replica)
++			VALUES (?, ?, ?, ?, ?, ?)`, string(e), id, string(g), st.Wall, int64(st.Counter), st.Replica); err != nil {
++			return fmt.Errorf("seed stamp %s %s %s: %w", e, id, g, err)
++		}
++		if _, err := s.tx.ExecContext(ctx, `INSERT INTO sync_outbox (entity, entity_id, grp, value, version, wall, counter, replica)
++			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, string(e), id, string(g), string(groups[g]), domain.GroupSchemaV1,
++			st.Wall, int64(st.Counter), st.Replica); err != nil {
++			return fmt.Errorf("seed outbox %s %s %s: %w", e, id, g, err)
++		}
++	}
++	return nil
++}
++
++func (s *seeder0007) tasks(ctx context.Context) error {
++	rows, err := s.tx.QueryContext(ctx, `SELECT id, parent_id, day, rank, title, notes, priority, phase,
++		postpone_count, created_at, completed_at, deleted_at, collapsed, completed_with_parent, series_id,
++		status_note, reopen_phase FROM tasks ORDER BY id`)
++	if err != nil {
++		return fmt.Errorf("seed tasks: %w", err)
++	}
++	type row struct {
++		t     domain.Task
++		alive bool
++	}
++	var all []row
++	for rows.Next() {
++		var (
++			t                       domain.Task
++			id, day                 string
++			parent, series          sql.NullString
++			created                 int64
++			completed, deleted      sql.NullInt64
++			priority, phase, reopen int64
++		)
++		if err := rows.Scan(&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
++			&t.PostponeCount, &created, &completed, &deleted, &t.Collapsed, &t.CompletedWithParent, &series,
++			&t.StatusNote, &reopen); err != nil {
++			_ = rows.Close()
++			return fmt.Errorf("seed tasks: %w", err)
++		}
++		if t.Day, err = domain.ParseDay(day); err != nil {
++			_ = rows.Close()
++			return fmt.Errorf("seed task %s: %w", id, err)
++		}
++		t.ID, t.ParentID, t.SeriesID = domain.ID(id), domain.ID(parent.String), domain.ID(series.String)
++		t.Priority, t.Phase, t.ReopenPhase = domain.Priority(priority), domain.Phase(phase), domain.Phase(reopen) //nolint:gosec // CHECK-bounded columns
++		t.CreatedAt = time.UnixMilli(created)
++		if completed.Valid {
++			t.CompletedAt = time.UnixMilli(completed.Int64)
++		}
++		all = append(all, row{t, !deleted.Valid})
++	}
++	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
++		return fmt.Errorf("seed tasks: %w", err)
++	}
++	for _, r := range all {
++		if err := s.record(ctx, domain.EntityTask, string(r.t.ID), domain.TaskGroupsV1(r.t, r.alive)); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func (s *seeder0007) links(ctx context.Context) error {
++	rows, err := s.tx.QueryContext(ctx, "SELECT from_id, to_id, kind FROM task_links ORDER BY min(from_id, to_id), max(from_id, to_id)")
++	if err != nil {
++		return fmt.Errorf("seed links: %w", err)
++	}
++	kinds := map[string]domain.LinkKind{"blocks": domain.LinkBlocks, "depends_on": domain.LinkDependsOn}
++	var all []domain.Link
++	for rows.Next() {
++		var from, to, kind string
++		if err := rows.Scan(&from, &to, &kind); err != nil {
++			_ = rows.Close()
++			return fmt.Errorf("seed links: %w", err)
++		}
++		all = append(all, domain.Link{Prereq: domain.ID(from), Dependent: domain.ID(to), Kind: kinds[kind]})
++	}
++	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
++		return fmt.Errorf("seed links: %w", err)
++	}
++	for _, l := range all {
++		if err := s.record(ctx, domain.EntityLink, domain.PairID(l.Pair()), domain.LinkGroupsV1(l, true)); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func (s *seeder0007) series(ctx context.Context) error {
++	rows, err := s.tx.QueryContext(ctx, "SELECT id, cadence, weekdays, n, day_of_month, anchor_day, open_id FROM series ORDER BY id")
++	if err != nil {
++		return fmt.Errorf("seed series: %w", err)
++	}
++	var all []domain.Series
++	for rows.Next() {
++		var (
++			sr                               domain.Series
++			id, anchor, open                 string
++			cadence, weekdays, n, dayOfMonth int64
++		)
++		if err := rows.Scan(&id, &cadence, &weekdays, &n, &dayOfMonth, &anchor, &open); err != nil {
++			_ = rows.Close()
++			return fmt.Errorf("seed series: %w", err)
++		}
++		if sr.Anchor, err = domain.ParseDay(anchor); err != nil {
++			_ = rows.Close()
++			return fmt.Errorf("seed series %s: %w", id, err)
++		}
++		sr.ID, sr.Open = domain.ID(id), domain.ID(open)
++		sr.Rule = domain.Rule{
++			Cadence: domain.Cadence(cadence), Weekdays: domain.WeekdaySet(weekdays), //nolint:gosec // CHECK-bounded columns
++			N: int(n), DayOfMonth: int(dayOfMonth),
++		}
++		all = append(all, sr)
++	}
++	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
++		return fmt.Errorf("seed series: %w", err)
++	}
++	for _, sr := range all {
++		if err := s.record(ctx, domain.EntitySeries, string(sr.ID), domain.SeriesGroupsV1(sr, true)); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func (s *seeder0007) reminders(ctx context.Context) error {
++	rows, err := s.tx.QueryContext(ctx, "SELECT task_id, remind_at FROM reminders ORDER BY task_id")
++	if err != nil {
++		return fmt.Errorf("seed reminders: %w", err)
++	}
++	var all []domain.Reminder
++	for rows.Next() {
++		var (
++			id string
++			at int64
++		)
++		if err := rows.Scan(&id, &at); err != nil {
++			_ = rows.Close()
++			return fmt.Errorf("seed reminders: %w", err)
++		}
++		all = append(all, domain.Reminder{Task: domain.ID(id), At: time.UnixMilli(at)})
++	}
++	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
++		return fmt.Errorf("seed reminders: %w", err)
++	}
++	for _, r := range all {
++		if err := s.record(ctx, domain.EntityReminder, string(r.Task), domain.ReminderGroupsV1(r, true)); err != nil {
++			return err
++		}
++	}
++	return nil
++}
+diff --git a/internal/store/sqlite/store.go b/internal/store/sqlite/store.go
+index b4ef712..6c7e2e5 100644
+--- a/internal/store/sqlite/store.go
++++ b/internal/store/sqlite/store.go
+@@ -27,6 +27,7 @@ import (
+ 	"sort"
+ 	"strconv"
+ 	"strings"
++	"sync"
+ 	"time"
+ 
+ 	driver "modernc.org/sqlite" // registers the "sqlite" driver
+@@ -41,13 +42,25 @@ var migrations embed.FS
+ 
+ // Store persists tasks in a single SQLite file.
+ type Store struct {
+-	db *sql.DB
++	db    *sql.DB
++	clock core.Clock
++	// mu guards hlc, the replica's clock, adopted after every committed write. Apply has one
++	// serialised writer (core.Store), but a later remote merge must not race it.
++	mu  sync.Mutex
++	hlc domain.HLC
+ }
+ 
+ var _ core.Store = (*Store)(nil)
+ 
++// Option configures a Store.
++type Option func(*Store)
++
++// WithClock sets the wall clock the replica's hybrid logical clock reads (default
++// core.SystemClock).
++func WithClock(c core.Clock) Option { return func(s *Store) { s.clock = c } }
++
+ // Open opens (creating if needed) the database at path and applies pending migrations.
+-func Open(ctx context.Context, path string) (*Store, error) {
++func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
+ 	q := url.Values{}
+ 	for _, p := range []string{"journal_mode(WAL)", "synchronous(NORMAL)", "foreign_keys(1)", "busy_timeout(5000)"} {
+ 		q.Add("_pragma", p)
+@@ -58,18 +71,32 @@ func Open(ctx context.Context, path string) (*Store, error) {
+ 	}
+ 	// One connection: the core is the single writer, and SQLite serialises writes anyway.
+ 	db.SetMaxOpenConns(1)
+-	s := &Store{db: db}
++	s := &Store{db: db, clock: core.SystemClock{}}
++	for _, o := range opts {
++		o(s)
++	}
+ 	if err := s.migrate(ctx); err != nil {
+ 		_ = db.Close()
+ 		return nil, err
+ 	}
++	if err := s.loadReplica(ctx); err != nil {
++		_ = db.Close()
++		return nil, err
++	}
+ 	return s, nil
+ }
+ 
+ // Close closes the database.
+ func (s *Store) Close() error { return s.db.Close() }
+ 
+-// migrate applies every migrations/NNNN_*.sql file whose number is above user_version.
++// seeds are the Go steps of migrations, run after the version's SQL in its transaction, with the
++// store clock's current time. A shipped seed is frozen like its SQL (see seed0007).
++var seeds = map[int]func(ctx context.Context, tx *sql.Tx, now time.Time) error{
++	7: seed0007,
++}
++
++// migrate applies every migrations/NNNN_*.sql file whose number is above user_version, each
++// with its Go seed step, if any, in one transaction.
+ func (s *Store) migrate(ctx context.Context) error {
+ 	var current int
+ 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
+@@ -97,6 +124,11 @@ func (s *Store) migrate(ctx context.Context) error {
+ 			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
+ 				return err
+ 			}
++			if seed := seeds[version]; seed != nil {
++				if err := seed(ctx, tx, s.clock.Now()); err != nil {
++					return err
++				}
++			}
+ 			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version))
+ 			return err
+ 		}); err != nil {
+@@ -132,7 +164,7 @@ func (s *Store) Load(ctx context.Context) ([]domain.Task, error) {
+ // LoadLinks implements core.Store. It returns every stored link, including links of
+ // soft-deleted tasks.
+ func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
+-	rows, err := s.db.QueryContext(ctx, "SELECT from_id, to_id, kind FROM task_links")
++	rows, err := s.db.QueryContext(ctx, "SELECT from_id, to_id, kind FROM task_links WHERE present = 1")
+ 	if err != nil {
+ 		return nil, fmt.Errorf("load links: %w", err)
+ 	}
+@@ -155,7 +187,7 @@ func (s *Store) LoadLinks(ctx context.Context) ([]domain.Link, error) {
+ // LoadReminders implements core.Store. It returns every stored reminder, including reminders
+ // of soft-deleted tasks.
+ func (s *Store) LoadReminders(ctx context.Context) ([]domain.Reminder, error) {
+-	rows, err := s.db.QueryContext(ctx, "SELECT task_id, remind_at FROM reminders")
++	rows, err := s.db.QueryContext(ctx, "SELECT task_id, remind_at FROM reminders WHERE present = 1")
+ 	if err != nil {
+ 		return nil, fmt.Errorf("load reminders: %w", err)
+ 	}
+@@ -178,7 +210,7 @@ const seriesColumns = "id, cadence, weekdays, n, day_of_month, anchor_day, open_
+ 
+ // LoadSeries implements core.Store.
+ func (s *Store) LoadSeries(ctx context.Context) ([]domain.Series, error) {
+-	rows, err := s.db.QueryContext(ctx, "SELECT "+seriesColumns+" FROM series")
++	rows, err := s.db.QueryContext(ctx, "SELECT "+seriesColumns+" FROM series WHERE present = 1")
+ 	if err != nil {
+ 		return nil, fmt.Errorf("load series: %w", err)
+ 	}
+@@ -207,95 +239,147 @@ func linkKindColumn(k domain.LinkKind) (string, error) {
+ 	return "", fmt.Errorf("unknown link kind %d", k)
+ }
+ 
+-// deletePairLink is the statement that removes the link on an unordered pair, if any.
+-const deletePairLink = "DELETE FROM task_links WHERE min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
++// pairIs selects the task_links row of an unordered pair (Lo, Hi): there is at most one.
++const pairIs = "min(from_id, to_id) = ? AND max(from_id, to_id) = ?"
+ 
+ // Apply implements core.Store.
++//
++// Apply records the mutation's group writes in the same transaction (ADR 0032): it reads every
++// entity the mutation touches before and after writing it, and records each group whose value
++// changed, so the net effect counts and an unchanged save records nothing. The replica's clock
++// is adopted only once the transaction commits.
+ func (s *Store) Apply(ctx context.Context, m core.Mutation) error {
+-	return s.inTx(ctx, func(tx *sql.Tx) error {
+-		for _, t := range m.Insert {
+-			// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
+-			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
+-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
+-			); err != nil {
+-				if isPrimaryKeyViolation(err) {
+-					return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
+-				}
+-				return fmt.Errorf("insert task %s: %w", t.ID, err)
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	rec := &recorder{clock: s.hlc, now: s.clock.Now()}
++	err := s.inTx(ctx, func(tx *sql.Tx) error {
++		rec.tx = tx
++		refs := touched(m)
++		before := make([]map[domain.Group][]byte, len(refs))
++		for i, r := range refs {
++			var err error
++			if before[i], err = r.groups(ctx, tx); err != nil {
++				return err
+ 			}
+ 		}
+-		for _, t := range m.Upsert {
+-			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
+-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+-				ON CONFLICT (id) DO UPDATE SET
+-					parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
+-					title = excluded.title, notes = excluded.notes, priority = excluded.priority,
+-					phase = excluded.phase, postpone_count = excluded.postpone_count,
+-					updated_at = excluded.updated_at, completed_at = excluded.completed_at,
+-					collapsed = excluded.collapsed, completed_with_parent = excluded.completed_with_parent,
+-					series_id = excluded.series_id, status_note = excluded.status_note,
+-					reopen_phase = excluded.reopen_phase, deleted_at = NULL`, taskArgs(t)...,
+-			); err != nil {
+-				return fmt.Errorf("upsert task %s: %w", t.ID, err)
+-			}
++		if err := s.write(ctx, tx, m); err != nil {
++			return err
+ 		}
+-		now := time.Now().UnixMilli()
+-		for _, id := range m.Remove {
+-			if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
+-				return fmt.Errorf("delete task %s: %w", id, err)
++		for i, r := range refs {
++			after, err := r.groups(ctx, tx)
++			if err != nil {
++				return err
++			}
++			if after == nil {
++				continue // a remove of something that was never stored
++			}
++			if err := rec.changed(ctx, r.entity, r.id, before[i], after); err != nil {
++				return err
+ 			}
+ 		}
+-		for _, p := range m.LinkRemove {
+-			if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
+-				return fmt.Errorf("unlink %s %s: %w", p.Lo, p.Hi, err)
++		return rec.saveClock(ctx)
++	})
++	if err != nil {
++		return err
++	}
++	s.hlc = rec.clock
++	return nil
++}
++
++// write applies m's rows in tx.
++func (*Store) write(ctx context.Context, tx *sql.Tx, m core.Mutation) error {
++	for _, t := range m.Insert {
++		// A plain INSERT: any existing row, even a soft-deleted one, is a conflict.
++		if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
++			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, taskArgs(t)...,
++		); err != nil {
++			if isPrimaryKeyViolation(err) {
++				return fmt.Errorf("insert task %s: %w", t.ID, core.ErrConflict)
+ 			}
++			return fmt.Errorf("insert task %s: %w", t.ID, err)
++		}
++	}
++	for _, t := range m.Upsert {
++		if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`, deleted_at)
++			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
++			ON CONFLICT (id) DO UPDATE SET
++				parent_id = excluded.parent_id, day = excluded.day, rank = excluded.rank,
++				title = excluded.title, notes = excluded.notes, priority = excluded.priority,
++				phase = excluded.phase, postpone_count = excluded.postpone_count,
++				updated_at = excluded.updated_at, completed_at = excluded.completed_at,
++				collapsed = excluded.collapsed, completed_with_parent = excluded.completed_with_parent,
++				series_id = excluded.series_id, status_note = excluded.status_note,
++				reopen_phase = excluded.reopen_phase, deleted_at = NULL`, taskArgs(t)...,
++		); err != nil {
++			return fmt.Errorf("upsert task %s: %w", t.ID, err)
++		}
++	}
++	now := time.Now().UnixMilli()
++	for _, id := range m.Remove {
++		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET deleted_at = ? WHERE id = ?", now, string(id)); err != nil {
++			return fmt.Errorf("delete task %s: %w", id, err)
++		}
++	}
++	for _, p := range m.LinkRemove {
++		if _, err := tx.ExecContext(ctx, "UPDATE task_links SET present = 0 WHERE "+pairIs,
++			string(p.Lo), string(p.Hi)); err != nil {
++			return fmt.Errorf("unlink %s %s: %w", p.Lo, p.Hi, err)
++		}
++	}
++	for _, l := range m.LinkUpsert {
++		kind, err := linkKindColumn(l.Kind)
++		if err != nil {
++			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
++		}
++		// A pair keeps one row: relinking it (in any direction) updates its tombstone in place.
++		p := l.Pair()
++		res, err := tx.ExecContext(ctx, "UPDATE task_links SET from_id = ?, to_id = ?, kind = ?, present = 1 WHERE "+pairIs,
++			string(l.Prereq), string(l.Dependent), kind, string(p.Lo), string(p.Hi))
++		if err != nil {
++			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+ 		}
+-		for _, l := range m.LinkUpsert {
+-			kind, err := linkKindColumn(l.Kind)
++		if n, err := res.RowsAffected(); err != nil || n > 0 {
+ 			if err != nil {
+ 				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+ 			}
+-			p := l.Pair()
+-			if _, err := tx.ExecContext(ctx, deletePairLink, string(p.Lo), string(p.Hi)); err != nil {
+-				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+-			}
+-			if _, err := tx.ExecContext(ctx, "INSERT INTO task_links (from_id, to_id, kind) VALUES (?, ?, ?)",
+-				string(l.Prereq), string(l.Dependent), kind); err != nil {
+-				return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+-			}
++			continue
+ 		}
+-		for _, id := range m.ReminderRemove {
+-			if _, err := tx.ExecContext(ctx, "DELETE FROM reminders WHERE task_id = ?", string(id)); err != nil {
+-				return fmt.Errorf("clear reminder of %s: %w", id, err)
+-			}
++		if _, err := tx.ExecContext(ctx, "INSERT INTO task_links (from_id, to_id, kind) VALUES (?, ?, ?)",
++			string(l.Prereq), string(l.Dependent), kind); err != nil {
++			return fmt.Errorf("link %s→%s: %w", l.Prereq, l.Dependent, err)
+ 		}
+-		for _, r := range m.ReminderUpsert {
+-			if _, err := tx.ExecContext(ctx, `INSERT INTO reminders (task_id, remind_at) VALUES (?, ?)
+-				ON CONFLICT (task_id) DO UPDATE SET remind_at = excluded.remind_at`,
+-				string(r.Task), r.At.UnixMilli()); err != nil {
+-				return fmt.Errorf("set reminder of %s: %w", r.Task, err)
+-			}
++	}
++	for _, id := range m.ReminderRemove {
++		if _, err := tx.ExecContext(ctx, "UPDATE reminders SET present = 0 WHERE task_id = ?", string(id)); err != nil {
++			return fmt.Errorf("clear reminder of %s: %w", id, err)
+ 		}
+-		for _, id := range m.SeriesRemove {
+-			if _, err := tx.ExecContext(ctx, "DELETE FROM series WHERE id = ?", string(id)); err != nil {
+-				return fmt.Errorf("remove series %s: %w", id, err)
+-			}
++	}
++	for _, r := range m.ReminderUpsert {
++		if _, err := tx.ExecContext(ctx, `INSERT INTO reminders (task_id, remind_at) VALUES (?, ?)
++			ON CONFLICT (task_id) DO UPDATE SET remind_at = excluded.remind_at, present = 1`,
++			string(r.Task), r.At.UnixMilli()); err != nil {
++			return fmt.Errorf("set reminder of %s: %w", r.Task, err)
+ 		}
+-		for _, sr := range m.SeriesUpsert {
+-			if _, err := tx.ExecContext(ctx, `INSERT INTO series (`+seriesColumns+`)
+-				VALUES (?, ?, ?, ?, ?, ?, ?)
+-				ON CONFLICT (id) DO UPDATE SET
+-					cadence = excluded.cadence, weekdays = excluded.weekdays, n = excluded.n,
+-					day_of_month = excluded.day_of_month, anchor_day = excluded.anchor_day,
+-					open_id = excluded.open_id`,
+-				string(sr.ID), int(sr.Rule.Cadence), int(sr.Rule.Weekdays), sr.Rule.N, sr.Rule.DayOfMonth,
+-				sr.Anchor.String(), string(sr.Open),
+-			); err != nil {
+-				return fmt.Errorf("upsert series %s: %w", sr.ID, err)
+-			}
++	}
++	for _, id := range m.SeriesRemove {
++		if _, err := tx.ExecContext(ctx, "UPDATE series SET present = 0 WHERE id = ?", string(id)); err != nil {
++			return fmt.Errorf("remove series %s: %w", id, err)
+ 		}
+-		return nil
+-	})
++	}
++	for _, sr := range m.SeriesUpsert {
++		if _, err := tx.ExecContext(ctx, `INSERT INTO series (`+seriesColumns+`)
++			VALUES (?, ?, ?, ?, ?, ?, ?)
++			ON CONFLICT (id) DO UPDATE SET
++				cadence = excluded.cadence, weekdays = excluded.weekdays, n = excluded.n,
++				day_of_month = excluded.day_of_month, anchor_day = excluded.anchor_day,
++				open_id = excluded.open_id, present = 1`,
++			string(sr.ID), int(sr.Rule.Cadence), int(sr.Rule.Weekdays), sr.Rule.N, sr.Rule.DayOfMonth,
++			sr.Anchor.String(), string(sr.Open),
++		); err != nil {
++			return fmt.Errorf("upsert series %s: %w", sr.ID, err)
++		}
++	}
++	return nil
+ }
+ 
+ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
+@@ -326,7 +410,8 @@ func isPrimaryKeyViolation(err error) bool {
+ 	return errors.As(err, &serr) && serr.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
+ }
+ 
+-func scanTask(rows *sql.Rows) (domain.Task, error) {
++// scanTask scans the taskColumns of rows, then any extra columns into extra.
++func scanTask(rows *sql.Rows, extra ...any) (domain.Task, error) {
+ 	var (
+ 		t                            domain.Task
+ 		id, day                      string
+@@ -335,9 +420,12 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
+ 		completed                    sql.NullInt64
+ 		priority, phase, reopen, ppc int
+ 	)
+-	if err := rows.Scan(&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
++	dest := []any{
++		&id, &parent, &day, &t.Rank, &t.Title, &t.Notes, &priority, &phase,
+ 		&ppc, &created, &updated, &completed, &t.Collapsed, &t.CompletedWithParent, &series,
+-		&t.StatusNote, &reopen); err != nil {
++		&t.StatusNote, &reopen,
++	}
++	if err := rows.Scan(append(dest, extra...)...); err != nil {
+ 		return domain.Task{}, fmt.Errorf("scan task: %w", err)
+ 	}
+ 	var err error
+@@ -361,13 +449,14 @@ func scanTask(rows *sql.Rows) (domain.Task, error) {
+ 	return t, nil
+ }
+ 
+-func scanSeries(rows *sql.Rows) (domain.Series, error) {
++// scanSeries scans the seriesColumns of rows, then any extra columns into extra.
++func scanSeries(rows *sql.Rows, extra ...any) (domain.Series, error) {
+ 	var (
+ 		sr                               domain.Series
+ 		id, anchor, open                 string
+ 		cadence, weekdays, n, dayOfMonth int64
+ 	)
+-	if err := rows.Scan(&id, &cadence, &weekdays, &n, &dayOfMonth, &anchor, &open); err != nil {
++	if err := rows.Scan(append([]any{&id, &cadence, &weekdays, &n, &dayOfMonth, &anchor, &open}, extra...)...); err != nil {
+ 		return domain.Series{}, fmt.Errorf("scan series: %w", err)
+ 	}
+ 	var err error
+diff --git a/internal/store/sqlite/store_test.go b/internal/store/sqlite/store_test.go
+index 277cbfa..2f74824 100644
+--- a/internal/store/sqlite/store_test.go
++++ b/internal/store/sqlite/store_test.go
+@@ -448,8 +448,8 @@ func equalTask(a, b domain.Task) bool {
+ 		a.StatusNote == b.StatusNote && a.ReopenPhase == b.ReopenPhase
+ }
+ 
+-// openAtVersion creates a database at path with the migrations up to version applied, the way
+-// a build of that schema left it.
++// openAtVersion creates a database at path with the migrations up to version applied, their Go
++// seed steps included, the way a build of that schema left it.
+ func openAtVersion(t *testing.T, path string, version int) {
+ 	t.Helper()
+ 	db, err := sql.Open("sqlite", "file:"+path)
+@@ -462,7 +462,7 @@ func openAtVersion(t *testing.T, path string, version int) {
+ 		t.Fatal(err)
+ 	}
+ 	sort.Strings(files)
+-	for _, f := range files[:version] {
++	for i, f := range files[:version] {
+ 		body, err := migrations.ReadFile(f)
+ 		if err != nil {
+ 			t.Fatal(err)
+@@ -470,6 +470,18 @@ func openAtVersion(t *testing.T, path string, version int) {
+ 		if _, err := db.Exec(string(body)); err != nil {
+ 			t.Fatalf("%s: %v", f, err)
+ 		}
++		if seed := seeds[i+1]; seed != nil {
++			tx, err := db.Begin()
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := seed(context.Background(), tx, time.Now()); err != nil {
++				t.Fatalf("%s seed: %v", f, err)
++			}
++			if err := tx.Commit(); err != nil {
++				t.Fatal(err)
++			}
++		}
+ 	}
+ 	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+ 		t.Fatal(err)
+diff --git a/internal/store/sqlite/sync.go b/internal/store/sqlite/sync.go
+new file mode 100644
+index 0000000..b112e00
+--- /dev/null
++++ b/internal/store/sqlite/sync.go
+@@ -0,0 +1,276 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package sqlite
++
++import (
++	"bytes"
++	"context"
++	"database/sql"
++	"errors"
++	"fmt"
++	"maps"
++	"math"
++	"slices"
++	"strings"
++	"time"
++
++	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/domain"
++)
++
++// loadReplica reads this install's replica and clock state into s.hlc.
++func (s *Store) loadReplica(ctx context.Context) error {
++	var (
++		replica       string
++		wall, counter int64
++	)
++	if err := s.db.QueryRowContext(ctx, "SELECT replica, wall, counter FROM sync_replica WHERE id = 1").
++		Scan(&replica, &wall, &counter); err != nil {
++		return fmt.Errorf("load replica: %w", err)
++	}
++	if counter < 0 || counter > math.MaxUint32 {
++		return fmt.Errorf("load replica: invalid clock counter %d", counter)
++	}
++	s.hlc = domain.NewHLC(replica, domain.Stamp{Wall: wall, Counter: uint32(counter)})
++	return nil
++}
++
++// recorder records the group writes of one transaction: a stamp per changed group and its
++// pending outbox entry. Its clock is adopted by the Store only after the transaction commits.
++type recorder struct {
++	tx      *sql.Tx
++	clock   domain.HLC
++	now     time.Time
++	written bool
++}
++
++// changed records every group of after whose value differs from before's (all of them when
++// before is nil), in group order, with the current value schema.
++func (r *recorder) changed(ctx context.Context, e domain.Entity, id string, before, after map[domain.Group][]byte) error {
++	for _, g := range slices.Sorted(maps.Keys(after)) {
++		if prev, ok := before[g]; ok && bytes.Equal(prev, after[g]) {
++			continue
++		}
++		if err := r.record(ctx, e, id, g, after[g]); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++// record stamps one group write and replaces its pending outbox entry.
++func (r *recorder) record(ctx context.Context, e domain.Entity, id string, g domain.Group, value []byte) error {
++	var st domain.Stamp
++	r.clock, st = r.clock.Tick(r.now)
++	r.written = true
++	if _, err := r.tx.ExecContext(ctx, `INSERT INTO sync_stamps (entity, entity_id, grp, wall, counter, replica)
++		VALUES (?, ?, ?, ?, ?, ?)
++		ON CONFLICT (entity, entity_id, grp) DO UPDATE SET
++			wall = excluded.wall, counter = excluded.counter, replica = excluded.replica`,
++		string(e), id, string(g), st.Wall, int64(st.Counter), st.Replica); err != nil {
++		return fmt.Errorf("stamp %s %s %s: %w", e, id, g, err)
++	}
++	if _, err := r.tx.ExecContext(ctx, `INSERT OR REPLACE INTO sync_outbox
++		(entity, entity_id, grp, value, version, wall, counter, replica) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
++		string(e), id, string(g), string(value), domain.GroupSchemaV1, st.Wall, int64(st.Counter), st.Replica); err != nil {
++		return fmt.Errorf("outbox %s %s %s: %w", e, id, g, err)
++	}
++	return nil
++}
++
++// saveClock persists the clock if the transaction stamped anything.
++func (r *recorder) saveClock(ctx context.Context) error {
++	if !r.written {
++		return nil
++	}
++	last := r.clock.Last()
++	if _, err := r.tx.ExecContext(ctx, "UPDATE sync_replica SET wall = ?, counter = ? WHERE id = 1",
++		last.Wall, int64(last.Counter)); err != nil {
++		return fmt.Errorf("save clock: %w", err)
++	}
++	return nil
++}
++
++// Outbox implements core.Store.
++func (s *Store) Outbox(ctx context.Context, limit int) ([]core.GroupWrite, error) {
++	if limit <= 0 {
++		return nil, fmt.Errorf("outbox limit %d: %w", limit, core.ErrInvalid)
++	}
++	rows, err := s.db.QueryContext(ctx, `SELECT seq, entity, entity_id, grp, value, version, wall, counter, replica
++		FROM sync_outbox ORDER BY seq LIMIT ?`, limit)
++	if err != nil {
++		return nil, fmt.Errorf("read outbox: %w", err)
++	}
++	defer func() { _ = rows.Close() }()
++	var out []core.GroupWrite
++	for rows.Next() {
++		var (
++			w                    core.GroupWrite
++			seq, counter         int64
++			entity, group, value string
++		)
++		if err := rows.Scan(&seq, &entity, &w.ID, &group, &value, &w.Version, &w.Stamp.Wall, &counter,
++			&w.Stamp.Replica); err != nil {
++			return nil, fmt.Errorf("scan outbox: %w", err)
++		}
++		if seq < 0 || counter < 0 || counter > math.MaxUint32 {
++			return nil, fmt.Errorf("outbox row %d: invalid counter %d", seq, counter)
++		}
++		w.Seq, w.Stamp.Counter = uint64(seq), uint32(counter)
++		w.Entity, w.Group, w.Value = domain.Entity(entity), domain.Group(group), []byte(value)
++		out = append(out, w)
++	}
++	return out, rows.Err()
++}
++
++// AckOutbox implements core.Store.
++func (s *Store) AckOutbox(ctx context.Context, upTo uint64) error {
++	if upTo > math.MaxInt64 {
++		upTo = math.MaxInt64
++	}
++	if _, err := s.db.ExecContext(ctx, "DELETE FROM sync_outbox WHERE seq <= ?", int64(upTo)); err != nil {
++		return fmt.Errorf("ack outbox: %w", err)
++	}
++	return nil
++}
++
++// taskGroups returns the groups of task id as stored in tx, or nil if there is no such row.
++func taskGroups(ctx context.Context, tx *sql.Tx, id domain.ID) (map[domain.Group][]byte, error) {
++	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+", deleted_at FROM tasks WHERE id = ?", string(id))
++	if err != nil {
++		return nil, fmt.Errorf("read task %s: %w", id, err)
++	}
++	defer func() { _ = rows.Close() }()
++	if !rows.Next() {
++		return nil, rows.Err()
++	}
++	var deleted sql.NullInt64
++	t, err := scanTask(rows, &deleted)
++	if err != nil {
++		return nil, err
++	}
++	return domain.TaskGroupsV1(t, !deleted.Valid), nil
++}
++
++// entityRef is an entity a mutation touches, with how to read its groups in a transaction.
++type entityRef struct {
++	entity domain.Entity
++	id     string
++	groups func(context.Context, *sql.Tx) (map[domain.Group][]byte, error)
++}
++
++// touched returns every entity m writes, once each, ordered by entity type (tasks, links,
++// series, reminders) then ID: the order their group writes are stamped in.
++func touched(m core.Mutation) []entityRef {
++	var refs []entityRef
++	tasks := slices.Concat(m.Remove)
++	for _, t := range slices.Concat(m.Insert, m.Upsert) {
++		tasks = append(tasks, t.ID)
++	}
++	for _, id := range sortedUnique(tasks) {
++		refs = append(refs, entityRef{domain.EntityTask, string(id), func(ctx context.Context, tx *sql.Tx) (map[domain.Group][]byte, error) {
++			return taskGroups(ctx, tx, id)
++		}})
++	}
++	pairs := slices.Concat(m.LinkRemove)
++	for _, l := range m.LinkUpsert {
++		pairs = append(pairs, l.Pair())
++	}
++	slices.SortFunc(pairs, func(a, b domain.Pair) int { return strings.Compare(domain.PairID(a), domain.PairID(b)) })
++	for _, p := range slices.Compact(pairs) {
++		refs = append(refs, entityRef{domain.EntityLink, domain.PairID(p), func(ctx context.Context, tx *sql.Tx) (map[domain.Group][]byte, error) {
++			return linkGroups(ctx, tx, p)
++		}})
++	}
++	series := slices.Concat(m.SeriesRemove)
++	for _, sr := range m.SeriesUpsert {
++		series = append(series, sr.ID)
++	}
++	for _, id := range sortedUnique(series) {
++		refs = append(refs, entityRef{domain.EntitySeries, string(id), func(ctx context.Context, tx *sql.Tx) (map[domain.Group][]byte, error) {
++			return seriesGroups(ctx, tx, id)
++		}})
++	}
++	reminders := slices.Concat(m.ReminderRemove)
++	for _, r := range m.ReminderUpsert {
++		reminders = append(reminders, r.Task)
++	}
++	for _, id := range sortedUnique(reminders) {
++		refs = append(refs, entityRef{domain.EntityReminder, string(id), func(ctx context.Context, tx *sql.Tx) (map[domain.Group][]byte, error) {
++			return reminderGroups(ctx, tx, id)
++		}})
++	}
++	return refs
++}
++
++func sortedUnique(ids []domain.ID) []domain.ID {
++	slices.Sort(ids)
++	return slices.Compact(ids)
++}
++
++// linkGroups returns the group of the link row on p as stored in tx, or nil if there is none.
++func linkGroups(ctx context.Context, tx *sql.Tx, p domain.Pair) (map[domain.Group][]byte, error) {
++	var (
++		from, to, kind string
++		present        bool
++	)
++	err := tx.QueryRowContext(ctx, "SELECT from_id, to_id, kind, present FROM task_links WHERE "+pairIs,
++		string(p.Lo), string(p.Hi)).Scan(&from, &to, &kind, &present)
++	if errors.Is(err, sql.ErrNoRows) {
++		return nil, nil
++	}
++	if err != nil {
++		return nil, fmt.Errorf("read link %s: %w", domain.PairID(p), err)
++	}
++	k, ok := linkKinds[kind]
++	if !ok {
++		return nil, fmt.Errorf("link %s→%s: unknown kind %q", from, to, kind)
++	}
++	return domain.LinkGroupsV1(domain.Link{Prereq: domain.ID(from), Dependent: domain.ID(to), Kind: k}, present), nil
++}
++
++// seriesGroups returns the groups of series id as stored in tx, or nil if there is no such row.
++func seriesGroups(ctx context.Context, tx *sql.Tx, id domain.ID) (map[domain.Group][]byte, error) {
++	rows, err := tx.QueryContext(ctx, "SELECT "+seriesColumns+", present FROM series WHERE id = ?", string(id))
++	if err != nil {
++		return nil, fmt.Errorf("read series %s: %w", id, err)
++	}
++	defer func() { _ = rows.Close() }()
++	if !rows.Next() {
++		return nil, rows.Err()
++	}
++	var present bool
++	sr, err := scanSeries(rows, &present)
++	if err != nil {
++		return nil, err
++	}
++	return domain.SeriesGroupsV1(sr, present), nil
++}
++
++// reminderGroups returns the group of task id's reminder as stored in tx, or nil if it has none.
++func reminderGroups(ctx context.Context, tx *sql.Tx, id domain.ID) (map[domain.Group][]byte, error) {
++	var (
++		at      int64
++		present bool
++	)
++	err := tx.QueryRowContext(ctx, "SELECT remind_at, present FROM reminders WHERE task_id = ?", string(id)).Scan(&at, &present)
++	if errors.Is(err, sql.ErrNoRows) {
++		return nil, nil
++	}
++	if err != nil {
++		return nil, fmt.Errorf("read reminder of %s: %w", id, err)
++	}
++	return domain.ReminderGroupsV1(domain.Reminder{Task: id, At: time.UnixMilli(at)}, present), nil
++}
+diff --git a/internal/store/sqlite/sync_test.go b/internal/store/sqlite/sync_test.go
+new file mode 100644
+index 0000000..18029e9
+--- /dev/null
++++ b/internal/store/sqlite/sync_test.go
+@@ -0,0 +1,539 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package sqlite
++
++import (
++	"context"
++	"database/sql"
++	"errors"
++	"path/filepath"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/internal/testutil"
++)
++
++// syncNow is the wall clock of the sync store tests.
++var syncNow = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
++
++// outbox reads every pending group write of s.
++func outbox(t *testing.T, s *Store) []core.GroupWrite {
++	t.Helper()
++	ws, err := s.Outbox(context.Background(), 10_000)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return ws
++}
++
++// groupKey names a group write in test failures and maps.
++type groupKey struct {
++	e  domain.Entity
++	id string
++	g  domain.Group
++}
++
++func byGroup(ws []core.GroupWrite) map[groupKey]core.GroupWrite {
++	out := map[groupKey]core.GroupWrite{}
++	for _, w := range ws {
++		out[groupKey{w.Entity, w.ID, w.Group}] = w
++	}
++	return out
++}
++
++func replicaOf(t *testing.T, s *Store) string {
++	t.Helper()
++	var r string
++	if err := s.db.QueryRow("SELECT replica FROM sync_replica").Scan(&r); err != nil {
++		t.Fatal(err)
++	}
++	return r
++}
++
++// seedV6 creates a database at schema 6 holding a live parent and subtask, a soft-deleted task,
++// a link, a series and a reminder (of the deleted task, kept for undo).
++func seedV6(t *testing.T, path string) {
++	t.Helper()
++	openAtVersion(t, path, 6)
++	db, err := sql.Open("sqlite", "file:"+path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = db.Close() }()
++	for _, q := range []string{
++		`INSERT INTO tasks (id, parent_id, day, rank, title, notes, priority, phase, postpone_count, created_at,
++			updated_at, completed_at, deleted_at, collapsed, completed_with_parent, series_id, status_note, reopen_phase)
++		VALUES
++		('p', NULL, '2026-12-01', 'V', 'parent', 'n', 3, 1, 2, 1000, 2000, NULL, NULL, 1, 0, 's', '', 0),
++		('c', 'p', '2026-12-01', 'V', 'child', '', 0, 2, 0, 1000, 3000, 3000, NULL, 0, 1, NULL, 'ok', 1),
++		('g', NULL, '2026-12-02', 'l', 'gone', '', 0, 0, 0, 1500, 1500, NULL, 4000, 0, 0, NULL, '', 0)`,
++		`INSERT INTO task_links (from_id, to_id, kind) VALUES ('p', 'g', 'blocks')`,
++		`INSERT INTO series (id, cadence, weekdays, n, day_of_month, anchor_day, open_id)
++			VALUES ('s', 1, 0, 0, 0, '2026-12-01', 'p')`,
++		`INSERT INTO reminders (task_id, remind_at) VALUES ('g', 5000)`,
++	} {
++		if _, err := db.Exec(q); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
++
++// AC-20: an existing database upgrades in place: same data, a replica, and every group of every
++// entity (soft-deleted tasks as alive=false) queued from that replica; reopening adds nothing.
++func TestMigrationSeedsOutbox(t *testing.T) {
++	ctx := context.Background()
++	path := filepath.Join(t.TempDir(), "dayplan.db")
++	seedV6(t, path)
++	s, err := Open(ctx, path, WithClock(testutil.Fixed(syncNow)))
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	tasks, err := s.Load(ctx)
++	if err != nil || len(tasks) != 2 {
++		t.Fatalf("Load = %d tasks, %v; want p and c", len(tasks), err)
++	}
++	if got := loadLinks(t, s); len(got) != 1 {
++		t.Errorf("links = %v, want p→g", got)
++	}
++	if got := loadSeries(t, s); len(got) != 1 || got["s"].Open != "p" {
++		t.Errorf("series = %v, want s open at p", got)
++	}
++	if got := loadReminders(t, s); len(got) != 1 || !got["g"].Equal(time.UnixMilli(5000)) {
++		t.Errorf("reminders = %v, want g at 5000", got)
++	}
++
++	replica := replicaOf(t, s)
++	ws := outbox(t, s)
++	if want := 3*8 + 1 + 3 + 1; len(ws) != want {
++		t.Fatalf("outbox holds %d writes, want %d (3 tasks × 8 groups, a link, 3 series groups, a reminder)", len(ws), want)
++	}
++	got := byGroup(ws)
++	seen := map[domain.Stamp]bool{}
++	for _, w := range ws {
++		if w.Stamp.Replica != replica || w.Version != domain.GroupSchemaV1 {
++			t.Errorf("%s %s %s: replica %q version %d, want %q and %d", w.Entity, w.ID, w.Group,
++				w.Stamp.Replica, w.Version, replica, domain.GroupSchemaV1)
++		}
++		if w.Stamp.Wall != syncNow.UnixMilli() || seen[w.Stamp] {
++			t.Errorf("%s %s %s: stamp %+v not a fresh stamp at the migration's time", w.Entity, w.ID, w.Group, w.Stamp)
++		}
++		seen[w.Stamp] = true
++	}
++	for _, c := range []struct {
++		k    groupKey
++		want string
++	}{
++		{groupKey{domain.EntityTask, "g", domain.GroupAlive}, `{"alive":false,"created_at":1500}`},
++		{groupKey{domain.EntityTask, "p", domain.GroupAlive}, `{"alive":true,"created_at":1000}`},
++		{groupKey{domain.EntityTask, "c", domain.GroupPosition}, `{"day":"2026-12-01","parent":"p","rank":"V","postpone_count":0}`},
++		{groupKey{domain.EntityTask, "c", domain.GroupStatus}, `{"phase":2,"completed_at":3000,"completed_with_parent":true,"reopen_phase":1,"status_note":"ok"}`},
++		{groupKey{domain.EntityTask, "p", domain.GroupSeries}, `{"series":"s"}`},
++		{groupKey{domain.EntityLink, "g/p", domain.GroupLink}, `{"present":true,"kind":"blocks","prereq":"p"}`},
++		{groupKey{domain.EntitySeries, "s", domain.GroupOpen}, `{"open":"p"}`},
++		{groupKey{domain.EntityReminder, "g", domain.GroupReminder}, `{"present":true,"at":5000}`},
++	} {
++		if string(got[c.k].Value) != c.want {
++			t.Errorf("%v = %s, want %s", c.k, got[c.k].Value, c.want)
++		}
++	}
++	// The stamps table holds the same stamps.
++	var stamps int
++	if err := s.db.QueryRow("SELECT count(*) FROM sync_stamps").Scan(&stamps); err != nil || stamps != len(ws) {
++		t.Errorf("sync_stamps rows = %d, %v; want %d", stamps, err, len(ws))
++	}
++	_ = s.Close()
++
++	s, err = Open(ctx, path, WithClock(testutil.Fixed(syncNow.Add(time.Hour))))
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = s.Close() }()
++	if r := replicaOf(t, s); r != replica {
++		t.Errorf("replica after reopen = %q, want %q", r, replica)
++	}
++	if again := outbox(t, s); len(again) != len(ws) {
++		t.Errorf("reopening changed the outbox: %d writes, want %d", len(again), len(ws))
++	}
++}
++
++// AC-21: a failed upgrade leaves the database at the previous schema with its data, and the next
++// open retries it.
++func TestMigrationIsAllOrNothing(t *testing.T) {
++	ctx := context.Background()
++	path := filepath.Join(t.TempDir(), "dayplan.db")
++	seedV6(t, path)
++	db, err := sql.Open("sqlite", "file:"+path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	// A table in the way makes 0007 fail after its first statements.
++	if _, err := db.Exec("CREATE TABLE sync_outbox (x INTEGER)"); err != nil {
++		t.Fatal(err)
++	}
++	_ = db.Close()
++
++	if s, err := Open(ctx, path); err == nil {
++		_ = s.Close()
++		t.Fatal("Open succeeded over a conflicting table")
++	}
++	db, err = sql.Open("sqlite", "file:"+path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var version, replicaTables, tasks, present int
++	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
++		t.Errorf("user_version = %d, %v; want 6", version, err)
++	}
++	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name = 'sync_replica'").Scan(&replicaTables); err != nil || replicaTables != 0 {
++		t.Errorf("sync_replica tables = %d, %v; want 0 (rolled back)", replicaTables, err)
++	}
++	if err := db.QueryRow("SELECT count(*) FROM pragma_table_info('task_links') WHERE name = 'present'").Scan(&present); err != nil || present != 0 {
++		t.Errorf("task_links.present columns = %d, %v; want 0 (rolled back)", present, err)
++	}
++	if err := db.QueryRow("SELECT count(*) FROM tasks").Scan(&tasks); err != nil || tasks != 3 {
++		t.Errorf("tasks = %d, %v; want 3", tasks, err)
++	}
++	if _, err := db.Exec("DROP TABLE sync_outbox"); err != nil {
++		t.Fatal(err)
++	}
++	_ = db.Close()
++
++	s, err := Open(ctx, path)
++	if err != nil {
++		t.Fatalf("retry: %v", err)
++	}
++	defer func() { _ = s.Close() }()
++	if ws := outbox(t, s); len(ws) != 29 {
++		t.Errorf("outbox after the retry holds %d writes, want 29", len(ws))
++	}
++}
++
++// A new database gets a replica, an empty outbox, and a different replica from any other.
++func TestNewDatabaseReplica(t *testing.T) {
++	a, _ := openTemp(t)
++	b, _ := openTemp(t)
++	ra, rb := replicaOf(t, a), replicaOf(t, b)
++	if ra == "" || ra == rb {
++		t.Errorf("replicas %q and %q, want two distinct IDs", ra, rb)
++	}
++	if ws := outbox(t, a); len(ws) != 0 {
++		t.Errorf("new database outbox = %+v, want empty", ws)
++	}
++}
++
++func TestOutboxLimitMustBePositive(t *testing.T) {
++	s, _ := openTemp(t)
++	for _, limit := range []int{0, -1} {
++		if _, err := s.Outbox(context.Background(), limit); !errors.Is(err, core.ErrInvalid) {
++			t.Errorf("Outbox(%d) error = %v, want ErrInvalid", limit, err)
++		}
++	}
++}
++
++// openSync opens a temporary store on a settable clock at syncNow.
++func openSync(t *testing.T) (*Store, *testutil.Settable, string) {
++	t.Helper()
++	clock := testutil.NewSettable(syncNow)
++	path := filepath.Join(t.TempDir(), "dayplan.db")
++	s, err := Open(context.Background(), path, WithClock(clock))
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = s.Close() })
++	return s, clock, path
++}
++
++func syncTask(id domain.ID) domain.Task {
++	return domain.Task{
++		ID: id, Day: domain.NewDay(2026, 12, 19), Rank: "V", Title: string(id),
++		CreatedAt: time.UnixMilli(1000), UpdatedAt: time.UnixMilli(1000),
++	}
++}
++
++func apply(t *testing.T, s *Store, m core.Mutation) {
++	t.Helper()
++	if err := s.Apply(context.Background(), m); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func ackAll(t *testing.T, s *Store) {
++	t.Helper()
++	if err := s.AckOutbox(context.Background(), ^uint64(0)); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func groupsOf(ws []core.GroupWrite) []domain.Group {
++	var out []domain.Group
++	for _, w := range ws {
++		out = append(out, w.Group)
++	}
++	return out
++}
++
++func TestApplyRecordsTaskGroups(t *testing.T) {
++	s, _, _ := openSync(t)
++	a := syncTask("a")
++	apply(t, s, core.Mutation{Insert: []domain.Task{a}})
++	ws := outbox(t, s)
++	if len(ws) != 8 {
++		t.Fatalf("insert recorded %v, want all 8 task groups", groupsOf(ws))
++	}
++	for i, w := range ws {
++		if i > 0 && w.Stamp.Compare(ws[i-1].Stamp) <= 0 {
++			t.Errorf("stamps not increasing: %+v after %+v", w.Stamp, ws[i-1].Stamp)
++		}
++	}
++	ackAll(t, s)
++
++	tests := []struct {
++		name string
++		m    core.Mutation
++		want []domain.Group
++	}{
++		{"unchanged upsert records nothing", core.Mutation{Upsert: []domain.Task{a}}, nil},
++		{"updated_at alone records nothing", core.Mutation{Upsert: []domain.Task{func() domain.Task {
++			x := a
++			x.UpdatedAt = time.UnixMilli(5000)
++			return x
++		}()}}, nil},
++		{"title and priority", core.Mutation{Upsert: []domain.Task{func() domain.Task {
++			x := a
++			x.Title, x.Priority = "new", domain.PriorityHigh
++			return x
++		}()}}, []domain.Group{domain.GroupPriority, domain.GroupTitle}},
++		{"remove is alive=false", core.Mutation{Remove: []domain.ID{"a"}}, []domain.Group{domain.GroupAlive}},
++		{"removing again records nothing", core.Mutation{Remove: []domain.ID{"a"}}, nil},
++		{"remove of an unknown task records nothing", core.Mutation{Remove: []domain.ID{"zz"}}, nil},
++		{"upsert of a deleted row is alive=true", core.Mutation{Upsert: []domain.Task{func() domain.Task {
++			x := a
++			x.Title, x.Priority = "new", domain.PriorityHigh
++			return x
++		}()}}, []domain.Group{domain.GroupAlive}},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			apply(t, s, tt.m)
++			ws := outbox(t, s)
++			if got := groupsOf(ws); !slices.Equal(got, tt.want) {
++				t.Errorf("recorded %v, want %v", got, tt.want)
++			}
++			ackAll(t, s)
++		})
++	}
++}
++
++// AC-18 (store level): a failed transaction records nothing and leaves the clock where it was.
++func TestApplyFailureRecordsNothing(t *testing.T) {
++	s, _, _ := openSync(t)
++	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
++	ackAll(t, s)
++	last := s.hlc.Last()
++	err := s.Apply(context.Background(), core.Mutation{
++		Upsert: []domain.Task{func() domain.Task { x := syncTask("a"); x.Title = "changed"; return x }()},
++		Insert: []domain.Task{syncTask("a")},
++	})
++	if !errors.Is(err, core.ErrConflict) {
++		t.Fatalf("Apply = %v, want ErrConflict", err)
++	}
++	if ws := outbox(t, s); len(ws) != 0 {
++		t.Errorf("failed Apply recorded %v", groupsOf(ws))
++	}
++	if s.hlc.Last() != last {
++		t.Errorf("clock moved from %+v to %+v on a failed Apply", last, s.hlc.Last())
++	}
++	var stamps int
++	if err := s.db.QueryRow("SELECT count(*) FROM sync_stamps WHERE grp = 'title' AND wall > ?", last.Wall).Scan(&stamps); err != nil || stamps != 0 {
++		t.Errorf("stamps written by a failed Apply: %d, %v", stamps, err)
++	}
++}
++
++// AC-19 (store level): stamps keep increasing across a reopen with the wall clock set back.
++func TestClockPersistsAcrossReopen(t *testing.T) {
++	ctx := context.Background()
++	s, clock, path := openSync(t)
++	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
++	ws := outbox(t, s)
++	high := ws[len(ws)-1].Stamp
++	_ = s.Close()
++
++	clock.Set(syncNow.Add(-time.Hour))
++	s, err := Open(ctx, path, WithClock(clock))
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = s.Close() }()
++	ackAll(t, s)
++	x := syncTask("a")
++	x.Title = "later"
++	apply(t, s, core.Mutation{Upsert: []domain.Task{x}})
++	ws = outbox(t, s)
++	if len(ws) != 1 || ws[0].Stamp.Compare(high) <= 0 {
++		t.Errorf("after reopen with the clock back: %+v, want one write after %+v", ws, high)
++	}
++}
++
++// AC-16 (store level): a write replacing a pending entry after it was read survives the ack.
++func TestAckKeepsLaterReplacement(t *testing.T) {
++	s, _, _ := openSync(t)
++	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a"), syncTask("b")}})
++	read := outbox(t, s)
++	upTo := read[len(read)-1].Seq
++	x := syncTask("a")
++	x.Title = "again"
++	apply(t, s, core.Mutation{Upsert: []domain.Task{x}})
++	if err := s.AckOutbox(context.Background(), upTo); err != nil {
++		t.Fatal(err)
++	}
++	ws := outbox(t, s)
++	if len(ws) != 1 || ws[0].ID != "a" || ws[0].Group != domain.GroupTitle || ws[0].Seq <= upTo ||
++		string(ws[0].Value) != `{"title":"again"}` {
++		t.Errorf("after ack: %+v, want only a's new title above seq %d", ws, upTo)
++	}
++}
++
++func linkRows(t *testing.T, s *Store) int {
++	t.Helper()
++	var n int
++	if err := s.db.QueryRow("SELECT count(*) FROM task_links").Scan(&n); err != nil {
++		t.Fatal(err)
++	}
++	return n
++}
++
++func valuesOf(ws []core.GroupWrite) []string {
++	var out []string
++	for _, w := range ws {
++		out = append(out, string(w.Entity)+" "+w.ID+" "+string(w.Group)+" "+string(w.Value))
++	}
++	return out
++}
++
++// AC-9–11 (store level): unlink leaves a tombstone row; relinking the pair the other way round
++// updates that row; removing nothing or a tombstone again records nothing.
++func TestLinkTombstones(t *testing.T) {
++	s, _, _ := openSync(t)
++	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a"), syncTask("b")}})
++	ackAll(t, s)
++	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
++	ba := domain.Link{Prereq: "b", Dependent: "a", Kind: domain.LinkDependsOn}
++	pair := []domain.Pair{ab.Pair()}
++
++	tests := []struct {
++		name  string
++		m     core.Mutation
++		want  []string
++		links int
++	}{
++		{
++			"link",
++			core.Mutation{LinkUpsert: []domain.Link{ab}},
++			[]string{`link a/b link {"present":true,"kind":"blocks","prereq":"a"}`},
++			1,
++		},
++		{"relink unchanged records nothing", core.Mutation{LinkRemove: pair, LinkUpsert: []domain.Link{ab}}, nil, 1},
++		{
++			"unlink",
++			core.Mutation{LinkRemove: pair},
++			[]string{`link a/b link {"present":false,"kind":"blocks","prereq":"a"}`},
++			0,
++		},
++		{"unlink again records nothing", core.Mutation{LinkRemove: pair}, nil, 0},
++		{"unlink a pair never linked records nothing", core.Mutation{LinkRemove: []domain.Pair{domain.PairOf("a", "zz")}}, nil, 0},
++		{
++			"relink the other way round",
++			core.Mutation{LinkUpsert: []domain.Link{ba}},
++			[]string{`link a/b link {"present":true,"kind":"depends_on","prereq":"b"}`},
++			1,
++		},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			apply(t, s, tt.m)
++			if got := valuesOf(outbox(t, s)); !slices.Equal(got, tt.want) {
++				t.Errorf("recorded %q, want %q", got, tt.want)
++			}
++			if got := len(loadLinks(t, s)); got != tt.links {
++				t.Errorf("LoadLinks has %d links, want %d", got, tt.links)
++			}
++			if n := linkRows(t, s); n != 1 {
++				t.Errorf("task_links rows = %d, want the pair's single row", n)
++			}
++			ackAll(t, s)
++		})
++	}
++	if got := loadLinks(t, s); got[ab.Pair()] != ba {
++		t.Errorf("LoadLinks = %v, want %v", got, ba)
++	}
++}
++
++// AC-12–14 (store level): reminders and series are tombstoned with their last values, revived
++// by an upsert, and skipped by the loads.
++func TestReminderAndSeriesTombstones(t *testing.T) {
++	ctx := context.Background()
++	s, _, path := openSync(t)
++	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
++	ackAll(t, s)
++	r := domain.Reminder{Task: "a", At: time.UnixMilli(60_000)}
++	sr := domain.Series{ID: "s", Rule: domain.Rule{Cadence: domain.CadenceDaily}, Anchor: domain.NewDay(2026, 12, 19), Open: "a"}
++
++	apply(t, s, core.Mutation{ReminderUpsert: []domain.Reminder{r}, SeriesUpsert: []domain.Series{sr}})
++	if got := len(outbox(t, s)); got != 4 {
++		t.Errorf("set reminder + series recorded %d writes, want 4", got)
++	}
++	ackAll(t, s)
++	apply(t, s, core.Mutation{ReminderRemove: []domain.ID{"a"}, SeriesRemove: []domain.ID{"s"}})
++	want := []string{
++		`series s present {"present":false}`,
++		`reminder a reminder {"present":false,"at":60000}`,
++	}
++	if got := valuesOf(outbox(t, s)); !slices.Equal(got, want) {
++		t.Errorf("tombstones recorded %q, want %q", got, want)
++	}
++	ackAll(t, s)
++	apply(t, s, core.Mutation{ReminderRemove: []domain.ID{"a", "zz"}, SeriesRemove: []domain.ID{"s", "zz"}})
++	if got := outbox(t, s); len(got) != 0 {
++		t.Errorf("removing tombstones or unknown rows recorded %q", valuesOf(got))
++	}
++	_ = s.Close()
++
++	s, err := Open(ctx, path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = s.Close() }()
++	if got := loadReminders(t, s); len(got) != 0 {
++		t.Errorf("LoadReminders after restart = %v, want none", got)
++	}
++	if got := loadSeries(t, s); len(got) != 0 {
++		t.Errorf("LoadSeries after restart = %v, want none", got)
++	}
++	apply(t, s, core.Mutation{ReminderUpsert: []domain.Reminder{r}, SeriesUpsert: []domain.Series{sr}})
++	if got := loadReminders(t, s); !got["a"].Equal(r.At) {
++		t.Errorf("revived reminder = %v", got)
++	}
++	if got := loadSeries(t, s); got["s"] != sr {
++		t.Errorf("revived series = %v", got)
++	}
++	want = []string{`series s present {"present":true}`, `reminder a reminder {"present":true,"at":60000}`}
++	if got := valuesOf(outbox(t, s)); !slices.Equal(got, want) {
++		t.Errorf("revival recorded %q, want %q", got, want)
++	}
++}
+diff --git a/main.go b/main.go
+index 048ff7e..f6de58a 100644
+--- a/main.go
++++ b/main.go
+@@ -74,14 +74,14 @@ func run() error {
+ 	logger, closeLog := openLog(logPath)
+ 	defer closeLog()
+ 	slog.SetDefault(logger)
+-	store, err := sqlite.Open(ctx, dbPath)
++	clock := core.SystemClock{}
++	store, err := sqlite.Open(ctx, dbPath, sqlite.WithClock(clock))
+ 	if err != nil {
+ 		logger.Error("open database", "path", dbPath, "error", err)
+ 		return err
+ 	}
+ 	defer func() { _ = store.Close() }()
+ 
+-	clock := core.SystemClock{}
+ 	planner, err := core.New(ctx, store, clock)
+ 	if err != nil {
+ 		return err
+diff --git a/test/acceptance/harness/harness.go b/test/acceptance/harness/harness.go
+index 57f43b3..28d31e4 100644
+--- a/test/acceptance/harness/harness.go
++++ b/test/acceptance/harness/harness.go
+@@ -83,6 +83,10 @@ func NewStack(t testing.TB, clock core.Clock, opts ...core.Option) *Stack {
+ // Client returns a generated client for the stack's current server.
+ func (s *Stack) Client() dayplanv1connect.PlannerServiceClient { return s.client }
+ 
++// Store returns the stack's current SQLite store (a new one after Restart), for tests that read
++// what the store records beside the API, such as the sync outbox.
++func (s *Stack) Store() *sqlite.Store { return s.store }
++
+ // Restart closes the server, store and core, reopens them on the same SQLite file with the same
+ // clock and options, and returns a client for the new server (also returned by Client from then
+ // on).
+@@ -97,7 +101,7 @@ func (s *Stack) Restart(t testing.TB) dayplanv1connect.PlannerServiceClient {
+ func (s *Stack) open(t testing.TB) {
+ 	t.Helper()
+ 	ctx := context.Background()
+-	store, err := sqlite.Open(ctx, s.path)
++	store, err := sqlite.Open(ctx, s.path, sqlite.WithClock(s.clock))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/test/acceptance/harness/helpers.go b/test/acceptance/harness/helpers.go
+index 9ca3466..e8d0c0e 100644
+--- a/test/acceptance/harness/helpers.go
++++ b/test/acceptance/harness/helpers.go
+@@ -19,6 +19,7 @@ package harness
+ 
+ import (
+ 	"context"
++	"encoding/json"
+ 	"fmt"
+ 	"slices"
+ 	"testing"
+@@ -33,6 +34,7 @@ import (
+ 
+ 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
+ 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
++	"github.com/nacx/dayplan/internal/core"
+ )
+ 
+ // DayOffset returns the calendar day n days from Today (negative is in the past).
+@@ -681,3 +683,53 @@ func WantLinks(t testing.TB, what string, task *dayplanv1.Task, want map[string]
+ 		}
+ 	}
+ }
++
++// outboxPage is how many pending group writes Outbox reads per call.
++const outboxPage = 1000
++
++// Outbox returns every pending group write of store (Stack.Store), in sequence order.
++func Outbox(t testing.TB, store core.Store) []core.GroupWrite {
++	t.Helper()
++	ws, err := store.Outbox(context.Background(), outboxPage)
++	if err != nil {
++		t.Fatalf("read outbox: %v", err)
++	}
++	if len(ws) == outboxPage {
++		t.Fatalf("outbox holds %d or more writes; read it in pages", outboxPage)
++	}
++	return ws
++}
++
++// AckAll acknowledges every pending group write of store, so a test sees only what follows.
++func AckAll(t testing.TB, store core.Store) {
++	t.Helper()
++	ws := Outbox(t, store)
++	if len(ws) == 0 {
++		return
++	}
++	if err := store.AckOutbox(context.Background(), ws[len(ws)-1].Seq); err != nil {
++		t.Fatalf("ack outbox: %v", err)
++	}
++}
++
++// GroupValue decodes a group write's JSON value (numbers as float64, as encoding/json does).
++func GroupValue(t testing.TB, w core.GroupWrite) map[string]any {
++	t.Helper()
++	var v map[string]any
++	if err := json.Unmarshal(w.Value, &v); err != nil {
++		t.Fatalf("decode %s %s %s value %q: %v", w.Entity, w.ID, w.Group, w.Value, err)
++	}
++	return v
++}
++
++// Unlink removes the link between tasks a and b (either order) for client.
++func Unlink(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, a, b string) *dayplanv1.UnlinkTasksResponse {
++	t.Helper()
++	res, err := c.UnlinkTasks(context.Background(), connect.NewRequest(&dayplanv1.UnlinkTasksRequest{
++		ClientId: client, TaskId: a, OtherTaskId: b,
++	}))
++	if err != nil {
++		t.Fatalf("UnlinkTasks(%s, %s): %v", a, b, err)
++	}
++	return res.Msg
++}
+diff --git a/test/acceptance/sync-store/README.md b/test/acceptance/sync-store/README.md
+new file mode 100644
+index 0000000..e16527c
+--- /dev/null
++++ b/test/acceptance/sync-store/README.md
+@@ -0,0 +1,57 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++# Sync-capable store: acceptance criteria
++
++Every acceptance criterion of the sync-store feature and where it is tested. The API-observable
++ACs are tests in this folder (package `syncstore_test`, each test marked with a `// AC-n: ...`
++comment). Commands go through the generated client on the real stack (`harness.NewStack` on a
++settable clock, with `core.WithReminderCheck(time.Millisecond)` so reminders come due when the
++clock moves; `Stack.Restart` for persistence). Stamps and the outbox are read through the
++`core.Store` port of the same SQLite store (`Stack.Store()`, `harness.Outbox`, `harness.AckAll`,
++`harness.GroupValue`); expected group values follow the schema-1 table in the design and are
++compared with what the API reports. Fixtures are made by a separate `seed` client, so an Undo by
++`client` undoes only the command under test. The migration (AC-20, AC-21) is a store integration
++test, the clock's receive operation (AC-23, AC-24) a domain unit test, and AC-22 and AC-25 are the
++existing suites and benchmarks.
++
++| AC | Name | Given / When / Then | Tested in |
++|----|------|---------------------|-----------|
++| AC-1 | Replica ID is stable and unique | Given a new database, When it is opened, closed and reopened, Then every outbox entry from both sessions carries the same replica ID; And Given two separately created databases, Then their replica IDs differ. | acceptance: `replica_test.go` (`TestAC1_ReplicaIDIsStableAndUnique`) |
++| AC-2 | Creating a task records all its groups | Given an empty outbox, When a task is created through the API, Then the outbox holds exactly one entry per task group, each with that task's ID, the values the API reports (`alive` with its creation time), replica ID, schema version 1, and distinct stamps. | acceptance: `tasks_test.go` (`TestAC2_CreatingATaskRecordsAllItsGroups`) |
++| AC-3 | An edit records only the changed group | Given a created task and an acknowledged outbox, When only its title is edited, Then the outbox holds exactly one entry: group `title` with the new title and a stamp greater than every earlier stamp. | acceptance: `tasks_test.go` (`TestAC3_AnEditRecordsOnlyTheChangedGroup`) |
++| AC-4 | A no-op write records nothing | Given an acknowledged outbox, When a task is saved with values identical to its current ones, Then the outbox stays empty. | acceptance: `tasks_test.go` (`TestAC4_ANoOpWriteRecordsNothing`: same priority, title and notes) |
++| AC-5 | Undo and redo record only what they change | Given a task whose title was edited and an acknowledged outbox, When the edit is undone, Then the outbox holds one `title` entry with the old title; When it is redone, the pending `title` entry holds the new title. | acceptance: `tasks_test.go` (`TestAC5_UndoAndRedoRecordOnlyWhatTheyChange`) |
++| AC-6 | Cascades record every changed entity | Given a parent with two subtasks and an acknowledged outbox, When the parent is deleted, Then the outbox holds `alive = false` for the parent and each subtask; When the delete is undone, the pending `alive` entries become `alive = true`. | acceptance: `tasks_test.go` (`TestAC6_CascadesRecordEveryChangedEntity`) |
++| AC-7 | Moving a task records the position group | Given two tasks on a day and an acknowledged outbox, When one is reordered or moved to another day, Then the outbox holds a `position` entry for each task whose position changed, and nothing else. | acceptance: `tasks_test.go` (`TestAC7_MovingATaskRecordsThePositionGroup`: reorder, then move to tomorrow; the changed tasks are those whose API position changed) |
++| AC-8 | Status changes record the status group | Given an open task and an acknowledged outbox, When it is completed, Then the outbox holds a `status` entry with the done phase and completion time, and no other group of that task. | acceptance: `tasks_test.go` (`TestAC8_StatusChangesRecordTheStatusGroup`) |
++| AC-9 | Unlink is a tombstone | Given two linked tasks and an acknowledged outbox, When they are unlinked, Then the API no longer reports the link, and the outbox holds one `link` entry for the pair with `present = false`; And after a restart the API still reports no link. | acceptance: `links_test.go` (`TestAC9_UnlinkIsATombstone`) |
++| AC-10 | Relinking a tombstoned pair | Given an unlinked pair, When the pair is linked again with the opposite direction, Then the API reports the new link, and the pending `link` entry has `present = true` with the new kind and direction. | acceptance: `links_test.go` (`TestAC10_RelinkingATombstonedPair`: opposite direction and other kind, also after a restart) |
++| AC-11 | Link entity is the unordered pair | Given tasks A and B, When A is linked to B and later B to A, Then the outbox never holds two pending `link` entries for {A, B}; the entity ID is identical whichever task is named first. | acceptance: `links_test.go` (`TestAC11_LinkEntityIsTheUnorderedPair`); store unit: `internal/store/sqlite/sync_test.go` (`TestLinkTombstones`: a relink of a tombstoned pair in the reversed orientation updates the one row; slice 4) |
++| AC-12 | Stopping a series is a tombstone | Given a recurring task and an acknowledged outbox, When its series is stopped, Then the API reports the task as non-recurring and the outbox holds series `present = false`; When the stop is undone, the API reports the series again and the pending entry has `present = true`; And after a restart the stopped series stays stopped. | acceptance: `series_test.go` (`TestAC12_StoppingASeriesIsATombstone`) |
++| AC-13 | Series groups | Given a new recurring task, Then the outbox holds the series' `present`, `rule` and `open` entries and the task's `series` entry; When the occurrence is completed and its successor generated, Then the outbox holds the successor's groups, the old occurrence's `status`, and the series' `open` pointing at the successor. | acceptance: `series_test.go` (`TestAC13_SeriesGroups`) |
++| AC-14 | Reminder set, clear and consume are register writes | Given a task, When a reminder is set, Then the outbox holds a `reminder` entry with `present = true` and the instant; When it is cleared, the pending entry has `present = false`; And Given a reminder that comes due while watched, When it is delivered, Then the pending entry has `present = false`, the API reports no reminder, and after a restart it is not delivered again. | acceptance: `reminders_test.go` (`TestAC14_SetAndClearAreRegisterWrites`, `TestAC14_ConsumingAReminderIsATombstone`: "not delivered again" is a later marker being the next delivery) |
++| AC-15 | Outbox keeps the newest write per group | Given an acknowledged outbox, When a task's title is edited three times, Then the outbox holds one `title` entry, with the last title and the highest sequence. | acceptance: `outbox_test.go` (`TestAC15_OutboxKeepsTheNewestWritePerGroup`) |
++| AC-16 | Acknowledging does not lose later writes | Given pending entries read up to sequence N, When the same group is written again and the outbox is acknowledged up to N, Then the newer entry is still pending; And entries ≤ N that were not replaced are gone. | acceptance: `outbox_test.go` (`TestAC16_AcknowledgingDoesNotLoseLaterWrites`, incl. the edge cases: acking an acked sequence is a no-op, acking beyond the highest removes everything) |
++| AC-17 | Reading the outbox | Given more pending entries than the limit, When the outbox is read with a limit, Then it returns that many entries in increasing sequence order, and reading again returns the same entries until they are acknowledged. | acceptance: `outbox_test.go` (`TestAC17_ReadingTheOutbox`, incl. a limit ≤ 0 → `core.ErrInvalid`) |
++| AC-18 | Failed writes leave no trace | Given an acknowledged outbox, When a write is rejected or the store transaction fails, Then the outbox stays empty and the task's data is unchanged. | acceptance: `tasks_test.go` (`TestAC18_FailedWritesLeaveNoTrace`: a cycle, an over-long title, an unknown task); store unit: `internal/store/sqlite/sync_test.go` (`TestApplyFailureRecordsNothing`: a failing transaction, an `Insert` conflict: no outbox entry and the clock unchanged; slice 3) |
++| AC-19 | Stamps increase across restarts and clock steps back | Given a database whose last stamp has wall time T, When it is reopened with the wall clock set before T and a task is edited, Then the new stamp is greater than every earlier stamp. | acceptance: `replica_test.go` (`TestAC19_StampsIncreaseAcrossRestartsAndClockStepsBack`: reopened two hours before T, then a further step back while running) |
++| AC-20 | Upgrading an existing database | Given a database at the previous schema with live and soft-deleted tasks, links, a series and a reminder, When the new app opens it, Then the API reports exactly the same data; the outbox holds one entry per group of every task (soft-deleted as `alive = false`), link, series and reminder, from the new replica ID; And reopening adds no entries and keeps the replica ID. | store integration: `internal/store/sqlite/sync_test.go` (`TestMigrationSeedsOutbox`: `openAtVersion(…, 6)`, then `Open`: same `Load*` results, the seeded outbox, one replica; reopen; slice 2) |
++| AC-21 | Upgrade is all or nothing | Given a database at the previous schema, When the upgrade fails partway, Then the database is left at the previous schema with its data intact, and the next open retries the upgrade. | store integration: `internal/store/sqlite/sync_test.go` (`TestMigrationIsAllOrNothing`: `sync_outbox` pre-created at v6 makes 0007 fail: `user_version = 6`, data intact; dropped, the next `Open` succeeds; slice 2) |
++| AC-22 | API behaviour is unchanged | Given the existing acceptance and e2e suites, When run against this build, Then they pass unchanged, and the protos have no change. | existing suites: `make test` (`test/acceptance/...`), `make test-e2e`; `make breaking` (no proto change) |
++| AC-23 | Clock receive advances past remote stamps | Given a clock at stamp L, When it receives a remote stamp R > L within 24 h of the local wall clock, Then the next local stamp is greater than R. | domain unit: `internal/domain/sync_test.go` (HLC table tests; slice 1) |
++| AC-24 | Far-future remote stamps are clamped | Given a local wall clock W, When the clock receives a remote stamp more than 24 h after W, Then receive returns a stamp with wall time W, and the next local stamp has a wall time no greater than W plus the elapsed local time. | domain unit: `internal/domain/sync_test.go` (clamp > 24 h, exactly 24 h not clamped; slice 1) |
++| AC-25 | Write performance stays in budget | Given the existing benchmarks, When run against this build, Then every budget still passes. | `make bench` (existing budgets) and `internal/store/sqlite/bench_test.go` (`BenchmarkApplyEdit` < 1 ms/op, `BenchmarkApplyCascade`; slice 5) |
+diff --git a/test/acceptance/sync-store/doc.go b/test/acceptance/sync-store/doc.go
+new file mode 100644
+index 0000000..62cc5af
+--- /dev/null
++++ b/test/acceptance/sync-store/doc.go
+@@ -0,0 +1,22 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++// Package syncstore holds the acceptance tests of the sync-capable store (see README.md): the
++// replica ID, the stamps and the outbox every write records, and the tombstones of links, series
++// and reminders. Commands go through the generated client on the real stack wired by the shared
++// harness in test/acceptance/harness; the outbox is read and acknowledged through the core.Store
++// port of the same SQLite store (harness.Stack.Store, harness.Outbox, harness.AckAll). The
++// migration (AC-20, AC-21) and the clock's receive operation (AC-23, AC-24) are store and domain
++// unit tests; AC-22 and AC-25 are the existing suites and benchmarks.
++package syncstore
+diff --git a/test/acceptance/sync-store/helpers_test.go b/test/acceptance/sync-store/helpers_test.go
+new file mode 100644
+index 0000000..98087a2
+--- /dev/null
++++ b/test/acceptance/sync-store/helpers_test.go
+@@ -0,0 +1,289 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package syncstore_test
++
++import (
++	"fmt"
++	"reflect"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++
++	"google.golang.org/protobuf/types/known/timestamppb"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// Feature-specific helpers; the shared ones (Add, AddSub, SetTitle, Link, Unlink, SetRecurrence,
++// SetReminder, Outbox, AckAll, GroupValue, …) are in the harness.
++
++// Client IDs used by the tests. Fixtures are made by seed, so client starts with no undo history
++// and an Undo by client undoes only the command under test.
++const (
++	client = "client-a"
++	seed   = "seed"
++)
++
++// taskGroups are the field groups of a task (ADR 0029, spec "Vocabulary").
++var taskGroups = []domain.Group{
++	domain.GroupAlive, domain.GroupPosition, domain.GroupStatus, domain.GroupTitle,
++	domain.GroupNotes, domain.GroupPriority, domain.GroupCollapsed, domain.GroupSeries,
++}
++
++// newStack returns a stack on a settable clock at harness.Now whose reminder scheduler notices a
++// moved clock within a millisecond.
++func newStack(t *testing.T) (*harness.Stack, *harness.SettableClock) {
++	t.Helper()
++	clock := harness.NewSettableClock(harness.Now)
++	return harness.NewStack(t, clock, core.WithReminderCheck(time.Millisecond)), clock
++}
++
++// pending returns every pending group write of the stack's store, in sequence order.
++func pending(t *testing.T, st *harness.Stack) []core.GroupWrite {
++	t.Helper()
++	return harness.Outbox(t, st.Store())
++}
++
++// drain returns every pending group write of the stack's store and acknowledges them, so the
++// test sees only what follows (and can compare later stamps with the drained ones).
++func drain(t *testing.T, st *harness.Stack) []core.GroupWrite {
++	t.Helper()
++	ws := pending(t, st)
++	harness.AckAll(t, st.Store())
++	if rest := pending(t, st); len(rest) != 0 {
++		t.Fatalf("fixture: %d writes still pending after acknowledging all: %s", len(rest), describe(rest))
++	}
++	return ws
++}
++
++// key identifies a pending write: the outbox keeps at most one per key.
++type key struct {
++	entity domain.Entity
++	id     string
++	group  domain.Group
++}
++
++func (k key) String() string { return fmt.Sprintf("%s %s %s", k.entity, k.id, k.group) }
++
++func keyOf(w core.GroupWrite) key { return key{w.Entity, w.ID, w.Group} }
++
++// taskKeys returns the keys of the given groups of task id (every task group when none given).
++func taskKeys(id string, groups ...domain.Group) []key {
++	if len(groups) == 0 {
++		groups = taskGroups
++	}
++	out := make([]key, len(groups))
++	for i, g := range groups {
++		out[i] = key{domain.EntityTask, id, g}
++	}
++	return out
++}
++
++// describe renders writes for failure messages.
++func describe(ws []core.GroupWrite) string {
++	out := make([]string, len(ws))
++	for i, w := range ws {
++		out[i] = fmt.Sprintf("#%d %s %s", w.Seq, keyOf(w), w.Value)
++	}
++	return "[" + strings.Join(out, "; ") + "]"
++}
++
++// wantKeys fails the test unless ws holds exactly one write for each key in want and nothing else.
++func wantKeys(t *testing.T, what string, ws []core.GroupWrite, want ...key) {
++	t.Helper()
++	got := map[key]int{}
++	for _, w := range ws {
++		got[keyOf(w)]++
++	}
++	ok := len(got) == len(want) && len(ws) == len(want)
++	for _, k := range want {
++		if got[k] != 1 {
++			ok = false
++		}
++	}
++	if !ok {
++		ks := make([]string, len(want))
++		for i, k := range want {
++			ks[i] = k.String()
++		}
++		slices.Sort(ks)
++		t.Errorf("%s: outbox holds %s, want exactly one write each of %v", what, describe(ws), ks)
++	}
++}
++
++// matching returns the writes of ws with the given entity and ID (any ID when id is empty) and
++// group (any group when group is empty).
++func matching(ws []core.GroupWrite, entity domain.Entity, id string, group domain.Group) []core.GroupWrite {
++	var out []core.GroupWrite
++	for _, w := range ws {
++		if w.Entity == entity && (id == "" || w.ID == id) && (group == "" || w.Group == group) {
++			out = append(out, w)
++		}
++	}
++	return out
++}
++
++// mustWrite returns the one write of ws for (entity, id, group), stopping the test when there is
++// none or more than one.
++func mustWrite(t *testing.T, what string, ws []core.GroupWrite, entity domain.Entity, id string, group domain.Group) core.GroupWrite {
++	t.Helper()
++	got := matching(ws, entity, id, group)
++	if len(got) != 1 {
++		t.Fatalf("%s: %d pending writes of %s, want 1 (outbox %s)", what, len(got), key{entity, id, group}, describe(ws))
++	}
++	return got[0]
++}
++
++// wantValue fails the test unless w's decoded value is want (numbers as float64).
++func wantValue(t *testing.T, what string, w core.GroupWrite, want map[string]any) {
++	t.Helper()
++	if got := harness.GroupValue(t, w); !reflect.DeepEqual(got, want) {
++		t.Errorf("%s: %s value %s, want %v", what, keyOf(w), w.Value, want)
++	}
++}
++
++// wantField fails the test unless w's decoded value has field set to want (numbers as float64).
++func wantField(t *testing.T, what string, w core.GroupWrite, field string, want any) {
++	t.Helper()
++	v := harness.GroupValue(t, w)
++	if got, ok := v[field]; !ok || !reflect.DeepEqual(got, want) {
++		t.Errorf("%s: %s value %s, want %s = %v", what, keyOf(w), w.Value, field, want)
++	}
++}
++
++// wantNewer fails the test unless w's stamp is greater than every stamp in earlier.
++func wantNewer(t *testing.T, what string, w core.GroupWrite, earlier []core.GroupWrite) {
++	t.Helper()
++	for _, e := range earlier {
++		if w.Stamp.Compare(e.Stamp) <= 0 {
++			t.Errorf("%s: %s stamp %+v is not greater than the earlier %s stamp %+v", what, keyOf(w), w.Stamp, keyOf(e), e.Stamp)
++		}
++	}
++}
++
++// wantDistinctStamps fails the test if two writes of ws share a stamp.
++func wantDistinctStamps(t *testing.T, what string, ws []core.GroupWrite) {
++	t.Helper()
++	seen := map[domain.Stamp]key{}
++	for _, w := range ws {
++		if prev, dup := seen[w.Stamp]; dup {
++			t.Errorf("%s: %s and %s share the stamp %+v", what, prev, keyOf(w), w.Stamp)
++		}
++		seen[w.Stamp] = keyOf(w)
++	}
++}
++
++// wantReplica fails the test unless every write of ws comes from replica (non-empty) and returns
++// it; an empty replica takes the first write's.
++func wantReplica(t *testing.T, what string, ws []core.GroupWrite, replica string) string {
++	t.Helper()
++	for _, w := range ws {
++		if replica == "" {
++			replica = w.Stamp.Replica
++		}
++		if w.Stamp.Replica == "" || w.Stamp.Replica != replica {
++			t.Errorf("%s: %s from replica %q, want %q (non-empty)", what, keyOf(w), w.Stamp.Replica, replica)
++		}
++	}
++	return replica
++}
++
++// ms returns a timestamp in Unix milliseconds as a decoded JSON number (0 when unset).
++func ms(ts *timestamppb.Timestamp) float64 {
++	if ts == nil {
++		return 0
++	}
++	return float64(ts.AsTime().UnixMilli())
++}
++
++// phases maps API phases to the domain integers the group values carry.
++var phases = map[dayplanv1.Phase]domain.Phase{
++	dayplanv1.Phase_PHASE_TODO:                 domain.PhaseTodo,
++	dayplanv1.Phase_PHASE_DOING:                domain.PhaseDoing,
++	dayplanv1.Phase_PHASE_DONE:                 domain.PhaseDone,
++	dayplanv1.Phase_PHASE_WAITING_FOR_FEEDBACK: domain.PhaseWaitingFeedback,
++	dayplanv1.Phase_PHASE_WAITING_FOR_REVIEW:   domain.PhaseWaitingReview,
++	dayplanv1.Phase_PHASE_NEEDS_FOLLOW_UP:      domain.PhaseFollowUp,
++	dayplanv1.Phase_PHASE_BLOCKED:              domain.PhaseBlocked,
++}
++
++// priorities maps API priorities to the domain integers the group values carry.
++var priorities = map[dayplanv1.Priority]domain.Priority{
++	dayplanv1.Priority_PRIORITY_UNSPECIFIED: domain.PriorityNone,
++	dayplanv1.Priority_PRIORITY_LOW:         domain.PriorityLow,
++	dayplanv1.Priority_PRIORITY_MEDIUM:      domain.PriorityMedium,
++	dayplanv1.Priority_PRIORITY_HIGH:        domain.PriorityHigh,
++}
++
++// taskValues returns the decoded value of every group of task as the API reports it (design,
++// "Group values, schema 1"). The API reports reopen_phase UNSPECIFIED while a task is open,
++// where the domain keeps its zero phase (todo). task must have a day.
++func taskValues(task *dayplanv1.Task, alive bool) map[domain.Group]map[string]any {
++	reopen := domain.PhaseTodo
++	if task.GetReopenPhase() != dayplanv1.Phase_PHASE_UNSPECIFIED {
++		reopen = phases[task.GetReopenPhase()]
++	}
++	return map[domain.Group]map[string]any{
++		domain.GroupAlive: {"alive": alive, "created_at": ms(task.GetCreatedAt())},
++		domain.GroupPosition: {
++			"day": harness.DayKey(task.GetDay()), "parent": task.GetParentId(), "rank": task.GetRank(),
++			"postpone_count": float64(task.GetPostponeCount()),
++		},
++		domain.GroupStatus: {
++			"phase": float64(phases[task.GetPhase()]), "completed_at": ms(task.GetCompletedAt()),
++			"completed_with_parent": task.GetCompletedWithParent(), "reopen_phase": float64(reopen),
++			"status_note": task.GetStatusNote(),
++		},
++		domain.GroupTitle:     {"title": task.GetTitle()},
++		domain.GroupNotes:     {"notes": task.GetNotes()},
++		domain.GroupPriority:  {"priority": float64(priorities[task.GetPriority()])},
++		domain.GroupCollapsed: {"collapsed": task.GetCollapsed()},
++		domain.GroupSeries:    {"series": task.GetSeriesId()},
++	}
++}
++
++// wantTaskGroups fails the test unless ws holds one write for every group of task, each with the
++// value the API reports (alive as given).
++func wantTaskGroups(t *testing.T, what string, ws []core.GroupWrite, task *dayplanv1.Task, alive bool) {
++	t.Helper()
++	values := taskValues(task, alive)
++	for _, g := range taskGroups {
++		got := matching(ws, domain.EntityTask, task.GetId(), g)
++		if len(got) != 1 {
++			t.Errorf("%s: %d pending writes of %s, want 1 (outbox %s)", what, len(got), key{domain.EntityTask, task.GetId(), g}, describe(ws))
++			continue
++		}
++		wantValue(t, what, got[0], values[g])
++	}
++}
++
++// pairID is the link entity ID of the pair {a, b}.
++func pairID(a, b string) string { return domain.PairID(domain.PairOf(domain.ID(a), domain.ID(b))) }
++
++// linkValue is the decoded value of a link group (kind "blocks" or "depends_on"; prereq is the
++// task that blocks or is depended on).
++func linkValue(present bool, kind, prereq string) map[string]any {
++	return map[string]any{"present": present, "kind": kind, "prereq": prereq}
++}
++
++// at returns the instant h:m on harness.Now's day plus days, in local time.
++func at(days, h, m int) time.Time {
++	y, mo, d := harness.Now.Date()
++	return time.Date(y, mo, d+days, h, m, 0, 0, time.Local)
++}
+diff --git a/test/acceptance/sync-store/links_test.go b/test/acceptance/sync-store/links_test.go
+new file mode 100644
+index 0000000..b558f42
+--- /dev/null
++++ b/test/acceptance/sync-store/links_test.go
+@@ -0,0 +1,141 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package syncstore_test
++
++import (
++	"testing"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// Link kinds (read from the dependent) and roles (read from the task carrying the link).
++const (
++	blockedBy = dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY
++	dependsOn = dayplanv1.LinkKind_LINK_KIND_DEPENDS_ON
++
++	roleBlockedBy = dayplanv1.LinkRole_LINK_ROLE_BLOCKED_BY
++	roleBlocks    = dayplanv1.LinkRole_LINK_ROLE_BLOCKS
++	roleDependsOn = dayplanv1.LinkRole_LINK_ROLE_DEPENDS_ON
++	roleNeededBy  = dayplanv1.LinkRole_LINK_ROLE_NEEDED_BY
++)
++
++// noLinks is the expected link set of a task without live links.
++var noLinks = map[string]dayplanv1.LinkRole{}
++
++// AC-9: unlinking removes the link from the API and records one link write for the pair with
++// present = false; after a restart the API still reports no link.
++func TestAC9_UnlinkIsATombstone(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	a := harness.Add(t, c, seed, "Design", nil)
++	b := harness.Add(t, c, seed, "Build", nil)
++	harness.Link(t, c, seed, b.GetId(), a.GetId(), blockedBy) // A blocks B
++	s := harness.All(t, c)
++	harness.WantLinks(t, "fixture", s.Task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
++	drain(t, st)
++
++	harness.Unlink(t, c, client, a.GetId(), b.GetId())
++
++	s = harness.All(t, c)
++	harness.WantLinks(t, "after unlink", s.Task(t, a.GetId()), noLinks)
++	harness.WantLinks(t, "after unlink", s.Task(t, b.GetId()), noLinks)
++	ws := pending(t, st)
++	id := pairID(a.GetId(), b.GetId())
++	wantKeys(t, "after unlink", ws, key{domain.EntityLink, id, domain.GroupLink})
++	wantField(t, "after unlink", mustWrite(t, "after unlink", ws, domain.EntityLink, id, domain.GroupLink), "present", false)
++
++	c = st.Restart(t)
++	s = harness.All(t, c)
++	harness.WantLinks(t, "after the restart", s.Task(t, a.GetId()), noLinks)
++	harness.WantLinks(t, "after the restart", s.Task(t, b.GetId()), noLinks)
++}
++
++// AC-10: linking an unlinked pair again, in the opposite direction and with another kind, makes
++// the API report the new link and leaves one pending link write with present = true and the new
++// kind and direction.
++func TestAC10_RelinkingATombstonedPair(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	a := harness.Add(t, c, seed, "Design", nil)
++	b := harness.Add(t, c, seed, "Build", nil)
++	harness.Link(t, c, seed, b.GetId(), a.GetId(), blockedBy) // A blocks B
++	harness.Unlink(t, c, seed, a.GetId(), b.GetId())
++
++	harness.Link(t, c, client, a.GetId(), b.GetId(), dependsOn) // A depends on B
++
++	s := harness.All(t, c)
++	harness.WantLinks(t, "after relinking", s.Task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleDependsOn})
++	harness.WantLinks(t, "after relinking", s.Task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleNeededBy})
++	ws := pending(t, st)
++	id := pairID(a.GetId(), b.GetId())
++	if got := matching(ws, domain.EntityLink, "", ""); len(got) != 1 {
++		t.Errorf("after relinking: %d pending link writes, want 1 (outbox %s)", len(got), describe(ws))
++	}
++	w := mustWrite(t, "after relinking", ws, domain.EntityLink, id, domain.GroupLink)
++	wantValue(t, "after relinking", w, linkValue(true, "depends_on", b.GetId()))
++
++	c = st.Restart(t)
++	harness.WantLinks(t, "after the restart", harness.All(t, c).Task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleDependsOn})
++}
++
++// AC-11: the link entity is the unordered pair: linking A to B and then B to A never leaves two
++// pending link writes for {A, B}, and the entity ID is the same whichever task is named first.
++// (The store's reversed orientation of one link row is a store unit test.)
++func TestAC11_LinkEntityIsTheUnorderedPair(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	a := harness.Add(t, c, seed, "Design", nil)
++	b := harness.Add(t, c, seed, "Build", nil)
++	if pairID(a.GetId(), b.GetId()) != pairID(b.GetId(), a.GetId()) {
++		t.Fatalf("the pair ID depends on the order: %s vs %s", pairID(a.GetId(), b.GetId()), pairID(b.GetId(), a.GetId()))
++	}
++	drain(t, st)
++
++	harness.Link(t, c, client, a.GetId(), b.GetId(), blockedBy) // B blocks A
++	ws := pending(t, st)
++	links := matching(ws, domain.EntityLink, "", "")
++	if len(links) != 1 {
++		t.Fatalf("after linking A to B: %d pending link writes, want 1 (outbox %s)", len(links), describe(ws))
++	}
++	first := links[0]
++	if first.ID != pairID(a.GetId(), b.GetId()) || first.Group != domain.GroupLink {
++		t.Errorf("after linking A to B: %s, want %s", keyOf(first), key{domain.EntityLink, pairID(a.GetId(), b.GetId()), domain.GroupLink})
++	}
++	wantValue(t, "after linking A to B", first, linkValue(true, "blocks", b.GetId()))
++
++	harness.Link(t, c, client, b.GetId(), a.GetId(), blockedBy) // A blocks B: the same pair, the other way
++	s := harness.All(t, c)
++	harness.WantLinks(t, "after linking B to A", s.Task(t, a.GetId()), map[string]dayplanv1.LinkRole{b.GetId(): roleBlocks})
++	harness.WantLinks(t, "after linking B to A", s.Task(t, b.GetId()), map[string]dayplanv1.LinkRole{a.GetId(): roleBlockedBy})
++	ws = pending(t, st)
++	links = matching(ws, domain.EntityLink, "", "")
++	if len(links) != 1 {
++		t.Fatalf("after linking B to A: %d pending link writes, want 1 (outbox %s)", len(links), describe(ws))
++	}
++	if links[0].ID != first.ID {
++		t.Errorf("after linking B to A: entity ID %q, want the same as A to B (%q)", links[0].ID, first.ID)
++	}
++	wantValue(t, "after linking B to A", links[0], linkValue(true, "blocks", a.GetId()))
++	if links[0].Seq <= first.Seq {
++		t.Errorf("after linking B to A: seq %d, want above the replaced write's %d", links[0].Seq, first.Seq)
++	}
++
++	// Acknowledged in between, the next write of the pair still has the same entity ID.
++	drain(t, st)
++	harness.Unlink(t, c, client, b.GetId(), a.GetId())
++	wantKeys(t, "after unlinking B from A", pending(t, st), key{domain.EntityLink, first.ID, domain.GroupLink})
++}
+diff --git a/test/acceptance/sync-store/outbox_test.go b/test/acceptance/sync-store/outbox_test.go
+new file mode 100644
+index 0000000..8318859
+--- /dev/null
++++ b/test/acceptance/sync-store/outbox_test.go
+@@ -0,0 +1,157 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package syncstore_test
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"reflect"
++	"testing"
++
++	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// AC-15: editing a title three times leaves one pending title write, with the last title and a
++// sequence above every earlier one.
++func TestAC15_OutboxKeepsTheNewestWritePerGroup(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	task := harness.Add(t, c, seed, "Draft", nil)
++	drain(t, st)
++
++	var seqs []uint64
++	for i := 1; i <= 3; i++ {
++		harness.SetTitle(t, c, client, task.GetId(), fmt.Sprintf("Draft v%d", i+1))
++		w := mustWrite(t, fmt.Sprintf("after edit %d", i), pending(t, st), domain.EntityTask, task.GetId(), domain.GroupTitle)
++		seqs = append(seqs, w.Seq)
++	}
++
++	ws := pending(t, st)
++	wantKeys(t, "after three edits", ws, taskKeys(task.GetId(), domain.GroupTitle)...)
++	w := mustWrite(t, "after three edits", ws, domain.EntityTask, task.GetId(), domain.GroupTitle)
++	wantValue(t, "after three edits", w, map[string]any{"title": "Draft v4"})
++	for _, s := range seqs[:len(seqs)-1] {
++		if w.Seq <= s {
++			t.Errorf("after three edits: seq %d, want above the replaced write's %d", w.Seq, s)
++		}
++	}
++}
++
++// AC-16: a group written again after the outbox was read up to N gets a sequence above N and
++// survives acknowledging up to N, while the other entries up to N are gone. Acknowledging the same
++// sequence again changes nothing, and acknowledging beyond the highest pending one removes
++// everything without an error.
++func TestAC16_AcknowledgingDoesNotLoseLaterWrites(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	ctx := context.Background()
++	a := harness.Add(t, c, seed, "Draft", nil)
++	harness.Add(t, c, seed, "Review", nil)
++
++	read := pending(t, st)
++	if len(read) == 0 {
++		t.Fatal("fixture: nothing pending")
++	}
++	n := read[len(read)-1].Seq
++
++	harness.SetTitle(t, c, client, a.GetId(), "Final draft")
++	if err := st.Store().AckOutbox(ctx, n); err != nil {
++		t.Fatalf("AckOutbox(%d): %v", n, err)
++	}
++
++	ws := pending(t, st)
++	wantKeys(t, "after acknowledging the read batch", ws, taskKeys(a.GetId(), domain.GroupTitle)...)
++	w := mustWrite(t, "after acknowledging the read batch", ws, domain.EntityTask, a.GetId(), domain.GroupTitle)
++	wantValue(t, "after acknowledging the read batch", w, map[string]any{"title": "Final draft"})
++	if w.Seq <= n {
++		t.Errorf("the newer write has seq %d, want above the acknowledged %d", w.Seq, n)
++	}
++
++	t.Run("acknowledging an acknowledged sequence again is a no-op", func(t *testing.T) {
++		if err := st.Store().AckOutbox(ctx, n); err != nil {
++			t.Fatalf("AckOutbox(%d) again: %v", n, err)
++		}
++		if got := pending(t, st); !reflect.DeepEqual(got, ws) {
++			t.Errorf("outbox %s, want unchanged %s", describe(got), describe(ws))
++		}
++	})
++
++	t.Run("acknowledging beyond the highest pending removes everything", func(t *testing.T) {
++		beyond := w.Seq + 1000
++		if err := st.Store().AckOutbox(ctx, beyond); err != nil {
++			t.Fatalf("AckOutbox(%d): %v", beyond, err)
++		}
++		if got := pending(t, st); len(got) != 0 {
++			t.Errorf("outbox %s, want empty", describe(got))
++		}
++	})
++}
++
++// AC-17: reading the outbox with a limit returns that many entries in increasing sequence order,
++// the first ones pending, and the same entries again until they are acknowledged. A limit of zero
++// or less is invalid.
++func TestAC17_ReadingTheOutbox(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	ctx := context.Background()
++	harness.Add(t, c, seed, "Draft", nil)
++	harness.Add(t, c, seed, "Review", nil)
++	all := pending(t, st)
++	const limit = 5
++	if len(all) <= 2*limit {
++		t.Fatalf("fixture: %d pending writes, want more than %d", len(all), 2*limit)
++	}
++
++	readN := func(what string) []core.GroupWrite {
++		t.Helper()
++		got, err := st.Store().Outbox(ctx, limit)
++		if err != nil {
++			t.Fatalf("%s: Outbox(%d): %v", what, limit, err)
++		}
++		if len(got) != limit {
++			t.Fatalf("%s: Outbox(%d) returned %d entries", what, limit, len(got))
++		}
++		for i := 1; i < len(got); i++ {
++			if got[i].Seq <= got[i-1].Seq {
++				t.Errorf("%s: seq %d after %d, want increasing", what, got[i].Seq, got[i-1].Seq)
++			}
++		}
++		return got
++	}
++
++	first := readN("first read")
++	if !reflect.DeepEqual(first, all[:limit]) {
++		t.Errorf("first read: %s, want the first pending %s", describe(first), describe(all[:limit]))
++	}
++	if again := readN("second read"); !reflect.DeepEqual(again, first) {
++		t.Errorf("second read: %s, want the same %s", describe(again), describe(first))
++	}
++
++	if err := st.Store().AckOutbox(ctx, first[limit-1].Seq); err != nil {
++		t.Fatalf("AckOutbox: %v", err)
++	}
++	if next := readN("after acknowledging"); !reflect.DeepEqual(next, all[limit:2*limit]) {
++		t.Errorf("after acknowledging: %s, want the next pending %s", describe(next), describe(all[limit:2*limit]))
++	}
++
++	for _, n := range []int{0, -1} {
++		if _, err := st.Store().Outbox(ctx, n); !errors.Is(err, core.ErrInvalid) {
++			t.Errorf("Outbox(%d): error %v, want one wrapping core.ErrInvalid", n, err)
++		}
++	}
++}
+diff --git a/test/acceptance/sync-store/reminders_test.go b/test/acceptance/sync-store/reminders_test.go
+new file mode 100644
+index 0000000..9bd3971
+--- /dev/null
++++ b/test/acceptance/sync-store/reminders_test.go
+@@ -0,0 +1,85 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package syncstore_test
++
++import (
++	"testing"
++
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// AC-14: setting a reminder records a reminder write with present = true and the instant;
++// clearing it leaves the pending write at present = false.
++func TestAC14_SetAndClearAreRegisterWrites(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	task := harness.Add(t, c, seed, "Call the bank", nil)
++	drain(t, st)
++
++	harness.SetReminder(t, c, client, task.GetId(), at(0, 10, 0))
++	ws := pending(t, st)
++	wantKeys(t, "after setting", ws, key{domain.EntityReminder, task.GetId(), domain.GroupReminder})
++	wantValue(t, "after setting", mustWrite(t, "after setting", ws, domain.EntityReminder, task.GetId(), domain.GroupReminder),
++		map[string]any{"present": true, "at": float64(at(0, 10, 0).UnixMilli())})
++
++	harness.ClearReminder(t, c, client, task.GetId())
++	ws = pending(t, st)
++	wantKeys(t, "after clearing", ws, key{domain.EntityReminder, task.GetId(), domain.GroupReminder})
++	wantField(t, "after clearing", mustWrite(t, "after clearing", ws, domain.EntityReminder, task.GetId(), domain.GroupReminder), "present", false)
++	if _, ok := harness.RemindAt(harness.All(t, c).Task(t, task.GetId())); ok {
++		t.Errorf("after clearing: the API still reports a reminder")
++	}
++}
++
++// AC-14: a reminder that comes due while reminders are watched is delivered and consumed: the
++// pending reminder write is present = false, the API reports no reminder, and after a restart it
++// is not delivered again (the next delivery is a later marker).
++func TestAC14_ConsumingAReminderIsATombstone(t *testing.T) {
++	st, clock := newStack(t)
++	c := st.Client()
++	task := harness.Add(t, c, seed, "Call the bank", nil)
++	harness.SetReminder(t, c, seed, task.GetId(), at(0, 10, 0))
++	changes := harness.Watch(t, c)
++	w := harness.WatchReminders(t, c)
++
++	clock.Set(at(0, 10, 0))
++	if got := w.Next(t); got.GetTaskId() != task.GetId() {
++		t.Fatalf("delivered %s (%q), want %s", got.GetTaskId(), got.GetTitle(), task.GetId())
++	}
++	// The consumption is published once it is stored.
++	if ev := changes.Next(t); harness.Upserted(ev, task.GetId()) == nil {
++		t.Fatalf("consumption: the change event doesn't carry the task: %v", ev)
++	}
++
++	ws := pending(t, st)
++	r := mustWrite(t, "after delivery", ws, domain.EntityReminder, task.GetId(), domain.GroupReminder)
++	wantField(t, "after delivery", r, "present", false)
++	if _, ok := harness.RemindAt(harness.All(t, c).Task(t, task.GetId())); ok {
++		t.Errorf("after delivery: the API still reports a reminder")
++	}
++
++	c = st.Restart(t)
++	if _, ok := harness.RemindAt(harness.All(t, c).Task(t, task.GetId())); ok {
++		t.Errorf("after the restart: the API reports the consumed reminder again")
++	}
++	w = harness.WatchReminders(t, c)
++	m := harness.Add(t, c, seed, "Marker", nil)
++	harness.SetReminder(t, c, seed, m.GetId(), at(0, 10, 30))
++	clock.Set(at(0, 10, 30))
++	if got := w.Next(t); got.GetTaskId() != m.GetId() {
++		t.Errorf("after the restart: delivered %s (%q), want the marker %s first", got.GetTaskId(), got.GetTitle(), m.GetId())
++	}
++}
+diff --git a/test/acceptance/sync-store/replica_test.go b/test/acceptance/sync-store/replica_test.go
+new file mode 100644
+index 0000000..875c6b6
+--- /dev/null
++++ b/test/acceptance/sync-store/replica_test.go
+@@ -0,0 +1,93 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package syncstore_test
++
++import (
++	"testing"
++	"time"
++
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// AC-1: every outbox entry written before and after a restart carries the same replica ID, and two
++// separately created databases have different replica IDs.
++func TestAC1_ReplicaIDIsStableAndUnique(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	first := harness.Add(t, c, seed, "Before the restart", nil)
++	before := pending(t, st)
++	if len(matching(before, domain.EntityTask, first.GetId(), "")) == 0 {
++		t.Fatalf("first session: no pending writes of the new task (outbox %s)", describe(before))
++	}
++	replica := wantReplica(t, "first session", before, "")
++
++	c = st.Restart(t)
++	second := harness.Add(t, c, seed, "After the restart", nil)
++	both := pending(t, st)
++	if len(matching(both, domain.EntityTask, first.GetId(), "")) == 0 || len(matching(both, domain.EntityTask, second.GetId(), "")) == 0 {
++		t.Fatalf("after the restart: want pending writes of both sessions' tasks (outbox %s)", describe(both))
++	}
++	wantReplica(t, "both sessions", both, replica)
++
++	other, _ := newStack(t)
++	harness.Add(t, other.Client(), seed, "Another database", nil)
++	otherReplica := wantReplica(t, "another database", pending(t, other), "")
++	if otherReplica == replica {
++		t.Errorf("two separately created databases share the replica ID %q", replica)
++	}
++}
++
++// AC-19: a stamp taken after the database is reopened with the wall clock set before the last
++// stamp's wall time, and after the clock steps back again while running, is greater than every
++// earlier stamp.
++func TestAC19_StampsIncreaseAcrossRestartsAndClockStepsBack(t *testing.T) {
++	clock := harness.NewSettableClock(harness.Now)
++	st := harness.NewStack(t, clock)
++	c := st.Client()
++	task := harness.Add(t, c, seed, "Draft", nil)
++	harness.SetTitle(t, c, seed, task.GetId(), "Draft v2")
++	earlier := drain(t, st)
++	if len(earlier) == 0 {
++		t.Fatal("fixture: no writes recorded before the restart")
++	}
++	last := earlier[0].Stamp
++	for _, w := range earlier {
++		if w.Stamp.Compare(last) > 0 {
++			last = w.Stamp
++		}
++	}
++	if last.Wall < harness.Now.UnixMilli() {
++		t.Fatalf("fixture: last stamp wall %d is before the clock (%d)", last.Wall, harness.Now.UnixMilli())
++	}
++
++	// Reopened with the wall clock two hours before the last stamp.
++	clock.Set(time.UnixMilli(last.Wall).Add(-2 * time.Hour))
++	c = st.Restart(t)
++	harness.SetTitle(t, c, client, task.GetId(), "Draft v3")
++	ws := pending(t, st)
++	wantKeys(t, "edit after the restart", ws, taskKeys(task.GetId(), domain.GroupTitle)...)
++	w := mustWrite(t, "edit after the restart", ws, domain.EntityTask, task.GetId(), domain.GroupTitle)
++	wantNewer(t, "edit after the restart", w, earlier)
++	earlier = append(earlier, w)
++	harness.AckAll(t, st.Store())
++
++	// The clock steps back again while running.
++	clock.Set(time.UnixMilli(last.Wall).Add(-3 * time.Hour))
++	harness.SetTitle(t, c, client, task.GetId(), "Draft v4")
++	ws = pending(t, st)
++	w = mustWrite(t, "edit after the clock stepped back", ws, domain.EntityTask, task.GetId(), domain.GroupTitle)
++	wantNewer(t, "edit after the clock stepped back", w, earlier)
++}
+diff --git a/test/acceptance/sync-store/series_test.go b/test/acceptance/sync-store/series_test.go
+new file mode 100644
+index 0000000..47aa4ed
+--- /dev/null
++++ b/test/acceptance/sync-store/series_test.go
+@@ -0,0 +1,117 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package syncstore_test
++
++import (
++	"testing"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// repeatDaily adds a task titled title on today and makes it repeat daily, both by seed, and
++// returns the task as SetRecurrence answered it. It stops the test when the task got no series.
++func repeatDaily(t *testing.T, c dayplanv1connect.PlannerServiceClient, title string) *dayplanv1.Task {
++	t.Helper()
++	task := harness.Add(t, c, seed, title, harness.Today)
++	res := harness.SetRecurrence(t, c, seed, task.GetId(), harness.Daily())
++	if res.GetTask().GetSeriesId() == "" {
++		t.Fatalf("fixture: %q has no series_id after SetRecurrence", title)
++	}
++	return res.GetTask()
++}
++
++// AC-12: stopping a series makes the API report the task as non-recurring and records series
++// present = false; undoing the stop brings the series back and the pending present write is
++// true; a stopped series stays stopped after a restart.
++func TestAC12_StoppingASeriesIsATombstone(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	o := repeatDaily(t, c, "Water plants")
++	sid := o.GetSeriesId()
++	drain(t, st)
++
++	harness.StopRecurrence(t, c, client, o.GetId())
++	if s := harness.All(t, c); harness.FindSeries(s, sid) != nil {
++		t.Errorf("after stopping: series %s still listed", sid)
++	}
++	ws := pending(t, st)
++	wantValue(t, "after stopping", mustWrite(t, "after stopping", ws, domain.EntitySeries, sid, domain.GroupPresent), map[string]any{"present": false})
++
++	harness.Undo(t, c, client)
++	if s := harness.All(t, c); harness.FindSeries(s, sid) == nil {
++		t.Errorf("after undoing the stop: series %s not listed", sid)
++	}
++	ws = pending(t, st)
++	wantValue(t, "after undoing the stop", mustWrite(t, "after undoing the stop", ws, domain.EntitySeries, sid, domain.GroupPresent), map[string]any{"present": true})
++
++	harness.StopRecurrence(t, c, client, o.GetId())
++	c = st.Restart(t)
++	s := harness.All(t, c)
++	if harness.FindSeries(s, sid) != nil {
++		t.Errorf("after the restart: stopped series %s listed again", sid)
++	}
++	if got := s.Task(t, o.GetId()).GetSeriesId(); got != sid {
++		t.Errorf("after the restart: series_id = %q, want it kept (%q)", got, sid)
++	}
++}
++
++// AC-13: making a task repeat records the series' present, rule and open writes and the task's
++// series write; completing the open occurrence records every group of the generated successor,
++// the old occurrence's status and the series' open pointing at the successor.
++func TestAC13_SeriesGroups(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	task := harness.Add(t, c, seed, "Stand-up notes", harness.Today)
++	drain(t, st)
++
++	res := harness.SetRecurrence(t, c, client, task.GetId(), harness.Daily())
++	sid := res.GetTask().GetSeriesId()
++	series := harness.FindSeries(res, sid)
++	if sid == "" || series == nil {
++		t.Fatalf("SetRecurrence: no series in the response (task series_id %q, series %v)", sid, res.GetSeries())
++	}
++	ws := pending(t, st)
++	what := "after SetRecurrence"
++	wantValue(t, what, mustWrite(t, what, ws, domain.EntitySeries, sid, domain.GroupPresent), map[string]any{"present": true})
++	wantValue(t, what, mustWrite(t, what, ws, domain.EntitySeries, sid, domain.GroupRule), map[string]any{
++		"cadence": float64(domain.CadenceDaily), "weekdays": float64(0), "n": float64(0), "day_of_month": float64(0),
++		"anchor": harness.DayKey(series.GetAnchor()),
++	})
++	wantValue(t, what, mustWrite(t, what, ws, domain.EntitySeries, sid, domain.GroupOpen), map[string]any{"open": task.GetId()})
++	wantValue(t, what, mustWrite(t, what, ws, domain.EntityTask, task.GetId(), domain.GroupSeries), map[string]any{"series": sid})
++	drain(t, st)
++
++	done := harness.Complete(t, c, client, task.GetId())
++	var successor *dayplanv1.Task
++	for _, u := range done.GetUpserted() {
++		if u.GetId() != task.GetId() && u.GetParentId() == "" && u.GetSeriesId() == sid {
++			successor = u
++		}
++	}
++	if successor == nil {
++		t.Fatalf("CompleteTask: no successor among the upserted tasks %v", harness.TaskIDs(done.GetUpserted()))
++	}
++	s := harness.All(t, c)
++	ws = pending(t, st)
++	what = "after completing the occurrence"
++	wantTaskGroups(t, what, ws, s.Task(t, successor.GetId()), true)
++	old := mustWrite(t, what, ws, domain.EntityTask, task.GetId(), domain.GroupStatus)
++	wantValue(t, what, old, taskValues(s.Task(t, task.GetId()), true)[domain.GroupStatus])
++	wantField(t, what, old, "phase", float64(domain.PhaseDone))
++	wantValue(t, what, mustWrite(t, what, ws, domain.EntitySeries, sid, domain.GroupOpen), map[string]any{"open": successor.GetId()})
++}
+diff --git a/test/acceptance/sync-store/tasks_test.go b/test/acceptance/sync-store/tasks_test.go
+new file mode 100644
+index 0000000..21f8dcf
+--- /dev/null
++++ b/test/acceptance/sync-store/tasks_test.go
+@@ -0,0 +1,278 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package syncstore_test
++
++import (
++	"context"
++	"strings"
++	"testing"
++	"time"
++
++	"connectrpc.com/connect"
++	"google.golang.org/protobuf/types/known/fieldmaskpb"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// AC-2: creating a task records exactly one write per task group, each with the task's ID, the
++// value the API reports (alive with the creation time), the replica ID, schema version 1 and a
++// stamp of its own.
++func TestAC2_CreatingATaskRecordsAllItsGroups(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	drain(t, st)
++
++	task := harness.Add(t, c, client, "Write the report", harness.Today)
++
++	ws := pending(t, st)
++	wantKeys(t, "after AddTask", ws, taskKeys(task.GetId())...)
++	wantTaskGroups(t, "after AddTask", ws, harness.All(t, c).Task(t, task.GetId()), true)
++	if task.GetCreatedAt() == nil {
++		t.Errorf("AddTask: the task has no created_at")
++	}
++	wantReplica(t, "after AddTask", ws, "")
++	for _, w := range ws {
++		if w.Version != 1 {
++			t.Errorf("after AddTask: %s has schema version %d, want 1", keyOf(w), w.Version)
++		}
++	}
++	wantDistinctStamps(t, "after AddTask", ws)
++}
++
++// AC-3: editing only the title records exactly one write, the title group with the new title,
++// stamped after every earlier write.
++func TestAC3_AnEditRecordsOnlyTheChangedGroup(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	task := harness.Add(t, c, seed, "Draft", nil)
++	earlier := drain(t, st)
++
++	harness.SetTitle(t, c, client, task.GetId(), "Final draft")
++
++	ws := pending(t, st)
++	wantKeys(t, "after the title edit", ws, taskKeys(task.GetId(), domain.GroupTitle)...)
++	w := mustWrite(t, "after the title edit", ws, domain.EntityTask, task.GetId(), domain.GroupTitle)
++	wantValue(t, "after the title edit", w, map[string]any{"title": "Final draft"})
++	wantNewer(t, "after the title edit", w, earlier)
++}
++
++// AC-4: saving a task with values identical to its current ones records nothing.
++func TestAC4_ANoOpWriteRecordsNothing(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	task := harness.Add(t, c, seed, "Pay rent", nil)
++	harness.SetPriority(t, c, seed, task.GetId(), dayplanv1.Priority_PRIORITY_HIGH)
++	harness.SetNotes(t, c, seed, task.GetId(), "Before the 5th")
++	// Guard: the fixture's real changes were recorded, so an empty outbox below means "nothing
++	// recorded for the no-op", not "nothing recorded at all".
++	if got := matching(drain(t, st), domain.EntityTask, task.GetId(), domain.GroupPriority); len(got) != 1 {
++		t.Fatalf("fixture: setting the priority recorded %d priority writes, want 1", len(got))
++	}
++
++	harness.SetPriority(t, c, client, task.GetId(), dayplanv1.Priority_PRIORITY_HIGH)
++	harness.SetTitle(t, c, client, task.GetId(), "Pay rent")
++	harness.SetNotes(t, c, client, task.GetId(), "Before the 5th")
++
++	if ws := pending(t, st); len(ws) != 0 {
++		t.Errorf("after saving identical values: outbox holds %s, want nothing", describe(ws))
++	}
++}
++
++// AC-5: undoing a title edit records one title write with the old title; redoing it leaves the
++// pending title write holding the new title.
++func TestAC5_UndoAndRedoRecordOnlyWhatTheyChange(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	task := harness.Add(t, c, seed, "Old title", nil)
++	harness.SetTitle(t, c, client, task.GetId(), "New title")
++	drain(t, st)
++
++	harness.Undo(t, c, client)
++	ws := pending(t, st)
++	wantKeys(t, "after undo", ws, taskKeys(task.GetId(), domain.GroupTitle)...)
++	wantValue(t, "after undo", mustWrite(t, "after undo", ws, domain.EntityTask, task.GetId(), domain.GroupTitle), map[string]any{"title": "Old title"})
++
++	harness.Redo(t, c, client)
++	ws = pending(t, st)
++	wantKeys(t, "after redo", ws, taskKeys(task.GetId(), domain.GroupTitle)...)
++	wantValue(t, "after redo", mustWrite(t, "after redo", ws, domain.EntityTask, task.GetId(), domain.GroupTitle), map[string]any{"title": "New title"})
++}
++
++// AC-6: deleting a parent records alive = false for it and each subtask; undoing the delete
++// turns those pending alive writes into alive = true.
++func TestAC6_CascadesRecordEveryChangedEntity(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	parent := harness.Add(t, c, seed, "Move house", nil)
++	sub1 := harness.AddSub(t, c, seed, "Pack books", parent.GetId(), "")
++	sub2 := harness.AddSub(t, c, seed, "Book the van", parent.GetId(), sub1.GetId())
++	tasks := harness.All(t, c)
++	drain(t, st)
++	ids := []string{parent.GetId(), sub1.GetId(), sub2.GetId()}
++
++	// wantAlive checks that the pending alive writes are exactly one per task, with alive and
++	// the task's creation time.
++	wantAlive := func(what string, alive bool) {
++		t.Helper()
++		ws := pending(t, st)
++		if got := matching(ws, domain.EntityTask, "", domain.GroupAlive); len(got) != len(ids) {
++			t.Errorf("%s: %d pending alive writes, want %d (outbox %s)", what, len(got), len(ids), describe(ws))
++		}
++		for _, id := range ids {
++			w := mustWrite(t, what, ws, domain.EntityTask, id, domain.GroupAlive)
++			wantValue(t, what, w, map[string]any{"alive": alive, "created_at": ms(tasks.Task(t, id).GetCreatedAt())})
++		}
++	}
++
++	harness.Remove(t, c, client, parent.GetId())
++	wantAlive("after deleting the parent", false)
++
++	harness.Undo(t, c, client)
++	wantAlive("after undoing the delete", true)
++}
++
++// AC-7: reordering a task within its day, and moving one to another day, records a position
++// write for each task whose day, parent, rank or postpone count changed, with its new position,
++// and nothing else.
++func TestAC7_MovingATaskRecordsThePositionGroup(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	a := harness.Add(t, c, seed, "First", nil)
++	b := harness.Add(t, c, seed, "Second", nil)
++
++	// check moves with move and checks the outbox against the positions the API reports.
++	check := func(what string, move func()) {
++		t.Helper()
++		before := harness.All(t, c)
++		drain(t, st)
++		move()
++		after := harness.All(t, c)
++		var want []key
++		for _, id := range []string{a.GetId(), b.GetId()} {
++			old := taskValues(before.Task(t, id), true)[domain.GroupPosition]
++			now := taskValues(after.Task(t, id), true)[domain.GroupPosition]
++			if !equalValues(old, now) {
++				want = append(want, taskKeys(id, domain.GroupPosition)...)
++			}
++		}
++		if len(want) == 0 {
++			t.Fatalf("%s: fixture: the API reports no position change", what)
++		}
++		ws := pending(t, st)
++		wantKeys(t, what, ws, want...)
++		for _, k := range want {
++			w := mustWrite(t, what, ws, domain.EntityTask, k.id, domain.GroupPosition)
++			wantValue(t, what, w, taskValues(after.Task(t, k.id), true)[domain.GroupPosition])
++		}
++	}
++
++	check("reordered within the day", func() { harness.Move(t, c, client, b.GetId(), nil, "", a.GetId()) })
++	check("moved to another day", func() { harness.Move(t, c, client, a.GetId(), harness.DayOffset(1), "", "") })
++}
++
++// AC-8: completing an open task records a status write with the done phase and the completion
++// time, and no other group of that task.
++func TestAC8_StatusChangesRecordTheStatusGroup(t *testing.T) {
++	st, clock := newStack(t)
++	c := st.Client()
++	task := harness.Add(t, c, seed, "File taxes", nil)
++	drain(t, st)
++	clock.Set(at(0, 9, 30))
++
++	done := harness.Complete(t, c, client, task.GetId())
++	got := harness.All(t, c).Task(t, task.GetId())
++	harness.WantPhase(t, "after CompleteTask", got, dayplanv1.Phase_PHASE_DONE)
++	if done.GetTask().GetCompletedAt() == nil || ms(got.GetCompletedAt()) != float64(at(0, 9, 30).UnixMilli()) {
++		t.Errorf("after CompleteTask: completed_at = %v, want %s", got.GetCompletedAt(), at(0, 9, 30).Format(time.RFC3339))
++	}
++
++	ws := matching(pending(t, st), domain.EntityTask, task.GetId(), "")
++	wantKeys(t, "after CompleteTask (the task's groups)", ws, taskKeys(task.GetId(), domain.GroupStatus)...)
++	w := mustWrite(t, "after CompleteTask", ws, domain.EntityTask, task.GetId(), domain.GroupStatus)
++	wantValue(t, "after CompleteTask", w, taskValues(got, true)[domain.GroupStatus])
++	wantField(t, "after CompleteTask", w, "phase", float64(domain.PhaseDone))
++	wantField(t, "after CompleteTask", w, "completed_at", float64(at(0, 9, 30).UnixMilli()))
++}
++
++// AC-18: a rejected write (a link that would close a cycle, a title over the limit, an unknown
++// task) records nothing and leaves the tasks unchanged. A failing store transaction is a store
++// unit test (internal/store/sqlite).
++func TestAC18_FailedWritesLeaveNoTrace(t *testing.T) {
++	st, _ := newStack(t)
++	c := st.Client()
++	a := harness.Add(t, c, seed, "Design", nil)
++	b := harness.Add(t, c, seed, "Build", nil)
++	cc := harness.Add(t, c, seed, "Release", nil)
++	harness.Link(t, c, seed, b.GetId(), a.GetId(), dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY)  // A blocks B
++	harness.Link(t, c, seed, cc.GetId(), b.GetId(), dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY) // B blocks C
++	// Guard: the fixture's links were recorded, so an empty outbox below means "nothing recorded
++	// for the rejection", not "nothing recorded at all".
++	if got := matching(drain(t, st), domain.EntityLink, "", domain.GroupLink); len(got) != 2 {
++		t.Fatalf("fixture: linking recorded %d link writes, want 2", len(got))
++	}
++
++	setTitle := func(id, title string) error {
++		_, err := c.UpdateTask(context.Background(), connect.NewRequest(&dayplanv1.UpdateTaskRequest{
++			ClientId:   client,
++			Task:       &dayplanv1.Task{Id: id, Title: title},
++			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
++		}))
++		return err
++	}
++	cases := []struct {
++		name string
++		want connect.Code
++		call func() error
++	}{
++		{"a link closing a cycle", connect.CodeFailedPrecondition, func() error {
++			_, err := harness.LinkErr(c, client, a.GetId(), cc.GetId(), dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY) // C blocks A
++			return err
++		}},
++		{"a title over the limit", connect.CodeInvalidArgument, func() error {
++			return setTitle(a.GetId(), strings.Repeat("x", domain.MaxTitleLen+1))
++		}},
++		{"an unknown task", connect.CodeNotFound, func() error { return setTitle(unknownID, "Ghost") }},
++	}
++	for _, tt := range cases {
++		t.Run(tt.name, func(t *testing.T) {
++			before := harness.All(t, c)
++			harness.WantCode(t, tt.name, tt.call(), tt.want)
++			if ws := pending(t, st); len(ws) != 0 {
++				t.Errorf("%s: outbox holds %s, want nothing", tt.name, describe(ws))
++			}
++			if after := harness.All(t, c); !after.Equal(before) {
++				t.Errorf("%s: the rejected call changed the tasks:\nbefore %v\nafter  %v", tt.name, before.Tasks, after.Tasks)
++			}
++		})
++	}
++}
++
++// unknownID is a well-formed task ID no task has.
++const unknownID = "00000000-0000-4000-8000-000000000000"
++
++// equalValues reports whether two decoded group values are equal.
++func equalValues(a, b map[string]any) bool {
++	if len(a) != len(b) {
++		return false
++	}
++	for k, v := range a {
++		if b[k] != v {
++			return false
++		}
++	}
++	return true
++}
+diff --git a/test/e2e/server/server.go b/test/e2e/server/server.go
+index 6cf62a3..9690316 100644
+--- a/test/e2e/server/server.go
++++ b/test/e2e/server/server.go
+@@ -118,12 +118,12 @@ func (s *server) reset(ctx context.Context, now time.Time) error {
+ 	if err := os.MkdirAll(dir, 0o700); err != nil {
+ 		return err
+ 	}
+-	store, err := sqlite.Open(ctx, filepath.Join(dir, "dayplan.db"))
++	s.clock.Set(now)
++	store, err := sqlite.Open(ctx, filepath.Join(dir, "dayplan.db"), sqlite.WithClock(s.clock))
+ 	if err != nil {
+ 		return err
+ 	}
+ 	faults := &faultStore{Store: store}
+-	s.clock.Set(now)
+ 	// The clock jumps (setNow) instead of time passing: notice it within 50 ms.
+ 	planner, err := core.New(ctx, faults, s.clock, core.WithReminderCheck(50*time.Millisecond))
+ 	if err != nil {

@@ -9,3 +9,4 @@
 - [design] Group value codec lives in internal/domain (frozen …GroupsV1 encoders); migration 0007's Go seed (seed0007) is frozen like SQL with its own column lists; openAtVersion runs seeds — architecture critique ARCH-1/2.
 - [design] Approved; ADR 0032 (sync records in the store) is committed under docs/adr in the build's first slice, not BRAIN/decisions (project convention).
 - [plan] Plan approved; build and review run in LEAN mode (user override of the full-mode recommendation for the data migration).
+- [review] r1 deferred minors (PRAC-1/SEC-1 HLC overflow, ARCH-1 ADR 0032 wording, TEST-1 post-record failure test) are fixed in this feature — user chose to fix them before learn.

@@ -67,7 +67,8 @@ not-yet-built ACs may fail but must compile, tracked below). `make test-e2e` run
 | AC-1 | 3 |
 | AC-2 – AC-8 | 3 |
 | AC-9 – AC-14 | 4 |
-| AC-15 – AC-19 | 3 |
+| AC-18 | 4 (its fixture links tasks; store-level part green in 3) |
+| AC-15 – AC-17, AC-19 | 3 |
 | AC-20, AC-21 | 2 (store integration) |
 | AC-22 | every slice (existing suites); confirmed in 5 |
 | AC-23, AC-24 | 1 (domain unit) |

@@ -1,0 +1,43 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-sync-store",
+  "range": "186dc017bf1b0ae7d6fdf80da712024251188caa..aa628b787693188475164d5cf02becf1c7f123a9",
+  "full_range": "186dc017bf1b0ae7d6fdf80da712024251188caa..aa628b787693188475164d5cf02becf1c7f123a9",
+  "head": "aa628b787693188475164d5cf02becf1c7f123a9",
+  "stats": {
+    "files": 30,
+    "added": 3423,
+    "deleted": 106,
+    "tier": "large"
+  },
+  "triggers": {
+    "security": [
+      "added code uses .exec(, filepath.join, select \"+seriescolumns+\" from, select \"+seriescolumns+\", present from, select \"+taskcolumns+\", deleted_at from, select count(*) from"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "added code uses .exec(, filepath.join, select \"+seriescolumns+\" from, select \"+seriescolumns+\", present from, select \"+taskcolumns+\", deleted_at from, select count(*) from"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/sync-store/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/sync-store/review/round-1/diff.patch"
+}

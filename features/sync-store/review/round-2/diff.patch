@@ -1,0 +1,133 @@
+diff --git a/docs/adr/0032-sync-store-records.md b/docs/adr/0032-sync-store-records.md
+index 1aab567..9be887d 100644
+--- a/docs/adr/0032-sync-store-records.md
++++ b/docs/adr/0032-sync-store-records.md
+@@ -26,9 +26,9 @@ port, `Store.Apply(Mutation)`, whose mutation carries whole entities after the c
+ changed. Group values leave the device (ADR 0030) and outlive the app version that wrote them.
+ 
+ **Decision.**
+-- **The store records group writes.** Inside `Apply`'s transaction, the SQLite store folds the
+-  mutation into one final state per entity, reads each entity's stored row, and compares old and
+-  new values per group. Only groups whose value changed get a new stamp and an outbox entry; a new
++- **The store records group writes.** Inside `Apply`'s transaction, the SQLite store reads every
++  entity the mutation touches before and after writing it, and compares old and new values per
++  group, so the mutation's net effect counts. Only groups whose value changed get a new stamp and an outbox entry; a new
+   entity records all its groups. The core and its write path are unchanged, and the port gains
+   `Outbox(limit)` and `AckOutbox(upTo)`.
+ - **The clock is a domain value.** `domain.HLC` returns its next state instead of mutating, so the
+@@ -60,7 +60,8 @@ changed. Group values leave the device (ADR 0030) and outlive the app version th
+ - *An append-only outbox:* grows without bound while no device is paired; history isn't used by the merge.
+ 
+ **Consequences.**
+-- Every write reads each written row once more, and each changed group adds a stamp upsert and an
+-  outbox replace; a store benchmark watches the cost.
++- Every write reads each touched row twice more (before and after), and each changed group adds a
++  stamp upsert and an outbox replace; a store benchmark watches the cost (an edit about 2× and an
++  11-task cascade about 3× the previous Apply, both well under a millisecond).
+ - After the upgrade the outbox holds one entry per group of every entity, soft-deleted tasks included.
+ - Tombstones are never collected yet (ADR 0029).
+diff --git a/internal/domain/sync.go b/internal/domain/sync.go
+index 834c64a..f825033 100644
+--- a/internal/domain/sync.go
++++ b/internal/domain/sync.go
+@@ -16,6 +16,7 @@ package domain
+ 
+ import (
+ 	"cmp"
++	"math"
+ 	"time"
+ )
+ 
+@@ -58,10 +59,17 @@ func NewHLC(replica string, last Stamp) HLC {
+ func (c HLC) Last() Stamp { return c.last }
+ 
+ // Tick returns the clock after issuing a local stamp, and that stamp: greater than Last, with
+-// Wall = max(now, Last.Wall) and the counter reset to 0 when Wall moves forward.
++// Wall = max(now, Last.Wall) and the counter reset to 0 when Wall moves forward. A spent counter
++// (math.MaxUint32) carries into Wall instead of wrapping.
+ func (c HLC) Tick(now time.Time) (HLC, Stamp) {
+ 	next := Stamp{Wall: now.UnixMilli(), Replica: c.last.Replica}
+-	if next.Wall <= c.last.Wall {
++	switch {
++	case next.Wall > c.last.Wall:
++	case c.last.Counter == math.MaxUint32:
++		// The counter is spent (a remote stamp can set it): carry into the wall instead of
++		// wrapping, so the stamp still moves forward.
++		next.Wall = c.last.Wall + 1
++	default:
+ 		next.Wall, next.Counter = c.last.Wall, c.last.Counter+1
+ 	}
+ 	return HLC{last: next}, next
+diff --git a/internal/domain/sync_test.go b/internal/domain/sync_test.go
+index 10fbefa..a3dc5bc 100644
+--- a/internal/domain/sync_test.go
++++ b/internal/domain/sync_test.go
+@@ -15,6 +15,7 @@
+ package domain
+ 
+ import (
++	"math"
+ 	"testing"
+ 	"time"
+ )
+@@ -151,6 +152,19 @@ func TestHLCReceiveAdvancesPastRemote(t *testing.T) {
+ 	}
+ }
+ 
++// A remote stamp with a spent counter still leaves the next Tick after it (no uint32 wrap).
++func TestHLCReceiveSpentCounter(t *testing.T) {
++	remote := Stamp{Wall: ms(hlcNow) + 5, Counter: math.MaxUint32, Replica: "zzz"}
++	c, _ := NewHLC("m", Stamp{Wall: ms(hlcNow)}).Receive(remote, hlcNow)
++	c, next := c.Tick(hlcNow)
++	if next.Compare(remote) <= 0 {
++		t.Fatalf("Tick %+v not after remote %+v", next, remote)
++	}
++	if _, after := c.Tick(hlcNow); after.Compare(next) <= 0 {
++		t.Errorf("second Tick %+v not after %+v", after, next)
++	}
++}
++
+ // AC-24: a remote stamp more than MaxSkew ahead is clamped to the local wall clock.
+ func TestHLCReceiveClampsFarFuture(t *testing.T) {
+ 	remote := Stamp{Wall: ms(hlcNow.Add(MaxSkew)) + 1, Counter: 4, Replica: "a"}
+diff --git a/internal/store/sqlite/sync_test.go b/internal/store/sqlite/sync_test.go
+index 18029e9..08dc765 100644
+--- a/internal/store/sqlite/sync_test.go
++++ b/internal/store/sqlite/sync_test.go
+@@ -537,3 +537,36 @@ func TestReminderAndSeriesTombstones(t *testing.T) {
+ 		t.Errorf("revival recorded %q, want %q", got, want)
+ 	}
+ }
++
++// AC-18 (store level): a write that fails after its group writes were recorded (here, saving the
++// clock) rolls them back and leaves the in-memory clock where it was.
++func TestApplyFailureAfterRecording(t *testing.T) {
++	s, _, _ := openSync(t)
++	apply(t, s, core.Mutation{Insert: []domain.Task{syncTask("a")}})
++	ackAll(t, s)
++	if _, err := s.db.Exec(`CREATE TRIGGER fail_clock BEFORE UPDATE ON sync_replica
++		BEGIN SELECT RAISE(ABORT, 'clock write failed'); END`); err != nil {
++		t.Fatal(err)
++	}
++	last := s.hlc.Last()
++	x := syncTask("a")
++	x.Title = "changed"
++	if err := s.Apply(context.Background(), core.Mutation{Upsert: []domain.Task{x}}); err == nil {
++		t.Fatal("Apply succeeded with a failing clock write")
++	}
++	if ws := outbox(t, s); len(ws) != 0 {
++		t.Errorf("failed Apply left %q in the outbox", valuesOf(ws))
++	}
++	if s.hlc.Last() != last {
++		t.Errorf("clock moved from %+v to %+v on a failed Apply", last, s.hlc.Last())
++	}
++	var title string
++	if err := s.db.QueryRow("SELECT title FROM tasks WHERE id = 'a'").Scan(&title); err != nil || title != "a" {
++		t.Errorf("title = %q, %v; want the old one", title, err)
++	}
++	var stamps int
++	if err := s.db.QueryRow("SELECT count(*) FROM sync_stamps WHERE grp = 'title' AND (wall > ? OR (wall = ? AND counter > ?))",
++		last.Wall, last.Wall, int64(last.Counter)).Scan(&stamps); err != nil || stamps != 0 {
++		t.Errorf("stamps written by a failed Apply: %d, %v", stamps, err)
++	}
++}
