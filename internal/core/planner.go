@@ -94,6 +94,10 @@ type Service struct {
 	// holds the late reminders waiting for one of its attempts, by task, while the scheduler runs.
 	syncer Syncer
 	held   map[domain.ID]heldReminder
+
+	// Next-reminder watchers (next.go): next is the value they last got, the zero time for none.
+	nextSubs map[chan time.Time]struct{}
+	next     time.Time
 	// log carries the reminder scheduler's debug lines (WithLogger); discards by default.
 	log *slog.Logger
 
@@ -152,6 +156,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		reminderSubs:  make(map[chan DueReminder]struct{}),
 		reminderCheck: DefaultReminderCheck,
 		held:          make(map[domain.ID]heldReminder),
+		nextSubs:      make(map[chan time.Time]struct{}),
 		log:           slog.New(slog.DiscardHandler),
 
 		eff: eff,
@@ -1055,6 +1060,7 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 		}
 	}
 	s.kickReminders()
+	s.notifyNext()
 	if record {
 		s.history.getOrCreate(client).push(st)
 	}

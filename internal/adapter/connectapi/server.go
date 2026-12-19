@@ -419,8 +419,23 @@ func (s *Server) WatchPendingCount(ctx context.Context, _ *connect.Request[daypl
 }
 
 // WatchNextReminder implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) WatchNextReminder(context.Context, *connect.Request[dayplanv1.WatchNextReminderRequest], *connect.ServerStream[dayplanv1.WatchNextReminderResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchNextReminder is not implemented yet"))
+// It forwards each value until the client cancels or the planner closes the channel; the zero
+// time (no active reminder) leaves remind_at unset.
+func (s *Server) WatchNextReminder(ctx context.Context, _ *connect.Request[dayplanv1.WatchNextReminderRequest], stream *connect.ServerStream[dayplanv1.WatchNextReminderResponse]) error {
+	next := s.planner.WatchNextReminder(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case at, ok := <-next:
+			if !ok {
+				return nil
+			}
+			if err := stream.Send(&dayplanv1.WatchNextReminderResponse{RemindAt: timeToProto(at)}); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // NestTask implements dayplanv1connect.PlannerServiceHandler.
