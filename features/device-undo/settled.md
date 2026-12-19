@@ -4,3 +4,5 @@
 - [spec] The UI undo mirror also drops steps when a sync-origin WatchChanges event arrives (any listed task or series, same linked rule), so Cmd+Z never flashes a dropped step's prediction; the mirror may drop more than the core (the core's answer still wins).
 - [design] Approved: eager drop under the merge lock (histories.drop on RemoteResult.Changed, step.refs by kind, fixed point, seal); UI UndoMirror.dropSynced on sync: origin events incl. in-flight redo restores; proto comment documents sync:<replica>; ADR 0013 amended in place, 0029 one-line pointer; no e2e (vitest for AC-12).
 - [plan] Plan approved (3 slices), lean mode.
+- [build] AC-4 and AC-7 scenarios amended (user approved): AC-4 uses a parent completion cascading to its subtask (one step holding T1 and T2); a nest step holds only the nested task. AC-7 uses a blocks-link cycle closed by a remote link write (only the link register changes; A shows unblocked; undo reverts A's rename). Rule unchanged.
+- [build] @perf flakes (calendar-perf:73, reorder-perf:120/180) at load 5-6 judged non-regressions: base UI fails the same; CI excludes @perf.

@@ -54,6 +54,6 @@ A fresh worktree needs `make ui-build` once before lint/go build.
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |----|----|
-| AC-1 … AC-11 | 1 |
-| AC-12 | 2 |
+| AC-1 … AC-11 | 1 ✓ 9b75d1d (AC-4/AC-7 scenarios amended) |
+| AC-12 | 2 ✓ 673f283 |
 | AC-13 | 2 (final full run: `make test`, `make test-e2e`) |

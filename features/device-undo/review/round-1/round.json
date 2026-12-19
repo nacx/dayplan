@@ -1,0 +1,35 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-device-undo",
+  "range": "e775f1673bc12f319dfc28df023f6e1efa98c952..673f283decbdc1f795c693a735c0855ef93e7685",
+  "full_range": "e775f1673bc12f319dfc28df023f6e1efa98c952..673f283decbdc1f795c693a735c0855ef93e7685",
+  "head": "673f283decbdc1f795c693a735c0855ef93e7685",
+  "stats": {
+    "files": 16,
+    "added": 1308,
+    "deleted": 11,
+    "tier": "large"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/device-undo/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/device-undo/review/round-1/diff.patch"
+}

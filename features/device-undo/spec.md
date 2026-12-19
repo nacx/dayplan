@@ -71,11 +71,12 @@ over that device's edit, silently and with a newer stamp, so the edit would be l
   Then C's two Undos revert U's and then T's rename, as without the remote change, and C's two Redos
   re-apply them.
 - **AC-4** Steps sharing an entity with a dropped step are dropped
-  Given C made, in order: step 1 renaming W, step 2 renaming T1, step 3 nesting T2 under T1 (holds T1 and
-  T2), step 4 renaming U,
+  Given C made, in order: step 1 renaming W, step 2 renaming T1, step 3 completing T1, which
+  completes its open subtask T2 (one step holding T1 and T2), step 4 renaming U,
   When R1 applies a winning remote write for T2 only,
   Then C's first Undo reverts step 4, the second reverts step 1, and a third changes nothing. T1 keeps
-  its local rename, and T2 stays nested under T1 with the remote change applied.
+  its local rename and stays done, and T2 stays its done subtask with the remote change applied.
+  *(Amended at build: a nest step holds only the nested task.)*
 - **AC-5** A losing remote write drops nothing
   Given C renamed T,
   When R1 applies a remote write for T that loses the merge (stamp ≤ the stored one),
@@ -85,10 +86,11 @@ over that device's edit, silently and with a newer stamp, so the edit would be l
   When R1 applies a winning remote `title` write for T whose value is also "b",
   Then C's Undo changes nothing.
 - **AC-7** Normalization-only changes drop nothing
-  Given A is a subtask of B on R1 (from before C's history), and C then renamed A (one step holding A only),
-  When R1 applies a winning remote write nesting B under another task X (so A's nesting is ignored on
-  read and A shows top-level, while only B's registers changed),
+  Given C blocks B and B blocks A on R1, and client C then renamed A (one step holding A only),
+  When R1 applies a winning remote write linking A blocks C (it closes a cycle; only that link's
+  register changes, no task's), so the newest link (B blocks A) is ignored on read and A shows unblocked,
   Then C's Undo reverts A's rename.
+  *(Amended at build: the earlier nesting scenario couldn't make A move without changing B's registers.)*
 - **AC-8** Entity kinds match by kind
   - Given C set a reminder on T (step R) and, separately, renamed task S (step N), When R1 applies a
     winning remote reminder write for S, Then C's Undo reverts step R and then step N, since the

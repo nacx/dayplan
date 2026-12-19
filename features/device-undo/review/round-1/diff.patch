@@ -1,0 +1,1606 @@
+diff --git a/api/dayplan/v1/planner.proto b/api/dayplan/v1/planner.proto
+index eaaf158..f12c40f 100644
+--- a/api/dayplan/v1/planner.proto
++++ b/api/dayplan/v1/planner.proto
+@@ -1135,6 +1135,7 @@ message WatchChangesResponse {
+   // Monotonic revision after applying this change.
+   uint64 revision = 1;
+   // Client that issued the command that produced the change; empty on the baseline message.
++  // Changes merged from another replica carry "sync:<replica>" (docs/adr/0029-sync-model.md).
+   string origin_client_id = 2;
+   // Tasks created or updated by the change, in their new state, including the tasks whose
+   // links or blocked state it changed (e.g. the dependents of a completed blocker).
+diff --git a/api/gen/dayplan/v1/planner.pb.go b/api/gen/dayplan/v1/planner.pb.go
+index 3d95a78..4ede3ac 100644
+--- a/api/gen/dayplan/v1/planner.pb.go
++++ b/api/gen/dayplan/v1/planner.pb.go
+@@ -2828,6 +2828,7 @@ type WatchChangesResponse struct {
+ 	// Monotonic revision after applying this change.
+ 	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+ 	// Client that issued the command that produced the change; empty on the baseline message.
++	// Changes merged from another replica carry "sync:<replica>" (docs/adr/0029-sync-model.md).
+ 	OriginClientId string `protobuf:"bytes,2,opt,name=origin_client_id,json=originClientId,proto3" json:"origin_client_id,omitempty"`
+ 	// Tasks created or updated by the change, in their new state, including the tasks whose
+ 	// links or blocked state it changed (e.g. the dependents of a completed blocker).
+diff --git a/api/gen/openapi/dayplan.v1.openapi.yaml b/api/gen/openapi/dayplan.v1.openapi.yaml
+index 9e24e05..722dbcb 100644
+--- a/api/gen/openapi/dayplan.v1.openapi.yaml
++++ b/api/gen/openapi/dayplan.v1.openapi.yaml
+@@ -3162,7 +3162,9 @@ components:
+         originClientId:
+           type: string
+           title: origin_client_id
+-          description: Client that issued the command that produced the change; empty on the baseline message.
++          description: |-
++            Client that issued the command that produced the change; empty on the baseline message.
++             Changes merged from another replica carry "sync:<replica>" (docs/adr/0029-sync-model.md).
+         upserted:
+           type: array
+           items:
+diff --git a/docs/adr/0013-undo-steps.md b/docs/adr/0013-undo-steps.md
+index 99629b2..3ae11e6 100644
+--- a/docs/adr/0013-undo-steps.md
++++ b/docs/adr/0013-undo-steps.md
+@@ -19,7 +19,9 @@
+ **Status:** accepted (2026-12-01), refines [0005](0005-commands-and-undo.md); amended
+ (2026-12-02) for priority runs, move runs and sealing; amended by [0019](0019-subtasks.md)
+ (merged steps are a union, view state records no step) and [0020](0020-calendar-views.md)
+-(same-session move steps merge their after states by union)
++(same-session move steps merge their after states by union); amended by
++[0029](0029-sync-model.md) (undo stays per device); amended (2026-12-19) for remote drops by kind
++and shared entity
+ 
+ **Context.** ADR 0005 puts a bounded per-client undo/redo stack in the core, phrased as commands
+ with `Do` and `Undo`. Every mutation built so far, and the planned move, nest and postpone, changes
+@@ -53,6 +55,21 @@ many updates that the user thinks of as one change.
+   so merging takes the union of the two steps' tasks: the oldest "before" and the newest "after" of
+   each. `SetCollapsed` is view state: it records no step and doesn't seal, and undo and redo keep
+   each task's current `collapsed`.
++- *Amended by [0029](0029-sync-model.md), remote changes:* history stays on its replica and
++  is never synced. When `ApplyRemote` merges a batch, it drops steps from every client's undo and
++  redo stacks on this replica:
++  - every step holding an entity whose stored register the batch changed (`RemoteResult.Changed`,
++    which includes a winning write with the same value);
++  - then, in the same client's history, every step that shares an entity with a dropped step,
++    until nothing else matches. Steps hold whole values, so undoing a kept neighbour would
++    otherwise silently revert the dropped step's change too.
++
++  Entities match by kind: a task, a link pair, a series, or a task's reminder. A reminder change
++  never drops a step that holds only the task's values. Writes that lose the merge drop nothing,
++  and neither do tasks whose visible state moves only through normalization: undoing those
++  overwrites no other device's write. The drop happens under the merge's lock, keeps the order of
++  the remaining steps and seals a history it changed. The UI's undo mirror drops the same way for
++  the tasks and series a `sync:<replica>` change event lists.
+ 
+ **Consequences.** New commands get undo and redo for free by building their step. Undo restores
+ this client's "before" state even if another client changed the task since: it is a write like any
+diff --git a/docs/adr/0029-sync-model.md b/docs/adr/0029-sync-model.md
+index 14e04ab..b68c031 100644
+--- a/docs/adr/0029-sync-model.md
++++ b/docs/adr/0029-sync-model.md
+@@ -104,6 +104,7 @@ a time.
+ - **Undo stays per device** (amends ADR 0013). When `ApplyRemote` changes an entity, every undo and
+   redo step on this replica that touches that entity is dropped. Undoing a step whose tasks another
+   device has changed since would silently overwrite that device's edit with whole old values.
++  *Matching by kind and the shared-entity rule are in [0013](0013-undo-steps.md).*
+ - **Revisions stay local.** Each replica's revision is its own sequence for `WatchChanges` and
+   snapshots (ADR 0004/0014). It is never compared across replicas.
+ - **The store becomes sync-capable** (amends ADR 0002). A migration adds the replica ID and clock,
+diff --git a/internal/core/remote.go b/internal/core/remote.go
+index 6b75fb4..02a6070 100644
+--- a/internal/core/remote.go
++++ b/internal/core/remote.go
+@@ -64,8 +64,10 @@ const (
+ // ApplyRemote merges a batch of other replicas' group writes
+ // (docs/adr/0033-remote-merge-and-effective-state.md). It validates every write first and fails
+ // with an error wrapping ErrInvalid, changing nothing, when any is malformed. It records no undo
+-// step, runs no command logic and never writes the outbox. When the effective state changed, it
+-// bumps the revision once and publishes one ChangeEvent with SyncClient(b.Source) as origin.
++// step, runs no command logic and never writes the outbox, but drops every undo and redo step on
++// this replica that holds an entity the batch changed (histories.drop, ADR 0013). When the
++// effective state changed, it bumps the revision once and publishes one ChangeEvent with
++// SyncClient(b.Source) as origin.
+ func (s *Service) ApplyRemote(ctx context.Context, b RemoteBatch) (RemoteResult, error) {
+ 	if !canonicalUUID(domain.ID(b.Source)) {
+ 		return RemoteResult{}, fmt.Errorf("%w: source replica must be a canonical UUID", ErrInvalid)
+@@ -102,6 +104,7 @@ func (s *Service) ApplyRemote(ctx context.Context, b RemoteBatch) (RemoteResult,
+ 		}
+ 	}
+ 	s.commit(m, merged.Stamps)
++	s.history.drop(merged.Changed)
+ 	for id, t := range merged.DeletedTasks {
+ 		s.deleted[id] = t.CreatedAt
+ 	}
+diff --git a/internal/core/undo.go b/internal/core/undo.go
+index cf34512..92e45f4 100644
+--- a/internal/core/undo.go
++++ b/internal/core/undo.go
+@@ -144,6 +144,42 @@ func (s step) mutation() Mutation {
+ 	return m
+ }
+ 
++// refs returns the entities s holds before or after it, by kind: its tasks, its link pairs
++// (domain.PairID), its tasks' reminders and its series, each once, in no particular order.
++// Unlike touched, which collapses links and reminders into the tasks whose events they widen, it
++// keeps the kind, so a remote change drops only the steps holding that very entity.
++func (s step) refs() []EntityRef {
++	seen := make(map[EntityRef]bool)
++	var refs []EntityRef
++	add := func(e domain.Entity, id string) {
++		if r := (EntityRef{Entity: e, ID: id}); !seen[r] {
++			seen[r] = true
++			refs = append(refs, r)
++		}
++	}
++	for _, m := range []map[domain.ID]*domain.Task{s.before, s.after} {
++		for id := range m {
++			add(domain.EntityTask, string(id))
++		}
++	}
++	for _, m := range []map[domain.Pair]*domain.Link{s.linksBefore, s.linksAfter} {
++		for p := range m {
++			add(domain.EntityLink, domain.PairID(p))
++		}
++	}
++	for _, m := range []map[domain.ID]*domain.Reminder{s.remindersBefore, s.remindersAfter} {
++		for id := range m {
++			add(domain.EntityReminder, string(id))
++		}
++	}
++	for _, m := range []map[domain.ID]*domain.Series{s.seriesBefore, s.seriesAfter} {
++		for id := range m {
++			add(domain.EntitySeries, string(id))
++		}
++	}
++	return refs
++}
++
+ // history is the undo and redo stacks of one client, newest last.
+ type history struct {
+ 	undo, redo []step
+@@ -204,6 +240,46 @@ func overlay[M ~map[K]V, K comparable, V any](base, top M) M {
+ 	return m
+ }
+ 
++// drop removes from both stacks every step holding an entity in changed, then every step
++// sharing an entity with a removed one, until none is left to remove (changed grows with each
++// removed step's refs, so undoing a kept step never silently reverts a dropped one). The rest
++// keep their order. It seals the history when it removed anything and reports whether it did.
++// See docs/adr/0013-undo-steps.md.
++func (h *history) drop(changed map[EntityRef]bool) bool {
++	if len(changed) == 0 {
++		return false
++	}
++	dropped := false
++	holds := func(st step) bool {
++		for _, r := range st.refs() {
++			if changed[r] {
++				return true
++			}
++		}
++		return false
++	}
++	for again := true; again; {
++		again = false
++		remove := func(st step) bool {
++			if !holds(st) {
++				return false
++			}
++			for _, r := range st.refs() {
++				changed[r] = true
++			}
++			again = true
++			return true
++		}
++		h.undo = slices.DeleteFunc(h.undo, remove)
++		h.redo = slices.DeleteFunc(h.redo, remove)
++		dropped = dropped || again
++	}
++	if dropped {
++		h.seal()
++	}
++	return dropped
++}
++
+ // seal makes the next push start a new step. Undo and Redo call it, so a run never continues
+ // across them.
+ func (h *history) seal() { h.sealed = true }
+@@ -249,3 +325,18 @@ func (hs *histories) getOrCreate(client ClientID) *history {
+ 	hs.byClient[client] = h
+ 	return h
+ }
++
++// drop runs history.drop on every client's history with the entities a remote batch changed
++// (docs/adr/0029-sync-model.md, "Undo stays per device"). It never marks a history as used.
++func (hs *histories) drop(changed []EntityRef) {
++	if len(changed) == 0 {
++		return
++	}
++	for _, h := range hs.byClient {
++		set := make(map[EntityRef]bool, len(changed))
++		for _, r := range changed {
++			set[r] = true
++		}
++		h.drop(set)
++	}
++}
+diff --git a/internal/core/undo_test.go b/internal/core/undo_test.go
+index 3fa334b..6479225 100644
+--- a/internal/core/undo_test.go
++++ b/internal/core/undo_test.go
+@@ -15,6 +15,7 @@
+ package core
+ 
+ import (
++	"cmp"
+ 	"fmt"
+ 	"maps"
+ 	"slices"
+@@ -405,3 +406,172 @@ func TestHistoryPushUnion(t *testing.T) {
+ 		t.Errorf("merging edited the first step's maps: %+v", first)
+ 	}
+ }
++
++func TestStepRefs(t *testing.T) {
++	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
++	rem := domain.Reminder{Task: "c", At: now}
++	ref := func(e domain.Entity, id string) EntityRef { return EntityRef{Entity: e, ID: id} }
++	for _, tc := range []struct {
++		name string
++		st   step
++		want []EntityRef
++	}{
++		{"task, before and after", change("a", nil, titled("a", "x")), []EntityRef{ref(domain.EntityTask, "a")}},
++		{"link pair", linkChange(ab.Pair(), nil, &ab), []EntityRef{ref(domain.EntityLink, domain.PairID(ab.Pair()))}},
++		{"reminder, not its task", reminderChange("c", &rem, nil), []EntityRef{ref(domain.EntityReminder, "c")}},
++		{"series", seriesChange("s", nil, &domain.Series{ID: "s"}), []EntityRef{ref(domain.EntitySeries, "s")}},
++		{"tasks only in before", step{before: map[domain.ID]*domain.Task{"d": nil}}, []EntityRef{ref(domain.EntityTask, "d")}},
++		{"empty", step{}, nil},
++	} {
++		got := tc.st.refs()
++		slices.SortFunc(got, func(a, b EntityRef) int {
++			return cmp.Or(cmp.Compare(a.Entity, b.Entity), cmp.Compare(a.ID, b.ID))
++		})
++		if !slices.Equal(got, tc.want) {
++			t.Errorf("%s: refs = %v, want %v", tc.name, got, tc.want)
++		}
++	}
++}
++
++func TestHistoryDrop(t *testing.T) {
++	task := func(id domain.ID) EntityRef { return EntityRef{Entity: domain.EntityTask, ID: string(id)} }
++	pair := func(ids ...domain.ID) step {
++		st := step{before: map[domain.ID]*domain.Task{}, after: map[domain.ID]*domain.Task{}}
++		for _, id := range ids {
++			st.before[id], st.after[id] = titled(id, "old"), titled(id, "new")
++		}
++		return st
++	}
++	taskIDs := func(steps []step) [][]domain.ID {
++		var out [][]domain.ID
++		for _, st := range steps {
++			out = append(out, slices.Sorted(maps.Keys(st.after)))
++		}
++		return out
++	}
++	ids := func(groups ...[]domain.ID) [][]domain.ID { return groups }
++	for _, tc := range []struct {
++		name             string
++		undo, redo       []step
++		changed          []EntityRef
++		wantUndo         [][]domain.ID
++		wantRedo         [][]domain.ID
++		wantDropped      bool
++		wantSealedAfter  bool
++		wantSealedBefore bool
++	}{
++		{
++			name: "direct match on the undo stack", undo: []step{pair("w"), pair("t"), pair("u")},
++			changed: []EntityRef{task("t")}, wantUndo: ids([]domain.ID{"w"}, []domain.ID{"u"}),
++			wantDropped: true, wantSealedAfter: true,
++		},
++		{
++			name: "direct match on the redo stack", undo: []step{pair("u")}, redo: []step{pair("t")},
++			changed: []EntityRef{task("t")}, wantUndo: ids([]domain.ID{"u"}),
++			wantDropped: true, wantSealedAfter: true,
++		},
++		{
++			name:        "shared entities to a fixed point, across both stacks",
++			undo:        []step{pair("w"), pair("t1"), pair("t1", "t2"), pair("u")},
++			redo:        []step{pair("x", "t1"), pair("x"), pair("y")},
++			changed:     []EntityRef{task("t2")},
++			wantUndo:    ids([]domain.ID{"w"}, []domain.ID{"u"}),
++			wantRedo:    ids([]domain.ID{"y"}),
++			wantDropped: true, wantSealedAfter: true,
++		},
++		{
++			name: "no match keeps everything and the seal", undo: []step{pair("a"), pair("b")}, redo: []step{pair("c")},
++			changed:  []EntityRef{task("z"), {Entity: domain.EntityReminder, ID: "a"}},
++			wantUndo: ids([]domain.ID{"a"}, []domain.ID{"b"}), wantRedo: ids([]domain.ID{"c"}),
++		},
++		{
++			name: "empty set is a no-op", undo: []step{pair("a")}, wantUndo: ids([]domain.ID{"a"}),
++			wantSealedBefore: true, wantSealedAfter: true,
++		},
++	} {
++		h := &history{undo: tc.undo, redo: tc.redo, sealed: tc.wantSealedBefore}
++		set := make(map[EntityRef]bool)
++		for _, r := range tc.changed {
++			set[r] = true
++		}
++		if got := h.drop(set); got != tc.wantDropped {
++			t.Errorf("%s: drop = %v, want %v", tc.name, got, tc.wantDropped)
++		}
++		if got := taskIDs(h.undo); !slices.EqualFunc(got, tc.wantUndo, slices.Equal) {
++			t.Errorf("%s: undo = %v, want %v", tc.name, got, tc.wantUndo)
++		}
++		if got := taskIDs(h.redo); !slices.EqualFunc(got, tc.wantRedo, slices.Equal) {
++			t.Errorf("%s: redo = %v, want %v", tc.name, got, tc.wantRedo)
++		}
++		if h.sealed != tc.wantSealedAfter {
++			t.Errorf("%s: sealed = %v, want %v", tc.name, h.sealed, tc.wantSealedAfter)
++		}
++	}
++}
++
++func TestHistoryDropMatchesByKind(t *testing.T) {
++	ab := domain.Link{Prereq: "a", Dependent: "b", Kind: domain.LinkBlocks}
++	rem := domain.Reminder{Task: "a", At: now}
++	steps := func() []step {
++		return []step{
++			change("a", titled("a", "x"), titled("a", "y")),
++			linkChange(ab.Pair(), nil, &ab),
++			reminderChange("a", nil, &rem),
++			seriesChange("s", nil, &domain.Series{ID: "s"}),
++		}
++	}
++	for _, tc := range []struct {
++		ref  EntityRef
++		left int // the index of the one step dropped
++	}{
++		{EntityRef{Entity: domain.EntityTask, ID: "a"}, 0},
++		{EntityRef{Entity: domain.EntityLink, ID: domain.PairID(ab.Pair())}, 1},
++		{EntityRef{Entity: domain.EntityReminder, ID: "a"}, 2},
++		{EntityRef{Entity: domain.EntitySeries, ID: "s"}, 3},
++	} {
++		h := &history{undo: steps()}
++		h.drop(map[EntityRef]bool{tc.ref: true})
++		if len(h.undo) != 3 {
++			t.Errorf("%v: %d steps left, want 3 (only step %d dropped)", tc.ref, len(h.undo), tc.left)
++		}
++		for _, st := range h.undo {
++			if slices.Contains(st.refs(), tc.ref) {
++				t.Errorf("%v: a step holding it was kept", tc.ref)
++			}
++		}
++	}
++}
++
++func TestHistoriesDrop(t *testing.T) {
++	var hs histories
++	hs.getOrCreate("c1").push(change("t", titled("t", "a"), titled("t", "b")))
++	h2 := hs.getOrCreate("c2")
++	h2.push(change("t", titled("t", "a"), titled("t", "c")))
++	h2.push(change("u", titled("u", "a"), titled("u", "b")))
++	h3 := hs.getOrCreate("c3")
++	h3.push(change("v", titled("v", "a"), titled("v", "b")))
++	used := map[ClientID]uint64{}
++	for c, h := range hs.byClient {
++		used[c] = h.used
++	}
++	clock := hs.clock
++
++	hs.drop([]EntityRef{{Entity: domain.EntityTask, ID: "t"}})
++	if n := len(hs.byClient["c1"].undo); n != 0 {
++		t.Errorf("c1 has %d steps, want 0", n)
++	}
++	if n := len(h2.undo); n != 1 || h2.undo[0].taskID != "u" {
++		t.Errorf("c2 undo = %+v, want only u's step", h2.undo)
++	}
++	if n := len(h3.undo); n != 1 || h3.sealed {
++		t.Errorf("c3 has %d steps (sealed %v), want its 1 step untouched", n, h3.sealed)
++	}
++	for c, h := range hs.byClient {
++		if h.used != used[c] {
++			t.Errorf("%s used = %d, want %d (drop never marks a history used)", c, h.used, used[c])
++		}
++	}
++	if hs.clock != clock {
++		t.Errorf("clock = %d, want %d", hs.clock, clock)
++	}
++}
+diff --git a/test/acceptance/device-undo/README.md b/test/acceptance/device-undo/README.md
+new file mode 100644
+index 0000000..5f727b0
+--- /dev/null
++++ b/test/acceptance/device-undo/README.md
+@@ -0,0 +1,60 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++# Per-device undo that drops steps touched by remote changes: acceptance criteria
++
++Every acceptance criterion of the device-undo feature and where it is tested. The tests are in
++this folder (package `deviceundo_test`, each test marked with a `// AC-n: ...` comment). A
++"replica" is a `harness.Replica`: the real stack (SQLite store + core + Connect API) on its own
++SQLite file, with its own replica ID and settable clock. Local commands, `Undo` and `Redo` go
++through the generated client with explicit client IDs (fixtures are made by a separate `seed`
++client); remote writes enter through the core (`Stack.Planner().ApplyRemote`) as hand-built group
++writes stamped above (winning) or below (losing) the stored ones. "Changes nothing" means the
++response lists no task and carries the revision from before, the tasks are unchanged, and no
++`WatchChanges` event is published before a marker edit's.
++
++| AC | Name | Given / When / Then | Tested in |
++|----|------|---------------------|-----------|
++| AC-1 | Remote task change drops the undo step | Given replica R1 where client C renamed task T and then renamed unrelated task U, When R1 applies a remote write that wins on T's `status` group, Then C's first Undo reverts U's rename, and C's second Undo changes nothing (same revision, no event), and T keeps the remote status and the local rename. | acceptance (`TestAC1_RemoteTaskChangeDropsTheUndoStep`, `drop_test.go`) |
++| AC-2 | Remote change drops redo steps | Given C renamed T, then undid it (the rename is on C's redo stack), When R1 applies a winning remote write for T, Then C's Redo changes nothing and T keeps the remote value. | acceptance (`TestAC2_RemoteChangeDropsRedoSteps`, `drop_test.go`) |
++| AC-3 | Unrelated steps are untouched | Given C renamed T and U (two steps), When R1 applies a winning remote write for another task V only, Then C's two Undos revert U's and then T's rename, as without the remote change, and C's two Redos re-apply them. | acceptance (`TestAC3_UnrelatedStepsAreUntouched`, `drop_test.go`) |
++| AC-4 | Steps sharing an entity with a dropped step are dropped | Given C made, in order: step 1 renaming W, step 2 renaming T1, step 3 completing T1, which completes its open subtask T2 (one step holding T1 and T2), step 4 renaming U, When R1 applies a winning remote write for T2 only, Then C's first Undo reverts step 4, the second reverts step 1, and a third changes nothing. T1 keeps its local rename and stays done, and T2 stays its done subtask with the remote change applied. (Amended at build: a nest step holds only the nested task.) | acceptance (`TestAC4_StepsSharingAnEntityWithADroppedStepAreDropped`, `drop_test.go`) |
++| AC-5 | A losing remote write drops nothing | Given C renamed T, When R1 applies a remote write for T that loses the merge (stamp ≤ the stored one), Then C's Undo reverts the rename. | acceptance (`TestAC5_LosingRemoteWriteDropsNothing`, `drop_test.go`: an older stamp, and the stored write again) |
++| AC-6 | Same-value winning write drops the step | Given C renamed T to "b", When R1 applies a winning remote `title` write for T whose value is also "b", Then C's Undo changes nothing. | acceptance (`TestAC6_SameValueWinningWriteDropsTheStep`, `drop_test.go`) |
++| AC-7 | Normalization-only changes drop nothing | Given C blocks B and B blocks A on R1, and client C renamed A (one step holding A only), When R1 applies a winning remote write linking A blocks C (closing a cycle: only that link's register changes, no task's), so the newest link (B blocks A) is ignored on read and A shows unblocked, Then C's Undo reverts A's rename. (Amended at build, see below.) | acceptance (`TestAC7_NormalizationOnlyChangesDropNothing`, `drop_test.go`) |
++| AC-8 | Entity kinds match by kind | A reminder change on S keeps a step renaming S (C's Undo reverts the reminder step R on T, then the rename N of S); a winning remote write for a link pair drops the step that linked it; one for a series drops the step that made T repeat; a reminder write for T drops the step that set T's reminder. | acceptance (`TestAC8_EntityKindsMatchByKind`, `kinds_test.go`, four subtests) |
++| AC-9 | Every client on the replica | Given clients C1 and C2 on R1 both renamed T (one step each), and C2 also renamed U, When R1 applies a winning remote write for T, Then C1's Undo changes nothing, and C2's Undo reverts U's rename and then changes nothing. | acceptance (`TestAC9_EveryClientOnTheReplica`, `drop_test.go`) |
++| AC-10 | No coalescing into a dropped step | Given C is in a notes edit session on T, When R1 applies a winning remote write for T mid-session and C then edits T's notes again in the same session, Then C's Undo restores T's notes to the value they had after the remote write, and a second Undo changes nothing. | acceptance (`TestAC10_NoCoalescingIntoADroppedStep`, `drop_test.go`) |
++| AC-11 | Remote writes never become steps (unchanged) | Given a fresh client C on R1 with no history, When R1 applies any remote batch, Then C's Undo and Redo change nothing. | acceptance (`TestAC11_RemoteWritesNeverBecomeSteps`, `drop_test.go`) |
++| AC-12 | UI mirror drops what a sync event lists | Given the UI store has mirror steps holding T, and holding U, When it receives a `WatchChanges` event with origin `sync:<replica>` listing T, Then its next Undo predicts U's step, not T's. An event from another (non-sync) client drops nothing. The shared-entity rule applies as in AC-4. | unit (vitest, `tasks.test.ts`) |
++| AC-13 | Single-replica behaviour unchanged | Given the existing unit, acceptance and e2e suites, Then they pass unchanged, except where a test asserts undo of a step that this rule now drops. Any such change is named in the build report. | existing suites (`make test`, `make test-e2e`) |
++
++## AC-7: why the scenario is a link cycle
++
++The first scenario (a nesting ignored after a remote nesting of its parent) couldn't be run, for two reasons:
++
++- With A nested before B is nested remotely (A's `position` older), normalization ignores the
++  *newer* nesting (apply-remote AC-19), which is B's: B shows top-level and A stays nested, so
++  A's visible state doesn't move.
++- With A's nesting made newer, A does show top-level, but C's kept step holds A's whole before
++  value (parent B), and undoing it nests A under B, now a subtask: Undo fails with
++  FAILED_PRECONDITION instead of reverting the rename.
++
++The test keeps the AC's point (a task whose visible state moves only through normalization drops
++no step holding it): C blocks B and B blocks A are linked locally after the remote stamp, C
++renames A, and a remote "A blocks C" closes the cycle. Only the A–C link register changes; the
++newest link (B blocks A) is ignored on read, so A is no longer blocked; C's Undo reverts A's
++rename.
+diff --git a/test/acceptance/device-undo/doc.go b/test/acceptance/device-undo/doc.go
+new file mode 100644
+index 0000000..0f35fe7
+--- /dev/null
++++ b/test/acceptance/device-undo/doc.go
+@@ -0,0 +1,21 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++// Package deviceundo holds the acceptance tests of per-device undo that drops steps touched by
++// remote changes (AC-1..AC-13, see README.md). A replica is a harness.Replica: the real stack on
++// its own SQLite file, with its own replica ID and settable clock. Local commands, Undo and Redo
++// go through the generated client with explicit client IDs; remote writes enter through the
++// core's ApplyRemote with hand-built group writes stamped above (winning) or below (losing) the
++// stored ones.
++package deviceundo
+diff --git a/test/acceptance/device-undo/drop_test.go b/test/acceptance/device-undo/drop_test.go
+new file mode 100644
+index 0000000..6c2e88b
+--- /dev/null
++++ b/test/acceptance/device-undo/drop_test.go
+@@ -0,0 +1,272 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package deviceundo_test
++
++import (
++	"testing"
++	"time"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// AC-1: a winning remote write on T drops the client's step renaming T: the first Undo reverts
++// the later, unrelated rename of U, the second changes nothing, and T keeps the remote status and
++// the local rename.
++func TestAC1_RemoteTaskChangeDropsTheUndoStep(t *testing.T) {
++	r := newReplica(t)
++	c := r.Client()
++	tk := harness.Add(t, c, seed, "T", nil).GetId()
++	u := harness.Add(t, c, seed, "U", nil).GetId()
++	marker := newMarker(t, c)
++	harness.SetTitle(t, c, client, tk, "T renamed")
++	harness.SetTitle(t, c, client, u, "U renamed")
++
++	wantChanged(t, "fixture", apply(t, r, doneWrite(tk, stampAt(time.Minute))), taskRef(tk))
++
++	harness.Undo(t, c, client)
++	wantTitle(t, "after the first undo", c, u, "U")
++	wantTitle(t, "after the first undo", c, tk, "T renamed")
++	wantUndoNoop(t, "the second undo", c, client, marker)
++	wantTitle(t, "after the second undo", c, tk, "T renamed")
++	harness.WantPhase(t, "after the second undo", task(t, "after the second undo", c, tk), dayplanv1.Phase_PHASE_DONE)
++}
++
++// AC-2: a winning remote write on T drops the step on the client's redo stack that holds T, so
++// Redo changes nothing and T keeps the remote value.
++func TestAC2_RemoteChangeDropsRedoSteps(t *testing.T) {
++	r := newReplica(t)
++	c := r.Client()
++	tk := harness.Add(t, c, seed, "T", nil).GetId()
++	marker := newMarker(t, c)
++	harness.SetTitle(t, c, client, tk, "T renamed")
++	harness.Undo(t, c, client)
++	wantTitle(t, "fixture: after the undo", c, tk, "T")
++
++	wantChanged(t, "fixture", apply(t, r, titleWrite(tk, "Remote", stampAt(time.Minute))), taskRef(tk))
++
++	wantRedoNoop(t, "redo", c, client, marker)
++	wantTitle(t, "after the redo", c, tk, "Remote")
++}
++
++// AC-3: a remote change to a task no step holds leaves the client's steps as they are: both
++// Undos revert the renames newest first and both Redos re-apply them.
++func TestAC3_UnrelatedStepsAreUntouched(t *testing.T) {
++	r := newReplica(t)
++	c := r.Client()
++	tk := harness.Add(t, c, seed, "T", nil).GetId()
++	u := harness.Add(t, c, seed, "U", nil).GetId()
++	v := harness.Add(t, c, seed, "V", nil).GetId()
++	harness.SetTitle(t, c, client, tk, "T renamed")
++	harness.SetTitle(t, c, client, u, "U renamed")
++
++	wantChanged(t, "fixture", apply(t, r, titleWrite(v, "V remote", stampAt(time.Minute))), taskRef(v))
++
++	harness.Undo(t, c, client)
++	wantTitle(t, "after the first undo", c, u, "U")
++	wantTitle(t, "after the first undo", c, tk, "T renamed")
++	harness.Undo(t, c, client)
++	wantTitle(t, "after the second undo", c, tk, "T")
++	harness.Redo(t, c, client)
++	wantTitle(t, "after the first redo", c, tk, "T renamed")
++	wantTitle(t, "after the first redo", c, u, "U")
++	harness.Redo(t, c, client)
++	wantTitle(t, "after the second redo", c, u, "U renamed")
++	wantTitle(t, "after the second redo", c, v, "V remote")
++}
++
++// AC-4: a remote change to T2 drops the step completing T1 (which completed its subtask T2, so it
++// holds both) and, since that step holds T1, the earlier step renaming T1 too. The unrelated steps
++// renaming W and U still undo, newest first, and then nothing is left. T1 keeps its rename and its
++// completion, and T2 stays its done subtask with the remote change.
++func TestAC4_StepsSharingAnEntityWithADroppedStepAreDropped(t *testing.T) {
++	r := newReplica(t)
++	c := r.Client()
++	w := harness.Add(t, c, seed, "W", nil).GetId()
++	t1 := harness.Add(t, c, seed, "T1", nil).GetId()
++	t2 := harness.AddSub(t, c, seed, "T2", t1, "").GetId()
++	u := harness.Add(t, c, seed, "U", nil).GetId()
++	marker := newMarker(t, c)
++	harness.SetTitle(t, c, client, w, "W renamed")   // step 1
++	harness.SetTitle(t, c, client, t1, "T1 renamed") // step 2
++	harness.Complete(t, c, client, t1)               // step 3: completes T2 too
++	harness.SetTitle(t, c, client, u, "U renamed")   // step 4
++
++	wantChanged(t, "fixture", apply(t, r, titleWrite(t2, "T2 remote", stampAt(time.Minute))), taskRef(t2))
++
++	harness.Undo(t, c, client)
++	wantTitle(t, "after the first undo", c, u, "U")
++	wantTitle(t, "after the first undo", c, w, "W renamed")
++	harness.Undo(t, c, client)
++	wantTitle(t, "after the second undo", c, w, "W")
++	wantUndoNoop(t, "the third undo", c, client, marker)
++
++	tasks := view(t, c)
++	t1Now := mustFind(t, "at the end", tasks, t1)
++	if t1Now.GetTitle() != "T1 renamed" || t1Now.GetPhase() != dayplanv1.Phase_PHASE_DONE {
++		t.Errorf("at the end: T1 is titled %q in phase %v, want %q done", t1Now.GetTitle(), t1Now.GetPhase(), "T1 renamed")
++	}
++	t2Now := mustFind(t, "at the end", tasks, t2)
++	if t2Now.GetParentId() != t1 || t2Now.GetTitle() != "T2 remote" || t2Now.GetPhase() != dayplanv1.Phase_PHASE_DONE {
++		t.Errorf("at the end: T2 has parent %q, title %q and phase %v, want parent %q (T1), title %q, done", t2Now.GetParentId(), t2Now.GetTitle(), t2Now.GetPhase(), t1, "T2 remote")
++	}
++}
++
++// AC-5: remote writes for T that lose the merge (an older stamp, or the stored write again)
++// change nothing, so they drop nothing: the client's Undo still reverts its rename of T.
++func TestAC5_LosingRemoteWriteDropsNothing(t *testing.T) {
++	for _, tt := range []struct {
++		name  string
++		write func(r *harness.Replica, id string) core.GroupWrite
++	}{
++		{"older stamp", func(_ *harness.Replica, id string) core.GroupWrite {
++			return titleWrite(id, "Remote", stampAt(-time.Hour))
++		}},
++		{"the stored write again", func(r *harness.Replica, id string) core.GroupWrite {
++			return register(t, "fixture", r, domain.EntityTask, id, domain.GroupTitle)
++		}},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			r := newReplica(t)
++			c := r.Client()
++			tk := harness.Add(t, c, seed, "T", nil).GetId()
++			harness.SetTitle(t, c, client, tk, "T renamed")
++
++			if res := apply(t, r, tt.write(r, tk)); len(res.Changed) != 0 {
++				t.Fatalf("fixture: the losing write changed %v, want nothing", res.Changed)
++			}
++
++			harness.Undo(t, c, client)
++			wantTitle(t, "after the undo", c, tk, "T")
++		})
++	}
++}
++
++// AC-6: a winning remote title write carrying the value T already has still changes T's
++// register, so it drops the client's step renaming T: Undo changes nothing.
++func TestAC6_SameValueWinningWriteDropsTheStep(t *testing.T) {
++	r := newReplica(t)
++	c := r.Client()
++	tk := harness.Add(t, c, seed, "a", nil).GetId()
++	marker := newMarker(t, c)
++	harness.SetTitle(t, c, client, tk, "b")
++
++	wantChanged(t, "fixture", apply(t, r, titleWrite(tk, "b", stampAt(time.Minute))), taskRef(tk))
++
++	wantUndoNoop(t, "undo", c, client, marker)
++	wantTitle(t, "after the undo", c, tk, "b")
++}
++
++// AC-7: a remote link closing a blocks cycle changes only that link's register. The newest link
++// of the cycle (B blocks A, made locally after the remote write's stamp) is then ignored on read,
++// so A's visible blocked state moves only through normalization: the client's step renaming A
++// (holding A's task values only) is kept and Undo reverts it.
++//
++// The spec's nesting scenario (A a subtask of B, B nested under X remotely) can't be run as
++// written: the kept step's whole before value nests A under B, which is a subtask after the
++// merge, so the Undo fails with FAILED_PRECONDITION. See README.md.
++func TestAC7_NormalizationOnlyChangesDropNothing(t *testing.T) {
++	r := newReplica(t)
++	c := r.Client()
++	a := harness.Add(t, c, seed, "A", nil).GetId()
++	b := harness.Add(t, c, seed, "B", nil).GetId()
++	x := harness.Add(t, c, seed, "C", nil).GetId()
++	r.Clock.Set(harness.Now.Add(2 * time.Minute))
++	harness.Link(t, c, seed, b, x, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY) // C blocks B
++	harness.Link(t, c, seed, a, b, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY) // B blocks A (the newest)
++	harness.WantBlocked(t, "fixture: before the merge", task(t, "fixture", c, a), true)
++	harness.SetTitle(t, c, client, a, "A renamed")
++
++	closing := domain.Link{Prereq: domain.ID(a), Dependent: domain.ID(x), Kind: domain.LinkBlocks} // A blocks C
++	res := apply(t, r, linkWrite(closing, true, stampAt(time.Minute)))
++	wantChanged(t, "fixture", res, core.EntityRef{Entity: domain.EntityLink, ID: domain.PairID(domain.PairOf(closing.Prereq, closing.Dependent))})
++	for _, ch := range res.Changed {
++		if ch.Entity == domain.EntityTask {
++			t.Fatalf("fixture: the batch changed task registers (changed %v)", res.Changed)
++		}
++	}
++	harness.WantBlocked(t, "fixture: after the merge (B blocks A is ignored)", task(t, "fixture", c, a), false)
++
++	harness.Undo(t, c, client)
++	wantTitle(t, "after the undo", c, a, "A")
++}
++
++// AC-9: a remote change to T drops the steps holding T in every client's history on the
++// replica: C1's only step is gone, and C2 still undoes its later rename of U and then nothing.
++func TestAC9_EveryClientOnTheReplica(t *testing.T) {
++	r := newReplica(t)
++	c := r.Client()
++	tk := harness.Add(t, c, seed, "T", nil).GetId()
++	u := harness.Add(t, c, seed, "U", nil).GetId()
++	marker := newMarker(t, c)
++	harness.SetTitle(t, c, client, tk, "T by C1")
++	harness.SetTitle(t, c, client2, tk, "T by C2")
++	harness.SetTitle(t, c, client2, u, "U by C2")
++
++	wantChanged(t, "fixture", apply(t, r, doneWrite(tk, stampAt(time.Minute))), taskRef(tk))
++
++	wantUndoNoop(t, "C1's undo", c, client, marker)
++	harness.Undo(t, c, client2)
++	wantTitle(t, "after C2's first undo", c, u, "U")
++	wantTitle(t, "after C2's first undo", c, tk, "T by C2")
++	wantUndoNoop(t, "C2's second undo", c, client2, marker)
++	wantTitle(t, "at the end", c, tk, "T by C2")
++}
++
++// AC-10: a remote write to T in the middle of the client's notes edit session drops the
++// session's step, so the next edit in the same session starts a new step: Undo restores the
++// notes the remote write left, and a second Undo changes nothing.
++func TestAC10_NoCoalescingIntoADroppedStep(t *testing.T) {
++	r := newReplica(t)
++	c := r.Client()
++	tk := harness.Add(t, c, seed, "T", nil).GetId()
++	marker := newMarker(t, c)
++	const session = "notes-session"
++	setNotesIn(t, c, client, tk, "n", session)
++	setNotesIn(t, c, client, tk, "no", session)
++
++	wantChanged(t, "fixture", apply(t, r, notesWrite(tk, "remote notes", stampAt(time.Minute))), taskRef(tk))
++	wantNotes(t, "fixture: after the merge", c, tk, "remote notes")
++	setNotesIn(t, c, client, tk, "remote notes, edited", session)
++
++	harness.Undo(t, c, client)
++	wantNotes(t, "after the first undo", c, tk, "remote notes")
++	wantUndoNoop(t, "the second undo", c, client, marker)
++	wantNotes(t, "at the end", c, tk, "remote notes")
++}
++
++// AC-11: remote writes never become undo steps: after a batch that changes a task and creates
++// another, a fresh client's Undo and Redo change nothing.
++func TestAC11_RemoteWritesNeverBecomeSteps(t *testing.T) {
++	r := newReplica(t)
++	c := r.Client()
++	tk := harness.Add(t, c, seed, "T", nil).GetId()
++	marker := newMarker(t, c)
++	const n = "11111111-1111-4111-8111-111111111111"
++	s := stampAt(time.Minute)
++	res := apply(t, r,
++		titleWrite(tk, "T remote", s),
++		taskWrite(n, domain.GroupAlive, domain.Task{CreatedAt: harness.Now}, s),
++		positionWrite(n, today, "", "V", s),
++		titleWrite(n, "N remote", s),
++	)
++	wantChanged(t, "fixture", res, taskRef(tk))
++	wantTitle(t, "fixture: after the merge", c, n, "N remote")
++
++	wantUndoNoop(t, "undo", c, client, marker)
++	wantRedoNoop(t, "redo", c, client, marker)
++}
+diff --git a/test/acceptance/device-undo/helpers_test.go b/test/acceptance/device-undo/helpers_test.go
+new file mode 100644
+index 0000000..541b2d7
+--- /dev/null
++++ b/test/acceptance/device-undo/helpers_test.go
+@@ -0,0 +1,292 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package deviceundo_test
++
++import (
++	"context"
++	"fmt"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"connectrpc.com/connect"
++	"google.golang.org/protobuf/proto"
++	"google.golang.org/protobuf/types/known/fieldmaskpb"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
++	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// Feature-specific helpers; the shared ones (NewReplica, Registers, Add, AddSub, SetTitle, Nest,
++// Link, SetReminder, SetRecurrence, Undo, Redo, Watch, SnapshotRange, …) are in the harness.
++
++// Client IDs used by the tests. Fixtures and markers are made by seed, so the clients under test
++// start with no undo history and hold only the steps each test gives them.
++const (
++	client  = "client-a"
++	client2 = "client-b"
++	seed    = "seed"
++)
++
++// remote is the replica hand-built writes come from: a canonical UUID no harness replica has.
++const remote = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
++
++// today is harness.Today as a domain day.
++var today = domain.DayOf(harness.Now)
++
++// newReplica returns a replica on a settable clock at harness.Now.
++func newReplica(t *testing.T) *harness.Replica {
++	t.Helper()
++	return harness.NewReplica(t, harness.Now)
++}
++
++// stampAt returns a stamp of the remote replica at harness.Now plus d. A positive d wins over
++// every local write the tests make (they are stamped at harness.Now); a negative one loses.
++func stampAt(d time.Duration) domain.Stamp {
++	return domain.Stamp{Wall: harness.Now.Add(d).UnixMilli(), Replica: remote}
++}
++
++// taskWrite returns the remote write of group g of task id, encoded from task by the frozen
++// schema-1 encoder (only the fields of g matter), stamped s.
++func taskWrite(id string, g domain.Group, task domain.Task, s domain.Stamp) core.GroupWrite {
++	return core.GroupWrite{
++		Entity: domain.EntityTask, ID: id, Group: g,
++		Value: domain.TaskGroupsV1(task, true)[g], Version: domain.GroupSchemaV1, Stamp: s,
++	}
++}
++
++// titleWrite is a remote title write of task id.
++func titleWrite(id, title string, s domain.Stamp) core.GroupWrite {
++	return taskWrite(id, domain.GroupTitle, domain.Task{Title: title}, s)
++}
++
++// notesWrite is a remote notes write of task id.
++func notesWrite(id, notes string, s domain.Stamp) core.GroupWrite {
++	return taskWrite(id, domain.GroupNotes, domain.Task{Notes: notes}, s)
++}
++
++// doneWrite is a remote status write marking task id done at harness.Now.
++func doneWrite(id string, s domain.Stamp) core.GroupWrite {
++	return taskWrite(id, domain.GroupStatus, domain.Task{Phase: domain.PhaseDone, CompletedAt: harness.Now}, s)
++}
++
++// positionWrite is a remote position write of task id.
++func positionWrite(id string, day domain.Day, parent, rank string, s domain.Stamp) core.GroupWrite {
++	return taskWrite(id, domain.GroupPosition, domain.Task{Day: day, ParentID: domain.ID(parent), Rank: rank}, s)
++}
++
++// linkWrite is a remote link write of l's pair.
++func linkWrite(l domain.Link, present bool, s domain.Stamp) core.GroupWrite {
++	return core.GroupWrite{
++		Entity: domain.EntityLink, ID: domain.PairID(domain.PairOf(l.Prereq, l.Dependent)), Group: domain.GroupLink,
++		Value: domain.LinkGroupsV1(l, present)[domain.GroupLink], Version: domain.GroupSchemaV1, Stamp: s,
++	}
++}
++
++// seriesPresentWrite is a remote present write of series id.
++func seriesPresentWrite(id string, present bool, s domain.Stamp) core.GroupWrite {
++	return core.GroupWrite{
++		Entity: domain.EntitySeries, ID: id, Group: domain.GroupPresent,
++		Value: domain.SeriesGroupsV1(domain.Series{}, present)[domain.GroupPresent], Version: domain.GroupSchemaV1, Stamp: s,
++	}
++}
++
++// reminderWrite is a remote reminder write of task id.
++func reminderWrite(id string, at time.Time, present bool, s domain.Stamp) core.GroupWrite {
++	return core.GroupWrite{
++		Entity: domain.EntityReminder, ID: id, Group: domain.GroupReminder,
++		Value:   domain.ReminderGroupsV1(domain.Reminder{Task: domain.ID(id), At: at}, present)[domain.GroupReminder],
++		Version: domain.GroupSchemaV1, Stamp: s,
++	}
++}
++
++// apply merges ws into r as one batch from the remote replica, failing the test on an error.
++func apply(t *testing.T, r *harness.Replica, ws ...core.GroupWrite) core.RemoteResult {
++	t.Helper()
++	res, err := r.Planner().ApplyRemote(context.Background(), core.RemoteBatch{Source: remote, Writes: ws})
++	if err != nil {
++		t.Fatalf("ApplyRemote(%d writes): %v", len(ws), err)
++	}
++	return res
++}
++
++// wantChanged fails the test unless res lists ref among the entities the batch changed (a
++// fixture check: the remote write under test really won).
++func wantChanged(t *testing.T, what string, res core.RemoteResult, ref core.EntityRef) {
++	t.Helper()
++	for _, c := range res.Changed {
++		if c == ref {
++			return
++		}
++	}
++	t.Fatalf("%s: the batch didn't change %v (changed %v)", what, ref, res.Changed)
++}
++
++// taskRef is the EntityRef of task id.
++func taskRef(id string) core.EntityRef { return core.EntityRef{Entity: domain.EntityTask, ID: id} }
++
++// register returns the stored register (entity, id, group) of r, stopping the test when it has none.
++func register(t *testing.T, what string, r *harness.Replica, entity domain.Entity, id string, g domain.Group) core.GroupWrite {
++	t.Helper()
++	for _, w := range harness.Registers(t, r.Stack) {
++		if w.Entity == entity && w.ID == id && w.Group == g {
++			return w
++		}
++	}
++	t.Fatalf("%s: no stored register %s %s %s", what, entity, id, g)
++	return core.GroupWrite{}
++}
++
++// view reads every task the tests create (60 days either side of today), with updated_at cleared.
++func view(t *testing.T, c dayplanv1connect.PlannerServiceClient) []*dayplanv1.Task {
++	t.Helper()
++	tasks := harness.SnapshotRange(t, c, harness.DayOffset(-60), harness.DayOffset(60), 0).Tasks
++	out := make([]*dayplanv1.Task, len(tasks))
++	for i, task := range tasks {
++		cp := proto.Clone(task).(*dayplanv1.Task)
++		cp.UpdatedAt = nil
++		out[i] = cp
++	}
++	return out
++}
++
++// mustFind returns the task with the given id in tasks, stopping the test when it isn't there.
++func mustFind(t *testing.T, what string, tasks []*dayplanv1.Task, id string) *dayplanv1.Task {
++	t.Helper()
++	for _, task := range tasks {
++		if task.GetId() == id {
++			return task
++		}
++	}
++	t.Fatalf("%s: task %s isn't visible (tasks %v)", what, id, harness.TaskIDs(tasks))
++	return nil
++}
++
++// task returns the current state of task id on the replica behind c.
++func task(t *testing.T, what string, c dayplanv1connect.PlannerServiceClient, id string) *dayplanv1.Task {
++	t.Helper()
++	return mustFind(t, what, view(t, c), id)
++}
++
++// wantTitle fails the test unless task id is titled want.
++func wantTitle(t *testing.T, what string, c dayplanv1connect.PlannerServiceClient, id, want string) {
++	t.Helper()
++	if got := task(t, what, c, id).GetTitle(); got != want {
++		t.Errorf("%s: task %s is titled %q, want %q", what, id, got, want)
++	}
++}
++
++// wantNotes fails the test unless task id has notes want.
++func wantNotes(t *testing.T, what string, c dayplanv1connect.PlannerServiceClient, id, want string) {
++	t.Helper()
++	if got := task(t, what, c, id).GetNotes(); got != want {
++		t.Errorf("%s: task %s has notes %q, want %q", what, id, got, want)
++	}
++}
++
++// wantSameView fails the test unless got and want hold the same tasks (every field but
++// updated_at) in the same order.
++func wantSameView(t *testing.T, what string, got, want []*dayplanv1.Task) {
++	t.Helper()
++	if len(got) != len(want) {
++		t.Errorf("%s: %d tasks %v, want %d %v", what, len(got), harness.TaskIDs(got), len(want), harness.TaskIDs(want))
++		return
++	}
++	for i := range got {
++		if !proto.Equal(got[i], want[i]) {
++			t.Errorf("%s: task #%d differs:\ngot  %v\nwant %v", what, i, got[i], want[i])
++		}
++	}
++}
++
++// revision returns the replica's current revision.
++func revision(t *testing.T, c dayplanv1connect.PlannerServiceClient) uint64 {
++	t.Helper()
++	return harness.TodayList(t, c).Revision
++}
++
++// markers numbers marker titles, so each marker edit is a change.
++var markers atomic.Int64
++
++// newMarker adds the marker task wantNoEvent renames (by seed, so no client under test holds it).
++func newMarker(t *testing.T, c dayplanv1connect.PlannerServiceClient) string {
++	t.Helper()
++	return harness.Add(t, c, seed, "Marker", nil).GetId()
++}
++
++// wantNoEvent fails the test if w receives any event before the one of a marker edit: it renames
++// marker (a task of the replica behind c) and expects the next event to be that rename's.
++func wantNoEvent(t *testing.T, what string, w *harness.Watcher, c dayplanv1connect.PlannerServiceClient, marker string) {
++	t.Helper()
++	res := harness.SetTitle(t, c, seed, marker, fmt.Sprintf("Marker %d", markers.Add(1)))
++	if ev := w.Next(t); ev.GetRevision() != res.GetRevision() {
++		t.Errorf("%s: an event was published (revision %d, origin %q, upserted %v, removed %v); want none before the marker's (revision %d)",
++			what, ev.GetRevision(), ev.GetOriginClientId(), harness.TaskIDs(ev.GetUpserted()), ev.GetRemovedIds(), res.GetRevision())
++	}
++}
++
++// noopResponse is what Undo and Redo responses have in common.
++type noopResponse interface {
++	GetUpserted() []*dayplanv1.Task
++	GetRemovedIds() []string
++	GetRevision() uint64
++}
++
++// wantNoop runs do (an Undo or Redo of a client on the replica behind c) and fails the test
++// unless it changed nothing: the response lists no task and carries the revision from before, the
++// tasks are unchanged and no event is published.
++func wantNoop(t *testing.T, what string, c dayplanv1connect.PlannerServiceClient, marker string, do func() noopResponse) {
++	t.Helper()
++	before, rev := view(t, c), revision(t, c)
++	w := harness.Watch(t, c)
++	res := do()
++	if len(res.GetUpserted()) != 0 || len(res.GetRemovedIds()) != 0 || res.GetRevision() != rev {
++		t.Errorf("%s: changed something (upserted %v, removed %v, revision %d), want nothing at revision %d",
++			what, harness.TaskIDs(res.GetUpserted()), res.GetRemovedIds(), res.GetRevision(), rev)
++	}
++	wantSameView(t, what+": tasks", view(t, c), before)
++	wantNoEvent(t, what, w, c, marker)
++}
++
++// wantUndoNoop fails the test unless cl's Undo changes nothing (see wantNoop).
++func wantUndoNoop(t *testing.T, what string, c dayplanv1connect.PlannerServiceClient, cl, marker string) {
++	t.Helper()
++	wantNoop(t, what, c, marker, func() noopResponse { return harness.Undo(t, c, cl) })
++}
++
++// wantRedoNoop fails the test unless cl's Redo changes nothing (see wantNoop).
++func wantRedoNoop(t *testing.T, what string, c dayplanv1connect.PlannerServiceClient, cl, marker string) {
++	t.Helper()
++	wantNoop(t, what, c, marker, func() noopResponse { return harness.Redo(t, c, cl) })
++}
++
++// setNotesIn updates the notes of task id for cl within edit session session, so consecutive
++// calls coalesce into one undo step.
++func setNotesIn(t *testing.T, c dayplanv1connect.PlannerServiceClient, cl, id, notes, session string) *dayplanv1.UpdateTaskResponse {
++	t.Helper()
++	res, err := c.UpdateTask(context.Background(), connect.NewRequest(&dayplanv1.UpdateTaskRequest{
++		ClientId:    cl,
++		Task:        &dayplanv1.Task{Id: id, Notes: notes},
++		UpdateMask:  &fieldmaskpb.FieldMask{Paths: []string{"notes"}},
++		EditSession: session,
++	}))
++	if err != nil {
++		t.Fatalf("UpdateTask(notes %q, session %q): %v", notes, session, err)
++	}
++	return res.Msg
++}
+diff --git a/test/acceptance/device-undo/kinds_test.go b/test/acceptance/device-undo/kinds_test.go
+new file mode 100644
+index 0000000..5eb37b4
+--- /dev/null
++++ b/test/acceptance/device-undo/kinds_test.go
+@@ -0,0 +1,104 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package deviceundo_test
++
++import (
++	"testing"
++	"time"
++
++	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
++	"github.com/nacx/dayplan/internal/core"
++	"github.com/nacx/dayplan/internal/domain"
++	"github.com/nacx/dayplan/test/acceptance/harness"
++)
++
++// AC-8: a remote change matches the steps holding that entity by kind: a reminder change matches
++// only steps holding that task's reminder (not its task values), a link change the steps holding
++// that pair, and a series change the steps holding that series.
++func TestAC8_EntityKindsMatchByKind(t *testing.T) {
++	remind := harness.Now.Add(2 * time.Hour)
++
++	t.Run("a reminder change on S keeps the step renaming S", func(t *testing.T) {
++		r := newReplica(t)
++		c := r.Client()
++		tk := harness.Add(t, c, seed, "T", nil).GetId()
++		s := harness.Add(t, c, seed, "S", nil).GetId()
++		harness.SetTitle(t, c, client, s, "S renamed") // step N
++		harness.SetReminder(t, c, client, tk, remind)  // step R
++
++		res := apply(t, r, reminderWrite(s, harness.Now.Add(3*time.Hour), true, stampAt(time.Minute)))
++		wantChanged(t, "fixture", res, core.EntityRef{Entity: domain.EntityReminder, ID: s})
++
++		harness.Undo(t, c, client)
++		if at, ok := harness.RemindAt(task(t, "after the first undo", c, tk)); ok {
++			t.Errorf("after the first undo: T still has a reminder at %v, want none (step R reverted)", at)
++		}
++		wantTitle(t, "after the first undo", c, s, "S renamed")
++		harness.Undo(t, c, client)
++		wantTitle(t, "after the second undo", c, s, "S")
++	})
++
++	t.Run("a link change drops the step holding that pair", func(t *testing.T) {
++		r := newReplica(t)
++		c := r.Client()
++		tk := harness.Add(t, c, seed, "T", nil).GetId()
++		u := harness.Add(t, c, seed, "U", nil).GetId()
++		marker := newMarker(t, c)
++		harness.Link(t, c, client, u, tk, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY) // T blocks U
++
++		l := domain.Link{Prereq: domain.ID(tk), Dependent: domain.ID(u), Kind: domain.LinkBlocks}
++		res := apply(t, r, linkWrite(l, true, stampAt(time.Minute)))
++		wantChanged(t, "fixture", res, core.EntityRef{Entity: domain.EntityLink, ID: domain.PairID(domain.PairOf(l.Prereq, l.Dependent))})
++
++		wantUndoNoop(t, "undo", c, client, marker)
++		harness.WantLinks(t, "after the undo", task(t, "after the undo", c, u), map[string]dayplanv1.LinkRole{tk: dayplanv1.LinkRole_LINK_ROLE_BLOCKED_BY})
++	})
++
++	t.Run("a series change drops the step holding that series", func(t *testing.T) {
++		r := newReplica(t)
++		c := r.Client()
++		tk := harness.Add(t, c, seed, "T", nil).GetId()
++		marker := newMarker(t, c)
++		sid := harness.SetRecurrence(t, c, client, tk, harness.Daily()).GetTask().GetSeriesId()
++		if sid == "" {
++			t.Fatal("fixture: T has no series after SetRecurrence")
++		}
++
++		res := apply(t, r, seriesPresentWrite(sid, true, stampAt(time.Minute)))
++		wantChanged(t, "fixture", res, core.EntityRef{Entity: domain.EntitySeries, ID: sid})
++
++		wantUndoNoop(t, "undo", c, client, marker)
++		if got := task(t, "after the undo", c, tk).GetSeriesId(); got != sid {
++			t.Errorf("after the undo: T is in series %q, want %q", got, sid)
++		}
++	})
++
++	t.Run("a reminder change drops the step holding that reminder", func(t *testing.T) {
++		r := newReplica(t)
++		c := r.Client()
++		tk := harness.Add(t, c, seed, "T", nil).GetId()
++		marker := newMarker(t, c)
++		harness.SetReminder(t, c, client, tk, remind)
++
++		later := harness.Now.Add(3 * time.Hour)
++		res := apply(t, r, reminderWrite(tk, later, true, stampAt(time.Minute)))
++		wantChanged(t, "fixture", res, core.EntityRef{Entity: domain.EntityReminder, ID: tk})
++
++		wantUndoNoop(t, "undo", c, client, marker)
++		if at, ok := harness.RemindAt(task(t, "after the undo", c, tk)); !ok || !at.Equal(later) {
++			t.Errorf("after the undo: T's reminder is at %v (set %v), want the remote %v", at, ok, later)
++		}
++	})
++}
+diff --git a/ui/src/gen/dayplan/v1/planner_pb.ts b/ui/src/gen/dayplan/v1/planner_pb.ts
+index da076f5..4e454dd 100644
+--- a/ui/src/gen/dayplan/v1/planner_pb.ts
++++ b/ui/src/gen/dayplan/v1/planner_pb.ts
+@@ -1628,6 +1628,7 @@ export type WatchChangesResponse = Message<"dayplan.v1.WatchChangesResponse"> &
+ 
+   /**
+    * Client that issued the command that produced the change; empty on the baseline message.
++   * Changes merged from another replica carry "sync:<replica>" (docs/adr/0029-sync-model.md).
+    *
+    * @generated from field: string origin_client_id = 2;
+    */
+diff --git a/ui/src/lib/stores/tasks.svelte.ts b/ui/src/lib/stores/tasks.svelte.ts
+index fe9cf15..748445e 100644
+--- a/ui/src/lib/stores/tasks.svelte.ts
++++ b/ui/src/lib/stores/tasks.svelte.ts
+@@ -94,6 +94,12 @@ export const MAX_STATUS_NOTE_LEN = 200;
+ /** Steps the undo mirror keeps, as the core's history (core.historyLimit). */
+ const HISTORY_LIMIT = 100;
+ 
++/**
++ * The origin prefix of changes merged from another replica (core.SyncClient, ADR 0029). Change
++ * both together.
++ */
++const SYNC_ORIGIN_PREFIX = "sync:";
++
+ /** The local preference key of `showCompleted`. */
+ const SHOW_COMPLETED_PREF = "dayplan.showCompleted";
+ 
+@@ -102,6 +108,9 @@ type ChangeEvent = Pick<
+   "revision" | "upserted" | "removedIds" | "series" | "removedSeriesIds"
+ >;
+ 
++/** A change from the stream: a change and the client whose command made it. */
++type StreamEvent = ChangeEvent & Pick<WatchChangesResponse, "originClientId">;
++
+ /** The tasks (and series) an op is expected to upsert and remove in the view. */
+ type Expected = {
+   upserted: Task[];
+@@ -177,7 +186,7 @@ export class TaskStore {
+   #client: PlannerClient;
+   #abort = new AbortController();
+   /** Change events received while the snapshot pages load; null once they are replayed. */
+-  #buffered: ChangeEvent[] | null = null;
++  #buffered: StreamEvent[] | null = null;
+   /** The server-confirmed tasks, at `revision`. */
+   #base = new Map<string, Task>();
+   /** The server-confirmed active series, at `revision`. */
+@@ -414,14 +423,14 @@ export class TaskStore {
+   }
+ 
+   /** Watches the change stream; resolves once its baseline is in, so the subscription is live. */
+-  async #subscribe(signal: AbortSignal): Promise<AsyncIterator<ChangeEvent>> {
++  async #subscribe(signal: AbortSignal): Promise<AsyncIterator<StreamEvent>> {
+     const it = this.#client.watchChanges({}, { signal })[Symbol.asyncIterator]();
+     await it.next(); // baseline: the subscription is live
+     return it;
+   }
+ 
+   /** Consumes a subscribed stream, buffering its events until the loads in progress replay them. */
+-  #buffer(it: AsyncIterator<ChangeEvent>, signal: AbortSignal): void {
++  #buffer(it: AsyncIterator<StreamEvent>, signal: AbortSignal): void {
+     this.#buffered = [];
+     void this.#consume(it, signal);
+   }
+@@ -437,10 +446,11 @@ export class TaskStore {
+    * Applies (or buffers) the events of a change stream until it ends. A stream that ends without
+    * being aborted (e.g. ABORTED after falling behind) is replaced: see #resync.
+    */
+-  async #consume(it: AsyncIterator<ChangeEvent>, signal: AbortSignal) {
++  async #consume(it: AsyncIterator<StreamEvent>, signal: AbortSignal) {
+     try {
+       for (let r = await it.next(); !r.done; r = await it.next()) {
+         this.#retries = 0;
++        this.#dropSynced(r.value);
+         if (this.#buffered) this.#buffered.push(r.value);
+         else this.#applyEvent(r.value);
+       }
+@@ -487,6 +497,19 @@ export class TaskStore {
+     }
+   }
+ 
++  /**
++   * Drops the undo mirror's steps a change merged from another replica touched, as the core did
++   * when it merged it (ADR 0029). On receipt, buffered or not, and whatever its revision: the
++   * core's history no longer holds them either way.
++   */
++  #dropSynced(ev: StreamEvent): void {
++    if (!ev.originClientId.startsWith(SYNC_ORIGIN_PREFIX)) return;
++    this.#mirror.dropSynced(
++      [...ev.upserted.map((t) => t.id), ...ev.removedIds],
++      [...ev.series.map((s) => s.id), ...ev.removedSeriesIds],
++    );
++  }
++
+   /** Applies a change event newer than the current revision; older ones are already in. */
+   #applyEvent(ev: ChangeEvent): void {
+     if (ev.revision <= this.revision) return;
+@@ -1229,6 +1252,8 @@ class UndoMirror {
+   #sealed = false;
+   /** Counts the changes to the stacks, so a settled record knows whether one came after it. */
+   #version = 0;
++  /** The redo stacks in-flight records saved to restore, so dropSynced drops from them too. */
++  #saved = new Set<Step[]>();
+ 
+   /** Records the step of a new intent, made on the view `prior`. */
+   record(s: Step, prior: View): Recorded {
+@@ -1268,12 +1293,14 @@ class UndoMirror {
+       };
+     }
+     const redo = this.#redo;
++    this.#saved.add(redo);
+     this.#redo = [];
+     this.#undo.push(s);
+     if (this.#undo.length > HISTORY_LIMIT) this.#undo.shift();
+     // The core recorded nothing, so it kept its redo stack too, unless a later step cleared it.
+     const back = () => {
+       unseal();
++      this.#saved.delete(redo);
+       if (this.#undo.at(-1) === s && !this.#redo.length) this.#redo = redo;
+       drop(this.#undo, s);
+       drop(this.#redo, s);
+@@ -1281,7 +1308,10 @@ class UndoMirror {
+     // A later step of the run merges into s, replacing s.after: its states stay its own.
+     const predicted = { ...s, after: new Map(s.after), seriesAfter: new Map(s.seriesAfter) };
+     return {
+-      confirmed: (c) => confirmIntent(s, predicted, c, prior),
++      confirmed: (c) => {
++        this.#saved.delete(redo);
++        confirmIntent(s, predicted, c, prior);
++      },
+       unchanged: back,
+       failed: back,
+     };
+@@ -1305,6 +1335,40 @@ class UndoMirror {
+     }
+   }
+ 
++  /**
++   * Drops every undo and redo step holding one of the tasks or series a sync change listed, then
++   * every step sharing a task or series with a dropped one, until none is left (core
++   * histories.drop). Seals the history when it dropped anything. A redo stack that an in-flight
++   * record saved for its `back` never brings a dropped step back.
++   */
++  dropSynced(tasks: Iterable<string>, series: Iterable<string>): void {
++    const ids = new Set(tasks);
++    const seriesIds = new Set(series);
++    if (!ids.size && !seriesIds.size) return;
++    const holds = (s: Step) =>
++      [...s.before.keys(), ...s.after.keys()].some((id) => ids.has(id)) ||
++      [...s.seriesBefore.keys(), ...s.seriesAfter.keys()].some((id) => seriesIds.has(id));
++    let dropped = false;
++    for (let again = true; again;) {
++      again = false;
++      const keep = (s: Step) => {
++        if (!holds(s)) return true;
++        for (const id of [...s.before.keys(), ...s.after.keys()]) ids.add(id);
++        for (const id of [...s.seriesBefore.keys(), ...s.seriesAfter.keys()]) seriesIds.add(id);
++        again = true;
++        return false;
++      };
++      this.#undo = this.#undo.filter(keep);
++      this.#redo = this.#redo.filter(keep);
++      // A saved stack is restored by reference: drop from it in place.
++      for (const saved of this.#saved) saved.splice(0, saved.length, ...saved.filter(keep));
++      dropped ||= again;
++    }
++    if (!dropped) return;
++    this.#sealed = true;
++    this.#version++;
++  }
++
+   /** Moves the newest step to the redo stack; undefined when there is nothing to undo. */
+   undo(): { step: Step; recorded: Recorded } | undefined {
+     const step = this.#undo.pop();
+diff --git a/ui/src/lib/stores/tasks.test.ts b/ui/src/lib/stores/tasks.test.ts
+index 9b2a1e7..b92f523 100644
+--- a/ui/src/lib/stores/tasks.test.ts
++++ b/ui/src/lib/stores/tasks.test.ts
+@@ -598,6 +598,29 @@ function fakeCore(initial: Task[]) {
+     },
+     /** The live tasks as reads return them, with their links, blocked state and reminder. */
+     read: () => [...tasks.keys()].map((id) => read(id)!),
++    /**
++     * Merges task `t` from another replica, like ApplyRemote: drops every undo and redo step
++     * holding it, then every step sharing a task with a dropped one (histories.drop), sealing
++     * when it dropped any; its event, with the sync origin.
++     */
++    merge(t: Task): WatchEvent {
++      tasks.set(t.id, t);
++      const ids = new Set([t.id]);
++      let dropped = false;
++      for (let again = true; again;) {
++        again = false;
++        for (const stack of [core.undo, core.redo]) {
++          for (let i = stack.length - 1; i >= 0; i--) {
++            if (!stack[i].tasks.some((c) => ids.has(c.id))) continue;
++            for (const c of stack[i].tasks) ids.add(c.id);
++            stack.splice(i, 1);
++            again = dropped = true;
++          }
++        }
++      }
++      if (dropped) core.sealed = true;
++      return { revision: ++core.revision, originClientId: "sync:r2", upserted: [read(t.id)!] };
++    },
+   };
+   const fail = () => {
+     if (!core.failNext) return;
+@@ -1170,6 +1193,155 @@ describe("TaskStore undo and redo", () => {
+   });
+ });
+ 
++describe("TaskStore undo after another device's changes (AC-12)", () => {
++  /**
++   * A store over a fake core; `caughtUp` streams the core's state at its revision, as the core's
++   * own change events would have (the fake streams only what a test pushes), and `sync` streams a
++   * change merged from another replica.
++   */
++  async function setup(
++    initial: Task[],
++    handlers?: (
++      h: Partial<ServiceImpl<typeof PlannerService>>,
++    ) => Partial<ServiceImpl<typeof PlannerService>>,
++  ) {
++    const fake = fakeCore(initial);
++    const { core } = fake;
++    const { store, events } = await startedStore(
++      [...core.tasks.values()],
++      handlers ? handlers(fake.handlers) : fake.handlers,
++    );
++    const caughtUp = async () => {
++      events.push({ revision: core.revision, originClientId: "self", upserted: core.read() });
++      await vi.waitFor(() => expect(store.revision).toBe(core.revision));
++    };
++    const sync = async (t: Task) => {
++      events.push(core.merge(t));
++      await vi.waitFor(() => expect(store.revision).toBe(core.revision));
++    };
++    return { store, core, events, caughtUp, sync };
++  }
++
++  it("drop the steps of the tasks a sync change lists, predicting the rest", async () => {
++    const { store, core, caughtUp, sync } = await setup([task("a", "1"), task("b", "2")]);
++    store.update("a", { title: "A" });
++    store.update("b", { title: "B" });
++    await vi.waitFor(() => expect(core.undo).toHaveLength(2));
++    await caughtUp();
++
++    await sync({ ...core.tasks.get("a")!, phase: Phase.DONE });
++    expect(store.tasks.get("a")?.phase).toBe(Phase.DONE);
++    expect(core.undo).toHaveLength(1);
++
++    store.undo(); // b's rename: a's step is gone
++    expect(store.tasks.get("b")?.title).toBe("b");
++    expect(store.tasks.get("a")?.title).toBe("A");
++    await vi.waitFor(() => expect(core.undo).toHaveLength(0));
++    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
++    const before = summary(store.tasks);
++    store.undo(); // nothing left: no flash of a's old title
++    expect(summary(store.tasks)).toEqual(before);
++    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
++    expect(store.tasks.get("a")?.title).toBe("A");
++    store.stop();
++  });
++
++  it("drop nothing for a change another client of this device made", async () => {
++    const { store, core, events, caughtUp } = await setup([task("a", "1")]);
++    store.update("a", { title: "A" });
++    await vi.waitFor(() => expect(core.undo).toHaveLength(1));
++    await caughtUp();
++    core.tasks.set("a", { ...core.tasks.get("a")!, notes: "theirs" });
++    events.push({ revision: ++core.revision, originClientId: "other", upserted: core.read() });
++    await vi.waitFor(() => expect(store.tasks.get("a")?.notes).toBe("theirs"));
++
++    store.undo();
++    expect(store.tasks.get("a")?.title).toBe("a"); // still predicted
++    await vi.waitFor(() => expect(core.undo).toHaveLength(0));
++    store.stop();
++  });
++
++  it("drop steps sharing a task with a dropped one, until none is left", async () => {
++    const sub = { ...task("s", "1"), parentId: "p" };
++    const { store, core, caughtUp, sync } = await setup([task("p", "1"), sub, task("c", "2")]);
++    store.update("c", { title: "C" }); // unrelated: kept
++    store.update("s", { title: "S" }); // shares s with the completion
++    store.complete("p"); // holds p and its subtask s
++    await vi.waitFor(() => expect(core.undo).toHaveLength(3));
++    await caughtUp();
++
++    await sync({ ...core.tasks.get("p")!, title: "theirs" });
++    expect(core.undo).toHaveLength(1);
++
++    store.undo(); // c's rename, the only step left
++    expect(store.tasks.get("c")?.title).toBe("c");
++    expect(store.tasks.get("s")?.title).toBe("S");
++    expect(store.tasks.get("p")?.phase).toBe(Phase.DONE);
++    await vi.waitFor(() => expect(core.undo).toHaveLength(0));
++    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
++    const before = summary(store.tasks);
++    store.undo();
++    expect(summary(store.tasks)).toEqual(before);
++    store.stop();
++  });
++
++  it("drop a redo step even while a command saved it to restore", async () => {
++    const gate = deferred();
++    const answered = deferred();
++    const { store, core, caughtUp, sync } = await setup([task("a", "1"), task("b", "2")], (h) => ({
++      ...h,
++      // Completing a done task: the core records nothing and answers with the revision it has,
++      // before the merge below, but the answer arrives after the merge's event.
++      completeTask: async (req, ctx) => {
++        const answer = await h.completeTask!(req, ctx);
++        answered.resolve();
++        await gate.promise;
++        return answer;
++      },
++    }));
++    store.update("a", { title: "A" });
++    store.undo(); // a's rename is on the redo stack
++    await vi.waitFor(() => expect(core.redo).toHaveLength(1));
++    await caughtUp();
++    core.tasks.set("b", { ...core.tasks.get("b")!, phase: Phase.DONE });
++    store.complete("b"); // in flight: the mirror saved its redo stack
++    await answered.promise;
++    await sync({ ...core.tasks.get("a")!, notes: "theirs" });
++    expect(core.redo).toHaveLength(0);
++    gate.resolve(); // unchanged: the mirror restores what it saved, minus the dropped step
++    // A marker sent after it (view state: never in the undo history): once the core has it, the
++    // answer to the complete was handled.
++    store.setCollapsed("b", true);
++    await vi.waitFor(() => expect(core.tasks.get("b")?.collapsed).toBe(true));
++    await vi.waitFor(() => expect(summary(store.tasks)).toEqual(summary(core.tasks)));
++
++    const before = summary(store.tasks);
++    store.redo(); // nothing to redo: no flash of a's rename
++    expect(summary(store.tasks)).toEqual(before);
++    expect(store.tasks.get("a")?.title).toBe("a");
++    store.stop();
++  });
++
++  it("drop the steps of a sync change older than the revision it has", async () => {
++    const { store, core, events, caughtUp } = await setup([task("a", "1")]);
++    store.update("a", { title: "A" });
++    await vi.waitFor(() => expect(core.undo).toHaveLength(1));
++    const ev = core.merge({ ...core.tasks.get("a")!, notes: "theirs" });
++    await caughtUp(); // the store is past the sync change before it arrives
++    events.push(ev);
++    // A marker change after it: once it shows, the sync change was handled.
++    core.tasks.set("b", task("b", "2"));
++    events.push({ revision: ++core.revision, originClientId: "other", upserted: core.read() });
++    await vi.waitFor(() => expect(store.tasks.has("b")).toBe(true));
++
++    const before = summary(store.tasks);
++    store.undo(); // nothing: the rename was dropped
++    expect(summary(store.tasks)).toEqual(before);
++    expect(store.tasks.get("a")?.title).toBe("A");
++    store.stop();
++  });
++});
++
+ describe("TaskStore.setPriority", () => {
+   afterEach(() => vi.restoreAllMocks());
+ 
+@@ -2845,7 +3017,7 @@ describe("TaskStore series", () => {
+   async function setup(...args: Parameters<typeof seriesCore>) {
+     const fake = seriesCore(...args);
+     const sent: string[] = [];
+-    const { store } = await startedStore([], {
++    const { store, events } = await startedStore([], {
+       ...fake.handlers,
+       setRecurrence: (req, ctx) => {
+         sent.push(req.seriesId);
+@@ -2860,7 +3032,7 @@ describe("TaskStore series", () => {
+       const s = store.seriesOf(store.tasks.get(id)!);
+       return s ? cadenceText(ruleFromProto(s.recurrence)!) : "plain";
+     };
+-    return { store, core, sent, view, matchesCore, label };
++    return { store, core, events, sent, view, matchesCore, label };
+   }
+ 
+   it("fold series from snapshot pages and events; a task outside them is plain", async () => {
+@@ -2909,6 +3081,32 @@ describe("TaskStore series", () => {
+     store.stop();
+   });
+ 
++  it("drop the step of a series another device changed (AC-12)", async () => {
++    const { store, core, events, matchesCore, label } = await setup([task("a", "1")], []);
++    store.setRecurrence("a", { kind: "daily" });
++    await matchesCore();
++    const id = store.tasks.get("a")!.seriesId;
++    // Another device changes the rule: the core drops the step holding the series.
++    const weekly = create(SeriesSchema, {
++      id,
++      recurrence: ruleToProto({ kind: "weekly", days: [DayOfWeek.MONDAY] }),
++      anchor: today,
++    });
++    core.series.set(id, weekly);
++    core.undo.length = 0;
++    events.push({
++      revision: ++core.revision,
++      originClientId: "sync:r2",
++      series: [weekly],
++      upserted: [...core.tasks.values()],
++    });
++    await vi.waitFor(() => expect(label("a")).toBe("Mon"));
++
++    store.undo(); // nothing left to undo: the series stays as the other device left it
++    expect(label("a")).toBe("Mon");
++    store.stop();
++  });
++
+   it("show a new series at once under the ID they send, and undo and redo it", async () => {
+     const { store, core, sent, matchesCore, label } = await setup([task("a", "1")], []);
+     store.setRecurrence("a", { kind: "daily" });
