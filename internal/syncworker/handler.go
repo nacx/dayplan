@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"connectrpc.com/validate"
@@ -59,6 +60,12 @@ type deviceKey struct{}
 type caller struct {
 	id    string
 	token string
+}
+
+// callerFrom returns the request's authenticated device, set by requireToken.
+func callerFrom(ctx context.Context) (caller, bool) {
+	c, ok := ctx.Value(deviceKey{}).(caller)
+	return c, ok
 }
 
 // requireToken checks the request's Bearer token before the Connect handler reads the body, so an
@@ -166,9 +173,52 @@ func recordToProto(r Record) *syncv1.Record {
 	}
 }
 
-// Watch implements syncv1connect.SyncServiceHandler.
-func (s *server) Watch(context.Context, *connect.Request[syncv1.WatchRequest], *connect.ServerStream[syncv1.WatchResponse]) error {
-	return unimplemented()
+// Watch implements syncv1connect.SyncServiceHandler. It registers for new heads before reading
+// the current one, so no push between the two is missed; it sends the opening head, every newer
+// head, and a heartbeat each interval, re-checking the stream's token then: a revoked device's
+// stream ends UNAUTHENTICATED at the next heartbeat.
+func (s *server) Watch(ctx context.Context, _ *connect.Request[syncv1.WatchRequest], stream *connect.ServerStream[syncv1.WatchResponse]) error {
+	c, ok := callerFrom(ctx)
+	if !ok {
+		return connect.NewError(connect.CodeUnauthenticated, ErrUnauthenticated)
+	}
+	heads, stop := s.w.heads.watch()
+	defer stop()
+	last, err := headSeq(ctx, s.w.db)
+	if err != nil {
+		return s.w.toConnectError(err)
+	}
+	if err := stream.Send(&syncv1.WatchResponse{HeadSeq: last}); err != nil {
+		return err
+	}
+	tick := time.NewTicker(s.w.opts.heartbeat)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case head := <-heads:
+			if head <= last {
+				continue
+			}
+			last = head
+			if err := stream.Send(&syncv1.WatchResponse{HeadSeq: head}); err != nil {
+				return err
+			}
+		case <-tick.C:
+			if _, err := s.w.authenticate(ctx, c.token); err != nil {
+				return s.w.toConnectError(err)
+			}
+			head, err := headSeq(ctx, s.w.db)
+			if err != nil {
+				return s.w.toConnectError(err)
+			}
+			last = max(last, head)
+			if err := stream.Send(&syncv1.WatchResponse{HeadSeq: head, Heartbeat: true}); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // CreatePairingCode implements syncv1connect.SyncServiceHandler.

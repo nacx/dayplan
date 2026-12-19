@@ -14,7 +14,41 @@
 
 package syncworker
 
+import "sync"
+
 // heads fans the head seq out to Watch streams as a latest value: each watcher has a buffer-1
-// channel that is drained before each send, so a slow watcher never blocks a Push and never
-// misses the newest head.
-type heads struct{}
+// channel that is drained before each send, so a slow watcher never blocks a Push and always
+// ends up with the newest head (the pattern of core's WatchPendingCount).
+type heads struct {
+	mu       sync.Mutex
+	watchers map[chan uint64]struct{}
+}
+
+// watch registers a watcher; the returned func unregisters it.
+func (h *heads) watch() (<-chan uint64, func()) {
+	ch := make(chan uint64, 1)
+	h.mu.Lock()
+	if h.watchers == nil {
+		h.watchers = make(map[chan uint64]struct{})
+	}
+	h.watchers[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		delete(h.watchers, ch)
+		h.mu.Unlock()
+	}
+}
+
+// publish replaces every watcher's pending head with head.
+func (h *heads) publish(head uint64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.watchers {
+		select {
+		case <-ch:
+		default:
+		}
+		ch <- head
+	}
+}

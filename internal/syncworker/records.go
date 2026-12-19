@@ -108,6 +108,9 @@ func (w *Worker) Push(ctx context.Context, rs []Record) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if stored > 0 {
+		w.heads.publish(head)
+	}
 	w.opts.log.Debug("records pushed", "stored", stored, "skipped", skipped, "head", head)
 	return head, nil
 }
