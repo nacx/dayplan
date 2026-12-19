@@ -218,10 +218,10 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) 
 		return step{}, fmt.Errorf("%w: rank the next occurrence last on %s: %w", ErrPrecondition, day, err)
 	}
 	next := t.Occurrence(s.occurrenceID(domain.OccurrenceID(ser.ID, t.ID)), "", day, rank, now)
-	st.before[next.ID], st.after[next.ID] = nil, &next
+	st = s.generated(st, next)
 	for _, c := range s.children(t) {
 		copied := c.Occurrence(s.occurrenceID(domain.SubtaskOccurrenceID(next.ID, c.ID)), next.ID, day, c.Rank, now)
-		st.before[copied.ID], st.after[copied.ID] = nil, &copied
+		st = s.generated(st, copied)
 	}
 	for _, l := range s.links.live(t.ID, s.isLive) {
 		if l.Dependent != t.ID {
@@ -232,7 +232,12 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) 
 			st.linksAfter = make(map[domain.Pair]*domain.Link)
 		}
 		copied := domain.Link{Prereq: l.Prereq, Dependent: next.ID, Kind: l.Kind}
-		st.linksBefore[copied.Pair()], st.linksAfter[copied.Pair()] = nil, &copied
+		// A revived occurrence may still have a stored link on the pair: undo restores it.
+		var stored *domain.Link
+		if old, ok := s.links.get(copied.Pair()); ok {
+			stored = &old
+		}
+		st.linksBefore[copied.Pair()], st.linksAfter[copied.Pair()] = stored, &copied
 	}
 	moved := ser
 	moved.Open = next.ID
@@ -242,14 +247,31 @@ func (s *Service) generate(st step, t domain.Task, now time.Time) (step, error) 
 }
 
 // occurrenceID returns the ID of a task generate creates whose derived ID is derived
-// (domain.OccurrenceID, domain.SubtaskOccurrenceID): derived itself, or a fresh random ID when a
-// live task already holds it, which is never touched (docs/adr/0029-sync-model.md). Must be
-// called with mu held.
+// (domain.OccurrenceID, domain.SubtaskOccurrenceID): derived itself, used before or not (a
+// deleted task that held it is brought back, see generated), or a fresh random ID when a live
+// task already holds it, which is never touched (docs/adr/0029-sync-model.md). Must be called
+// with mu held.
 func (s *Service) occurrenceID(derived domain.ID) domain.ID {
 	if _, live := s.tasks[derived]; live {
 		return s.newID()
 	}
 	return derived
+}
+
+// generated returns st with the generated task t added as new (before nil, so undo soft-deletes
+// it and redo brings it back with the same ID). When a deleted task holds t's ID, t brings it
+// back: it keeps that task's creation time and is marked in st.revive, so apply upserts it.
+// Must be called with mu held.
+func (s *Service) generated(st step, t domain.Task) step {
+	if created, ok := s.deleted[t.ID]; ok {
+		t.CreatedAt = created
+		if st.revive == nil {
+			st.revive = make(map[domain.ID]bool)
+		}
+		st.revive[t.ID] = true
+	}
+	st.before[t.ID], st.after[t.ID] = nil, &t
+	return st
 }
 
 // keepOpen returns st with the current open occurrence of each series copied onto its after

@@ -51,8 +51,12 @@ type Service struct {
 	mu       sync.Mutex
 	tasks    map[domain.ID]domain.Task
 	subtasks map[domain.ID]map[domain.ID]struct{} // live subtask IDs per parent; see put in tree.go
-	links    linkGraph                            // every stored link; see links.go
-	series   seriesIndex                          // every stored series; see series.go
+	// deleted holds the creation time of every soft-deleted task, so generate can bring a
+	// generated occurrence back under its derived ID (docs/adr/0029-sync-model.md); put and remove
+	// keep it in step with tasks.
+	deleted  map[domain.ID]time.Time
+	links    linkGraph   // every stored link; see links.go
+	series   seriesIndex // every stored series; see series.go
 	revision uint64
 	subs     map[chan ChangeEvent]struct{}
 	history  histories
@@ -107,12 +111,20 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 	if err != nil {
 		return nil, fmt.Errorf("load series: %w", err)
 	}
+	deleted, err := store.LoadDeleted(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load deleted tasks: %w", err)
+	}
+	if deleted == nil {
+		deleted = make(map[domain.ID]time.Time)
+	}
 	s := &Service{
 		store:    store,
 		clock:    clock,
 		newID:    func() domain.ID { return domain.ID(uuid.Must(uuid.NewV7()).String()) },
 		tasks:    make(map[domain.ID]domain.Task, len(loaded)),
 		subtasks: make(map[domain.ID]map[domain.ID]struct{}),
+		deleted:  deleted,
 		links:    newLinkGraph(links),
 		series:   newSeriesIndex(series, loaded),
 		subs:     make(map[chan ChangeEvent]struct{}),
@@ -977,10 +989,11 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	m := st.mutation()
 	if record {
 		// A new intent that brings a task into existence creates it: Insert, so the store also
-		// rejects an ID used by a deleted task. Undo and redo of an add upsert that same row.
+		// rejects an ID used by a deleted task. Undo and redo of an add upsert that same row, and
+		// so does a generated occurrence that brings a deleted one back (st.revive).
 		var upsert []domain.Task
 		for _, t := range m.Upsert {
-			if st.before[t.ID] == nil {
+			if st.before[t.ID] == nil && !st.revive[t.ID] {
 				m.Insert = append(m.Insert, t)
 			} else {
 				upsert = append(upsert, t)

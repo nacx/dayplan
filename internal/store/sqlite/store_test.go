@@ -747,3 +747,27 @@ func TestInsertChildSortingBeforeParent(t *testing.T) {
 		t.Fatalf("Load = %+v, %v; want both tasks", got, err)
 	}
 }
+
+func TestLoadDeleted(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	seedTasks(t, s, "a", "b")
+	if err := s.Apply(ctx, core.Mutation{Remove: []domain.ID{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LoadDeleted(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got["a"].Equal(time.UnixMilli(1)) {
+		t.Errorf("LoadDeleted = %v, want only a, created at %s", got, time.UnixMilli(1))
+	}
+	// Upserting a deleted task brings it back: it is no longer deleted.
+	back := domain.Task{ID: "a", Day: domain.NewDay(2026, 12, 2), Rank: "V", Title: "a", CreatedAt: time.UnixMilli(5), UpdatedAt: time.UnixMilli(5)}
+	if err := s.Apply(ctx, core.Mutation{Upsert: []domain.Task{back}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.LoadDeleted(ctx); err != nil || len(got) != 0 {
+		t.Errorf("after the upsert: LoadDeleted = %v, %v; want none", got, err)
+	}
+}

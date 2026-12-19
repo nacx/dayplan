@@ -875,6 +875,105 @@ func TestGenerateFallsBackOnLiveClash(t *testing.T) {
 	})
 }
 
+// Undoing a generation and then generating again brings the same occurrence back under its
+// derived ID, copied afresh from the open occurrence (title, subtasks, day) but with its first
+// creation time; a subtask the open occurrence no longer has stays deleted. The deleted index
+// survives a restart, and undo and redo of the revive behave like any generation.
+func TestGenerateRevivesAfterUndo(t *testing.T) {
+	ctx := context.Background()
+	s, store := generateFixture(t)
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if s.deleted[gen1] != now || s.deleted[gen1k1] != now {
+		t.Fatalf("deleted index = %v, want %s and %s at %s", s.deleted, gen1, gen1k1, now)
+	}
+	// A client can't take the deleted occurrence's ID.
+	_, err := s.AddTask(ctx, AddTask{Client: "c1", ID: gen1, Title: "x"})
+	if !errors.Is(err, ErrConflict) {
+		t.Errorf("AddTask with the deleted occurrence's ID: err = %v, want ErrConflict", err)
+	}
+
+	// Two days later, after a restart, the open occurrence has a new title and no k1.
+	later := now.Add(48 * time.Hour)
+	s, err = New(ctx, store, testutil.Fixed(later))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.deleted[gen1] != now {
+		t.Fatalf("reloaded deleted index = %v, want %s", s.deleted, gen1)
+	}
+	title := "water all plants"
+	if _, err := s.UpdateTask(ctx, UpdateTask{Client: "c1", ID: srOpen, Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: "k1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	next, ok := s.tasks[gen1]
+	day := domain.DayOf(later).AddDays(1)
+	if !ok || next.Title != "water all plants" || next.Day != day || !next.CreatedAt.Equal(now) ||
+		!next.UpdatedAt.Equal(later) || next.Done() || store.tasks[gen1] != next {
+		t.Errorf("revived occurrence = %+v (stored %+v), want it live on %s, retitled, created at %s", next, store.tasks[gen1], day, now)
+	}
+	if copied := s.tasks[gen1k2]; copied.ParentID != gen1 || !copied.CreatedAt.Equal(now) {
+		t.Errorf("revived copy of k2 = %+v, want it under %s, created at %s", copied, gen1, now)
+	}
+	if _, live := s.tasks[gen1k1]; live {
+		t.Errorf("the copy of the deleted k1 came back")
+	}
+	if _, ok := s.deleted[gen1]; ok {
+		t.Errorf("deleted index still holds the revived %s", gen1)
+	}
+	moved := srSeries
+	moved.Open = gen1
+	assertSeries(t, s, store, moved)
+
+	revived := maps.Clone(store.tasks)
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, live := s.tasks[gen1]; live || !s.deleted[gen1].Equal(now) {
+		t.Errorf("after undo: %s live %v, deleted at creation %s, want deleted with %s", gen1, live, s.deleted[gen1], now)
+	}
+	if _, err := s.Redo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertTasks(t, s, store, revived)
+	assertSeries(t, s, store, moved)
+}
+
+// A revived occurrence may still have a stored link on a pair generation copies a link to (made
+// while it was live): the copy replaces it, and undo restores it.
+func TestGenerateReviveRestoresStoredLinkOnUndo(t *testing.T) {
+	ctx := context.Background()
+	_, store := generateFixture(t)
+	store.deleted[gen1] = domain.Task{ID: gen1, Day: today, Rank: "a", SeriesID: "s1", CreatedAt: now.Add(-time.Hour)}
+	blocks := domain.Link{Prereq: srPlain, Dependent: srOpen, Kind: domain.LinkBlocks}
+	old := domain.Link{Prereq: gen1, Dependent: srPlain, Kind: domain.LinkDependsOn}
+	store.links[blocks.Pair()], store.links[old.Pair()] = blocks, old
+	s := newService(t, store)
+
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c1", ID: srOpen}); err != nil {
+		t.Fatal(err)
+	}
+	copied := domain.Link{Prereq: srPlain, Dependent: gen1, Kind: domain.LinkBlocks}
+	assertLinks(t, s, store, blocks, copied)
+	if !s.tasks[gen1].CreatedAt.Equal(now.Add(-time.Hour)) {
+		t.Errorf("revived occurrence created at %s, want %s", s.tasks[gen1].CreatedAt, now.Add(-time.Hour))
+	}
+	if _, err := s.Undo(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	assertLinks(t, s, store, blocks, old)
+}
+
 // The next occurrence copies the live links the open occurrence is blocked by or depends on; the
 // links where it is the prerequisite, its subtasks' links and links to deleted tasks stay. Undo
 // removes the copies and redo brings them back.

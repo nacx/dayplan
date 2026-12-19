@@ -49,9 +49,13 @@ type step struct {
 	linksBefore, linksAfter         map[domain.Pair]*domain.Link
 	remindersBefore, remindersAfter map[domain.ID]*domain.Reminder
 	seriesBefore, seriesAfter       map[domain.ID]*domain.Series
-	session                         string    // edit or move session of an update or move; "" for every other intent
-	kind                            stepKind  // the intent, for coalescing
-	taskID                          domain.ID // the task the step changes, for coalescing
+	// revive holds the tasks new in the step (before nil) that bring a deleted task back under
+	// its ID (a generated occurrence, see generate): apply upserts them instead of inserting.
+	// Only a recorded command reads it, so inverse drops it.
+	revive  map[domain.ID]bool
+	session string    // edit or move session of an update or move; "" for every other intent
+	kind    stepKind  // the intent, for coalescing
+	taskID  domain.ID // the task the step changes, for coalescing
 }
 
 // change returns the step of one task going from before to after (nil = absent).
