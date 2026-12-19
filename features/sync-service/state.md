@@ -1,0 +1,21 @@
+---
+slug: sync-service
+title: SyncService API and the relay worker
+source: ADR 0030 (docs/adr/0030-sync-transport-and-pairing.md), mobile roadmap feature 5
+size: large
+max_rounds: 5
+mode: lean
+phase: spec
+gates: { spec: pending, design: pending, plan: pending }
+branch: sync-service
+target: mobile
+base: 8c3d9c4b3b14266d395489ecfb020f37e0d2e611
+slice:
+review_round: 0
+pr:
+created: 2026-12-19
+updated: 2026-12-19
+---
+## Log
+- 2026-12-19: worktree created at origin/mobile 8c3d9c4 (target mobile), after device-undo (#69) merged.
+- 2026-12-19 spec: mode unset → lean (requested)
