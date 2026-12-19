@@ -144,11 +144,19 @@ lint: ui-deps ui-dist e2e-deps plist-check ## Lint Go (incl. import boundaries),
 
 .PHONY: plist-check
 # Reminders are alerts that stay on screen until dismissed: both bundles must ask for that style.
+# Hub mode needs local network access and its Bonjour service type declared (ADR 0036).
 plist-check:
 	@for p in build/darwin/Info.plist build/darwin/Info.dev.plist; do \
 		style=$$(awk '/<key>NSUserNotificationAlertStyle<\/key>/ { getline; gsub(/^[ \t]*<string>|<\/string>[ \t]*$$/, ""); print; exit }' "$$p"); \
 		if [ "$$style" != alert ]; then \
 			echo "$$p: NSUserNotificationAlertStyle is '$$style', want 'alert'"; exit 1; \
+		fi; \
+		why=$$(awk '/<key>NSLocalNetworkUsageDescription<\/key>/ { getline; gsub(/^[ \t]*<string>|<\/string>[ \t]*$$/, ""); print; exit }' "$$p"); \
+		if [ -z "$$why" ]; then \
+			echo "$$p: NSLocalNetworkUsageDescription is missing (ADR 0036)"; exit 1; \
+		fi; \
+		if ! awk '/<key>NSBonjourServices<\/key>/ { f = 1 } f && /<string>_dayplan-sync\._tcp<\/string>/ { ok = 1 } f && /<\/array>/ { exit } END { exit !ok }' "$$p"; then \
+			echo "$$p: NSBonjourServices must list _dayplan-sync._tcp (ADR 0036)"; exit 1; \
 		fi; \
 	done
 
