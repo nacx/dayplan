@@ -79,11 +79,24 @@ a time.
   The effective state is what every read, the API and the invariant checks see. A later local
   command on an affected task writes the effective value explicitly, as an ordinary new write.
   Repairs are never sync writes, so replicas can't ping-pong competing repairs.
-- **Generated IDs are deterministic** (amends ADR 0022). The successor of occurrence `X` gets the ID
-  UUIDv5(`X`), and its copied subtasks get UUIDv5(successor, template subtask). Two replicas that
-  complete the same occurrence while offline create the same task, and their writes merge instead
-  of leaving two open occurrences. All other IDs stay client-chosen UUIDs (ADR 0014), so they never
-  collide.
+- **Generated IDs are deterministic** (amends ADR 0022). The successor of occurrence `X` in series
+  `R` gets the ID UUIDv5(`R`, `X`), and its copied subtasks get UUIDv5(successor, template subtask).
+  Two replicas that complete the same occurrence while offline create the same task, and their
+  writes merge instead of leaving two open occurrences. All other IDs stay client-chosen UUIDs
+  (ADR 0014), so they never collide. The derivation is frozen, since every replica on every
+  version must agree:
+  - Both are RFC 9562 version-5 UUIDs, in canonical lower-case form, under the namespace
+    `1a98b967-57f6-4df1-b6b2-bd93aab4e351`. The successor's name is `occurrence/<R>/<X>` and a
+    copied subtask's `subtask/<successor>/<template>`, with the IDs as stored
+    (`domain.OccurrenceID`, `domain.SubtaskOccurrenceID`, pinned by golden tests).
+  - The series is part of the seed, so a new series over the same task (stop, then set a rule
+    again) starts a new lineage instead of reusing the old successor's ID.
+  - When a deleted task holds a derived ID (the generation was undone, then the occurrence was
+    completed again), generation brings it back under that ID: copied afresh like any new
+    occurrence, keeping its first `created_at` (the immutable `alive` value, ADR 0032). The core
+    keeps an index of deleted tasks for this (amends ADR 0009).
+  - When a live task holds a derived ID, it is never touched: the generated task gets a random ID,
+    and the command succeeds.
 - **Undo stays per device** (amends ADR 0013). When `ApplyRemote` changes an entity, every undo and
   redo step on this replica that touches that entity is dropped. Undoing a step whose tasks another
   device has changed since would silently overwrite that device's edit with whole old values.

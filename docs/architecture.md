@@ -74,10 +74,12 @@ Each seam has one implementation today; the interface exists because a second is
 
 ## Data flow
 
-- **Startup.** The core loads every live task into memory. The UI calls `WatchChanges`, waits
-  for its baseline message (the subscription is live), then calls `GetSnapshot` for today ±6
-  weeks and applies only events newer than the snapshot's revision. The window starts hidden
-  and is shown at the UI's first paint, already in the saved theme.
+- **Startup.** The core loads every live task into memory, and the ID and creation time of every
+  deleted one, so a generated occurrence can come back under its derived ID (ADR 0009, 0029).
+  The UI calls `WatchChanges`, waits for its baseline message (the subscription is live), then
+  calls `GetSnapshot` for today ±6 weeks and applies only events newer than the snapshot's
+  revision. The window starts hidden and is shown at the UI's first paint, already in the saved
+  theme.
 - **Commands.** Each command validates, persists through `Store.Apply` in one transaction, then
   updates the in-memory graph and publishes a `ChangeEvent`. A store failure leaves state
   unchanged. Commands carry a `ClientID`: undo history is per client, and clients recognise
@@ -149,8 +151,10 @@ Rules (in `domain` and `core`, unit-tested):
   `SetPhase` to Done; the waiting statuses and Blocked are open and never generate) or deleting it generates
   the next one in the same intent and undo step, on the first cadence day after both
   today and its day, copying its title, notes, priority, subtasks (reopened) and outgoing links;
-  undo and redo replay, never generate. Unfinished occurrences carry over like any task. No task
-  of an active series can be a subtask.
+  undo and redo replay, never generate. The next occurrence and its subtask copies get IDs derived
+  from the series and the occurrence (ADR 0029), so replicas that generate it offline create the
+  same tasks. Unfinished occurrences carry over like any task. No task of an active series can be
+  a subtask.
 - **Blocked** is derived: a task is blocked while any `blocks` predecessor is unfinished or its
   own status is Blocked (ADR 0025); the Blocked status never blocks its dependents. Cycles
   are rejected. `depends_on` is informational. A link is live while both its tasks are live, so
