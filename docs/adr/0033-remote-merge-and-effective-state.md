@@ -49,7 +49,8 @@ and the core do the merge and keep the effective state, and corrects two stateme
   `REFERENCES` (migration 0008). The core keeps integrity.
 - **Clock.**
   - Received stamps are stored exactly as received, so every replica decides each merge the same
-    way.
+    way. A stamp whose wall time is outside 1 ms to the end of `domain.LastDay` makes its batch
+    malformed, so a local stamp above any stored one always fits.
   - The clock advances past received stamps, but never beyond the local wall clock + 24 h.
   - A local write to a group is stamped above that group's stored stamp (`HLC.TickAbove`), so a
     local edit always wins over the value it replaces, even when a device with a wrong clock wrote

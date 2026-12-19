@@ -17,6 +17,7 @@ package core
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -49,6 +50,12 @@ func TestCheckWrite(t *testing.T) {
 		{"link", w(domain.EntityLink, taskA+"/"+taskB, domain.GroupLink, `{"present":true,"kind":"blocks","prereq":"`+taskA+`"}`), true},
 		{"stamp replica not a UUID", func() GroupWrite { x := ok; x.Stamp.Replica = "r1"; return x }(), false},
 		{"no stamp replica", func() GroupWrite { x := ok; x.Stamp.Replica = ""; return x }(), false},
+		{"stamp wall at the int64 limit", func() GroupWrite { x := ok; x.Stamp.Wall, x.Stamp.Counter = math.MaxInt64, math.MaxUint32; return x }(), false},
+		{"stamp wall past MaxStampWall", func() GroupWrite { x := ok; x.Stamp.Wall = domain.MaxStampWall + 1; return x }(), false},
+		{"stamp wall at MaxStampWall", func() GroupWrite { x := ok; x.Stamp.Wall = domain.MaxStampWall; return x }(), true},
+		{"zero stamp wall", func() GroupWrite { x := ok; x.Stamp.Wall = 0; return x }(), false},
+		{"long group name", w(domain.EntityTask, taskA, domain.Group(strings.Repeat("g", maxName+1)), `{}`), false},
+		{"long entity name", w(domain.Entity(strings.Repeat("e", maxName+1)), "x", "name", `{}`), false},
 		{"version 0", func() GroupWrite { x := ok; x.Version = 0; return x }(), false},
 		{"task ID not a UUID", w(domain.EntityTask, "a", domain.GroupTitle, `{"title":"a"}`), false},
 		{"upper-case task ID", w(domain.EntityTask, strings.ToUpper(taskA), domain.GroupTitle, `{"title":"a"}`), false},

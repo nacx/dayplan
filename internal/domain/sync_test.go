@@ -270,3 +270,20 @@ func TestPairID(t *testing.T) {
 		t.Errorf("PairID = %q", got)
 	}
 }
+
+// A floor at the very top of the stamp range saturates instead of wrapping below it, and a floor
+// at MaxStampWall still leaves room (apply-remote review r1 FX-1).
+func TestHLCTickAboveNeverWraps(t *testing.T) {
+	top := Stamp{Wall: math.MaxInt64, Counter: math.MaxUint32, Replica: "a"}
+	_, got := NewHLC("m", Stamp{}).TickAbove(hlcNow, top)
+	if got.Wall != math.MaxInt64 || got.Counter != math.MaxUint32 {
+		t.Errorf("TickAbove at the top = %+v, want saturated at (MaxInt64, MaxUint32)", got)
+	}
+	bound := Stamp{Wall: MaxStampWall, Counter: math.MaxUint32, Replica: "a"}
+	if _, got := NewHLC("m", Stamp{}).TickAbove(hlcNow, bound); got.Compare(bound) <= 0 {
+		t.Errorf("TickAbove(%+v) = %+v, want above it", bound, got)
+	}
+	if MaxStampWall <= 0 || MaxStampWall >= math.MaxInt64/2 {
+		t.Errorf("MaxStampWall = %d, want a far-future bound well below MaxInt64", MaxStampWall)
+	}
+}

@@ -17,6 +17,7 @@ package applyremote_test
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -202,6 +203,12 @@ func TestAC16_MalformedBatchIsRejectedWhole(t *testing.T) {
 		{"undecodable value", rawWrite(domain.EntityTask, tk.GetId(), domain.GroupNotes, `{"notes":`, domain.GroupSchemaV1, stampAt(time.Minute))},
 		{"missing ID", titleWrite("", "No ID", stampAt(time.Minute))},
 		{"title over the API limit", titleWrite(tk.GetId(), strings.Repeat("x", domain.MaxTitleLen+1), stampAt(2*time.Minute))},
+		// Review r1 FX-1: a stamp at the int64 limit would make the next local write's stamp wrap.
+		{"stamp at the int64 limit", func() core.GroupWrite {
+			w := titleWrite(tk.GetId(), "Far", stampAt(time.Minute))
+			w.Stamp.Wall, w.Stamp.Counter = math.MaxInt64, math.MaxUint32
+			return w
+		}()},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tasks, rev := view(t, c), revision(t, c)

@@ -45,6 +45,11 @@ func (s Stamp) Compare(o Stamp) int {
 // can't drag every replica's stamps years ahead.
 const MaxSkew = 24 * time.Hour
 
+// MaxStampWall is the latest wall time a stamp may carry: the end of LastDay, in Unix
+// milliseconds. A received stamp past it is malformed, so local stamps above a stored one never
+// run out of room (docs/adr/0033-remote-merge-and-effective-state.md).
+var MaxStampWall = time.Date(LastDay.Year, LastDay.Month, LastDay.Day, 23, 59, 59, 999_000_000, time.UTC).UnixMilli()
+
 // HLC is a hybrid logical clock (ADR 0029). It is a value: Tick and Receive return the next
 // state, so a caller adopts it only once the writes it stamped are committed.
 type HLC struct{ last Stamp }
@@ -95,6 +100,11 @@ func (c HLC) TickAbove(now time.Time, floor Stamp) (HLC, Stamp) {
 	st = Stamp{Wall: floor.Wall, Counter: floor.Counter + 1, Replica: c.last.Replica}
 	if floor.Counter == math.MaxUint32 {
 		st.Wall, st.Counter = floor.Wall+1, 0
+		if floor.Wall == math.MaxInt64 {
+			// Saturate rather than wrap below the floor. Received stamps are bounded by
+			// MaxStampWall, so only a corrupt stored stamp gets here.
+			st.Wall, st.Counter = math.MaxInt64, math.MaxUint32
+		}
 	}
 	return c.adopt(st, now), st
 }

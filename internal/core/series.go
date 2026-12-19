@@ -396,7 +396,8 @@ func (s *Service) checkSeries(st step) error {
 	// (docs/adr/0033-remote-merge-and-effective-state.md): each rule is judged per task or series.
 	for id, t := range st.after {
 		if t != nil && t.ParentID != "" && t.SeriesID != "" && active(t.SeriesID) {
-			if cur, ok := s.tasks[id]; ok && cur.ParentID != "" && cur.SeriesID == t.SeriesID && seriesActive(s.series, t.SeriesID) {
+			_, activeNow := s.series.active(t.SeriesID)
+			if cur, ok := s.tasks[id]; ok && cur.ParentID != "" && cur.SeriesID == t.SeriesID && activeNow {
 				continue
 			}
 			return fmt.Errorf("%w: task %q of a repeating series can't be a subtask", ErrPrecondition, id)
@@ -475,10 +476,4 @@ func openViolation(id, openID domain.ID, open domain.Task, live bool) error {
 			ErrPrecondition, openID, id, open.SeriesID)
 	}
 	return nil
-}
-
-// seriesActive reports whether series id is active in x.
-func seriesActive(x seriesIndex, id domain.ID) bool {
-	_, ok := x.active(id)
-	return ok
 }

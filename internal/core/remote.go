@@ -54,8 +54,12 @@ type RemoteResult struct {
 // SyncClient is the origin of the changes merged from replica.
 func SyncClient(replica string) ClientID { return ClientID("sync:" + replica) }
 
-// maxForeignID bounds the ID of an entity kind this app doesn't know (kept, never interpreted).
-const maxForeignID = 256
+// maxForeignID bounds the ID of an entity kind this app doesn't know (kept, never interpreted),
+// and maxName the name of an entity kind or group.
+const (
+	maxForeignID = 256
+	maxName      = 64
+)
 
 // ApplyRemote merges a batch of other replicas' group writes
 // (docs/adr/0033-remote-merge-and-effective-state.md). It validates every write first and fails
@@ -68,7 +72,7 @@ func (s *Service) ApplyRemote(ctx context.Context, b RemoteBatch) (RemoteResult,
 	}
 	for i, w := range b.Writes {
 		if err := checkWrite(w); err != nil {
-			return RemoteResult{}, fmt.Errorf("%w: write %d (%s %s %s): %w", ErrInvalid, i, w.Entity, w.ID, w.Group, err)
+			return RemoteResult{}, fmt.Errorf("%w: write %d (%.64s %.256s %.64s): %w", ErrInvalid, i, w.Entity, w.ID, w.Group, err)
 		}
 	}
 	if len(b.Writes) == 0 {
@@ -171,10 +175,12 @@ func checkWrite(w GroupWrite) error {
 	switch {
 	case !canonicalUUID(domain.ID(w.Stamp.Replica)):
 		return fmt.Errorf("stamp replica must be a canonical UUID")
+	case w.Stamp.Wall <= 0 || w.Stamp.Wall > domain.MaxStampWall:
+		return fmt.Errorf("stamp wall time must be in 1..%d ms", domain.MaxStampWall)
 	case w.Version < 1:
 		return fmt.Errorf("schema version %d", w.Version)
-	case w.Entity == "" || w.Group == "":
-		return fmt.Errorf("missing entity or group")
+	case w.Entity == "" || w.Group == "" || len(w.Entity) > maxName || len(w.Group) > maxName:
+		return fmt.Errorf("entity and group names must have 1..%d bytes", maxName)
 	case len(w.Value) > domain.MaxGroupValue:
 		return fmt.Errorf("value larger than %d bytes", domain.MaxGroupValue)
 	case !json.Valid(w.Value) || !bytes.HasPrefix(w.Value, []byte("{")):
