@@ -141,6 +141,9 @@
 <style>
   .pair {
     display: grid;
+    /* One column as wide as the panel: the link's one-line min-content width must not size it,
+       or the long link widens the popover and pushes the QR code out of view. */
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     gap: var(--space-2);
   }
