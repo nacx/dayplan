@@ -169,40 +169,6 @@ func New(s Settings, c Client, open OpenHub, remove RemoveHub, b Browser, n Netw
 	}
 }
 
-// Devices lists the devices paired with this hub: this Mac first, then by paired time and ID.
-// Errors: ErrRole.
-func (c *Controller) Devices(_ context.Context) ([]Device, error) {
-	return nil, ErrUnimplemented
-}
-
-// Revoke removes a device. Errors: ErrRole, ErrThisDevice, synchub.ErrNotFound.
-func (c *Controller) Revoke(_ context.Context, _ string) error { return ErrUnimplemented }
-
-// SetPort changes the hub's port. Errors: ErrInvalid, ErrRole.
-func (c *Controller) SetPort(_ context.Context, _ int) (Status, error) {
-	return Status{}, ErrUnimplemented
-}
-
-// SetAddresses replaces the manual addresses. Errors: ErrInvalid, ErrRole.
-func (c *Controller) SetAddresses(_ context.Context, _ []string) (Status, error) {
-	return Status{}, ErrUnimplemented
-}
-
-// StopHub stops serving, keeping everything. Errors: ErrRole.
-func (c *Controller) StopHub(_ context.Context) (Status, error) {
-	return Status{}, ErrUnimplemented
-}
-
-// StartHub resumes serving. Errors: ErrRole.
-func (c *Controller) StartHub(_ context.Context) (Status, error) {
-	return Status{}, ErrUnimplemented
-}
-
-// Reset unpairs this device and forgets the key; on a hub it also deletes the hub's data.
-func (c *Controller) Reset(_ context.Context) (Status, error) {
-	return Status{}, ErrUnimplemented
-}
-
 // WatchWorkers browses the local network while ctx lasts and sends the current set at once,
 // then whenever it changes (latest-value).
 func (c *Controller) WatchWorkers(_ context.Context) <-chan Discovered {

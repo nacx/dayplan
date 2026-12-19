@@ -71,7 +71,9 @@ func TestAC1_MakeThisMacTheHub(t *testing.T) {
 	if fp != hub.GetFingerprint() {
 		t.Errorf("the served certificate's fingerprint is %s, want %s", fp, hub.GetFingerprint())
 	}
-	if !bytes.Equal(cert.RawIssuer, cert.RawSubject) || cert.CheckSignatureFrom(cert) != nil {
+	// Self-signed: issued by itself and signed with its own key (a leaf, not a CA, so
+	// CheckSignatureFrom, which requires a CA parent, doesn't apply).
+	if !bytes.Equal(cert.RawIssuer, cert.RawSubject) || cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature) != nil {
 		t.Errorf("the served certificate is not self-signed (issuer %s, subject %s)", cert.Issuer, cert.Subject)
 	}
 

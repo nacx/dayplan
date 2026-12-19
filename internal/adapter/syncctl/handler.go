@@ -16,8 +16,10 @@ package syncctl
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -97,6 +99,105 @@ func (s *server) CreatePairingLink(ctx context.Context, _ *connect.Request[daypl
 		Addresses:       l.Addresses,
 		LanAddressFound: l.LANAddressFound,
 	}), nil
+}
+
+// Device list paging.
+const (
+	defaultDevicePage = 50
+	maxDevicePage     = 100
+)
+
+// ListSyncDevices implements dayplanv1connect.SyncControlServiceHandler. A page token is the
+// base64url ID of the previous page's last device.
+func (s *server) ListSyncDevices(ctx context.Context, req *connect.Request[dayplanv1.ListSyncDevicesRequest]) (*connect.Response[dayplanv1.ListSyncDevicesResponse], error) {
+	size := int(req.Msg.GetPageSize())
+	switch {
+	case size == 0:
+		size = defaultDevicePage
+	case size > maxDevicePage:
+		size = maxDevicePage
+	}
+	start := 0
+	ds, err := s.c.Devices(ctx)
+	if err != nil {
+		return nil, s.toConnectError(err)
+	}
+	if tok := req.Msg.GetPageToken(); tok != "" {
+		b, err := base64.RawURLEncoding.DecodeString(tok)
+		i := slices.IndexFunc(ds, func(d Device) bool { return d.ID == string(b) })
+		if err != nil || i < 0 {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid page token"))
+		}
+		start = i + 1
+	}
+	end := min(start+size, len(ds))
+	res := &dayplanv1.ListSyncDevicesResponse{}
+	for _, d := range ds[start:end] {
+		res.Devices = append(res.Devices, &dayplanv1.SyncDevice{
+			DeviceId:   d.ID,
+			Name:       d.Name,
+			PairedAt:   timestamp(d.PairedAt),
+			LastSeenAt: timestamp(d.LastSeen),
+			ThisDevice: d.ThisDevice,
+		})
+	}
+	if end < len(ds) {
+		res.NextPageToken = base64.RawURLEncoding.EncodeToString([]byte(ds[end-1].ID))
+	}
+	return connect.NewResponse(res), nil
+}
+
+// RevokeSyncDevice implements dayplanv1connect.SyncControlServiceHandler.
+func (s *server) RevokeSyncDevice(ctx context.Context, req *connect.Request[dayplanv1.RevokeSyncDeviceRequest]) (*connect.Response[dayplanv1.RevokeSyncDeviceResponse], error) {
+	if err := s.c.Revoke(ctx, req.Msg.GetDeviceId()); err != nil {
+		return nil, s.toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.RevokeSyncDeviceResponse{}), nil
+}
+
+// SetHubPort implements dayplanv1connect.SyncControlServiceHandler.
+func (s *server) SetHubPort(ctx context.Context, req *connect.Request[dayplanv1.SetHubPortRequest]) (*connect.Response[dayplanv1.SetHubPortResponse], error) {
+	st, err := s.c.SetPort(ctx, int(req.Msg.GetPort()))
+	if err != nil {
+		return nil, s.toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SetHubPortResponse{Status: statusToProto(st)}), nil
+}
+
+// SetHubAddresses implements dayplanv1connect.SyncControlServiceHandler.
+func (s *server) SetHubAddresses(ctx context.Context, req *connect.Request[dayplanv1.SetHubAddressesRequest]) (*connect.Response[dayplanv1.SetHubAddressesResponse], error) {
+	st, err := s.c.SetAddresses(ctx, req.Msg.GetAddresses())
+	if err != nil {
+		return nil, s.toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.SetHubAddressesResponse{Status: statusToProto(st)}), nil
+}
+
+// StopHub implements dayplanv1connect.SyncControlServiceHandler.
+func (s *server) StopHub(ctx context.Context, _ *connect.Request[dayplanv1.StopHubRequest]) (*connect.Response[dayplanv1.StopHubResponse], error) {
+	st, err := s.c.StopHub(ctx)
+	if err != nil {
+		return nil, s.toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.StopHubResponse{Status: statusToProto(st)}), nil
+}
+
+// StartHub implements dayplanv1connect.SyncControlServiceHandler.
+func (s *server) StartHub(ctx context.Context, _ *connect.Request[dayplanv1.StartHubRequest]) (*connect.Response[dayplanv1.StartHubResponse], error) {
+	st, err := s.c.StartHub(ctx)
+	if err != nil {
+		return nil, s.toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.StartHubResponse{Status: statusToProto(st)}), nil
+}
+
+// ResetSync implements dayplanv1connect.SyncControlServiceHandler.
+func (s *server) ResetSync(ctx context.Context, _ *connect.Request[dayplanv1.ResetSyncRequest]) (*connect.Response[dayplanv1.ResetSyncResponse], error) {
+	st, err := s.c.Reset(ctx)
+	if err != nil {
+		return nil, s.toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.ResetSyncResponse{Status: statusToProto(st)}), nil
 }
 
 // toConnectError maps the controller's errors to Connect codes; unknown errors are logged and

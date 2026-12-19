@@ -17,6 +17,7 @@ package syncclient
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -139,7 +140,8 @@ func (c *Client) loop(ctx context.Context) {
 				end()
 			}
 			return
-		case cur == nil || cur.deviceID != st.Pairing.DeviceID:
+		case cur == nil || cur.deviceID != st.Pairing.DeviceID || !slices.Equal(cur.s.pairing.URLs, st.Pairing.URLs):
+			// A new pairing, or the same one at other URLs (a hub that moved to another port).
 			end()
 			sctx, cancel := context.WithCancel(ctx)
 			cur = &active{s: newSession(st.Pairing), deviceID: st.Pairing.DeviceID, ctx: sctx, cancel: cancel}
