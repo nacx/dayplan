@@ -71,7 +71,8 @@ type SyncServiceClient interface {
 	// 8 MiB.
 	Push(context.Context, *connect.Request[v1.PushRequest]) (*connect.Response[v1.PushResponse], error)
 	// Pull returns the stored records above a cursor in seq order. A record replaced by a newer one
-	// is no longer returned.
+	// is no longer returned. A page may hold fewer than page_size records and still have more (it
+	// ends before its values exceed 4 MiB): continue while more is true.
 	// Errors: UNAUTHENTICATED; INVALID_ARGUMENT for a negative page_size.
 	Pull(context.Context, *connect.Request[v1.PullRequest]) (*connect.Response[v1.PullResponse], error)
 	// Watch streams the head seq: an opening message with the current head (always, so the
@@ -185,7 +186,8 @@ type SyncServiceHandler interface {
 	// 8 MiB.
 	Push(context.Context, *connect.Request[v1.PushRequest]) (*connect.Response[v1.PushResponse], error)
 	// Pull returns the stored records above a cursor in seq order. A record replaced by a newer one
-	// is no longer returned.
+	// is no longer returned. A page may hold fewer than page_size records and still have more (it
+	// ends before its values exceed 4 MiB): continue while more is true.
 	// Errors: UNAUTHENTICATED; INVALID_ARGUMENT for a negative page_size.
 	Pull(context.Context, *connect.Request[v1.PullRequest]) (*connect.Response[v1.PullResponse], error)
 	// Watch streams the head seq: an opening message with the current head (always, so the

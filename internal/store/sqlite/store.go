@@ -40,7 +40,9 @@ var migrations embed.FS
 
 // Store persists tasks in a single SQLite file.
 type Store struct {
-	db    *sql.DB
+	db *sql.DB
+	// path is the database file, made private when a pairing is stored.
+	path  string
 	clock core.Clock
 	// mu guards hlc, the replica's clock, adopted after every committed write. Apply has one
 	// serialised writer (core.Store), but a later remote merge must not race it.
@@ -63,7 +65,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, clock: core.SystemClock{}}
+	s := &Store{db: db, path: path, clock: core.SystemClock{}}
 	for _, o := range opts {
 		o(s)
 	}

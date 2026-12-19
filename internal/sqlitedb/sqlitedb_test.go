@@ -196,3 +196,33 @@ func TestConcurrentWritersFromTwoHandles(t *testing.T) {
 		t.Fatalf("a.n = %d, want %d (lost updates)", n, rounds)
 	}
 }
+
+// MakePrivate makes an existing database and its -wal and -shm files 0600, and tolerates the
+// side files being absent.
+func TestMakePrivate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "x.db")
+	for _, f := range []string{path, path + "-wal"} {
+		if err := os.WriteFile(f, nil, 0o644); err != nil { //nolint:gosec // the pre-0600 mode under test
+			t.Fatal(err)
+		}
+		if err := os.Chmod(f, 0o644); err != nil { //nolint:gosec // the pre-0600 mode under test
+			t.Fatal(err)
+		}
+	}
+	if err := MakePrivate(path); err != nil {
+		t.Fatalf("MakePrivate: %v", err)
+	}
+	for _, f := range []string{path, path + "-wal"} {
+		info, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Errorf("%s mode = %o, want 600", filepath.Base(f), mode)
+		}
+	}
+	if err := MakePrivate(filepath.Join(dir, "missing.db")); err == nil {
+		t.Error("MakePrivate of a missing database succeeded")
+	}
+}

@@ -83,6 +83,52 @@ func TestCheckWrite(t *testing.T) {
 	}
 }
 
+// CheckRemoteWrite is checkWrite wrapped in ErrInvalid, naming the register but never the value.
+func TestCheckRemoteWrite(t *testing.T) {
+	good := GroupWrite{
+		Entity: domain.EntityTask, ID: taskA, Group: domain.GroupTitle, Value: []byte(`{"title":"a"}`), Version: 1,
+		Stamp: domain.Stamp{Wall: 1, Replica: replicaA},
+	}
+	if err := CheckRemoteWrite(good); err != nil {
+		t.Fatalf("CheckRemoteWrite(valid) = %v, want nil", err)
+	}
+	bad := good
+	bad.Value = []byte(`{"title":"","secret":"do-not-log"}`)
+	err := CheckRemoteWrite(bad)
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("CheckRemoteWrite(invalid) = %v, want ErrInvalid", err)
+	}
+	if msg := err.Error(); !strings.Contains(msg, taskA) || strings.Contains(msg, "do-not-log") {
+		t.Errorf("CheckRemoteWrite error %q: want the register named and the value left out", msg)
+	}
+}
+
+func TestCheckWorkerURL(t *testing.T) {
+	tests := []struct {
+		url string
+		ok  bool
+	}{
+		{"https://home:7443", true},
+		{"https://192.168.1.2:7443/sync", true},
+		{"https://[::1]:7443", true},
+		{"http://home:7443", false},
+		{"HTTPS://home", true}, // the scheme is case-insensitive
+		{"home:7443", false},
+		{"https://", false},
+		{"https://user:pw@home", false},
+		{"https://home?x=1", false},
+		{"https://home?", false},
+		{"https://home#f", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		err := CheckWorkerURL(tt.url)
+		if tt.ok != (err == nil) || (err != nil && !errors.Is(err, ErrInvalid)) {
+			t.Errorf("CheckWorkerURL(%q) = %v, want ok %v", tt.url, err, tt.ok)
+		}
+	}
+}
+
 // A malformed batch is rejected with ErrInvalid before the store is touched (AC-16).
 func TestApplyRemoteRejectsMalformedBatch(t *testing.T) {
 	store := newMemStore()

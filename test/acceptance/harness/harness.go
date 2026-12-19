@@ -81,6 +81,9 @@ func NewStack(t testing.TB, clock core.Clock, opts ...core.Option) *Stack {
 	return s
 }
 
+// Path is the stack's SQLite file.
+func (s *Stack) Path() string { return s.path }
+
 // Client returns a generated client for the stack's current server.
 func (s *Stack) Client() dayplanv1connect.PlannerServiceClient { return s.client }
 

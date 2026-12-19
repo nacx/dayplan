@@ -117,7 +117,7 @@ type Record struct {
 	SchemaVersion int32 `protobuf:"varint,5,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"`
 	// ID of the key the value is sealed with; 0 means the value is not encrypted.
 	KeyId uint32 `protobuf:"varint,6,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`
-	// Value of the group, opaque to the worker: any bytes, up to 64 KiB.
+	// Value of the group, opaque to the worker: any bytes, up to 608204 bytes (594 KiB).
 	Value []byte `protobuf:"bytes,7,opt,name=value,proto3" json:"value,omitempty"`
 	// Seq the worker stored the record under. Set in pulled records; ignored on push.
 	Seq           uint64 `protobuf:"varint,8,opt,name=seq,proto3" json:"seq,omitempty"`
@@ -308,7 +308,8 @@ type PullRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Cursor: records with a seq above it are returned. 0 pulls everything.
 	AfterSeq uint64 `protobuf:"varint,1,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
-	// Maximum records to return: 0 means 500, larger than 1000 means 1000.
+	// The most records to return: 0 means 500, larger than 1000 means 1000. A page may end early,
+	// with more set, before its values exceed 4 MiB; continue while more is true.
 	PageSize      int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -365,7 +366,8 @@ type PullResponse struct {
 	Records []*Record `protobuf:"bytes,1,rep,name=records,proto3" json:"records,omitempty"`
 	// Cursor for the next pull: the seq of the last record, or after_seq when there is none.
 	NextSeq uint64 `protobuf:"varint,2,opt,name=next_seq,json=nextSeq,proto3" json:"next_seq,omitempty"`
-	// Whether records above next_seq exist.
+	// Whether records above next_seq exist. A page ends early, with more set, before its values
+	// exceed 4 MiB; it always holds at least one record. Continue while more is true.
 	More          bool `protobuf:"varint,3,opt,name=more,proto3" json:"more,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -738,7 +740,7 @@ const file_dayplan_sync_v1_sync_proto_rawDesc = "" +
 	"\x05stamp\x18\x04 \x01(\v2\x16.dayplan.sync.v1.StampB\x06\xbaH\x03\xc8\x01\x01R\x05stamp\x12.\n" +
 	"\x0eschema_version\x18\x05 \x01(\x05B\a\xbaH\x04\x1a\x02(\x01R\rschemaVersion\x12\x15\n" +
 	"\x06key_id\x18\x06 \x01(\rR\x05keyId\x12\"\n" +
-	"\x05value\x18\a \x01(\fB\f\xbaH\x06z\x04\x18\x80\x80\x04\x80\x01\x01R\x05value\x12\x10\n" +
+	"\x05value\x18\a \x01(\fB\f\xbaH\x06z\x04\x18̏%\x80\x01\x01R\x05value\x12\x10\n" +
 	"\x03seq\x18\b \x01(\x04R\x03seq\"M\n" +
 	"\vPushRequest\x12>\n" +
 	"\arecords\x18\x01 \x03(\v2\x17.dayplan.sync.v1.RecordB\v\xbaH\b\x92\x01\x05\b\x01\x10\xe8\aR\arecords\")\n" +

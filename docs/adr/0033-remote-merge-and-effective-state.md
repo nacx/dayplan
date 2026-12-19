@@ -19,7 +19,8 @@
 **Status:** accepted (2026-12-19); refines [0029](0029-sync-model.md) (and corrects its clock
 clamp and read order wording); amends [0009](0009-in-memory-graph-write-through.md),
 [0018](0018-task-links.md), [0019](0019-subtasks.md), [0022](0022-recurring-series.md) and
-[0032](0032-sync-store-records.md)
+[0032](0032-sync-store-records.md); amended by [0035](0035-sync-client.md): the value cap
+`domain.MaxGroupValue` is the worst case a valid task encodes to
 
 **Context.** ADR 0029 decides that other replicas' group writes enter through `ApplyRemote`, merge
 last-writer-wins per group, and that invariants broken by a merge are normalized on read into an

@@ -41,6 +41,7 @@ import (
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
 	"github.com/nacx/dayplan/internal/adapter/dockbadge"
 	"github.com/nacx/dayplan/internal/adapter/notify"
+	"github.com/nacx/dayplan/internal/adapter/syncclient"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/domain"
 	"github.com/nacx/dayplan/internal/store/sqlite"
@@ -53,6 +54,9 @@ var assets embed.FS
 const showFallback = 1500 * time.Millisecond
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "sync" {
+		os.Exit(runSync(context.Background(), os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}
@@ -100,6 +104,10 @@ func run() error {
 	defer stopBadge()
 	notifyCtx, stopNotify := context.WithCancel(ctx)
 	defer stopNotify()
+	// The sync client follows the pairing `dayplan sync pair` stores, for as long as the app
+	// runs (docs/adr/0035-sync-client.md); it does nothing while unpaired.
+	syncer := syncclient.New(planner, store, syncclient.WithLogger(logger), syncclient.WithClock(clock))
+	defer syncer.Stop()
 	var quitting atomic.Bool
 
 	// Notifications are optional: without a bundle id (the raw binary) or on an OS that refuses
@@ -127,6 +135,7 @@ func run() error {
 			quitting.Store(true)
 			stopBadge()
 			stopNotify()
+			syncer.Stop()
 		},
 	})
 
@@ -201,6 +210,7 @@ func run() error {
 		notifier := wailsNotifier{n: notes, status: bridge.status}
 		go dockbadge.Run(badgeCtx, planner.WatchPendingCount(badgeCtx), wailsBadge{dock.New()}, notifier, logger)
 		go notify.Run(notifyCtx, planner, notifier, clock, logger)
+		syncer.Start()
 	})
 	// A backstop: if the UI never shows the window (it failed early), show it anyway, so the
 	// user sees the error panel instead of nothing. Showing a visible window does nothing, and a

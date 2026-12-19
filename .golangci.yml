@@ -62,7 +62,7 @@ linters:
           files: ["**/internal/adapter/**", "!$test"]
           deny:
             - pkg: github.com/nacx/dayplan/internal/store
-              desc: "adapters talk to core.Planner only"
+              desc: "adapters talk to the core, and to storage only through their own ports wired by main (ADR 0035)"
             - pkg: github.com/wailsapp/wails
               desc: "only main imports Wails"
             - pkg: modernc.org/sqlite
@@ -70,7 +70,7 @@ linters:
             - pkg: github.com/nacx/dayplan/internal/syncworker
               desc: "adapters talk to core.Planner only; main hosts the sync worker"
             - pkg: github.com/nacx/dayplan/internal/sqlitedb
-              desc: "adapters talk to core.Planner only"
+              desc: "adapters talk to the core, and to storage only through their own ports wired by main (ADR 0035)"
         dockbadge:
           files: ["**/internal/adapter/dockbadge/**", "!$test"]
           deny:
@@ -89,6 +89,23 @@ linters:
               desc: "notify uses core types, not API types"
             - pkg: modernc.org/sqlite
               desc: "only internal/sqlitedb and internal/store/sqlite import the driver"
+            - pkg: github.com/nacx/dayplan/internal/adapter
+              desc: "adapters don't depend on each other"
+        syncclient:
+          files: ["**/internal/adapter/syncclient/**", "!$test"]
+          deny:
+            - pkg: github.com/wailsapp/wails
+              desc: "syncclient imports the stdlib, core, domain, the sync API and connect; main wires it"
+            - pkg: github.com/nacx/dayplan/internal/store
+              desc: "syncclient reaches storage through its Store and Pairings ports, wired by main (ADR 0035)"
+            - pkg: github.com/nacx/dayplan/internal/sqlitedb
+              desc: "syncclient reaches storage through its Store and Pairings ports, wired by main (ADR 0035)"
+            - pkg: modernc.org/sqlite
+              desc: "only internal/sqlitedb and internal/store/sqlite import the driver"
+            - pkg: github.com/nacx/dayplan/internal/syncworker
+              desc: "syncclient talks to a worker over SyncService only"
+            - pkg: github.com/nacx/dayplan/api/gen/dayplan/v1
+              desc: "syncclient uses core types, not the planner API"
             - pkg: github.com/nacx/dayplan/internal/adapter
               desc: "adapters don't depend on each other"
         sqlitedb:

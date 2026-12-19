@@ -158,7 +158,7 @@ func TestAC26_TLSWithAPinnedPersistentCertificate(t *testing.T) {
 	}{{"HTTP/2", true}, {"HTTP/1.1", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			hc := harness.PinnedHTTPClient(fp)
-			tr := hc.Transport.(*http.Transport)
+			tr := hc.Transport.(interface{ Unwrap() http.RoundTripper }).Unwrap().(*http.Transport)
 			if !tc.http2 {
 				tr.ForceAttemptHTTP2 = false
 				tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}

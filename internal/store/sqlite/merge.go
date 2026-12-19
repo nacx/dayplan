@@ -513,54 +513,62 @@ func (s *Store) Registers(ctx context.Context) ([]core.GroupWrite, error) {
 	defer s.mu.Unlock()
 	var out []core.GroupWrite
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT st.entity, st.entity_id, st.grp, st.wall, st.counter, st.replica,
-				h.value, h.version
-			FROM sync_stamps st LEFT JOIN sync_held h USING (entity, entity_id, grp)
-			ORDER BY st.entity, st.entity_id, st.grp`)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var (
-				w             core.GroupWrite
-				entity, group string
-				counter       int64
-				value         sql.NullString
-				version       sql.NullInt64
-			)
-			if err := rows.Scan(&entity, &w.ID, &group, &w.Stamp.Wall, &counter, &w.Stamp.Replica, &value, &version); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			w.Entity, w.Group, w.Stamp.Counter = domain.Entity(entity), domain.Group(group), uint32(counter) //nolint:gosec // CHECK (counter >= 0), stamped from uint32
-			w.Version = domain.GroupSchemaV1
-			if value.Valid {
-				w.Value, w.Version = []byte(value.String), int(version.Int64)
-			}
-			out = append(out, w)
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return err
-		}
-		groups := map[core.EntityRef]map[domain.Group][]byte{}
-		for i, w := range out {
-			if w.Value != nil {
-				continue
-			}
-			ref := core.EntityRef{Entity: w.Entity, ID: w.ID}
-			gs, ok := groups[ref]
-			if !ok {
-				if gs, err = rowGroups(ctx, tx, ref); err != nil {
-					return err
-				}
-				groups[ref] = gs
-			}
-			out[i].Value = gs[w.Group]
-		}
-		return nil
+		var err error
+		out, err = registers(ctx, tx)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("registers: %w", err)
+	}
+	return out, nil
+}
+
+// registers is Registers in tx; Pair re-enqueues them.
+func registers(ctx context.Context, tx *sql.Tx) ([]core.GroupWrite, error) {
+	var out []core.GroupWrite
+	rows, err := tx.QueryContext(ctx, `SELECT st.entity, st.entity_id, st.grp, st.wall, st.counter, st.replica,
+			h.value, h.version
+		FROM sync_stamps st LEFT JOIN sync_held h USING (entity, entity_id, grp)
+		ORDER BY st.entity, st.entity_id, st.grp`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var (
+			w             core.GroupWrite
+			entity, group string
+			counter       int64
+			value         sql.NullString
+			version       sql.NullInt64
+		)
+		if err := rows.Scan(&entity, &w.ID, &group, &w.Stamp.Wall, &counter, &w.Stamp.Replica, &value, &version); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		w.Entity, w.Group, w.Stamp.Counter = domain.Entity(entity), domain.Group(group), uint32(counter) //nolint:gosec // CHECK (counter >= 0), stamped from uint32
+		w.Version = domain.GroupSchemaV1
+		if value.Valid {
+			w.Value, w.Version = []byte(value.String), int(version.Int64)
+		}
+		out = append(out, w)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	groups := map[core.EntityRef]map[domain.Group][]byte{}
+	for i, w := range out {
+		if w.Value != nil {
+			continue
+		}
+		ref := core.EntityRef{Entity: w.Entity, ID: w.ID}
+		gs, ok := groups[ref]
+		if !ok {
+			if gs, err = rowGroups(ctx, tx, ref); err != nil {
+				return nil, err
+			}
+			groups[ref] = gs
+		}
+		out[i].Value = gs[w.Group]
 	}
 	return out, nil
 }

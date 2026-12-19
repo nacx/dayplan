@@ -71,7 +71,8 @@ paths:
       summary: Pull
       description: |-
         Pull returns the stored records above a cursor in seq order. A record replaced by a newer one
-         is no longer returned.
+         is no longer returned. A page may hold fewer than page_size records and still have more (it
+         ends before its values exceed 4 MiB): continue while more is true.
          Errors: UNAUTHENTICATED; INVALID_ARGUMENT for a negative page_size.
       operationId: dayplan.sync.v1.SyncService.Pull
       parameters:
@@ -84,7 +85,9 @@ paths:
             format: int64
         - name: pageSize
           in: query
-          description: 'Maximum records to return: 0 means 500, larger than 1000 means 1000.'
+          description: |-
+            The most records to return: 0 means 500, larger than 1000 means 1000. A page may end early,
+             with more set, before its values exceed 4 MiB; continue while more is true.
           schema:
             type: integer
             title: page_size
@@ -205,7 +208,9 @@ components:
           title: page_size
           minimum: 0
           format: int32
-          description: 'Maximum records to return: 0 means 500, larger than 1000 means 1000.'
+          description: |-
+            The most records to return: 0 means 500, larger than 1000 means 1000. A page may end early,
+             with more set, before its values exceed 4 MiB; continue while more is true.
       title: PullRequest
       additionalProperties: false
       description: PullRequest asks for the records above a cursor.
@@ -226,7 +231,9 @@ components:
         more:
           type: boolean
           title: more
-          description: Whether records above next_seq exist.
+          description: |-
+            Whether records above next_seq exist. A page ends early, with more set, before its values
+             exceed 4 MiB; it always holds at least one record. Continue while more is true.
       title: PullResponse
       additionalProperties: false
       description: PullResponse is one page of records.
@@ -298,8 +305,8 @@ components:
           title: value
           format: byte
           description: |
-            Value of the group, opaque to the worker: any bytes, up to 64 KiB.
-            bytes.max_len = 65536
+            Value of the group, opaque to the worker: any bytes, up to 608204 bytes (594 KiB).
+            bytes.max_len = 608204
         seq:
           type: string
           title: seq

@@ -144,7 +144,7 @@ func TestAC11_RemoteWritesAreNotResent(t *testing.T) {
 	harness.Add(t, r1.Client(), seed, "Local", nil)
 	harness.AckAll(t, r1.Store())
 	if ws := harness.Outbox(t, r1.Store()); len(ws) != 0 {
-		t.Fatalf("fixture: R1's outbox holds %s after acknowledging all", describe(ws))
+		t.Fatalf("fixture: R1's outbox holds %s after acknowledging all", harness.DescribeWrites(ws))
 	}
 	n := harness.Add(t, r2.Client(), seed, "Remote", nil)
 	harness.SetNotes(t, r2.Client(), seed, n.GetId(), "From R2")
@@ -153,7 +153,7 @@ func TestAC11_RemoteWritesAreNotResent(t *testing.T) {
 
 	mustFind(t, "the merged task", view(t, r1.Client()), n.GetId())
 	if ws := harness.Outbox(t, r1.Store()); len(ws) != 0 {
-		t.Errorf("R1's outbox holds %s after the merge, want it empty", describe(ws))
+		t.Errorf("R1's outbox holds %s after the merge, want it empty", harness.DescribeWrites(ws))
 	}
 }
 
@@ -214,7 +214,7 @@ func TestAC16_MalformedBatchIsRejectedWhole(t *testing.T) {
 			tasks, rev := view(t, c), revision(t, c)
 			regs := harness.Registers(t, r.Stack)
 			if _, ok := register(regs, domain.EntityTask, tk.GetId(), domain.GroupTitle); !ok {
-				t.Fatalf("fixture: T's title isn't a stored register (registers %s)", describe(regs))
+				t.Fatalf("fixture: T's title isn't a stored register (registers %s)", harness.DescribeWrites(regs))
 			}
 			clock := r.Store().LastStamp()
 			outbox := harness.Outbox(t, r.Store())

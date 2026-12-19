@@ -17,12 +17,9 @@ package harness
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/tls"
-	"encoding/hex"
-	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"sync"
 	"testing"
 
@@ -30,26 +27,35 @@ import (
 
 	syncv1 "github.com/nacx/dayplan/api/gen/dayplan/sync/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/sync/v1/syncv1connect"
+	"github.com/nacx/dayplan/internal/adapter/syncclient"
 	"github.com/nacx/dayplan/internal/syncworker"
 )
 
 // SyncStack is a real sync worker on its own data directory, served over HTTPS with the
 // worker's own certificate, as cmd/dayplan-sync serves it. Restart closes it and reopens it on
 // the same directory.
+//
+// Clients reach it through a Proxy on a fixed address (URL), so a restarted worker keeps its
+// URL and a test can cut the network (Proxy().Cut). Calls counts the requests per procedure.
 type SyncStack struct {
 	dir    string
 	opts   []syncworker.Option
 	worker *syncworker.Worker
 	srv    *httptest.Server
+	proxy  *Proxy
+
+	mu    sync.Mutex
+	calls map[string]int
 }
 
 // NewSyncStack opens a sync worker on a new data directory with the given options (a clock,
 // a short heartbeat, a logger) and serves it on an HTTPS test server.
 func NewSyncStack(t testing.TB, opts ...syncworker.Option) *SyncStack {
 	t.Helper()
-	s := &SyncStack{dir: t.TempDir(), opts: opts}
+	s := &SyncStack{dir: t.TempDir(), opts: opts, calls: map[string]int{}}
 	t.Cleanup(s.close)
 	s.open(t)
+	s.proxy = newProxy(t, s.srv.Listener.Addr().String())
 	return s
 }
 
@@ -59,8 +65,23 @@ func (s *SyncStack) Dir() string { return s.dir }
 // Worker returns the current worker (a new one after Restart), for its Go API (hub mode).
 func (s *SyncStack) Worker() *syncworker.Worker { return s.worker }
 
-// URL is the current server's base URL.
-func (s *SyncStack) URL() string { return s.srv.URL }
+// URL is the worker's base URL through the proxy: the same across Restart.
+func (s *SyncStack) URL() string { return "https://" + s.proxy.Addr() }
+
+// DirectURL is the current server's own base URL, bypassing the proxy (a new one after
+// Restart).
+func (s *SyncStack) DirectURL() string { return s.srv.URL }
+
+// Proxy is the forwarder in front of the worker, to cut the network.
+func (s *SyncStack) Proxy() *Proxy { return s.proxy }
+
+// Calls counts the requests the worker received for procedure ("Push", "Pull", "Watch",
+// "Pair", "CreatePairingCode"), across restarts, whatever their outcome.
+func (s *SyncStack) Calls(procedure string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls[procedure]
+}
 
 // Client returns a generated client for the current server that pins the worker's certificate
 // and sends token as a Bearer token (no header when token is empty).
@@ -74,6 +95,7 @@ func (s *SyncStack) Restart(t testing.TB) {
 	t.Helper()
 	s.close()
 	s.open(t)
+	s.proxy.retarget(s.srv.Listener.Addr().String())
 }
 
 func (s *SyncStack) open(t testing.TB) {
@@ -85,7 +107,13 @@ func (s *SyncStack) open(t testing.TB) {
 	s.worker = w
 	mux := http.NewServeMux()
 	mux.Handle(w.Handler())
-	s.srv = httptest.NewUnstartedServer(mux)
+	count := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.calls[path.Base(r.URL.Path)]++
+		s.mu.Unlock()
+		mux.ServeHTTP(rw, r)
+	})
+	s.srv = httptest.NewUnstartedServer(count)
 	s.srv.EnableHTTP2 = true
 	s.srv.TLS = w.TLSConfig()
 	s.srv.StartTLS()
@@ -115,49 +143,14 @@ func SyncClient(baseURL, fingerprint, token string) syncv1connect.SyncServiceCli
 }
 
 // PinnedHTTPClient returns an HTTP/2 client that accepts only the certificate whose DER SHA-256
-// is fingerprint (lowercase hex), whatever its name or issuer, as devices pin the worker.
+// is fingerprint, as devices pin the worker: the sync client's own (syncclient.PinnedHTTPClient).
 func PinnedHTTPClient(fingerprint string) *http.Client {
-	cfg := &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true, //nolint:gosec // verified by pin below, like a device pinning the QR fingerprint
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 {
-				return errors.New("no certificate")
-			}
-			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
-			if hex.EncodeToString(sum[:]) != fingerprint {
-				return errors.New("certificate fingerprint mismatch")
-			}
-			return nil
-		},
-	}
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: cfg, ForceAttemptHTTP2: true}}
+	return syncclient.PinnedHTTPClient(fingerprint)
 }
 
 // Bearer is a client interceptor that sends token in the Authorization header, on unary calls
-// and streams.
-func Bearer(token string) connect.Interceptor { return bearer(token) }
-
-type bearer string
-
-func (b bearer) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		req.Header().Set("Authorization", "Bearer "+string(b))
-		return next(ctx, req)
-	}
-}
-
-func (b bearer) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
-		conn := next(ctx, spec)
-		conn.RequestHeader().Set("Authorization", "Bearer "+string(b))
-		return conn
-	}
-}
-
-func (b bearer) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return next
-}
+// and streams: the sync client's own (syncclient.Bearer).
+func Bearer(token string) connect.Interceptor { return syncclient.Bearer(token) }
 
 // Register registers a device on the stack's worker through its Go API (hub mode, no code) and
 // returns it with its token.

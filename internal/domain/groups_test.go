@@ -312,3 +312,26 @@ func TestKnownGroup(t *testing.T) {
 		}
 	}
 }
+
+// MaxGroupValue holds the largest value any group of a valid task encodes to: every field at its
+// longest, of the characters encodeV1 escapes widest.
+func TestMaxGroupValueHoldsEveryValidTask(t *testing.T) {
+	for _, wide := range []string{"<", "\x01", "\u2028", "\xff"} {
+		task := Task{
+			ID: "00000000-0000-4000-8000-000000000001", Day: NewDay(2026, 12, 19), Rank: "m",
+			Title:      strings.Repeat(wide, MaxTitleLen),
+			Notes:      strings.Repeat(wide, MaxNotesLen),
+			StatusNote: strings.Repeat(wide, MaxStatusNoteLen),
+		}
+		longest := 0
+		for g, v := range TaskGroupsV1(task, true) {
+			if len(v) > MaxGroupValue {
+				t.Errorf("%q: group %s encodes to %d bytes, over MaxGroupValue %d", wide, g, len(v), MaxGroupValue)
+			}
+			longest = max(longest, len(v))
+		}
+		if wide == "<" && longest != MaxGroupValue {
+			t.Errorf("notes of '<' encode to %d bytes, want exactly MaxGroupValue %d (the bound is tight)", longest, MaxGroupValue)
+		}
+	}
+}

@@ -33,6 +33,7 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 | `internal/syncworker` | The sync relay ([ADR 0030](adr/0030-sync-transport-and-pairing.md), [ADR 0034](adr/0034-sync-worker.md)): stores records and hands them out, never merging or reading them; devices, pairing, TLS and the `SyncService` handler, with a plain-type Go API for hosts | `domain`, `sqlitedb`, the sync API (never `core`, stores, adapters or the planner API) |
 | `internal/adapter/dockbadge` | Keeps the app icon's badge in sync with the pending count; drives the `Badge` port that `main.go` implements over Wails ([ADR 0016](adr/0016-pending-count-and-background-lifetime.md)) | stdlib (it gets the count channel from `main.go`) |
 | `internal/adapter/notify` | Delivers due reminders as OS notifications, withdraws them when their task is completed or deleted, and turns Snooze answers into `SetReminder`; drives the `Notifier` port that `main.go` implements over Wails ([ADR 0024](adr/0024-reminders-and-notifications.md)) | stdlib, `core`, `domain` (no Wails, stores, API or other adapters) |
+| `internal/adapter/syncclient` | The sync client ([ADR 0035](adr/0035-sync-client.md)): pushes the replica's outbox to a worker and pulls other devices' records into `ApplyRemote`, through the `Replica` port (the core) and its own `Store`/`Pairings` storage ports (the store, wired by `main`); also the `dayplan sync` commands | stdlib, `core`, `domain`, the generated sync API |
 | `cmd/dayplan-sync` | The standalone sync worker: serves `internal/syncworker` over TLS and manages its devices from the command line | `syncworker` |
 | `main.go` | Composition root: the only place that wires implementations, and the only importer of Wails. Platform code beyond Wails' API lives beside it in package main (`bundle_darwin.go`; `appearance_darwin.go`, the repo's only cgo, sets the window's `NSAppearance`, [ADR 0027](adr/0027-theme-choice.md)) | everything |
 | `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts` | generated TS in `ui/src/gen` |
@@ -64,6 +65,8 @@ Each seam has one implementation today; the interface exists because a second is
 |---|---|---|---|
 | Consumers → app | `dayplan.v1.PlannerService` | Connect handler inside the Wails asset server | the same handler on a real HTTP server (phone/web UI, CLI, REST via Vanguard) |
 | Adapter → core | `core.Planner` | `core.Service` | — |
+| Sync client → replica | `syncclient.Replica`; `syncclient.Store`/`Pairings` ([ADR 0035](adr/0035-sync-client.md), amending 0003) | `core.Service`; `sqlite.Store`, wired by `main` | the Android bridge |
+| Sync client → worker | `dayplan.sync.v1.SyncService` | HTTPS pinned to the worker's fingerprint | the hub embedded in the Mac app (feature 7) |
 | Core → persistence | `core.Store` (incl. the sync outbox and `Merge`) | SQLite, sync-capable (ADR 0032, 0033) | remote store |
 | Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
 | Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |
@@ -128,6 +131,14 @@ values are encoded by the frozen, versioned `domain.…GroupsV1` functions. A mi
 Go seed step in its transaction (0007 creates the replica and queues every existing group); a
 shipped seed is frozen like its SQL. A local write is stamped above its group's stored stamp
 (`HLC.TickAbove`), and `Apply` returns the stamps it recorded.
+
+**Sync client** (ADR 0035). `sync_pairing` (migration 0009) holds at most one row: the worker
+pairing (device ID, token, pinned fingerprint, URLs) and the client's progress (the cursor, the
+last success and error, skipped records, unauthorized). `dayplan sync pair` stores it and
+re-enqueues every register into the outbox, so the next sync pushes the whole replica; `status`
+reads it; `unpair` deletes it and keeps the data. While the app runs, the client follows the row
+(polled every 2 s), pushes shortly after local changes, keeps `Watch` open, pulls after its
+cursor and applies valid records with `ApplyRemote`, skipping invalid ones one by one.
 
 **Remote merge and effective state** (ADR 0033). Other replicas' group writes enter through
 `Service.ApplyRemote`: it validates the whole batch (`checkWrite`, the strict `domain` V1

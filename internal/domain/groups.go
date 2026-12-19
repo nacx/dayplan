@@ -171,9 +171,11 @@ func fromUnixMilli(ms int64) time.Time {
 	return time.UnixMilli(ms)
 }
 
-// MaxGroupValue is the largest group value accepted from another replica, in bytes: room for a
-// task's longest notes (MaxNotesLen runes of up to 4 bytes) plus JSON escaping.
-const MaxGroupValue = 512 << 10
+// MaxGroupValue is the largest group value a replica writes and accepts from another, in bytes:
+// a task's notes group at its worst, MaxNotesLen characters that encodeV1 escapes to 6 bytes
+// each ('<' as \u003c, a control character as \u00XX, an invalid byte as \ufffd), inside
+// {"notes":""}. Every valid local write fits, so every one can sync (ADR 0035).
+const MaxGroupValue = len(`{"notes":""}`) + 6*MaxNotesLen
 
 // ErrInvalidGroup reports a group value that a local write of schema 1 could not have produced:
 // unknown or missing fields, a non-canonical encoding, or a value the domain rules reject.
