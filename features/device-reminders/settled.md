@@ -1,0 +1,8 @@
+- [spec] Hold trigger: a late reminder waits for a sync attempt that finishes after the reminder came due (covers launch and wake), max 10 s — the literal "first sync since launch" misses Mac sleep/wake.
+- [spec] Any finished sync attempt (ok, offline, error, unauthorized) releases the hold; only an absent pairing skips the hold. Hub and joined replicas both count as paired.
+- [spec] Withdrawing an already-shown notification when another device consumes/snoozes/clears is out of scope (dual display accepted by ADR 0031).
+- [spec] WatchNextReminder carries the instant only (optional timestamp; may be in the past for overdue/held), empty when none.
+- [spec] A reminder noticed late triggers an immediate sync attempt.
+- [spec] Debug log lines for hold / release (synced | timed out) / drop (consumed elsewhere); no reminder titles in logs.
+- [spec] Consumption is already a synced present=false write (sync-store #66, TestAC14); this feature pins the cross-device behavior with tests and fixes stale docs ("row is removed") rather than re-implementing it.
+- [spec] Only a sync attempt that started after the reminder was held releases the hold (AC-11) — an in-flight attempt may have pulled before the other device's consumption landed. Approved at the spec gate.
