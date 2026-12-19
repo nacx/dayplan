@@ -17,8 +17,10 @@ package syncclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	syncv1 "github.com/nacx/dayplan/api/gen/dayplan/sync/v1"
 	"github.com/nacx/dayplan/internal/core"
 )
 
@@ -41,8 +43,34 @@ type PairRequest struct {
 // request was never written (a code is single use), and stores the pairing through p. Errors:
 // ErrFingerprint, ErrCodeRefused, ErrUnreachable, an invalid request, or the store's (core.ErrHub
 // on a hub).
-func Pair(_ context.Context, _ Pairings, _ PairRequest, _ ...Option) (core.Pairing, error) {
-	return core.Pairing{}, errors.ErrUnsupported
+func Pair(ctx context.Context, p Pairings, req PairRequest, _ ...Option) (core.Pairing, error) {
+	if err := checkPairRequest(req.request()); err != nil {
+		return core.Pairing{}, err
+	}
+	_, pairing, err := pairWith(ctx, p, req)
+	return pairing, err
+}
+
+// request is the Pair request req sends.
+func (req PairRequest) request() *syncv1.PairRequest {
+	return &syncv1.PairRequest{Code: req.Code, DeviceName: req.Name}
+}
+
+// pairWith pairs as Pair does, without validating req again, and also returns the URL that
+// answered.
+func pairWith(ctx context.Context, p Pairings, req PairRequest) (string, core.Pairing, error) {
+	url, res, err := pair(ctx, req.URLs, req.Fingerprint, req.request())
+	if err != nil {
+		return "", core.Pairing{}, err
+	}
+	pairing := core.Pairing{
+		DeviceID: res.GetDeviceId(), Token: res.GetDeviceToken(), Fingerprint: req.Fingerprint,
+		URLs: req.URLs, Key: req.Key,
+	}
+	if err := p.Pair(ctx, pairing); err != nil {
+		return "", core.Pairing{}, fmt.Errorf("paired as %s but couldn't save the pairing: %w", pairing.DeviceID, err)
+	}
+	return url, pairing, nil
 }
 
 // CreatePairingCode asks the paired worker for a one-time pairing code, with this device's

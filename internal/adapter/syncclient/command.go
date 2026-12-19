@@ -215,8 +215,8 @@ func runPair(ctx context.Context, args []string, env Env) error {
 	if *name == "" {
 		*name = deviceName(env.Hostname)
 	}
-	req := &syncv1.PairRequest{Code: *code, DeviceName: *name}
-	if err := checkPairRequest(req); err != nil {
+	req := PairRequest{URLs: urls, Fingerprint: fp, Code: *code, Name: *name}
+	if err := checkPairRequest(req.request()); err != nil {
 		return err
 	}
 	store, closeDB, err := env.Open(ctx)
@@ -224,13 +224,9 @@ func runPair(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	defer func() { _ = closeDB() }()
-	url, res, err := pair(ctx, urls, fp, req)
+	url, p, err := pairWith(ctx, store, req)
 	if err != nil {
 		return err
-	}
-	p := core.Pairing{DeviceID: res.GetDeviceId(), Token: res.GetDeviceToken(), Fingerprint: fp, URLs: urls}
-	if err := store.Pair(ctx, p); err != nil {
-		return fmt.Errorf("paired as %s but couldn't save the pairing: %w", p.DeviceID, err)
 	}
 	_, _ = fmt.Fprintf(env.Stdout, "paired as %s with %s\n", p.DeviceID, url)
 	return nil
