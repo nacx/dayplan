@@ -83,6 +83,26 @@ func TestCheckWrite(t *testing.T) {
 	}
 }
 
+// CheckRemoteWrite is checkWrite wrapped in ErrInvalid, naming the register but never the value.
+func TestCheckRemoteWrite(t *testing.T) {
+	good := GroupWrite{
+		Entity: domain.EntityTask, ID: taskA, Group: domain.GroupTitle, Value: []byte(`{"title":"a"}`), Version: 1,
+		Stamp: domain.Stamp{Wall: 1, Replica: replicaA},
+	}
+	if err := CheckRemoteWrite(good); err != nil {
+		t.Fatalf("CheckRemoteWrite(valid) = %v, want nil", err)
+	}
+	bad := good
+	bad.Value = []byte(`{"title":"","secret":"do-not-log"}`)
+	err := CheckRemoteWrite(bad)
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("CheckRemoteWrite(invalid) = %v, want ErrInvalid", err)
+	}
+	if msg := err.Error(); !strings.Contains(msg, taskA) || strings.Contains(msg, "do-not-log") {
+		t.Errorf("CheckRemoteWrite error %q: want the register named and the value left out", msg)
+	}
+}
+
 // A malformed batch is rejected with ErrInvalid before the store is touched (AC-16).
 func TestApplyRemoteRejectsMalformedBatch(t *testing.T) {
 	store := newMemStore()

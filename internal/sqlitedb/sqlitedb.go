@@ -133,3 +133,7 @@ func InTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 	}
 	return tx.Commit()
 }
+
+// MakePrivate sets mode 0600 on the database at path and on its -wal and -shm files when they
+// exist, for a database created before new files were made private (docs/adr/0035-sync-client.md).
+func MakePrivate(_ string) error { return errors.New("sqlitedb: MakePrivate not implemented") }

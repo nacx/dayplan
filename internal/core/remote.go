@@ -170,6 +170,17 @@ func remoteTasks(ws []GroupWrite) []domain.ID {
 	return slices.Compact(ids)
 }
 
+// CheckRemoteWrite reports whether ApplyRemote would accept w: the same predicate it runs on
+// every write of a batch, so a sync client can skip an invalid record on its own instead of
+// failing its whole batch (docs/adr/0035-sync-client.md). Errors wrap ErrInvalid and name the
+// register and the rule, never the value.
+func CheckRemoteWrite(w GroupWrite) error {
+	if err := checkWrite(w); err != nil {
+		return fmt.Errorf("%w: %.64s %.256s %.64s: %w", ErrInvalid, w.Entity, w.ID, w.Group, err)
+	}
+	return nil
+}
+
 // checkWrite checks that w is a write another replica could have made: a canonical stamp replica,
 // a schema version, an ID of its entity's form and a JSON object of at most
 // domain.MaxGroupValue bytes; and, for a group of schema 1, a value the domain decoders accept,
