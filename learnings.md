@@ -9,6 +9,19 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Source: features/<slug> (<YYYY-MM-DD>)
 -->
 
+## Replicated merge rules are deterministic, closed, and never defeat a command's own write <!-- confirmed: apply-remote learn 2026-12-19 (branch: apply-remote → mobile) -->
+- A clamp or bound in a replicated merge is a pure function of the write (every replica decides alike) or applies only to the local clock; clamping a stored stamp to the receiver's own `now` diverges replicas. One validity predicate covers received **and** issued values, with a round-trip test (the value issued above the highest accepted one passes the peers' check, or the write is refused). Then list every path that writes registers the user didn't target (override flushes, generation, follow-up writes): a refusal or a normalization reaches each of them. Normalization overrides must never make a command's accepted write ineffective (a greedy-by-stamp rule judges the newest write last).
+- Why: apply-remote's spec found sync-store's `HLC.Receive` clamp diverging replicas; design critique ARCH-1 found an override out-ranking the user's own nesting; review took 3 rounds on the stamp bound (r1 int64 wrap, r2 the bound itself, r3 the flush reaching a frozen register).
+- Applies to: spec, design, review
+- Source: features/apply-remote (2026-12-19)
+
+## Sync specs: link registers are pairs; test budgets name -race <!-- confirmed: apply-remote learn 2026-12-19 (branch: apply-remote → mobile) -->
+- A link's register is its unordered pair (direction in the value), so a two-task "A blocks B / B blocks A" conflict converges on the newer link and never forms a cycle: cycle ACs across replicas need three or more tasks. A property-test budget ("N histories in ~10 s") says whether it assumes the race detector: `make test` runs `-race`, about 20× slower here (12 histories fit, not hundreds).
+- Why: apply-remote AC-21's two-task case was untestable and amended at build; AC-27's "a few hundred" became 12 (review r1 TEST-1, deferred).
+- Applies to: spec, plan
+- Source: features/apply-remote (2026-12-19)
+
+
 ## A revive lists every check that treats brought-back rows specially <!-- confirmed: occurrence-ids learn 2026-12-19 -->
 - When a design brings a soft-deleted row back under the same ID, list every invariant check that treats "brought back" rows specially (`checkCycles` re-checks a revived task's stored links, `checkTree`, reminders kept for deleted tasks) and decide for each whether the revive may fail the command or resurrect hidden state. Links and reminders kept for undo come back with the row.
 - Why: occurrence-ids revived a deleted successor; review r1 PRAC-1 found its stored Blocks links (added by another client) can close a cycle and fail the completion, which the spec said always succeeds. Deferred to feature 3.

@@ -5,7 +5,7 @@ source: ADR 0029 (docs/adr/0029-sync-model.md), mobile roadmap feature 3
 size: large
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: apply-remote
 target: mobile
@@ -29,3 +29,4 @@ updated: 2026-12-19
 - 2026-12-19 review: r1 FIX (combined + security + ux): FX-1 bound remote stamps; 6 minors deferred
 - 2026-12-19 review: r2 FIX (stamp bound round trip); user chose refusing the local write at the limit
 - 2026-12-19 review: r3 DONE (3 rounds, lean); final e2e 401 passed; 7 minors deferred
+- 2026-12-19 learn: promoted architecture (merge + effective state, undo/bookkeeping step rule, FK rule updated), abstractions (HLC row fixed; decoders, validators, normalize, merge seam, replica harness), learnings (replicated merge rules; sync spec precision), global (untrusted HLC stamps); dropped: test-writer scratch-worktree note
