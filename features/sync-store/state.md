@@ -12,7 +12,7 @@ target: mobile
 base: 186dc017bf1b0ae7d6fdf80da712024251188caa
 slice: 5
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/66
 created: 2026-12-19
 updated: 2026-12-19
 ---
@@ -39,3 +39,4 @@ updated: 2026-12-19
 - 2026-12-19 learn: started
 - 2026-12-19 learn: promoted sync records + frozen seeds (architecture), sync abstractions, 2 project learnings; dropped UnknownID todo and global counter-overflow lesson (user)
 - 2026-12-19 done
+- 2026-12-19 pr: https://github.com/nacx/dayplan/pull/66
