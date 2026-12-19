@@ -8,3 +8,4 @@
 - [design] The task `alive` group value carries the immutable `created_at` (`{"alive":bool,"created_at":ms}`); ADR 0032 states it amends ADR 0029's group table — a receiving replica needs it to materialise a task, and it never causes a write.
 - [design] Group value codec lives in internal/domain (frozen …GroupsV1 encoders); migration 0007's Go seed (seed0007) is frozen like SQL with its own column lists; openAtVersion runs seeds — architecture critique ARCH-1/2.
 - [design] Approved; ADR 0032 (sync records in the store) is committed under docs/adr in the build's first slice, not BRAIN/decisions (project convention).
+- [plan] Plan approved; build and review run in LEAN mode (user override of the full-mode recommendation for the data migration).

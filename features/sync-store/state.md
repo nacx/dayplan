@@ -6,7 +6,7 @@ size: large
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: sync-store
 target: mobile
 base: 186dc017bf1b0ae7d6fdf80da712024251188caa
@@ -24,3 +24,4 @@ updated: 2026-12-19
 - 2026-12-19 design: architecture critique r1 — 2 major (frozen seed, codec placement) + 3 minor fixed; created_at question to gate
 - 2026-12-19 design: approved (created_at carried in alive)
 - 2026-12-19 plan: started
+- 2026-12-19 plan: approved (6 slices), mode stays lean (user)
