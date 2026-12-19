@@ -274,7 +274,7 @@ func TestAC15_NoCommandLogicAndNoUndoForRemoteWrites(t *testing.T) {
 	ws := harness.Outbox(t, r2.Store())
 	statuses := append(writesOf(ws, domain.EntityTask, p.GetId(), domain.GroupStatus), writesOf(ws, domain.EntityTask, x.GetId(), domain.GroupStatus)...)
 	if len(statuses) != 2 {
-		t.Fatalf("fixture: R2's status writes for P and X are %s", describe(statuses))
+		t.Fatalf("fixture: R2's status writes for P and X are %s", harness.DescribeWrites(statuses))
 	}
 	subBefore := mustFind(t, "fixture", view(t, c1), sub.GetId())
 	harness.SetTitle(t, c1, client, q.GetId(), "Local renamed")

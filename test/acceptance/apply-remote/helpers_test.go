@@ -18,7 +18,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -186,7 +185,7 @@ func writeOf(t *testing.T, what string, ws []core.GroupWrite, entity domain.Enti
 	t.Helper()
 	got := writesOf(ws, entity, id, g)
 	if len(got) != 1 {
-		t.Fatalf("%s: %d writes of %s %s %s, want 1 (writes %s)", what, len(got), entity, id, g, describe(ws))
+		t.Fatalf("%s: %d writes of %s %s %s, want 1 (writes %s)", what, len(got), entity, id, g, harness.DescribeWrites(ws))
 	}
 	return got[0]
 }
@@ -208,7 +207,7 @@ func mustRegister(t *testing.T, what string, r *harness.Replica, entity domain.E
 	rs := harness.Registers(t, r.Stack)
 	w, ok := register(rs, entity, id, g)
 	if !ok {
-		t.Fatalf("%s: no stored register %s %s %s (registers %s)", what, entity, id, g, describe(rs))
+		t.Fatalf("%s: no stored register %s %s %s (registers %s)", what, entity, id, g, harness.DescribeWrites(rs))
 	}
 	return w
 }
@@ -220,30 +219,17 @@ func wantRegister(t *testing.T, what string, r *harness.Replica, w core.GroupWri
 	got, ok := register(harness.Registers(t, r.Stack), w.Entity, w.ID, w.Group)
 	switch {
 	case !ok:
-		t.Errorf("%s: no stored register %s %s %s, want %s", what, w.Entity, w.ID, w.Group, describeOne(w))
+		t.Errorf("%s: no stored register %s %s %s, want %s", what, w.Entity, w.ID, w.Group, harness.DescribeWrite(w))
 	case string(got.Value) != string(w.Value) || got.Version != w.Version || got.Stamp != w.Stamp:
-		t.Errorf("%s: stored register %s, want %s", what, describeOne(got), describeOne(w))
+		t.Errorf("%s: stored register %s, want %s", what, harness.DescribeWrite(got), harness.DescribeWrite(w))
 	}
-}
-
-// describe renders writes for failure messages.
-func describe(ws []core.GroupWrite) string {
-	out := make([]string, len(ws))
-	for i, w := range ws {
-		out[i] = describeOne(w)
-	}
-	return "[" + strings.Join(out, "; ") + "]"
-}
-
-func describeOne(w core.GroupWrite) string {
-	return fmt.Sprintf("%s %s %s v%d %s @(%d,%d,%s)", w.Entity, w.ID, w.Group, w.Version, w.Value, w.Stamp.Wall, w.Stamp.Counter, w.Stamp.Replica)
 }
 
 // wantSameWrites fails the test unless got and want hold the same writes in the same order.
 func wantSameWrites(t *testing.T, what string, got, want []core.GroupWrite) {
 	t.Helper()
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("%s:\ngot  %s\nwant %s", what, describe(got), describe(want))
+		t.Errorf("%s:\ngot  %s\nwant %s", what, harness.DescribeWrites(got), harness.DescribeWrites(want))
 	}
 }
 
