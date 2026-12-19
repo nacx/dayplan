@@ -294,3 +294,9 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Why: device-reminders' build failed it 3 times in package runs. Base `0001521` failed 3 of 4 parallel runs too, and the package passed alone on the feature branch.
 - Applies to: build, review
 - Source: features/device-reminders (2026-12-19)
+
+## Lint for Linux before pushing: CI lints with GOOS=linux -tags=purego <!-- confirmed: device-reminders PR #73 CI, 2026-12-19 -->
+- Local `make lint` runs on macOS, where darwin-only files hide unused code in the `!darwin || !cgo` stubs. CI lints on Linux with `-tags=purego`, so constants used only by `_darwin.go` and named stub parameters fail there (revive `unused-parameter`, `unused`). Before pushing a change that touches darwin-only code, build golangci-lint for the host and lint for Linux: `go build -modfile=tools/go.mod -o <tmp>/golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint && GOOS=linux CGO_ENABLED=0 GOFLAGS=-tags=purego <tmp>/golangci-lint run ./...` (`go tool` with GOOS=linux builds a Linux binary that can't run). Keep darwin-only constants in the `_darwin.go` file, and leave stub parameters unnamed.
+- Why: mac-hub-pairing (#72) merged with CI lint red on mobile; device-reminders' PR #73 inherited the failure (6 issues, 3 more hidden behind them).
+- Applies to: build, review
+- Source: features/device-reminders (2026-12-19)

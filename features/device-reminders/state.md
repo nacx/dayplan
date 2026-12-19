@@ -32,3 +32,4 @@ updated: 2026-12-19
 - 2026-12-19 review: round 1 DONE (combined + security + api; 4 minors deferred) → learn
 - 2026-12-19 learn: promoted architecture (hold, Syncer, WatchNextReminder), conventions (core logging exception, hold/stream test patterns), abstractions (FakeSyncer, Syncer/attempts), project (breaking base for mobile), learnings (holds vs next-wake + shutdown order; AC19 load flake) → done
 - 2026-12-19 pr: https://github.com/nacx/dayplan/pull/73 (→ mobile)
+- 2026-12-19 pr: CI lint failed on a pre-existing mobile issue (mdns stubs/consts unused under linux purego, from #72); fixed in 47ac718 fix(mdns)
