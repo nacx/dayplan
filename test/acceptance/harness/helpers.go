@@ -721,3 +721,15 @@ func GroupValue(t testing.TB, w core.GroupWrite) map[string]any {
 	}
 	return v
 }
+
+// Unlink removes the link between tasks a and b (either order) for client.
+func Unlink(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, a, b string) *dayplanv1.UnlinkTasksResponse {
+	t.Helper()
+	res, err := c.UnlinkTasks(context.Background(), connect.NewRequest(&dayplanv1.UnlinkTasksRequest{
+		ClientId: client, TaskId: a, OtherTaskId: b,
+	}))
+	if err != nil {
+		t.Fatalf("UnlinkTasks(%s, %s): %v", a, b, err)
+	}
+	return res.Msg
+}
