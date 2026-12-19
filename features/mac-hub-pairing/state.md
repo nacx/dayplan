@@ -5,7 +5,7 @@ source: ADR 0030 (hub mode, pairing, discovery), mobile roadmap feature 7
 size: large
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: mac-hub-pairing
 target: mobile
@@ -28,3 +28,4 @@ updated: 2026-12-19
 - 2026-12-19 build: slices 10-14 committed (cbacaad, 682fdbd, 4bf79fa); full toolchain green (lint, test, 407 e2e, check) → review
 - 2026-12-19 review r1: FIX (PRAC-1 mDNS discover under deadline, PRAC-2 port-less addresses, SPEC-1 logs, CONS-1 sanitiser); 15 items deferred
 - 2026-12-19 review r1: fixes 83af15e; r2: DONE (2 minor deferred) → learn
+- 2026-12-19 learn: promoted architecture (syncctl/synchub/synclink/mdns, cgo rule), abstractions (sync packages, syncfake/harness.Mac, UI sync panel), conventions (local API package rule, _at timestamps, proto contract checked with buf; CLI test helpers due to move), project learning (fakes model the real environment; links carry the issuer port), global learning (OS-call adapters under the caller deadline; untrusted discovery) → done

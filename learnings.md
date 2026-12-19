@@ -3,29 +3,35 @@
 Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why, and the source feature.
 
 <!-- format:
+## <short rule>
+- Why: <what went wrong / right>
+- Applies to: <phase(s): spec|design|plan|build|review>
+- Source: features/<slug> (<YYYY-MM-DD>)
+-->
+
+## Fakes model the real environment; each OS adapter meets the real thing once <!-- confirmed: mac-hub-pairing learn 2026-12-19 (branch: mac-hub-pairing → mobile) -->
+- An acceptance or e2e fake must model what every real machine has (a Bonjour host name, a real responder's timing), and each OS-facing adapter gets at least one test against the real dependency, called exactly as its real caller calls it (same deadline, same options). Links and QR codes carry the issuer's port for any address without one, never leaving it to the reader's default.
+- Why: mac-hub-pairing r1 blocking PRAC-1 — the fake mDNS bus hid that `Discover` returned nothing under the sync client's 3 s deadline (the darwin test called it with `context.Background()`); the e2e network had no host name and exposed an addressless link failing INVALID_ARGUMENT; r1 blocking PRAC-2 — a port-less manual address reached joiners as 7443.
+- Applies to: design, build, review
+- Source: features/mac-hub-pairing (2026-12-19)
+
 ## Undo ACs use what a step really holds, and stay valid after a merge <!-- confirmed: device-undo learn 2026-12-19 (branch: device-undo → mobile) -->
+- An AC that names undo steps uses the step contents from the code: `Nest` holds only the nested task, a completion cascade holds the parent and its subtasks, a link step holds only the pair, a reminder step only the reminder. An AC that undoes a kept step after a remote merge checks that the undo is still valid in the merged state: steps hold whole values, so the old parent/day is re-applied and command validation can refuse it; of two conflicting nestings the **newer** is the one ignored (apply-remote AC-19).
+- Why: device-undo's AC-4 assumed a nest step held the parent too, and AC-7's nesting scenario neither normalized the task nor undid cleanly (FAILED_PRECONDITION); both were amended at build after the test writer and slice 1 hit them.
+- Applies to: spec, design
+- Source: features/device-undo (2026-12-19)
 
 ## Clamp ACs reach the clamp; mutation notes name each guard <!-- confirmed: sync-service learn 2026-12-19 (branch: sync-service → mobile) -->
 - An AC that tests a page-size clamp names a page sequence that actually reaches it (with 1200 records, page 500 then 5000 never hits the 1000 clamp: pull 5000 from 0). A mutation check recorded in `checks.md` or the notes names each guard removed separately ("fails without cap A; fails without cap B"), so a redundant guard isn't recorded as tested.
 - Why: sync-service AC-6 was amended at build after the test writer found the clamp unreachable; round 2 TEST-1 found the Pair wire cap untested on its own although the notes said "fails without either cap".
 - Applies to: spec, build, review
 - Source: features/sync-service (2026-12-19)
-- An AC that names undo steps uses the step contents from the code: `Nest` holds only the nested task, a completion cascade holds the parent and its subtasks, a link step holds only the pair, a reminder step only the reminder. An AC that undoes a kept step after a remote merge checks that the undo is still valid in the merged state: steps hold whole values, so the old parent/day is re-applied and command validation can refuse it; of two conflicting nestings the **newer** is the one ignored (apply-remote AC-19).
-- Why: device-undo's AC-4 assumed a nest step held the parent too, and AC-7's nesting scenario neither normalized the task nor undid cleanly (FAILED_PRECONDITION); both were amended at build after the test writer and slice 1 hit them.
-- Applies to: spec, design
-- Source: features/device-undo (2026-12-19)
 
 ## Vitest fake cores: catch up before a later event; order races with deferreds <!-- confirmed: device-undo learn 2026-12-19 (branch: device-undo → mobile) -->
 - The fake cores in `ui/src/lib/stores/tasks.test.ts` never stream this client's own commands, while the store's revision advances only on stream events: a test that pushes a later event (sync or another client) first pushes a catch-up event (the core's state at its revision), or the revision jump discards confirmed answers. To test a race between an answer and an event, compute the answer before the event and deliver it after (deferreds in the handler), use `setCollapsed` (never in the undo mirror, same serial queue) as a marker that the queue drained, and check the test fails with the fix disabled.
 - Why: device-undo's first AC-12 tests passed for the wrong reason (discarded answers), and the in-flight redo test passed without its fix until the ordering and marker were added; it then also showed the design's guard couldn't work.
 - Applies to: build, review
 - Source: features/device-undo (2026-12-19)
-
-## <short rule>
-- Why: <what went wrong / right>
-- Applies to: <phase(s): spec|design|plan|build|review>
-- Source: features/<slug> (<YYYY-MM-DD>)
--->
 
 ## A stream message queued behind a pass is stale; one loop, one backoff <!-- confirmed: sync-client learn 2026-12-19 (branch: sync-client → mobile) -->
 - A message from a stream (Watch heads) read after a synchronous pass finished may predate it: never derive a destructive action (a cursor reset) from it; use the synchronous call's own answer (Push's head). A loop that runs passes and keeps a stream uses **one** backoff: a dropped stream schedules a pass, and the stream reopens only after a pass succeeds.
