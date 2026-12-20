@@ -15,28 +15,29 @@
  limitations under the License.
 -->
 
-<!-- The macOS icon's sun and day lines (build/appicon.svg), scaled into the 66dp safe zone. -->
+<!-- The macOS icon's sun and day lines (build/appicon.svg), mapped from its tile (100..924)
+     onto the 72dp visible area (18..90) so the margins match the Mac icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M36.18,47.18 A17.82,17.82 0 0,1 71.82,47.18 Z">
+    <path android:pathData="M39.15,51.20 A14.85,14.85 0 0,1 68.85,51.20 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
                 android:startX="54"
-                android:startY="29.36"
+                android:startY="36.35"
                 android:endX="54"
-                android:endY="65">
+                android:endY="66.06">
                 <item android:offset="0" android:color="#FFFFF6C9" />
                 <item android:offset="1" android:color="#FFFFD36E" />
             </gradient>
         </aapt:attr>
     </path>
-    <path android:pathData="M26.53,49.28 L81.47,49.28" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" />
-    <path android:pathData="M32.82,59.77 L75.18,59.77" android:strokeColor="#CCFFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" />
-    <path android:pathData="M39.11,69.20 L68.89,69.20" android:strokeColor="#99FFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" />
-    <path android:pathData="M45.40,78.64 L62.60,78.64" android:strokeColor="#66FFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" />
+    <path android:pathData="M31.11,52.95 L76.89,52.95" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" />
+    <path android:pathData="M36.35,61.69 L71.65,61.69" android:strokeColor="#CCFFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" />
+    <path android:pathData="M41.59,69.55 L66.41,69.55" android:strokeColor="#99FFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" />
+    <path android:pathData="M46.83,77.42 L61.17,77.42" android:strokeColor="#66FFFFFF" android:strokeWidth="2.62" android:strokeLineCap="round" />
 </vector>

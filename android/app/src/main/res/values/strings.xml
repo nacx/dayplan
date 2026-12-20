@@ -16,7 +16,7 @@
 -->
 
 <resources>
-    <string name="app_name" translatable="false">dayplan</string>
+    <string name="app_name" translatable="false">Dayplan</string>
     <!-- Today: the header counts ("4 open · 1 in progress · " then the "2 done" toggle). -->
     <string name="counts_open">%1$d open · %2$d in progress ·</string>
     <string name="counts_done">%d done</string>
