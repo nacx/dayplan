@@ -34,6 +34,7 @@ import (
 	"github.com/nacx/dayplan/internal/adapter/syncctl"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/store/sqlite"
+	"github.com/nacx/dayplan/internal/synclink"
 )
 
 // Error messages Kotlin matches: gomobile turns a returned error into a java.lang.Exception carrying
@@ -58,9 +59,9 @@ const (
 // Kotlin NsdDiscoverer.
 const (
 	// NsdServiceType is the service type the hub advertises.
-	NsdServiceType = "_dayplan-sync._tcp"
+	NsdServiceType = synclink.ServiceType
 	// NsdTXTFingerprint is the TXT key holding the worker's certificate fingerprint (lowercase hex).
-	NsdTXTFingerprint = "fp"
+	NsdTXTFingerprint = synclink.TXTFingerprint
 )
 
 var (

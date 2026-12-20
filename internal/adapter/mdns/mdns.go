@@ -33,7 +33,8 @@ import (
 // ErrUnsupported is returned where the platform has no mDNS responder this package drives.
 var ErrUnsupported = errors.New("mdns: unsupported on this platform")
 
-// ServiceType is the DNS-SD service type of dayplan sync workers.
+// ServiceType is the DNS-SD service type of dayplan sync workers. It repeats synclink.ServiceType
+// because this package imports only the standard library.
 const ServiceType = "_dayplan-sync._tcp"
 
 // MaxNameLen bounds an instance name read from the network, in characters.
