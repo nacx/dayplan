@@ -48,6 +48,8 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 ## Observability lines are traced like ACs; contracts checked in a scratch worktree <!-- confirmed: sync-client learn 2026-12-19 (branch: sync-client → mobile) -->
 - Every log line a spec's Observability section lists (start/stop, first error, **recovery**, **stopped**) is traced to a logger call in build and review, like an AC: no acceptance test exercises them. When build slices land while the test writer works, "compile and fail against the contracts" is checked in a scratch `git worktree add --detach <contracts-sha>` with the test folder copied in, and the branch-head run shows which ACs are already green.
 - Why: sync-client r1 SPEC-2 (major): "sync recovered" and "sync stopped" were missing; the test writer's run overlapped slices 1–5a.
+- When the test writer and the lean implementer share one worktree, both commit by explicit pathspec only (never `git add -A`, never `make license`/`format` over the other's uncommitted files without checking `git status`), and the implementer **runs** every test the writer has added before its slice is done (compiling isn't enough). <!-- confirmed: android-today learn 2026-12-20 (branch: android-today → mobile) -->
+- Why (android-today): the implementer's `make license` touched the writer's in-progress file, a header pattern copied from a slice-0 file broke compilation, and two non-void JUnit tests surfaced only when run.
 - Applies to: spec, build, review
 - Source: features/sync-client (2026-12-19)
 

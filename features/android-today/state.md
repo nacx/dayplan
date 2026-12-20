@@ -5,7 +5,7 @@ source: ADR 0028, mobile roadmap feature 10
 size: large
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-today
 target: mobile
@@ -38,3 +38,4 @@ updated: 2026-12-20
 - 2026-12-20 review: r1 FIX (SPEC-1 blocking TalkBack title, PRAC-1 major background blank); 7 minors deferred
 - 2026-12-20 review: r1 fix 6d926bd (FX-1 TalkBack title, FX-2 keep last view/scroll); uiautomator dump confirms row content-desc starts with the title
 - 2026-12-20 review: r2 DONE → learn
+- 2026-12-20 learn: promoted to architecture (bridge zone, Android app row, screen views), abstractions (WatchDay/DayView), conventions (stream kinds, Compose UI, client config, Android testing), project learnings (shared worktree with the test writer), global learnings (Go UTC on Android, connect-kotlin stream timeout, Compose a11y/loading/perf, JUnit runBlocking); e2e flake note dropped → done
