@@ -1,0 +1,9 @@
+- [spec] Size large → full spec format.
+- [spec] Rows show every desktop at-a-glance signal as a read-only indicator: status check, priority dot, title, subtask progress + chevron, status tag + status note, series cadence, carried-over, notes, link/blocked, reminder chip; nothing expands (detail is feature 16) — user choice
+- [spec] Collapse: rows honor stored Task.collapsed; tapping the chevron calls SetCollapsed (the one write in this feature; no undo) — user choice
+- [spec] Completed tasks hidden by default; header counts "N open · M in progress · K done", tapping "done" toggles them; the choice persists on the phone — user choice
+- [spec] Day navigation: Today only (no prev/next/Today buttons); navigation comes with gestures/calendar — user choice
+- [spec] Manual data before android-sync: a debug-only in-app seed (adb command, writes through the API, skips when the DB has tasks, absent from release) — user choice over a test-fixture make target, knowing it is throwaway once sync lands
+- [spec] A tap on a row (outside the chevron) does nothing — user choice
+- [spec] TalkBack: each row one node with its facts; chevron a separate expand/collapse control; counts a polite live region; done count a toggle (closes skeleton D-2) — user choice
+- [spec] Perf (local @Perf, AVD): 10k tasks / ~500 today rows: first screen ≤ 100 ms after core ready; full scroll ≤ 1% dropped frames at 60 Hz; remote change visible ≤ 100 ms — user choice
