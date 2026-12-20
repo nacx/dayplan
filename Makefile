@@ -155,8 +155,13 @@ android-test: android-apk ## Run the bridge's Go tests, the Android unit tests a
 	@if [ -x $(ANDROID)/scripts/check-apk.sh ]; then $(ANDROID)/scripts/check-apk.sh $(APK); fi
 
 .PHONY: android-test-device
-android-test-device: android-aar ## Run the instrumented tests on a running emulator or device (not @Perf)
+android-test-device: android-aar ## Run the instrumented tests on a running emulator or device (not @Perf; the sync ones need make android-peer)
 	$(GRADLE) :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notAnnotation=$(PERF_ANNOTATION)
+
+.PHONY: android-peer
+android-peer: ## Run the host test peer the instrumented sync tests pair with (worker on :7543, control on :7544, away from a hub on 7443; Ctrl-C stops)
+	go build -o bin/androidpeer ./test/androidpeer
+	bin/androidpeer
 
 .PHONY: android-perf
 android-perf: android-aar ## Check the core's and the Today screen's budgets on the dayplan-spike AVD (@Perf tests, benchmark build)

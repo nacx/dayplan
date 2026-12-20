@@ -19,6 +19,9 @@
 
     <!-- The sync client reaches the worker (docs/adr/0030-sync-transport-and-pairing.md). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17+ gates every local network connection (the hub on Wi-Fi, NSD) behind this
+         runtime permission; it is requested when pairing starts (docs/adr/0040). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- The replica is never backed up or transferred: it holds the sync device token (ADR 0038). -->
     <application

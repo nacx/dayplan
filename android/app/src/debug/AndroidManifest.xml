@@ -16,7 +16,8 @@
 -->
 <!-- Debug builds only: the sample-day seed (android/README.md), run by the adb shell, which holds DUMP. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <!-- The instrumented sync tests reach the host test peer at 10.0.2.2 (network_security_config). -->
+    <application android:networkSecurityConfig="@xml/network_security_config">
         <receiver
             android:name="dev.nacx.dayplan.debug.SeedReceiver"
             android:exported="true"
