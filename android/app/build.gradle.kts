@@ -21,7 +21,10 @@ plugins {
 
 android {
     namespace = "dev.nacx.dayplan"
-    compileSdk = 37
+    // Compose 1.13 needs android-37.1 or later to compile against; targetSdk stays 37.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         // Permanent identity on Google Play (docs/adr/0038-android-composition-and-build.md).

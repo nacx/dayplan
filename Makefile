@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# dayplan build. `make help` lists the targets. macOS only for now (see docs/adr/0001).
+# dayplan build. `make help` lists the targets. The desktop app is macOS only (docs/adr/0001); the
+# Android app builds from the Android section (docs/adr/0028, 0038), which alone needs a JDK, the
+# Android SDK and NDK r30.
 
 APP      := dayplan
 # The macOS bundle and display name. The binary, module and data dir stay lowercase.
@@ -108,6 +110,52 @@ icons: ## Regenerate build/darwin/icons.icns from build/appicon.png
 	@# Only the .icns: a Liquid Glass Assets.car needs actool from full Xcode.
 	cd build && $(WAILS) generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename "$$TMPDIR/dayplan-icon.ico"
 
+##@ Android
+
+ANDROID     := android
+AAR         := $(ANDROID)/app/libs/dayplan-core.aar
+APK         := $(ANDROID)/app/build/outputs/apk/debug/app-debug.apk
+GRADLE      := cd $(ANDROID) && ./gradlew --console=plain
+# Instrumented tests annotated @Perf run only through android-perf (on the dayplan-spike AVD).
+PERF_ANNOTATION := dev.nacx.dayplan.Perf
+
+.PHONY: android-env
+android-env:
+	@missing=""; \
+	for v in JAVA_HOME ANDROID_HOME ANDROID_NDK_HOME; do \
+		eval "val=\$$$$v"; if [ -z "$$val" ] || [ ! -d "$$val" ]; then missing="$$missing $$v"; fi; \
+	done; \
+	if [ -n "$$missing" ]; then \
+		echo "android: set$$missing (see android/README.md), e.g."; \
+		echo '  export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"'; \
+		echo '  export ANDROID_HOME=~/Library/Android/sdk ANDROID_NDK_HOME=$$ANDROID_HOME/ndk/30.0.16248370'; \
+		exit 1; \
+	fi
+
+$(GOBIND): $(ROOT)tools/go.mod $(ROOT)tools/go.sum
+	go build -modfile=$(ROOT)tools/go.mod -o $(ROOT)bin/tools/ golang.org/x/mobile/cmd/gobind
+
+.PHONY: android-aar
+android-aar: android-env $(GOBIND) ## Build the Go core as an Android library (gomobile bind, arm64)
+	@# The macOS CGO flags exported above would reach the NDK's clang: drop them for the bind.
+	PATH="$(ROOT)bin/tools:$$PATH" env -u CGO_CFLAGS -u CGO_LDFLAGS -u MACOSX_DEPLOYMENT_TARGET \
+		$(GOMOBILE) bind -target=android/arm64 -androidapi 26 -trimpath -ldflags "-s -w" \
+		-javapkg dev.nacx.dayplan -o $(AAR) ./mobile/bridge
+
+.PHONY: android-apk
+android-apk: android-aar ## Assemble the debug APK
+	$(GRADLE) :app:assembleDebug
+
+.PHONY: android-test
+android-test: android-apk ## Run the bridge's Go tests, the Android unit tests and the APK checks
+	go test -race ./mobile/...
+	$(GRADLE) :app:testDebugUnitTest
+	@if [ -x $(ANDROID)/scripts/check-apk.sh ]; then $(ANDROID)/scripts/check-apk.sh $(APK); fi
+
+.PHONY: android-test-device
+android-test-device: android-aar ## Run the instrumented tests on a running emulator or device (not @Perf)
+	$(GRADLE) :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notAnnotation=$(PERF_ANNOTATION)
+
 ##@ Verify
 
 .PHONY: check
@@ -199,6 +247,7 @@ breaking: ## Fail on breaking API changes against origin/main
 .PHONY: clean
 clean: ## Remove build output
 	rm -rf $(BIN) $(UI)/dist $(E2E)/test-results $(E2E)/playwright-report
+	rm -rf $(ANDROID)/app/libs/*.aar $(ANDROID)/app/libs/*.jar $(ANDROID)/build $(ANDROID)/app/build
 
 .PHONY: help
 help: ## Show this help
