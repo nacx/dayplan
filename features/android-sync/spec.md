@@ -78,8 +78,8 @@ network, sync at battery-friendly moments, and show quietly when it last synced.
   - **Unpair**: confirmed in place (no modal dialog); unpairing stops sync, forgets the pairing, the
     device token and the sync key, cancels background runs, and keeps every local task. The screen then
     shows the unpaired state.
-  - When the local-network permission (where the platform requires one for NSD) is denied: a quiet
-    hint that the hub can't be found on the local network by itself, with a way to grant it.
+  - When local network access is denied (Android 17+ only): a quiet hint that dayplan can't reach
+    the Mac on this network and only tries addresses outside it (such as Tailscale), with Allow.
 - **Removed (unauthorized)**: "This device was removed from sync", with **Pair again**, which unpairs
   (keeping tasks) and shows the pairing choices.
 
@@ -109,8 +109,13 @@ network, sync at battery-friendly moments, and show quietly when it last synced.
   - worker unreachable or certificate mismatch (UNAVAILABLE): try on the same network as the hub;
   - already paired (FAILED_PRECONDITION).
   The pasted text is kept so the user can retry; a scanned link failure returns to the choices.
-- After the first successful pair, the local-network permission (only where the platform requires one
-  for NSD) is requested once. Denial doesn't undo the pairing.
+- **Local network access (Android 17+ only).** On Android 17 and later every connection to the local
+  network (LAN addresses, `.local` names, NSD) needs the `ACCESS_LOCAL_NETWORK` runtime permission. It
+  is requested when pairing starts (on Scan or Paste, before any join call), with a one-line reason
+  ("to reach dayplan on your Mac over Wi-Fi"). If denied, pairing still tries (a Tailscale address may
+  answer); if it then fails, the error says local network access is off, with Allow. On Android 16 and
+  earlier nothing is asked (the platform grants LAN access with INTERNET). It is never requested from
+  the background job. *(Amended at design: the platform gates all LAN traffic, not only NSD.)*
 - The device registers with the phone's model name (android-skeleton), "Android phone" if unknown.
 
 ### Discovery
@@ -123,14 +128,16 @@ network, sync at battery-friendly moments, and show quietly when it last synced.
   client's existing 3 s discovery window), and stops as soon as a matching service is resolved or the
   window ends. There is no browsing while idle, in the background between runs, or while unpaired.
 - An address found by NSD that works becomes the "last address that worked" for the next attempt.
-- Without the local-network permission, or with no Wi-Fi, the NSD step finds nothing and the attempt
-  goes on with the link's addresses.
+- Without local network access (Android 17+, denied or revoked), no LAN address can be reached (last
+  address, NSD, the link's LAN and `.local` addresses); the attempt still tries the other addresses
+  (Tailscale). With no Wi-Fi, NSD finds nothing and the attempt goes on with the link's addresses.
 
 ### Triggers
 - **Foreground**: when the app comes to the foreground while paired, sync starts: one pass right away,
   then live while the app stays in the foreground (the Go loop with its Watch stream; local writes are
   pushed a couple of seconds after they happen). When the app leaves the foreground, the live loop and
-  its Watch stream stop within a few seconds; an in-flight push of local writes is allowed to finish.
+  its Watch stream stop within a few seconds; work in flight is cancelled and retried at the next
+  trigger (sync is idempotent). *(Amended at design: the sync client's Stop cancels, it doesn't drain.)*
 - **Background**: while paired, a periodic WorkManager job runs about every 15 minutes (the platform
   minimum, subject to Doze/standby batching) with a "connected network" constraint. Each run does one
   pass and ends; it gives up after at most 60 s. It doesn't run a pass while the app is in the
@@ -298,12 +305,13 @@ reachable from the emulator (Android side); design decides the harness.
   Then the screen shows the unpaired state, the header invites to set up sync, every task remains on
   Today, no further sync request or job run happens, and the pairing, token and key are gone (a new
   pairing link is needed to sync again). Cancelling the confirmation changes nothing.
-- **AC-28** Local-network permission asked once, after pairing
-  Given a platform version that requires a runtime permission for NSD
-  When the phone pairs successfully for the first time
-  Then the permission is requested once (never before pairing, never from the background job); if
-  denied, the phone stays paired, syncs through the link's addresses, and the sync screen shows the
-  hint with a way to grant it. On a platform that requires no permission, nothing is asked.
+- **AC-28** Local network access asked when pairing starts *(amended at design)*
+  Given Android 17 or later and no local network access granted
+  When the user taps Scan QR code or Paste link
+  Then `ACCESS_LOCAL_NETWORK` is requested before any join call (never from the background job); if
+  denied and the join then fails as unreachable, the error says local network access is off and offers
+  Allow; a paired phone without the permission shows the hint with Allow on the sync screen and keeps
+  trying non-local addresses. On Android 16 or earlier nothing is requested.
 - **AC-29** Opening never waits on sync
   Given a paired phone whose worker is unreachable (connections hang)
   When the app is opened
@@ -324,7 +332,7 @@ reachable from the emulator (Android side); design decides the harness.
 | Link opened while paired | refuse, unpair first | AC-9 |
 | Setup link | phone becomes first device with a new key | AC-10 |
 | Camera denied / permanently denied | paste fallback (+ settings) | AC-6 |
-| Local-network permission denied | stays paired, link addresses only, hint | AC-28 |
+| Local network access denied (Android 17+) | pairing over LAN fails with Allow; paired: non-local addresses only, hint | AC-28 |
 | Hub address changed | NSD by fingerprint | AC-12 |
 | Another worker on the LAN | ignored by fingerprint | AC-13 |
 | Off home network | quiet offline, retried at the next trigger | AC-21, AC-23 |
@@ -350,8 +358,9 @@ None. Deferred: Keystore wrapping of secrets (feature 17); battery measurement o
 - If design needs a bridge addition (the NSD discoverer seam into the Go client), it is additive to
   the gomobile API; no proto change is expected (if one is added it is additive, `make breaking
   BREAKING_BASE=origin/mobile`).
-- New Android permissions: camera (runtime, on Scan only), network state (normal), and whatever the
-  current platform requires for NSD/local network (runtime where required, after pairing). No
+- New Android permissions: camera (runtime, on Scan only), network state (normal), and
+  `ACCESS_LOCAL_NETWORK` (runtime on Android 17+, requested when pairing starts; on Android ≤ 16 the
+  platform grants LAN access with INTERNET and nothing is requested). No
   POST_NOTIFICATIONS. New dependencies must not pull Google Play services (ADR 0030).
 - The debug seed is removed; manual testing pairs with a Mac or a test worker (README updated).
 

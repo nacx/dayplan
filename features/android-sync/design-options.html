@@ -1,0 +1,480 @@
+<title>Android Sync Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600&family=Roboto+Mono:wght@400&display=swap">
+<style>
+/* Layout: a control strip, then three phone frames (360 x 740 dp) side by side, stacked when narrow, each with its trade-offs. Colors are the app's tokens.css values (android ui/theme/Color.kt). */
+:root {
+  --font: Roboto, system-ui, -apple-system, sans-serif;
+  --mono: "Roboto Mono", ui-monospace, monospace;
+  --page: #e9e9ec; --page-text: #27272a;
+  --bg: #f4f4f5; --surface: #ffffff; --chip: rgb(0 0 0 / 5%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --on-accent: #ffffff; --done-check: #c55e3c;
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --link-blocked: #e11d48; --error: #c4322b; --error-bg: rgb(196 50 43 / 8%); --sync-ok: #3f8f5a;
+  --scrim: rgb(0 0 0 / 0%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --frame: #1c1c1f; --viewfinder: #0b0b0c;
+  --motion: 200ms;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0c0c0e; --page-text: #d4d4d8;
+    --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --link-blocked: #fb7185; --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --sync-ok: #6cc08b;
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --frame: #3a3a40; --viewfinder: #050506;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0c0c0e; --page-text: #d4d4d8;
+  --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --link-blocked: #fb7185; --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --sync-ok: #6cc08b;
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --frame: #3a3a40; --viewfinder: #050506;
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
+:root.reduced { --motion: 0ms; }
+
+body { background: var(--page); color: var(--page-text); font-family: var(--font); }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; max-width: 1260px; margin: 0 auto; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; text-wrap: balance; }
+.lede { margin: 0 0 14px; color: var(--text-muted); max-width: 78ch; line-height: 1.5; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.controls .lbl { font: 500 12px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin-right: 2px; }
+.controls button, .controls select { font: 500 13px var(--font); border: 1px solid var(--separator); background: var(--surface); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.controls button:focus-visible, .controls select:focus-visible, .phone button:focus-visible, .phone textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.log { font: 12px var(--mono); color: var(--text-muted); min-height: 1.4em; margin: 6px 0 18px; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 28px; align-items: start; }
+.option { display: grid; gap: 12px; justify-items: center; min-width: 0; }
+.option h2 { font-size: 15px; font-weight: 600; margin: 0; justify-self: stretch; }
+.option h2 span { color: var(--text-muted); font-weight: 400; }
+.notes { justify-self: stretch; font-size: 13px; line-height: 1.5; }
+.notes ul { margin: 4px 0 0; padding-left: 18px; }
+.notes b { font-weight: 600; }
+
+/* The phone */
+.phone { width: 360px; max-width: 100%; height: 740px; border: 10px solid var(--frame); border-radius: 36px; background: var(--bg); color: var(--text); overflow: hidden; display: flex; flex-direction: column; font-size: 16px; position: relative; }
+.status-bar { height: 28px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font: 500 12px var(--font); }
+.scroll { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; min-height: 0; }
+.phone button { all: unset; cursor: pointer; box-sizing: border-box; }
+.phone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.gesture { height: 18px; flex: none; display: grid; place-items: center; }
+.gesture::after { content: ""; width: 110px; height: 4px; border-radius: 2px; background: var(--text-faint); opacity: .6; }
+
+/* Today (Desk list, android-today option A) */
+.head { padding: 18px 20px 10px; }
+.date-row { display: flex; align-items: center; gap: 8px; }
+.date { font-size: 26px; font-weight: 500; letter-spacing: -.01em; flex: 1; min-width: 0; }
+.counts { font-size: 14px; color: var(--text-muted); margin-top: 4px; display: flex; gap: 6px; align-items: center; min-height: 32px; }
+.counts u { text-decoration-color: var(--text-faint); text-underline-offset: 3px; }
+.list { background: var(--surface); margin: 0 12px 16px; border-radius: 14px; box-shadow: var(--card-shadow); overflow: hidden; }
+.row { display: grid; grid-template-columns: 20px 9px 1fr; column-gap: 12px; align-items: center; padding: 0 14px; min-height: 52px; border-top: 1px solid var(--separator); }
+.row:first-child { border-top: 0; }
+.row .title { line-height: 1.35; padding-block: 9px; }
+.check { width: 20px; height: 20px; box-sizing: border-box; border: 1.5px solid var(--text-faint); border-radius: 6px; }
+.check.doing { border: 2px solid var(--accent); display: grid; place-items: center; }
+.check.doing::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.pd { width: 9px; height: 9px; border-radius: 50%; }
+.pd[data-p="0"] { box-shadow: inset 0 0 0 1.5px var(--text-faint); opacity: .55; }
+.pd[data-p="1"] { background: var(--priority-low); } .pd[data-p="2"] { background: var(--priority-med); } .pd[data-p="3"] { background: var(--priority-high); }
+.row.new { animation: flash 1s ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
+:root.reduced .row.new { animation: none; }
+.empty { color: var(--text-muted); padding: 32px 24px; text-align: center; font-size: 15px; }
+
+/* Shared sync pieces */
+.tone { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.tone.ok { background: var(--sync-ok); } .tone.warn { background: var(--priority-med); } .tone.error { background: var(--error); } .tone.off { background: var(--text-faint); }
+.mark { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--error); box-shadow: 0 0 0 2px var(--bg); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 10px; font: 500 14px var(--font); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.tonal { background: var(--chip); color: var(--text); }
+.btn.danger { background: var(--error); color: var(--surface); }
+.btn.text { color: var(--accent); padding: 0 8px; }
+.btn[aria-disabled="true"] { opacity: .5; cursor: default; }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; box-sizing: border-box; }
+@keyframes spin { to { transform: rotate(360deg); } }
+:root.reduced .spin { animation-duration: 3s; }
+.field-label { font-size: 13px; color: var(--text-muted); }
+textarea.link { width: 100%; box-sizing: border-box; font: 12.5px/1.45 var(--mono); color: var(--text); background: var(--bg); border: 0; box-shadow: inset 0 0 0 1px var(--separator); border-radius: 8px; padding: 10px; resize: none; min-height: 84px; overflow-wrap: anywhere; }
+.surface textarea.link, .sheet textarea.link { background: var(--bg); }
+textarea.link[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--error); }
+.help { font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+.help.err { color: var(--error); }
+.addr { font: 12px var(--mono); color: var(--text-muted); }
+.vf { position: relative; background: var(--viewfinder); border-radius: 16px; overflow: hidden; aspect-ratio: 1; display: grid; place-items: center; max-width: 100%; }
+.vf .qr { width: 46%; aspect-ratio: 1; opacity: .18; background:
+  conic-gradient(from 90deg at 2px 2px, #fff 90deg, transparent 0) 0 0/14px 14px; border-radius: 4px; }
+.vf .frame { position: absolute; inset: 18%; border-radius: 14px; box-shadow: 0 0 0 999px rgb(0 0 0 / 35%); }
+.vf .frame::before, .vf .frame::after { content: ""; position: absolute; inset: 0; border: 3px solid #fff; border-radius: 14px; clip-path: polygon(0 0, 22% 0, 22% 3px, 3px 3px, 3px 22%, 0 22%, 0 78%, 3px 78%, 3px calc(100% - 3px), 22% calc(100% - 3px), 22% 100%, 78% 100%, 78% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 78%, 100% 78%, 100% 22%, calc(100% - 3px) 22%, calc(100% - 3px) 3px, 78% 3px, 78% 0, 100% 0, 100% 100%, 0 100%); }
+.vf .line { position: absolute; left: 20%; right: 20%; height: 2px; background: var(--accent); top: 20%; animation: scan 2.2s ease-in-out infinite alternate; box-shadow: 0 0 12px var(--accent); }
+@keyframes scan { to { top: 80%; } }
+:root.reduced .vf .line { animation: none; top: 50%; }
+.vf .hint { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; color: #fff; font-size: 12.5px; opacity: .85; }
+.vf .toast { position: absolute; top: 10px; left: 10px; right: 10px; background: rgb(20 20 22 / 88%); color: #fff; font-size: 12.5px; border-radius: 8px; padding: 8px 10px; }
+.proto { font: 500 11px var(--mono); color: var(--text-faint); text-transform: uppercase; letter-spacing: .05em; }
+.protorow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.protorow button { font: 500 12px var(--font); padding: 6px 10px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--separator); color: var(--text-muted); }
+.confirm { background: var(--error-bg); border-radius: 12px; padding: 12px; display: grid; gap: 10px; font-size: 14px; line-height: 1.4; }
+.confirm b { font-weight: 600; }
+.confirm .acts { display: flex; gap: 8px; justify-content: flex-end; }
+.lan { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+.lan svg { color: var(--priority-med); margin-top: 1px; }
+
+/* ---------- Option A: Corner glyph + sync page ---------- */
+.A .entry { position: relative; width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; color: var(--text-muted); margin-right: -10px; }
+.A .entry svg { width: 20px; height: 20px; }
+.A .entry.unpaired, .A .entry.off { color: var(--text-faint); }
+.A .entry.ok { color: var(--sync-ok); } .A .entry.warn { color: var(--priority-med); } .A .entry.error { color: var(--error); }
+.A .appbar { display: flex; align-items: center; gap: 4px; padding: 4px 8px; height: 56px; flex: none; }
+.A .appbar button { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 24px; }
+.A .appbar h3 { margin: 0; font: 500 20px var(--font); }
+.A .page { padding: 4px 20px 20px; display: grid; gap: 16px; align-content: start; }
+.A .stat { display: flex; gap: 10px; align-items: flex-start; }
+.A .stat .tone { margin-top: 8px; }
+.A .stat .l { font-size: 17px; line-height: 1.35; }
+.A .stat .l.error { color: var(--error); }
+.A .stat .m { font-size: 13.5px; color: var(--text-muted); margin-top: 2px; line-height: 1.4; }
+.A .group { background: var(--surface); border-radius: 14px; box-shadow: var(--card-shadow); overflow: hidden; }
+.A .item { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 0 16px; width: 100%; border-top: 1px solid var(--separator); font-size: 15.5px; }
+.A .item:first-child { border-top: 0; }
+.A .item .ic { color: var(--accent); display: grid; }
+.A .item .ic svg { width: 20px; height: 20px; }
+.A .item .tx { flex: 1; display: grid; gap: 2px; }
+.A .item .tx small { color: var(--text-muted); font-size: 13px; }
+.A .item .chev { color: var(--text-faint); }
+.A .item.danger { color: var(--error); }
+.A .item.danger .ic { color: var(--error); }
+.A .intro { font-size: 15px; line-height: 1.5; color: var(--text-muted); margin: 0; }
+
+/* ---------- Option B: Status line + spacious page ---------- */
+.B .syncline { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--text-muted); min-height: 36px; margin: 2px 0 -4px; padding-right: 8px; }
+.B .syncline.error { color: var(--error); font-weight: 500; }
+.B .syncline.invite { color: var(--accent); }
+.B .syncline svg { width: 15px; height: 15px; }
+.B .syncline .chev { width: 13px; height: 13px; color: var(--text-faint); }
+.B .top { display: flex; justify-content: space-between; align-items: center; padding: 18px 12px 0 20px; }
+.B .top h3 { margin: 0; font: 500 26px var(--font); letter-spacing: -.01em; }
+.B .top button { width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; color: var(--text-muted); }
+.B .page { padding: 14px 16px 20px; display: grid; gap: 14px; align-content: start; }
+.B .hero { background: var(--surface); border-radius: 18px; box-shadow: var(--card-shadow); padding: 22px 20px; display: grid; gap: 14px; }
+.B .hero .big { font-size: 22px; font-weight: 500; line-height: 1.25; letter-spacing: -.01em; }
+.B .hero .big.error { color: var(--error); }
+.B .hero .m { font-size: 14px; color: var(--text-muted); line-height: 1.45; }
+.B .hero .ring { width: 56px; height: 56px; border-radius: 28px; display: grid; place-items: center; }
+.B .hero .ring svg { width: 26px; height: 26px; }
+.B .ring.ok { background: color-mix(in srgb, var(--sync-ok) 14%, transparent); color: var(--sync-ok); }
+.B .ring.warn { background: color-mix(in srgb, var(--priority-med) 16%, transparent); color: var(--priority-med); }
+.B .ring.error { background: var(--error-bg); color: var(--error); }
+.B .ring.off { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.B .wide { width: 100%; min-height: 48px; border-radius: 12px; font-size: 15px; }
+.B .foot { display: grid; justify-items: center; gap: 8px; padding-top: 6px; }
+.B .unpair { color: var(--text-muted); font-size: 14px; min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; }
+
+/* ---------- Option C: Bottom strip that grows in place ---------- */
+.C .today { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.C .strip { flex: none; background: var(--surface); box-shadow: 0 -1px 0 var(--separator); display: flex; flex-direction: column; transition: max-height var(--motion) cubic-bezier(.2,0,0,1); max-height: 56px; overflow: hidden; }
+.C .strip.open { max-height: 520px; }
+.C .bar { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 12px 0 20px; width: 100%; font-size: 14px; color: var(--text-muted); position: relative; }
+.C .bar .gl { position: relative; display: grid; }
+.C .bar .gl svg { width: 18px; height: 18px; }
+.C .bar .gl .mark { top: -3px; right: -4px; box-shadow: 0 0 0 2px var(--surface); }
+.C .bar .t { flex: 1; text-align: left; }
+.C .bar .t.error { color: var(--error); font-weight: 500; }
+.C .bar .t.invite { color: var(--accent); }
+.C .bar .up { color: var(--text-faint); transition: transform var(--motion); }
+.C .strip.open .bar .up { transform: rotate(180deg); }
+.C .panel { padding: 0 20px 16px; display: grid; gap: 14px; overflow-y: auto; }
+.C .panel .m { font-size: 13.5px; color: var(--text-muted); line-height: 1.4; margin-top: -8px; }
+.C .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.C .vf { width: 220px; justify-self: center; }
+.C .chooser { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.C .choice { display: grid; gap: 6px; justify-items: start; padding: 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--separator); font-size: 14px; font-weight: 500; }
+.C .choice svg { color: var(--accent); width: 20px; height: 20px; }
+.C .choice small { font-weight: 400; color: var(--text-muted); font-size: 12.5px; line-height: 1.35; }
+</style>
+
+<div class="wrap">
+  <h1>Android sync: three visual options</h1>
+  <p class="lede">Today (option A "Desk list", as shipped) with a sync entry, and the sync screen behind it, at 360 × 740 dp with the app's tokens. Tap the sync entry on any phone. Pairing, Sync now and Unpair work, and each phone keeps its own navigation. The sync status is shared, so pairing on one phone pairs all three. The status buttons below jump straight to a state, and "Next pair result" picks how the next Pair ends. Buttons marked <span class="proto">prototype</span> stand in for the camera.</p>
+  <div class="controls" role="group" aria-label="Sync state">
+    <span class="lbl">Status</span>
+    <button data-st="unpaired">Unpaired</button>
+    <button data-st="synced">Synced</button>
+    <button data-st="pending">3 waiting</button>
+    <button data-st="offline">Offline 2 h</button>
+    <button data-st="attention">Failing &gt; 1 day</button>
+    <button data-st="removed">Removed</button>
+  </div>
+  <div class="controls" role="group" aria-label="Prototype controls">
+    <span class="lbl">Try</span>
+    <button id="deeplink">Open a dayplan:// link</button>
+    <button id="lan" aria-pressed="false">Local network denied</button>
+    <select id="next" aria-label="Next pair result">
+      <option value="ok">Next pair: succeeds</option>
+      <option value="used">Next pair: code used</option>
+      <option value="unreach">Next pair: hub unreachable</option>
+    </select>
+    <button id="th-system" aria-pressed="true">System</button>
+    <button id="th-light" aria-pressed="false">Light</button>
+    <button id="th-dark" aria-pressed="false">Dark</button>
+    <button id="rm" aria-pressed="false">Reduced motion</button>
+  </div>
+  <div class="log" id="log" aria-live="polite"></div>
+  <div class="options">
+    <section class="option">
+      <h2>A · Corner glyph <span>(Mac's sync button, a full sync page)</span></h2>
+      <div class="phone A" id="pA"></div>
+      <div class="notes">
+        <b>What it is:</b> a 48 dp sync glyph at the end of the date row, the same two-arrow glyph as the Mac's corner button, with the same red attention dot. The status text lives only on the sync page, which opens full screen with a back arrow. The page is a grouped list: status first, then "Sync now" and "Unpair" rows. Unpaired, it offers two rows, Scan QR code and Paste link.
+        <ul>
+          <li><b>+</b> The header stays as quiet as today. The glyph matches the Mac, so one learned mark works on both devices.</li>
+          <li><b>+</b> A full page has room for the viewfinder, the paste field and errors. Android back works naturally.</li>
+          <li><b>−</b> "Last synced" takes a tap to see. Only the attention dot shows without opening the page.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>B · Status line <span>(a quiet line under the counts, a spacious page)</span></h2>
+      <div class="phone B" id="pB"></div>
+      <div class="notes">
+        <b>What it is:</b> a third header line under the counts reads "Synced 5 min ago". It turns orange as "Set up sync" when unpaired and red as "Not synced since Dec 18" when attention is needed. It opens a roomy page with a large status card and full-width buttons, and Unpair sits as a quiet text button at the bottom.
+        <ul>
+          <li><b>+</b> Freshness is visible at a glance, with no tap. Every state reads as words, which also suits TalkBack.</li>
+          <li><b>+</b> Large thumb targets. The page reads as a mobile settings screen.</li>
+          <li><b>−</b> The header grows by one line (about 36 dp less list). The text stays even when nothing is wrong, which is less minimal than A.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>C · Bottom strip <span>(status at the thumb, grows in place)</span></h2>
+      <div class="phone C" id="pC"></div>
+      <div class="notes">
+        <b>What it is:</b> a slim strip at the bottom of Today shows the glyph and the status line. Tapping it grows the strip upward in place. The list shrinks but stays visible, with no page change and no scrim. Pairing, the viewfinder, Sync now and the unpair confirmation all happen inside the grown strip. Back or a tap on the strip shrinks it.
+        <ul>
+          <li><b>+</b> Thumb-reachable, and closest to the in-place tenet: you never leave Today, so you watch tasks arrive while you pair.</li>
+          <li><b>+</b> Status is always visible, like B, but out of the header.</li>
+          <li><b>−</b> Costs 56 dp at the bottom permanently. The viewfinder is small (220 dp). Mixing list and panel in one screen is the most new UI to build and test.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  const G = {
+    sync: '<path d="M2.8 6.2A5.4 5.4 0 0 1 12.6 4.6"/><path d="M12.9 2.2v2.6h-2.6"/><path d="M13.2 9.8A5.4 5.4 0 0 1 3.4 11.4"/><path d="M3.1 13.8v-2.6h2.6"/>',
+    link: '<path d="M6.6 9.4 9.4 6.6"/><path d="M7.3 4.3 8.6 3a2.6 2.6 0 0 1 3.7 3.7l-1.3 1.3"/><path d="M8.7 11.7 7.4 13a2.6 2.6 0 0 1-3.7-3.7L5 8"/>',
+    qr: '<rect x="2.5" y="2.5" width="4" height="4" rx=".6"/><rect x="9.5" y="2.5" width="4" height="4" rx=".6"/><rect x="2.5" y="9.5" width="4" height="4" rx=".6"/><path d="M9.5 9.5h1.5v1.5M13.5 9.5v1M9.5 13.5h4v-1.5"/>',
+    back: '<path d="M10 3.5 5.5 8l4.5 4.5"/>',
+    chev: '<path d="M6 3.5 10.5 8 6 12.5"/>',
+    up: '<path d="M3.5 10 8 5.5l4.5 4.5"/>',
+    close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+    unlink: '<path d="M7.3 4.3 8.6 3a2.6 2.6 0 0 1 3.7 3.7l-1.3 1.3"/><path d="M8.7 11.7 7.4 13a2.6 2.6 0 0 1-3.7-3.7L5 8"/><path d="M2.5 2.5l2 2M13.5 13.5l-2-2"/>',
+    wifi: '<path d="M2 6.2a8.5 8.5 0 0 1 12 0"/><path d="M4.2 8.6a5.3 5.3 0 0 1 7.6 0"/><path d="M6.5 11a2 2 0 0 1 3 0"/>',
+  };
+  const svg = (k, vb = 16) => `<svg viewBox="0 0 ${vb} ${vb}" aria-hidden="true">${G[k]}</svg>`;
+  const LINK = "dayplan://pair?v=1&f=q3V8xPZ0mJ0p4tN2s9fE1wQ7kYbX6cRaLhUoDgTiWn8&c=K7QF2M9XRTA4VB3HJ6PCWN5DZE&k=Zp9QwX3vB7nT0sL4yH8cF2dK6mR1aJ5uE9gV3iO7tNs&a=192.168.1.20&a=nacx-mac.local&a=100.88.4.12";
+  const ADDRS = "192.168.1.20 · nacx-mac.local · 100.88.4.12";
+
+  const S = { state: "unpaired", pending: 0, lastMin: 5, lan: false, syncing: false };
+  let tasks = [
+    { t: "Write the sync design review", s: "doing", p: 3 },
+    { t: "Review Pau's pull request on pairing", s: "todo", p: 1 },
+    { t: "Water the plants", s: "todo", p: 0 },
+  ];
+  const macTasks = [
+    { t: "Renew passport", s: "todo", p: 3, n: 1 },
+    { t: "Reply to Marta about the Q1 budget", s: "todo", p: 2, n: 1 },
+    { t: "Plan the weekend trip", s: "todo", p: 1, n: 1 },
+  ];
+  const nav = { A: fresh(), B: fresh(), C: fresh() };
+  function fresh() { return { screen: "today", mode: null, text: "", err: "", joining: false, confirm: false, toast: "", fromLink: false, linkPaired: false }; }
+
+  const paired = () => S.state !== "unpaired";
+  function status() {
+    switch (S.state) {
+      case "unpaired": return { line: "Set up sync", meta: "Keep this phone's tasks in step with your Mac.", tone: "off" };
+      case "synced": return { line: S.lastMin < 1 ? "Synced just now" : `Synced ${S.lastMin} min ago`, meta: S.pending ? `${S.pending} changes waiting` : "", tone: "ok" };
+      case "offline": return { line: "Offline · last synced 2 h ago", meta: "Changes are kept and sync when the hub is back.", tone: "warn" };
+      case "attention": return { line: "Not synced since Dec 18", meta: "Couldn't reach the hub.", tone: "error", attention: true };
+      case "removed": return { line: "This device was removed from sync", meta: "Pair again with a new code from your Mac.", tone: "error", attention: true };
+    }
+  }
+  const short = () => { const s = status(); return S.state === "unpaired" ? "Set up sync" : s.line; };
+  const entryLabel = () => { const s = status(); return `Sync: ${s.line}${s.attention ? ", needs attention" : ""}`; };
+
+  function todayBody(extraHead = "") {
+    const open = tasks.filter((x) => x.s !== "doing").length, doing = tasks.filter((x) => x.s === "doing").length;
+    const rows = tasks.map((x) => `<div class="row${x.n ? " new" : ""}"><span class="check ${x.s}"></span><span class="pd" data-p="${x.p}"></span><span class="title">${x.t}</span></div>`).join("");
+    return { counts: `<div class="counts">${open} open · ${doing} in progress · <u>0 done</u></div>${extraHead}`, list: `<div class="list">${rows}</div>` };
+  }
+
+  /* ----- pairing pieces shared by the three layouts ----- */
+  function viewfinder(k) {
+    const n = nav[k];
+    return `<div class="vf">${n.toast ? `<div class="toast" role="status">${n.toast}</div>` : ""}<div class="qr"></div><div class="frame"></div><div class="line"></div><div class="hint">Point at the QR code on your Mac</div></div>
+      <div class="protorow"><span class="proto">prototype</span><button data-act="scan-ok" data-k="${k}">Scan the Mac's QR</button><button data-act="scan-bad" data-k="${k}">Scan another QR</button></div>`;
+  }
+  function pasteField(k) {
+    const n = nav[k];
+    const addr = n.fromLink && n.text ? `<div class="addr">Hub: ${ADDRS}</div>` : "";
+    return `<label class="field-label" for="ta-${k}">Pairing link</label>
+      <textarea class="link" id="ta-${k}" data-k="${k}" rows="3" placeholder="dayplan://pair?…" aria-invalid="${!!n.err}" aria-describedby="h-${k}">${n.text}</textarea>${addr}
+      <div class="help${n.err ? " err" : ""}" id="h-${k}" ${n.err ? 'role="alert"' : ""}>${n.err || (n.fromLink ? "Opened from a link. Check the hub, then pair." : "On your Mac: Sync › Pair a device › Copy, then paste it here.")}</div>`;
+  }
+  const pairBtn = (k, cls = "btn primary") => { const n = nav[k]; const dis = !n.text.trim() || n.joining; return `<button class="${cls}" data-act="pair" data-k="${k}" aria-disabled="${dis}">${n.joining ? '<span class="spin"></span>Pairing…' : "Pair"}</button>`; };
+  const syncNowLabel = () => (S.syncing ? '<span class="spin"></span>Syncing…' : "Sync now");
+  const lanHint = () => S.lan && paired() && S.state !== "removed" ? `<div class="lan">${svg("wifi")}<span>dayplan can't look for your Mac on this network, so it only tries the addresses from the pairing link. <button class="btn text" data-act="lan-grant" style="min-height:32px;padding:0">Allow</button></span></div>` : "";
+  const confirmBox = (k) => `<div class="confirm" role="group" aria-label="Unpair"><div><b>Unpair this phone?</b> It stops syncing and forgets the hub and the sync key. Your tasks stay on this phone.</div><div class="acts"><button class="btn tonal" data-act="unpair-cancel" data-k="${k}">Cancel</button><button class="btn danger" data-act="unpair-yes" data-k="${k}">Unpair</button></div></div>`;
+  const alreadyPaired = (k) => nav[k].linkPaired ? `<div class="help err" role="alert">This phone is already paired. Unpair it first to pair with another hub.</div>` : "";
+
+  /* ----- Option A ----- */
+  function A() {
+    const n = nav.A, s = status();
+    if (n.screen === "today") {
+      const b = todayBody();
+      return `<div class="scroll"><div class="head"><div class="date-row"><div class="date">Sun, Dec 20</div>
+        <button class="entry ${paired() ? s.tone : "unpaired"}" data-act="open" data-k="A" aria-label="${entryLabel()}">${svg("sync")}${s.attention ? '<span class="mark"></span>' : ""}</button></div>${b.counts}</div>${b.list}</div>`;
+    }
+    let body = "";
+    if (n.mode === "scan") body = `${viewfinder("A")}<button class="btn tonal" data-act="mode" data-m="" data-k="A">Cancel</button>`;
+    else if (n.mode === "paste") body = `${pasteField("A")}<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn tonal" data-act="mode" data-m="" data-k="A">Cancel</button>${pairBtn("A")}</div>`;
+    else if (!paired()) body = `<p class="intro">Pair this phone with the dayplan hub on your Mac to keep your tasks in step.</p>
+      <div class="group"><button class="item" data-act="mode" data-m="scan" data-k="A"><span class="ic">${svg("qr")}</span><span class="tx">Scan QR code<small>Sync › Pair a device on your Mac</small></span><span class="chev">${svg("chev")}</span></button>
+      <button class="item" data-act="mode" data-m="paste" data-k="A"><span class="ic">${svg("link")}</span><span class="tx">Paste link<small>The link shown under the QR code</small></span><span class="chev">${svg("chev")}</span></button></div>`;
+    else if (S.state === "removed") body = `${stat()}<button class="btn primary" data-act="again" data-k="A">Pair again</button>`;
+    else body = `${alreadyPaired("A")}${stat()}${lanHint()}<div class="group"><button class="item" data-act="now"><span class="ic">${svg("sync")}</span><span class="tx">${syncNowLabel()}</span></button>
+      ${n.confirm ? "" : `<button class="item danger" data-act="unpair" data-k="A"><span class="ic">${svg("unlink")}</span><span class="tx">Unpair…</span></button>`}</div>${n.confirm ? confirmBox("A") : ""}`;
+    function stat() { return `<div class="stat" role="status"><span class="tone ${s.tone}"></span><div><div class="l ${s.tone === "error" ? "error" : ""}">${s.line}</div>${s.meta ? `<div class="m">${s.meta}</div>` : ""}</div></div>`; }
+    return `<div class="appbar"><button data-act="back" data-k="A" aria-label="Back">${svg("back")}</button><h3>${n.mode === "scan" ? "Scan QR code" : n.mode === "paste" ? "Paste link" : "Sync"}</h3></div><div class="scroll"><div class="page">${body}</div></div>`;
+  }
+
+  /* ----- Option B ----- */
+  function B() {
+    const n = nav.B, s = status();
+    if (n.screen === "today") {
+      const cls = !paired() ? "invite" : s.attention ? "error" : "";
+      const lead = !paired() ? svg("sync") : `<span class="tone ${s.tone}"></span>`;
+      const line = `<button class="syncline ${cls}" data-act="open" data-k="B" aria-label="${entryLabel()}">${lead}<span>${short()}</span>${svg("chev")}</button>`;
+      const b = todayBody(line);
+      return `<div class="scroll"><div class="head"><div class="date">Sun, Dec 20</div>${b.counts}</div>${b.list}</div>`;
+    }
+    let body = "";
+    const ring = (tone, g = "sync") => `<div class="ring ${tone}">${svg(g)}</div>`;
+    if (n.mode === "scan") body = `<div class="hero">${viewfinder("B")}</div><button class="btn tonal wide" data-act="mode" data-m="" data-k="B">Cancel</button>`;
+    else if (n.mode === "paste") body = `<div class="hero">${pasteField("B")}</div>${pairBtn("B", "btn primary wide")}<button class="btn tonal wide" data-act="mode" data-m="" data-k="B">Cancel</button>`;
+    else if (!paired()) body = `<div class="hero">${ring("off", "qr")}<div class="big">Sync with your Mac</div><div class="m">On your Mac, open Sync › Pair a device, then scan the code it shows.</div></div>
+      <button class="btn primary wide" data-act="mode" data-m="scan" data-k="B">${svg("qr")}Scan QR code</button><button class="btn text" data-act="mode" data-m="paste" data-k="B" style="justify-self:center">Paste a link instead</button>`;
+    else if (S.state === "removed") body = `<div class="hero" role="status">${ring("error")}<div class="big error">${s.line}</div><div class="m">${s.meta}</div></div><button class="btn primary wide" data-act="again" data-k="B">Pair again</button>`;
+    else body = `${alreadyPaired("B")}<div class="hero" role="status">${ring(s.tone)}<div class="big ${s.tone === "error" ? "error" : ""}">${s.line}</div>${s.meta ? `<div class="m">${s.meta}</div>` : ""}</div>${lanHint()}
+      <button class="btn tonal wide" data-act="now">${syncNowLabel()}</button>
+      <div class="foot">${n.confirm ? confirmBox("B") : `<button class="unpair" data-act="unpair" data-k="B">Unpair this phone</button>`}</div>`;
+    return `<div class="top"><h3>Sync</h3><button data-act="back" data-k="B" aria-label="Close">${svg("close")}</button></div><div class="scroll"><div class="page">${body}</div></div>`;
+  }
+
+  /* ----- Option C ----- */
+  function C() {
+    const n = nav.C, s = status(), open = n.screen === "sync";
+    const b = todayBody();
+    const cls = !paired() ? "invite" : s.attention ? "error" : "";
+    let panel = "";
+    if (n.mode === "scan") panel = `${viewfinder("C")}<div class="acts"><button class="btn tonal" data-act="mode" data-m="" data-k="C">Cancel</button></div>`;
+    else if (n.mode === "paste") panel = `${pasteField("C")}<div class="acts" style="justify-content:flex-end"><button class="btn tonal" data-act="mode" data-m="" data-k="C">Cancel</button>${pairBtn("C")}</div>`;
+    else if (!paired()) panel = `<div class="m">${s.meta}</div><div class="chooser"><button class="choice" data-act="mode" data-m="scan" data-k="C">${svg("qr")}Scan QR code<small>From Sync › Pair a device on your Mac</small></button><button class="choice" data-act="mode" data-m="paste" data-k="C">${svg("link")}Paste link<small>The link under the QR code</small></button></div>`;
+    else if (S.state === "removed") panel = `<div class="m">${s.meta}</div><div class="acts"><button class="btn primary" data-act="again" data-k="C">Pair again</button></div>`;
+    else panel = `${alreadyPaired("C")}${s.meta ? `<div class="m">${s.meta}</div>` : ""}${lanHint()}<div class="acts"><button class="btn tonal" data-act="now">${syncNowLabel()}</button>${n.confirm ? "" : `<button class="btn text" data-act="unpair" data-k="C" style="color:var(--text-muted)">Unpair…</button>`}</div>${n.confirm ? confirmBox("C") : ""}`;
+    return `<div class="today"><div class="scroll"><div class="head"><div class="date">Sun, Dec 20</div>${b.counts}</div>${b.list}</div></div>
+      <div class="strip${open ? " open" : ""}"><button class="bar" data-act="${open ? "back" : "open"}" data-k="C" aria-expanded="${open}" aria-label="${entryLabel()}"><span class="gl">${svg("sync")}${s.attention ? '<span class="mark"></span>' : ""}</span><span class="t ${cls}">${open && n.mode === "scan" ? "Scan QR code" : open && n.mode === "paste" ? "Paste link" : short()}</span><span class="up">${svg("up")}</span></button>
+      ${open ? `<div class="panel" role="status">${panel}</div>` : ""}</div>`;
+  }
+
+  const phones = { A: document.getElementById("pA"), B: document.getElementById("pB"), C: document.getElementById("pC") };
+  const R = { A, B, C };
+  function render() {
+    const f = document.activeElement && document.activeElement.id;
+    for (const k in phones) {
+      const sc = phones[k].querySelector(".scroll"); const y = sc ? sc.scrollTop : 0;
+      phones[k].innerHTML = `<div class="status-bar" aria-hidden="true"><span>13:50</span><span>● ▲ ▮</span></div>${R[k]()}<div class="gesture" aria-hidden="true"></div>`;
+      const sc2 = phones[k].querySelector(".scroll"); if (sc2) sc2.scrollTop = y;
+    }
+    if (f && f.startsWith("ta-")) { const el = document.getElementById(f); if (el) { el.focus(); el.selectionStart = el.selectionEnd = el.value.length; } }
+    for (const b of document.querySelectorAll("[data-st]")) b.setAttribute("aria-pressed", String(stKey() === b.dataset.st));
+    for (const x of tasks) delete x.n;
+  }
+  const stKey = () => (S.state === "synced" && S.pending ? "pending" : S.state);
+  const log = (m) => (document.getElementById("log").textContent = m);
+
+  function setState(st) {
+    S.pending = 0; S.lastMin = 5;
+    if (st === "pending") { S.state = "synced"; S.pending = 3; } else S.state = st;
+    if (paired() && tasks.length === 3) tasks = [...macTasks.map((x) => ({ ...x, n: 0 })), ...tasks];
+    if (!paired()) tasks = tasks.slice(-3);
+    for (const k in nav) { nav[k].mode = null; nav[k].confirm = false; nav[k].linkPaired = false; }
+  }
+  function pair(k) {
+    const n = nav[k], res = document.getElementById("next").value;
+    if (!n.text.trim() || n.joining) return;
+    if (!/^\s*dayplan:\/\/(pair|setup)\?/.test(n.text)) { n.err = "This isn't a dayplan pairing link. Copy it from Sync › Pair a device on your Mac."; render(); log("JoinWorker → INVALID_ARGUMENT"); return; }
+    n.joining = true; n.err = ""; render(); log("JoinWorker(link)…");
+    setTimeout(() => {
+      n.joining = false;
+      if (res === "used") { n.err = "This code expired or was already used. Ask for a new one on your Mac."; render(); log("JoinWorker → PERMISSION_DENIED"); return; }
+      if (res === "unreach") { n.err = "Couldn't reach the hub. Make sure this phone is on the same network as your Mac, then try again."; render(); log("JoinWorker → UNAVAILABLE"); return; }
+      paired_ok(k, "paste");
+    }, 900);
+  }
+  function paired_ok(k, via) {
+    S.state = "synced"; S.lastMin = 0; S.pending = 0;
+    for (const x in nav) Object.assign(nav[x], { mode: null, text: "", err: "", toast: "", fromLink: false, confirm: false, linkPaired: false });
+    render(); log(`paired via ${via}; first sync running…`);
+    setTimeout(() => { tasks = [...macTasks.map((x) => ({ ...x })), ...tasks.slice(-3)]; render(); log("first sync done: the Mac's tasks arrived, the phone's were pushed. (Then: ask for local network access once.)"); }, 700);
+  }
+
+  document.querySelector(".options").addEventListener("input", (e) => {
+    const k = e.target.dataset && e.target.dataset.k; if (!k) return;
+    nav[k].text = e.target.value; nav[k].err = "";
+    const btn = phones[k].querySelector('[data-act="pair"]'); if (btn) btn.setAttribute("aria-disabled", String(!nav[k].text.trim()));
+  });
+  document.querySelector(".options").addEventListener("click", (e) => {
+    const el = e.target.closest("[data-act]"); if (!el) return;
+    const k = el.dataset.k, n = k ? nav[k] : null, a = el.dataset.act;
+    if (a === "open") { n.screen = "sync"; n.mode = null; n.confirm = false; }
+    else if (a === "back") { if (n.mode) { n.mode = null; n.err = ""; } else { n.screen = "today"; n.confirm = false; n.linkPaired = false; } }
+    else if (a === "mode") { n.mode = el.dataset.m || null; n.err = ""; n.toast = ""; if (n.mode === "scan") log("camera permission requested (only now, on Scan)"); if (!n.mode) log(""); }
+    else if (a === "scan-ok") { log("QR read: dayplan://pair… → camera released, JoinWorker…"); return setTimeout(() => paired_ok(k, "scan"), 500); }
+    else if (a === "scan-bad") { n.toast = "This QR code isn't a dayplan pairing code."; log("QR read: https://example.com → ignored, still scanning"); }
+    else if (a === "pair") return pair(k);
+    else if (a === "now") { if (S.syncing) { log("a pass is already running: joined it"); return; } S.syncing = true; render(); log("Sync now: one pass (last address → NSD → link addresses)"); return setTimeout(() => { S.syncing = false; if (S.state !== "removed") { S.state = "synced"; S.lastMin = 0; S.pending = 0; } render(); log("pass done"); }, 1300); }
+    else if (a === "unpair") n.confirm = true;
+    else if (a === "unpair-cancel") n.confirm = false;
+    else if (a === "unpair-yes") { setState("unpaired"); log("ResetSync: unpaired, background job cancelled, tasks kept"); }
+    else if (a === "again") { setState("unpaired"); log("ResetSync, then the pairing choices"); }
+    else if (a === "lan-grant") { S.lan = false; document.getElementById("lan").setAttribute("aria-pressed", "false"); log("local network access granted: NSD can find the hub"); }
+    render();
+  });
+
+  for (const b of document.querySelectorAll("[data-st]")) b.onclick = () => { setState(b.dataset.st); render(); log(`status: ${b.textContent}`); };
+  document.getElementById("deeplink").onclick = () => {
+    for (const k in nav) { const n = nav[k]; n.screen = "sync"; n.confirm = false; if (paired()) { n.mode = null; n.linkPaired = true; } else { n.mode = "paste"; n.text = LINK; n.fromLink = true; n.err = ""; } }
+    render(); log(paired() ? "dayplan:// link opened while paired: refused, unpair first" : "dayplan:// link opened: filled in, waiting for Pair (a link never pairs by itself)");
+  };
+  document.getElementById("lan").onclick = (e) => { S.lan = !S.lan; e.currentTarget.setAttribute("aria-pressed", String(S.lan)); render(); };
+  const theme = (v) => { for (const id of ["th-system", "th-light", "th-dark"]) document.getElementById(id).setAttribute("aria-pressed", String(id === `th-${v}`)); if (v === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", v); };
+  for (const v of ["system", "light", "dark"]) document.getElementById(`th-${v}`).onclick = () => theme(v);
+  document.getElementById("rm").onclick = (e) => { const on = document.documentElement.classList.toggle("reduced"); e.currentTarget.setAttribute("aria-pressed", String(on)); };
+
+  render();
+})();
+</script>

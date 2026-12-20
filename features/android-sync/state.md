@@ -5,8 +5,8 @@ source: ADR 0030, android-skeleton settled (roadmap gap), mobile roadmap feature
 size: large
 max_rounds: 5
 mode: lean
-phase: design
-gates: { spec: approved, design: pending, plan: pending }
+phase: plan
+gates: { spec: approved, design: approved, plan: pending }
 branch: android-sync
 target: mobile
 base: 760e9e3a663ddbd34f271c1a07497e472289fd72
@@ -21,3 +21,5 @@ updated: 2026-12-20
 - 2026-12-20 spec: mode unset → lean (requested)
 - 2026-12-20 spec: spec approved (30 ACs, full format, size large)
 - 2026-12-20 design: started
+- 2026-12-20 design: approved (option A, glyph tinted by status; ADR 0040 claimed; critique 7 findings fixed)
+- 2026-12-20 plan: started

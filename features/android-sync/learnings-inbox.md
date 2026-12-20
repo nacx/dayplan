@@ -1,0 +1,4 @@
+- [design] [project] Android 17 (targetSdk 37) gates all LAN traffic (TCP to private addresses, .local, NSD) behind the ACCESS_LOCAL_NETWORK runtime permission, not only discovery; specs that touch the phone's network must say when it is requested — evidence: android-sync spec asked "after pairing", which can't pair over Wi-Fi; amended at design
+- [design] [project] syncctl.WatchStatus recomputes status every DefaultStatusPoll (1 s): long-lived subscribers (phone driver, Mac panel) pay a 1 s DB read while watching; scope status subscriptions to visibility — evidence: android-sync design critique ARCH-2
+- [design] [project] A pass lock shared by syncclient's loop and a one-shot SyncOnce must be ctx-aware (channel semaphore, not sync.Mutex), or Stop's ~1 s bound breaks — evidence: android-sync ARCH-1
+- [design] [project] architecture.md's bridge row must gain Open(..., nsd), SyncNow, ParseLink at learn time — evidence: android-sync design
