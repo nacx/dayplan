@@ -94,6 +94,13 @@ func TestPeer(t *testing.T) {
 		t.Errorf("/tasks = %q", got)
 	}
 
+	if n := get(t, http.MethodPost, ctl.URL+"/clear"); n != "1" {
+		t.Errorf("/clear deleted %s tasks, want 1", n)
+	}
+	if got := get(t, http.MethodGet, ctl.URL+"/tasks"); got != "" {
+		t.Errorf("/tasks after /clear = %q", got)
+	}
+
 	get(t, http.MethodPost, ctl.URL+"/hang")
 	if err := phone.SyncNow(1000); err == nil || err.Error() != bridge.ErrSyncTimeoutMessage {
 		t.Errorf("SyncNow while hanging = %v, want %q", err, bridge.ErrSyncTimeoutMessage)

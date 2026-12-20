@@ -44,3 +44,9 @@ fun openGo(dbPath: String, deviceName: String, zone: String, discovery: Discover
 
 /** The bridge's message for a device the worker no longer knows (SyncNow, SyncOnce). */
 val UNAUTHORIZED_MESSAGE: String get() = Bridge.ErrUnauthorizedMessage
+
+/** The service type the hub advertises (the bridge's NsdServiceType). */
+val NSD_SERVICE_TYPE: String get() = Bridge.NsdServiceType
+
+/** The TXT key of the hub's certificate fingerprint (the bridge's NsdTXTFingerprint). */
+val NSD_TXT_FINGERPRINT: String get() = Bridge.NsdTXTFingerprint

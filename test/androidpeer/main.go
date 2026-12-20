@@ -21,6 +21,7 @@
 //	GET  /tasks         the peer's tasks for today, one title per line
 //	GET  /collapsed     the titles of the peer's collapsed tasks for today
 //	POST /add?title=T   adds a task for today on the peer (it syncs to the worker)
+//	POST /clear         deletes every task of the peer's today (the deletions sync)
 //	POST /revoke        revokes every device but the peer
 //	POST /hang          new connections to the worker are accepted and never answered
 //	POST /resume        connections reach the worker again
@@ -187,6 +188,7 @@ func (a *api) mux() *http.ServeMux {
 	m.HandleFunc("GET /collapsed", func(rw http.ResponseWriter, r *http.Request) { a.tasks(rw, r, true) })
 	m.HandleFunc("POST /add", a.add)
 	m.HandleFunc("POST /revoke", a.revoke)
+	m.HandleFunc("POST /clear", a.clear)
 	m.HandleFunc("POST /hang", func(rw http.ResponseWriter, _ *http.Request) {
 		a.relay.hang.Store(true)
 		_, _ = io.WriteString(rw, "ok\n")
@@ -245,6 +247,26 @@ func (a *api) add(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = io.WriteString(rw, res.GetTask().GetId()+"\n")
+}
+
+func (a *api) clear(rw http.ResponseWriter, _ *http.Request) {
+	var res dayplanv1.GetSnapshotResponse
+	if _, err := call(a.peer, dayplanv1connect.PlannerServiceGetSnapshotProcedure, &dayplanv1.GetSnapshotRequest{From: today(), To: today()}, &res); err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	n := 0
+	for _, t := range res.GetTasks() {
+		if t.GetParentId() != "" {
+			continue // deleted with its parent
+		}
+		if _, err := call(a.peer, dayplanv1connect.PlannerServiceDeleteTaskProcedure, &dayplanv1.DeleteTaskRequest{ClientId: peerName, TaskId: t.GetId()}, &dayplanv1.DeleteTaskResponse{}); err != nil {
+			http.Error(rw, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		n++
+	}
+	_, _ = fmt.Fprintf(rw, "%d\n", n)
 }
 
 func (a *api) revoke(rw http.ResponseWriter, r *http.Request) {

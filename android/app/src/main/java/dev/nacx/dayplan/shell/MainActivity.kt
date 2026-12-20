@@ -13,8 +13,14 @@
 // limitations under the License.
 package dev.nacx.dayplan.shell
 
+import android.Manifest
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -25,6 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -35,6 +43,8 @@ import dev.nacx.dayplan.sync.SyncActions
 import dev.nacx.dayplan.sync.SyncEntry
 import dev.nacx.dayplan.sync.SyncScreen
 import dev.nacx.dayplan.sync.SyncViewModel
+import dev.nacx.dayplan.sync.hasLanAccess
+import dev.nacx.dayplan.sync.needsLanRequest
 import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
 import dev.nacx.dayplan.ui.theme.DayplanTheme
@@ -94,20 +104,23 @@ class MainActivity : ComponentActivity() {
                     }
                     Screen.SYNC -> {
                         val state by sync.state.collectAsStateWithLifecycle()
+                        val lan = rememberLanAccess()
                         BackHandler { if (!sync.back()) leave() }
                         SyncScreen(
                             state,
                             SyncActions(
                                 back = { if (!sync.back()) leave() },
-                                choose = sync::choose,
+                                // Android 17+: local network access is asked when pairing starts.
+                                choose = { mode -> if (mode == Pairing.Mode.CHOICES) sync.choose(mode) else lan.thenChoose(mode) },
                                 syncNow = sync::syncNow,
                                 askUnpair = sync::askUnpair,
                                 cancelUnpair = sync::cancelUnpair,
                                 confirmUnpair = sync::confirmUnpair,
                                 pairAgain = sync::pairAgain,
+                                allowLan = lan.allow,
                                 pairingContent = { p ->
                                     if (p.mode == Pairing.Mode.PASTE) {
-                                        PasteLink(p, sync::setText, { sync.pair() }, { sync.choose(Pairing.Mode.CHOICES) }, {})
+                                        PasteLink(p, sync::setText, { sync.pair() }, { sync.choose(Pairing.Mode.CHOICES) }, lan.allow)
                                     }
                                 },
                             ),
@@ -116,6 +129,43 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Local network access (Android 17+): asked when pairing starts and from Allow. */
+    private class LanAccess(val thenChoose: (Pairing.Mode) -> Unit, val allow: () -> Unit)
+
+    @androidx.compose.runtime.Composable
+    private fun rememberLanAccess(): LanAccess {
+        var pending by androidx.compose.runtime.remember { mutableStateOf<Pairing.Mode?>(null) }
+        var fromAllow by androidx.compose.runtime.remember { mutableStateOf(false) }
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            sync.setLanDenied(!granted)
+            pending?.let(sync::choose)
+            pending = null
+            // Denied for good: the system shows no dialog any more, so Allow opens the app's settings.
+            if (!granted && fromAllow && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+            fromAllow = false
+        }
+        // The user may grant it in the system settings: read it again whenever the page resumes.
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { sync.setLanDenied(!hasLanAccess(this@MainActivity)) }
+        return LanAccess(
+            thenChoose = { mode ->
+                if (needsLanRequest(Build.VERSION.SDK_INT, hasLanAccess(this))) {
+                    pending = mode
+                    launcher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                } else {
+                    sync.choose(mode)
+                }
+            },
+            allow = {
+                if (needsLanRequest(Build.VERSION.SDK_INT, hasLanAccess(this))) {
+                    fromAllow = true
+                    launcher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                }
+            },
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

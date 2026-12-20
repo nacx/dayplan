@@ -28,6 +28,7 @@ import dev.nacx.dayplan.proto.dayplan.v1.JoinWorkerRequest
 import dev.nacx.dayplan.proto.dayplan.v1.ResetSyncRequest
 import dev.nacx.dayplan.setCollapsed
 import dev.nacx.dayplan.shell.MainActivity
+import dev.nacx.dayplan.today.freshStart
 import dev.nacx.dayplan.today.waitForRow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -47,6 +48,8 @@ class TriggersTest {
     @Before
     fun paired() = runBlocking<Unit> {
         Peer.grantLocalNetwork()
+        Peer.clear() // a short day: new rows land on screen, not below the list's fold
+        awaitReady().planner.freshStart()
         val sync = awaitReady().sync
         sync.resetSync(ResetSyncRequest.getDefaultInstance()).getOrThrow()
         sync.joinWorker(JoinWorkerRequest.newBuilder().setLink(Peer.link()).build()).getOrThrow()

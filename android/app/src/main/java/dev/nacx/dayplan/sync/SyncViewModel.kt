@@ -224,6 +224,9 @@ class SyncViewModel(
         }
     }
 
+    /** Whether local network access is denied (Android 17+), as the screen last saw it. */
+    fun setLanDenied(denied: Boolean) = local.update { it.copy(lanDenied = denied) }
+
     /** Asks to unpair (the in-place confirmation). */
     fun askUnpair() = local.update { it.copy(confirmUnpair = true) }
 

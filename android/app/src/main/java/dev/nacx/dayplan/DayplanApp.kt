@@ -21,8 +21,12 @@ import android.os.Build
 import android.os.StrictMode
 import androidx.work.Configuration
 import dev.nacx.dayplan.core.CoreHolder
+import dev.nacx.dayplan.core.NSD_SERVICE_TYPE
+import dev.nacx.dayplan.core.NSD_TXT_FINGERPRINT
+import dev.nacx.dayplan.core.openGo
 import dev.nacx.dayplan.prefs.LocalPrefs
 import dev.nacx.dayplan.prefs.SharedLocalPrefs
+import dev.nacx.dayplan.sync.NsdBrowser
 import dev.nacx.dayplan.sync.ProcessForeground
 import dev.nacx.dayplan.sync.SyncDriver
 import dev.nacx.dayplan.sync.SyncJobs
@@ -62,10 +66,13 @@ class DayplanApp : Application(), Configuration.Provider {
         // The replica is never backed up or transferred: it holds the sync device token (ADR 0038).
         // noBackupFilesDir may create the directory, so it is resolved on the IO dispatcher.
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        // The core looks for the hub with NsdManager when the addresses it knows fail.
+        val nsd = NsdBrowser.create(this, { NSD_SERVICE_TYPE }, { NSD_TXT_FINGERPRINT })
         core = CoreHolder(
             dbDir = { noBackupFilesDir },
             deviceName = Build.MODEL ?: "",
             scope = scope,
+            open = { path, name, zone -> openGo(path, name, zone, nsd) },
         )
         core.ensureOpen()
         prefs = SharedLocalPrefs(this)

@@ -51,6 +51,9 @@ object Peer {
     /** Adds a task titled [title] for today on the peer; it reaches the worker by the peer's sync. */
     fun add(title: String): String = request("POST", "/add?title=" + URLEncoder.encode(title, "UTF-8"))
 
+    /** Deletes every task of the peer's today (the deletions sync to paired phones). */
+    fun clear() = request("POST", "/clear")
+
     /** Revokes every device but the peer. */
     fun revoke() = request("POST", "/revoke")
 

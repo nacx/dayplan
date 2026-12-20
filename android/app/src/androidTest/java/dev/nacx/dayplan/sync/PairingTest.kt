@@ -36,6 +36,7 @@ import dev.nacx.dayplan.proto.dayplan.v1.ResetSyncRequest
 import dev.nacx.dayplan.proto.dayplan.v1.SyncState
 import dev.nacx.dayplan.shell.MainActivity
 import dev.nacx.dayplan.today.waitFor
+import dev.nacx.dayplan.today.freshStart
 import dev.nacx.dayplan.today.waitForRow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -56,6 +57,8 @@ class PairingTest {
     @Before
     fun unpaired() = runBlocking<Unit> {
         Peer.grantLocalNetwork()
+        Peer.clear() // a short day: new rows land on screen, not below the list's fold
+        awaitReady().planner.freshStart()
         awaitReady().sync.resetSync(ResetSyncRequest.getDefaultInstance()).getOrThrow()
     }
 
