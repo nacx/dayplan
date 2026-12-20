@@ -15,7 +15,39 @@
 
 package dev.nacx.dayplan.shell
 
+import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.nacx.dayplan.DayplanApp
+import dev.nacx.dayplan.ui.theme.DayplanTheme
 
 /** The launcher activity: the shell screen, edge to edge, in the dayplan theme. */
-class MainActivity : ComponentActivity()
+class MainActivity : ComponentActivity() {
+    private val shell: ShellViewModel by viewModels {
+        viewModelFactory { initializer { ShellViewModel((application as DayplanApp).core) } }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // Retries a failed open: a cached process doesn't run Application.onCreate again.
+        (application as DayplanApp).core.ensureOpen()
+        setContent {
+            DayplanTheme {
+                val state by shell.state.collectAsStateWithLifecycle()
+                ShellScreen(state)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        shell.onResume()
+    }
+}

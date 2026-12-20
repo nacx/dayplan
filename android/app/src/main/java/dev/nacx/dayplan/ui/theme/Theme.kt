@@ -15,10 +15,15 @@
 
 package dev.nacx.dayplan.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 
-/** Material 3 with dayplan's colors (ui/src/styles/tokens.css), following the system's dark setting. */
+/**
+ * Material 3 with dayplan's colors (ui/src/styles/tokens.css), following the system's dark setting.
+ * No dynamic color: the app looks like dayplan on the Mac, not like the wallpaper.
+ */
 @Composable
-fun DayplanTheme(content: @Composable () -> Unit) {
-    content()
+fun DayplanTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, content = content)
 }

@@ -15,9 +15,76 @@
 
 package dev.nacx.dayplan.shell
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import dev.nacx.dayplan.R
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/** Test tags of the shell's texts. */
+object ShellTags {
+    const val DATE = "date"
+    const val COUNT = "count"
+    const val FAILURE = "failure"
+    const val REASON = "failure-reason"
+}
 
 /** The shell's one screen: today's date and pending count, or why the core couldn't open. */
 @Composable
 fun ShellScreen(state: ShellUiState) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.testTag(ShellTags.DATE),
+            )
+            when {
+                state.failure != null -> {
+                    Text(
+                        text = stringResource(R.string.core_failed),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag(ShellTags.FAILURE),
+                    )
+                    Text(
+                        text = state.failure,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(ShellTags.REASON),
+                    )
+                }
+                // Starting: the date alone, no spinner (tenet: never wait).
+                state.count == null -> Unit
+                else -> Text(
+                    text = if (state.count == 0) {
+                        stringResource(R.string.no_tasks_today)
+                    } else {
+                        pluralStringResource(R.plurals.tasks_today, state.count, state.count)
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(ShellTags.COUNT),
+                )
+            }
+        }
+    }
 }

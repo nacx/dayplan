@@ -17,11 +17,19 @@
 
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- The sync client reaches the worker (docs/adr/0030-sync-transport-and-pairing.md). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- The replica is never backed up or transferred: it holds the sync device token (ADR 0038). -->
     <application
         android:name=".DayplanApp"
-        android:label="dayplan">
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@style/Theme.Dayplan">
         <activity
             android:name=".shell.MainActivity"
             android:exported="true">
