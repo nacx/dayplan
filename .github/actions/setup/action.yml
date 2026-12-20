@@ -31,6 +31,11 @@ runs:
           api/go.sum
           tools/go.sum
           tools/protoc/go.sum
+    # buf's module cache (the BSR dependencies in api/buf.lock), so `make gen` fetches less.
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/buf
+        key: buf-${{ runner.os }}-${{ hashFiles('api/buf.lock') }}
     - if: inputs.node == 'true'
       uses: actions/setup-node@v4
       with:
