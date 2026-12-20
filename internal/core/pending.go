@@ -56,15 +56,7 @@ func (s *Service) WatchPendingCount(ctx context.Context) <-chan int {
 	}
 	s.pendingSubs[ch] = struct{}{}
 	ch <- s.pending // primed: the watch is live from here
-	if s.stopDay == nil {
-		dayCtx, stop := context.WithCancel(context.Background())
-		done := make(chan struct{})
-		s.stopDay, s.dayDone = stop, done
-		go func() {
-			defer close(done)
-			s.watchDay(dayCtx)
-		}()
-	}
+	s.startDayWatcher(today)
 	s.mu.Unlock()
 	go func() {
 		<-ctx.Done()
@@ -72,12 +64,35 @@ func (s *Service) WatchPendingCount(ctx context.Context) <-chan int {
 		defer s.mu.Unlock()
 		delete(s.pendingSubs, ch)
 		close(ch)
-		if len(s.pendingSubs) == 0 {
-			s.stopDay()
-			s.stopDay, s.dayDone = nil, nil
-		}
+		s.stopIdleDayWatcher()
 	}()
 	return ch
+}
+
+// startDayWatcher starts the day watcher unless it runs (today is the day it starts from). The
+// pending count and the day view watchers share it. Must be called with mu held.
+func (s *Service) startDayWatcher(today domain.Day) {
+	if s.stopDay != nil {
+		return
+	}
+	s.watchedDay = today
+	dayCtx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	s.stopDay, s.dayDone = stop, done
+	go func() {
+		defer close(done)
+		s.watchDay(dayCtx)
+	}()
+}
+
+// stopIdleDayWatcher stops the day watcher when nobody watches the pending count or a day view.
+// Must be called with mu held.
+func (s *Service) stopIdleDayWatcher() {
+	if len(s.pendingSubs) > 0 || len(s.daySubs) > 0 || s.stopDay == nil {
+		return
+	}
+	s.stopDay()
+	s.stopDay, s.dayDone = nil, nil
 }
 
 // notifyPending recounts the pending tasks for the clock's current day and, if the count
@@ -105,15 +120,18 @@ func (s *Service) notifyPending() {
 }
 
 // watchDay re-checks the day at the next local midnight, and at least every dayCheck, until
-// ctx is done. When the day has changed it notifies the pending watchers.
+// ctx is done. When the day has changed (watchedDay, its own record, so a day view watched
+// alone is notified once per rollover) it notifies the pending and day view watchers.
 func (s *Service) watchDay(ctx context.Context) {
 	for {
 		if !waitFor(ctx, min(untilNextLocalMidnight(s.clock.Now()), s.dayCheck), nil) {
 			return
 		}
 		s.mu.Lock()
-		if ctx.Err() == nil && domain.DayOf(s.clock.Now()) != s.pendingDay {
+		if day := domain.DayOf(s.clock.Now()); ctx.Err() == nil && day != s.watchedDay {
+			s.watchedDay = day
 			s.notifyPending()
+			s.notifyDay()
 		}
 		s.mu.Unlock()
 	}

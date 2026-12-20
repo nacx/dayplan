@@ -16,6 +16,7 @@ package core
 
 import (
 	"context"
+	"reflect"
 
 	"github.com/nacx/dayplan/internal/domain"
 )
@@ -69,17 +70,68 @@ type DayCounts struct {
 	Done int
 }
 
-// WatchDay implements Planner. It sends the current view; later views come in a later slice.
+// dayWatcher is one WatchDay subscriber: dirty (buffer 1) wakes its builder goroutine, which
+// sends to out (buffer 1) with latest-value semantics.
+type dayWatcher struct {
+	dirty chan struct{}
+	out   chan DayView
+}
+
+// WatchDay implements Planner. Each watcher's own goroutine builds the view when a commit or the
+// day watcher marks it dirty and sends it only when it changed apart from Revision, replacing an
+// unread one: a slow reader gets the latest view, and a write never pays for building views.
 func (s *Service) WatchDay(ctx context.Context) <-chan DayView {
-	ch := make(chan DayView, 1)
+	w := &dayWatcher{dirty: make(chan struct{}, 1), out: make(chan DayView, 1)}
 	s.mu.Lock()
-	ch <- s.dayView(domain.DayOf(s.clock.Now()))
+	today := domain.DayOf(s.clock.Now())
+	last := s.dayView(today)
+	w.out <- last // primed: the watch is live from here
+	s.daySubs[w] = struct{}{}
+	s.startDayWatcher(today)
 	s.mu.Unlock()
 	go func() {
-		<-ctx.Done()
-		close(ch)
+		defer close(w.out)
+		for {
+			select {
+			case <-ctx.Done():
+				s.mu.Lock()
+				delete(s.daySubs, w)
+				s.stopIdleDayWatcher()
+				s.mu.Unlock()
+				return
+			case <-w.dirty:
+				s.mu.Lock()
+				v := s.dayView(domain.DayOf(s.clock.Now()))
+				s.mu.Unlock()
+				if sameDayView(v, last) {
+					continue
+				}
+				last = v
+				select {
+				case <-w.out:
+				default:
+				}
+				w.out <- v // can't block: this goroutine is the only sender and the buffer is empty
+			}
+		}
 	}()
-	return ch
+	return w.out
+}
+
+// notifyDay marks every day view watcher dirty, without blocking. Must be called with mu held.
+func (s *Service) notifyDay() {
+	for w := range s.daySubs {
+		select {
+		case w.dirty <- struct{}{}:
+		default: // already dirty
+		}
+	}
+}
+
+// sameDayView reports whether a and b show the same, whatever their revisions.
+func sameDayView(a, b DayView) bool {
+	a.Revision, b.Revision = 0, 0
+	return reflect.DeepEqual(a, b)
 }
 
 // dayView builds the view of day: its top-level tasks (InRange(day, day)) in (day, rank, id)

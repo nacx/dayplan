@@ -71,7 +71,11 @@ type Service struct {
 	pendingSubs map[chan int]struct{}
 	pending     int
 	pendingDay  domain.Day
-	// dayCheck caps the wait between day checks while the pending count is watched.
+	// Day view watchers (see dayview.go).
+	daySubs map[*dayWatcher]struct{}
+	// watchedDay is the day the day watcher last saw; kept while it runs.
+	watchedDay domain.Day
+	// dayCheck caps the wait between day checks while the pending count or a day view is watched.
 	dayCheck time.Duration
 	// stopDay stops the day watcher and dayDone is closed when it has returned; both are nil
 	// while nobody watches.
@@ -151,6 +155,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		reminders: make(map[domain.ID]domain.Reminder, len(reminders)),
 
 		pendingSubs: make(map[chan int]struct{}),
+		daySubs:     make(map[*dayWatcher]struct{}),
 		dayCheck:    DefaultDayCheck,
 
 		reminderSubs:  make(map[chan DueReminder]struct{}),
@@ -1157,6 +1162,7 @@ func (s *Service) publish(ev ChangeEvent) {
 		}
 	}
 	s.notifyPending()
+	s.notifyDay()
 }
 
 // drop closes and forgets a subscriber. Must be called with mu held; safe to call twice.

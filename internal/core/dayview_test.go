@@ -16,11 +16,14 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/testutil"
 )
 
 // firstView returns the current day view of s.
@@ -225,5 +228,215 @@ func TestDayViewCap(t *testing.T) {
 	}
 	if v.Counts.Open != parents+2 {
 		t.Errorf("counts.open = %d, want %d (omitted ones included)", v.Counts.Open, parents+2)
+	}
+}
+
+// watchDays opens a day view watch that ends with the test.
+func watchDays(t *testing.T, s *Service) <-chan DayView {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	return s.WatchDay(ctx)
+}
+
+// nextView returns the next view on views.
+func nextView(t *testing.T, views <-chan DayView, what string) DayView {
+	t.Helper()
+	select {
+	case v, ok := <-views:
+		if !ok {
+			t.Fatalf("%s: channel closed", what)
+		}
+		return v
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s: no view received", what)
+	}
+	return DayView{}
+}
+
+// assertNoView fails if a view arrives on views within a short while.
+func assertNoView(t *testing.T, views <-chan DayView, what string) {
+	t.Helper()
+	select {
+	case v := <-views:
+		t.Fatalf("%s: unexpected view at revision %d", what, v.Revision)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// Every kind of change reaches the view, a dependent's prerequisite state included.
+func TestWatchDayFollowsChanges(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(
+		domain.Task{ID: uid(1), Day: today, Rank: "a"},
+		domain.Task{ID: uid(2), Day: today, Rank: "b"},
+	))
+	if _, err := s.LinkTasks(ctx, LinkTasks{Client: "c1", Dependent: uid(1), Prereq: uid(2), Kind: domain.LinkBlocks}); err != nil {
+		t.Fatal(err)
+	}
+	views := watchDays(t, s)
+	v := nextView(t, views, "on watch")
+	if !v.Tasks[0].BlockedByPrerequisite {
+		t.Fatal("on watch: task 1 isn't blocked by its open prerequisite")
+	}
+	// Completing the prerequisite unblocks the dependent.
+	if _, err := s.CompleteTask(ctx, CompleteTask{Client: "c2", ID: uid(2)}); err != nil {
+		t.Fatal(err)
+	}
+	v = nextView(t, views, "after completing the prerequisite")
+	if v.Tasks[0].BlockedByPrerequisite || v.Counts.Done != 1 {
+		t.Fatalf("after completing the prerequisite: blocked %v, done %d; want false, 1", v.Tasks[0].BlockedByPrerequisite, v.Counts.Done)
+	}
+	// A new task and a subtask appear.
+	if _, err := s.AddTask(ctx, AddTask{Client: "c2", ID: uid(3), Title: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	v = nextView(t, views, "after add")
+	if len(v.Tasks) != 3 {
+		t.Fatalf("after add: %d tasks, want 3", len(v.Tasks))
+	}
+	if _, err := s.AddTask(ctx, AddTask{Client: "c2", Title: "sub", Parent: uid(3)}); err != nil {
+		t.Fatal(err)
+	}
+	v = nextView(t, views, "after add subtask")
+	if got := v.Tasks[2].Subtasks; len(got) != 1 {
+		t.Fatalf("after add subtask: %d subtasks, want 1", len(got))
+	}
+	// A task moved to tomorrow leaves the view.
+	if _, err := s.MoveTask(ctx, MoveTask{Client: "c2", ID: uid(1), Day: today.AddDays(1)}); err != nil {
+		t.Fatal(err)
+	}
+	v = nextView(t, views, "after move")
+	if got := dayIDs(v.Tasks); slices.Contains(got, uid(1)) {
+		t.Fatalf("after move to tomorrow: tasks = %v, want task 1 gone", got)
+	}
+	if v.Revision != s.revision {
+		t.Errorf("revision = %d, want the core's %d", v.Revision, s.revision)
+	}
+}
+
+// A commit that doesn't change the view sends nothing; a slow reader gets the latest view.
+func TestWatchDaySendsOnlyChangesAndTheLatest(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, newMemStore(domain.Task{ID: uid(1), Day: today, Rank: "a"}))
+	views := watchDays(t, s)
+	nextView(t, views, "on watch")
+	if _, err := s.AddTask(ctx, AddTask{Client: "c1", Title: "next month", Day: today.AddDays(30)}); err != nil {
+		t.Fatal(err)
+	}
+	assertNoView(t, views, "a change on another day")
+	// Three changes without reading: the reader gets one view, the latest.
+	for _, title := range []string{"a", "b", "c"} {
+		if _, err := s.AddTask(ctx, AddTask{Client: "c1", Title: title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v := nextView(t, views, "after three adds")
+		if len(v.Tasks) == 4 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("never saw the latest view (4 tasks); last had %d", len(v.Tasks))
+		}
+	}
+}
+
+// With only a day view watched, the day watcher notifies once per rollover: the view moves to
+// the new day (carrying the open task) and nothing more is sent.
+func TestWatchDayRollover(t *testing.T) {
+	ctx := context.Background()
+	clock := testutil.NewSettable(now)
+	s, err := New(ctx, newMemStore(domain.Task{ID: uid(1), Day: today, Rank: "a"}), clock, WithDayCheck(time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	views := watchDays(t, s)
+	nextView(t, views, "on watch")
+	tomorrow := now.AddDate(0, 0, 1)
+	clock.Set(tomorrow)
+	v := nextView(t, views, "after midnight")
+	if v.Day != domain.DayOf(tomorrow) || len(v.Tasks) != 1 || !v.Tasks[0].CarriedOver {
+		t.Fatalf("after midnight: day %v, %d tasks; want %v with task 1 carried over", v.Day, len(v.Tasks), domain.DayOf(tomorrow))
+	}
+	s.mu.Lock()
+	watched := s.watchedDay
+	s.mu.Unlock()
+	if watched != domain.DayOf(tomorrow) {
+		t.Fatalf("watched day = %v, want %v", watched, domain.DayOf(tomorrow))
+	}
+	assertNoView(t, views, "after the rollover")
+}
+
+// The day watcher runs while a pending count or a day view is watched, and stops when neither is.
+func TestDayWatcherServesBothStreams(t *testing.T) {
+	s := newService(t, newMemStore())
+	pctx, pcancel := context.WithCancel(context.Background())
+	dctx, dcancel := context.WithCancel(context.Background())
+	counts := s.WatchPendingCount(pctx)
+	views := s.WatchDay(dctx)
+	s.mu.Lock()
+	done := s.dayDone
+	s.mu.Unlock()
+	pcancel()
+	waitClosed(t, counts)
+	select {
+	case <-done:
+		t.Fatal("day watcher stopped while a day view is watched")
+	case <-time.After(20 * time.Millisecond):
+	}
+	dcancel()
+	for range views { //nolint:revive // drain until closed
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("day watcher still running after the last watcher left")
+	}
+}
+
+// BenchmarkDayView builds the view of a busy today: 10k tasks over a year, ~500 of them in
+// today's view (carried over included), 100 with 10k-character notes, and 200 links.
+func BenchmarkDayView(b *testing.B) {
+	ts := make([]domain.Task, 0, 10_000)
+	notes := strings.Repeat("n", 10_000)
+	for i := range 10_000 {
+		t := domain.Task{ID: benchID(i), Rank: fmt.Sprintf("V%04dV", i)}
+		switch {
+		case i < 500: // today's view: today's own and some carried over
+			t.Day = today.AddDays(-(i % 3))
+			t.Phase = domain.Phase(i % 3)
+			if t.Phase == domain.PhaseDone {
+				t.Day, t.CompletedAt = today, now
+			}
+			if i%5 == 0 {
+				t.Notes = notes
+			}
+		case i%2 == 0: // done in the past
+			t.Day = today.AddDays(-1 - i%180)
+			t.Phase, t.CompletedAt = domain.PhaseDone, now.AddDate(0, 0, -1-i%180)
+		default: // planned ahead
+			t.Day = today.AddDays(1 + i%180)
+		}
+		ts = append(ts, t)
+	}
+	store := newMemStore(ts...)
+	for i := range 200 {
+		l := domain.Link{Prereq: benchID(2 * i), Dependent: benchID(2*i + 1), Kind: domain.LinkKind(1 + i%2)}
+		store.links[l.Pair()] = l
+	}
+	s, err := New(context.Background(), store, testutil.Fixed(now))
+	if err != nil {
+		b.Fatal(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := len(s.dayView(today).Tasks); n < 450 || n > 550 {
+		b.Fatalf("today's view has %d tasks, want ~500", n)
+	}
+	b.ResetTimer()
+	for b.Loop() {
+		s.dayView(today)
 	}
 }
