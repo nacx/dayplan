@@ -1,0 +1,26 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-today",
+  "range": "c330d0790564f978466ed2ced74b5031bb544f00..6d926bd04b7bad3e6c30a8e7e94088c73bc621e0",
+  "full_range": "79ee9b3c721c550d04d4849a0921ae93c4c72028..6d926bd04b7bad3e6c30a8e7e94088c73bc621e0",
+  "head": "6d926bd04b7bad3e6c30a8e7e94088c73bc621e0",
+  "stats": {
+    "files": 4,
+    "added": 50,
+    "deleted": 7,
+    "tier": "small"
+  },
+  "triggers": {},
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-today/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-today/review/round-2/diff.patch"
+}

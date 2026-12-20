@@ -13,3 +13,6 @@
 - [design] Approved: view bounded by shape (notes body omitted, has_notes) and MaxDayViewTasks=2000 with `omitted`; ADR 0039 amends 0011, 0014, 0028, 0038; written to docs/adr during build (BRAIN/decisions unused in this repo)
 - [design] Spec amended at the gate: AC-16 "Today stream ends or fails" (no ABORTED); new AC-24 size cap with "N more tasks not shown" — user approved
 - [plan] Approved in lean mode despite the public API trigger (WatchDay) — user standing choice for mobile features; API reviewer joins review rounds
+- [build] AC-22 scroll test: its wait used a hard-coded first row ("Perf carried 0001") that AC-2's order (oldest day first) never puts first; it now waits for the view's first row — user approved (measurement and budget unchanged)
+- [build] AC-22 scroll budget: measured on a non-debuggable "benchmark" build type (release code, debug key, make android-perf) with real-time shell swipes and gfxinfo's legacy janky count; budget ≤ 3% on the dayplan-spike AVD, ≤ 1% on a phone is a human check at review — user choice (the Compose test clock paces frames itself and reported 100%; the debug build is 82% janky by the deadline count)
+- [build] AC-7 says "GetTask" but the API has no GetTask: the acceptance test reads the stored collapse with GetSnapshot (spec wording only)

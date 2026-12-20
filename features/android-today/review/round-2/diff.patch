@@ -1,0 +1,132 @@
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/TodayA11yTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/TodayA11yTest.kt
+index ab346f7..1b3f071 100644
+--- a/android/app/src/androidTest/java/dev/nacx/dayplan/today/TodayA11yTest.kt
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/TodayA11yTest.kt
+@@ -92,7 +92,11 @@ class TodayA11yTest {
+             val rows = compose.onAllNodes(hasText("Write report", substring = true)).fetchSemanticsNodes()
+             assertEquals("nodes holding the title in the merged tree (want one TalkBack item)", 1, rows.size)
+             val row = rows.single()
+-            val spoken = row.spoken()
++            // What TalkBack reads: a node with a content description is spoken by it alone (its
++            // texts and children aren't), so the row's own (unmerged) description must hold it all.
++            val own = compose.onNode(androidx.compose.ui.test.SemanticsMatcher("the row's own node") { it.id == row.id }, useUnmergedTree = true)
++                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
++            val spoken = norm(own.joinToString(" · "))
+             val time = listOf("14:30", norm(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(LocalTime.of(14, 30))))
+             for ((fact, ok) in listOf(
+                 "title" to spoken.contains("write report"),
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+index 6211388..d6954e7 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.layout.windowInsetsPadding
+ import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.LazyListState
++import androidx.compose.foundation.lazy.rememberLazyListState
+ import androidx.compose.foundation.lazy.itemsIndexed
+ import androidx.compose.foundation.selection.toggleable
+ import androidx.compose.foundation.shape.CircleShape
+@@ -84,6 +86,8 @@ object TodayTags {
+  */
+ @Composable
+ fun TodayScreen(state: TodayUiState, onToggleCollapsed: (String) -> Unit, onToggleShowCompleted: () -> Unit) {
++    // Hoisted, so the scroll position outlives any state the list isn't shown in.
++    val listState = rememberLazyListState()
+     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+             when (state) {
+@@ -101,7 +105,7 @@ fun TodayScreen(state: TodayUiState, onToggleCollapsed: (String) -> Unit, onTogg
+                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                         )
+                     } else {
+-                        TaskList(state.rows, state.omitted, onToggleCollapsed)
++                        TaskList(state.rows, state.omitted, listState, onToggleCollapsed)
+                     }
+                 }
+             }
+@@ -172,8 +176,9 @@ private fun Header(day: LocalDate, counts: Counts?, showCompleted: Boolean, onTo
+ }
+ 
+ @Composable
+-private fun TaskList(rows: List<RowUi>, omitted: Int, onToggleCollapsed: (String) -> Unit) {
++private fun TaskList(rows: List<RowUi>, omitted: Int, listState: LazyListState, onToggleCollapsed: (String) -> Unit) {
+     LazyColumn(
++        state = listState,
+         modifier = Modifier
+             .testTag(TodayTags.LIST)
+             .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
+@@ -402,12 +407,14 @@ private fun tagOf(status: Status): String? = when (status) {
+ }
+ 
+ /**
+- * What TalkBack says of a row besides its texts: status, priority, carried over, blocked or linked,
+- * subtask progress, cadence, notes and reminder (spec: Accessibility).
++ * What TalkBack says of a row: its title, status (and status note), priority, carried over, blocked
++ * or linked, subtask progress, cadence, notes and reminder (spec: Accessibility). It is the row's
++ * whole spoken text: TalkBack reads a node's description instead of its children's texts.
+  */
+ @Composable
+ private fun rowDescription(row: RowUi): String {
+-    val parts = mutableListOf(stringResource(statusName(row.status)))
++    val parts = mutableListOf(row.title, stringResource(statusName(row.status)))
++    row.statusNote?.let { parts += it }
+     if (row.depth == 0) {
+         parts += stringResource(
+             when (row.priority) {
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+index 24bfdff..ae763b2 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+@@ -90,8 +90,10 @@ class TodayViewModel(
+ 
+     // The generated client does real work on the calling thread (connect-kotlin's javalite codec
+     // loads kotlin-reflect on first use), so it is never called on the main thread.
++    // A restarted stream (back from the background) starts from the last view received, so the
++    // screen keeps its rows until the new view replaces them; null only before the first view.
+     private val views: Flow<WatchDayResponse?> = holder.state.flatMapLatest { s ->
+-        if (s is CoreState.Ready) dayViews(s.planner).onStart { emit(null) } else flowOf(null)
++        if (s is CoreState.Ready) dayViews(s.planner).onStart { emit(lastView) } else flowOf(null)
+     }.onEach { v -> if (v != null) received(v) }.flowOn(calls)
+ 
+     /**
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/today/TodayViewModelTest.kt b/android/app/src/test/java/dev/nacx/dayplan/today/TodayViewModelTest.kt
+index 3f2200d..d458164 100644
+--- a/android/app/src/test/java/dev/nacx/dayplan/today/TodayViewModelTest.kt
++++ b/android/app/src/test/java/dev/nacx/dayplan/today/TodayViewModelTest.kt
+@@ -124,4 +124,34 @@ class TodayViewModelTest {
+         val s = withTimeout(5_000) { vm.state.first { it is TodayUiState.Failed } }
+         assertEquals(TodayUiState.Failed("disk full"), s)
+     }
++
++    // Back from the background (the stream stopped after the 5 s grace), the screen keeps the last
++    // view until the new stream's first view: never Starting, so the list (and its scroll) stays.
++    @Test
++    fun aRestartedStreamKeepsTheLastView(): Unit = runBlocking {
++        val opened = java.util.concurrent.atomic.AtomicInteger()
++        val t = FakeTransport(stream = { _, l ->
++            if (opened.incrementAndGet() == 1) {
++                views(l, view)
++            } else {
++                // The new stream is open but its first view hasn't arrived yet.
++                Thread { l.onHeaders(200, "Content-Type: application/connect+proto\n") }.start()
++                StreamHandle { }
++            }
++        })
++        val vm = TodayViewModel(holder(t), FakePrefs(), fixed).also { vms += it }
++        val first = scope.launch { vm.state.collect {} }
++        withTimeout(5_000) { vm.state.first { it is TodayUiState.Ready } }
++        first.cancel()
++        Thread.sleep(5_600)
++
++        val seen = java.util.Collections.synchronizedList(mutableListOf<TodayUiState>())
++        val again = scope.launch { vm.state.collect { seen += it } }
++        withTimeout(5_000) { while (opened.get() < 2) kotlinx.coroutines.delay(10) }
++        Thread.sleep(300)
++        again.cancel()
++        val starting = seen.filterIsInstance<TodayUiState.Starting>()
++        assertEquals("states seen after coming back: $seen", emptyList<TodayUiState>(), starting)
++        assertEquals(listOf("open"), (seen.last() as TodayUiState.Ready).rows.map { it.id })
++    }
+ }

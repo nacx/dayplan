@@ -1,0 +1,52 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-today",
+  "range": "79ee9b3c721c550d04d4849a0921ae93c4c72028..c330d0790564f978466ed2ced74b5031bb544f00",
+  "full_range": "79ee9b3c721c550d04d4849a0921ae93c4c72028..c330d0790564f978466ed2ced74b5031bb544f00",
+  "head": "c330d0790564f978466ed2ced74b5031bb544f00",
+  "stats": {
+    "files": 86,
+    "added": 8824,
+    "deleted": 537,
+    "tier": "large"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    ],
+    "security": [
+      "dependency changes: android/app/build.gradle.kts",
+      "added code uses filepath.join"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "dependency changes: android/app/build.gradle.kts; added code uses filepath.join"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-today/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-today/review/round-1/diff.patch"
+}
