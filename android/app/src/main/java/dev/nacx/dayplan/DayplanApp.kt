@@ -16,7 +16,13 @@
 package dev.nacx.dayplan
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import android.os.StrictMode
 import dev.nacx.dayplan.core.CoreHolder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /** The process: installs the debug StrictMode policy, then opens the one core (ADR 0028). */
 class DayplanApp : Application() {
@@ -26,6 +32,21 @@ class DayplanApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        TODO()
+        // First, so it also covers what the process does at launch: in debug builds any disk or
+        // network access on the main thread kills the app (tenet: never wait).
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork()
+                    .penaltyLog().penaltyDeath().build(),
+            )
+        }
+        // The replica is never backed up or transferred: it holds the sync device token (ADR 0038).
+        // noBackupFilesDir may create the directory, so it is resolved on the IO dispatcher.
+        core = CoreHolder(
+            dbDir = { noBackupFilesDir },
+            deviceName = Build.MODEL ?: "",
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        )
+        core.ensureOpen()
     }
 }

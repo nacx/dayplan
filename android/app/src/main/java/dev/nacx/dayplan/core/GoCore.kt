@@ -15,18 +15,22 @@
 
 package dev.nacx.dayplan.core
 
+import dev.nacx.dayplan.bridge.Bridge
 import dev.nacx.dayplan.bridge.Core
 
 /** [CoreHandle] over the gomobile core. */
 class GoCore(private val core: Core) : CoreHandle {
-    override fun startSync(): Unit = TODO()
+    override fun startSync() = core.startSync()
 
-    override fun stopSync(): Unit = TODO()
+    override fun stopSync() = core.stopSync()
 
-    override fun syncOnce(): Unit = TODO()
+    override fun syncOnce() = core.syncOnce()
 
-    override fun close(): Unit = TODO()
+    override fun close() = core.close()
 }
 
 /** Opens the Go core at [dbPath], logging to logcat. Throws with the core's reason on failure. */
-fun openGo(dbPath: String, deviceName: String): Opened = TODO()
+fun openGo(dbPath: String, deviceName: String): Opened {
+    val core = Bridge.open(dbPath, deviceName, LogcatSink())
+    return Opened(GoTransport(core), GoCore(core))
+}

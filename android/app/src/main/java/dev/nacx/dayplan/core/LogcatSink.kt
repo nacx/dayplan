@@ -15,14 +15,25 @@
 
 package dev.nacx.dayplan.core
 
+import android.util.Log
 import dev.nacx.dayplan.bridge.LogSink
 
 /** The core's log lines, to logcat under [TAG] at the slog level's priority. */
 class LogcatSink : LogSink {
-    override fun log(level: Long, message: String): Unit = TODO()
+    override fun log(level: Long, message: String) {
+        Log.println(priority(level), TAG, message)
+    }
 
     companion object {
         /** The logcat tag of every dayplan line, Go's and Kotlin's. */
         const val TAG = "dayplan"
+
+        /** slog's level (-4 debug, 0 info, 4 warn, 8 error) as a logcat priority. */
+        fun priority(level: Long): Int = when {
+            level >= 8 -> Log.ERROR
+            level >= 4 -> Log.WARN
+            level >= 0 -> Log.INFO
+            else -> Log.DEBUG
+        }
     }
 }

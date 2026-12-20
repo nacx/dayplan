@@ -1,0 +1,71 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+
+package dev.nacx.dayplan.core
+
+import com.google.protobuf.MessageLite
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+
+/** A [Transport] answering unary calls with [unary] and streams with [stream], recording each call. */
+class FakeTransport(
+    var unary: (path: String, headers: String, body: ByteArray) -> TransportResponse = { _, _, _ -> TransportResponse(200, "", ByteArray(0)) },
+    var stream: (path: String, listener: TransportListener) -> StreamHandle = { _, _ -> StreamHandle {} },
+) : Transport {
+    val threads = mutableListOf<String>()
+    val paths = mutableListOf<String>()
+
+    override fun call(method: String, path: String, headers: String, body: ByteArray): TransportResponse {
+        synchronized(this) {
+            threads += Thread.currentThread().name
+            paths += path
+        }
+        return unary(path, headers, body)
+    }
+
+    override fun startStream(method: String, path: String, headers: String, body: ByteArray, listener: TransportListener): StreamHandle {
+        synchronized(this) {
+            threads += Thread.currentThread().name
+            paths += path
+        }
+        return stream(path, listener)
+    }
+}
+
+/** A [CoreHandle] counting its calls. */
+class FakeHandle : CoreHandle {
+    var closes = 0
+    override fun startSync() {}
+    override fun stopSync() {}
+    override fun syncOnce() {}
+    override fun close() {
+        closes++
+    }
+}
+
+/** A Connect envelope: flags, big-endian length, payload. */
+fun envelope(payload: ByteArray, flags: Int = 0): ByteArray {
+    val out = ByteArrayOutputStream()
+    out.write(flags)
+    out.write(ByteBuffer.allocate(4).putInt(payload.size).array())
+    out.write(payload)
+    return out.toByteArray()
+}
+
+/** A message envelope. */
+fun envelope(m: MessageLite): ByteArray = envelope(m.toByteArray())
+
+/** The end-of-stream envelope of a successful Connect stream. */
+fun endOfStream(): ByteArray = envelope("{}".toByteArray(), flags = 2)

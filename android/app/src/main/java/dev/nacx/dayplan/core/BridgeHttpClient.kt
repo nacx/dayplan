@@ -15,6 +15,9 @@
 
 package dev.nacx.dayplan.core
 
+import com.connectrpc.Code
+import com.connectrpc.ConnectException
+import com.connectrpc.Headers
 import com.connectrpc.StreamResult
 import com.connectrpc.http.Cancelable
 import com.connectrpc.http.HTTPClientInterface
@@ -22,8 +25,11 @@ import com.connectrpc.http.HTTPRequest
 import com.connectrpc.http.HTTPResponse
 import com.connectrpc.http.Stream
 import com.connectrpc.http.UnaryHTTPRequest
+import dev.nacx.dayplan.bridge.Bridge
+import kotlinx.coroutines.runBlocking
 import okio.Buffer
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * A connect-kotlin HTTP client that hands every request to the Go core in this process instead of
@@ -35,16 +41,122 @@ class BridgeHttpClient(
     private val transport: Transport,
     private val executor: ExecutorService = coreExecutor(),
 ) : HTTPClientInterface {
-    override fun unary(request: UnaryHTTPRequest, onResult: (HTTPResponse) -> Unit): Cancelable = TODO()
+    override fun unary(request: UnaryHTTPRequest, onResult: (HTTPResponse) -> Unit): Cancelable {
+        val body = request.message.copy().readByteArray()
+        val future = executor.submit {
+            val result = try {
+                val resp = transport.call(request.httpMethod.string, request.url.encodedPath, encodeHeaders(request), body)
+                HTTPResponse(resp.status, decodeHeaders(resp.headers), Buffer().write(resp.body), emptyMap())
+            } catch (e: Exception) {
+                HTTPResponse(null, emptyMap(), Buffer(), emptyMap(), refused(e))
+            }
+            onResult(result)
+        }
+        return { future.cancel(true) }
+    }
 
     override fun stream(
         request: HTTPRequest,
         duplex: Boolean,
         onResult: suspend (StreamResult<Buffer>) -> Unit,
-    ): Stream = TODO()
+    ): Stream {
+        // dayplan has no client or bidi streams: the request is one message, sent before the
+        // response starts, so buffer it and start the call when the send side closes.
+        val pending = Buffer()
+        var handle: StreamHandle? = null
+        var cancelled = false
+        val lock = Any()
+        return Stream(
+            onSend = { buf ->
+                synchronized(lock) { pending.writeAll(buf) }
+                Result.success(Unit)
+            },
+            onSendClose = {
+                val body = synchronized(lock) { pending.readByteArray() }
+                executor.execute {
+                    try {
+                        val h = transport.startStream(
+                            "POST", request.url.encodedPath, encodeHeaders(request), body, Framer(onResult),
+                        )
+                        val cancelNow = synchronized(lock) {
+                            handle = h
+                            cancelled
+                        }
+                        if (cancelNow) h.cancel()
+                    } catch (e: Exception) {
+                        runBlocking { onResult(StreamResult.Complete(refused(e))) }
+                    }
+                }
+            },
+            onReceiveClose = {
+                val h = synchronized(lock) {
+                    cancelled = true
+                    handle
+                }
+                h?.cancel()
+            },
+        )
+    }
+
+    /** Turns the core's flushed chunks into one [StreamResult.Message] per Connect envelope. */
+    internal class Framer(private val onResult: suspend (StreamResult<Buffer>) -> Unit) : TransportListener {
+        private val buf = Buffer()
+        private var status = 0
+
+        override fun onHeaders(status: Int, headers: String) {
+            this.status = status
+            runBlocking { onResult(StreamResult.Headers(decodeHeaders(headers))) }
+        }
+
+        override fun onData(chunk: ByteArray) {
+            buf.write(chunk)
+            while (buf.size >= ENVELOPE_PREFIX) {
+                val len = buf.peek().apply { readByte() }.readInt().toLong() and 0xffffffffL
+                if (buf.size < ENVELOPE_PREFIX + len) break
+                val envelope = Buffer().apply { write(buf, ENVELOPE_PREFIX + len) }
+                runBlocking { onResult(StreamResult.Message(envelope)) }
+            }
+        }
+
+        override fun onEnd(trailers: String, error: String) {
+            val cause = when {
+                error.isNotEmpty() -> ConnectException(Code.INTERNAL_ERROR, error)
+                status != 0 && status != 200 -> ConnectException(Code.fromHTTPStatus(status), "HTTP status $status")
+                else -> null
+            }
+            runBlocking { onResult(StreamResult.Complete(cause, decodeHeaders(trailers))) }
+        }
+    }
 
     companion object {
+        /** A Connect envelope's prefix: one flags byte and a 4-byte big-endian length. */
+        private const val ENVELOPE_PREFIX = 5L
+
         /** The executor the core's calls run on: daemon threads named "dayplan-core". */
-        fun coreExecutor(): ExecutorService = TODO()
+        fun coreExecutor(): ExecutorService = Executors.newCachedThreadPool { r ->
+            Thread(r, "dayplan-core").apply { isDaemon = true }
+        }
+
+        /** The error for a request the core refused: UNAVAILABLE once it is closed. */
+        internal fun refused(e: Exception): ConnectException =
+            if (e.message == Bridge.ErrClosedMessage) {
+                ConnectException(Code.UNAVAILABLE, e.message, e)
+            } else {
+                ConnectException(Code.UNKNOWN, e.message, e)
+            }
+
+        /** The request's headers as "Name: value" lines, Content-Type first. */
+        internal fun encodeHeaders(request: HTTPRequest): String = buildString {
+            append("Content-Type: ").append(request.contentType).append('\n')
+            for ((k, vs) in request.headers) for (v in vs) append(k).append(": ").append(v).append('\n')
+        }
+
+        /** "Name: value" lines as connect-kotlin headers (lower-case names); a value may contain ": ". */
+        internal fun decodeHeaders(lines: String): Headers = lines.lineSequence()
+            .mapNotNull { line ->
+                val i = line.indexOf(':')
+                if (i <= 0) null else line.substring(0, i).trim().lowercase() to line.substring(i + 1).trim()
+            }
+            .groupBy({ it.first }, { it.second })
     }
 }

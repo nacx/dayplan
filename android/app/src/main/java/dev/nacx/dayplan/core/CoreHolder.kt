@@ -15,10 +15,19 @@
 
 package dev.nacx.dayplan.core
 
+import android.util.Log
+import com.connectrpc.ProtocolClientConfig
+import com.connectrpc.extensions.GoogleJavaLiteProtobufStrategy
+import com.connectrpc.impl.ProtocolClient
+import com.connectrpc.protocols.NetworkProtocol
+import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClient
+import dev.nacx.dayplan.proto.dayplan.v1.SyncControlServiceClient
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -33,19 +42,61 @@ class CoreHolder(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val open: (dbPath: String, deviceName: String) -> Opened = ::openGo,
 ) {
+    private val mutableState = MutableStateFlow<CoreState>(CoreState.Starting)
+    private var opening = false
+    private var started = false
+    private var openCount = 0
+
     /** The core's state; starts as [CoreState.Starting]. */
-    val state: StateFlow<CoreState> get() = TODO()
+    val state: StateFlow<CoreState> get() = mutableState
 
     /** How many times the core was really opened in this process. */
-    val opens: Int get() = TODO()
+    val opens: Int get() = synchronized(this) { openCount }
 
     /** Opens the core unless it is open or opening. */
     fun ensureOpen() {
-        TODO()
+        synchronized(this) {
+            if (opening || (started && mutableState.value !is CoreState.Failed)) return
+            opening = true
+            started = true
+            openCount++
+            mutableState.value = CoreState.Starting
+        }
+        scope.launch(io) {
+            val next = try {
+                val path = File(dbDir(), DB_NAME).path
+                val opened = open(path, deviceName)
+                Log.i(LogcatSink.TAG, "core ready")
+                ready(opened)
+            } catch (e: Exception) {
+                val reason = e.message ?: e.javaClass.simpleName
+                Log.e(LogcatSink.TAG, "core failed: $reason")
+                CoreState.Failed(reason)
+            }
+            synchronized(this@CoreHolder) {
+                opening = false
+                mutableState.value = next
+            }
+        }
+    }
+
+    private fun ready(opened: Opened): CoreState.Ready {
+        val client = ProtocolClient(
+            BridgeHttpClient(opened.transport),
+            ProtocolClientConfig(
+                host = HOST,
+                serializationStrategy = GoogleJavaLiteProtobufStrategy(),
+                networkProtocol = NetworkProtocol.CONNECT,
+            ),
+        )
+        return CoreState.Ready(PlannerServiceClient(client), SyncControlServiceClient(client), opened.handle)
     }
 
     companion object {
         /** The database's file name inside the holder's directory. */
         const val DB_NAME = "dayplan.db"
+
+        /** The host every request names; nothing is dialled (the bridge is in process). */
+        private const val HOST = "http://dayplan.local"
     }
 }
