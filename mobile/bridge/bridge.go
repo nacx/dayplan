@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -155,7 +156,6 @@ type Core struct {
 // local network when its known addresses fail; nil means no discovery. It never touches the
 // network: the sync loop starts only with StartSync.
 func Open(dbPath, deviceName, zone string, log LogSink, nsd NsdDiscoverer) (*Core, error) {
-	_ = nsd // wired with discovery in a later slice
 	start := time.Now()
 	ctx := context.Background()
 	logger := newLogger(log)
@@ -175,9 +175,13 @@ func Open(dbPath, deviceName, zone string, log LogSink, nsd NsdDiscoverer) (*Cor
 	}
 	apiPath, apiHandler := connectapi.NewHandler(planner)
 	// The sync client follows the pairing stored in the replica (docs/adr/0035-sync-client.md); it
-	// does nothing until StartSync or SyncOnce, and nothing while unpaired. NsdManager discovery
-	// comes from the app later; until then the client tries the pairing's addresses.
-	syncer := syncclient.New(planner, store, syncclient.WithLogger(logger), syncclient.WithClock(clock))
+	// does nothing until StartSync or SyncOnce, and nothing while unpaired. When its known
+	// addresses fail, it looks for the worker with the app's NsdManager (nsd), if any.
+	syncOpts := []syncclient.Option{syncclient.WithLogger(logger), syncclient.WithClock(clock)}
+	if nsd != nil {
+		syncOpts = append(syncOpts, syncclient.WithDiscovery(nsdAdapter{k: nsd}))
+	}
+	syncer := syncclient.New(planner, store, syncOpts...)
 	// Late reminders wait for one sync attempt (docs/adr/0037-late-reminder-hold.md).
 	planner.UseSyncer(syncer)
 	// The sync control (docs/adr/0036-hub-mode-and-sync-control.md) answers the app's pairing,
@@ -366,8 +370,21 @@ func (c *Core) syncErr(ctx context.Context, err error) error {
 
 // ParseLink parses a pairing link (whitespace ignored) for display. It returns ErrNotALinkMessage
 // for anything else.
-func ParseLink(_ string) (*LinkInfo, error) {
-	return nil, errNotALink
+func ParseLink(text string) (*LinkInfo, error) {
+	l, err := synclink.Parse(text)
+	if err != nil {
+		return nil, errNotALink
+	}
+	info := &LinkInfo{Kind: "pair"}
+	if l.Kind == synclink.KindSetup {
+		info.Kind = "setup"
+	}
+	addrs := l.URLs(core.DefaultHubPort)
+	for i, u := range addrs {
+		addrs[i] = strings.TrimPrefix(u, "https://")
+	}
+	info.Addresses = strings.Join(addrs, "\n")
+	return info, nil
 }
 
 // Close stops sync, ends every open stream (each listener gets OnEnd once), waits for in-flight
