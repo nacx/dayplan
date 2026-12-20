@@ -62,24 +62,30 @@ Compose UI → generated PlannerService / SyncControlService clients (connect-ko
 | `make android-aar` | The Go core as an Android library (arm64 only) |
 | `make android-apk` | The debug APK (`dev.nacx.dayplan.debug`) |
 | `make android-test` | The bridge's Go tests, the Android unit tests and the APK checks (CI runs this) |
-| `make android-test-device` | The instrumented tests, on a running emulator or device |
+| `make android-test-device` | The instrumented tests, on a running emulator or device (the sync ones need `make android-peer`) |
+| `make android-peer` | The host test peer the instrumented sync tests pair with |
 | `make android-perf` | The core's open and first-page budgets with 10,000 tasks (`@Perf` tests) |
 
 Use an emulator with several cores, such as an arm64 AVD with 4 cores and 4 GB. A one-core AVD makes
 every number 10 to 20 times worse than on a phone.
 
-### A sample day (debug builds)
+### Sync (pairing, tests, manual checks)
 
-Until the phone syncs, a fresh install has no tasks. Fill an empty database with a sample day that
-shows every kind of row (carried over, subtasks, each status and priority, links, a series, reminders):
+A fresh install has no tasks until it pairs: on the Mac, open Sync › Pair a device, then on the phone
+tap the sync glyph at the end of Today's date row and scan the QR code (or paste the link under it).
+
+The instrumented sync tests pair with a host test peer instead of a Mac. Start it before
+`make android-test-device` and leave it running:
 
 ```sh
-adb shell am broadcast -n dev.nacx.dayplan.debug/dev.nacx.dayplan.debug.SeedReceiver
+make android-peer   # a worker at 10.0.2.2:7543 and its control API on :7544 (a Mac hub keeps 7443)
 ```
 
-It writes through the API like any client and does nothing when the database already has a task
-(logcat `dayplan`: "seed added N tasks" or "seed skipped"). Only debug builds have it: the receiver
-lives in `app/src/debug` and needs `DUMP`, which only the adb shell holds; `check-apk.sh` checks both.
+What only a real phone and the Mac hub can check:
+- scanning the Mac's QR code with the camera (the emulator's camera shows a virtual scene);
+- finding the hub over NSD after its address changed (host mDNS doesn't reach the emulator);
+- the local network prompt on Android 17+ (`ACCESS_LOCAL_NETWORK`, asked when pairing starts);
+  Android 16 and earlier ask nothing.
 
 ## Rules worth knowing
 

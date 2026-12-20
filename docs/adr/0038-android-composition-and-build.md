@@ -20,7 +20,8 @@
 exports, its imports, the app identity), [0036](0036-hub-mode-and-sync-control.md) (where
 `SyncControlService` is served) and [0012](0012-go-tool-modules.md) (a bind runtime in the app's
 `go.mod`); amended by [0039](0039-android-day-views-and-zone.md): `Open` takes the device's time
-zone and embeds `time/tzdata`
+zone and embeds `time/tzdata`; amended by [0040](0040-android-sync-triggers-and-discovery.md): `Open`
+takes a Kotlin `NsdDiscoverer`, and the bridge adds `SyncNow` and `ParseLink`
 
 **Context.** ADR 0028 put the Go core on the phone behind an in-process transport, and a spike proved
 it. The spike opened only the store, the core and the planner handler. Since then the desktop's

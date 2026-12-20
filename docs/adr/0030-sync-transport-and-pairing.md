@@ -18,7 +18,9 @@
 
 **Status:** accepted (2026-12-19); builds on [0029](0029-sync-model.md), extends
 [0004](0004-protobuf-connect-api.md); hub mode, pairing and discovery implemented by
-[0036](0036-hub-mode-and-sync-control.md)
+[0036](0036-hub-mode-and-sync-control.md); amended by [0040](0040-android-sync-triggers-and-discovery.md):
+Android 17 gates every local network connection behind a runtime permission, asked when pairing
+starts, and the phone's triggers run from a Kotlin driver and WorkManager
 
 **Context.** ADR 0029 makes every device a replica that pushes its group writes and pulls everyone
 else's. Something must carry those writes between devices that are rarely online at the same time.
