@@ -226,9 +226,9 @@ fun ComposeTestRule.screenText(): String =
         .replace('’', '\'')
         .replace(Regex("\\s+"), " ")
 
-/** The count line on screen ("No tasks today", "1 task today", "3 tasks today"), or null. */
+/** The Today header's counts on screen ("4 open · 1 in progress · 2 done"), or null. */
 fun ComposeTestRule.countLine(): String? =
-    Regex("(?:^|\\D)((?:\\d+ tasks? today)|(?:No tasks today))").find(screenText())?.groupValues?.get(1)
+    Regex("(\\d+ open · \\d+ in progress · +\\d+ done)").find(screenText())?.groupValues?.get(1)
 
 /** Waits until the count line reads [expected], failing after [timeoutMs]. */
 fun ComposeTestRule.waitForCount(expected: String, timeoutMs: Long = SOON_MS) {

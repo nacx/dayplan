@@ -25,12 +25,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.nacx.dayplan.DayplanApp
+import dev.nacx.dayplan.today.TodayScreen
+import dev.nacx.dayplan.today.TodayViewModel
 import dev.nacx.dayplan.ui.theme.DayplanTheme
 
-/** The launcher activity: the shell screen, edge to edge, in the dayplan theme. */
+/** The launcher activity: the Today screen, edge to edge, in the dayplan theme. */
 class MainActivity : ComponentActivity() {
-    private val shell: ShellViewModel by viewModels {
-        viewModelFactory { initializer { ShellViewModel((application as DayplanApp).core) } }
+    private val today: TodayViewModel by viewModels {
+        viewModelFactory {
+            initializer { (application as DayplanApp).let { TodayViewModel(it.core, it.prefs) } }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,14 +44,9 @@ class MainActivity : ComponentActivity() {
         (application as DayplanApp).core.ensureOpen()
         setContent {
             DayplanTheme {
-                val state by shell.state.collectAsStateWithLifecycle()
-                ShellScreen(state)
+                val state by today.state.collectAsStateWithLifecycle()
+                TodayScreen(state, today::toggleCollapsed, today::toggleShowCompleted)
             }
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        shell.onResume()
     }
 }

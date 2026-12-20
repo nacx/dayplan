@@ -1,0 +1,405 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package dev.nacx.dayplan.today
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.nacx.dayplan.R
+import dev.nacx.dayplan.ui.theme.extras
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+/** Test tags of the Today screen's fixed texts. */
+object TodayTags {
+    const val DATE = "date"
+    const val FAILURE = "failure"
+    const val REASON = "failure-reason"
+    const val RETRY = "failure-retry"
+    const val LIST = "today-list"
+}
+
+/**
+ * The Today screen (design option A, "Desk list"): the date and the counts, then one card with a
+ * row per task as on the desktop. Read-only but for the subtask chevron and the done toggle.
+ */
+@Composable
+fun TodayScreen(state: TodayUiState, onToggleCollapsed: (String) -> Unit, onToggleShowCompleted: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+            when (state) {
+                // Core failed: only why, nothing else (the date would suggest a usable day).
+                is TodayUiState.Failed -> Failed(state.reason)
+                // Starting: the date alone, no spinner (tenet: never wait).
+                is TodayUiState.Starting -> Header(state.day, null, false, onToggleShowCompleted)
+                is TodayUiState.Ready -> {
+                    Header(state.day, state.counts, state.showCompleted, onToggleShowCompleted)
+                    if (state.rows.isEmpty() && state.omitted == 0) {
+                        Text(
+                            text = stringResource(R.string.nothing_today),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                        )
+                    } else {
+                        TaskList(state.rows, state.omitted, onToggleCollapsed)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Failed(reason: String) {
+    Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.core_failed),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag(TodayTags.FAILURE),
+        )
+        Text(
+            text = reason,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag(TodayTags.REASON),
+        )
+        // The only retry (settled): a new activity reopens the core.
+        Text(
+            text = stringResource(R.string.core_failed_retry),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag(TodayTags.RETRY),
+        )
+    }
+}
+
+private val headingFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
+
+@Composable
+private fun Header(day: LocalDate, counts: Counts?, showCompleted: Boolean, onToggleShowCompleted: () -> Unit) {
+    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)) {
+        Text(
+            text = day.format(headingFormat),
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.testTag(TodayTags.DATE),
+        )
+        if (counts != null) {
+            Row(modifier = Modifier.defaultMinSize(minHeight = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(stringResource(R.string.counts_open, counts.open, counts.inProgress), fontSize = 14.sp, color = muted)
+                Spacer(Modifier.width(4.dp))
+                // The done count is the show-completed toggle, as on the desktop.
+                Text(
+                    text = stringResource(R.string.counts_done, counts.done),
+                    fontSize = 14.sp,
+                    color = if (showCompleted) MaterialTheme.colorScheme.primary else muted,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier
+                        .toggleable(value = showCompleted, role = Role.Switch, onValueChange = { onToggleShowCompleted() })
+                        .padding(vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskList(rows: List<RowUi>, omitted: Int, onToggleCollapsed: (String) -> Unit) {
+    LazyColumn(
+        modifier = Modifier
+            .testTag(TodayTags.LIST)
+            .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
+            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+            TaskRow(row, onToggleCollapsed)
+        }
+        if (omitted > 0) {
+            item(key = "omitted") {
+                Text(
+                    text = pluralStringResource(R.plurals.more_tasks, omitted, omitted),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val extras = MaterialTheme.extras
+    val done = row.status == Status.DONE
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            // One node per row: TalkBack reads it as one item (the chevron stays its own control).
+            .semantics(mergeDescendants = true) {}
+            .defaultMinSize(minHeight = 52.dp)
+            .padding(start = if (row.depth == 0) 14.dp else 46.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusCheck(row.status)
+        Spacer(Modifier.width(12.dp))
+        if (row.depth == 0) {
+            PriorityDot(row.priority)
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(
+            modifier = Modifier.weight(1f).padding(vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = row.title,
+                fontSize = 16.sp,
+                color = if (done) colors.onSurfaceVariant else colors.onSurface,
+                textDecoration = if (done) TextDecoration.LineThrough else null,
+            )
+            val tag = tagOf(row.status)
+            if (tag != null || row.statusNote != null || row.cadence != null || row.reminder != null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (tag != null) Tag(tag, row.status)
+                    row.statusNote?.let {
+                        Text(
+                            text = it,
+                            fontSize = 13.sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    }
+                    row.cadence?.let {
+                        val description = stringResource(R.string.repeats, it)
+                        Text(
+                            text = "$REPEAT_GLYPH $it",
+                            fontSize = 12.5.sp,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.CenterVertically).semantics { contentDescription = description },
+                        )
+                    }
+                    row.reminder?.let { Reminder(it) }
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (row.carriedOver) Glyph(Glyphs.Carried, stringResource(R.string.carried_over), extras.faint)
+            if (row.hasNotes) Glyph(Glyphs.Notes, stringResource(R.string.has_notes), extras.faint)
+            if (row.blockedByPrerequisite) {
+                Glyph(Glyphs.Blocked, stringResource(R.string.link_blocked), extras.linkBlocked)
+            } else if (row.linked) {
+                Glyph(Glyphs.Linked, stringResource(R.string.link_linked), extras.linkLinked)
+            }
+            if (row.progress != null) {
+                Chevron(row.progress) { onToggleCollapsed(row.id) }
+            } else {
+                Spacer(Modifier.width(6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Glyph(icon: ImageVector, description: String, tint: Color) {
+    Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(16.dp))
+}
+
+/** The subtask progress and the collapse toggle: one 48 dp target. */
+@Composable
+private fun Chevron(progress: Progress, onClick: () -> Unit) {
+    val label = stringResource(if (progress.expanded) R.string.collapse_subtasks else R.string.expand_subtasks)
+    val state = stringResource(if (progress.expanded) R.string.expanded else R.string.collapsed)
+    Row(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+            .semantics { stateDescription = state }
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text("${progress.done}/${progress.total}", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(
+            Glyphs.Chevron,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(14.dp).rotate(if (progress.expanded) 90f else 0f),
+        )
+    }
+}
+
+@Composable
+private fun StatusCheck(status: Status) {
+    val colors = MaterialTheme.colorScheme
+    val extras = MaterialTheme.extras
+    val description = stringResource(statusName(status))
+    val shape = RoundedCornerShape(6.dp)
+    val box = Modifier.size(20.dp).semantics { contentDescription = description }
+    when (status) {
+        Status.DONE -> Box(box.clip(shape).background(extras.doneCheck), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.Tick, null, tint = colors.surface, modifier = Modifier.size(14.dp))
+        }
+        Status.DOING -> Box(box.border(2.dp, colors.primary, shape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colors.primary))
+        }
+        Status.FEEDBACK, Status.REVIEW, Status.FOLLOW_UP -> Box(
+            box.border(1.5.dp, colors.onSurfaceVariant.copy(alpha = 0.7f), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            val icon = when (status) {
+                Status.FEEDBACK -> Glyphs.Feedback
+                Status.REVIEW -> Glyphs.Review
+                else -> Glyphs.FollowUp
+            }
+            Icon(icon, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(13.dp))
+        }
+        Status.BLOCKED -> Box(box, contentAlignment = Alignment.Center) {
+            Icon(Glyphs.Blocked, null, tint = extras.linkBlocked, modifier = Modifier.size(20.dp))
+        }
+        Status.TODO -> Box(box.border(1.5.dp, extras.faint, shape))
+    }
+}
+
+@Composable
+private fun PriorityDot(priority: Priority) {
+    val extras = MaterialTheme.extras
+    val description = stringResource(
+        when (priority) {
+            Priority.NONE -> R.string.priority_none
+            Priority.LOW -> R.string.priority_low
+            Priority.MEDIUM -> R.string.priority_medium
+            Priority.HIGH -> R.string.priority_high
+        },
+    )
+    val dot = Modifier.size(9.dp).semantics { contentDescription = description }
+    when (priority) {
+        Priority.NONE -> Box(dot.border(1.5.dp, extras.faint.copy(alpha = 0.55f), CircleShape))
+        Priority.LOW -> Box(dot.clip(CircleShape).background(extras.priorityLow))
+        Priority.MEDIUM -> Box(dot.clip(CircleShape).background(extras.priorityMedium))
+        Priority.HIGH -> Box(dot.clip(CircleShape).background(extras.priorityHigh))
+    }
+}
+
+@Composable
+private fun Tag(text: String, status: Status) {
+    val colors = MaterialTheme.colorScheme
+    val extras = MaterialTheme.extras
+    val (fg, bg) = when (status) {
+        Status.DOING -> colors.primary to colors.primary.copy(alpha = 0.12f)
+        Status.BLOCKED -> extras.linkBlocked to extras.linkBlocked.copy(alpha = 0.11f)
+        else -> colors.onSurfaceVariant to extras.chip
+    }
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = fg,
+        modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 7.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun Reminder(reminder: ReminderUi) {
+    val colors = MaterialTheme.colorScheme
+    val fg = if (reminder.soon) colors.primary else colors.onSurfaceVariant
+    val bg = if (reminder.soon) colors.primary.copy(alpha = 0.12f) else MaterialTheme.extras.chip
+    val description = stringResource(R.string.reminder_at, reminder.label)
+    Row(
+        modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 7.dp, vertical = 2.dp)
+            .semantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(Glyphs.Bell, null, tint = fg, modifier = Modifier.size(13.dp))
+        Text(reminder.label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = fg)
+    }
+}
+
+/** The status's name, as TalkBack reads the check. */
+private fun statusName(status: Status): Int = when (status) {
+    Status.TODO -> R.string.status_todo
+    Status.DOING -> R.string.status_doing
+    Status.FEEDBACK -> R.string.status_feedback
+    Status.REVIEW -> R.string.status_review
+    Status.FOLLOW_UP -> R.string.status_followup
+    Status.BLOCKED -> R.string.status_blocked
+    Status.DONE -> R.string.status_done
+}
+
+/** The status tag shown on the row; none for To do and Done. */
+@Composable
+private fun tagOf(status: Status): String? = when (status) {
+    Status.DOING -> stringResource(R.string.tag_doing)
+    Status.FEEDBACK -> stringResource(R.string.tag_feedback)
+    Status.REVIEW -> stringResource(R.string.tag_review)
+    Status.FOLLOW_UP -> stringResource(R.string.tag_followup)
+    Status.BLOCKED -> stringResource(R.string.tag_blocked)
+    else -> null
+}
