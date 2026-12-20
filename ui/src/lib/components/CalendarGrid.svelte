@@ -547,17 +547,25 @@
   const flip = createFlip(() => live?.querySelector<HTMLElement>(".grid") ?? undefined);
   /** The canonical renderings, as "<dayKey>|<id>" in grid order, as last shown. */
   let shownKeys: string[] = [];
+  /** The view and period (as `mode|first day`) those renderings were shown in. */
+  let keysPeriod: string | undefined;
   /** Whether a row moved and the rows' old places are recorded, to slide from. */
   let sliding = false;
   /** The task just dropped: it lands where its drag preview was let go, without a slide. */
   let landed: string | null = null;
 
   // Before a row changes place or day, record where the rows are; once they show it, slide them.
+  // A switch of view or a step to another period moves no row: the cells are new, so nothing
+  // slides, and the rows aren't measured (that would lay out the old and the new view in the
+  // switch's first frame, calendar-views AC-6).
   $effect.pre(() => {
     const keys = cells.flatMap((c) =>
       c.rows.map((t) => `${c.day}|${t.id}`).filter((k) => !echoed.has(k)),
     );
-    if (relocated(shownKeys, keys)) {
+    const period = `${view.mode}|${dayKey(toPbDate(view.period.from))}`;
+    const samePeriod = period === keysPeriod;
+    keysPeriod = period;
+    if (samePeriod && relocated(shownKeys, keys)) {
       flip.before();
       sliding = true;
     }
