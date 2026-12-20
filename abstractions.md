@@ -126,6 +126,17 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 | `core.Syncer` / `Service.UseSyncer` / `HoldMax` / `WithLogger`; `Client.Paired` / `Client.Attempt` (`attempts`: numbered passes, waiters, `releaseAll`) | `internal/core/core.go`, `reminders.go`; `internal/adapter/syncclient/attempt.go` | The late-reminder hold's port (ADR 0037). `Attempt` returns a channel closed by the first pass that starts after the call, and runs a pass now, even during a backoff. Its lock is a leaf: never held across a call into the core. `earliestReminder(holds)` is **the** earliest active reminder: `nextWake` counts holds at their deadline, `WatchNextReminder` doesn't <!-- confirmed: device-reminders learn 2026-12-19 (branch: device-reminders → mobile) --> |
 | `syncclient.Pair(ctx, Pairings, PairRequest)` / `DeviceName(name, fallback)` / `Client.CreatePairingCode` / `Kick` / `WithDiscovery(Discoverer)` | `internal/adapter/syncclient/` | One pairing path (CLI and app), one device-name rule, discovery after the last URL fails (≤ 4 tries) <!-- confirmed: mac-hub-pairing learn 2026-12-19 (branch: mac-hub-pairing → mobile) --> |
 
+## Android sync (Kotlin) <!-- confirmed: android-sync learn 2026-12-20 (branch: android-sync → mobile) -->
+
+| Name | Location | Use for |
+|------|----------|---------|
+| `keptStream(label, request, open)` / `minutes(clock)` / `RESUBSCRIBE_MIN/MAX` | `android/.../core/Streams.kt` | Any core server stream kept open (reopen after end/fail with doubling backoff, logs dropped/recovered) and texts that age per minute; Today and sync both use them — never copy the loop |
+| `statusLine` / `relativeTime` / `joinError` / `entryDescription` / `SyncTone` | `android/.../sync/SyncLabels.kt` | The Mac's sync wording (`ui/src/lib/sync.ts`, `time.ts`) with the phone's variants; literal English like `today/Labels.kt` |
+| `Discovery` / `ForegroundSource` / `SyncJobs` / `QrSource` | `core/Discovery.kt`, `sync/SyncContracts.kt` | Seams for JVM tests: NSD (gomobile kept in core/GoCore), the foreground, the background job, the camera (`DayplanApp.qrSource` is swappable in instrumented tests) |
+| `CoreHandle.syncNow` / `parseLink`, `UNAUTHORIZED_MESSAGE`, `NSD_SERVICE_TYPE` | `core/CoreHandle.kt`, `core/GoCore.kt` | Bridge calls and constants without loading gomobile classes in `sync/` |
+| `syncctl.WatchStatus` | `internal/adapter/syncctl` | Recomputes status every `DefaultStatusPoll` (1 s): long-lived subscribers pay a 1 s DB read while watching — subscribe only while visible/foreground |
+| `test/androidpeer` (`make android-peer`) / `Peer` | `test/androidpeer/main.go`, `android/.../androidTest/.../sync/Peer.kt` | Host test peer for instrumented sync tests: a worker at 10.0.2.2:7543 and a control API on :7544, **loopback only** (the user's dayplan hub owns 7443): `/link`, `/tasks`, `/collapsed`, `/add`, `/clear`, `/revoke`, `/hang`, `/resume`; `Peer.grantLocalNetwork()` on API 37 |
+
 ## Test helpers & fixtures
 
 | Name | Location | Use for |

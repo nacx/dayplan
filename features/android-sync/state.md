@@ -5,7 +5,7 @@ source: ADR 0030, android-skeleton settled (roadmap gap), mobile roadmap feature
 size: large
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-sync
 target: mobile
@@ -43,3 +43,4 @@ updated: 2026-12-20
 - 2026-12-20 review r1 fix c91dba4
 - 2026-12-20 review r2: DONE
 - 2026-12-20 learn: started
+- 2026-12-20 learn: done (brain: architecture, abstractions, conventions, learnings; global learnings)

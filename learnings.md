@@ -308,3 +308,11 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Why: mac-hub-pairing (#72) merged with CI lint red on mobile; device-reminders' PR #73 inherited the failure (6 issues, 3 more hidden behind them).
 - Applies to: build, review
 - Source: features/device-reminders (2026-12-19)
+
+## Phone network specs name the LAN permission; error actions render everywhere; slice 0 reaches androidTest <!-- confirmed: android-sync learn 2026-12-20 (branch: android-sync → mobile) -->
+- **Spec:** anything that touches the phone's network says when `ACCESS_LOCAL_NETWORK` is asked: on Android 17 (targetSdk 37) it gates pairing to a LAN address, `.local` names and NSD, not just discovery. Ask from the user action that starts it (pairing), never from the background.
+- **Design/review:** an error that offers an action (Allow, Retry) renders that action on every screen that can show the error — a flow that reuses another's path can show its failure elsewhere (a scan's join failure lands on the choices screen).
+- **Build/tests:** slice 0's bridge signature changes also update androidTest callers (compiled only by `android-test-device`). Instrumented ACs use times relative to now (`TodayA11yTest.ac20`'s fixed 14:30 reminder fails after 14:30). "No request after X" on a looping client first waits for its Watch to open. Dev/test peers bind 127.0.0.1 (the emulator reaches the host's loopback at 10.0.2.2) on ports away from the user's running hub (7443).
+- Why: android-sync's spec asked for the permission "after pairing" (amended at design); review r1 UX-1 (Allow missing after a failed scan); slice 4 found CorePerfTest uncompiled; AC-27 flaked on an in-flight Watch; SEC-1; `make android-peer` first collided with the user's hub on 7443.
+- Applies to: spec, design, build, review
+- Source: features/android-sync (2026-12-20)
