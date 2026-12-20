@@ -40,3 +40,5 @@ updated: 2026-12-20
 - 2026-12-20 review: r2 DONE → learn
 - 2026-12-20 learn: promoted architecture (mobile/bridge, android app), conventions (Android, CI, Android testing), 1 project learning, roadmap android-sync, 1 global learning, 1 factory feedback → done
 - 2026-12-20 done: PR https://github.com/nacx/dayplan/pull/74 (into mobile)
+- 2026-12-20 done: CI android job failed on a fresh clone (no android/app/libs); fixed in d9939f7, verified in a clean clone
+- 2026-12-20 done: CI green on 7ae0d29 (ci-checks pass) after fixing the Popover ResizeObserver loop that failed e2e on CI
