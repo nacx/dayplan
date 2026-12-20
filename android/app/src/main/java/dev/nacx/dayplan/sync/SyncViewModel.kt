@@ -224,6 +224,27 @@ class SyncViewModel(
         }
     }
 
+    /**
+     * The viewfinder read [text]: a pairing link closes it (the camera is released) and pairs;
+     * anything else says it isn't a dayplan code and keeps scanning.
+     */
+    fun scanned(text: String) {
+        val ready = holder.state.value as? CoreState.Ready ?: return
+        viewModelScope.launch(calls) {
+            if (pairing.value.mode != Pairing.Mode.SCAN) return@launch
+            if (ready.handle.parseLink(text) == null) {
+                Log.i(LogcatSink.TAG, "qr read: not a dayplan pairing code")
+                pairing.update { it.copy(scanNotice = true) }
+                return@launch
+            }
+            pairing.update { it.copy(mode = Pairing.Mode.CHOICES, scanNotice = false) }
+            pair("scan", text)
+        }
+    }
+
+    /** Whether the camera can be used for scanning (null: it can). */
+    fun setCameraDenied(denied: CameraDenied?) = pairing.update { it.copy(cameraDenied = denied) }
+
     /** Whether local network access is denied (Android 17+), as the screen last saw it. */
     fun setLanDenied(denied: Boolean) = local.update { it.copy(lanDenied = denied) }
 

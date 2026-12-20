@@ -72,5 +72,11 @@ if grep -rq "SeedReceiver\|dev\.nacx\.dayplan\.debug" "$here/../app/src/main"; t
 	fail "the main source set mentions the debug seed (release builds must not have it)"
 fi
 
+# android-sync: no Google Play services in the app (ADR 0030): the QR scanner is CameraX + ZXing.
+classes="$("$analyzer" dex packages "$apk" | awk '{ print $NF }')"
+if echo "$classes" | grep -q '^com\.google\.android\.gms'; then
+	fail "the APK contains Google Play services classes (com.google.android.gms)"
+fi
+
 if [ "$failed" -ne 0 ]; then exit 1; fi
 echo "check-apk: ok ($apk)"

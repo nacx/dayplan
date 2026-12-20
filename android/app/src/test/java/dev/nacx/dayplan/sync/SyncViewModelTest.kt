@@ -365,4 +365,24 @@ class SyncViewModelTest {
         Thread.sleep(100)
         assertEquals("no join while paired", 0, core.joins.get())
     }
+
+    // AC-4, AC-5 (VM part): a scanned pairing link closes the viewfinder and pairs; another QR
+    // says so and keeps scanning, with no join.
+    @Test
+    fun ac4_ac5_scannedCodes() = runBlocking<Unit> {
+        val core = FakeCore()
+        val vm = vm(core)
+        core.stream().send(status(SyncState.SYNC_STATE_UNPAIRED))
+        vm.state.await("unpaired") { it is SyncUiState.Unpaired }
+        vm.choose(Pairing.Mode.SCAN)
+        vm.state.await("scanning") { it.pairing()?.mode == Pairing.Mode.SCAN }
+        vm.scanned("https://example.com")
+        val p = vm.state.await("the notice") { it.pairing()?.scanNotice == true }.pairing()!!
+        assertEquals("still scanning", Pairing.Mode.SCAN, p.mode)
+        Thread.sleep(50)
+        assertEquals(0, core.joins.get())
+        vm.scanned(link)
+        vm.state.await("the viewfinder closed") { it.pairing()?.mode == Pairing.Mode.CHOICES }
+        waitFor("JoinWorker called") { core.joins.get() == 1 }
+    }
 }

@@ -15,6 +15,7 @@ package dev.nacx.dayplan.shell
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -37,7 +38,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.nacx.dayplan.DayplanApp
+import dev.nacx.dayplan.sync.CameraDenied
 import dev.nacx.dayplan.sync.Pairing
+import dev.nacx.dayplan.sync.QrScanner
 import dev.nacx.dayplan.sync.PasteLink
 import dev.nacx.dayplan.sync.SyncActions
 import dev.nacx.dayplan.sync.SyncEntry
@@ -119,8 +122,18 @@ class MainActivity : ComponentActivity() {
                                 pairAgain = sync::pairAgain,
                                 allowLan = lan.allow,
                                 pairingContent = { p ->
-                                    if (p.mode == Pairing.Mode.PASTE) {
-                                        PasteLink(p, sync::setText, { sync.pair() }, { sync.choose(Pairing.Mode.CHOICES) }, lan.allow)
+                                    when (p.mode) {
+                                        Pairing.Mode.PASTE ->
+                                            PasteLink(p, sync::setText, { sync.pair() }, { sync.choose(Pairing.Mode.CHOICES) }, lan.allow)
+                                        Pairing.Mode.SCAN -> QrScanner(
+                                            p,
+                                            (application as DayplanApp).qrSource,
+                                            onCode = sync::scanned,
+                                            onCancel = { sync.choose(Pairing.Mode.CHOICES) },
+                                            onPaste = { sync.choose(Pairing.Mode.PASTE) },
+                                            onSettings = ::openAppSettings,
+                                        )
+                                        Pairing.Mode.CHOICES -> Unit
                                     }
                                 },
                             ),
@@ -138,13 +151,32 @@ class MainActivity : ComponentActivity() {
     private fun rememberLanAccess(): LanAccess {
         var pending by androidx.compose.runtime.remember { mutableStateOf<Pairing.Mode?>(null) }
         var fromAllow by androidx.compose.runtime.remember { mutableStateOf(false) }
+        // Scanning also needs the camera, asked only on Scan (never before, never in the background).
+        val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            sync.setCameraDenied(
+                when {
+                    granted -> null
+                    shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) -> CameraDenied.DENIED
+                    else -> CameraDenied.PERMANENTLY
+                },
+            )
+            sync.choose(Pairing.Mode.SCAN)
+        }
+        val afterLan = { mode: Pairing.Mode ->
+            if (mode == Pairing.Mode.SCAN && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                camera.launch(Manifest.permission.CAMERA)
+            } else {
+                if (mode == Pairing.Mode.SCAN) sync.setCameraDenied(null)
+                sync.choose(mode)
+            }
+        }
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             sync.setLanDenied(!granted)
-            pending?.let(sync::choose)
+            pending?.let(afterLan)
             pending = null
             // Denied for good: the system shows no dialog any more, so Allow opens the app's settings.
             if (!granted && fromAllow && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                openAppSettings()
             }
             fromAllow = false
         }
@@ -156,7 +188,7 @@ class MainActivity : ComponentActivity() {
                     pending = mode
                     launcher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
                 } else {
-                    sync.choose(mode)
+                    afterLan(mode)
                 }
             },
             allow = {
@@ -166,6 +198,10 @@ class MainActivity : ComponentActivity() {
                 }
             },
         )
+    }
+
+    private fun openAppSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
     override fun onNewIntent(intent: Intent) {

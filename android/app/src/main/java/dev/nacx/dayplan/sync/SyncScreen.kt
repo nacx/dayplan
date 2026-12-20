@@ -134,6 +134,8 @@ private fun Unpaired(pairing: Pairing, actions: SyncActions) {
         actions.pairingContent(pairing)
         return
     }
+    pairing.error?.let { ErrorText(it) }
+    if (pairing.joining) Text(stringResource(R.string.sync_pairing), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         stringResource(R.string.sync_intro),
         fontSize = 15.sp,

@@ -26,7 +26,9 @@ import dev.nacx.dayplan.core.NSD_TXT_FINGERPRINT
 import dev.nacx.dayplan.core.openGo
 import dev.nacx.dayplan.prefs.LocalPrefs
 import dev.nacx.dayplan.prefs.SharedLocalPrefs
+import dev.nacx.dayplan.sync.CameraQrSource
 import dev.nacx.dayplan.sync.NsdBrowser
+import dev.nacx.dayplan.sync.QrSource
 import dev.nacx.dayplan.sync.ProcessForeground
 import dev.nacx.dayplan.sync.SyncDriver
 import dev.nacx.dayplan.sync.SyncJobs
@@ -44,6 +46,9 @@ class DayplanApp : Application(), Configuration.Provider {
     /** Whether the app is in the foreground (the sync driver and the background job read it). */
     lateinit var foreground: ProcessForeground
         private set
+
+    /** Where the viewfinder's QR codes come from (the camera; tests replace it). */
+    var qrSource: QrSource = CameraQrSource(this)
 
     /** The background sync job (WorkManager, initialized on first use off the main thread). */
     lateinit var syncJobs: SyncJobs

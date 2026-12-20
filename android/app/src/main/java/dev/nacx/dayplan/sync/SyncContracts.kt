@@ -13,6 +13,7 @@
 // limitations under the License.
 package dev.nacx.dayplan.sync
 
+import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +29,10 @@ interface SyncJobs {
     fun cancel()
 }
 
-/** QR codes read by a camera bound to [owner] while collected (CameraX + ZXing in the app). */
+/**
+ * QR codes read by a camera bound to [owner] while collected (CameraX + ZXing in the app), drawing
+ * its preview on [preview] when given. The camera is released when the collection ends.
+ */
 fun interface QrSource {
-    fun codes(owner: LifecycleOwner): Flow<String>
+    fun codes(owner: LifecycleOwner, preview: Preview.SurfaceProvider?): Flow<String>
 }

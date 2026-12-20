@@ -23,6 +23,9 @@
     <!-- Android 17+ gates every local network connection (the hub on Wi-Fi, NSD) behind this
          runtime permission; it is requested when pairing starts (docs/adr/0040). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Scanning the pairing QR code, asked only when the user taps Scan; never required. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- The replica is never backed up or transferred: it holds the sync device token (ADR 0038). -->
     <application
