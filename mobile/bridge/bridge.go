@@ -20,7 +20,19 @@
 // and interfaces implemented in Kotlin for callbacks. Headers travel as "Name: value" lines.
 package bridge
 
-import "errors"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/nacx/dayplan/internal/adapter/connectapi"
+	"github.com/nacx/dayplan/internal/core"
+	"github.com/nacx/dayplan/internal/store/sqlite"
+)
 
 // Error messages Kotlin matches: gomobile turns a returned error into a java.lang.Exception carrying
 // its message.
@@ -33,7 +45,10 @@ const (
 	ErrSyncRunningMessage = "sync is already running"
 )
 
-var errNotImplemented = errors.New("not implemented")
+var (
+	errClosed         = errors.New(ErrClosedMessage)
+	errNotImplemented = errors.New("not implemented")
+)
 
 // LogSink receives the core's log lines; implemented in Kotlin. level is slog's (-4 debug, 0 info,
 // 4 warn, 8 error). Calls come from Go goroutines, possibly concurrently.
@@ -57,40 +72,125 @@ type Response struct {
 }
 
 // Stream is an in-flight server stream.
-type Stream struct{}
+type Stream struct {
+	cancel context.CancelFunc
+}
 
 // Cancel ends the stream; the listener still gets OnEnd exactly once. It is idempotent and never
 // blocks: it only cancels the stream's context, so it is safe to call from inside OnData.
-func (s *Stream) Cancel() {}
+func (s *Stream) Cancel() { s.cancel() }
 
 // Core is one open replica: the core, its store, its sync client and its sync control.
 type Core struct {
 	// OpenMillis is Open's duration: store open, migrations and loading the core.
 	OpenMillis int64
+
+	handler http.Handler
+	log     *slog.Logger
+	// shutdown stops what Open wired, in order, before the store closes (closeStore).
+	shutdown   func()
+	closeStore func() error
+
+	// ctx is the parent of every request, stream and sync pass; Close cancels it.
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	// mu guards closed and orders Add on inflight before Close's Wait.
+	mu       sync.Mutex
+	closed   bool
+	inflight sync.WaitGroup
+	// closeOnce makes a second Close a no-op that returns nil.
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // Open opens (or creates) the replica at dbPath and wires it like main.go. deviceName names this
 // device when it pairs (the phone's model; blank falls back to "Android phone"). log may be nil
 // (discard). It never touches the network: the sync loop starts only with StartSync.
 func Open(dbPath, deviceName string, log LogSink) (*Core, error) {
-	_, _, _ = dbPath, deviceName, log
-	return nil, errNotImplemented
+	_ = deviceName
+	start := time.Now()
+	ctx := context.Background()
+	logger := newLogger(log)
+
+	clock := core.SystemClock{}
+	store, err := sqlite.Open(ctx, dbPath, sqlite.WithClock(clock))
+	if err != nil {
+		logger.Error("open database", "path", dbPath, "error", err)
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	planner, err := core.New(ctx, store, clock, core.WithLogger(logger))
+	if err != nil {
+		_ = store.Close()
+		logger.Error("load core", "path", dbPath, "error", err)
+		return nil, fmt.Errorf("load core: %w", err)
+	}
+	apiPath, apiHandler := connectapi.NewHandler(planner)
+	mux := http.NewServeMux()
+	mux.Handle(apiPath, apiHandler)
+
+	c := newCore(mux, logger, func() {}, store.Close)
+	c.OpenMillis = time.Since(start).Milliseconds()
+	logger.Info("core open", "path", dbPath, "ms", c.OpenMillis)
+	return c, nil
+}
+
+// newCore returns a Core serving h; shutdown runs in Close before closeStore.
+func newCore(h http.Handler, logger *slog.Logger, shutdown func(), closeStore func() error) *Core {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Core{handler: h, log: logger, shutdown: shutdown, closeStore: closeStore, ctx: ctx, cancel: cancel}
+}
+
+// enter registers an in-flight entry point; the returned func ends it. After Close it fails.
+func (c *Core) enter() (func(), error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, errClosed
+	}
+	c.inflight.Add(1)
+	return c.inflight.Done, nil
 }
 
 // Call serves one unary request through the core's Connect services (PlannerService and
 // SyncControlService). body is used only during the call. A handler panic is answered as a Connect
 // "internal" error response. After Close it returns ErrClosedMessage.
 func (c *Core) Call(method, path, headers string, body []byte) (*Response, error) {
-	_, _, _, _ = method, path, headers, body
-	return nil, errNotImplemented
+	done, err := c.enter()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	req, err := newRequest(c.ctx, method, path, headers, body)
+	if err != nil {
+		return nil, err
+	}
+	return serveUnary(c.handler, req, c.log), nil
 }
 
 // StartStream serves a server-streaming request on a goroutine, delivering the response to l as it
 // is flushed. body is copied before StartStream returns (ADR 0028: copy what you keep). After Close
 // it returns ErrClosedMessage.
 func (c *Core) StartStream(method, path, headers string, body []byte, l StreamListener) (*Stream, error) {
-	_, _, _, _, _ = method, path, headers, body, l
-	return nil, errNotImplemented
+	done, err := c.enter()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(c.ctx)
+	// gomobile passes []byte by reference, valid only until this call returns; the goroutine
+	// below reads the body later, so it must own a copy.
+	req, err := newRequest(ctx, method, path, headers, append([]byte(nil), body...))
+	if err != nil {
+		cancel()
+		done()
+		return nil, err
+	}
+	go func() {
+		defer done()
+		defer cancel()
+		serveStream(c.handler, req, l, c.log)
+	}()
+	return &Stream{cancel: cancel}, nil
 }
 
 // StartSync starts the sync loop. It is idempotent, idle while unpaired, and a no-op after Close.
@@ -110,5 +210,20 @@ func (c *Core) SyncOnce() error {
 // Close stops sync, ends every open stream (each listener gets OnEnd once), waits for in-flight
 // calls and passes, and closes the store. A second Close returns nil.
 func (c *Core) Close() error {
-	return errNotImplemented
+	first := false
+	c.closeOnce.Do(func() {
+		first = true
+		c.mu.Lock()
+		c.closed = true
+		c.mu.Unlock()
+		c.cancel()
+		c.shutdown()
+		c.inflight.Wait()
+		c.closeErr = c.closeStore()
+		c.log.Info("core closed", "error", c.closeErr)
+	})
+	if !first {
+		return nil
+	}
+	return c.closeErr
 }
