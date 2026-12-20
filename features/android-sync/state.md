@@ -6,7 +6,7 @@ size: large
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: android-sync
 target: mobile
 base: 760e9e3a663ddbd34f271c1a07497e472289fd72
@@ -23,3 +23,4 @@ updated: 2026-12-20
 - 2026-12-20 design: started
 - 2026-12-20 design: approved (option A, glyph tinted by status; ADR 0040 claimed; critique 7 findings fixed)
 - 2026-12-20 plan: started
+- 2026-12-20 plan: approved in lean mode (13 slices)
