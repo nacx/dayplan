@@ -372,9 +372,43 @@ func statusNoteFromProto(req *dayplanv1.SetStatusNoteRequest) (core.SetStatusNot
 }
 
 // dayViewToProto converts a day view, leaving each task's notes body out (has_notes says
-// whether there are notes).
-//
-//nolint:unused // contract stub
-func dayViewToProto(_ core.DayView) *dayplanv1.WatchDayResponse {
-	return &dayplanv1.WatchDayResponse{}
+// whether there are notes): the view is re-sent whole, so its size stays bounded
+// (docs/adr/0039-android-day-views-and-zone.md).
+func dayViewToProto(v core.DayView) *dayplanv1.WatchDayResponse {
+	tasks := make([]*dayplanv1.DayTask, len(v.Tasks))
+	for i, t := range v.Tasks {
+		tasks[i] = dayTaskToProto(t)
+	}
+	return &dayplanv1.WatchDayResponse{
+		Day:      dayToProto(v.Day),
+		Revision: v.Revision,
+		Tasks:    tasks,
+		Counts: &dayplanv1.DayCounts{
+			Open:       int32(v.Counts.Open),       //nolint:gosec // a day's tasks fit in int32
+			InProgress: int32(v.Counts.InProgress), //nolint:gosec // a day's tasks fit in int32
+			Done:       int32(v.Counts.Done),       //nolint:gosec // a day's tasks fit in int32
+		},
+		Series:  seriesToProto(v.Series),
+		Omitted: int32(v.Omitted), //nolint:gosec // a day's tasks fit in int32
+	}
+}
+
+// dayTaskToProto converts a task of a day view, without its notes body.
+func dayTaskToProto(t core.DayTask) *dayplanv1.DayTask {
+	task := taskToProto(t.Task, t.Relations)
+	task.Notes = ""
+	var subtasks []*dayplanv1.DayTask
+	if len(t.Subtasks) > 0 {
+		subtasks = make([]*dayplanv1.DayTask, len(t.Subtasks))
+		for i, c := range t.Subtasks {
+			subtasks[i] = dayTaskToProto(c)
+		}
+	}
+	return &dayplanv1.DayTask{
+		Task:                  task,
+		CarriedOver:           t.CarriedOver,
+		BlockedByPrerequisite: t.BlockedByPrerequisite,
+		HasNotes:              t.HasNotes,
+		Subtasks:              subtasks,
+	}
 }

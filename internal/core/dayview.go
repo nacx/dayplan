@@ -69,9 +69,78 @@ type DayCounts struct {
 	Done int
 }
 
-// WatchDay implements Planner.
-func (s *Service) WatchDay(_ context.Context) <-chan DayView {
-	ch := make(chan DayView)
-	close(ch) // contract stub
+// WatchDay implements Planner. It sends the current view; later views come in a later slice.
+func (s *Service) WatchDay(ctx context.Context) <-chan DayView {
+	ch := make(chan DayView, 1)
+	s.mu.Lock()
+	ch <- s.dayView(domain.DayOf(s.clock.Now()))
+	s.mu.Unlock()
+	go func() {
+		<-ctx.Done()
+		close(ch)
+	}()
 	return ch
+}
+
+// dayView builds the view of day: its top-level tasks (InRange(day, day)) in (day, rank, id)
+// order, each with every live subtask, capped by MaxDayViewTasks, and the counts over all of
+// them. Must be called with mu held.
+func (s *Service) dayView(day domain.Day) DayView {
+	var top []domain.Task
+	for _, t := range s.tasks {
+		if t.ParentID == "" && t.InRange(day, day) {
+			top = append(top, t)
+		}
+	}
+	sortTasks(top)
+	v := DayView{Day: day, Revision: s.revision}
+	size := 0
+	shown := make([]domain.Task, 0, len(top))
+	for _, t := range top {
+		v.Counts.add(t.Phase)
+		if v.Omitted > 0 {
+			v.Omitted++
+			continue
+		}
+		dt := s.dayTask(t, t.Day.Before(day))
+		if size+1+len(dt.Subtasks) > MaxDayViewTasks {
+			v.Omitted = 1
+			continue
+		}
+		size += 1 + len(dt.Subtasks)
+		v.Tasks = append(v.Tasks, dt)
+		shown = append(shown, t)
+	}
+	v.Series = s.seriesOf(shown)
+	return v
+}
+
+// dayTask returns t as a task of a day view, with its subtasks when it is top-level. carried says
+// whether t (or its parent) is planned before the view's day. Must be called with mu held.
+func (s *Service) dayTask(t domain.Task, carried bool) DayTask {
+	dt := DayTask{
+		Task:                  t,
+		Relations:             s.relations(t.ID),
+		CarriedOver:           carried,
+		BlockedByPrerequisite: domain.Blocked(t.ID, s.links.live(t.ID, s.isLive), func(p domain.ID) bool { return s.tasks[p].Done() }),
+		HasNotes:              t.Notes != "",
+	}
+	if t.ParentID == "" {
+		for _, c := range s.children(t) {
+			dt.Subtasks = append(dt.Subtasks, s.dayTask(c, carried))
+		}
+	}
+	return dt
+}
+
+// add counts a top-level task in phase p.
+func (c *DayCounts) add(p domain.Phase) {
+	switch p {
+	case domain.PhaseDone:
+		c.Done++
+	case domain.PhaseDoing:
+		c.InProgress++
+	default:
+		c.Open++
+	}
 }

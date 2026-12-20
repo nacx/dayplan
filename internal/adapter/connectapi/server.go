@@ -419,8 +419,22 @@ func (s *Server) WatchPendingCount(ctx context.Context, _ *connect.Request[daypl
 }
 
 // WatchDay implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) WatchDay(_ context.Context, _ *connect.Request[dayplanv1.WatchDayRequest], _ *connect.ServerStream[dayplanv1.WatchDayResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchDay is not implemented yet")) // contract stub
+// It forwards each view until the client cancels or the planner closes the channel.
+func (s *Server) WatchDay(ctx context.Context, _ *connect.Request[dayplanv1.WatchDayRequest], stream *connect.ServerStream[dayplanv1.WatchDayResponse]) error {
+	views := s.planner.WatchDay(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case v, ok := <-views:
+			if !ok {
+				return nil
+			}
+			if err := stream.Send(dayViewToProto(v)); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // WatchNextReminder implements dayplanv1connect.PlannerServiceHandler.
