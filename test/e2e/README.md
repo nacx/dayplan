@@ -60,6 +60,9 @@ and month with 1,000 tasks, and each switch must be on screen within 50 ms of th
 carries ~500 rows) and in a busy month, with the same tasks: a swipe's first events must do their
 work within 16 ms, with the page moved in the next frame, and the new page must be on screen
 within 50 ms of the event that crosses the threshold.
+They run without a trace: recording one (`trace: "retain-on-failure"` records every run) snapshots
+the whole DOM before and after each action, in the page and on its main thread, so the snapshots
+land in the measured frames and grow with the DOM (16 ms per pointer move over 200 rows).
 These specs are tagged `@perf` and run locally with the rest (`make test-e2e`). CI skips them
 (`make test-e2e E2E_ARGS='--grep-invert @perf'`): its shared Linux runners render WebKit without a
 GPU and miss frames for reasons unrelated to the app (127 ms gaps where a Mac shows 24-29 ms).

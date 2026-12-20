@@ -25,7 +25,9 @@ import type { Page } from "@playwright/test";
 import { open } from "./calendar";
 import { expect, notesField, renderedNotes, reset, seedNotes, test } from "./fixtures";
 
-test.use({ fakeClock: false });
+// No trace: recording one snapshots the whole DOM around every action, on the page's own main
+// thread, so it would be measured as the app's frames (README, Performance budgets).
+test.use({ fakeClock: false, trace: "off" });
 
 /** Laps per size; the median is checked, so one slow lap from the machine doesn't fail it. */
 const LAPS = 5;

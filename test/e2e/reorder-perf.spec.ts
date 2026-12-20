@@ -23,7 +23,9 @@
 import type { Page } from "@playwright/test";
 import { answers, expect, reset, test } from "./fixtures";
 
-test.use({ fakeClock: false });
+// No trace: recording one snapshots the whole DOM around every action, on the page's own main
+// thread, so it would be measured as the app's frames (README, Performance budgets).
+test.use({ fakeClock: false, trace: "off" });
 
 /** Rows in the list: the size the budget is stated for. */
 const ROWS = 200;
