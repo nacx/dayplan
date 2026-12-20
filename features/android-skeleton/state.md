@@ -5,7 +5,7 @@ source: ADR 0028 (docs/adr/0028-android-shell.md), branch spike/android, mobile 
 size: large
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-skeleton
 target: mobile
@@ -38,3 +38,4 @@ updated: 2026-12-20
 - 2026-12-20 review: r1 FIX (PRAC-1 major; wrapper check, retry hint)
 - 2026-12-20 review: r1 fixes 4f82b07
 - 2026-12-20 review: r2 DONE → learn
+- 2026-12-20 learn: promoted architecture (mobile/bridge, android app), conventions (Android, CI, Android testing), 1 project learning, roadmap android-sync, 1 global learning, 1 factory feedback → done

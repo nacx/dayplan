@@ -9,6 +9,12 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Source: features/<slug> (<YYYY-MM-DD>)
 -->
 
+## A composition root's Close gates every entry point; real launches catch what tests don't <!-- confirmed: android-skeleton learn 2026-12-20 (branch: android-skeleton → mobile) -->
+- `Close` on a composition root (the bridge) gates and waits for **every** exported entry point, lifecycle methods with their own contexts included (`SyncOnce`, `StartSync`), not only the transport; work that outlives a request derives from one root context `Close` cancels. A UI feature on Android is launched on the AVD (installed APK, light and dark) before its slice is done: unit tests with fakes didn't catch connect-kotlin's main-thread reflection, StrictMode did. `test/acceptance/mac-hub-pairing` `TestAC28_AddressOrder` can fail under a full parallel `make test`; re-run it alone before treating it as a regression.
+- Why: android-skeleton design critique ARCH-4 (SyncOnce/StartSync outside the gate); slice 5's first real launch died on a StrictMode DiskReadViolation; slice 0's `make test` saw the AC28 flake (3/3 alone).
+- Applies to: design, build, review
+- Source: features/android-skeleton (2026-12-20)
+
 ## Fakes model the real environment; each OS adapter meets the real thing once <!-- confirmed: mac-hub-pairing learn 2026-12-19 (branch: mac-hub-pairing → mobile) -->
 - An acceptance or e2e fake must model what every real machine has (a Bonjour host name, a real responder's timing), and each OS-facing adapter gets at least one test against the real dependency, called exactly as its real caller calls it (same deadline, same options). Links and QR codes carry the issuer's port for any address without one, never leaving it to the reader's default.
 - Why: mac-hub-pairing r1 blocking PRAC-1 — the fake mDNS bus hid that `Discover` returned nothing under the sync client's 3 s deadline (the darwin test called it with `context.Background()`); the e2e network had no host name and exposed an addressless link failing INVALID_ARGUMENT; r1 blocking PRAC-2 — a port-less manual address reached joiners as 7443.

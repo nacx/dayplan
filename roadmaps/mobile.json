@@ -2,28 +2,133 @@
   "title": "dayplan mobile",
   "target": "mobile",
   "groups": [
-    { "id": "sync", "label": "Sync foundation" },
-    { "id": "android", "label": "Android app" },
-    { "id": "hardening", "label": "Hardening" }
+    {
+      "id": "sync",
+      "label": "Sync foundation"
+    },
+    {
+      "id": "android",
+      "label": "Android app"
+    },
+    {
+      "id": "hardening",
+      "label": "Hardening"
+    }
   ],
   "features": [
-    { "n": 1,  "slug": "sync-store",       "name": "Store clocks, outbox, tombstones", "group": "sync" },
-    { "n": 2,  "slug": "occurrence-ids",   "name": "Deterministic occurrence IDs",     "group": "sync" },
-    { "n": 3,  "slug": "apply-remote",     "name": "ApplyRemote + effective state",    "group": "sync" },
-    { "n": 4,  "slug": "device-undo",      "name": "Per-device undo",                  "group": "sync" },
-    { "n": 5,  "slug": "sync-service",     "name": "SyncService + worker",             "group": "sync" },
-    { "n": 6,  "slug": "sync-client",      "name": "Sync client, desktop e2e",         "group": "sync" },
-    { "n": 7,  "slug": "mac-hub-pairing",  "name": "Mac hub, pairing, discovery",      "group": "sync" },
-    { "n": 8,  "slug": "device-reminders", "name": "Reminders across devices",         "group": "sync" },
-    { "n": 9,  "slug": "android-skeleton", "name": "Android skeleton",                 "group": "android" },
-    { "n": 10, "slug": "android-today",    "name": "Today view (read-only)",           "group": "android" },
-    { "n": 11, "slug": "android-editing",  "name": "Editing",                          "group": "android" },
-    { "n": 12, "slug": "android-alarms",   "name": "Reminder alarms",                  "group": "android" },
-    { "n": 13, "slug": "android-gestures", "name": "Drag & drop, swipe",               "group": "android" },
-    { "n": 14, "slug": "android-calendar", "name": "Calendar",                         "group": "android" },
-    { "n": 15, "slug": "android-details",  "name": "Notes, links, subtasks, series",   "group": "android" },
-    { "n": 16, "slug": "android-widget",   "name": "Home screen widget",               "group": "android" },
-    { "n": 17, "slug": "e2e-encryption",   "name": "End-to-end encryption",            "group": "hardening" },
-    { "n": 18, "slug": "cloud-worker",     "name": "Cloud deployment",                 "group": "hardening" }
+    {
+      "n": 1,
+      "slug": "sync-store",
+      "name": "Store clocks, outbox, tombstones",
+      "group": "sync"
+    },
+    {
+      "n": 2,
+      "slug": "occurrence-ids",
+      "name": "Deterministic occurrence IDs",
+      "group": "sync"
+    },
+    {
+      "n": 3,
+      "slug": "apply-remote",
+      "name": "ApplyRemote + effective state",
+      "group": "sync"
+    },
+    {
+      "n": 4,
+      "slug": "device-undo",
+      "name": "Per-device undo",
+      "group": "sync"
+    },
+    {
+      "n": 5,
+      "slug": "sync-service",
+      "name": "SyncService + worker",
+      "group": "sync"
+    },
+    {
+      "n": 6,
+      "slug": "sync-client",
+      "name": "Sync client, desktop e2e",
+      "group": "sync"
+    },
+    {
+      "n": 7,
+      "slug": "mac-hub-pairing",
+      "name": "Mac hub, pairing, discovery",
+      "group": "sync"
+    },
+    {
+      "n": 8,
+      "slug": "device-reminders",
+      "name": "Reminders across devices",
+      "group": "sync"
+    },
+    {
+      "n": 9,
+      "slug": "android-skeleton",
+      "name": "Android skeleton",
+      "group": "android"
+    },
+    {
+      "n": 10,
+      "slug": "android-today",
+      "name": "Today view (read-only)",
+      "group": "android"
+    },
+    {
+      "n": 19,
+      "slug": "android-sync",
+      "name": "Sync on Android (QR pairing, NSD, triggers, status)",
+      "group": "android"
+    },
+    {
+      "n": 11,
+      "slug": "android-editing",
+      "name": "Editing",
+      "group": "android"
+    },
+    {
+      "n": 12,
+      "slug": "android-alarms",
+      "name": "Reminder alarms",
+      "group": "android"
+    },
+    {
+      "n": 13,
+      "slug": "android-gestures",
+      "name": "Drag & drop, swipe",
+      "group": "android"
+    },
+    {
+      "n": 14,
+      "slug": "android-calendar",
+      "name": "Calendar",
+      "group": "android"
+    },
+    {
+      "n": 15,
+      "slug": "android-details",
+      "name": "Notes, links, subtasks, series",
+      "group": "android"
+    },
+    {
+      "n": 16,
+      "slug": "android-widget",
+      "name": "Home screen widget",
+      "group": "android"
+    },
+    {
+      "n": 17,
+      "slug": "e2e-encryption",
+      "name": "End-to-end encryption",
+      "group": "hardening"
+    },
+    {
+      "n": 18,
+      "slug": "cloud-worker",
+      "name": "Cloud deployment",
+      "group": "hardening"
+    }
   ]
 }
