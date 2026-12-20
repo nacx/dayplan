@@ -28,8 +28,8 @@ import androidx.compose.ui.unit.dp
 /** A circle as SVG path data (Compose vectors have no circle element). */
 private fun circle(cx: Float, cy: Float, r: Float) = "M${cx - r},${cy}a$r,$r 0 1,0 ${2 * r},0a$r,$r 0 1,0 ${-2 * r},0"
 
-private fun glyph(name: String, vararg paths: String, stroke: Float = 1.5f): ImageVector =
-    ImageVector.Builder(name = name, defaultWidth = 14.dp, defaultHeight = 14.dp, viewportWidth = 14f, viewportHeight = 14f)
+private fun glyph(name: String, vararg paths: String, stroke: Float = 1.5f, viewport: Float = 14f): ImageVector =
+    ImageVector.Builder(name = name, defaultWidth = 14.dp, defaultHeight = 14.dp, viewportWidth = viewport, viewportHeight = viewport)
         .apply {
             for (d in paths) {
                 addPath(
@@ -60,4 +60,51 @@ object Glyphs {
     val Carried = glyph("carried", "M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5")
     val Chevron = glyph("chevron", "M5 3.5 8.5 7 5 10.5")
     val Bell = glyph("bell", "M3.6 9.6V6.6a3.4 3.4 0 0 1 6.8 0v3l1 1.1H2.6z", "M5.9 12a1.2 1.2 0 0 0 2.2 0")
+
+    /** The Mac's sync glyph (SyncMenu.svelte): two arcs with arrowheads, on its 16 grid. */
+    val Sync = glyph(
+        "sync",
+        "M2.8 6.2A5.4 5.4 0 0 1 12.6 4.6",
+        "M12.9 2.2v2.6h-2.6",
+        "M13.2 9.8A5.4 5.4 0 0 1 3.4 11.4",
+        "M3.1 13.8v-2.6h2.6",
+        viewport = 16f,
+    )
+
+    /** Scan: a QR code's finder squares (16 grid). */
+    val Qr = glyph(
+        "qr",
+        "M3.1 2.5h2.8a.6.6 0 0 1 .6.6v2.8a.6.6 0 0 1-.6.6H3.1a.6.6 0 0 1-.6-.6V3.1a.6.6 0 0 1 .6-.6z",
+        "M10.1 2.5h2.8a.6.6 0 0 1 .6.6v2.8a.6.6 0 0 1-.6.6h-2.8a.6.6 0 0 1-.6-.6V3.1a.6.6 0 0 1 .6-.6z",
+        "M3.1 9.5h2.8a.6.6 0 0 1 .6.6v2.8a.6.6 0 0 1-.6.6H3.1a.6.6 0 0 1-.6-.6v-2.8a.6.6 0 0 1 .6-.6z",
+        "M9.5 9.5h1.5v1.5M13.5 9.5v1M9.5 13.5h4v-1.5",
+        viewport = 16f,
+    )
+
+    /** Paste link: the Mac's join glyph (16 grid). */
+    val Link = glyph(
+        "link",
+        "M6.6 9.4 9.4 6.6",
+        "M7.3 4.3 8.6 3a2.6 2.6 0 0 1 3.7 3.7l-1.3 1.3",
+        "M8.7 11.7 7.4 13a2.6 2.6 0 0 1-3.7-3.7L5 8",
+        viewport = 16f,
+    )
+
+    /** Unpair: a broken link (16 grid). */
+    val Unlink = glyph(
+        "unlink",
+        "M7.3 4.3 8.6 3a2.6 2.6 0 0 1 3.7 3.7l-1.3 1.3",
+        "M8.7 11.7 7.4 13a2.6 2.6 0 0 1-3.7-3.7L5 8",
+        "M2.5 2.5l2 2M13.5 13.5l-2-2",
+        viewport = 16f,
+    )
+
+    /** Back (16 grid). */
+    val Back = glyph("back", "M10 3.5 5.5 8l4.5 4.5", viewport = 16f)
+
+    /** A navigation row's chevron (16 grid). */
+    val Forward = glyph("forward", "M6 3.5 10.5 8 6 12.5", viewport = 16f)
+
+    /** Local network: Wi-Fi arcs (16 grid). */
+    val Wifi = glyph("wifi", "M2 6.2a8.5 8.5 0 0 1 12 0", "M4.2 8.6a5.3 5.3 0 0 1 7.6 0", "M6.5 11a2 2 0 0 1 3 0", viewport = 16f)
 }
