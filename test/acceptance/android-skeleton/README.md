@@ -28,16 +28,16 @@ emulator) or checks on the built APK (`android/scripts/check-apk.sh`, run by `ma
 | AC-1 | Open creates and reopens a replica | A task added through `Call` is in `GetSnapshot` after `Close` and `Open` again; an unwritable path fails `Open` with a reason | acceptance |
 | AC-2 | Unary call round trip | `AddTask` through `Call` (proto and JSON) returns 200, a `Content-Type` and the task | acceptance |
 | AC-3 | Connect errors cross as Connect errors | An empty title is `invalid_argument`; an unknown path is HTTP 404; no Go error or panic | acceptance |
-| AC-4 | Headers cross as lines | Request header lines (several, a value containing `: `) reach the handler whole; response headers come back one line per value | acceptance |
+| AC-4 | Headers cross as lines | Request header lines reach the handler (observed through Connect's encodings, content type and protocol version); response headers come back one line per value; a value containing `: ` is kept whole | acceptance + unit (`mobile/bridge` `TestHeaders`) |
 | AC-5 | Server stream lifecycle | `WatchChanges`: headers, baseline, a live change; after `Cancel`, exactly one end and no data after it | acceptance |
 | AC-6 | Copy what you keep | Overwriting the body slice right after `StartStream` doesn't affect the stream | acceptance |
 | AC-7 | Concurrent use | 8 goroutines × 100 calls with 4 streams open then cancelled all succeed, under `-race` | acceptance |
 | AC-8 | Writes are stamped by the replica's clock | An added task's outbox writes carry a hybrid-clock stamp at the system time (±5 s) and this replica's ID | acceptance |
-| AC-9 | Sync is idle while unpaired | Status is unpaired; starting the loop makes no request; one pass now returns "not paired" | acceptance |
+| AC-9 | Sync is idle while unpaired | Status is unpaired and one pass now returns "not paired"; on a replica paired then reset, starting the loop makes no request | acceptance |
 | AC-10 | Pair and sync through the bridge | Paired by link with a worker, a local task reaches it and a remote task arrives within 5 s; status is syncing with a last success | acceptance |
 | AC-11 | The late-reminder hold is bound | Paired, worker unreachable, an overdue reminder: `WatchReminders` delivers it only after the first sync attempt ends, marked late | acceptance |
 | AC-12 | Close ends everything cleanly | Open streams each end once, the sync loop stops, calls after `Close` fail without a panic, and the replica opens again | acceptance |
-| AC-13 | One core per process | Recreating the activity doesn't reopen the core; the database persists across launches | instrumented |
+| AC-13 | One core per process | Recreating the activity doesn't reopen the core; a second core on the app's private path sees what the app's core wrote | instrumented |
 | AC-14 | Generated client over the bridge | Unary and streaming calls of the generated client succeed; an empty title is `INVALID_ARGUMENT` | instrumented |
 | AC-15 | Shell shows the live pending count | "No tasks today", then "3 tasks today", "2 tasks today" after a completion; tomorrow's task doesn't count; "1 task today" | instrumented |
 | AC-16 | Core-failed state | A non-SQLite database file shows "dayplan couldn't open its data" and a reason, without a crash | instrumented |
