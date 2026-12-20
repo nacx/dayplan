@@ -22,6 +22,8 @@ import com.connectrpc.getOrThrow
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.CoreState
 import dev.nacx.dayplan.core.LogcatSink
+import dev.nacx.dayplan.core.keptStream
+import dev.nacx.dayplan.core.minutes
 import dev.nacx.dayplan.prefs.LocalPrefs
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.SetCollapsedRequest
@@ -30,14 +32,12 @@ import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
@@ -46,18 +46,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
-import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-
-/** The first wait before resubscribing to a dropped Today stream (the desktop's RESYNC_MIN_MS). */
-val RESUBSCRIBE_MIN: Duration = 500.milliseconds
-
-/** The longest wait between resubscribes (the desktop's RESYNC_MAX_MS). */
-val RESUBSCRIBE_MAX: Duration = 30.seconds
 
 /**
  * A collapse shown before the core confirms it: [collapsed] until a view at [revision] or later
@@ -105,7 +95,7 @@ class TodayViewModel(
         views,
         prefs.showCompleted.onEach { showCompleted = it },
         overrides,
-        minutes(),
+        minutes(clock),
     ) { core, view, shown, pending, now ->
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
@@ -174,51 +164,14 @@ class TodayViewModel(
     }
 
     /**
-     * The day views, kept: a stream that ends or fails is reopened after a backoff that doubles
-     * from [RESUBSCRIBE_MIN] to [RESUBSCRIBE_MAX] and restarts after a view arrives. The screen
-     * keeps its last rows meanwhile; the logs say when the stream dropped and recovered.
+     * The day views, kept: a stream that ends or fails is reopened after a backoff (keptStream).
+     * The screen keeps its last rows meanwhile.
      */
-    private fun dayViews(planner: PlannerServiceClientInterface): Flow<WatchDayResponse?> = flow {
-        var backoff = RESUBSCRIBE_MIN
-        var retries = 0
-        var down = false
-        while (true) {
-            val stream = planner.watchDay()
-            var reason = "ended"
-            try {
-                stream.sendAndClose(WatchDayRequest.getDefaultInstance())
-                for (v in stream.responseChannel()) {
-                    if (down) Log.i(LogcatSink.TAG, "today stream recovered after $retries retries")
-                    down = false
-                    retries = 0
-                    backoff = RESUBSCRIBE_MIN
-                    emit(v)
-                }
-            } catch (e: ConnectException) {
-                reason = e.code.toString()
-            } finally {
-                stream.receiveClose()
-            }
-            if (!down) Log.w(LogcatSink.TAG, "today stream dropped: $reason")
-            down = true
-            retries++
-            delay(backoff)
-            backoff = minOf(backoff * 2, RESUBSCRIBE_MAX)
-        }
-    }
-
-    /** The clock's instant now and at every minute boundary, for the reminders' "soon" accent. */
-    private fun minutes(): Flow<Instant> = flow {
-        while (true) {
-            val now = clock.instant()
-            emit(now)
-            delay(maxOf(1L, MINUTE_MS - now.toEpochMilli() % MINUTE_MS))
-        }
-    }
+    private fun dayViews(planner: PlannerServiceClientInterface): Flow<WatchDayResponse?> =
+        keptStream("today", WatchDayRequest.getDefaultInstance()) { planner.watchDay() }
 
     private companion object {
         /** The planner client ID of this screen's commands. */
         const val CLIENT_ID = "android-today"
-        const val MINUTE_MS = 60_000L
     }
 }

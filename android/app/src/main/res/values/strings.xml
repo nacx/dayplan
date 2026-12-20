@@ -59,4 +59,22 @@
     <string name="collapsed">Collapsed</string>
     <string name="core_failed">dayplan couldn\'t open its data</string>
     <string name="core_failed_retry">Close and reopen dayplan to try again.</string>
+    <!-- Sync: the sync page (design option A) and its header entry. -->
+    <string name="sync_title">Sync</string>
+    <string name="sync_back">Back</string>
+    <string name="sync_intro">Pair this phone with the dayplan hub on your Mac to keep your tasks in step.</string>
+    <string name="sync_scan">Scan QR code</string>
+    <string name="sync_scan_hint">Sync › Pair a device on your Mac</string>
+    <string name="sync_paste">Paste link</string>
+    <string name="sync_paste_hint">The link shown under the QR code</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_now_running">Syncing…</string>
+    <string name="sync_unpair">Unpair…</string>
+    <string name="sync_unpair_title">Unpair this phone?</string>
+    <string name="sync_unpair_body">It stops syncing and forgets the hub and the sync key. Your tasks stay on this phone.</string>
+    <string name="sync_unpair_confirm">Unpair</string>
+    <string name="sync_cancel">Cancel</string>
+    <string name="sync_pair_again">Pair again</string>
+    <string name="sync_lan_hint">dayplan can\'t reach your Mac on this network, so it only tries addresses outside it.</string>
+    <string name="sync_allow">Allow</string>
 </resources>

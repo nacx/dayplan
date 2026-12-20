@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -85,7 +86,12 @@ object TodayTags {
  * row per task as on the desktop. Read-only but for the subtask chevron and the done toggle.
  */
 @Composable
-fun TodayScreen(state: TodayUiState, onToggleCollapsed: (String) -> Unit, onToggleShowCompleted: () -> Unit) {
+fun TodayScreen(
+    state: TodayUiState,
+    onToggleCollapsed: (String) -> Unit,
+    onToggleShowCompleted: () -> Unit,
+    syncEntry: (@Composable () -> Unit)? = null,
+) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -94,9 +100,9 @@ fun TodayScreen(state: TodayUiState, onToggleCollapsed: (String) -> Unit, onTogg
                 // Core failed: only why, nothing else (the date would suggest a usable day).
                 is TodayUiState.Failed -> Failed(state.reason)
                 // Starting: the date alone, no spinner (tenet: never wait).
-                is TodayUiState.Starting -> Header(state.day, null, false, onToggleShowCompleted)
+                is TodayUiState.Starting -> Header(state.day, null, false, onToggleShowCompleted, null)
                 is TodayUiState.Ready -> {
-                    Header(state.day, state.counts, state.showCompleted, onToggleShowCompleted)
+                    Header(state.day, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry)
                     if (state.rows.isEmpty() && state.omitted == 0) {
                         Text(
                             text = stringResource(R.string.nothing_today),
@@ -141,15 +147,25 @@ private fun Failed(reason: String) {
 private val headingFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 @Composable
-private fun Header(day: LocalDate, counts: Counts?, showCompleted: Boolean, onToggleShowCompleted: () -> Unit) {
+private fun Header(
+    day: LocalDate,
+    counts: Counts?,
+    showCompleted: Boolean,
+    onToggleShowCompleted: () -> Unit,
+    syncEntry: (@Composable () -> Unit)?,
+) {
     Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)) {
-        Text(
-            text = day.format(headingFormat),
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.testTag(TodayTags.DATE),
-        )
+        // The sync entry sits at the end of the date row (sync design option A), only once ready.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = day.format(headingFormat),
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f).testTag(TodayTags.DATE),
+            )
+            if (syncEntry != null) Box(Modifier.offset(x = 10.dp)) { syncEntry() }
+        }
         if (counts != null) {
             // A polite live region: TalkBack announces a change in the counts. The done toggle is
             // its own control inside it.
