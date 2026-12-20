@@ -1,0 +1,11 @@
+# Anchored on purpose: the generated sources under app/gen include a build/buf/validate package,
+# which an unanchored "build/" would hide from `make check`.
+/.gradle/
+/.kotlin/
+/build/
+/app/build/
+/app/libs/*.aar
+/app/libs/*.jar
+/local.properties
+/.idea/
+*.iml

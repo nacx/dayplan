@@ -35,13 +35,20 @@ WAILS    := $(GO_TOOL) wails3
 BUF      := $(GO_TOOL) buf
 LINT     := $(GO_TOOL) golangci-lint
 ADDLIC   := $(GO_TOOL) addlicense
+GOMOBILE := $(GO_TOOL) gomobile
+# gomobile finds gobind only on PATH (exec.LookPath), so it is built from the same pinned module
+# into bin/tools, which the Android targets put first on PATH (docs/adr/0038).
+GOBIND   := $(ROOT)bin/tools/gobind
 
 LICENSE_HEADER := build/license-header.txt
 # Generated, vendored or binary content that must not get license headers.
 LICENSE_IGNORE := -ignore 'bin/**' -ignore 'ui/node_modules/**' -ignore 'ui/dist/**' \
                   -ignore 'ui/src/gen/**' -ignore 'api/gen/**' -ignore 'build/darwin/**' \
                   -ignore 'test/e2e/node_modules/**' -ignore 'test/e2e/test-results/**' \
-                  -ignore 'test/e2e/playwright-report/**'
+                  -ignore 'test/e2e/playwright-report/**' -ignore 'android/app/gen/**' \
+                  -ignore 'android/**/build/**' -ignore 'android/.gradle/**' -ignore 'android/.kotlin/**' \
+                  -ignore 'android/app/libs/**' -ignore 'android/gradlew' -ignore 'android/gradlew.bat' \
+                  -ignore 'android/gradle/wrapper/**'
 
 export CGO_ENABLED := 1
 ifeq ($(shell uname -s),Darwin)
@@ -92,8 +99,9 @@ uninstall: ## Remove Dayplan.app from INSTALL_DIR (keeps your data)
 	rm -rf "$(INSTALL_DIR)/$(APP_NAME).app"
 
 .PHONY: gen
-gen: ui-deps ## Regenerate API code (Go, TS, OpenAPI) from api/*.proto
+gen: ui-deps ## Regenerate API code (Go, TS, OpenAPI, Android Kotlin/Java) from api/*.proto
 	cd $(API) && $(BUF) generate
+	cd $(API) && $(BUF) generate --template ../android/buf.gen.yaml
 
 .PHONY: icons
 icons: ## Regenerate build/darwin/icons.icns from build/appicon.png
@@ -116,7 +124,7 @@ test: test-unit test-acceptance ## Run unit and acceptance tests
 
 .PHONY: test-unit
 test-unit: ui-deps ui-dist ## Run unit tests (Go packages and UI)
-	go test -race ./internal/... ./cmd/... .
+	go test -race ./internal/... ./cmd/... ./mobile/... .
 	cd $(API) && go test ./...
 	cd $(UI) && npm test
 

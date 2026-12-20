@@ -170,6 +170,23 @@ linters:
               desc: "only main imports Wails"
             - pkg: modernc.org/sqlite
               desc: "the sync worker opens SQLite through internal/sqlitedb"
+        mobile:
+          files: ["**/mobile/**"]
+          deny:
+            - pkg: github.com/wailsapp/wails
+              desc: "only main imports Wails; the Android root is gomobile-bound (ADR 0038)"
+            - pkg: github.com/nacx/dayplan/internal/adapter/mdns
+              desc: "the phone discovers workers with NsdManager, not the Mac's responder (ADR 0038)"
+            - pkg: github.com/nacx/dayplan/internal/adapter/dockbadge
+              desc: "the Dock badge is the Mac's (ADR 0038)"
+            - pkg: github.com/nacx/dayplan/internal/adapter/notify
+              desc: "Android delivers reminders with exact alarms, not notify.Run (ADR 0031, 0038)"
+            - pkg: github.com/nacx/dayplan/internal/adapter/apphttp
+              desc: "apphttp serves the Wails webview; the bridge is its own transport (ADR 0038)"
+            - pkg: github.com/nacx/dayplan/internal/synchub
+              desc: "a phone is never a hub; it reaches sync control through syncctl only (ADR 0038)"
+            - pkg: github.com/nacx/dayplan/internal/syncworker
+              desc: "a phone is never a worker (ADR 0038)"
         testutil:
           files: ["**/internal/testutil/**", "!$test"]
           deny:
