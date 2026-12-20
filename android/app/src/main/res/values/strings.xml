@@ -23,4 +23,5 @@
         <item quantity="other">%d tasks today</item>
     </plurals>
     <string name="core_failed">dayplan couldn\'t open its data</string>
+    <string name="core_failed_retry">Close and reopen dayplan to try again.</string>
 </resources>

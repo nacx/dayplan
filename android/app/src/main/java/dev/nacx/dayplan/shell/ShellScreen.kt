@@ -41,6 +41,7 @@ object ShellTags {
     const val COUNT = "count"
     const val FAILURE = "failure"
     const val REASON = "failure-reason"
+    const val RETRY = "failure-retry"
 }
 
 /** The shell's one screen: today's date and pending count, or why the core couldn't open. */
@@ -73,6 +74,13 @@ fun ShellScreen(state: ShellUiState) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag(ShellTags.REASON),
+                    )
+                    // The only retry (settled): a new activity reopens the core.
+                    Text(
+                        text = stringResource(R.string.core_failed_retry),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(ShellTags.RETRY),
                     )
                 }
                 // Starting: the date alone, no spinner (tenet: never wait).

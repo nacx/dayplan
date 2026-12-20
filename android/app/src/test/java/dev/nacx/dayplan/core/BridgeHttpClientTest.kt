@@ -31,6 +31,8 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class BridgeHttpClientTest {
     private fun planner(t: Transport) = PlannerServiceClient(
@@ -118,5 +120,26 @@ class BridgeHttpClientTest {
         val g = BridgeHttpClient.Framer { results += it }
         g.onEnd("", "internal error")
         assertEquals(Code.INTERNAL_ERROR, ((results.last() as com.connectrpc.StreamResult.Complete).cause as com.connectrpc.ConnectException).code)
+    }
+
+    @Test
+    fun cancellingWithMessagesPendingReleasesTheProducer() = runBlocking {
+        // More messages than connect-kotlin's channel holds, none read: the producer's sends suspend.
+        val producerDone = CountDownLatch(1)
+        val t = FakeTransport(stream = { _, l ->
+            Thread {
+                l.onHeaders(200, "Content-Type: application/connect+proto\n")
+                for (c in 1..5) l.onData(envelope(WatchPendingCountResponse.newBuilder().setCount(c).build()))
+                l.onData(endOfStream())
+                l.onEnd("", "")
+                producerDone.countDown()
+            }.start()
+            StreamHandle {}
+        })
+        val stream = planner(t).watchPendingCount()
+        stream.sendAndClose(WatchPendingCountRequest.getDefaultInstance())
+        Thread.sleep(200)
+        stream.receiveClose()
+        assertTrue("the producer is still blocked after receiveClose", producerDone.await(5, TimeUnit.SECONDS))
     }
 }

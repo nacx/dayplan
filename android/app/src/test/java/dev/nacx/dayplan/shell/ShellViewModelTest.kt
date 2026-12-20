@@ -24,7 +24,9 @@ import dev.nacx.dayplan.core.TransportListener
 import dev.nacx.dayplan.core.endOfStream
 import dev.nacx.dayplan.core.envelope
 import dev.nacx.dayplan.proto.dayplan.v1.WatchPendingCountResponse
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -60,8 +62,18 @@ class ShellViewModelTest {
     @Before
     fun setUp() = Dispatchers.setMain(main)
 
+    private val vms = mutableListOf<ShellViewModel>()
+
+    private fun vm(holder: CoreHolder, clock: Clock, retry: kotlin.time.Duration = 1000.milliseconds) =
+        ShellViewModel(holder, clock, retry).also { vms += it }
+
     @After
     fun tearDown() {
+        // Stop the view models (their state keeps a 5 s subscription) and drain Main before
+        // resetting it, or resetMain races their last dispatch.
+        vms.forEach { it.viewModelScope.cancel() }
+        scope.cancel()
+        runBlocking(main) {}
         Dispatchers.resetMain()
         main.close()
     }
@@ -90,7 +102,7 @@ class ShellViewModelTest {
     @Test
     fun followsThePendingCount() = runBlocking {
         val t = FakeTransport(stream = { _, l -> counts(l, listOf(0, 3), hold = true) })
-        val vm = ShellViewModel(holder(t), fixed)
+        val vm = vm(holder(t), fixed)
         withTimeout(5_000) { vm.state.first { it.count == 3 } }
         assertEquals(LocalDate.of(2026, 12, 1), vm.state.value.date)
         assertNull(vm.state.value.failure)
@@ -102,7 +114,7 @@ class ShellViewModelTest {
         val t = FakeTransport(stream = { _, l ->
             if (opened.incrementAndGet() == 1) counts(l, listOf(2), hold = false) else counts(l, listOf(5), hold = true)
         })
-        val vm = ShellViewModel(holder(t), fixed, retry = 50.milliseconds)
+        val vm = vm(holder(t), fixed, retry = 50.milliseconds)
         val seen = mutableListOf<Int?>()
         val job = launch(Dispatchers.Default) { vm.state.collect { seen += it.count } }
         withTimeout(5_000) { vm.state.first { it.count == 5 } }
@@ -115,7 +127,7 @@ class ShellViewModelTest {
 
     @Test
     fun aFailedCoreShowsItsReason() = runBlocking {
-        val vm = ShellViewModel(holder(FakeTransport(), fail = "file is not a database"), fixed)
+        val vm = vm(holder(FakeTransport(), fail = "file is not a database"), fixed)
         val s = withTimeout(5_000) { vm.state.first { it.failure != null } }
         assertEquals("file is not a database", s.failure)
         assertNull(s.count)
@@ -130,7 +142,7 @@ class ShellViewModelTest {
             override fun instant(): Instant = now
         }
         val t = FakeTransport(stream = { _, l -> counts(l, listOf(1), hold = true) })
-        val vm = ShellViewModel(holder(t), clock)
+        val vm = vm(holder(t), clock)
         withTimeout(5_000) { vm.state.first { it.count == 1 } }
         now = Instant.parse("2026-12-02T00:01:00Z")
         vm.onResume()

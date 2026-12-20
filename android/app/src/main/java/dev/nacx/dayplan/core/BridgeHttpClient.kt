@@ -26,6 +26,8 @@ import com.connectrpc.http.HTTPResponse
 import com.connectrpc.http.Stream
 import com.connectrpc.http.UnaryHTTPRequest
 import dev.nacx.dayplan.bridge.Bridge
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import okio.Buffer
 import java.util.concurrent.ExecutorService
@@ -63,6 +65,9 @@ class BridgeHttpClient(
         // dayplan has no client or bidi streams: the request is one message, sent before the
         // response starts, so buffer it and start the call when the send side closes.
         val pending = Buffer()
+        // Cancelled when the consumer closes, so a delivery suspended on a full channel returns
+        // and the core's stream can end (connect-kotlin's close doesn't abort a pending send).
+        val job = Job()
         var handle: StreamHandle? = null
         var cancelled = false
         val lock = Any()
@@ -76,7 +81,7 @@ class BridgeHttpClient(
                 executor.execute {
                     try {
                         val h = transport.startStream(
-                            "POST", request.url.encodedPath, encodeHeaders(request), body, Framer(onResult),
+                            "POST", request.url.encodedPath, encodeHeaders(request), body, Framer(job, onResult),
                         )
                         val cancelNow = synchronized(lock) {
                             handle = h
@@ -84,13 +89,14 @@ class BridgeHttpClient(
                         }
                         if (cancelNow) h.cancel()
                     } catch (e: Exception) {
-                        runBlocking { onResult(StreamResult.Complete(refused(e))) }
+                        deliver(job) { onResult(StreamResult.Complete(refused(e))) }
                     }
                 }
             },
             onReceiveClose = {
                 val h = synchronized(lock) {
                     cancelled = true
+                    job.cancel()
                     handle
                 }
                 h?.cancel()
@@ -98,14 +104,20 @@ class BridgeHttpClient(
         )
     }
 
-    /** Turns the core's flushed chunks into one [StreamResult.Message] per Connect envelope. */
-    internal class Framer(private val onResult: suspend (StreamResult<Buffer>) -> Unit) : TransportListener {
+    /**
+     * Turns the core's flushed chunks into one [StreamResult.Message] per Connect envelope. Each
+     * delivery blocks the core's stream until the consumer takes it, unless [job] is cancelled.
+     */
+    internal class Framer(
+        private val job: Job = Job(),
+        private val onResult: suspend (StreamResult<Buffer>) -> Unit,
+    ) : TransportListener {
         private val buf = Buffer()
         private var status = 0
 
         override fun onHeaders(status: Int, headers: String) {
             this.status = status
-            runBlocking { onResult(StreamResult.Headers(decodeHeaders(headers))) }
+            deliver(job) { onResult(StreamResult.Headers(decodeHeaders(headers))) }
         }
 
         override fun onData(chunk: ByteArray) {
@@ -114,7 +126,7 @@ class BridgeHttpClient(
                 val len = buf.peek().apply { readByte() }.readInt().toLong() and 0xffffffffL
                 if (buf.size < ENVELOPE_PREFIX + len) break
                 val envelope = Buffer().apply { write(buf, ENVELOPE_PREFIX + len) }
-                runBlocking { onResult(StreamResult.Message(envelope)) }
+                deliver(job) { onResult(StreamResult.Message(envelope)) }
             }
         }
 
@@ -124,11 +136,24 @@ class BridgeHttpClient(
                 status != 0 && status != 200 -> ConnectException(Code.fromHTTPStatus(status), "HTTP status $status")
                 else -> null
             }
-            runBlocking { onResult(StreamResult.Complete(cause, decodeHeaders(trailers))) }
+            deliver(job) { onResult(StreamResult.Complete(cause, decodeHeaders(trailers))) }
         }
     }
 
     companion object {
+        /**
+         * Runs [block] on the core's thread until it completes or [job] is cancelled; a cancelled
+         * delivery is dropped, never thrown back into the gomobile callback.
+         */
+        internal fun deliver(job: Job, block: suspend () -> Unit) {
+            if (!job.isActive) return
+            try {
+                runBlocking(job) { block() }
+            } catch (_: CancellationException) {
+                // The consumer closed the stream: nothing left to deliver to.
+            }
+        }
+
         /** A Connect envelope's prefix: one flags byte and a 4-byte big-endian length. */
         private const val ENVELOPE_PREFIX = 5L
 

@@ -110,6 +110,13 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      # ./gradlew runs the committed wrapper jar: check it is Gradle's own for the pinned version
+      # (distributionSha256Sum covers only the distribution it downloads).
+      - name: Verify the Gradle wrapper jar
+        run: |
+          version="$(sed -n 's|.*/gradle-\(.*\)-bin\.zip$|\1|p' android/gradle/wrapper/gradle-wrapper.properties)"
+          want="$(curl -fsSL "https://services.gradle.org/distributions/gradle-$version-wrapper.jar.sha256")"
+          echo "$want  android/gradle/wrapper/gradle-wrapper.jar" | sha256sum --check -
       - name: Install the NDK and the Android platform
         run: |
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
