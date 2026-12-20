@@ -1,0 +1,9 @@
+- [spec] Shell shows today's date and the live count of today's open tasks (WatchChanges), empty and core-failed states; no task list (feature 10) — user choice
+- [spec] Generated Kotlin/Java from api/ is committed and checked by `make check`; the gomobile AAR is built by make and git-ignored — matches api/gen, ui/src/gen convention
+- [spec] CI: a required `android` job in ci-checks (JDK, SDK, NDK r30, gomobile bind, Gradle build, unit tests, host bridge tests); instrumented tests run locally via a make target on the AVD — user choice
+- [spec] Android sync is a roadmap gap. This skeleton wires syncclient in the bridge like main.go (WithClock, UseSyncer, Start/Stop/SyncOnce/Status/Pair reachable from Kotlin, idle while unpaired, Go-tested). A new roadmap feature after android-today owns QR pairing, the NSD discoverer, the foreground/after-write/WorkManager triggers and the sync status screen — user choice
+- [spec] Look: Material 3 color scheme mapped from ui/src/styles/tokens.css, follows system light/dark, no dynamic color; the 3-options prototype rule is skipped for this placeholder shell (starts with feature 10) — user choice
+- [spec] Identity: applicationId dev.nacx.dayplan (debug: dev.nacx.dayplan.debug), generated proto Java package prefix dev.nacx.dayplan.proto, label "dayplan", adaptive icon derived from the macOS icon — user owns nacx.dev; applicationId is permanent
+- [spec] Perf: local-only instrumented budgets on the dayplan-spike AVD with 10k tasks: core open+load ≤ 100 ms, first 500-task snapshot page through connect-kotlin ≤ 50 ms — user choice
+- [spec] Logs: the Go core logs to logcat under tag "dayplan"; no log file on Android — user choice
+- [spec] DB excluded from Android cloud backup and device transfer; core-failed state retries by reopening the app (no retry button); StrictMode main-thread check guards "never wait" — approved at the spec gate

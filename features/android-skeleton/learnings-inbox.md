@@ -1,0 +1,1 @@
+- [spec] [project] The mobile roadmap had no feature owning Android sync (pairing scan, NSD, triggers, status); ADR 0037 only assigned UseSyncer to feature 12 — evidence: android-skeleton spec interview; user chose a new feature after android-today

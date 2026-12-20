@@ -5,8 +5,8 @@ source: ADR 0028 (docs/adr/0028-android-shell.md), branch spike/android, mobile 
 size: large
 max_rounds: 5
 mode: lean
-phase: spec
-gates: { spec: pending, design: pending, plan: pending }
+phase: design
+gates: { spec: approved, design: pending, plan: pending }
 branch: android-skeleton
 target: mobile
 base: 90f57e58e38a31e15bbe624d7708be7e96ad31fe
@@ -19,3 +19,5 @@ updated: 2026-12-20
 ## Log
 - 2026-12-20: worktree created at origin/mobile 90f57e5 (target mobile), after device-reminders (#73) merged.
 - 2026-12-20 spec: mode unset → lean (requested)
+- 2026-12-20 spec: spec.md written (large, full format, 25 ACs); gate waiting
+- 2026-12-20 spec: gate approved → design
