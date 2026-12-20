@@ -12,7 +12,7 @@ target: mobile
 base: 760e9e3a663ddbd34f271c1a07497e472289fd72
 slice: 11
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/76
 created: 2026-12-20
 updated: 2026-12-20
 ---
@@ -44,3 +44,4 @@ updated: 2026-12-20
 - 2026-12-20 review r2: DONE
 - 2026-12-20 learn: started
 - 2026-12-20 learn: done (brain: architecture, abstractions, conventions, learnings; global learnings)
+- 2026-12-20 pr: https://github.com/nacx/dayplan/pull/76 (after d256ddc: check-apk asserts the seed receiver is gone)
