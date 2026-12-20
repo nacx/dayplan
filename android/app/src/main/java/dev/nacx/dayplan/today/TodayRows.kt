@@ -11,22 +11,104 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+
 package dev.nacx.dayplan.today
 
+import com.google.protobuf.Timestamp
+import dev.nacx.dayplan.proto.dayplan.v1.DayTask
+import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
 
 /**
  * The rows of [view]: top-level tasks in the core's order, each followed by its subtasks unless
  * it is collapsed ([overrides] wins over the stored collapse), completed ones only when
  * [showCompleted]. Presentation only: every rule comes from the view (ADR 0028).
  */
-@Suppress("UNUSED_PARAMETER") // contract stub
 fun rows(
     view: WatchDayResponse,
     showCompleted: Boolean,
     overrides: Map<String, Boolean>,
     now: Instant,
     zone: ZoneId,
-): List<RowUi> = throw NotImplementedError("rows")
+): List<RowUi> {
+    val today = view.day.toLocalDate()
+    val cadences = view.seriesList.associate { it.id to cadenceText(it.recurrence) }
+    val out = ArrayList<RowUi>(view.tasksCount)
+    for (t in view.tasksList) {
+        if (!showCompleted && t.isDone()) continue
+        val expanded = !(overrides[t.task.id] ?: t.task.collapsed)
+        val progress = if (t.subtasksCount > 0) {
+            Progress(t.subtasksList.count { it.isDone() }, t.subtasksCount, expanded)
+        } else {
+            null
+        }
+        out += row(t, 0, progress, cadences[t.task.seriesId], today, now, zone)
+        if (!expanded) continue
+        for (c in t.subtasksList) {
+            if (showCompleted || !c.isDone()) out += row(c, 1, null, null, today, now, zone)
+        }
+    }
+    return out
+}
+
+/** The local date of a proto date. */
+fun com.google.type.Date.toLocalDate(): LocalDate = LocalDate.of(year, month, day)
+
+private fun DayTask.isDone() = task.phase == Phase.PHASE_DONE
+
+private fun row(
+    t: DayTask,
+    depth: Int,
+    progress: Progress?,
+    cadence: String?,
+    today: LocalDate,
+    now: Instant,
+    zone: ZoneId,
+): RowUi {
+    val task = t.task
+    val reminder = if (task.hasRemindAt()) {
+        val at = task.remindAt.toInstant()
+        ReminderUi(reminderLabel(at, today, zone), isSoon(at, now), at)
+    } else {
+        null
+    }
+    return RowUi(
+        id = task.id,
+        depth = depth,
+        title = task.title,
+        status = task.phase.toStatus(),
+        priority = task.priority.toPriority(),
+        carriedOver = t.carriedOver,
+        blockedByPrerequisite = t.blockedByPrerequisite,
+        linked = task.linksCount > 0 && !t.blockedByPrerequisite,
+        hasNotes = t.hasNotes,
+        statusNote = task.statusNote.ifEmpty { null },
+        cadence = cadence,
+        reminder = reminder,
+        progress = progress,
+    )
+}
+
+private fun Timestamp.toInstant(): Instant = Instant.ofEpochSecond(seconds, nanos.toLong())
+
+/** The status a phase shows; an unknown phase shows as To do. */
+fun Phase.toStatus(): Status = when (this) {
+    Phase.PHASE_DOING -> Status.DOING
+    Phase.PHASE_DONE -> Status.DONE
+    Phase.PHASE_WAITING_FOR_FEEDBACK -> Status.FEEDBACK
+    Phase.PHASE_WAITING_FOR_REVIEW -> Status.REVIEW
+    Phase.PHASE_NEEDS_FOLLOW_UP -> Status.FOLLOW_UP
+    Phase.PHASE_BLOCKED -> Status.BLOCKED
+    else -> Status.TODO
+}
+
+private fun ProtoPriority.toPriority(): Priority = when (this) {
+    ProtoPriority.PRIORITY_LOW -> Priority.LOW
+    ProtoPriority.PRIORITY_MEDIUM -> Priority.MEDIUM
+    ProtoPriority.PRIORITY_HIGH -> Priority.HIGH
+    else -> Priority.NONE
+}

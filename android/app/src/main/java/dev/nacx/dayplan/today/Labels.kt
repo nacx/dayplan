@@ -11,24 +11,77 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+
 package dev.nacx.dayplan.today
 
+import com.google.type.DayOfWeek
 import dev.nacx.dayplan.proto.dayplan.v1.Recurrence
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
+
+// Formatting of what a row shows, ported from the desktop's ui/src/lib/recurrence.ts and time.ts
+// (presentation only: the rules come from the core's day view, ADR 0028).
 
 /** How far ahead a reminder is "soon" (the chip turns to the accent). */
 const val SOON_MINUTES = 60L
 
-/** The cadence text of [r] ("daily", "weekdays", "Mon Thu", "every 3d", "every 2w", "monthly 15"). */
-@Suppress("UNUSED_PARAMETER") // contract stub
-fun cadenceText(r: Recurrence): String = throw NotImplementedError("cadenceText")
+/** The repeat glyph shown before a cadence. */
+const val REPEAT_GLYPH = "↻"
 
-/** A reminder chip's label: "15:00" on [today], "Tue 09:00" within 6 days, "Dec 8, 09:00" otherwise. */
-@Suppress("UNUSED_PARAMETER") // contract stub
-fun reminderLabel(at: Instant, today: LocalDate, zone: ZoneId): String = throw NotImplementedError("reminderLabel")
+/** Days after today a reminder's label names by weekday ("Tue 09:00"). */
+private const val WEEKDAY_DAYS = 6L
+
+private val DAY_NAMES = mapOf(
+    DayOfWeek.MONDAY to "Mon",
+    DayOfWeek.TUESDAY to "Tue",
+    DayOfWeek.WEDNESDAY to "Wed",
+    DayOfWeek.THURSDAY to "Thu",
+    DayOfWeek.FRIDAY to "Fri",
+    DayOfWeek.SATURDAY to "Sat",
+    DayOfWeek.SUNDAY to "Sun",
+)
+
+/**
+ * The cadence text of [r] ("daily", "weekdays", "Mon Thu", "every 3d", "every 2w", "monthly 15"),
+ * or null when it has no cadence. Weekly days go Monday to Sunday, each once, known ones only.
+ */
+fun cadenceText(r: Recurrence): String? = when (r.cadenceCase) {
+    Recurrence.CadenceCase.DAILY -> "daily"
+    Recurrence.CadenceCase.WEEKDAYS -> "weekdays"
+    Recurrence.CadenceCase.WEEKLY ->
+        r.weekly.daysList.filter { it in DAY_NAMES }.distinct().sortedBy { it.number }.joinToString(" ") { DAY_NAMES.getValue(it) }
+    Recurrence.CadenceCase.EVERY_N_DAYS -> "every ${r.everyNDays.n}d"
+    Recurrence.CadenceCase.EVERY_N_WEEKS -> "every ${r.everyNWeeks.n}w"
+    Recurrence.CadenceCase.MONTHLY -> "monthly ${r.monthly.dayOfMonth}"
+    else -> null
+}
+
+/** A time of day on a 24-hour clock, "09:00". */
+fun shortTime(at: Instant, zone: ZoneId): String {
+    val t = at.atZone(zone)
+    return "%02d:%02d".format(t.hour, t.minute)
+}
+
+/**
+ * A reminder chip's label seen on [today]: "15:00" today, "Tue 09:00" in the next six days,
+ * "Dec 8, 09:00" otherwise (later, or a past day).
+ */
+fun reminderLabel(at: Instant, today: LocalDate, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
+    val time = shortTime(at, zone)
+    val day = at.atZone(zone).toLocalDate()
+    return when {
+        day == today -> time
+        day.isAfter(today) && !day.isAfter(today.plusDays(WEEKDAY_DAYS)) ->
+            "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} $time"
+        else -> "${day.month.getDisplayName(TextStyle.SHORT, locale)} ${day.dayOfMonth}, $time"
+    }
+}
 
 /** Whether a reminder at [at] is due within the hour after [now] (never when already past). */
-@Suppress("UNUSED_PARAMETER") // contract stub
-fun isSoon(at: Instant, now: Instant): Boolean = throw NotImplementedError("isSoon")
+fun isSoon(at: Instant, now: Instant): Boolean {
+    val ms = at.toEpochMilli() - now.toEpochMilli()
+    return ms > 0 && ms <= SOON_MINUTES * 60_000
+}
