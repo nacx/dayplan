@@ -35,10 +35,20 @@
         android:theme="@style/Theme.Dayplan">
         <activity
             android:name=".shell.MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- A pairing link opened from another app fills the sync page's field; the user still
+                 presses Pair (docs/adr/0040). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dayplan" android:host="pair" />
+                <data android:scheme="dayplan" android:host="setup" />
             </intent-filter>
         </activity>
     </application>

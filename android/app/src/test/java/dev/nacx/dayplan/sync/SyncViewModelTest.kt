@@ -18,11 +18,14 @@ import com.google.protobuf.Timestamp
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.FakeHandle
 import dev.nacx.dayplan.core.FakeTransport
+import dev.nacx.dayplan.core.LinkInfo
+import dev.nacx.dayplan.core.LinkKind
 import dev.nacx.dayplan.core.Opened
 import dev.nacx.dayplan.core.StreamHandle
 import dev.nacx.dayplan.core.TransportListener
 import dev.nacx.dayplan.core.TransportResponse
 import dev.nacx.dayplan.core.envelope
+import dev.nacx.dayplan.proto.dayplan.v1.JoinWorkerResponse
 import dev.nacx.dayplan.proto.dayplan.v1.ResetSyncResponse
 import dev.nacx.dayplan.proto.dayplan.v1.SyncRole
 import dev.nacx.dayplan.proto.dayplan.v1.SyncState
@@ -106,11 +109,25 @@ class SyncViewModelTest {
     private class FakeCore {
         val streams: MutableList<StatusStream> = Collections.synchronizedList(mutableListOf())
         val resets = AtomicInteger()
-        val handle = FakeHandle()
+        val joins = AtomicInteger()
+        val handle = FakeHandle().also { h ->
+            h.links = { t -> if (t.trim().startsWith("dayplan://pair?")) LinkInfo(LinkKind.PAIR, listOf("192.168.1.20:7443")) else null }
+        }
+
+        /** JoinWorker's answer: null for success, else a Connect error code (JSON name). */
+        @Volatile var joinError: String? = null
 
         val transport = FakeTransport(
             unary = { path, _, _ ->
-                if (path.endsWith("/ResetSync")) {
+                if (path.endsWith("/JoinWorker")) {
+                    joins.incrementAndGet()
+                    val code = joinError
+                    if (code == null) {
+                        TransportResponse(200, "Content-Type: application/proto\n", JoinWorkerResponse.getDefaultInstance().toByteArray())
+                    } else {
+                        TransportResponse(400, "Content-Type: application/json\n", """{"code":"$code","message":"x"}""".toByteArray())
+                    }
+                } else if (path.endsWith("/ResetSync")) {
                     resets.incrementAndGet()
                     TransportResponse(200, "Content-Type: application/proto\n", ResetSyncResponse.getDefaultInstance().toByteArray())
                 } else {
@@ -268,5 +285,85 @@ class SyncViewModelTest {
         assertEquals(1, core.resets.get())
         core.stream().send(status(SyncState.SYNC_STATE_UNPAIRED))
         vm.entry.await("set up again") { it?.line == SET_UP_SYNC }
+    }
+
+    private val link = "dayplan://pair?v=1&f=x&c=y&a=192.168.1.20"
+
+    private fun SyncUiState.pairing() = (this as? SyncUiState.Unpaired)?.pairing
+
+    private fun waitFor(what: String, ok: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!ok()) {
+            if (System.currentTimeMillis() > deadline) fail(what)
+            Thread.sleep(5)
+        }
+    }
+
+    // AC-2 (VM part): pairing a pasted link (whitespace around it) calls JoinWorker, clears the
+    // field and starts sync.
+    @Test
+    fun ac2_pairingAPastedLink() = runBlocking<Unit> {
+        val core = FakeCore()
+        val vm = vm(core)
+        core.stream().send(status(SyncState.SYNC_STATE_UNPAIRED))
+        vm.state.await("unpaired") { it is SyncUiState.Unpaired }
+        vm.choose(Pairing.Mode.PASTE)
+        vm.setText("  $link\n")
+        vm.pair()
+        waitFor("JoinWorker called") { core.joins.get() == 1 }
+        vm.state.await("the field cleared") { it.pairing()?.let { p -> p.text.isEmpty() && !p.joining && p.mode == Pairing.Mode.CHOICES } == true }
+        waitFor("sync started") { "start" in core.handle.syncCalls }
+    }
+
+    // AC-11 (wording): each JoinWorker failure is explained in place, the text kept.
+    @Test
+    fun ac11_joinFailuresInPlace() = runBlocking<Unit> {
+        val core = FakeCore()
+        val vm = vm(core)
+        core.stream().send(status(SyncState.SYNC_STATE_UNPAIRED))
+        vm.state.await("unpaired") { it is SyncUiState.Unpaired }
+        vm.choose(Pairing.Mode.PASTE)
+        vm.setText("hello")
+        vm.pair()
+        vm.state.await("not a link") { it.pairing()?.error == NOT_A_LINK }
+        assertEquals("no JoinWorker for text that isn't a link", 0, core.joins.get())
+        val cases = listOf(
+            "permission_denied" to "This code expired or was already used. Ask for a new one on your Mac.",
+            "unavailable" to "Couldn't reach the hub. Make sure this phone is on the same network as your Mac, then try again.",
+            "invalid_argument" to NOT_A_LINK,
+        )
+        for ((code, want) in cases) {
+            core.joinError = code
+            vm.setText(link)
+            vm.pair()
+            val p = vm.state.await(code) { it.pairing()?.error == want }.pairing()!!
+            assertEquals("the text stays", link, p.text)
+            assertFalse(p.joining)
+        }
+    }
+
+    // AC-8 (VM part) and AC-9: an opened link fills the field with the hub's addresses and waits
+    // for Pair; while paired it changes nothing and says to unpair first.
+    @Test
+    fun ac8_ac9_openedLinks() = runBlocking<Unit> {
+        val core = FakeCore()
+        val vm = vm(core)
+        core.stream().send(status(SyncState.SYNC_STATE_UNPAIRED))
+        vm.state.await("unpaired") { it is SyncUiState.Unpaired }
+        vm.fillFromLink(link)
+        val p = vm.state.await("filled") { it.pairing()?.fromLink == true }.pairing()!!
+        assertEquals(Pairing.Mode.PASTE, p.mode)
+        assertEquals(link, p.text)
+        assertEquals(listOf("192.168.1.20:7443"), p.link?.addresses)
+        Thread.sleep(100)
+        assertEquals("a link never pairs by itself", 0, core.joins.get())
+
+        core.stream().send(synced)
+        vm.state.await("paired") { it is SyncUiState.Paired }
+        vm.fillFromLink(link)
+        vm.state.await("the notice") { (it as? SyncUiState.Paired)?.alreadyPairedNotice == true }
+        vm.pair(text = link)
+        Thread.sleep(100)
+        assertEquals("no join while paired", 0, core.joins.get())
     }
 }

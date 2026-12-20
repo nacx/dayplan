@@ -77,4 +77,10 @@
     <string name="sync_pair_again">Pair again</string>
     <string name="sync_lan_hint">dayplan can\'t reach your Mac on this network, so it only tries addresses outside it.</string>
     <string name="sync_allow">Allow</string>
+    <string name="sync_link_label">Pairing link</string>
+    <string name="sync_link_hint">On your Mac: Sync › Pair a device › Copy, then paste it here.</string>
+    <string name="sync_link_from_app">Opened from a link. Check the hub, then pair.</string>
+    <string name="sync_link_hub">Hub: %1$s</string>
+    <string name="sync_pair">Pair</string>
+    <string name="sync_pairing">Pairing…</string>
 </resources>

@@ -23,6 +23,8 @@ import dev.nacx.dayplan.core.CoreState
 import dev.nacx.dayplan.core.LogcatSink
 import dev.nacx.dayplan.core.keptStream
 import dev.nacx.dayplan.core.minutes
+import dev.nacx.dayplan.proto.dayplan.v1.GetSyncStatusRequest
+import dev.nacx.dayplan.proto.dayplan.v1.JoinWorkerRequest
 import dev.nacx.dayplan.proto.dayplan.v1.ResetSyncRequest
 import dev.nacx.dayplan.proto.dayplan.v1.SyncRole
 import dev.nacx.dayplan.proto.dayplan.v1.SyncState
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -129,6 +132,83 @@ class SyncViewModel(
     /** The screen was left: notices and the confirmation don't outlive it. */
     fun left() {
         local.update { it.copy(confirmUnpair = false, alreadyPairedNotice = false) }
+    }
+
+    /** The paste field's text changed. */
+    fun setText(text: String) {
+        pairing.update { it.copy(text = text, error = null, errorOffersAllow = false, link = if (it.fromLink) it.link else null) }
+    }
+
+    /**
+     * A dayplan:// link was opened from another app: while unpaired, the paste field shows it
+     * with the hub's addresses and waits for Pair (a link never pairs by itself); while paired,
+     * the page says to unpair first and nothing changes.
+     */
+    fun fillFromLink(text: String) {
+        viewModelScope.launch(calls) {
+            // A link can start the app: wait for the core.
+            val ready = holder.state.first { it !is CoreState.Starting } as? CoreState.Ready ?: return@launch
+            if (currentStatus(ready)?.let { !unpaired(it) } == true) {
+                Log.i(LogcatSink.TAG, "pairing link opened while paired: refused")
+                local.update { it.copy(alreadyPairedNotice = true) }
+                return@launch
+            }
+            val link = ready.handle.parseLink(text)
+            pairing.value = Pairing(mode = Pairing.Mode.PASTE, text = text, link = link, fromLink = true)
+        }
+    }
+
+    /**
+     * Pairs with the link in the paste field (or a scanned one, [via] names which): text that isn't
+     * a pairing link is refused in place without a call; JoinWorker's failure is explained in
+     * place and the text kept. On success the field is cleared and sync takes over.
+     */
+    fun pair(via: String = "paste", text: String = pairing.value.text) {
+        val ready = holder.state.value as? CoreState.Ready ?: return
+        if (text.isBlank() || pairing.value.joining) return
+        pairing.update { it.copy(joining = true, error = null, errorOffersAllow = false) }
+        viewModelScope.launch(calls) {
+            if (currentStatus(ready)?.let { !unpaired(it) } == true) {
+                pairing.update { it.copy(joining = false) }
+                local.update { it.copy(alreadyPairedNotice = true) }
+                return@launch
+            }
+            if (ready.handle.parseLink(text) == null) {
+                Log.i(LogcatSink.TAG, "pairing failed ($via): not a link")
+                pairing.update { it.copy(joining = false, error = joinError(null, false)) }
+                return@launch
+            }
+            Log.i(LogcatSink.TAG, "pairing started ($via)")
+            try {
+                ready.sync.joinWorker(JoinWorkerRequest.newBuilder().setLink(text).build()).getOrThrow()
+                Log.i(LogcatSink.TAG, "pairing succeeded ($via)")
+                pairing.value = Pairing()
+                startFirstSync(ready)
+            } catch (e: ConnectException) {
+                Log.w(LogcatSink.TAG, "pairing failed ($via): ${e.code}")
+                val lan = local.value.lanDenied
+                pairing.update {
+                    it.copy(
+                        joining = false,
+                        error = joinError(e.code, lan),
+                        errorOffersAllow = lan && e.code == com.connectrpc.Code.UNAVAILABLE,
+                    )
+                }
+            }
+        }
+    }
+
+    /** The last status received, or the core's now when the stream hasn't answered yet. */
+    private suspend fun currentStatus(ready: CoreState.Ready): SyncStatus? = lastStatus
+        ?: try {
+            ready.sync.getSyncStatus(GetSyncStatusRequest.getDefaultInstance()).getOrThrow().status
+        } catch (e: ConnectException) {
+            null
+        }
+
+    /** The first sync after pairing (until the sync driver owns the loop). */
+    private fun startFirstSync(ready: CoreState.Ready) {
+        viewModelScope.launch(io) { ready.handle.startSync() }
     }
 
     /** Runs one pass now; a press while one runs joins it (no second pass). */
