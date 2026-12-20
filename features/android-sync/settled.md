@@ -1,0 +1,10 @@
+- [spec] Size large → full spec format; mode lean; target `mobile`.
+- [spec] The android-today debug seed (SeedReceiver/Seed, README section, AC-21) is removed — user choice
+- [spec] Pairing inputs: QR scan, pasted link, and tapping a dayplan:// link (intent filter); both dayplan://pair and dayplan://setup are accepted (phone can be the first device of a standalone worker) — user choice
+- [spec] Background ~15 min sync runs on any connected network (not unmetered-only) — user choice
+- [spec] Manual trigger: a "Sync now" action on the sync screen only (no pull-to-refresh on Today) — user choice
+- [spec] Sync key and device token stay in the planner DB in app-private noBackupFilesDir (as on Mac); Keystore wrapping deferred to feature 17 — user choice
+- [spec] Local-network permission (where Android requires one for NSD) is asked once after a successful pair or from the sync screen, never from background; denial degrades to last/link addresses with a quiet hint on the sync screen — user choice
+- [spec] Today header carries a quiet sync entry (unpaired: set up; paired: last synced; attention mark) that opens the sync screen; exact look from the 3 design options — user choice
+- [spec] >1 day failure notice is in-app only (attention mark + "Not synced since <date>: <reason>"), no Android notification — user choice, matches Mac
+- [spec] A tapped dayplan:// link fills the paste field and shows the link's addresses; the user presses Pair (never pairs on its own) — user choice (drive-by link could pair with an attacker's worker)
