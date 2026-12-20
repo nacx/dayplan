@@ -12,7 +12,7 @@ target: mobile
 base: 79ee9b3c721c550d04d4849a0921ae93c4c72028
 slice: 10
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/75
 created: 2026-12-20
 updated: 2026-12-20
 ---
@@ -39,3 +39,4 @@ updated: 2026-12-20
 - 2026-12-20 review: r1 fix 6d926bd (FX-1 TalkBack title, FX-2 keep last view/scroll); uiautomator dump confirms row content-desc starts with the title
 - 2026-12-20 review: r2 DONE → learn
 - 2026-12-20 learn: promoted to architecture (bridge zone, Android app row, screen views), abstractions (WatchDay/DayView), conventions (stream kinds, Compose UI, client config, Android testing), project learnings (shared worktree with the test writer), global learnings (Go UTC on Android, connect-kotlin stream timeout, Compose a11y/loading/perf, JUnit runBlocking); e2e flake note dropped → done
+- 2026-12-20 pr: https://github.com/nacx/dayplan/pull/75 (base mobile)
