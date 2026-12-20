@@ -51,12 +51,15 @@ fun ShellScreen(state: ShellUiState) {
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.testTag(ShellTags.DATE),
-            )
+            // Core failed: only why, nothing else (the date would suggest a usable day).
+            if (state.failure == null) {
+                Text(
+                    text = state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.testTag(ShellTags.DATE),
+                )
+            }
             when {
                 state.failure != null -> {
                     Text(
