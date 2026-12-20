@@ -1,0 +1,269 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 87bb1fb..8117f42 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -110,6 +110,13 @@ jobs:
+           distribution: temurin
+           java-version: 21
+           cache: gradle
++      # ./gradlew runs the committed wrapper jar: check it is Gradle's own for the pinned version
++      # (distributionSha256Sum covers only the distribution it downloads).
++      - name: Verify the Gradle wrapper jar
++        run: |
++          version="$(sed -n 's|.*/gradle-\(.*\)-bin\.zip$|\1|p' android/gradle/wrapper/gradle-wrapper.properties)"
++          want="$(curl -fsSL "https://services.gradle.org/distributions/gradle-$version-wrapper.jar.sha256")"
++          echo "$want  android/gradle/wrapper/gradle-wrapper.jar" | sha256sum --check -
+       - name: Install the NDK and the Android platform
+         run: |
+           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/core/BridgeHttpClient.kt b/android/app/src/main/java/dev/nacx/dayplan/core/BridgeHttpClient.kt
+index b6a24db..b740219 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/core/BridgeHttpClient.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/core/BridgeHttpClient.kt
+@@ -26,6 +26,8 @@ import com.connectrpc.http.HTTPResponse
+ import com.connectrpc.http.Stream
+ import com.connectrpc.http.UnaryHTTPRequest
+ import dev.nacx.dayplan.bridge.Bridge
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Job
+ import kotlinx.coroutines.runBlocking
+ import okio.Buffer
+ import java.util.concurrent.ExecutorService
+@@ -63,6 +65,9 @@ class BridgeHttpClient(
+         // dayplan has no client or bidi streams: the request is one message, sent before the
+         // response starts, so buffer it and start the call when the send side closes.
+         val pending = Buffer()
++        // Cancelled when the consumer closes, so a delivery suspended on a full channel returns
++        // and the core's stream can end (connect-kotlin's close doesn't abort a pending send).
++        val job = Job()
+         var handle: StreamHandle? = null
+         var cancelled = false
+         val lock = Any()
+@@ -76,7 +81,7 @@ class BridgeHttpClient(
+                 executor.execute {
+                     try {
+                         val h = transport.startStream(
+-                            "POST", request.url.encodedPath, encodeHeaders(request), body, Framer(onResult),
++                            "POST", request.url.encodedPath, encodeHeaders(request), body, Framer(job, onResult),
+                         )
+                         val cancelNow = synchronized(lock) {
+                             handle = h
+@@ -84,13 +89,14 @@ class BridgeHttpClient(
+                         }
+                         if (cancelNow) h.cancel()
+                     } catch (e: Exception) {
+-                        runBlocking { onResult(StreamResult.Complete(refused(e))) }
++                        deliver(job) { onResult(StreamResult.Complete(refused(e))) }
+                     }
+                 }
+             },
+             onReceiveClose = {
+                 val h = synchronized(lock) {
+                     cancelled = true
++                    job.cancel()
+                     handle
+                 }
+                 h?.cancel()
+@@ -98,14 +104,20 @@ class BridgeHttpClient(
+         )
+     }
+ 
+-    /** Turns the core's flushed chunks into one [StreamResult.Message] per Connect envelope. */
+-    internal class Framer(private val onResult: suspend (StreamResult<Buffer>) -> Unit) : TransportListener {
++    /**
++     * Turns the core's flushed chunks into one [StreamResult.Message] per Connect envelope. Each
++     * delivery blocks the core's stream until the consumer takes it, unless [job] is cancelled.
++     */
++    internal class Framer(
++        private val job: Job = Job(),
++        private val onResult: suspend (StreamResult<Buffer>) -> Unit,
++    ) : TransportListener {
+         private val buf = Buffer()
+         private var status = 0
+ 
+         override fun onHeaders(status: Int, headers: String) {
+             this.status = status
+-            runBlocking { onResult(StreamResult.Headers(decodeHeaders(headers))) }
++            deliver(job) { onResult(StreamResult.Headers(decodeHeaders(headers))) }
+         }
+ 
+         override fun onData(chunk: ByteArray) {
+@@ -114,7 +126,7 @@ class BridgeHttpClient(
+                 val len = buf.peek().apply { readByte() }.readInt().toLong() and 0xffffffffL
+                 if (buf.size < ENVELOPE_PREFIX + len) break
+                 val envelope = Buffer().apply { write(buf, ENVELOPE_PREFIX + len) }
+-                runBlocking { onResult(StreamResult.Message(envelope)) }
++                deliver(job) { onResult(StreamResult.Message(envelope)) }
+             }
+         }
+ 
+@@ -124,11 +136,24 @@ class BridgeHttpClient(
+                 status != 0 && status != 200 -> ConnectException(Code.fromHTTPStatus(status), "HTTP status $status")
+                 else -> null
+             }
+-            runBlocking { onResult(StreamResult.Complete(cause, decodeHeaders(trailers))) }
++            deliver(job) { onResult(StreamResult.Complete(cause, decodeHeaders(trailers))) }
+         }
+     }
+ 
+     companion object {
++        /**
++         * Runs [block] on the core's thread until it completes or [job] is cancelled; a cancelled
++         * delivery is dropped, never thrown back into the gomobile callback.
++         */
++        internal fun deliver(job: Job, block: suspend () -> Unit) {
++            if (!job.isActive) return
++            try {
++                runBlocking(job) { block() }
++            } catch (_: CancellationException) {
++                // The consumer closed the stream: nothing left to deliver to.
++            }
++        }
++
+         /** A Connect envelope's prefix: one flags byte and a 4-byte big-endian length. */
+         private const val ENVELOPE_PREFIX = 5L
+ 
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/shell/ShellScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/shell/ShellScreen.kt
+index c6c0279..7c9ea24 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/shell/ShellScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/shell/ShellScreen.kt
+@@ -41,6 +41,7 @@ object ShellTags {
+     const val COUNT = "count"
+     const val FAILURE = "failure"
+     const val REASON = "failure-reason"
++    const val RETRY = "failure-retry"
+ }
+ 
+ /** The shell's one screen: today's date and pending count, or why the core couldn't open. */
+@@ -74,6 +75,13 @@ fun ShellScreen(state: ShellUiState) {
+                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                         modifier = Modifier.testTag(ShellTags.REASON),
+                     )
++                    // The only retry (settled): a new activity reopens the core.
++                    Text(
++                        text = stringResource(R.string.core_failed_retry),
++                        style = MaterialTheme.typography.bodyMedium,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        modifier = Modifier.testTag(ShellTags.RETRY),
++                    )
+                 }
+                 // Starting: the date alone, no spinner (tenet: never wait).
+                 state.count == null -> Unit
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index 6f4fdd7..71c432c 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -23,4 +23,5 @@
+         <item quantity="other">%d tasks today</item>
+     </plurals>
+     <string name="core_failed">dayplan couldn\'t open its data</string>
++    <string name="core_failed_retry">Close and reopen dayplan to try again.</string>
+ </resources>
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/core/BridgeHttpClientTest.kt b/android/app/src/test/java/dev/nacx/dayplan/core/BridgeHttpClientTest.kt
+index 6d63eec..84a2cdf 100644
+--- a/android/app/src/test/java/dev/nacx/dayplan/core/BridgeHttpClientTest.kt
++++ b/android/app/src/test/java/dev/nacx/dayplan/core/BridgeHttpClientTest.kt
+@@ -31,6 +31,8 @@ import kotlinx.coroutines.withTimeout
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
+ 
+ class BridgeHttpClientTest {
+     private fun planner(t: Transport) = PlannerServiceClient(
+@@ -119,4 +121,25 @@ class BridgeHttpClientTest {
+         g.onEnd("", "internal error")
+         assertEquals(Code.INTERNAL_ERROR, ((results.last() as com.connectrpc.StreamResult.Complete).cause as com.connectrpc.ConnectException).code)
+     }
++
++    @Test
++    fun cancellingWithMessagesPendingReleasesTheProducer() = runBlocking {
++        // More messages than connect-kotlin's channel holds, none read: the producer's sends suspend.
++        val producerDone = CountDownLatch(1)
++        val t = FakeTransport(stream = { _, l ->
++            Thread {
++                l.onHeaders(200, "Content-Type: application/connect+proto\n")
++                for (c in 1..5) l.onData(envelope(WatchPendingCountResponse.newBuilder().setCount(c).build()))
++                l.onData(endOfStream())
++                l.onEnd("", "")
++                producerDone.countDown()
++            }.start()
++            StreamHandle {}
++        })
++        val stream = planner(t).watchPendingCount()
++        stream.sendAndClose(WatchPendingCountRequest.getDefaultInstance())
++        Thread.sleep(200)
++        stream.receiveClose()
++        assertTrue("the producer is still blocked after receiveClose", producerDone.await(5, TimeUnit.SECONDS))
++    }
+ }
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/shell/ShellViewModelTest.kt b/android/app/src/test/java/dev/nacx/dayplan/shell/ShellViewModelTest.kt
+index 869ad7d..e166c86 100644
+--- a/android/app/src/test/java/dev/nacx/dayplan/shell/ShellViewModelTest.kt
++++ b/android/app/src/test/java/dev/nacx/dayplan/shell/ShellViewModelTest.kt
+@@ -24,7 +24,9 @@ import dev.nacx.dayplan.core.TransportListener
+ import dev.nacx.dayplan.core.endOfStream
+ import dev.nacx.dayplan.core.envelope
+ import dev.nacx.dayplan.proto.dayplan.v1.WatchPendingCountResponse
++import androidx.lifecycle.viewModelScope
+ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.cancel
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+ import kotlinx.coroutines.SupervisorJob
+@@ -60,8 +62,18 @@ class ShellViewModelTest {
+     @Before
+     fun setUp() = Dispatchers.setMain(main)
+ 
++    private val vms = mutableListOf<ShellViewModel>()
++
++    private fun vm(holder: CoreHolder, clock: Clock, retry: kotlin.time.Duration = 1000.milliseconds) =
++        ShellViewModel(holder, clock, retry).also { vms += it }
++
+     @After
+     fun tearDown() {
++        // Stop the view models (their state keeps a 5 s subscription) and drain Main before
++        // resetting it, or resetMain races their last dispatch.
++        vms.forEach { it.viewModelScope.cancel() }
++        scope.cancel()
++        runBlocking(main) {}
+         Dispatchers.resetMain()
+         main.close()
+     }
+@@ -90,7 +102,7 @@ class ShellViewModelTest {
+     @Test
+     fun followsThePendingCount() = runBlocking {
+         val t = FakeTransport(stream = { _, l -> counts(l, listOf(0, 3), hold = true) })
+-        val vm = ShellViewModel(holder(t), fixed)
++        val vm = vm(holder(t), fixed)
+         withTimeout(5_000) { vm.state.first { it.count == 3 } }
+         assertEquals(LocalDate.of(2026, 12, 1), vm.state.value.date)
+         assertNull(vm.state.value.failure)
+@@ -102,7 +114,7 @@ class ShellViewModelTest {
+         val t = FakeTransport(stream = { _, l ->
+             if (opened.incrementAndGet() == 1) counts(l, listOf(2), hold = false) else counts(l, listOf(5), hold = true)
+         })
+-        val vm = ShellViewModel(holder(t), fixed, retry = 50.milliseconds)
++        val vm = vm(holder(t), fixed, retry = 50.milliseconds)
+         val seen = mutableListOf<Int?>()
+         val job = launch(Dispatchers.Default) { vm.state.collect { seen += it.count } }
+         withTimeout(5_000) { vm.state.first { it.count == 5 } }
+@@ -115,7 +127,7 @@ class ShellViewModelTest {
+ 
+     @Test
+     fun aFailedCoreShowsItsReason() = runBlocking {
+-        val vm = ShellViewModel(holder(FakeTransport(), fail = "file is not a database"), fixed)
++        val vm = vm(holder(FakeTransport(), fail = "file is not a database"), fixed)
+         val s = withTimeout(5_000) { vm.state.first { it.failure != null } }
+         assertEquals("file is not a database", s.failure)
+         assertNull(s.count)
+@@ -130,7 +142,7 @@ class ShellViewModelTest {
+             override fun instant(): Instant = now
+         }
+         val t = FakeTransport(stream = { _, l -> counts(l, listOf(1), hold = true) })
+-        val vm = ShellViewModel(holder(t), clock)
++        val vm = vm(holder(t), clock)
+         withTimeout(5_000) { vm.state.first { it.count == 1 } }
+         now = Instant.parse("2026-12-02T00:01:00Z")
+         vm.onResume()

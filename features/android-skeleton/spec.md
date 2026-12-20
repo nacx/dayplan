@@ -97,7 +97,7 @@ also be checked by CI, so later features change only Kotlin.
   - *Starting:* before the core is ready, the screen shows the date and no count. There is no spinner
     and no blocking (tenet: never wait).
   - *Core failed:* if the core can't open (unreadable or corrupt DB, or no space), the screen says
-    "dayplan couldn't open its data" with the error's reason. Nothing else is shown and the app does
+    "dayplan couldn't open its data" with the error's reason. Nothing else is shown except one line on how to retry ("Close and reopen dayplan to try again.", added in review r1) and the app does
     not crash. The user retries by reopening the app.
   - *Stream dropped:* if the count stream ends while the app is in the foreground, the app resubscribes
     and the screen keeps the last value meanwhile.
@@ -147,6 +147,9 @@ Bridge, as host Go tests through the bridge's exported API:
   - Given request headers passed as `Name: value` lines (several lines, and a value containing `: `),
     the handler sees each header with its full value.
   - The response headers come back in the same form, one line per value.
+  *(Amended at build: no handler reads a custom header, so end to end the lines are observed through
+  Connect's own headers (encodings, content type, protocol version); a value containing `: ` is
+  checked by the bridge's unit test.)*
 - **AC-5** Server stream lifecycle
   - Given an open core, when `StartStream` opens `WatchChanges`, then the listener gets the headers,
     then the baseline message.
@@ -169,6 +172,8 @@ Bridge, as host Go tests through the bridge's exported API:
   - Given a fresh replica opened by the bridge, when sync status is read, then the state is unpaired.
   - Starting the sync loop makes no network request.
   - Asking for one pass now returns a "not paired" error.
+  *(Amended at build: a fresh replica knows no worker, so "no network request" is checked on a replica
+  paired and then reset with `ResetSync`, over a quiet window.)*
 - **AC-10** Pair and sync through the bridge
   - Given a sync worker running in the test (the real worker package, TLS) and a pairing code from it,
     when the bridge pairs with that worker's URL, fingerprint and code, and the sync loop is started,
@@ -195,6 +200,8 @@ App, as instrumented tests on the emulator unless marked:
     not opened again: one open logged per process.
   - The DB file is in app-private storage, at the same path across launches. Data added in one launch
     is there in the next.
+  *(Amended at build: instrumented tests share one process, so "the next launch" is a second core
+  opened on the app's private path, which sees the task the app's core added.)*
 - **AC-14** Generated client over the bridge
   - Given the `Application`'s core, when the generated `PlannerService` client is called via
     `BridgeHttpClient` for a unary call (`AddTask`, then `GetSnapshot`), and for a server stream

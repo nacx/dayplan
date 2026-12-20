@@ -238,14 +238,15 @@ scratch log, never re-run while one is still going (learnings).
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |---|---|
-| AC-1 to AC-8 | 2 |
-| AC-9, AC-10, AC-11 | 3 |
-| AC-12 | 2 (calls/streams), 3 (sync) |
-| AC-13, AC-14 | 4 |
-| AC-15 to AC-20 | 5 |
-| AC-17 | 4 (launch) + 5 (count) |
-| AC-21 | 6 |
-| AC-22 | 1 (local), 7 (CI) |
-| AC-23 | 8 (scripted check) |
-| AC-24 | 1 |
-| AC-25 | 7 (verified on the PR) |
+| AC-1 to AC-8 | 2 (bf5f82b), verified with the acceptance tests d8a6de1 |
+| AC-9, AC-10, AC-11 | 3 (191e414) |
+| AC-12 | 2 + 3 |
+| AC-13, AC-14 | 4 (63b9531), on the AVD |
+| AC-15, AC-17, AC-18 | 5 (a449ad3), on the AVD |
+| AC-16 | 5 + fix 32a3048 |
+| AC-19, AC-20 | 5 (check-apk.sh) |
+| AC-21 | 6 (779d5fe), `make android-perf`: 59 ms / 26 ms |
+| AC-22 | 1 (local); CI run on the PR |
+| AC-23 | 8 (scripted probe, implementation-notes) |
+| AC-24 | 1, re-checked at the end of build |
+| AC-25 | 7 (c9cf4e5); CI run on the PR |

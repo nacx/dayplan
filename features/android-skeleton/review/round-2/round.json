@@ -1,0 +1,35 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-skeleton",
+  "range": "9d1fe955a5ad4bddcfadffe9294a5ac59d7a93bb..4f82b0743b474c024a9e08475cc806e8a4c7769c",
+  "full_range": "90f57e58e38a31e15bbe624d7708be7e96ad31fe..4f82b0743b474c024a9e08475cc806e8a4c7769c",
+  "head": "4f82b0743b474c024a9e08475cc806e8a4c7769c",
+  "stats": {
+    "files": 6,
+    "added": 87,
+    "deleted": 11,
+    "tier": "small"
+  },
+  "triggers": {
+    "infra": [
+      "infrastructure or CI files: .github/workflows/ci.yml"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "infra",
+      "agent": "factory:infra-reviewer",
+      "why": "infrastructure or CI files: .github/workflows/ci.yml"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-skeleton/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-skeleton/review/round-2/diff.patch"
+}

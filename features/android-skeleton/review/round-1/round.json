@@ -1,0 +1,56 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-skeleton",
+  "range": "90f57e58e38a31e15bbe624d7708be7e96ad31fe..9d1fe955a5ad4bddcfadffe9294a5ac59d7a93bb",
+  "full_range": "90f57e58e38a31e15bbe624d7708be7e96ad31fe..9d1fe955a5ad4bddcfadffe9294a5ac59d7a93bb",
+  "head": "9d1fe955a5ad4bddcfadffe9294a5ac59d7a93bb",
+  "stats": {
+    "files": 380,
+    "added": 165605,
+    "deleted": 26,
+    "tier": "large"
+  },
+  "triggers": {
+    "infra": [
+      "infrastructure or CI files: .github/workflows/ci.yml"
+    ],
+    "security": [
+      "dependency changes: android/app/build.gradle.kts, android/build.gradle.kts, go.mod, tools/go.mod",
+      "added code uses bearer, chmod, crypto, filepath.join"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ],
+    "infra_opus": [
+      "IAM, policies, network rules or secrets changed"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "dependency changes: android/app/build.gradle.kts, android/build.gradle.kts, go.mod, tools/go.mod; added code uses bearer, chmod, crypto, filepath.join"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    },
+    {
+      "name": "infra",
+      "agent": "factory:infra-reviewer",
+      "why": "infrastructure or CI files: .github/workflows/ci.yml",
+      "model": "opus"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-skeleton/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-skeleton/review/round-1/diff.patch"
+}
