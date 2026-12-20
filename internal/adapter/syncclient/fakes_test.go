@@ -147,14 +147,23 @@ type fakeWorker struct {
 	watches int
 	pulls   []*syncv1.PullRequest
 	block   chan struct{} // when set, Push and Pull wait on it (or the call's end)
-	push    func(*syncv1.PushRequest) error
-	pull    func(*syncv1.PullRequest) (*syncv1.PullResponse, error)
+	// entered counts Push calls that arrived (before block); inPush and peak track how many
+	// were in flight at once.
+	entered, inPush, peak int
+	push                  func(*syncv1.PushRequest) error
+	pull                  func(*syncv1.PullRequest) (*syncv1.PullResponse, error)
 }
 
 func (w *fakeWorker) Push(ctx context.Context, req *connect.Request[syncv1.PushRequest]) (*connect.Response[syncv1.PushResponse], error) {
+	w.mu.Lock()
+	w.entered++
+	w.inPush++
+	w.peak = max(w.peak, w.inPush)
+	w.mu.Unlock()
 	w.wait(ctx)
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.inPush--
 	w.pushes++
 	if w.push != nil {
 		if err := w.push(req.Msg); err != nil {
@@ -192,6 +201,13 @@ func (w *fakeWorker) Pull(_ context.Context, req *connect.Request[syncv1.PullReq
 	}
 	res.More = res.NextSeq < uint64(len(w.records))
 	return connect.NewResponse(res), nil
+}
+
+// arrivals returns how many Pushes arrived and the most in flight at once.
+func (w *fakeWorker) arrivals() (entered, peak int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.entered, w.peak
 }
 
 // wait blocks on w.block, if set, until it closes or ctx ends.

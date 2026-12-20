@@ -65,10 +65,12 @@ const (
 )
 
 var (
-	errClosed      = errors.New(ErrClosedMessage)
-	errNotPaired   = errors.New(ErrNotPairedMessage)
-	errSyncRunning = errors.New(ErrSyncRunningMessage)
-	errNotALink    = errors.New(ErrNotALinkMessage)
+	errClosed       = errors.New(ErrClosedMessage)
+	errNotPaired    = errors.New(ErrNotPairedMessage)
+	errSyncRunning  = errors.New(ErrSyncRunningMessage)
+	errUnauthorized = errors.New(ErrUnauthorizedMessage)
+	errSyncTimeout  = errors.New(ErrSyncTimeoutMessage)
+	errNotALink     = errors.New(ErrNotALinkMessage)
 )
 
 // LogSink receives the core's log lines; implemented in Kotlin. level is slog's (-4 debug, 0 info,
@@ -277,8 +279,9 @@ func (c *Core) StopSync() {
 }
 
 // SyncOnce runs one sync pass now and returns its error: ErrNotPairedMessage while unpaired,
-// ErrSyncRunningMessage while StartSync's loop runs, ErrClosedMessage after Close, otherwise the
-// pass's own error (offline, unauthorized, worker error).
+// ErrSyncRunningMessage while StartSync's loop runs, ErrUnauthorizedMessage once the worker no
+// longer knows this device, ErrClosedMessage after Close, otherwise the pass's own error
+// (offline, worker error).
 func (c *Core) SyncOnce() error {
 	done, err := c.enter()
 	if err != nil {
@@ -288,22 +291,77 @@ func (c *Core) SyncOnce() error {
 	if c.syncer == nil {
 		return errNotPaired
 	}
-	switch err := c.syncer.SyncOnce(c.ctx); {
-	case errors.Is(err, syncclient.ErrNotPaired):
-		return errNotPaired
-	case errors.Is(err, syncclient.ErrRunning):
-		return errSyncRunning
-	default:
-		return err
-	}
+	return c.syncErr(c.ctx, c.syncer.SyncOnce(c.ctx))
 }
+
+// SyncNow bounds: a pass gets at least minSyncNow and at most maxSyncNow.
+const (
+	minSyncNow = time.Second
+	maxSyncNow = 2 * time.Minute
+)
 
 // SyncNow runs or joins one sync pass and returns within timeoutMs (clamped to 1 s..120 s): it
 // returns nil once the pass ended, ErrNotPairedMessage or ErrUnauthorizedMessage without a pass,
 // ErrSyncTimeoutMessage when the pass outlives the timeout, ErrClosedMessage after Close, otherwise
 // the pass's own error. The sync status carries the outcome either way.
-func (c *Core) SyncNow(_ int64) error {
-	return errors.New("not implemented")
+//
+// With the loop stopped (the background job) it runs a pass under the deadline, waiting for a
+// pass in flight first; StartSync cancels it, which returns ErrSyncRunningMessage (the loop took
+// over). With the loop running (Sync now in the foreground) it waits for the loop's next pass to
+// end; a pass cancelled by StopSync never ends that wait, so it then returns the timeout.
+func (c *Core) SyncNow(timeoutMs int64) error {
+	done, err := c.enter()
+	if err != nil {
+		return err
+	}
+	defer done()
+	if c.syncer == nil {
+		return errNotPaired
+	}
+	switch c.syncer.Status().State {
+	case syncclient.StateUnpaired:
+		return errNotPaired
+	case syncclient.StateUnauthorized:
+		return errUnauthorized
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, min(max(time.Duration(timeoutMs)*time.Millisecond, minSyncNow), maxSyncNow))
+	defer cancel()
+	err = c.syncer.SyncOnce(ctx)
+	if !errors.Is(err, syncclient.ErrRunning) {
+		return c.syncErr(ctx, err)
+	}
+	select {
+	case <-c.syncer.Attempt(ctx):
+		if c.syncer.Status().State == syncclient.StateUnauthorized {
+			return errUnauthorized
+		}
+		return nil
+	case <-ctx.Done():
+		return c.syncErr(ctx, ctx.Err())
+	}
+}
+
+// syncErr maps a sync client error from a call under ctx (c.ctx or a child) to the fixed
+// messages Kotlin matches.
+func (c *Core) syncErr(ctx context.Context, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case c.ctx.Err() != nil:
+		return errClosed
+	case errors.Is(err, syncclient.ErrNotPaired):
+		return errNotPaired
+	case errors.Is(err, syncclient.ErrRunning):
+		return errSyncRunning
+	case errors.Is(err, syncclient.ErrUnauthorized):
+		return errUnauthorized
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return errSyncTimeout
+	case errors.Is(err, context.Canceled):
+		return errSyncRunning // StartSync took over from this pass
+	default:
+		return err
+	}
 }
 
 // ParseLink parses a pairing link (whitespace ignored) for display. It returns ErrNotALinkMessage
