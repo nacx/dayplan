@@ -40,3 +40,4 @@ updated: 2026-12-20
 - 2026-12-20 review: r2 DONE → learn
 - 2026-12-20 learn: promoted to architecture (bridge zone, Android app row, screen views), abstractions (WatchDay/DayView), conventions (stream kinds, Compose UI, client config, Android testing), project learnings (shared worktree with the test writer), global learnings (Go UTC on Android, connect-kotlin stream timeout, Compose a11y/loading/perf, JUnit runBlocking); e2e flake note dropped → done
 - 2026-12-20 pr: https://github.com/nacx/dayplan/pull/75 (base mobile)
+- 2026-12-20 pr: CI e2e failed on list-inline-add AC-4 (pre-existing flake, also on mobile's CI). Fixed in e367003: the test waited for no slide before measuring; now settled(page) — 5/5 local runs
