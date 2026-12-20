@@ -6,7 +6,7 @@ size: large
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: android-skeleton
 target: mobile
 base: 90f57e58e38a31e15bbe624d7708be7e96ad31fe
@@ -23,3 +23,5 @@ updated: 2026-12-20
 - 2026-12-20 spec: gate approved → design
 - 2026-12-20 design: design.md written; architecture critique (1 blocking, 6 major, 6 minor) all addressed; gate waiting
 - 2026-12-20 design: gate approved (ADR 0038 written in build as docs/adr, per repo convention) → plan
+- 2026-12-20 plan: plan.md written (9 slices incl. contracts); gate waiting
+- 2026-12-20 plan: gate approved (lean)
