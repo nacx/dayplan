@@ -192,35 +192,38 @@ writer shares the worktree).
 - Depends on: 10
 
 ## Expected-failing tracker
+All Go acceptance tests (test/acceptance/android-sync, cd0e73e) were green at HEAD when they landed
+(slices 1–3 already in); Kotlin JVM/instrumented tests landed with their slices.
+
 | AC | Turned green in slice |
 |---|---|
 | AC-1 | 4 |
-| AC-2 | 6 |
-| AC-3 | 2 |
+| AC-2 | 6 (VM) · 6 (instrumented, peer) |
+| AC-3 | before (pre-existing behaviour; Go acceptance) |
 | AC-4 | 10 |
 | AC-5 | 10 |
-| AC-6 | 10 |
+| AC-6 | 10 (UI states; real denial manual) |
 | AC-7 | 10 |
 | AC-8 | 2 (Go) · 6 (UI) |
 | AC-9 | 6 |
 | AC-10 | 2 |
-| AC-11 | 2 (Go) · 6 (wording) |
-| AC-12 | 2 (Go) · 9 (Kotlin, human check) |
+| AC-11 | before (codes) · 6 (wording) |
+| AC-12 | 2 (Go) · 9 (Kotlin; real NSD human) |
 | AC-13 | 2 |
 | AC-14 | 2 (Go) · 9 (Kotlin) |
 | AC-15 | 2 |
 | AC-16 | 7 |
 | AC-17 | 7 |
-| AC-18 | 7 |
+| AC-18 | 1 (Go) · 7 |
 | AC-19 | 8 |
 | AC-20 | 8 |
-| AC-21 | 1 (Go) · 8 (worker) |
+| AC-21 | 1 (Go) · 8 |
 | AC-22 | 7 |
-| AC-23 | 3 (wording) · 4 (UI) |
-| AC-24 | 3 (wording) · 4 (UI) |
-| AC-25 | 1 (Go) · 4 (UI) |
-| AC-26 | 1 (Go) · 4 (VM) |
+| AC-23 | 3 · 4 |
+| AC-24 | 3 · 4 |
+| AC-25 | 1 (Go) · 4 |
+| AC-26 | 1 (Go) · 4 |
 | AC-27 | 4 |
-| AC-28 | 9 |
-| AC-29 | 7 |
+| AC-28 | 9 (manual on AVD API 37) |
+| AC-29 | StrictMode throughout; perf at the final toolchain |
 | AC-30 | 11 |

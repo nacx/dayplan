@@ -1,0 +1,44 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-sync",
+  "range": "760e9e3a663ddbd34f271c1a07497e472289fd72..0eede0e2db4241d3432212c7386fecd4ea14d3c4",
+  "full_range": "760e9e3a663ddbd34f271c1a07497e472289fd72..0eede0e2db4241d3432212c7386fecd4ea14d3c4",
+  "head": "0eede0e2db4241d3432212c7386fecd4ea14d3c4",
+  "stats": {
+    "files": 84,
+    "added": 6767,
+    "deleted": 492,
+    "tier": "large"
+  },
+  "triggers": {
+    "security": [
+      "dependency changes: android/app/build.gradle.kts",
+      "added code uses .query(, chmod, filepath.join, secret"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "dependency changes: android/app/build.gradle.kts; added code uses .query(, chmod, filepath.join, secret"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-sync/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-sync/review/round-1/diff.patch"
+}

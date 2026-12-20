@@ -1,0 +1,340 @@
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/sync/SyncScreenTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/sync/SyncScreenTest.kt
+index 34a70b1..db52d3f 100644
+--- a/android/app/src/androidTest/java/dev/nacx/dayplan/sync/SyncScreenTest.kt
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/sync/SyncScreenTest.kt
+@@ -143,4 +143,20 @@ class SyncScreenTest {
+         compose.onNodeWithTag(SyncTags.PASTE).performClick()
+         compose.runOnIdle { assertTrue(chosen == listOf(Pairing.Mode.SCAN, Pairing.Mode.PASTE)) }
+     }
++
++    // AC-28 (review r1 FX-4): a failed scan comes back to the choices with "local network access is
++    // off", and Allow is there too.
++    @Test
++    fun ac28_allowAfterAFailedScan() {
++        var allowed = 0
++        val error = joinError(com.connectrpc.Code.UNAVAILABLE, true)
++        compose.setContent {
++            DayplanTheme {
++                SyncScreen(SyncUiState.Unpaired(Pairing(error = error, errorOffersAllow = true)), SyncActions(allowLan = { allowed++ }))
++            }
++        }
++        compose.onNodeWithText(error).assertExists()
++        compose.onNodeWithTag(SyncTags.ALLOW).performClick()
++        compose.runOnIdle { assertEquals(1, allowed) }
++    }
+ }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/sync/CameraQrSource.kt b/android/app/src/main/java/dev/nacx/dayplan/sync/CameraQrSource.kt
+index 5918004..b1846f1 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/sync/CameraQrSource.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/sync/CameraQrSource.kt
+@@ -70,7 +70,11 @@ class CameraQrSource(private val context: Context) : QrSource {
+             }
+         }
+         val shown = Preview.Builder().build().also { p -> preview?.let(p::setSurfaceProvider) }
++        // Set on the main thread when the collection ends; the provider may arrive after that
++        // (the first Scan in a process), and must not bind a camera nobody looks at.
++        var closed = false
+         future.addListener({
++            if (closed) return@addListener
+             try {
+                 provider = future.get().also { p ->
+                     p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, shown, analysis)
+@@ -81,7 +85,10 @@ class CameraQrSource(private val context: Context) : QrSource {
+             }
+         }, ContextCompat.getMainExecutor(context))
+         awaitClose {
+-            ContextCompat.getMainExecutor(context).execute { provider?.unbind(shown, analysis) }
++            ContextCompat.getMainExecutor(context).execute {
++                closed = true
++                provider?.unbind(shown, analysis)
++            }
+             executor.shutdown()
+         }
+     }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/sync/NsdBrowser.kt b/android/app/src/main/java/dev/nacx/dayplan/sync/NsdBrowser.kt
+index fa33d13..30de5b1 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/sync/NsdBrowser.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/sync/NsdBrowser.kt
+@@ -88,50 +88,88 @@ private class PlatformBrowser(context: Context, private val txtKey: () -> String
+     private val executor = Executors.newSingleThreadExecutor()
+ 
+     override fun find(type: String, timeoutMs: Long, accept: (FoundService) -> Boolean): FoundService? {
+-        val result = AtomicReference<FoundService?>()
+-        val done = CountDownLatch(1)
+-        val callbacks = mutableListOf<NsdManager.ServiceInfoCallback>()
+-        val discovery = object : NsdManager.DiscoveryListener {
+-            override fun onServiceFound(info: NsdServiceInfo) = resolve(info, callbacks) { found ->
+-                if (accept(found) && result.compareAndSet(null, found)) done.countDown()
+-            }
+-            override fun onServiceLost(info: NsdServiceInfo) = Unit
+-            override fun onDiscoveryStarted(type: String) = Unit
+-            override fun onDiscoveryStopped(type: String) = Unit
+-            override fun onStartDiscoveryFailed(type: String, code: Int) {
+-                Log.w(LogcatSink.TAG, "nsd browse failed: $code")
+-                done.countDown()
+-            }
+-            override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
+-        }
+-        nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, discovery)
++        val search = Search(accept)
++        nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, search)
+         try {
+-            done.await(timeoutMs, TimeUnit.MILLISECONDS)
++            search.done.await(timeoutMs, TimeUnit.MILLISECONDS)
+         } finally {
+-            runCatching { nsd.stopServiceDiscovery(discovery) }
+-            if (Build.VERSION.SDK_INT >= 34) synchronized(callbacks) { callbacks.forEach { runCatching { nsd.unregisterServiceInfoCallback(it) } } }
++            runCatching { nsd.stopServiceDiscovery(search) }
++            search.stop()
+             Log.i(LogcatSink.TAG, "nsd browse stopped")
+         }
+-        return result.get()
++        return search.result.get()
+     }
+ 
+-    private fun resolve(info: NsdServiceInfo, callbacks: MutableList<NsdManager.ServiceInfoCallback>, onFound: (FoundService) -> Unit) {
+-        if (Build.VERSION.SDK_INT >= 34) {
+-            val cb = object : NsdManager.ServiceInfoCallback {
+-                override fun onServiceUpdated(i: NsdServiceInfo) = onFound(found(i, i.hostAddresses))
+-                override fun onServiceLost() = Unit
+-                override fun onServiceInfoCallbackRegistrationFailed(code: Int) = Unit
+-                override fun onServiceInfoCallbackUnregistered() = Unit
++    /**
++     * One find: NsdManager's callbacks arrive on its own thread, possibly after [stop] (stopping
++     * discovery is asynchronous), so everything they start checks [stopped] under [lock]. Below
++     * Android 14 the platform resolves one service per client at a time (a concurrent resolve
++     * fails with FAILURE_ALREADY_ACTIVE), so found services queue and resolve in turn.
++     */
++    private inner class Search(private val accept: (FoundService) -> Boolean) : NsdManager.DiscoveryListener {
++        val result = AtomicReference<FoundService?>()
++        val done = CountDownLatch(1)
++        private val lock = Any()
++        private var stopped = false
++        private val callbacks = mutableListOf<NsdManager.ServiceInfoCallback>()
++        private val queue = ArrayDeque<NsdServiceInfo>()
++        private var resolving = false
++
++        fun stop() = synchronized(lock) {
++            stopped = true
++            queue.clear()
++            if (Build.VERSION.SDK_INT >= 34) callbacks.forEach { runCatching { nsd.unregisterServiceInfoCallback(it) } }
++            callbacks.clear()
++        }
++
++        private fun offer(found: FoundService) {
++            if (accept(found) && result.compareAndSet(null, found)) done.countDown()
++        }
++
++        override fun onServiceFound(info: NsdServiceInfo) {
++            synchronized(lock) {
++                if (stopped) return
++                if (Build.VERSION.SDK_INT >= 34) {
++                    val cb = object : NsdManager.ServiceInfoCallback {
++                        override fun onServiceUpdated(i: NsdServiceInfo) = offer(found(i, i.hostAddresses))
++                        override fun onServiceLost() = Unit
++                        override fun onServiceInfoCallbackRegistrationFailed(code: Int) = Unit
++                        override fun onServiceInfoCallbackUnregistered() = Unit
++                    }
++                    callbacks += cb
++                    nsd.registerServiceInfoCallback(info, executor, cb)
++                } else {
++                    queue.addLast(info)
++                    if (!resolving) resolveNext()
++                }
+             }
+-            synchronized(callbacks) { callbacks += cb }
+-            nsd.registerServiceInfoCallback(info, executor, cb)
+-        } else {
++        }
++
++        /** Starts the next queued resolve (below Android 14); call holding [lock]. */
++        private fun resolveNext() {
++            val next = queue.removeFirstOrNull()
++            resolving = next != null && !stopped
++            if (!resolving) return
+             @Suppress("DEPRECATION")
+-            nsd.resolveService(info, object : NsdManager.ResolveListener {
+-                override fun onServiceResolved(i: NsdServiceInfo) = onFound(found(i, listOfNotNull(@Suppress("DEPRECATION") i.host)))
+-                override fun onResolveFailed(i: NsdServiceInfo, code: Int) = Unit
++            nsd.resolveService(next, object : NsdManager.ResolveListener {
++                override fun onServiceResolved(i: NsdServiceInfo) {
++                    offer(found(i, listOfNotNull(@Suppress("DEPRECATION") i.host)))
++                    synchronized(lock) { resolveNext() }
++                }
++
++                override fun onResolveFailed(i: NsdServiceInfo, code: Int) = synchronized(lock) { resolveNext() }
+             })
+         }
++
++        override fun onServiceLost(info: NsdServiceInfo) = Unit
++        override fun onDiscoveryStarted(type: String) = Unit
++        override fun onDiscoveryStopped(type: String) = Unit
++        override fun onStartDiscoveryFailed(type: String, code: Int) {
++            Log.w(LogcatSink.TAG, "nsd browse failed: $code")
++            done.countDown()
++        }
++
++        override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
+     }
+ 
+     private fun found(i: NsdServiceInfo, addresses: List<InetAddress>) =
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/sync/PasteLink.kt b/android/app/src/main/java/dev/nacx/dayplan/sync/PasteLink.kt
+index 438ce33..fcceed2 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/sync/PasteLink.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/sync/PasteLink.kt
+@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.foundation.text.KeyboardOptions
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+@@ -35,6 +36,8 @@ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.error
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.input.KeyboardCapitalization
++import androidx.compose.ui.text.input.KeyboardType
+ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+@@ -66,6 +69,12 @@ fun PasteLink(pairing: Pairing, onText: (String) -> Unit, onPair: () -> Unit, on
+             textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onBackground),
+             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+             minLines = 3,
++            // The link holds the sync key and a one-time code: no autocorrect or suggestions.
++            keyboardOptions = KeyboardOptions(
++                capitalization = KeyboardCapitalization.None,
++                autoCorrectEnabled = false,
++                keyboardType = KeyboardType.Uri,
++            ),
+             enabled = !pairing.joining,
+             modifier = Modifier.fillMaxWidth()
+                 .border(if (pairing.error != null) 1.5.dp else 1.dp, border, RoundedCornerShape(8.dp))
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/sync/SyncDriver.kt b/android/app/src/main/java/dev/nacx/dayplan/sync/SyncDriver.kt
+index af17ff1..b67a46c 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/sync/SyncDriver.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/sync/SyncDriver.kt
+@@ -75,8 +75,10 @@ class SyncDriver(
+     private suspend fun follow(ready: CoreState.Ready, s: SyncStatus) {
+         if (paired(s)) {
+             if (live == null) {
+-                withContext(io) { ready.handle.startSync() }
++                // Recorded before the call: if leaving the foreground cancels this block while Go's
++                // Start runs, the next stopLive still stops the loop it started.
+                 live = ready.handle
++                withContext(io + NonCancellable) { ready.handle.startSync() }
+                 Log.i(LogcatSink.TAG, "live sync started")
+             }
+             if (scheduled != true) {
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/sync/SyncEntry.kt b/android/app/src/main/java/dev/nacx/dayplan/sync/SyncEntry.kt
+index 2419a49..03a77a0 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/sync/SyncEntry.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/sync/SyncEntry.kt
+@@ -50,6 +50,7 @@ object SyncTags {
+     const val CANCEL = "sync-unpair-cancel"
+     const val PAIR_AGAIN = "sync-pair-again"
+     const val LAN_HINT = "sync-lan-hint"
++    const val ALLOW = "sync-allow"
+ }
+ 
+ /** The glyph's tint for [tone]: green synced, yellow waiting or offline, red attention, faint off. */
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/sync/SyncScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/sync/SyncScreen.kt
+index a08bdf7..3c4ee68 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/sync/SyncScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/sync/SyncScreen.kt
+@@ -135,6 +135,10 @@ private fun Unpaired(pairing: Pairing, actions: SyncActions) {
+         return
+     }
+     pairing.error?.let { ErrorText(it) }
++    // A failed scan comes back here: its "local network access is off" offers Allow too.
++    if (pairing.error != null && pairing.errorOffersAllow) {
++        TextButton(stringResource(R.string.sync_allow), actions.allowLan, Modifier.testTag(SyncTags.ALLOW))
++    }
+     if (pairing.joining) Text(stringResource(R.string.sync_pairing), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+     Text(
+         stringResource(R.string.sync_intro),
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/core/Fakes.kt b/android/app/src/test/java/dev/nacx/dayplan/core/Fakes.kt
+index d34c2e9..dd88500 100644
+--- a/android/app/src/test/java/dev/nacx/dayplan/core/Fakes.kt
++++ b/android/app/src/test/java/dev/nacx/dayplan/core/Fakes.kt
+@@ -53,7 +53,12 @@ class FakeHandle : CoreHandle {
+     @Volatile var onSyncNow: (Long) -> Unit = {}
+     /** What parseLink answers. */
+     @Volatile var links: (String) -> LinkInfo? = { null }
+-    override fun startSync() { syncCalls += "start" }
++    /** What startSync does after recording the call (default: returns). */
++    @Volatile var onStartSync: () -> Unit = {}
++    override fun startSync() {
++        syncCalls += "start"
++        onStartSync()
++    }
+     override fun stopSync() { syncCalls += "stop" }
+     override fun syncOnce() { syncCalls += "once" }
+     override fun syncNow(timeoutMs: Long) {
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/sync/SyncDriverTest.kt b/android/app/src/test/java/dev/nacx/dayplan/sync/SyncDriverTest.kt
+index 1537b8f..15c2dbe 100644
+--- a/android/app/src/test/java/dev/nacx/dayplan/sync/SyncDriverTest.kt
++++ b/android/app/src/test/java/dev/nacx/dayplan/sync/SyncDriverTest.kt
+@@ -135,6 +135,25 @@ class SyncDriverTest {
+         waitFor("started again") { core.handle.syncCalls == listOf("start", "stop", "start") }
+     }
+ 
++    // AC-18 (review r1 FX-1): leaving the foreground while Go's Start is still running stops the
++    // loop it started, once Start returns.
++    @Test
++    fun backgroundDuringStartStillStops() {
++        val core = Core()
++        val fg = Fg()
++        val jobs = Jobs()
++        val release = CountDownLatch(1)
++        core.handle.onStartSync = { release.await(5, TimeUnit.SECONDS) }
++        start(core, fg, jobs)
++        fg.foreground.value = true
++        core.stream(1).send(status(SyncState.SYNC_STATE_SYNCING))
++        waitFor("Start called") { core.handle.syncCalls == listOf("start") }
++        fg.foreground.value = false
++        Thread.sleep(50)
++        release.countDown()
++        waitFor("the loop stopped after Start returned") { core.handle.syncCalls == listOf("start", "stop") }
++    }
++
+     // AC-22: unpaired, nothing starts and the job is cancelled.
+     @Test
+     fun unpairedNeverStarts() {
+diff --git a/test/androidpeer/main.go b/test/androidpeer/main.go
+index 99272af..14917d4 100644
+--- a/test/androidpeer/main.go
++++ b/test/androidpeer/main.go
+@@ -62,8 +62,8 @@ const peerName = "androidpeer"
+ const unaryHeaders = "Content-Type: application/proto\nConnect-Protocol-Version: 1"
+ 
+ func main() {
+-	port := flag.Int("port", 7543, "the worker's port on every interface (the emulator dials 10.0.2.2:<port>)")
+-	control := flag.Int("control", 7544, "the control API's port on every interface")
++	port := flag.Int("port", 7543, "the worker's port on the host's loopback (the emulator dials 10.0.2.2:<port>)")
++	control := flag.Int("control", 7544, "the control API's port on the host's loopback")
+ 	host := flag.String("host", "10.0.2.2", "the worker address pairing links name")
+ 	flag.Parse()
+ 	if err := run(*port, *control, *host); err != nil {
+@@ -80,7 +80,9 @@ func run(port, control int, host string) error {
+ 	}
+ 	defer func() { _ = os.RemoveAll(dir) }()
+ 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+-	outer, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
++	// Loopback only: the emulator reaches the host's loopback at 10.0.2.2, and the control API
++	// (unauthenticated, it mints pairing links) must not be reachable from the LAN.
++	outer, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -89,7 +91,7 @@ func run(port, control int, host string) error {
+ 		return err
+ 	}
+ 	defer st.close()
+-	cs := &http.Server{Addr: fmt.Sprintf(":%d", control), Handler: st.api.mux(), ReadHeaderTimeout: 5 * time.Second}
++	cs := &http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", control), Handler: st.api.mux(), ReadHeaderTimeout: 5 * time.Second}
+ 	go func() { _ = cs.ListenAndServe() }()
+ 	defer func() { _ = cs.Close() }()
+ 	logger.Info("androidpeer ready", "worker", st.api.addr, "control", control)

@@ -1,0 +1,35 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-sync",
+  "range": "0eede0e2db4241d3432212c7386fecd4ea14d3c4..c91dba4ea51cf3049d0dd595af78954af5341423",
+  "full_range": "760e9e3a663ddbd34f271c1a07497e472289fd72..c91dba4ea51cf3049d0dd595af78954af5341423",
+  "head": "c91dba4ea51cf3049d0dd595af78954af5341423",
+  "stats": {
+    "files": 10,
+    "added": 144,
+    "deleted": 41,
+    "tier": "medium"
+  },
+  "triggers": {
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-sync/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-sync/review/round-2/diff.patch"
+}
