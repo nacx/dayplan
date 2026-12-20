@@ -6,7 +6,7 @@ size: large
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: android-today
 target: mobile
 base: 79ee9b3c721c550d04d4849a0921ae93c4c72028
@@ -21,3 +21,4 @@ updated: 2026-12-20
 - 2026-12-20 spec: mode unset → lean (requested)
 - 2026-12-20 spec: gate approved (23 ACs, full format) → design
 - 2026-12-20 design: gate approved (WatchDay read model, option A, zone fix, ADR 0039; AC-16 amended, AC-24 added) → plan
+- 2026-12-20 plan: gate approved (11 slices, lean)

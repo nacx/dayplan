@@ -12,3 +12,4 @@
 - [design] Approved: bridge Open takes the device IANA zone, sets time.Local once per process before the store loads, embeds time/tzdata (Go on Android is otherwise UTC)
 - [design] Approved: view bounded by shape (notes body omitted, has_notes) and MaxDayViewTasks=2000 with `omitted`; ADR 0039 amends 0011, 0014, 0028, 0038; written to docs/adr during build (BRAIN/decisions unused in this repo)
 - [design] Spec amended at the gate: AC-16 "Today stream ends or fails" (no ABORTED); new AC-24 size cap with "N more tasks not shown" — user approved
+- [plan] Approved in lean mode despite the public API trigger (WatchDay) — user standing choice for mobile features; API reviewer joins review rounds
