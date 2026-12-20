@@ -18,7 +18,9 @@
 **Status:** accepted (2026-12-19); implements [0030](0030-sync-transport-and-pairing.md)'s hub
 mode, pairing UX and discovery; amends [0027](0027-theme-choice.md) (where cgo may live),
 [0034](0034-sync-worker.md) (worker ID, last seen, the shared server) and
-[0035](0035-sync-client.md) (pairing extracted, discovery, the CLI on a hub)
+[0035](0035-sync-client.md) (pairing extracted, discovery, the CLI on a hub); amended by
+[0038](0038-android-composition-and-build.md): `SyncControlService` is also served in-process to
+the Android app, whose ports refuse the hub
 
 **Context.** ADR 0030 makes the Mac the first hub: the app embeds the sync worker, is its own
 replica, advertises itself over mDNS, and pairs other devices by showing a QR code. ADR 0034 built

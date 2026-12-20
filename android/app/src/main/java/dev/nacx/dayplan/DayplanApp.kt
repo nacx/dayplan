@@ -1,0 +1,52 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+
+package dev.nacx.dayplan
+
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import android.os.StrictMode
+import dev.nacx.dayplan.core.CoreHolder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/** The process: installs the debug StrictMode policy, then opens the one core (ADR 0028). */
+class DayplanApp : Application() {
+    /** The process's core. */
+    lateinit var core: CoreHolder
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        // First, so it also covers what the process does at launch: in debug builds any disk or
+        // network access on the main thread kills the app (tenet: never wait).
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork()
+                    .penaltyLog().penaltyDeath().build(),
+            )
+        }
+        // The replica is never backed up or transferred: it holds the sync device token (ADR 0038).
+        // noBackupFilesDir may create the directory, so it is resolved on the IO dispatcher.
+        core = CoreHolder(
+            dbDir = { noBackupFilesDir },
+            deviceName = Build.MODEL ?: "",
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        )
+        core.ensureOpen()
+    }
+}

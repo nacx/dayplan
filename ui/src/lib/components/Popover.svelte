@@ -89,6 +89,20 @@
     frame = moving > 0 ? requestAnimationFrame(follow) : 0;
   }
 
+  /**
+   * A size change places the popover on the next frame: placing it inside the observer's
+   * callback can resize it again in the same pass, which WebKit reports as an uncaught
+   * "ResizeObserver loop completed with undelivered notifications" error.
+   */
+  let resizeFrame = 0;
+  function resized() {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      place();
+    });
+  }
+
   function transitionrun(e: TransitionEvent) {
     if (!moves(e)) return;
     moving++;
@@ -114,11 +128,12 @@
   onMount(() => {
     place();
     // The content may change size (a list narrowing as the user types): place it again.
-    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    resized?.observe(el);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);
+    observer?.observe(el);
     return () => {
-      resized?.disconnect();
+      observer?.disconnect();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(resizeFrame);
       // Removed with the focus inside: give it back to where it came from, unless it has
       // already moved on.
       const lost = !document.activeElement || document.activeElement === document.body;

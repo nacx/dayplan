@@ -17,7 +17,10 @@
 # 28. Android shell: the Go core on the phone behind an in-process Connect transport
 
 **Status:** accepted (2026-12-18); extends [0001](0001-wails-as-shell.md),
-[0003](0003-headless-core-and-seams.md) and [0004](0004-protobuf-connect-api.md)
+[0003](0003-headless-core-and-seams.md) and [0004](0004-protobuf-connect-api.md); amended by
+[0038](0038-android-composition-and-build.md): the bridge also wires the sync client and serves the
+sync control, logs through a `LogSink`, its imports are narrower than main's, and the app is
+`dev.nacx.dayplan`
 
 **Context.** dayplan gets an Android app. It must work fully offline (every read and write with no
 network) and must not drain the battery. All product rules live in the Go core: undo, ranks,

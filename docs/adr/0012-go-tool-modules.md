@@ -1,6 +1,8 @@
 # 12. Pin Go tools in tool modules and run them with `go tool`
 
-**Status:** accepted (2026-12-01)
+**Status:** accepted (2026-12-01); amended by [0038](0038-android-composition-and-build.md):
+`golang.org/x/mobile` is in the app's `go.mod` as the AAR's bind runtime, kept by a `tools`-tagged
+import
 
 **Context.** Dev tools (Wails, buf, golangci-lint, addlicense, protoc plugins) were pinned inline
 as `go run pkg@version`. That re-resolves the module and relinks the binary on every invocation,

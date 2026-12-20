@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+ Copyright 2026 Ignasi Barrera
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+
+<!-- Themed-icon layer: the foreground's shapes in one color. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M36.18,47.18 A17.82,17.82 0 0,1 71.82,47.18 Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M26.53,49.28 L81.47,49.28" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" />
+    <path android:pathData="M32.82,59.77 L75.18,59.77" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" />
+    <path android:pathData="M39.11,69.20 L68.89,69.20" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" />
+    <path android:pathData="M45.40,78.64 L62.60,78.64" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.15" android:strokeLineCap="round" />
+</vector>
