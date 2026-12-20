@@ -30,6 +30,8 @@ import (
 	"time"
 
 	"github.com/nacx/dayplan/internal/adapter/connectapi"
+	"github.com/nacx/dayplan/internal/adapter/syncclient"
+	"github.com/nacx/dayplan/internal/adapter/syncctl"
 	"github.com/nacx/dayplan/internal/core"
 	"github.com/nacx/dayplan/internal/store/sqlite"
 )
@@ -46,8 +48,9 @@ const (
 )
 
 var (
-	errClosed         = errors.New(ErrClosedMessage)
-	errNotImplemented = errors.New("not implemented")
+	errClosed      = errors.New(ErrClosedMessage)
+	errNotPaired   = errors.New(ErrNotPairedMessage)
+	errSyncRunning = errors.New(ErrSyncRunningMessage)
 )
 
 // LogSink receives the core's log lines; implemented in Kotlin. level is slog's (-4 debug, 0 info,
@@ -87,6 +90,7 @@ type Core struct {
 
 	handler http.Handler
 	log     *slog.Logger
+	syncer  *syncclient.Client // nil only in tests of the transport
 	// shutdown stops what Open wired, in order, before the store closes (closeStore).
 	shutdown   func()
 	closeStore func() error
@@ -108,7 +112,6 @@ type Core struct {
 // device when it pairs (the phone's model; blank falls back to "Android phone"). log may be nil
 // (discard). It never touches the network: the sync loop starts only with StartSync.
 func Open(dbPath, deviceName string, log LogSink) (*Core, error) {
-	_ = deviceName
 	start := time.Now()
 	ctx := context.Background()
 	logger := newLogger(log)
@@ -126,10 +129,27 @@ func Open(dbPath, deviceName string, log LogSink) (*Core, error) {
 		return nil, fmt.Errorf("load core: %w", err)
 	}
 	apiPath, apiHandler := connectapi.NewHandler(planner)
+	// The sync client follows the pairing stored in the replica (docs/adr/0035-sync-client.md); it
+	// does nothing until StartSync or SyncOnce, and nothing while unpaired. NsdManager discovery
+	// comes from the app later; until then the client tries the pairing's addresses.
+	syncer := syncclient.New(planner, store, syncclient.WithLogger(logger), syncclient.WithClock(clock))
+	// Late reminders wait for one sync attempt (docs/adr/0037-late-reminder-hold.md).
+	planner.UseSyncer(syncer)
+	// The sync control (docs/adr/0036-hub-mode-and-sync-control.md) answers the app's pairing,
+	// status and reset; a phone is never the hub (ADR 0038).
+	control := syncctl.New(store, syncctl.NewClientPort(syncer, store, syncclient.WithLogger(logger)),
+		openNoHub, removeNoHub, noBrowser{}, phone{name: deviceName},
+		syncctl.WithLogger(logger), syncctl.WithClock(clock))
+	// Both Connect services the app calls, as main mounts them for the webview.
 	mux := http.NewServeMux()
 	mux.Handle(apiPath, apiHandler)
+	mux.Handle(syncctl.NewHandler(control))
 
-	c := newCore(mux, logger, func() {}, store.Close)
+	c := newCore(mux, logger, func() {
+		syncer.Stop()
+		_ = control.Close()
+	}, store.Close)
+	c.syncer = syncer
 	c.OpenMillis = time.Since(start).Milliseconds()
 	logger.Info("core open", "path", dbPath, "ms", c.OpenMillis)
 	return c, nil
@@ -194,17 +214,45 @@ func (c *Core) StartStream(method, path, headers string, body []byte, l StreamLi
 }
 
 // StartSync starts the sync loop. It is idempotent, idle while unpaired, and a no-op after Close.
-func (c *Core) StartSync() {}
+func (c *Core) StartSync() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closed && c.syncer != nil {
+		c.syncer.Start()
+	}
+}
 
 // StopSync stops the sync loop. It is idempotent, returns within about a second, and is a no-op
 // after Close.
-func (c *Core) StopSync() {}
+func (c *Core) StopSync() {
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	if !closed && c.syncer != nil {
+		c.syncer.Stop()
+	}
+}
 
 // SyncOnce runs one sync pass now and returns its error: ErrNotPairedMessage while unpaired,
 // ErrSyncRunningMessage while StartSync's loop runs, ErrClosedMessage after Close, otherwise the
 // pass's own error (offline, unauthorized, worker error).
 func (c *Core) SyncOnce() error {
-	return errNotImplemented
+	done, err := c.enter()
+	if err != nil {
+		return err
+	}
+	defer done()
+	if c.syncer == nil {
+		return errNotPaired
+	}
+	switch err := c.syncer.SyncOnce(c.ctx); {
+	case errors.Is(err, syncclient.ErrNotPaired):
+		return errNotPaired
+	case errors.Is(err, syncclient.ErrRunning):
+		return errSyncRunning
+	default:
+		return err
+	}
 }
 
 // Close stops sync, ends every open stream (each listener gets OnEnd once), waits for in-flight
