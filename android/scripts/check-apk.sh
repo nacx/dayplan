@@ -65,11 +65,15 @@ for domain in root file database sharedpref external; do
 	contains "backup_rules" "$legacy" "<excludedomain=\"$domain\"path=\".\"/>"
 done
 
-# The sample-day seed (AC-21) is debug-only: the debug APK's receiver needs DUMP (only the adb shell
-# holds it), and the main source set (all a release build has) never mentions it.
-contains "the debug manifest's seed receiver" "$(echo "$manifest" | tr -d ' \n' | grep -o '<receiver[^>]*SeedReceiver[^>]*>' || true)" 'android:permission="android.permission.DUMP"'
-if grep -rq "SeedReceiver\|dev\.nacx\.dayplan\.debug" "$here/../app/src/main"; then
-	fail "the main source set mentions the debug seed (release builds must not have it)"
+# android-sync AC-30: the debug-only sample-day seed is gone (the phone syncs real data).
+if echo "$manifest" | grep -q 'SeedReceiver'; then
+	fail "the manifest still declares the retired seed receiver"
+fi
+
+# android-sync: no Google Play services in the app (ADR 0030): the QR scanner is CameraX + ZXing.
+classes="$("$analyzer" dex packages "$apk" | awk '{ print $NF }')"
+if echo "$classes" | grep -q '^com\.google\.android\.gms'; then
+	fail "the APK contains Google Play services classes (com.google.android.gms)"
 fi
 
 if [ "$failed" -ne 0 ]; then exit 1; fi

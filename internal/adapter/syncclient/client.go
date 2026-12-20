@@ -153,6 +153,12 @@ type Client struct {
 	// the passes for the waiters.
 	attempt  chan struct{}
 	attempts attempts
+	// sem holds one token per running pass: passes never overlap, whichever path starts them
+	// (the loop or SyncOnce), so their progress saves never race.
+	sem chan struct{}
+	// onces cancels the SyncOnce calls in flight (under mu): Start takes over from them.
+	onces  map[uint64]context.CancelFunc
+	onceID uint64
 }
 
 // New returns a client for the replica and its storage. It does nothing until Start or
@@ -171,18 +177,39 @@ func New(r Replica, s Store, opts ...Option) *Client {
 	for _, o := range opts {
 		o(&cfg)
 	}
-	return &Client{replica: r, store: s, cfg: cfg, kick: make(chan struct{}, 1), attempt: make(chan struct{}, 1)}
+	return &Client{
+		replica: r, store: s, cfg: cfg,
+		kick: make(chan struct{}, 1), attempt: make(chan struct{}, 1), sem: make(chan struct{}, 1),
+		onces: map[uint64]context.CancelFunc{},
+	}
 }
 
 // SyncOnce pushes every pending write and pulls until the worker has nothing more. It returns
-// ErrNotPaired, ErrUnauthorized, ErrRunning while Start is in effect, or the failure.
+// ErrNotPaired, ErrUnauthorized, ErrRunning while Start is in effect, or the failure. It waits
+// for a pass already running (never two at once) as long as ctx allows, and Start cancels it:
+// the loop takes over (the cancelled pass is retried; syncing again is harmless).
 func (c *Client) SyncOnce(ctx context.Context) error {
 	c.mu.Lock()
-	running := c.running
-	c.mu.Unlock()
-	if running {
+	if c.running {
+		c.mu.Unlock()
 		return ErrRunning
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c.onceID++
+	id := c.onceID
+	c.onces[id] = cancel
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.onces, id)
+		c.mu.Unlock()
+	}()
+	release, err := c.acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	st, err := c.store.SyncState(ctx)
 	switch {
 	case err != nil:
@@ -193,6 +220,17 @@ func (c *Client) SyncOnce(ctx context.Context) error {
 		return ErrUnauthorized
 	}
 	return c.pass(ctx, newSession(st.Pairing, st.Progress.LastURL, c.cfg.discoverer, c.cfg.logger), st.Progress)
+}
+
+// acquire takes the pass token, waiting for a pass in flight while ctx allows. The caller reads
+// the progress after it, so a pass never starts from progress an earlier pass has replaced.
+func (c *Client) acquire(ctx context.Context) (release func(), err error) {
+	select {
+	case c.sem <- struct{}{}:
+		return func() { <-c.sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // pass runs one sync pass for the session, starting from prog, and records its outcome. A pass

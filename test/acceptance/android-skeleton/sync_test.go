@@ -128,7 +128,7 @@ func TestAC10_PairAndSyncThroughTheBridge(t *testing.T) {
 func TestAC11_TheLateReminderHoldIsBound(t *testing.T) {
 	st := harness.NewSyncStack(t)
 	path := dbPath(t)
-	c, err := bridge.Open(path, deviceName, "", nil)
+	c, err := bridge.Open(path, deviceName, "", nil, nil)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestAC11_TheLateReminderHoldIsBound(t *testing.T) {
 func TestAC12_CloseEndsEverythingCleanly(t *testing.T) {
 	st := harness.NewSyncStack(t)
 	path := dbPath(t)
-	c, err := bridge.Open(path, deviceName, "", nil)
+	c, err := bridge.Open(path, deviceName, "", nil, nil)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

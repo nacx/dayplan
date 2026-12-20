@@ -47,9 +47,25 @@ class FakeTransport(
 /** A [CoreHandle] counting its calls. */
 class FakeHandle : CoreHandle {
     var closes = 0
-    override fun startSync() {}
-    override fun stopSync() {}
-    override fun syncOnce() {}
+    /** Every sync call, in order: "start", "stop", "once", "now:<timeoutMs>". */
+    val syncCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
+    /** What syncNow does (default: returns); throw to fail it. */
+    @Volatile var onSyncNow: (Long) -> Unit = {}
+    /** What parseLink answers. */
+    @Volatile var links: (String) -> LinkInfo? = { null }
+    /** What startSync does after recording the call (default: returns). */
+    @Volatile var onStartSync: () -> Unit = {}
+    override fun startSync() {
+        syncCalls += "start"
+        onStartSync()
+    }
+    override fun stopSync() { syncCalls += "stop" }
+    override fun syncOnce() { syncCalls += "once" }
+    override fun syncNow(timeoutMs: Long) {
+        syncCalls += "now:$timeoutMs"
+        onSyncNow(timeoutMs)
+    }
+    override fun parseLink(text: String): LinkInfo? = links(text)
     override fun close() {
         closes++
     }

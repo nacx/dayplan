@@ -31,7 +31,7 @@ func (s *sink) Log(_ int, msg string) { s.lines = append(s.lines, msg) }
 // The first Open sets time.Local to the device's zone (Go keeps UTC on Android otherwise), the
 // embedded zone database resolves it without device files, and a later Open's zone is ignored.
 func TestOpenSetsTheProcessZoneOnce(t *testing.T) {
-	c, err := bridge.Open(filepath.Join(t.TempDir(), "dayplan.db"), "Pixel", "Asia/Tokyo", &sink{})
+	c, err := bridge.Open(filepath.Join(t.TempDir(), "dayplan.db"), "Pixel", "Asia/Tokyo", &sink{}, nil)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestOpenSetsTheProcessZoneOnce(t *testing.T) {
 	if got := time.Local.String(); got != "Asia/Tokyo" {
 		t.Fatalf("time.Local = %s, want Asia/Tokyo", got)
 	}
-	c, err = bridge.Open(filepath.Join(t.TempDir(), "dayplan.db"), "Pixel", "Europe/Madrid", &sink{})
+	c, err = bridge.Open(filepath.Join(t.TempDir(), "dayplan.db"), "Pixel", "Europe/Madrid", &sink{}, nil)
 	if err != nil {
 		t.Fatalf("second Open: %v", err)
 	}

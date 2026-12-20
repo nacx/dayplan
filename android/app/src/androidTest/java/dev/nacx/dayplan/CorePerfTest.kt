@@ -61,7 +61,7 @@ class CorePerfTest {
         fun seed() {
             dir.deleteRecursively()
             assertTrue(dir.mkdirs())
-            val core = Bridge.open(path, "perf", ZoneId.systemDefault().id, null)
+            val core = Bridge.open(path, "perf", ZoneId.systemDefault().id, null, null)
             try {
                 val headers = "Content-Type: application/proto\nConnect-Protocol-Version: 1\n"
                 for (i in 1..TASKS) {
@@ -85,7 +85,7 @@ class CorePerfTest {
      */
     private fun timed(measure: ((Core) -> Double)?): List<Double> = (1..RUNS).map {
         val start = System.nanoTime()
-        val core = Bridge.open(path, "perf", ZoneId.systemDefault().id, null)
+        val core = Bridge.open(path, "perf", ZoneId.systemDefault().id, null, null)
         val openMs = ms(start)
         try {
             Log.i("dayplan", "perf: open ${"%.1f".format(openMs)} ms (OpenMillis ${core.openMillis})")

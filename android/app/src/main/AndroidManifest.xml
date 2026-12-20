@@ -15,10 +15,17 @@
  limitations under the License.
 -->
 
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- The sync client reaches the worker (docs/adr/0030-sync-transport-and-pairing.md). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17+ gates every local network connection (the hub on Wi-Fi, NSD) behind this
+         runtime permission; it is requested when pairing starts (docs/adr/0040). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Scanning the pairing QR code, asked only when the user taps Scan; never required. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- The replica is never backed up or transferred: it holds the sync device token (ADR 0038). -->
     <application
@@ -32,11 +39,33 @@
         android:theme="@style/Theme.Dayplan">
         <activity
             android:name=".shell.MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A pairing link opened from another app fills the sync page's field; the user still
+                 presses Pair (docs/adr/0040). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dayplan" android:host="pair" />
+                <data android:scheme="dayplan" android:host="setup" />
+            </intent-filter>
         </activity>
+        <!-- WorkManager initializes on demand from DayplanApp (Configuration.Provider), off the
+             main thread: its startup initializer would open its database at launch. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>

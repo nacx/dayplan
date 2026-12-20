@@ -46,6 +46,10 @@ func (c *Client) Start() {
 	if c.running {
 		return
 	}
+	for id, cancelOnce := range c.onces {
+		cancelOnce() // the loop takes over from a SyncOnce in flight
+		delete(c.onces, id)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	c.running, c.cancel, c.done = true, cancel, done
@@ -246,6 +250,11 @@ func (c *Client) progress(ctx context.Context) (core.SyncProgress, error) {
 
 // runPass runs one pass for cur and schedules a retry on failure.
 func (c *Client) runPass(cur *active, back *backoff, retry *time.Timer, waiting *bool) {
+	release, err := c.acquire(cur.ctx)
+	if err != nil {
+		return // stopping or a new pairing: nothing ran
+	}
+	defer release()
 	prog, err := c.progress(cur.ctx)
 	if err == nil {
 		err = c.pass(cur.ctx, cur.s, prog)

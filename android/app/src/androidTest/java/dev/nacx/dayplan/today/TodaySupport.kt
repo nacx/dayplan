@@ -248,6 +248,7 @@ fun ComposeTestRule.layoutOf(text: String): TextLayoutResult {
         .firstOrNull { it.config.contains(SemanticsActions.GetTextLayoutResult) }
         ?: throw AssertionError("no text \"$text\" on screen")
     val results = mutableListOf<TextLayoutResult>()
-    node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+    // On the UI thread: the action may lay the text out, and Compose lays out on one thread only.
+    runOnUiThread { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results) }
     return results.firstOrNull() ?: throw AssertionError("no text layout for \"$text\"")
 }

@@ -32,18 +32,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nacx/dayplan/internal/synclink"
 	"github.com/nacx/dayplan/internal/syncworker"
 )
 
-// ServiceType is the DNS-SD service type the hub advertises.
-const ServiceType = "_dayplan-sync._tcp"
+// ServiceType is the DNS-SD service type the hub advertises (synclink.ServiceType).
+const ServiceType = synclink.ServiceType
 
-// TXT record keys and the advertisement's format version.
+// TXT record keys and the advertisement's format version (defined in synclink, shared with the
+// Android bridge).
 const (
-	TXTVersion     = "v"
-	TXTWorkerID    = "id"
-	TXTFingerprint = "fp"
-	AdvertVersion  = "1"
+	TXTVersion     = synclink.TXTVersion
+	TXTWorkerID    = synclink.TXTWorkerID
+	TXTFingerprint = synclink.TXTFingerprint
+	AdvertVersion  = synclink.AdvertVersion
 )
 
 // Service is what the hub advertises: its instance name, port and TXT record.

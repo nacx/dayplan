@@ -19,17 +19,39 @@ import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.StrictMode
+import androidx.work.Configuration
 import dev.nacx.dayplan.core.CoreHolder
+import dev.nacx.dayplan.core.NSD_SERVICE_TYPE
+import dev.nacx.dayplan.core.NSD_TXT_FINGERPRINT
+import dev.nacx.dayplan.core.openGo
 import dev.nacx.dayplan.prefs.LocalPrefs
 import dev.nacx.dayplan.prefs.SharedLocalPrefs
+import dev.nacx.dayplan.sync.CameraQrSource
+import dev.nacx.dayplan.sync.NsdBrowser
+import dev.nacx.dayplan.sync.QrSource
+import dev.nacx.dayplan.sync.ProcessForeground
+import dev.nacx.dayplan.sync.SyncDriver
+import dev.nacx.dayplan.sync.SyncJobs
+import dev.nacx.dayplan.sync.WorkManagerJobs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** The process: installs the debug StrictMode policy, then opens the one core (ADR 0028). */
-class DayplanApp : Application() {
+class DayplanApp : Application(), Configuration.Provider {
     /** The process's core. */
     lateinit var core: CoreHolder
+        private set
+
+    /** Whether the app is in the foreground (the sync driver and the background job read it). */
+    lateinit var foreground: ProcessForeground
+        private set
+
+    /** Where the viewfinder's QR codes come from (the camera; tests replace it). */
+    var qrSource: QrSource = CameraQrSource(this)
+
+    /** The background sync job (WorkManager, initialized on first use off the main thread). */
+    lateinit var syncJobs: SyncJobs
         private set
 
     /** The phone's display preferences (read and written off the main thread). */
@@ -48,12 +70,23 @@ class DayplanApp : Application() {
         }
         // The replica is never backed up or transferred: it holds the sync device token (ADR 0038).
         // noBackupFilesDir may create the directory, so it is resolved on the IO dispatcher.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        // The core looks for the hub with NsdManager when the addresses it knows fail.
+        val nsd = NsdBrowser.create(this, { NSD_SERVICE_TYPE }, { NSD_TXT_FINGERPRINT })
         core = CoreHolder(
             dbDir = { noBackupFilesDir },
             deviceName = Build.MODEL ?: "",
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            scope = scope,
+            open = { path, name, zone -> openGo(path, name, zone, nsd) },
         )
         core.ensureOpen()
         prefs = SharedLocalPrefs(this)
+        foreground = ProcessForeground()
+        syncJobs = WorkManagerJobs(this)
+        SyncDriver(core, foreground, syncJobs, scope).start()
     }
+
+    /** WorkManager initializes on demand (its startup initializer is removed in the manifest). */
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setMinimumLoggingLevel(android.util.Log.WARN).build()
 }

@@ -29,7 +29,7 @@ const jsonHeaders = "Content-Type: application/json\nConnect-Protocol-Version: 1
 
 func openTemp(t *testing.T, name string) *Core {
 	t.Helper()
-	c, err := Open(filepath.Join(t.TempDir(), "dayplan.db"), name, "", nil)
+	c, err := Open(filepath.Join(t.TempDir(), "dayplan.db"), name, "", nil, nil)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestJoinNamesThePhone(t *testing.T) {
 }
 
 func TestSyncMethodsAfterClose(t *testing.T) {
-	c, err := Open(filepath.Join(t.TempDir(), "dayplan.db"), "", "", nil)
+	c, err := Open(filepath.Join(t.TempDir(), "dayplan.db"), "", "", nil, nil)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
