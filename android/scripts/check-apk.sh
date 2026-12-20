@@ -65,5 +65,12 @@ for domain in root file database sharedpref external; do
 	contains "backup_rules" "$legacy" "<excludedomain=\"$domain\"path=\".\"/>"
 done
 
+# The sample-day seed (AC-21) is debug-only: the debug APK's receiver needs DUMP (only the adb shell
+# holds it), and the main source set (all a release build has) never mentions it.
+contains "the debug manifest's seed receiver" "$(echo "$manifest" | tr -d ' \n' | grep -o '<receiver[^>]*SeedReceiver[^>]*>' || true)" 'android:permission="android.permission.DUMP"'
+if grep -rq "SeedReceiver\|dev\.nacx\.dayplan\.debug" "$here/../app/src/main"; then
+	fail "the main source set mentions the debug seed (release builds must not have it)"
+fi
+
 if [ "$failed" -ne 0 ]; then exit 1; fi
 echo "check-apk: ok ($apk)"

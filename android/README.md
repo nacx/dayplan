@@ -68,6 +68,19 @@ Compose UI → generated PlannerService / SyncControlService clients (connect-ko
 Use an emulator with several cores, such as an arm64 AVD with 4 cores and 4 GB. A one-core AVD makes
 every number 10 to 20 times worse than on a phone.
 
+### A sample day (debug builds)
+
+Until the phone syncs, a fresh install has no tasks. Fill an empty database with a sample day that
+shows every kind of row (carried over, subtasks, each status and priority, links, a series, reminders):
+
+```sh
+adb shell am broadcast -n dev.nacx.dayplan.debug/dev.nacx.dayplan.debug.SeedReceiver
+```
+
+It writes through the API like any client and does nothing when the database already has a task
+(logcat `dayplan`: "seed added N tasks" or "seed skipped"). Only debug builds have it: the receiver
+lives in `app/src/debug` and needs `DUMP`, which only the adb shell holds; `check-apk.sh` checks both.
+
 ## Rules worth knowing
 
 - **Never call a generated client on the main thread.** connect-kotlin's javalite codec loads
