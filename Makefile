@@ -138,6 +138,8 @@ $(GOBIND): $(ROOT)tools/go.mod $(ROOT)tools/go.sum
 .PHONY: android-aar
 android-aar: android-env $(GOBIND) ## Build the Go core as an Android library (gomobile bind, arm64)
 	@# The macOS CGO flags exported above would reach the NDK's clang: drop them for the bind.
+	@# libs/ holds only ignored output, so a fresh clone doesn't have it.
+	mkdir -p $(dir $(AAR))
 	PATH="$(ROOT)bin/tools:$$PATH" env -u CGO_CFLAGS -u CGO_LDFLAGS -u MACOSX_DEPLOYMENT_TARGET \
 		$(GOMOBILE) bind -target=android/arm64 -androidapi 26 -trimpath -ldflags "-s -w" \
 		-javapkg dev.nacx.dayplan -o $(AAR) ./mobile/bridge
