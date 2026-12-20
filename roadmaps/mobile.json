@@ -77,55 +77,55 @@
       "group": "android"
     },
     {
-      "n": 19,
+      "n": 11,
       "slug": "android-sync",
       "name": "Sync on Android (QR pairing, NSD, triggers, status)",
       "group": "android"
     },
     {
-      "n": 11,
+      "n": 12,
       "slug": "android-editing",
       "name": "Editing",
       "group": "android"
     },
     {
-      "n": 12,
+      "n": 13,
       "slug": "android-alarms",
       "name": "Reminder alarms",
       "group": "android"
     },
     {
-      "n": 13,
+      "n": 14,
       "slug": "android-gestures",
       "name": "Drag & drop, swipe",
       "group": "android"
     },
     {
-      "n": 14,
+      "n": 15,
       "slug": "android-calendar",
       "name": "Calendar",
       "group": "android"
     },
     {
-      "n": 15,
+      "n": 16,
       "slug": "android-details",
       "name": "Notes, links, subtasks, series",
       "group": "android"
     },
     {
-      "n": 16,
+      "n": 17,
       "slug": "android-widget",
       "name": "Home screen widget",
       "group": "android"
     },
     {
-      "n": 17,
+      "n": 18,
       "slug": "e2e-encryption",
       "name": "End-to-end encryption",
       "group": "hardening"
     },
     {
-      "n": 18,
+      "n": 19,
       "slug": "cloud-worker",
       "name": "Cloud deployment",
       "group": "hardening"
