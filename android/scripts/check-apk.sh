@@ -65,6 +65,11 @@ for domain in root file database sharedpref external; do
 	contains "backup_rules" "$legacy" "<excludedomain=\"$domain\"path=\".\"/>"
 done
 
+# android-sync AC-30: the debug-only sample-day seed is gone (the phone syncs real data).
+if echo "$manifest" | grep -q 'SeedReceiver'; then
+	fail "the manifest still declares the retired seed receiver"
+fi
+
 # android-sync: no Google Play services in the app (ADR 0030): the QR scanner is CameraX + ZXing.
 classes="$("$analyzer" dex packages "$apk" | awk '{ print $NF }')"
 if echo "$classes" | grep -q '^com\.google\.android\.gms'; then
