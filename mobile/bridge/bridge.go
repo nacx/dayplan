@@ -45,12 +45,29 @@ const (
 	ErrNotPairedMessage = "sync is not paired"
 	// ErrSyncRunningMessage is returned by SyncOnce while StartSync's loop runs (it already syncs).
 	ErrSyncRunningMessage = "sync is already running"
+	// ErrUnauthorizedMessage is returned by SyncOnce and SyncNow once the worker no longer knows this
+	// device (revoked): nothing syncs until it pairs again.
+	ErrUnauthorizedMessage = "sync device not authorized"
+	// ErrSyncTimeoutMessage is returned by SyncNow when its pass did not end within the timeout.
+	ErrSyncTimeoutMessage = "sync pass timed out"
+	// ErrNotALinkMessage is returned by ParseLink for text that is not a dayplan pairing link.
+	ErrNotALinkMessage = "not a dayplan pairing link"
+)
+
+// Names of the worker's mDNS advertisement (docs/adr/0030-sync-transport-and-pairing.md), for the
+// Kotlin NsdDiscoverer.
+const (
+	// NsdServiceType is the service type the hub advertises.
+	NsdServiceType = "_dayplan-sync._tcp"
+	// NsdTXTFingerprint is the TXT key holding the worker's certificate fingerprint (lowercase hex).
+	NsdTXTFingerprint = "fp"
 )
 
 var (
 	errClosed      = errors.New(ErrClosedMessage)
 	errNotPaired   = errors.New(ErrNotPairedMessage)
 	errSyncRunning = errors.New(ErrSyncRunningMessage)
+	errNotALink    = errors.New(ErrNotALinkMessage)
 )
 
 // LogSink receives the core's log lines; implemented in Kotlin. level is slog's (-4 debug, 0 info,
@@ -65,6 +82,25 @@ type StreamListener interface {
 	OnHeaders(status int, headers string)
 	OnData(chunk []byte)
 	OnEnd(trailers string, errMessage string)
+}
+
+// NsdDiscoverer finds the sync worker on the local network; implemented in Kotlin with NsdManager
+// (docs/adr/0040-android-sync-triggers-and-discovery.md). Discover browses NsdServiceType for at
+// most timeoutMs, stops at the first resolved service whose TXT NsdTXTFingerprint equals fingerprint
+// (lowercase hex; compare case-insensitively), and returns "host:port" lines (IPv6 hosts in
+// brackets), or "" when none matched. It is called from a Go goroutine and may block up to
+// timeoutMs. Results are untrusted: the pinned transport checks every address.
+type NsdDiscoverer interface {
+	Discover(fingerprint string, timeoutMs int64) (string, error)
+}
+
+// LinkInfo describes a pairing link for display before pairing. It never carries the link's code or
+// sync key.
+type LinkInfo struct {
+	// Kind is "pair" (join with a pairing code) or "setup" (first device of a standalone worker).
+	Kind string
+	// Addresses are the worker addresses the client will try, one per line, in order.
+	Addresses string
 }
 
 // Response is a complete unary response. Headers are "Name: value" lines, one per value.
@@ -112,9 +148,11 @@ type Core struct {
 // device when it pairs (the phone's model; blank falls back to "Android phone"). zone is the
 // device's IANA time zone (e.g. "Europe/Madrid"): the first Open in the process sets time.Local
 // to it, since Go's local zone is always UTC on Android; later ones ignore it, and an empty or
-// unknown zone keeps UTC with a warning. log may be nil (discard). It never touches the network:
-// the sync loop starts only with StartSync.
-func Open(dbPath, deviceName, zone string, log LogSink) (*Core, error) {
+// unknown zone keeps UTC with a warning. log may be nil (discard). nsd finds the worker on the
+// local network when its known addresses fail; nil means no discovery. It never touches the
+// network: the sync loop starts only with StartSync.
+func Open(dbPath, deviceName, zone string, log LogSink, nsd NsdDiscoverer) (*Core, error) {
+	_ = nsd // wired with discovery in a later slice
 	start := time.Now()
 	ctx := context.Background()
 	logger := newLogger(log)
@@ -257,6 +295,20 @@ func (c *Core) SyncOnce() error {
 	default:
 		return err
 	}
+}
+
+// SyncNow runs or joins one sync pass and returns within timeoutMs (clamped to 1 s..120 s): it
+// returns nil once the pass ended, ErrNotPairedMessage or ErrUnauthorizedMessage without a pass,
+// ErrSyncTimeoutMessage when the pass outlives the timeout, ErrClosedMessage after Close, otherwise
+// the pass's own error. The sync status carries the outcome either way.
+func (c *Core) SyncNow(_ int64) error {
+	return errors.New("not implemented")
+}
+
+// ParseLink parses a pairing link (whitespace ignored) for display. It returns ErrNotALinkMessage
+// for anything else.
+func ParseLink(_ string) (*LinkInfo, error) {
+	return nil, errNotALink
 }
 
 // Close stops sync, ends every open stream (each listener gets OnEnd once), waits for in-flight

@@ -26,6 +26,15 @@ interface CoreHandle {
     /** Runs one sync pass now; throws with the bridge's error message on failure. */
     fun syncOnce()
 
+    /**
+     * Runs or joins one sync pass, bounded by [timeoutMs] (the bridge's SyncNow); throws with the
+     * bridge's fixed message (not paired, not authorized, timed out, closed) or the pass's error.
+     */
+    fun syncNow(timeoutMs: Long)
+
+    /** The pairing link in [text] for display (Go's parser), or null when it isn't one. */
+    fun parseLink(text: String): LinkInfo?
+
     /** Closes the core: ends every stream and closes the database. */
     fun close()
 }

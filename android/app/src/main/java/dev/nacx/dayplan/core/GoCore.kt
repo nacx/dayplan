@@ -11,29 +11,33 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-
-
 package dev.nacx.dayplan.core
 
 import dev.nacx.dayplan.bridge.Bridge
 import dev.nacx.dayplan.bridge.Core
+import dev.nacx.dayplan.bridge.NsdDiscoverer
 
-/** [CoreHandle] over the gomobile core. */
+/** The [CoreHandle] over the gomobile-bound Go core. */
 class GoCore(private val core: Core) : CoreHandle {
     override fun startSync() = core.startSync()
-
     override fun stopSync() = core.stopSync()
-
     override fun syncOnce() = core.syncOnce()
-
+    override fun syncNow(timeoutMs: Long) = core.syncNow(timeoutMs)
+    override fun parseLink(text: String): LinkInfo? = try {
+        val info = Bridge.parseLink(text)
+        LinkInfo(
+            if (info.kind == "setup") LinkKind.SETUP else LinkKind.PAIR,
+            info.addresses.lines().filter { it.isNotBlank() },
+        )
+    } catch (e: Exception) {
+        null
+    }
     override fun close() = core.close()
 }
 
-/**
- * Opens the Go core at [dbPath] in the device's time [zone] (an IANA ID), logging to logcat.
- * Throws with the core's reason on failure.
- */
-fun openGo(dbPath: String, deviceName: String, zone: String): Opened {
-    val core = Bridge.open(dbPath, deviceName, zone, LogcatSink())
+/** Opens the Go core at [dbPath]; [discovery] finds the worker over NSD (null: none). */
+fun openGo(dbPath: String, deviceName: String, zone: String, discovery: Discovery? = null): Opened {
+    val nsd = discovery?.let { d -> NsdDiscoverer { fingerprint, timeoutMs -> d.discover(fingerprint, timeoutMs) } }
+    val core = Bridge.open(dbPath, deviceName, zone, LogcatSink(), nsd)
     return Opened(GoTransport(core), GoCore(core))
 }
