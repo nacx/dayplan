@@ -12,7 +12,7 @@ target: mobile
 base: 90f57e58e38a31e15bbe624d7708be7e96ad31fe
 slice: 8
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/74
 created: 2026-12-20
 updated: 2026-12-20
 ---
@@ -39,3 +39,4 @@ updated: 2026-12-20
 - 2026-12-20 review: r1 fixes 4f82b07
 - 2026-12-20 review: r2 DONE → learn
 - 2026-12-20 learn: promoted architecture (mobile/bridge, android app), conventions (Android, CI, Android testing), 1 project learning, roadmap android-sync, 1 global learning, 1 factory feedback → done
+- 2026-12-20 done: PR https://github.com/nacx/dayplan/pull/74 (into mobile)
