@@ -70,7 +70,11 @@ class CameraQrSource(private val context: Context) : QrSource {
             }
         }
         val shown = Preview.Builder().build().also { p -> preview?.let(p::setSurfaceProvider) }
+        // Set on the main thread when the collection ends; the provider may arrive after that
+        // (the first Scan in a process), and must not bind a camera nobody looks at.
+        var closed = false
         future.addListener({
+            if (closed) return@addListener
             try {
                 provider = future.get().also { p ->
                     p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, shown, analysis)
@@ -81,7 +85,10 @@ class CameraQrSource(private val context: Context) : QrSource {
             }
         }, ContextCompat.getMainExecutor(context))
         awaitClose {
-            ContextCompat.getMainExecutor(context).execute { provider?.unbind(shown, analysis) }
+            ContextCompat.getMainExecutor(context).execute {
+                closed = true
+                provider?.unbind(shown, analysis)
+            }
             executor.shutdown()
         }
     }

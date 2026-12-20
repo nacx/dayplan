@@ -135,6 +135,10 @@ private fun Unpaired(pairing: Pairing, actions: SyncActions) {
         return
     }
     pairing.error?.let { ErrorText(it) }
+    // A failed scan comes back here: its "local network access is off" offers Allow too.
+    if (pairing.error != null && pairing.errorOffersAllow) {
+        TextButton(stringResource(R.string.sync_allow), actions.allowLan, Modifier.testTag(SyncTags.ALLOW))
+    }
     if (pairing.joining) Text(stringResource(R.string.sync_pairing), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         stringResource(R.string.sync_intro),

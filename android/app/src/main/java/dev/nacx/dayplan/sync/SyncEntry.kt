@@ -50,6 +50,7 @@ object SyncTags {
     const val CANCEL = "sync-unpair-cancel"
     const val PAIR_AGAIN = "sync-pair-again"
     const val LAN_HINT = "sync-lan-hint"
+    const val ALLOW = "sync-allow"
 }
 
 /** The glyph's tint for [tone]: green synced, yellow waiting or offline, red attention, faint off. */

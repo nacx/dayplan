@@ -135,6 +135,25 @@ class SyncDriverTest {
         waitFor("started again") { core.handle.syncCalls == listOf("start", "stop", "start") }
     }
 
+    // AC-18 (review r1 FX-1): leaving the foreground while Go's Start is still running stops the
+    // loop it started, once Start returns.
+    @Test
+    fun backgroundDuringStartStillStops() {
+        val core = Core()
+        val fg = Fg()
+        val jobs = Jobs()
+        val release = CountDownLatch(1)
+        core.handle.onStartSync = { release.await(5, TimeUnit.SECONDS) }
+        start(core, fg, jobs)
+        fg.foreground.value = true
+        core.stream(1).send(status(SyncState.SYNC_STATE_SYNCING))
+        waitFor("Start called") { core.handle.syncCalls == listOf("start") }
+        fg.foreground.value = false
+        Thread.sleep(50)
+        release.countDown()
+        waitFor("the loop stopped after Start returned") { core.handle.syncCalls == listOf("start", "stop") }
+    }
+
     // AC-22: unpaired, nothing starts and the job is cancelled.
     @Test
     fun unpairedNeverStarts() {

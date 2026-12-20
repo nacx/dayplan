@@ -53,7 +53,12 @@ class FakeHandle : CoreHandle {
     @Volatile var onSyncNow: (Long) -> Unit = {}
     /** What parseLink answers. */
     @Volatile var links: (String) -> LinkInfo? = { null }
-    override fun startSync() { syncCalls += "start" }
+    /** What startSync does after recording the call (default: returns). */
+    @Volatile var onStartSync: () -> Unit = {}
+    override fun startSync() {
+        syncCalls += "start"
+        onStartSync()
+    }
     override fun stopSync() { syncCalls += "stop" }
     override fun syncOnce() { syncCalls += "once" }
     override fun syncNow(timeoutMs: Long) {

@@ -75,8 +75,10 @@ class SyncDriver(
     private suspend fun follow(ready: CoreState.Ready, s: SyncStatus) {
         if (paired(s)) {
             if (live == null) {
-                withContext(io) { ready.handle.startSync() }
+                // Recorded before the call: if leaving the foreground cancels this block while Go's
+                // Start runs, the next stopLive still stops the loop it started.
                 live = ready.handle
+                withContext(io + NonCancellable) { ready.handle.startSync() }
                 Log.i(LogcatSink.TAG, "live sync started")
             }
             if (scheduled != true) {

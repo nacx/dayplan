@@ -88,50 +88,88 @@ private class PlatformBrowser(context: Context, private val txtKey: () -> String
     private val executor = Executors.newSingleThreadExecutor()
 
     override fun find(type: String, timeoutMs: Long, accept: (FoundService) -> Boolean): FoundService? {
-        val result = AtomicReference<FoundService?>()
-        val done = CountDownLatch(1)
-        val callbacks = mutableListOf<NsdManager.ServiceInfoCallback>()
-        val discovery = object : NsdManager.DiscoveryListener {
-            override fun onServiceFound(info: NsdServiceInfo) = resolve(info, callbacks) { found ->
-                if (accept(found) && result.compareAndSet(null, found)) done.countDown()
-            }
-            override fun onServiceLost(info: NsdServiceInfo) = Unit
-            override fun onDiscoveryStarted(type: String) = Unit
-            override fun onDiscoveryStopped(type: String) = Unit
-            override fun onStartDiscoveryFailed(type: String, code: Int) {
-                Log.w(LogcatSink.TAG, "nsd browse failed: $code")
-                done.countDown()
-            }
-            override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
-        }
-        nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, discovery)
+        val search = Search(accept)
+        nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, search)
         try {
-            done.await(timeoutMs, TimeUnit.MILLISECONDS)
+            search.done.await(timeoutMs, TimeUnit.MILLISECONDS)
         } finally {
-            runCatching { nsd.stopServiceDiscovery(discovery) }
-            if (Build.VERSION.SDK_INT >= 34) synchronized(callbacks) { callbacks.forEach { runCatching { nsd.unregisterServiceInfoCallback(it) } } }
+            runCatching { nsd.stopServiceDiscovery(search) }
+            search.stop()
             Log.i(LogcatSink.TAG, "nsd browse stopped")
         }
-        return result.get()
+        return search.result.get()
     }
 
-    private fun resolve(info: NsdServiceInfo, callbacks: MutableList<NsdManager.ServiceInfoCallback>, onFound: (FoundService) -> Unit) {
-        if (Build.VERSION.SDK_INT >= 34) {
-            val cb = object : NsdManager.ServiceInfoCallback {
-                override fun onServiceUpdated(i: NsdServiceInfo) = onFound(found(i, i.hostAddresses))
-                override fun onServiceLost() = Unit
-                override fun onServiceInfoCallbackRegistrationFailed(code: Int) = Unit
-                override fun onServiceInfoCallbackUnregistered() = Unit
+    /**
+     * One find: NsdManager's callbacks arrive on its own thread, possibly after [stop] (stopping
+     * discovery is asynchronous), so everything they start checks [stopped] under [lock]. Below
+     * Android 14 the platform resolves one service per client at a time (a concurrent resolve
+     * fails with FAILURE_ALREADY_ACTIVE), so found services queue and resolve in turn.
+     */
+    private inner class Search(private val accept: (FoundService) -> Boolean) : NsdManager.DiscoveryListener {
+        val result = AtomicReference<FoundService?>()
+        val done = CountDownLatch(1)
+        private val lock = Any()
+        private var stopped = false
+        private val callbacks = mutableListOf<NsdManager.ServiceInfoCallback>()
+        private val queue = ArrayDeque<NsdServiceInfo>()
+        private var resolving = false
+
+        fun stop() = synchronized(lock) {
+            stopped = true
+            queue.clear()
+            if (Build.VERSION.SDK_INT >= 34) callbacks.forEach { runCatching { nsd.unregisterServiceInfoCallback(it) } }
+            callbacks.clear()
+        }
+
+        private fun offer(found: FoundService) {
+            if (accept(found) && result.compareAndSet(null, found)) done.countDown()
+        }
+
+        override fun onServiceFound(info: NsdServiceInfo) {
+            synchronized(lock) {
+                if (stopped) return
+                if (Build.VERSION.SDK_INT >= 34) {
+                    val cb = object : NsdManager.ServiceInfoCallback {
+                        override fun onServiceUpdated(i: NsdServiceInfo) = offer(found(i, i.hostAddresses))
+                        override fun onServiceLost() = Unit
+                        override fun onServiceInfoCallbackRegistrationFailed(code: Int) = Unit
+                        override fun onServiceInfoCallbackUnregistered() = Unit
+                    }
+                    callbacks += cb
+                    nsd.registerServiceInfoCallback(info, executor, cb)
+                } else {
+                    queue.addLast(info)
+                    if (!resolving) resolveNext()
+                }
             }
-            synchronized(callbacks) { callbacks += cb }
-            nsd.registerServiceInfoCallback(info, executor, cb)
-        } else {
+        }
+
+        /** Starts the next queued resolve (below Android 14); call holding [lock]. */
+        private fun resolveNext() {
+            val next = queue.removeFirstOrNull()
+            resolving = next != null && !stopped
+            if (!resolving) return
             @Suppress("DEPRECATION")
-            nsd.resolveService(info, object : NsdManager.ResolveListener {
-                override fun onServiceResolved(i: NsdServiceInfo) = onFound(found(i, listOfNotNull(@Suppress("DEPRECATION") i.host)))
-                override fun onResolveFailed(i: NsdServiceInfo, code: Int) = Unit
+            nsd.resolveService(next, object : NsdManager.ResolveListener {
+                override fun onServiceResolved(i: NsdServiceInfo) {
+                    offer(found(i, listOfNotNull(@Suppress("DEPRECATION") i.host)))
+                    synchronized(lock) { resolveNext() }
+                }
+
+                override fun onResolveFailed(i: NsdServiceInfo, code: Int) = synchronized(lock) { resolveNext() }
             })
         }
+
+        override fun onServiceLost(info: NsdServiceInfo) = Unit
+        override fun onDiscoveryStarted(type: String) = Unit
+        override fun onDiscoveryStopped(type: String) = Unit
+        override fun onStartDiscoveryFailed(type: String, code: Int) {
+            Log.w(LogcatSink.TAG, "nsd browse failed: $code")
+            done.countDown()
+        }
+
+        override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
     }
 
     private fun found(i: NsdServiceInfo, addresses: List<InetAddress>) =

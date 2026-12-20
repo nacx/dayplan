@@ -62,8 +62,8 @@ const peerName = "androidpeer"
 const unaryHeaders = "Content-Type: application/proto\nConnect-Protocol-Version: 1"
 
 func main() {
-	port := flag.Int("port", 7543, "the worker's port on every interface (the emulator dials 10.0.2.2:<port>)")
-	control := flag.Int("control", 7544, "the control API's port on every interface")
+	port := flag.Int("port", 7543, "the worker's port on the host's loopback (the emulator dials 10.0.2.2:<port>)")
+	control := flag.Int("control", 7544, "the control API's port on the host's loopback")
 	host := flag.String("host", "10.0.2.2", "the worker address pairing links name")
 	flag.Parse()
 	if err := run(*port, *control, *host); err != nil {
@@ -80,7 +80,9 @@ func run(port, control int, host string) error {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	outer, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	// Loopback only: the emulator reaches the host's loopback at 10.0.2.2, and the control API
+	// (unauthenticated, it mints pairing links) must not be reachable from the LAN.
+	outer, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return err
 	}
@@ -89,7 +91,7 @@ func run(port, control int, host string) error {
 		return err
 	}
 	defer st.close()
-	cs := &http.Server{Addr: fmt.Sprintf(":%d", control), Handler: st.api.mux(), ReadHeaderTimeout: 5 * time.Second}
+	cs := &http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", control), Handler: st.api.mux(), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = cs.ListenAndServe() }()
 	defer func() { _ = cs.Close() }()
 	logger.Info("androidpeer ready", "worker", st.api.addr, "control", control)

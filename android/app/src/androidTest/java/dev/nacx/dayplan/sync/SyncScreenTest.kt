@@ -143,4 +143,20 @@ class SyncScreenTest {
         compose.onNodeWithTag(SyncTags.PASTE).performClick()
         compose.runOnIdle { assertTrue(chosen == listOf(Pairing.Mode.SCAN, Pairing.Mode.PASTE)) }
     }
+
+    // AC-28 (review r1 FX-4): a failed scan comes back to the choices with "local network access is
+    // off", and Allow is there too.
+    @Test
+    fun ac28_allowAfterAFailedScan() {
+        var allowed = 0
+        val error = joinError(com.connectrpc.Code.UNAVAILABLE, true)
+        compose.setContent {
+            DayplanTheme {
+                SyncScreen(SyncUiState.Unpaired(Pairing(error = error, errorOffersAllow = true)), SyncActions(allowLan = { allowed++ }))
+            }
+        }
+        compose.onNodeWithText(error).assertExists()
+        compose.onNodeWithTag(SyncTags.ALLOW).performClick()
+        compose.runOnIdle { assertEquals(1, allowed) }
+    }
 }
