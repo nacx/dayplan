@@ -156,6 +156,10 @@ android-test: android-apk ## Run the bridge's Go tests, the Android unit tests a
 android-test-device: android-aar ## Run the instrumented tests on a running emulator or device (not @Perf)
 	$(GRADLE) :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notAnnotation=$(PERF_ANNOTATION)
 
+.PHONY: android-perf
+android-perf: android-aar ## Check the core's open and first-page budgets on the dayplan-spike AVD (@Perf tests)
+	$(GRADLE) :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.annotation=$(PERF_ANNOTATION)
+
 ##@ Verify
 
 .PHONY: check
