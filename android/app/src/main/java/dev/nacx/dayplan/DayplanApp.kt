@@ -20,6 +20,8 @@ import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.StrictMode
 import dev.nacx.dayplan.core.CoreHolder
+import dev.nacx.dayplan.prefs.LocalPrefs
+import dev.nacx.dayplan.prefs.SharedLocalPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +30,10 @@ import kotlinx.coroutines.SupervisorJob
 class DayplanApp : Application() {
     /** The process's core. */
     lateinit var core: CoreHolder
+        private set
+
+    /** The phone's display preferences (read and written off the main thread). */
+    lateinit var prefs: LocalPrefs
         private set
 
     override fun onCreate() {
@@ -48,5 +54,6 @@ class DayplanApp : Application() {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         )
         core.ensureOpen()
+        prefs = SharedLocalPrefs(this)
     }
 }

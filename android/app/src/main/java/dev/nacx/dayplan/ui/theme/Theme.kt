@@ -18,6 +18,12 @@ package dev.nacx.dayplan.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/** dayplan's colors outside Material's scheme; see [DayplanColors]. */
+val LocalDayplanColors = staticCompositionLocalOf { LightExtras }
 
 /**
  * Material 3 with dayplan's colors (ui/src/styles/tokens.css), following the system's dark setting.
@@ -25,5 +31,12 @@ import androidx.compose.runtime.Composable
  */
 @Composable
 fun DayplanTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, content = content)
+    CompositionLocalProvider(LocalDayplanColors provides if (dark) DarkExtras else LightExtras) {
+        MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, content = content)
+    }
 }
+
+/** The current theme's extra colors. */
+val MaterialTheme.extras: DayplanColors
+    @Composable @ReadOnlyComposable
+    get() = LocalDayplanColors.current

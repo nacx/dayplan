@@ -270,7 +270,7 @@ func TestSinkHandler(t *testing.T) {
 func TestOpenAndClose(t *testing.T) {
 	s := &sink{}
 	path := filepath.Join(t.TempDir(), "dayplan.db")
-	c, err := Open(path, "Pixel", s)
+	c, err := Open(path, "Pixel", "", s)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestOpenAndClose(t *testing.T) {
 			t.Fatalf("log lines %q lack %q", joined, want)
 		}
 	}
-	if _, err := Open(filepath.Join(t.TempDir(), "missing", "dir", "dayplan.db"), "", s); err == nil {
+	if _, err := Open(filepath.Join(t.TempDir(), "missing", "dir", "dayplan.db"), "", "", s); err == nil {
 		t.Fatal("Open in a missing directory succeeded")
 	}
 }

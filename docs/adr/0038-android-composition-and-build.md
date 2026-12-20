@@ -19,7 +19,8 @@
 **Status:** accepted (2026-12-20); amends [0028](0028-android-shell.md) (what the bridge wires and
 exports, its imports, the app identity), [0036](0036-hub-mode-and-sync-control.md) (where
 `SyncControlService` is served) and [0012](0012-go-tool-modules.md) (a bind runtime in the app's
-`go.mod`)
+`go.mod`); amended by [0039](0039-android-day-views-and-zone.md): `Open` takes the device's time
+zone and embeds `time/tzdata`
 
 **Context.** ADR 0028 put the Go core on the phone behind an in-process transport, and a spike proved
 it. The spike opened only the store, the core and the planner handler. Since then the desktop's

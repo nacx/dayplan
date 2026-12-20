@@ -126,6 +126,10 @@ type Planner interface {
 	// whenever it changes, after a change is applied or when the local day rolls over. A slow
 	// reader is never dropped: it gets the latest value. The channel is closed when ctx is done.
 	WatchPendingCount(ctx context.Context) <-chan int
+	// WatchDay streams the local day's view (see DayView): the current one first, then the latest
+	// whenever a commit or the local day rollover changes it (apart from Revision). A slow reader
+	// is never dropped: it gets the latest view. The channel is closed when ctx is done.
+	WatchDay(ctx context.Context) <-chan DayView
 	// LinkTasks links cmd.Dependent to cmd.Prereq with cmd.Kind, replacing any link between
 	// the two. The same link again changes nothing: no undo step, and the revision stays the
 	// same. A Blocks link that would create a cycle is ErrPrecondition.

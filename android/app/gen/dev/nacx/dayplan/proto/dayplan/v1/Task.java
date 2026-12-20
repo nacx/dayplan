@@ -1165,8 +1165,8 @@ public  final class Task extends
    * <pre>
    * Series the task was created in or added to; empty for a task that never repeated. The task
    * repeats while that series exists: every response (except link candidates and a no-op
-   * SetRecurrence), snapshot page and change event that carries the task also carries its series
-   * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+   * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+   * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
    * id. Output only; ignored in requests.
    * </pre>
    *
@@ -1181,8 +1181,8 @@ public  final class Task extends
    * <pre>
    * Series the task was created in or added to; empty for a task that never repeated. The task
    * repeats while that series exists: every response (except link candidates and a no-op
-   * SetRecurrence), snapshot page and change event that carries the task also carries its series
-   * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+   * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+   * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
    * id. Output only; ignored in requests.
    * </pre>
    *
@@ -1198,8 +1198,8 @@ public  final class Task extends
    * <pre>
    * Series the task was created in or added to; empty for a task that never repeated. The task
    * repeats while that series exists: every response (except link candidates and a no-op
-   * SetRecurrence), snapshot page and change event that carries the task also carries its series
-   * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+   * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+   * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
    * id. Output only; ignored in requests.
    * </pre>
    *
@@ -1216,8 +1216,8 @@ public  final class Task extends
    * <pre>
    * Series the task was created in or added to; empty for a task that never repeated. The task
    * repeats while that series exists: every response (except link candidates and a no-op
-   * SetRecurrence), snapshot page and change event that carries the task also carries its series
-   * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+   * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+   * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
    * id. Output only; ignored in requests.
    * </pre>
    *
@@ -1231,8 +1231,8 @@ public  final class Task extends
    * <pre>
    * Series the task was created in or added to; empty for a task that never repeated. The task
    * repeats while that series exists: every response (except link candidates and a no-op
-   * SetRecurrence), snapshot page and change event that carries the task also carries its series
-   * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+   * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+   * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
    * id. Output only; ignored in requests.
    * </pre>
    *
@@ -2693,8 +2693,8 @@ public  final class Task extends
      * <pre>
      * Series the task was created in or added to; empty for a task that never repeated. The task
      * repeats while that series exists: every response (except link candidates and a no-op
-     * SetRecurrence), snapshot page and change event that carries the task also carries its series
-     * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+     * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+     * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
      * id. Output only; ignored in requests.
      * </pre>
      *
@@ -2709,8 +2709,8 @@ public  final class Task extends
      * <pre>
      * Series the task was created in or added to; empty for a task that never repeated. The task
      * repeats while that series exists: every response (except link candidates and a no-op
-     * SetRecurrence), snapshot page and change event that carries the task also carries its series
-     * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+     * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+     * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
      * id. Output only; ignored in requests.
      * </pre>
      *
@@ -2726,8 +2726,8 @@ public  final class Task extends
      * <pre>
      * Series the task was created in or added to; empty for a task that never repeated. The task
      * repeats while that series exists: every response (except link candidates and a no-op
-     * SetRecurrence), snapshot page and change event that carries the task also carries its series
-     * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+     * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+     * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
      * id. Output only; ignored in requests.
      * </pre>
      *
@@ -2745,8 +2745,8 @@ public  final class Task extends
      * <pre>
      * Series the task was created in or added to; empty for a task that never repeated. The task
      * repeats while that series exists: every response (except link candidates and a no-op
-     * SetRecurrence), snapshot page and change event that carries the task also carries its series
-     * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+     * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+     * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
      * id. Output only; ignored in requests.
      * </pre>
      *
@@ -2762,8 +2762,8 @@ public  final class Task extends
      * <pre>
      * Series the task was created in or added to; empty for a task that never repeated. The task
      * repeats while that series exists: every response (except link candidates and a no-op
-     * SetRecurrence), snapshot page and change event that carries the task also carries its series
-     * in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+     * SetRecurrence), snapshot page, change event and day view that carries the task also carries
+     * its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
      * id. Output only; ignored in requests.
      * </pre>
      *

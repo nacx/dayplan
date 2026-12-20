@@ -109,12 +109,16 @@ type Core struct {
 }
 
 // Open opens (or creates) the replica at dbPath and wires it like main.go. deviceName names this
-// device when it pairs (the phone's model; blank falls back to "Android phone"). log may be nil
-// (discard). It never touches the network: the sync loop starts only with StartSync.
-func Open(dbPath, deviceName string, log LogSink) (*Core, error) {
+// device when it pairs (the phone's model; blank falls back to "Android phone"). zone is the
+// device's IANA time zone (e.g. "Europe/Madrid"): the first Open in the process sets time.Local
+// to it, since Go's local zone is always UTC on Android; later ones ignore it, and an empty or
+// unknown zone keeps UTC with a warning. log may be nil (discard). It never touches the network:
+// the sync loop starts only with StartSync.
+func Open(dbPath, deviceName, zone string, log LogSink) (*Core, error) {
 	start := time.Now()
 	ctx := context.Background()
 	logger := newLogger(log)
+	setZone(zone, logger)
 
 	clock := core.SystemClock{}
 	store, err := sqlite.Open(ctx, dbPath, sqlite.WithClock(clock))

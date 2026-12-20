@@ -32,7 +32,23 @@ import dev.nacx.dayplan.proto.dayplan.v1.DeleteTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.GetPendingCountRequest
 import dev.nacx.dayplan.proto.dayplan.v1.GetSnapshotRequest
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
+import dev.nacx.dayplan.proto.dayplan.v1.LinkKind
+import dev.nacx.dayplan.proto.dayplan.v1.LinkTasksRequest
+import dev.nacx.dayplan.proto.dayplan.v1.Phase
+import dev.nacx.dayplan.proto.dayplan.v1.Priority
+import dev.nacx.dayplan.proto.dayplan.v1.Recurrence
+import dev.nacx.dayplan.proto.dayplan.v1.SetCollapsedRequest
+import dev.nacx.dayplan.proto.dayplan.v1.SetPhaseRequest
+import dev.nacx.dayplan.proto.dayplan.v1.SetRecurrenceRequest
+import dev.nacx.dayplan.proto.dayplan.v1.SetReminderRequest
+import dev.nacx.dayplan.proto.dayplan.v1.SetStatusNoteRequest
 import dev.nacx.dayplan.proto.dayplan.v1.Task
+import dev.nacx.dayplan.proto.dayplan.v1.UpdateTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.WatchDayRequest
+import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
+import com.google.protobuf.FieldMask
+import com.google.protobuf.Timestamp
+import java.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.fail
@@ -80,6 +96,84 @@ fun day(days: Long = 0): com.google.type.Date {
 /** Adds a task titled [title] on [date] (today by default). */
 suspend fun PlannerServiceClientInterface.add(title: String, date: com.google.type.Date = day()): Task =
     addTask(AddTaskRequest.newBuilder().setClientId(ME).setTitle(title).setDay(date).build()).getOrThrow().task
+
+/** Adds a task titled [title] on [date] with [priority]. */
+suspend fun PlannerServiceClientInterface.add(title: String, date: com.google.type.Date, priority: Priority): Task =
+    addTask(
+        AddTaskRequest.newBuilder().setClientId(ME).setTitle(title).setDay(date).setPriority(priority).build(),
+    ).getOrThrow().task
+
+/** Adds a subtask titled [title] under [parent]. */
+suspend fun PlannerServiceClientInterface.addSub(parent: String, title: String): Task =
+    addTask(AddTaskRequest.newBuilder().setClientId(ME).setTitle(title).setParentTaskId(parent).build()).getOrThrow().task
+
+/** Sets task [id]'s phase, with an optional status [note]. */
+suspend fun PlannerServiceClientInterface.setPhase(id: String, phase: Phase, note: String? = null) {
+    val req = SetPhaseRequest.newBuilder().setClientId(ME).setTaskId(id).setPhase(phase)
+    if (note != null) req.setNote(note)
+    setPhase(req.build()).getOrThrow()
+}
+
+/** Sets task [id]'s status note. */
+suspend fun PlannerServiceClientInterface.setStatusNote(id: String, note: String) {
+    setStatusNote(SetStatusNoteRequest.newBuilder().setClientId(ME).setTaskId(id).setNote(note).build()).getOrThrow()
+}
+
+/** Sets task [id]'s notes. */
+suspend fun PlannerServiceClientInterface.setNotes(id: String, notes: String) {
+    updateTask(
+        UpdateTaskRequest.newBuilder().setClientId(ME)
+            .setTask(Task.newBuilder().setId(id).setNotes(notes))
+            .setUpdateMask(FieldMask.newBuilder().addPaths("notes"))
+            .build(),
+    ).getOrThrow()
+}
+
+/** Links [dependent] to [prerequisite] with [kind] (blocked-by by default). */
+suspend fun PlannerServiceClientInterface.link(
+    dependent: String,
+    prerequisite: String,
+    kind: LinkKind = LinkKind.LINK_KIND_BLOCKED_BY,
+) {
+    linkTasks(
+        LinkTasksRequest.newBuilder().setClientId(ME).setTaskId(dependent).setPrerequisiteTaskId(prerequisite)
+            .setKind(kind).build(),
+    ).getOrThrow()
+}
+
+/** Sets task [id]'s reminder at [at]. */
+suspend fun PlannerServiceClientInterface.setReminder(id: String, at: Instant) {
+    setReminder(
+        SetReminderRequest.newBuilder().setClientId(ME).setTaskId(id)
+            .setRemindAt(Timestamp.newBuilder().setSeconds(at.epochSecond).setNanos(at.nano)).build(),
+    ).getOrThrow()
+}
+
+/** Makes task [id] repeat by [recurrence] (daily by default). */
+suspend fun PlannerServiceClientInterface.setRecurrence(
+    id: String,
+    recurrence: Recurrence = Recurrence.newBuilder().setDaily(Recurrence.Daily.getDefaultInstance()).build(),
+) {
+    setRecurrence(SetRecurrenceRequest.newBuilder().setClientId(ME).setTaskId(id).setRecurrence(recurrence).build())
+        .getOrThrow()
+}
+
+/** Stores task [id]'s collapse. */
+suspend fun PlannerServiceClientInterface.setCollapsed(id: String, collapsed: Boolean) {
+    setCollapsed(SetCollapsedRequest.newBuilder().setClientId(ME).setTaskId(id).setCollapsed(collapsed).build())
+        .getOrThrow()
+}
+
+/** The first (current) WatchDay view; the stream is closed after it. */
+suspend fun PlannerServiceClientInterface.watchDayFirst(): WatchDayResponse {
+    val stream = watchDay()
+    try {
+        stream.sendAndClose(WatchDayRequest.getDefaultInstance())
+        return withTimeout(SOON_MS) { stream.responseChannel().receive() }
+    } finally {
+        stream.receiveClose()
+    }
+}
 
 /** Completes task [id]. */
 suspend fun PlannerServiceClientInterface.complete(id: String) {
@@ -132,9 +226,9 @@ fun ComposeTestRule.screenText(): String =
         .replace('’', '\'')
         .replace(Regex("\\s+"), " ")
 
-/** The count line on screen ("No tasks today", "1 task today", "3 tasks today"), or null. */
+/** The Today header's counts on screen ("4 open · 1 in progress · 2 done"), or null. */
 fun ComposeTestRule.countLine(): String? =
-    Regex("(?:^|\\D)((?:\\d+ tasks? today)|(?:No tasks today))").find(screenText())?.groupValues?.get(1)
+    Regex("(\\d+ open · \\d+ in progress · +\\d+ done)").find(screenText())?.groupValues?.get(1)
 
 /** Waits until the count line reads [expected], failing after [timeoutMs]. */
 fun ComposeTestRule.waitForCount(expected: String, timeoutMs: Long = SOON_MS) {

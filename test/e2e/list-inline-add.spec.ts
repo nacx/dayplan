@@ -325,6 +325,7 @@ test("AC-4: the line adds to the day the list shows", async ({ page }) => {
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("heading")).toHaveText("Tomorrow, Dec 2");
   await expectTitles(listRows(page), ["X"]);
+  await settled(page); // the day slides in: measure where it settles
 
   await clickBelow(page, listRow(page, "X"));
   await expect(line(page)).toBeFocused();

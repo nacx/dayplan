@@ -17,6 +17,7 @@ package dev.nacx.dayplan.core
 
 import android.util.Log
 import com.connectrpc.ProtocolClientConfig
+import com.connectrpc.StreamType
 import com.connectrpc.extensions.GoogleJavaLiteProtobufStrategy
 import com.connectrpc.impl.ProtocolClient
 import com.connectrpc.protocols.NetworkProtocol
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.ZoneId
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Holds the process's one core. [ensureOpen] is idempotent: it opens the core on [io] the first
@@ -40,7 +43,7 @@ class CoreHolder(
     private val deviceName: String,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    private val open: (dbPath: String, deviceName: String) -> Opened = ::openGo,
+    private val open: (dbPath: String, deviceName: String, zone: String) -> Opened = ::openGo,
 ) {
     private val mutableState = MutableStateFlow<CoreState>(CoreState.Starting)
     private var opening = false
@@ -65,7 +68,8 @@ class CoreHolder(
         scope.launch(io) {
             val next = try {
                 val path = File(dbDir(), DB_NAME).path
-                val opened = open(path, deviceName)
+                // Go's local zone is UTC on Android: the core takes the device's (ADR 0039).
+                val opened = open(path, deviceName, ZoneId.systemDefault().id)
                 Log.i(LogcatSink.TAG, "core ready")
                 ready(opened)
             } catch (e: Exception) {
@@ -81,18 +85,26 @@ class CoreHolder(
     }
 
     private fun ready(opened: Opened): CoreState.Ready {
-        val client = ProtocolClient(
-            BridgeHttpClient(opened.transport),
-            ProtocolClientConfig(
-                host = HOST,
-                serializationStrategy = GoogleJavaLiteProtobufStrategy(),
-                networkProtocol = NetworkProtocol.CONNECT,
-            ),
-        )
+        val client = ProtocolClient(BridgeHttpClient(opened.transport), clientConfig())
         return CoreState.Ready(PlannerServiceClient(client), SyncControlServiceClient(client), opened.handle)
     }
 
     companion object {
+        /** A unary call to the in-process core that takes this long has failed. */
+        val UNARY_TIMEOUT = 10.seconds
+
+        /**
+         * The generated clients' config. connect-kotlin times out every call after 10 s by default,
+         * streams included: a watch stream (WatchDay) would be cut and reopened every 10 s. Streams
+         * get no timeout; they end when their collector stops.
+         */
+        fun clientConfig() = ProtocolClientConfig(
+            host = HOST,
+            serializationStrategy = GoogleJavaLiteProtobufStrategy(),
+            networkProtocol = NetworkProtocol.CONNECT,
+            timeoutOracle = { spec -> if (spec.streamType == StreamType.UNARY) UNARY_TIMEOUT else null },
+        )
+
         /** The database's file name inside the holder's directory. */
         const val DB_NAME = "dayplan.db"
 

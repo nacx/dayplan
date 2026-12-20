@@ -159,8 +159,8 @@ android-test-device: android-aar ## Run the instrumented tests on a running emul
 	$(GRADLE) :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notAnnotation=$(PERF_ANNOTATION)
 
 .PHONY: android-perf
-android-perf: android-aar ## Check the core's open and first-page budgets on the dayplan-spike AVD (@Perf tests)
-	$(GRADLE) :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.annotation=$(PERF_ANNOTATION)
+android-perf: android-aar ## Check the core's and the Today screen's budgets on the dayplan-spike AVD (@Perf tests, benchmark build)
+	$(GRADLE) :app:connectedBenchmarkAndroidTest -Pdayplan.testBuildType=benchmark -Pandroid.testInstrumentationRunnerArguments.annotation=$(PERF_ANNOTATION)
 
 ##@ Verify
 

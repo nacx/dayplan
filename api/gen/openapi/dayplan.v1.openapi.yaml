@@ -1997,6 +1997,61 @@ components:
       title: CreatePairingLinkResponse
       additionalProperties: false
       description: CreatePairingLinkResponse carries the link to show as a QR code and as text.
+    dayplan.v1.DayCounts:
+      type: object
+      properties:
+        open:
+          type: integer
+          title: open
+          format: int32
+          description: |-
+            In PHASE_TODO, PHASE_WAITING_FOR_FEEDBACK, PHASE_WAITING_FOR_REVIEW, PHASE_NEEDS_FOLLOW_UP or
+             PHASE_BLOCKED.
+        inProgress:
+          type: integer
+          title: in_progress
+          format: int32
+          description: In PHASE_DOING.
+        done:
+          type: integer
+          title: done
+          format: int32
+          description: In PHASE_DONE.
+      title: DayCounts
+      additionalProperties: false
+      description: DayCounts splits a day view's top-level tasks by phase; each is never negative.
+    dayplan.v1.DayTask:
+      type: object
+      properties:
+        task:
+          title: task
+          description: |-
+            The task, with links, blocked, collapsed, remind_at and status_note. notes is always empty
+             here (see has_notes; GetTask reads it).
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        carriedOver:
+          type: boolean
+          title: carried_over
+          description: Planned for a day before the view's day; the same as its parent's on a subtask.
+        blockedByPrerequisite:
+          type: boolean
+          title: blocked_by_prerequisite
+          description: A BLOCKED_BY prerequisite is unfinished, whatever the task's own phase.
+        hasNotes:
+          type: boolean
+          title: has_notes
+          description: The task has notes.
+        subtasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.DayTask'
+          title: subtasks
+          description: |-
+            Every live subtask, completed ones included, by (rank, id); one level deep (empty on
+             subtasks).
+      title: DayTask
+      additionalProperties: false
+      description: DayTask is a task of a day view.
     dayplan.v1.DeleteTaskRequest:
       type: object
       properties:
@@ -3583,8 +3638,8 @@ components:
           description: |-
             Series the task was created in or added to; empty for a task that never repeated. The task
              repeats while that series exists: every response (except link candidates and a no-op
-             SetRecurrence), snapshot page and change event that carries the task also carries its series
-             in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+             SetRecurrence), snapshot page, change event and day view that carries the task also carries
+             its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
              id. Output only; ignored in requests.
         statusNote:
           type: string
@@ -3925,6 +3980,55 @@ components:
       title: WatchChangesResponse
       additionalProperties: false
       description: WatchChangesResponse is one change, or the baseline message that opens the stream.
+    dayplan.v1.WatchDayRequest:
+      type: object
+      title: WatchDayRequest
+      additionalProperties: false
+      description: 'WatchDayRequest opens a day-view stream. It has no fields: the view is for the local today.'
+    dayplan.v1.WatchDayResponse:
+      type: object
+      properties:
+        day:
+          title: day
+          description: The local day the view is for.
+          $ref: '#/components/schemas/google.type.Date'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: |-
+            Revision of the latest change the view includes; compare with a mutation response's
+             revision to know whether the view reflects it.
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.DayTask'
+          title: tasks
+          description: |-
+            The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
+             over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+        counts:
+          title: counts
+          description: Splits every top-level task of the day by phase (omitted ones included).
+          $ref: '#/components/schemas/dayplan.v1.DayCounts'
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: Live repeating series of the top-level tasks in tasks, each once.
+        omitted:
+          type: integer
+          title: omitted
+          format: int32
+          description: |-
+            Number of top-level tasks left out of tasks by the size cap (from the end of the order); 0
+             normally, never negative.
+      title: WatchDayResponse
+      additionalProperties: false
+      description: |-
+        WatchDayResponse is one day view. Not paged: at most 2000 tasks (top-level and subtasks
+         together), with task notes left out; tasks beyond the cap are counted in omitted.
     dayplan.v1.WatchDiscoveredWorkersRequest:
       type: object
       title: WatchDiscoveredWorkersRequest

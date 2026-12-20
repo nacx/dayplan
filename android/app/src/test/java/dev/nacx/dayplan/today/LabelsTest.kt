@@ -1,0 +1,84 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package dev.nacx.dayplan.today
+
+import com.google.type.DayOfWeek
+import dev.nacx.dayplan.proto.dayplan.v1.Recurrence
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.Locale
+
+// The cases of ui/src/lib/recurrence.test.ts and time.test.ts, so both clients read alike.
+class LabelsTest {
+    private val zone = ZoneId.of("Europe/Madrid")
+
+    private fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int = 0) = LocalDateTime.of(y, mo, d, h, mi).atZone(zone).toInstant()
+
+    private fun rec(b: Recurrence.Builder.() -> Unit) = Recurrence.newBuilder().apply(b).build()
+
+    @Test
+    fun cadenceText() {
+        val cases = listOf(
+            rec { daily = Recurrence.Daily.getDefaultInstance() } to "daily",
+            rec { weekdays = Recurrence.Weekdays.getDefaultInstance() } to "weekdays",
+            rec { weekly = Recurrence.Weekly.newBuilder().addDays(DayOfWeek.MONDAY).addDays(DayOfWeek.THURSDAY).build() } to "Mon Thu",
+            rec {
+                weekly = Recurrence.Weekly.newBuilder().addDays(DayOfWeek.SUNDAY).addDays(DayOfWeek.THURSDAY)
+                    .addDays(DayOfWeek.MONDAY).addDays(DayOfWeek.THURSDAY).build()
+            } to "Mon Thu Sun",
+            rec { weekly = Recurrence.Weekly.newBuilder().addDays(DayOfWeek.SATURDAY).build() } to "Sat",
+            rec { everyNDays = Recurrence.EveryNDays.newBuilder().setN(3).build() } to "every 3d",
+            rec { everyNWeeks = Recurrence.EveryNWeeks.newBuilder().setN(2).build() } to "every 2w",
+            rec { monthly = Recurrence.Monthly.newBuilder().setDayOfMonth(15).build() } to "monthly 15",
+        )
+        for ((r, want) in cases) assertEquals(want, cadenceText(r))
+        assertEquals(null, cadenceText(Recurrence.getDefaultInstance()))
+    }
+
+    @Test
+    fun shortTimeIsTwoDigitsOn24Hours() {
+        assertEquals("09:05", shortTime(at(2026, 12, 1, 9, 5), zone))
+        assertEquals("15:00", shortTime(at(2026, 12, 1, 15), zone))
+        assertEquals("00:00", shortTime(at(2026, 12, 1, 0), zone))
+    }
+
+    @Test
+    fun reminderLabel() {
+        val today = LocalDate.of(2026, 12, 1)
+        val cases = listOf(
+            at(2026, 12, 1, 15) to "15:00",
+            at(2026, 12, 1, 8, 30) to "08:30",
+            at(2026, 12, 2, 9) to "Wed 09:00",
+            at(2026, 12, 7, 9) to "Mon 09:00",
+            at(2026, 12, 8, 9) to "Dec 8, 09:00",
+            at(2027, 1, 4, 18) to "Jan 4, 18:00",
+            at(2026, 11, 30, 9) to "Nov 30, 09:00",
+        )
+        for ((a, want) in cases) assertEquals(want, reminderLabel(a, today, zone, Locale.US))
+    }
+
+    @Test
+    fun isSoon() {
+        val now = at(2026, 12, 1, 14, 20)
+        assertEquals(true, isSoon(at(2026, 12, 1, 14, 21), now))
+        assertEquals(true, isSoon(at(2026, 12, 1, 15, 20), now))
+        assertEquals(false, isSoon(at(2026, 12, 1, 15, 21), now))
+        assertEquals(false, isSoon(now, now))
+        assertEquals(false, isSoon(at(2026, 12, 1, 14, 0), now))
+    }
+}

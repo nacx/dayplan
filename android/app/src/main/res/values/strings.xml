@@ -17,11 +17,46 @@
 
 <resources>
     <string name="app_name" translatable="false">dayplan</string>
-    <string name="no_tasks_today">No tasks today</string>
-    <plurals name="tasks_today">
-        <item quantity="one">%d task today</item>
-        <item quantity="other">%d tasks today</item>
+    <!-- Today: the header counts ("4 open · 1 in progress · " then the "2 done" toggle). -->
+    <string name="counts_open">%1$d open · %2$d in progress ·</string>
+    <string name="counts_done">%d done</string>
+    <string name="show_completed">Show completed tasks</string>
+    <string name="nothing_today">Nothing planned for today.</string>
+    <plurals name="more_tasks">
+        <item quantity="one">%d more task not shown</item>
+        <item quantity="other">%d more tasks not shown</item>
     </plurals>
+    <!-- Statuses: what TalkBack says of the check, and the tags shown on the row. -->
+    <string name="status_todo">To do</string>
+    <string name="status_doing">In progress</string>
+    <string name="status_feedback">Waiting for feedback</string>
+    <string name="status_review">Waiting for review</string>
+    <string name="status_followup">Needs follow-up</string>
+    <string name="status_blocked">Blocked</string>
+    <string name="status_done">Done</string>
+    <string name="tag_doing">In progress</string>
+    <string name="tag_feedback">Feedback</string>
+    <string name="tag_review">Review</string>
+    <string name="tag_followup">Follow-up</string>
+    <string name="tag_blocked">Blocked</string>
+    <string name="priority_none">No priority</string>
+    <string name="priority_low">Low priority</string>
+    <string name="priority_medium">Medium priority</string>
+    <string name="priority_high">High priority</string>
+    <string name="carried_over">Carried over</string>
+    <string name="has_notes">Has notes</string>
+    <string name="link_blocked">Blocked by an unfinished task</string>
+    <string name="link_linked">Linked</string>
+    <string name="repeats">Repeats %s</string>
+    <string name="reminder_at">Reminder %s</string>
+    <plurals name="subtasks_done">
+        <item quantity="one">%1$d of %2$d subtask done</item>
+        <item quantity="other">%1$d of %2$d subtasks done</item>
+    </plurals>
+    <string name="expand_subtasks">Expand subtasks</string>
+    <string name="collapse_subtasks">Collapse subtasks</string>
+    <string name="expanded">Expanded</string>
+    <string name="collapsed">Collapsed</string>
     <string name="core_failed">dayplan couldn\'t open its data</string>
     <string name="core_failed_retry">Close and reopen dayplan to try again.</string>
 </resources>

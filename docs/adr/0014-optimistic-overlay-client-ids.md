@@ -16,7 +16,9 @@
 
 # 14. Optimistic overlay with client-chosen IDs
 
-**Status:** accepted (2026-12-01), refines [0011](0011-api-pagination-and-intent-rpcs.md)
+**Status:** accepted (2026-12-01), refines [0011](0011-api-pagination-and-intent-rpcs.md); amended
+by [0039](0039-android-day-views-and-zone.md): a view stream (`WatchDay`) is bounded by shape and a
+cap, not pages, and the Android overlay holds only pending writes over core views
 
 **Context.** ADR 0011 requires every UI mutation to be optimistic: applied locally first, then
 reconciled with the server or rolled back. A user can act on a task again (edit, complete, delete,

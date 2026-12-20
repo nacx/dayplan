@@ -92,6 +92,8 @@ const (
 	// PlannerServiceWatchPendingCountProcedure is the fully-qualified name of the PlannerService's
 	// WatchPendingCount RPC.
 	PlannerServiceWatchPendingCountProcedure = "/dayplan.v1.PlannerService/WatchPendingCount"
+	// PlannerServiceWatchDayProcedure is the fully-qualified name of the PlannerService's WatchDay RPC.
+	PlannerServiceWatchDayProcedure = "/dayplan.v1.PlannerService/WatchDay"
 	// PlannerServiceLinkTasksProcedure is the fully-qualified name of the PlannerService's LinkTasks
 	// RPC.
 	PlannerServiceLinkTasksProcedure = "/dayplan.v1.PlannerService/LinkTasks"
@@ -270,6 +272,14 @@ type PlannerServiceClient interface {
 	// the client cancels or the connection closes (e.g. on server shutdown); a client that still
 	// wants updates resubscribes.
 	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest]) (*connect.ServerStreamForClient[v1.WatchPendingCountResponse], error)
+	// WatchDay streams the local day's view, the content of the Today screen: the current view
+	// first, then the latest whenever any client's change (or a sync merge) or the local day
+	// rollover changes it; a change that doesn't alter the view sends nothing. A slow reader gets
+	// the latest view: the stream is never aborted for falling behind. "Today" is the local day of
+	// the device running the core. It ends when the client cancels or the connection closes; a
+	// client that still wants updates resubscribes.
+	// Errors: INTERNAL on an unexpected core failure.
+	WatchDay(context.Context, *connect.Request[v1.WatchDayRequest]) (*connect.ServerStreamForClient[v1.WatchDayResponse], error)
 	// LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
 	// the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
 	// two tasks: linking a linked pair again with another kind or direction replaces the link, and
@@ -475,6 +485,12 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("WatchPendingCount")),
 			connect.WithClientOptions(opts...),
 		),
+		watchDay: connect.NewClient[v1.WatchDayRequest, v1.WatchDayResponse](
+			httpClient,
+			baseURL+PlannerServiceWatchDayProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("WatchDay")),
+			connect.WithClientOptions(opts...),
+		),
 		linkTasks: connect.NewClient[v1.LinkTasksRequest, v1.LinkTasksResponse](
 			httpClient,
 			baseURL+PlannerServiceLinkTasksProcedure,
@@ -570,6 +586,7 @@ type plannerServiceClient struct {
 	watchChanges         *connect.Client[v1.WatchChangesRequest, v1.WatchChangesResponse]
 	getPendingCount      *connect.Client[v1.GetPendingCountRequest, v1.GetPendingCountResponse]
 	watchPendingCount    *connect.Client[v1.WatchPendingCountRequest, v1.WatchPendingCountResponse]
+	watchDay             *connect.Client[v1.WatchDayRequest, v1.WatchDayResponse]
 	linkTasks            *connect.Client[v1.LinkTasksRequest, v1.LinkTasksResponse]
 	unlinkTasks          *connect.Client[v1.UnlinkTasksRequest, v1.UnlinkTasksResponse]
 	searchLinkCandidates *connect.Client[v1.SearchLinkCandidatesRequest, v1.SearchLinkCandidatesResponse]
@@ -667,6 +684,11 @@ func (c *plannerServiceClient) GetPendingCount(ctx context.Context, req *connect
 // WatchPendingCount calls dayplan.v1.PlannerService.WatchPendingCount.
 func (c *plannerServiceClient) WatchPendingCount(ctx context.Context, req *connect.Request[v1.WatchPendingCountRequest]) (*connect.ServerStreamForClient[v1.WatchPendingCountResponse], error) {
 	return c.watchPendingCount.CallServerStream(ctx, req)
+}
+
+// WatchDay calls dayplan.v1.PlannerService.WatchDay.
+func (c *plannerServiceClient) WatchDay(ctx context.Context, req *connect.Request[v1.WatchDayRequest]) (*connect.ServerStreamForClient[v1.WatchDayResponse], error) {
+	return c.watchDay.CallServerStream(ctx, req)
 }
 
 // LinkTasks calls dayplan.v1.PlannerService.LinkTasks.
@@ -870,6 +892,14 @@ type PlannerServiceHandler interface {
 	// the client cancels or the connection closes (e.g. on server shutdown); a client that still
 	// wants updates resubscribes.
 	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest], *connect.ServerStream[v1.WatchPendingCountResponse]) error
+	// WatchDay streams the local day's view, the content of the Today screen: the current view
+	// first, then the latest whenever any client's change (or a sync merge) or the local day
+	// rollover changes it; a change that doesn't alter the view sends nothing. A slow reader gets
+	// the latest view: the stream is never aborted for falling behind. "Today" is the local day of
+	// the device running the core. It ends when the client cancels or the connection closes; a
+	// client that still wants updates resubscribes.
+	// Errors: INTERNAL on an unexpected core failure.
+	WatchDay(context.Context, *connect.Request[v1.WatchDayRequest], *connect.ServerStream[v1.WatchDayResponse]) error
 	// LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
 	// the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
 	// two tasks: linking a linked pair again with another kind or direction replaces the link, and
@@ -1071,6 +1101,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("WatchPendingCount")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceWatchDayHandler := connect.NewServerStreamHandler(
+		PlannerServiceWatchDayProcedure,
+		svc.WatchDay,
+		connect.WithSchema(plannerServiceMethods.ByName("WatchDay")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceLinkTasksHandler := connect.NewUnaryHandler(
 		PlannerServiceLinkTasksProcedure,
 		svc.LinkTasks,
@@ -1180,6 +1216,8 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceGetPendingCountHandler.ServeHTTP(w, r)
 		case PlannerServiceWatchPendingCountProcedure:
 			plannerServiceWatchPendingCountHandler.ServeHTTP(w, r)
+		case PlannerServiceWatchDayProcedure:
+			plannerServiceWatchDayHandler.ServeHTTP(w, r)
 		case PlannerServiceLinkTasksProcedure:
 			plannerServiceLinkTasksHandler.ServeHTTP(w, r)
 		case PlannerServiceUnlinkTasksProcedure:
@@ -1279,6 +1317,10 @@ func (UnimplementedPlannerServiceHandler) GetPendingCount(context.Context, *conn
 
 func (UnimplementedPlannerServiceHandler) WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest], *connect.ServerStream[v1.WatchPendingCountResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchPendingCount is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) WatchDay(context.Context, *connect.Request[v1.WatchDayRequest], *connect.ServerStream[v1.WatchDayResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchDay is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) LinkTasks(context.Context, *connect.Request[v1.LinkTasksRequest]) (*connect.Response[v1.LinkTasksResponse], error) {

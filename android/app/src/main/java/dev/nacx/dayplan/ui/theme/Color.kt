@@ -57,3 +57,43 @@ val DarkColors = darkColorScheme(
     error = Color(0xFFFF6B61),
     onError = Color(0xFF141416),
 )
+
+/**
+ * Colors outside Material's scheme, from tokens.css: the done check (--done-check), the priority
+ * dots (--priority-low/med/high), the link glyphs (--link-blocked/--link-linked), the reminder and
+ * tag chips (--chip) and faint glyphs (--text-faint).
+ */
+data class DayplanColors(
+    val doneCheck: Color,
+    val priorityLow: Color,
+    val priorityMedium: Color,
+    val priorityHigh: Color,
+    val linkBlocked: Color,
+    val linkLinked: Color,
+    val chip: Color,
+    val faint: Color,
+)
+
+/** The light extra colors (tokens.css `:root`). */
+val LightExtras = DayplanColors(
+    doneCheck = Color(0xFFC55E3C),
+    priorityLow = Color(0xFFA1A1AA),
+    priorityMedium = Color(0xFFD99A0B),
+    priorityHigh = Color(0xFFD33A2C),
+    linkBlocked = Color(0xFFE11D48),
+    linkLinked = Color(0xFFD9480F),
+    chip = Color(0x0D000000),
+    faint = Color(0xFFA1A1AA),
+)
+
+/** The dark extra colors (tokens.css `[data-theme="dark"]`). */
+val DarkExtras = DayplanColors(
+    doneCheck = Color(0xFFD68061),
+    priorityLow = Color(0xFF6B6B73),
+    priorityMedium = Color(0xFFF2B33D),
+    priorityHigh = Color(0xFFFF6B5E),
+    linkBlocked = Color(0xFFFB7185),
+    linkLinked = Color(0xFFFD8C4E),
+    chip = Color(0x12FFFFFF),
+    faint = Color(0xFF55555C),
+)

@@ -418,6 +418,25 @@ func (s *Server) WatchPendingCount(ctx context.Context, _ *connect.Request[daypl
 	}
 }
 
+// WatchDay implements dayplanv1connect.PlannerServiceHandler.
+// It forwards each view until the client cancels or the planner closes the channel.
+func (s *Server) WatchDay(ctx context.Context, _ *connect.Request[dayplanv1.WatchDayRequest], stream *connect.ServerStream[dayplanv1.WatchDayResponse]) error {
+	views := s.planner.WatchDay(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case v, ok := <-views:
+			if !ok {
+				return nil
+			}
+			if err := stream.Send(dayViewToProto(v)); err != nil {
+				return err
+			}
+		}
+	}
+}
+
 // WatchNextReminder implements dayplanv1connect.PlannerServiceHandler.
 // It forwards each value until the client cancels or the planner closes the channel; the zero
 // time (no active reminder) leaves remind_at unset.

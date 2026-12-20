@@ -29,8 +29,11 @@ class GoCore(private val core: Core) : CoreHandle {
     override fun close() = core.close()
 }
 
-/** Opens the Go core at [dbPath], logging to logcat. Throws with the core's reason on failure. */
-fun openGo(dbPath: String, deviceName: String): Opened {
-    val core = Bridge.open(dbPath, deviceName, LogcatSink())
+/**
+ * Opens the Go core at [dbPath] in the device's time [zone] (an IANA ID), logging to logcat.
+ * Throws with the core's reason on failure.
+ */
+fun openGo(dbPath: String, deviceName: String, zone: String): Opened {
+    val core = Bridge.open(dbPath, deviceName, zone, LogcatSink())
     return Opened(GoTransport(core), GoCore(core))
 }

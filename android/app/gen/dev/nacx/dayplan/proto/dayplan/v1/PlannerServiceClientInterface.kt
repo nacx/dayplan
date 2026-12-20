@@ -230,6 +230,17 @@ public interface PlannerServiceClientInterface {
   public suspend fun watchPendingCount(headers: Headers = emptyMap()): ServerOnlyStreamInterface<WatchPendingCountRequest, WatchPendingCountResponse>
 
   /**
+   *  WatchDay streams the local day's view, the content of the Today screen: the current view
+   *  first, then the latest whenever any client's change (or a sync merge) or the local day
+   *  rollover changes it; a change that doesn't alter the view sends nothing. A slow reader gets
+   *  the latest view: the stream is never aborted for falling behind. "Today" is the local day of
+   *  the device running the core. It ends when the client cancels or the connection closes; a
+   *  client that still wants updates resubscribes.
+   *  Errors: INTERNAL on an unexpected core failure.
+   */
+  public suspend fun watchDay(headers: Headers = emptyMap()): ServerOnlyStreamInterface<WatchDayRequest, WatchDayResponse>
+
+  /**
    *  LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
    *  the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
    *  two tasks: linking a linked pair again with another kind or direction replaces the link, and
