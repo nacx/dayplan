@@ -1,0 +1,412 @@
+<title>Android Today Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600&family=Roboto+Mono:wght@400&display=swap">
+<style>
+/* Layout: a control strip, then three phone frames side by side (stacked on narrow screens), each with its trade-offs below. Colors are the app's tokens.css values. */
+:root {
+  --font: Roboto, system-ui, -apple-system, sans-serif;
+  --mono: "Roboto Mono", ui-monospace, monospace;
+  --page: #e9e9ec;
+  --page-text: #27272a;
+  --bg: #f4f4f5;
+  --surface: #ffffff;
+  --chip: rgb(0 0 0 / 5%);
+  --text: #18181b;
+  --text-muted: #71717a;
+  --text-faint: #a1a1aa;
+  --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b;
+  --done-check: #c55e3c;
+  --priority-low: #a1a1aa;
+  --priority-med: #d99a0b;
+  --priority-high: #d33a2c;
+  --link-blocked: #e11d48;
+  --link-linked: #d9480f;
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --frame: #1c1c1f;
+  --motion: 160ms;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0c0c0e; --page-text: #d4d4d8;
+    --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --done-check: #d68061;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --link-blocked: #fb7185; --link-linked: #fd8c4e;
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --frame: #3a3a40;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0c0c0e; --page-text: #d4d4d8;
+  --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --done-check: #d68061;
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --link-blocked: #fb7185; --link-linked: #fd8c4e;
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --frame: #3a3a40;
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
+:root.reduced { --motion: 0ms; }
+
+body { background: var(--page); color: var(--page-text); font-family: var(--font); }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; max-width: 1260px; margin: 0 auto; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; text-wrap: balance; }
+.lede { margin: 0 0 16px; color: var(--text-muted); max-width: 70ch; line-height: 1.5; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 20px; }
+.controls button, .controls label { font: 500 13px var(--font); border: 1px solid var(--separator); background: var(--surface); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.controls button:focus-visible, .phone button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.log { font: 12px var(--mono); color: var(--text-muted); min-height: 1.4em; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 28px; align-items: start; }
+.option { display: grid; gap: 12px; justify-items: center; min-width: 0; }
+.option h2 { font-size: 15px; font-weight: 600; margin: 0; justify-self: stretch; }
+.option h2 span { color: var(--text-muted); font-weight: 400; }
+.notes { justify-self: stretch; font-size: 13px; line-height: 1.5; color: var(--page-text); }
+.notes ul { margin: 4px 0 0; padding-left: 18px; }
+.notes b { font-weight: 600; }
+
+/* The phone: 360 x 740 dp, the common Android width. */
+.phone { width: 360px; max-width: 100%; height: 740px; border: 10px solid var(--frame); border-radius: 36px; background: var(--bg); color: var(--text); overflow: hidden; display: flex; flex-direction: column; font-size: 16px; position: relative; }
+.status-bar { height: 28px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font: 500 12px var(--font); color: var(--text); }
+.scroll { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.phone button { all: unset; cursor: pointer; }
+.phone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.phone .flash { animation: flash 900ms ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .phone .flash { animation: none; } }
+:root.reduced .phone .flash { animation: none; }
+
+/* Shared pieces */
+.check { width: 20px; height: 20px; box-sizing: border-box; border: 1.5px solid var(--text-faint); border-radius: 6px; display: grid; place-items: center; color: transparent; flex: none; }
+.check svg { width: 14px; height: 14px; stroke-width: 2; }
+.check[data-s="done"] { background: var(--done-check); border-color: var(--done-check); color: var(--surface); }
+.check[data-s="doing"] { border-color: var(--accent); border-width: 2px; }
+.check[data-s="doing"]::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.check[data-s="feedback"], .check[data-s="review"], .check[data-s="followup"] { border-style: dashed; border-color: var(--text-muted); color: var(--text-muted); }
+.check[data-s="feedback"] svg, .check[data-s="review"] svg, .check[data-s="followup"] svg { stroke-width: 1.6; width: 13px; height: 13px; }
+.check[data-s="blocked"] { border: none; color: var(--link-blocked); }
+.check[data-s="blocked"] svg { width: 20px; height: 20px; stroke-width: 1.6; }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dot[data-p="0"] { box-shadow: inset 0 0 0 1.5px var(--text-faint); opacity: .55; }
+.dot[data-p="1"] { background: var(--priority-low); }
+.dot[data-p="2"] { background: var(--priority-med); }
+.dot[data-p="3"] { background: var(--priority-high); }
+.title { min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.done .title { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--text-faint); }
+.tag { font: 500 12px var(--font); padding: 2px 7px; border-radius: 999px; background: var(--chip); color: var(--text-muted); white-space: nowrap; }
+.tag[data-s="doing"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tag[data-s="blocked"] { color: var(--link-blocked); background: color-mix(in srgb, var(--link-blocked) 11%, transparent); }
+.note { font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cad { font-size: 12.5px; color: var(--text-muted); white-space: nowrap; }
+.chip { display: inline-flex; gap: 4px; align-items: center; font: 500 12.5px var(--font); font-variant-numeric: tabular-nums; padding: 2px 7px; border-radius: 999px; background: var(--chip); color: var(--text-muted); white-space: nowrap; }
+.chip svg { width: 13px; height: 13px; }
+.chip.soon { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.g { color: var(--text-faint); display: inline-grid; }
+.g.blocked { color: var(--link-blocked); }
+.g.linked { color: var(--link-linked); }
+.prog { display: inline-flex; align-items: center; gap: 2px; font: 500 12.5px var(--font); font-variant-numeric: tabular-nums; color: var(--text-muted); min-height: 48px; min-width: 48px; justify-content: center; border-radius: 12px; }
+.prog svg { width: 14px; height: 14px; transition: transform var(--motion) cubic-bezier(.2,0,0,1); transform: rotate(90deg); }
+.prog[aria-expanded="false"] svg { transform: rotate(0deg); }
+.empty { color: var(--text-muted); padding: 40px 24px; text-align: center; font-size: 15px; }
+.counts button { text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 3px; }
+.counts button[aria-pressed="true"] { color: var(--accent); text-decoration-color: var(--accent); }
+
+/* ---------- Option A: Desk list ---------- */
+.A .head { padding: 18px 20px 10px; }
+.A .date { font-size: 26px; font-weight: 500; letter-spacing: -.01em; }
+.A .counts { font-size: 14px; color: var(--text-muted); margin-top: 4px; display: flex; gap: 6px; align-items: center; min-height: 32px; }
+.A .list { background: var(--surface); margin: 0 12px 16px; border-radius: 14px; box-shadow: var(--card-shadow); overflow: hidden; }
+.A .row { display: grid; grid-template-columns: 20px 9px 1fr auto; column-gap: 12px; align-items: center; padding: 0 4px 0 14px; min-height: 52px; border-top: 1px solid var(--separator); }
+.A .row:first-child { border-top: 0; }
+.A .row.sub { padding-left: 46px; }
+.A .main { display: grid; gap: 3px; padding-block: 9px; min-width: 0; }
+.A .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.A .trail { display: flex; align-items: center; gap: 8px; padding-right: 10px; }
+.A .trail .prog { margin-right: -10px; }
+
+/* ---------- Option B: Day cards ---------- */
+.B .head { padding: 26px 20px 14px; }
+.B .eyebrow { font: 500 13px var(--font); color: var(--accent); letter-spacing: .04em; text-transform: uppercase; }
+.B .date { font-size: 30px; font-weight: 500; letter-spacing: -.015em; margin-top: 2px; }
+.B .counts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.B .counts > * { font: 500 13px var(--font); font-variant-numeric: tabular-nums; padding: 0 12px; height: 32px; display: inline-flex; align-items: center; border-radius: 8px; background: var(--surface); box-shadow: var(--card-shadow); color: var(--text); }
+.B .counts > .doing { color: var(--accent); }
+.B .counts button { text-decoration: none; }
+.B .counts button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.B .section { font: 500 12px var(--font); text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); padding: 14px 22px 6px; display: flex; gap: 6px; align-items: center; }
+.B .card { background: var(--surface); margin: 0 12px 8px; border-radius: 14px; box-shadow: var(--card-shadow); }
+.B .row { display: grid; grid-template-columns: 20px 1fr auto; column-gap: 12px; padding: 12px 4px 12px 14px; align-items: start; }
+.B .row .check { margin-top: 1px; }
+.B .row.sub { padding: 8px 4px 8px 46px; border-top: 1px solid var(--separator); }
+.B .row.sub .title { font-size: 15px; }
+.B .main { display: grid; gap: 6px; min-width: 0; }
+.B .tline { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.B .tline .dot { transform: translateY(-1px); }
+.B .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.B .prog { margin: -12px 0 -12px; }
+
+/* ---------- Option C: Glance rail ---------- */
+.C .head { padding: 14px 16px 8px; display: grid; gap: 10px; position: sticky; top: 0; background: var(--bg); z-index: 1; border-bottom: 1px solid var(--separator); }
+.C .top { display: flex; justify-content: space-between; align-items: baseline; }
+.C .date { font-size: 20px; font-weight: 600; }
+.C .rel { font-size: 13px; color: var(--text-muted); }
+.C .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.C .counts > * { display: grid; gap: 0; padding: 6px 10px; border-radius: 10px; background: var(--surface); text-align: left; min-height: 48px; box-sizing: border-box; align-content: center; }
+.C .counts b { font: 600 18px var(--font); font-variant-numeric: tabular-nums; }
+.C .counts small { font-size: 12px; color: var(--text-muted); }
+.C .counts .doing b { color: var(--accent); }
+.C .counts button { text-decoration: none; }
+.C .counts button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.C .row { display: grid; grid-template-columns: 4px 20px 1fr auto; column-gap: 12px; align-items: center; min-height: 52px; padding-right: 4px; border-bottom: 1px solid var(--separator); background: var(--surface); }
+.C .rail { align-self: stretch; }
+.C .rail[data-p="1"] { background: var(--priority-low); }
+.C .rail[data-p="2"] { background: var(--priority-med); }
+.C .rail[data-p="3"] { background: var(--priority-high); }
+.C .row.sub { grid-template-columns: 4px 20px 1fr auto; padding-left: 0; background: var(--bg); }
+.C .row.sub .check { margin-left: 22px; }
+.C .row.sub { grid-template-columns: 4px 42px 1fr auto; }
+.C .main { display: grid; gap: 2px; padding-block: 8px; min-width: 0; }
+.C .sub-line { display: flex; gap: 6px; align-items: center; min-width: 0; font-size: 13px; color: var(--text-muted); }
+.C .sub-line > span:not(.note) { white-space: nowrap; flex: none; }
+.C .trail { display: flex; align-items: center; gap: 6px; }
+.C .icons { display: flex; gap: 4px; }
+.C .carried { color: var(--text-muted); font-size: 12px; display: inline-flex; gap: 3px; align-items: center; }
+</style>
+
+<div class="wrap">
+  <h1>Android Today: three visual options</h1>
+  <p class="lede">The same sample day rendered three ways at a common Android size (360 × 740 dp), with the app's tokens. Tap a chevron to collapse or expand subtasks, and tap "done" to show completed tasks. "Remote change" simulates an edit from another device, and "Clock +2 h" moves time so reminders come within the hour. Collapse and show-completed are shared, so the three phones always show the same state.</p>
+  <div class="controls" role="group" aria-label="Prototype controls">
+    <button id="th-system" aria-pressed="true">System theme</button>
+    <button id="th-light" aria-pressed="false">Light</button>
+    <button id="th-dark" aria-pressed="false">Dark</button>
+    <button id="rm" aria-pressed="false">Reduced motion</button>
+    <button id="remote">Remote change</button>
+    <button id="clock">Clock +2 h</button>
+    <button id="empty" aria-pressed="false">Empty day</button>
+    <span class="log" id="log" aria-live="polite"></span>
+  </div>
+  <div class="options">
+    <section class="option">
+      <h2>A · Desk list <span>(the desktop row, on a phone)</span></h2>
+      <div class="phone A" id="pA"></div>
+      <div class="notes">
+        <b>What it is:</b> one surface card holding the list, one row per task like the desktop. Line 1 is the title. Line 2 holds the status tag, note, cadence and reminder, and appears only when one of them is set. Notes, link and carried-over glyphs sit at the trailing edge, with the subtask count and chevron.
+        <ul>
+          <li><b>+</b> Closest to desktop, so muscle memory and the e2e vocabulary carry over. Dense: about 11 rows on screen.</li>
+          <li><b>+</b> Rows are mostly one line, so it scrolls fast over 500 rows (tenet 9).</li>
+          <li><b>−</b> The trailing glyphs crowd on a narrow phone, and long titles wrap beside them.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>B · Day cards <span>(each task its own card)</span></h2>
+      <div class="phone B" id="pB"></div>
+      <div class="notes">
+        <b>What it is:</b> carried-over tasks sit under their own "Carried over" label, then today's tasks. Each top-level task is a card holding its subtasks. Every indicator, glyphs included, is on a meta line under the title. Counts are three chips under a large date.
+        <ul>
+          <li><b>+</b> Most readable. Titles get the full width, and parents and subtasks read as one unit.</li>
+          <li><b>+</b> Carry-over is explicit, which suits mobile.</li>
+          <li><b>−</b> Least dense: about 6 tasks on screen. It's also the furthest from the desktop look. The section label is presentation only, since the core order already puts carried tasks first.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>C · Glance rail <span>(priority as an edge, sticky counts)</span></h2>
+      <div class="phone C" id="pC"></div>
+      <div class="notes">
+        <b>What it is:</b> priority becomes a colored rail on the row's edge, so no dot. The header with the counts stays pinned while the list scrolls, and the counts are large tappable tiles. Line 2 is muted text: carried-over, status, note, cadence. Trailing are the reminder chip, then the link and notes glyphs.
+        <ul>
+          <li><b>+</b> Priority and what's open are readable at a glance even while scrolling.</li>
+          <li><b>+</b> The tiles are 48 dp touch targets.</li>
+          <li><b>−</b> The rail means "no priority" is shown by absence. The pinned header costs about 100 dp of height. The new priority treatment differs from desktop.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  const G = {
+    tick: '<path d="M3.5 7.2 6 9.5l4.5-5"/>',
+    feedback: '<path d="M2.5 3.5h9v6h-5l-2.5 2v-2h-1.5z"/>',
+    review: '<path d="M1.5 7s2-3.5 5.5-3.5S12.5 7 12.5 7 10.5 10.5 7 10.5 1.5 7 1.5 7z"/><circle cx="7" cy="7" r="1.4"/>',
+    followup: '<path d="M5 3.5 2.5 6 5 8.5"/><path d="M2.5 6H9a2.5 2.5 0 0 1 0 5H7"/>',
+    blocked: '<circle cx="7" cy="7" r="4.75"/><path d="M3.65 10.35l6.7-6.7"/>',
+    linked: '<circle cx="3" cy="10.5" r="1.5"/><circle cx="11" cy="10.5" r="1.5"/><path d="M3 9a4 4 0 0 1 8 0"/>',
+    notes: '<path d="M3 4.5h8M3 7h8M3 9.5h5"/>',
+    carried: '<path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5"/>',
+    chevron: '<path d="M5 3.5 8.5 7 5 10.5"/>',
+    bell: '<path d="M3.6 9.6V6.6a3.4 3.4 0 0 1 6.8 0v3l1 1.1H2.6z"/><path d="M5.9 12a1.2 1.2 0 0 0 2.2 0"/>',
+  };
+  const svg = (k) => `<svg viewBox="0 0 14 14" aria-hidden="true">${G[k]}</svg>`;
+  const TAG = { doing: "In progress", feedback: "Feedback", review: "Review", followup: "Follow-up", blocked: "Blocked" };
+  const NAME = { todo: "To do", doing: "In progress", feedback: "Feedback", review: "Review", followup: "Follow-up", blocked: "Blocked", done: "Done" };
+  const PRIO = ["no priority", "low priority", "medium priority", "high priority"];
+
+  // The sample day (the debug seed's shape). Minutes are from 00:00 today; "now" starts at 13:50.
+  let now = 13 * 60 + 50;
+  let tasks = [
+    { id: "t1", title: "Reply to Marta about the Q1 budget", s: "followup", p: 2, carried: true, note: "waiting for the final numbers", links: "linked" },
+    { id: "t2", title: "Renew passport", s: "todo", p: 3, carried: true, notes: true },
+    { id: "t3", title: "Write the sync design review", s: "doing", p: 3, remind: 14 * 60 + 30, subs: [
+      { id: "t3a", title: "Outline the conflict cases", s: "done" },
+      { id: "t3b", title: "Draft the HLC section", s: "doing" },
+      { id: "t3c", title: "Diagrams", s: "todo" },
+    ] },
+    { id: "t4", title: "Deploy the worker to the home server", s: "blocked", p: 2, links: "blocked", note: "needs the new disk" },
+    { id: "t5", title: "Morning run", s: "done", p: 0, cad: "↻ daily" },
+    { id: "t6", title: "Review Pau's pull request on pairing", s: "review", p: 1, links: "linked" },
+    { id: "t7", title: "Plan the weekend trip", s: "todo", p: 1, collapsed: true, subs: [
+      { id: "t7a", title: "Book the train", s: "done" },
+      { id: "t7b", title: "Find a place to stay", s: "todo" },
+    ] },
+    { id: "t8", title: "Water the plants", s: "todo", p: 0, cad: "↻ Mon Thu", remind: 19 * 60 },
+    { id: "t9", title: "Ask for feedback on the onboarding copy", s: "feedback", p: 0, note: "sent to the team on Friday" },
+    { id: "t10", title: "Pick up the parcel", s: "todo", p: 0, remind: 24 * 60 + 9 * 60, remindDay: "Mon" },
+    { id: "t11", title: "Call the plumber", s: "done", p: 2 },
+  ];
+  let showDone = false;
+  let empty = false;
+  const flashed = new Set();
+
+  const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const remindLabel = (t) => (t.remindDay ? `${t.remindDay} ${hhmm(t.remind)}` : hhmm(t.remind));
+  const soon = (t) => t.remind != null && t.remind - now > 0 && t.remind - now <= 60;
+  const top = () => (empty ? [] : tasks);
+  const counts = () => {
+    const c = { open: 0, doing: 0, done: 0 };
+    for (const t of top()) t.s === "done" ? c.done++ : t.s === "doing" ? c.doing++ : c.open++;
+    return c;
+  };
+  const progress = (t) => t.subs ? `${t.subs.filter((x) => x.s === "done").length}/${t.subs.length}` : "";
+  const shown = (t) => showDone || t.s !== "done";
+  const describe = (t, sub) => {
+    const parts = [t.title, NAME[t.s]];
+    if (!sub) parts.push(PRIO[t.p]);
+    if (t.carried) parts.push("carried over");
+    if (t.links === "blocked") parts.push("blocked"); else if (t.links) parts.push("linked");
+    if (t.subs) parts.push(`${t.subs.filter((x) => x.s === "done").length} of ${t.subs.length} subtasks done`);
+    if (t.note) parts.push(t.note);
+    if (t.cad) parts.push(`repeats ${t.cad.slice(2)}`);
+    if (t.notes) parts.push("has notes");
+    if (t.remind != null) parts.push(`reminder ${remindLabel(t)}`);
+    return parts.join(", ");
+  };
+  const check = (s) => `<span class="check" data-s="${s}">${s === "done" ? svg("tick") : s === "blocked" ? svg("blocked") : G[s] ? svg(s) : ""}</span>`;
+  const chevron = (t) => t.subs ? `<button class="prog" data-toggle="${t.id}" aria-expanded="${!t.collapsed}" aria-label="${t.collapsed ? "Expand" : "Collapse"} subtasks of ${t.title}">${progress(t)}${svg("chevron")}</button>` : "";
+  const reminder = (t) => t.remind != null ? `<span class="chip${soon(t) ? " soon" : ""}">${svg("bell")}${remindLabel(t)}</span>` : "";
+  const linkG = (t) => t.links ? `<span class="g ${t.links}">${svg(t.links === "blocked" ? "blocked" : "linked")}</span>` : "";
+  const notesG = (t) => t.notes ? `<span class="g">${svg("notes")}</span>` : "";
+  const carriedG = (t) => t.carried ? `<span class="g">${svg("carried")}</span>` : "";
+  const tagH = (t) => TAG[t.s] ? `<span class="tag" data-s="${t.s}">${TAG[t.s]}</span>` : "";
+  const noteH = (t) => t.note ? `<span class="note">${t.note}</span>` : "";
+  const cadH = (t) => t.cad ? `<span class="cad">${t.cad}</span>` : "";
+  const fl = (t) => (flashed.has(t.id) ? " flash" : "");
+  const time = () => hhmm(now);
+  const countsBtn = (c, cls) => `<button data-done aria-pressed="${showDone}" aria-label="${c.done} done, show completed tasks"${cls ? ` class="${cls}"` : ""}>`;
+
+  function A() {
+    const c = counts();
+    let rows = "";
+    for (const t of top().filter(shown)) {
+      const meta = [tagH(t), noteH(t), cadH(t), reminder(t)].join("");
+      rows += `<div class="row${t.s === "done" ? " done" : ""}${fl(t)}" role="listitem" aria-label="${describe(t)}">${check(t.s)}<span class="dot" data-p="${t.p}"></span>
+        <div class="main"><span class="title">${t.title}</span>${meta ? `<div class="meta">${meta}</div>` : ""}</div>
+        <div class="trail">${carriedG(t)}${notesG(t)}${linkG(t)}${chevron(t)}</div></div>`;
+      if (t.subs && !t.collapsed) for (const s of t.subs.filter(shown)) rows += `<div class="row sub${s.s === "done" ? " done" : ""}${fl(s)}" role="listitem" aria-label="${describe(s, true)}">${check(s.s)}<span></span><div class="main"><span class="title">${s.title}</span>${TAG[s.s] ? `<div class="meta">${tagH(s)}</div>` : ""}</div><div class="trail"></div></div>`;
+    }
+    return `<div class="status-bar" aria-hidden="true"><span>${time()}</span><span>● ▲ ▮</span></div><div class="scroll">
+      <div class="head"><div class="date">Sun, Dec 20</div>
+      <div class="counts" aria-live="polite">${c.open} open · ${c.doing} in progress · ${countsBtn(c)}${c.done} done</button></div></div>
+      ${rows ? `<div class="list" role="list">${rows}</div>` : `<p class="empty">Nothing planned for today.</p>`}</div>`;
+  }
+
+  function B() {
+    const c = counts();
+    const card = (t) => {
+      const meta = [tagH(t), noteH(t), cadH(t), reminder(t), linkG(t), notesG(t)].join("");
+      let h = `<div class="card${fl(t)}"><div class="row${t.s === "done" ? " done" : ""}" role="listitem" aria-label="${describe(t)}">${check(t.s)}
+        <div class="main"><div class="tline"><span class="dot" data-p="${t.p}"></span><span class="title">${t.title}</span></div>${meta ? `<div class="meta">${meta}</div>` : ""}</div>${chevron(t)}</div>`;
+      if (t.subs && !t.collapsed) for (const s of t.subs.filter(shown)) h += `<div class="row sub${s.s === "done" ? " done" : ""}${fl(s)}" role="listitem" aria-label="${describe(s, true)}">${check(s.s)}<div class="main"><span class="title">${s.title}</span>${TAG[s.s] ? `<div class="meta">${tagH(s)}</div>` : ""}</div></div>`;
+      return h + `</div>`;
+    };
+    const list = top().filter(shown);
+    const carried = list.filter((t) => t.carried), own = list.filter((t) => !t.carried);
+    let body = "";
+    if (carried.length) body += `<div class="section">${svg("carried")}Carried over</div><div role="list">${carried.map(card).join("")}</div>`;
+    if (own.length) body += `<div class="section">Today</div><div role="list">${own.map(card).join("")}</div>`;
+    return `<div class="status-bar" aria-hidden="true"><span>${time()}</span><span>● ▲ ▮</span></div><div class="scroll">
+      <div class="head"><div class="eyebrow">Today</div><div class="date">Sunday, Dec 20</div>
+      <div class="counts" aria-live="polite"><span>${c.open} open</span><span class="doing">${c.doing} in progress</span>${countsBtn(c)}${c.done} done</button></div></div>
+      ${body || `<p class="empty">Nothing planned for today.</p>`}<div style="height:16px"></div></div>`;
+  }
+
+  function C() {
+    const c = counts();
+    let rows = "";
+    for (const t of top().filter(shown)) {
+      const line2 = [t.carried ? `<span class="carried">${svg("carried")}carried</span>` : "", TAG[t.s] ? `<span>${TAG[t.s]}</span>` : "", t.note ? `<span class="note">${t.note}</span>` : "", t.cad ? `<span>${t.cad}</span>` : ""].filter(Boolean).join('<span aria-hidden="true">·</span>');
+      rows += `<div class="row${t.s === "done" ? " done" : ""}${fl(t)}" role="listitem" aria-label="${describe(t)}"><span class="rail" data-p="${t.p}"></span>${check(t.s)}
+        <div class="main"><span class="title">${t.title}</span>${line2 ? `<div class="sub-line">${line2}</div>` : ""}</div>
+        <div class="trail">${reminder(t)}<span class="icons">${linkG(t)}${notesG(t)}</span>${chevron(t)}</div></div>`;
+      if (t.subs && !t.collapsed) for (const s of t.subs.filter(shown)) rows += `<div class="row sub${s.s === "done" ? " done" : ""}${fl(s)}" role="listitem" aria-label="${describe(s, true)}"><span class="rail"></span>${check(s.s)}<div class="main"><span class="title">${s.title}</span>${TAG[s.s] ? `<div class="sub-line">${TAG[s.s]}</div>` : ""}</div><div class="trail"></div></div>`;
+    }
+    return `<div class="status-bar" aria-hidden="true"><span>${time()}</span><span>● ▲ ▮</span></div><div class="scroll">
+      <div class="head"><div class="top"><span class="date">Sunday, Dec 20</span><span class="rel">Today</span></div>
+      <div class="counts" aria-live="polite"><div><b>${c.open}</b><small>open</small></div><div class="doing"><b>${c.doing}</b><small>in progress</small></div>${countsBtn(c)}<b>${c.done}</b><small>done</small></button></div></div>
+      ${rows ? `<div role="list">${rows}</div>` : `<p class="empty">Nothing planned for today.</p>`}</div>`;
+  }
+
+  const phones = { A: document.getElementById("pA"), B: document.getElementById("pB"), C: document.getElementById("pC") };
+  const R = { A, B, C };
+  function render() {
+    for (const k in phones) {
+      const sc = phones[k].querySelector(".scroll");
+      const y = sc ? sc.scrollTop : 0;
+      phones[k].innerHTML = R[k]();
+      phones[k].querySelector(".scroll").scrollTop = y;
+    }
+  }
+  const find = (id) => { for (const t of tasks) { if (t.id === id) return t; for (const s of t.subs || []) if (s.id === id) return s; } };
+  const log = (m) => (document.getElementById("log").textContent = m);
+
+  document.querySelector(".options").addEventListener("click", (e) => {
+    const tog = e.target.closest("[data-toggle]");
+    if (tog) { const t = find(tog.dataset.toggle); t.collapsed = !t.collapsed; flashed.clear(); render(); log(`SetCollapsed(${t.id}, ${t.collapsed})`); return; }
+    if (e.target.closest("[data-done]")) { showDone = !showDone; flashed.clear(); render(); log(`show completed: ${showDone ? "on" : "off"}`); }
+  });
+
+  const theme = (v) => {
+    for (const id of ["th-system", "th-light", "th-dark"]) document.getElementById(id).setAttribute("aria-pressed", String(id === `th-${v}`));
+    if (v === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", v);
+  };
+  document.getElementById("th-system").onclick = () => theme("system");
+  document.getElementById("th-light").onclick = () => theme("light");
+  document.getElementById("th-dark").onclick = () => theme("dark");
+  document.getElementById("rm").onclick = (e) => { const on = document.documentElement.classList.toggle("reduced"); e.currentTarget.setAttribute("aria-pressed", String(on)); };
+  document.getElementById("empty").onclick = (e) => { empty = !empty; e.currentTarget.setAttribute("aria-pressed", String(empty)); render(); };
+
+  const remotes = [
+    () => { const t = find("t4"); t.links = "linked"; t.s = "todo"; t.note = undefined; flashed.add("t4"); return "Deploy unblocked: its prerequisite was completed on the Mac"; },
+    () => { tasks.splice(2, 0, { id: "n1", title: "Buy milk", s: "todo", p: 0 }); flashed.add("n1"); return "New task added from the Mac"; },
+    () => { const t = find("t3c"); t.s = "done"; flashed.add("t3c"); return "A subtask was completed elsewhere"; },
+    () => { const t = find("t6"); t.s = "doing"; flashed.add("t6"); return "PR review is now in progress"; },
+    () => { tasks = tasks.filter((t) => t.id !== "t9"); return "A task was moved to tomorrow (it leaves Today)"; },
+  ];
+  let ri = 0;
+  document.getElementById("remote").onclick = () => {
+    if (ri >= remotes.length) { log("no more remote changes"); return; }
+    flashed.clear(); const m = remotes[ri++](); render(); log(m);
+  };
+  document.getElementById("clock").onclick = () => { now += 120; render(); log(`now ${hhmm(now)}: reminders within the hour turn to the accent`); };
+
+  render();
+})();
+</script>

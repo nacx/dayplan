@@ -7,3 +7,8 @@
 - [spec] A tap on a row (outside the chevron) does nothing — user choice
 - [spec] TalkBack: each row one node with its facts; chevron a separate expand/collapse control; counts a polite live region; done count a toggle (closes skeleton D-2) — user choice
 - [spec] Perf (local @Perf, AVD): 10k tasks / ~500 today rows: first screen ≤ 100 ms after core ready; full scroll ≤ 1% dropped frames at 60 Hz; remote change visible ≤ 100 ms — user choice
+- [design] Visual option A (Desk list) chosen from the 3-option prototype (https://claude.ai/artifact/3VQB3tnhZvHCSuSDbFASSW) — user choice
+- [design] Approved: Today is fed by a core read model `WatchDay` (latest-value stream, sends only on change, day-neutral names; request has no fields = local today; navigation adds optional day later); Kotlin only filters (show completed), applies collapse overrides (cleared by revision) and formats — ADR 0028
+- [design] Approved: bridge Open takes the device IANA zone, sets time.Local once per process before the store loads, embeds time/tzdata (Go on Android is otherwise UTC)
+- [design] Approved: view bounded by shape (notes body omitted, has_notes) and MaxDayViewTasks=2000 with `omitted`; ADR 0039 amends 0011, 0014, 0028, 0038; written to docs/adr during build (BRAIN/decisions unused in this repo)
+- [design] Spec amended at the gate: AC-16 "Today stream ends or fails" (no ABORTED); new AC-24 size cap with "N more tasks not shown" — user approved

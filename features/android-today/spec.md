@@ -193,9 +193,9 @@ Glyph shapes, colors and layout are decided in design (3 options, Material 3 col
   When another API client adds a task for today, renames one, changes a status, completes one (hidden),
   moves one to tomorrow, deletes one, and adds a subtask
   Then each change appears on the screen without user action and the counts follow.
-- **AC-16** Stream recovery
+- **AC-16** Stream recovery (amended at the design gate: the Today stream is latest-value and never ABORTs)
   Given Today is shown
-  When the change stream is dropped by the core (ABORTED) and changes are made while it is down
+  When the Today stream ends or fails and changes are made while it is down
   Then the screen keeps its last rows, then shows the core's current state (including those changes)
   without user action and without an error message; a dropped-then-recovered log pair is written.
 - **AC-17** Empty state
@@ -231,6 +231,13 @@ Glyph shapes, colors and layout are decided in design (3 options, Material 3 col
   Given system light, then dark mode
   When Today with the seed is shown
   Then every indicator uses the colors chosen in design (mapped from tokens.css), all legible, no dynamic color.
+
+- **AC-24** Size cap (added at the design gate)
+  Given a day whose tasks (top-level and subtasks together) exceed the view's cap of 2000
+  When Today is shown
+  Then the first top-level tasks in order are shown whole (each with all its subtasks), the list ends
+  with "N more tasks not shown" (N = the top-level tasks left out), and the counts still cover every
+  top-level task of the day.
 
 ## Edge cases & errors
 - Core still starting → header date only, no list, no spinner (AC-18).
