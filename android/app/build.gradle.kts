@@ -43,7 +43,19 @@ android {
             // Installs beside a release build.
             applicationIdSuffix = ".debug"
         }
+        // Release code (not debuggable: no debug-only Compose or ART overhead, no StrictMode, no
+        // seed) signed with the debug key, so the @Perf tests measure what a phone runs
+        // (make android-perf).
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".bench"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
+
+    // make android-perf runs the instrumented tests against the benchmark build.
+    testBuildType = providers.gradleProperty("dayplan.testBuildType").getOrElse("debug")
 
     buildFeatures {
         compose = true
