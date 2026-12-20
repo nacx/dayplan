@@ -5,8 +5,8 @@ source: ADR 0028 (docs/adr/0028-android-shell.md), branch spike/android, mobile 
 size: large
 max_rounds: 5
 mode: lean
-phase: design
-gates: { spec: approved, design: pending, plan: pending }
+phase: plan
+gates: { spec: approved, design: approved, plan: pending }
 branch: android-skeleton
 target: mobile
 base: 90f57e58e38a31e15bbe624d7708be7e96ad31fe
@@ -21,3 +21,5 @@ updated: 2026-12-20
 - 2026-12-20 spec: mode unset → lean (requested)
 - 2026-12-20 spec: spec.md written (large, full format, 25 ACs); gate waiting
 - 2026-12-20 spec: gate approved → design
+- 2026-12-20 design: design.md written; architecture critique (1 blocking, 6 major, 6 minor) all addressed; gate waiting
+- 2026-12-20 design: gate approved (ADR 0038 written in build as docs/adr, per repo convention) → plan

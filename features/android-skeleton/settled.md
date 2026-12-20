@@ -7,3 +7,7 @@
 - [spec] Perf: local-only instrumented budgets on the dayplan-spike AVD with 10k tasks: core open+load ≤ 100 ms, first 500-task snapshot page through connect-kotlin ≤ 50 ms — user choice
 - [spec] Logs: the Go core logs to logcat under tag "dayplan"; no log file on Android — user choice
 - [spec] DB excluded from Android cloud backup and device transfer; core-failed state retries by reopening the app (no retry button); StrictMode main-thread check guards "never wait" — approved at the spec gate
+- [design] Kotlin/Java codegen uses buf remote plugins pinned by version and revision (protocolbuffers/java lite, connectrpc/kotlin 0.10.0); make gen/check need only buf + network — user choice
+- [design] Spec amendment: AC-11 names WatchReminders (the consuming stream that applies the ADR 0037 hold), not WatchNextReminder — user approved
+- [design] Sync shape: hybrid. Pairing by link, status and unpair go through the existing syncctl SyncControlService served over the bridge transport (no Go duplicated); the bridge adds only StartSync/StopSync/SyncOnce and takes the device name in Open; hub RPCs answer FAILED_PRECONDITION on the phone; the AAR links synchub/syncworker — user choice after clarification
+- [design] Approved: x/mobile in the app go.mod with an ADR 0012 amendment (not a separate mobile module); ADR 0038 is written in docs/adr during build (BRAIN/decisions unused in this repo)

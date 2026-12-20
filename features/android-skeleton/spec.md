@@ -177,9 +177,11 @@ Bridge, as host Go tests through the bridge's exported API:
   - Sync status shows the syncing state, with a last success.
 - **AC-11** The late-reminder hold is bound
   - Given a bridge replica paired with a worker that is unreachable, and a reminder already overdue
-    when the core opens, when `WatchNextReminder` is streamed, then the overdue reminder is not consumed
+    when the core opens, when `WatchReminders` is streamed, then the overdue reminder is not delivered
     before the first sync attempt has ended.
-  - Once that attempt fails, the reminder is announced, marked late: the ADR 0037 hold, released.
+  - Once that attempt fails, the reminder is delivered, marked late: the ADR 0037 hold, released.
+    *(Amended at design: the hold applies where reminders are consumed, which is `WatchReminders`;
+    `WatchNextReminder` never consumes.)*
 - **AC-12** Close ends everything cleanly
   - Given an open core with 2 open streams and a started sync loop, when `Close` is called, then each
     listener gets exactly one end and the sync loop stops (no request after `Close` returns).
