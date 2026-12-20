@@ -28,33 +28,33 @@ and where it is tested:
 
 | AC | Name | Tested in |
 |---|---|---|
-| AC-1 | Header sync entry, unpaired | JVM (SyncViewModel) + instrumented (header entry opens the unpaired page) |
-| AC-2 | Pair by pasting a pairing link | Instrumented with `make android-peer` |
+| AC-1 | Header sync entry, unpaired | JVM `SyncViewModelTest.ac1_unpairedShowsTheChoices`; instrumented `SyncEntryTest.ac1_theEntryOpensTheUnpairedPage`, `SyncScreenTest.ac1_unpairedChoices` |
+| AC-2 | Pair by pasting a pairing link | Instrumented `PairingTest.ac2_pairByPastingALink` (`make android-peer`); JVM `SyncViewModelTest.ac2_pairingAPastedLink` |
 | AC-3 | Pairing pushes the phone's existing data | Go acceptance `TestAC3_PairingPushesThePhonesData` |
-| AC-4 | Pair by scanning | Instrumented (fake `QrSource`); real camera scan of the Mac QR: human check |
-| AC-5 | Scanning a non-dayplan QR | JVM (SyncViewModel) + instrumented (fake `QrSource`) |
-| AC-6 | Camera permission denied | Instrumented (permission denied via UiAutomator / `pm revoke`) |
-| AC-7 | Camera only while scanning | Instrumented (`QrSource` bound only while the viewfinder shows) |
-| AC-8 | Pair by tapping a dayplan:// link | Go acceptance `TestAC8_ParseLinkShowsTheLinksAddresses` (ParseLink) + instrumented (VIEW intent, no join until Pair) |
-| AC-9 | A link while already paired | JVM (SyncViewModel) + instrumented |
+| AC-4 | Pair by scanning | Instrumented `ScanTest.ac4_scanningPairs` (fake camera, `make android-peer`); JVM `QrDecodeTest`, `SyncViewModelTest.ac4_ac5_scannedCodes`; human: scanning the Mac's QR with a phone's camera |
+| AC-5 | Scanning a non-dayplan QR | Instrumented `ScanTest.ac5_anotherQrKeepsScanning`; JVM `SyncViewModelTest.ac4_ac5_scannedCodes`, `QrDecodeTest.readsAnyQr` |
+| AC-6 | Camera permission denied | Instrumented `CameraDeniedTest` (both denied states); manual (adb, AVD API 37): Scan → system camera dialog → "Don't allow" → "The camera isn't available…" with Paste link. Revoking a granted permission kills the instrumented process, so the real denial isn't automated |
+| AC-7 | Camera only while scanning | Instrumented `ScanTest.ac7_cameraOnlyWhileScanning`, `ScanTest.ac4_scanningPairs` (released after a read; no collection before Scan) |
+| AC-8 | Pair by tapping a dayplan:// link | Go `TestAC8_ParseLinkShowsTheLinksAddresses`; instrumented `PairingTest.ac8_anOpenedLinkWaitsForPair`; JVM `SyncViewModelTest.ac8_ac9_openedLinks` |
+| AC-9 | A link while already paired | Instrumented `PairingTest.ac9_aLinkWhilePaired`; JVM `SyncViewModelTest.ac8_ac9_openedLinks` |
 | AC-10 | Setup link makes the phone the first device | Go acceptance `TestAC10_SetupLinkMakesThePhoneTheFirstDevice` |
-| AC-11 | Join failures are explained in place | Go acceptance `TestAC11_JoinFailuresCarryTheirCodes` (codes) + JVM (`SyncLabels.joinError` wording, text kept) |
-| AC-12 | Discovery finds a moved hub over NSD | Go acceptance `TestAC12_DiscoveryFindsAMovedHub` + JVM (`NsdBrowser` matching); real NSD with the Mac hub: human check |
-| AC-13 | Discovery ignores other workers | Go acceptance `TestAC13_DiscoveryIgnoresOtherWorkers` + JVM (`NsdBrowser` ignores another `fp`) |
-| AC-14 | Discovery is bounded and only on demand | Go acceptance `TestAC14_DiscoveryIsBoundedAndOnDemand` + JVM (`NsdBrowser` timeout and stop) |
+| AC-11 | Join failures are explained in place | Go `TestAC11_JoinFailuresCarryTheirCodes` (codes); JVM `SyncLabelsTest.joinErrors`, `SyncViewModelTest.ac11_joinFailuresInPlace` (wording, text kept, no join for non-links) |
+| AC-12 | Discovery finds a moved hub over NSD | Go `TestAC12_DiscoveryFindsAMovedHub`; JVM `NsdBrowserTest`; human: a phone finds the Mac hub over NSD after its address changed |
+| AC-13 | Discovery ignores other workers | Go `TestAC13_DiscoveryIgnoresOtherWorkers`; JVM `NsdBrowserTest.matchesTheFingerprintOnly`, `answersTheMatchingService` |
+| AC-14 | Discovery is bounded and only on demand | Go `TestAC14_DiscoveryIsBoundedAndOnDemand`; JVM `NsdBrowserTest` (timeout passed through, no browse without access) |
 | AC-15 | Address order | Go acceptance `TestAC15_AddressOrder` |
-| AC-16 | Foreground sync | JVM (SyncDriver) + instrumented with `make android-peer` |
-| AC-17 | Local writes sync from the foreground | Instrumented with `make android-peer` |
-| AC-18 | Leaving the foreground stops the live connection | Go acceptance `TestAC18_StopSyncEndsTheLiveConnection` + JVM (SyncDriver stops on background) |
-| AC-19 | Background periodic sync | Instrumented (`work-testing` `TestDriver`) |
-| AC-20 | Background job lifecycle | Instrumented (`work-testing` `TestDriver`) |
-| AC-21 | Background run bounded and offline-quiet | Go acceptance `TestAC21_SyncNowIsBoundedWhenOffline` + instrumented (worker result `success`) |
-| AC-22 | Unpaired means no network | Go acceptance `TestAC22_UnpairedMeansNoNetwork` + JVM (SyncDriver: no start, no job) |
-| AC-23 | Status on the sync screen and header | JVM (SyncLabels, SyncViewModel) + instrumented (header and page) |
-| AC-24 | More than a day failing | JVM (SyncLabels, SyncViewModel) + instrumented (attention mark announced) |
-| AC-25 | Removed from sync | Go acceptance `TestAC25_RemovedFromSync` + JVM (SyncViewModel, SyncDriver cancels the job) |
-| AC-26 | Sync now | Go acceptance `TestAC26_SyncNow` + JVM (SyncViewModel: in progress, a second press joins) |
-| AC-27 | Unpair keeps tasks | Go acceptance `TestAC27_UnpairKeepsTasks` + JVM (SyncViewModel: confirm in place, cancel changes nothing) |
-| AC-28 | Local network access asked when pairing starts (amended at design) | Instrumented on an API 37 AVD (grant/deny via `pm`); Android 16 phone asks nothing: human check |
-| AC-29 | Opening never waits on sync | Instrumented (StrictMode) + `@Perf` budget (`make android-perf`) paired to a hanging peer |
-| AC-30 | Debug seed removed | `android/scripts/check-apk.sh` (no seed receiver) + README review |
+| AC-16 | Foreground sync | Instrumented `TriggersTest.ac16_foregroundSync` (`make android-peer`); JVM `SyncDriverTest.theLoopFollowsTheForeground` |
+| AC-17 | Local writes sync from the foreground | Instrumented `TriggersTest.ac17_localWritesSync` (`make android-peer`) |
+| AC-18 | Leaving the foreground stops the live connection | Go `TestAC18_StopSyncEndsTheLiveConnection`; JVM `SyncDriverTest.theLoopFollowsTheForeground` (stop + stream ended in the background) |
+| AC-19 | Background periodic sync | Instrumented `BackgroundTest.ac19_aBackgroundRunSyncs` (`TestListenableWorkerBuilder` runs the worker; the real job's WorkInfo: 15 min, CONNECTED); JVM `SyncWorkerTest` |
+| AC-20 | Background job lifecycle | Instrumented `BackgroundTest.ac20_theJobFollowsThePairing`; JVM `SyncDriverTest.unpairOrRemovalStops`, `SyncWorkerTest.onlyARemovedDeviceCancelsTheJob`. "Survives a process restart" is WorkManager's persistence (not re-tested) |
+| AC-21 | Background run bounded and offline-quiet | Go `TestAC21_SyncNowIsBoundedWhenOffline`; instrumented `BackgroundTest.ac21_aRunIsBoundedWhenTheHubHangs` (peer `/hang`) |
+| AC-22 | Unpaired means no network | Go `TestAC22_UnpairedMeansNoNetwork`; JVM `SyncDriverTest.unpairedNeverStarts`, `NsdBrowserTest.withoutAccessItNeverBrowses` |
+| AC-23 | Status on the sync screen and header | JVM `SyncLabelsTest.statusLines`, `SyncViewModelTest.ac23_theStatusFollowsTheCore`; instrumented `SyncScreenTest.ac23_*` |
+| AC-24 | More than a day failing | JVM `SyncLabelsTest`, `SyncViewModelTest.ac24_aDayOfFailuresNeedsAttention`; instrumented `SyncScreenTest.ac24_attentionMark` (mark + TalkBack "needs attention") |
+| AC-25 | Removed from sync | Go `TestAC25_RemovedFromSync`; JVM `SyncViewModelTest.ac25_removedPairsAgain`, `SyncDriverTest.unpairOrRemovalStops`; instrumented `SyncScreenTest.ac25_removed` |
+| AC-26 | Sync now | Go `TestAC26_SyncNow`; JVM `SyncViewModelTest.ac26_syncNowRunsOnePass`; instrumented `SyncScreenTest.ac26_syncNowInPlace` |
+| AC-27 | Unpair keeps tasks | Go `TestAC27_UnpairKeepsTasks`; JVM `SyncViewModelTest.ac27_unpairConfirmsInPlace`; instrumented `SyncScreenTest.ac27_unpairConfirmsInPlace` |
+| AC-28 | Local network access asked when pairing starts (amended at design) | JVM `NsdBrowserTest.askedOnlyOnAndroid17WithoutTheGrant`; manual (adb, AVD API 37): Paste link → system prompt; "Don't allow" → pairing to 10.0.2.2 fails with "…Local network access is off for dayplan." and Allow; Allow → prompt → paired. Android 16 phone asks nothing: human check |
+| AC-29 | Opening never waits on sync | Debug StrictMode (penaltyDeath) across every instrumented test; `make android-perf` (TodayPerfTest) paired to a hanging peer at review |
+| AC-30 | Debug seed removed | `android/scripts/check-apk.sh` (no seed receiver in the manifest, no Google Play services); manual: the old adb broadcast finds no receiver |
