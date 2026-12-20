@@ -766,3 +766,31 @@ func (w *NextReminderWatcher) Next(t testing.TB) (time.Time, bool) {
 	}
 	return at.AsTime().In(time.Local), true
 }
+
+// DayWatcher reads a WatchDay stream.
+type DayWatcher struct {
+	stream *connect.ServerStreamForClient[dayplanv1.WatchDayResponse]
+}
+
+// WatchDay opens a WatchDay stream. The stream is bounded by a timeout, so a view that never
+// arrives fails the test instead of hanging it. The first Next is the current view.
+func WatchDay(t testing.TB, c dayplanv1connect.PlannerServiceClient) *DayWatcher {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	stream, err := c.WatchDay(ctx, connect.NewRequest(&dayplanv1.WatchDayRequest{}))
+	if err != nil {
+		t.Fatalf("WatchDay: %v", err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	return &DayWatcher{stream: stream}
+}
+
+// Next returns the next view.
+func (w *DayWatcher) Next(t testing.TB) *dayplanv1.WatchDayResponse {
+	t.Helper()
+	if !w.stream.Receive() {
+		t.Fatalf("WatchDay: no view: %v", w.stream.Err())
+	}
+	return w.stream.Msg()
+}

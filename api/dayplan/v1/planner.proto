@@ -276,6 +276,15 @@ service PlannerService {
   // wants updates resubscribes.
   rpc WatchPendingCount(WatchPendingCountRequest) returns (stream WatchPendingCountResponse);
 
+  // WatchDay streams the local day's view, the content of the Today screen: the current view
+  // first, then the latest whenever any client's change (or a sync merge) or the local day
+  // rollover changes it; a change that doesn't alter the view sends nothing. A slow reader gets
+  // the latest view: the stream is never aborted for falling behind. "Today" is the local day of
+  // the device running the core. It ends when the client cancels or the connection closes; a
+  // client that still wants updates resubscribes.
+  // Errors: INTERNAL on an unexpected core failure.
+  rpc WatchDay(WatchDayRequest) returns (stream WatchDayResponse);
+
   // LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
   // the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
   // two tasks: linking a linked pair again with another kind or direction replaces the link, and
@@ -542,8 +551,8 @@ message Task {
   google.protobuf.Timestamp remind_at = 18;
   // Series the task was created in or added to; empty for a task that never repeated. The task
   // repeats while that series exists: every response (except link candidates and a no-op
-  // SetRecurrence), snapshot page and change event that carries the task also carries its series
-  // in series, and a stopped series is listed in removed_series_ids while its tasks keep this
+  // SetRecurrence), snapshot page, change event and day view that carries the task also carries
+  // its series in series, and a stopped series is listed in removed_series_ids while its tasks keep this
   // id. Output only; ignored in requests.
   string series_id = 19;
   // One-line note on the task's status (at most 200 characters); empty when there is none. A
@@ -1181,6 +1190,56 @@ message WatchPendingCountRequest {}
 message WatchPendingCountResponse {
   // Count is the number of pending tasks today; 0 when there are none, never negative.
   int32 count = 1;
+}
+
+// WatchDayRequest opens a day-view stream. It has no fields: the view is for the local today.
+message WatchDayRequest {}
+
+// WatchDayResponse is one day view. Not paged: at most 2000 tasks (top-level and subtasks
+// together), with task notes left out; tasks beyond the cap are counted in omitted.
+message WatchDayResponse {
+  // The local day the view is for.
+  google.type.Date day = 1;
+  // Revision of the latest change the view includes; compare with a mutation response's
+  // revision to know whether the view reflects it.
+  uint64 revision = 2;
+  // The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
+  // over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+  repeated DayTask tasks = 3;
+  // Splits every top-level task of the day by phase (omitted ones included).
+  DayCounts counts = 4;
+  // Live repeating series of the top-level tasks in tasks, each once.
+  repeated Series series = 5;
+  // Number of top-level tasks left out of tasks by the size cap (from the end of the order); 0
+  // normally, never negative.
+  int32 omitted = 6;
+}
+
+// DayTask is a task of a day view.
+message DayTask {
+  // The task, with links, blocked, collapsed, remind_at and status_note. notes is always empty
+  // here (see has_notes; GetTask reads it).
+  Task task = 1;
+  // Planned for a day before the view's day; the same as its parent's on a subtask.
+  bool carried_over = 2;
+  // A BLOCKED_BY prerequisite is unfinished, whatever the task's own phase.
+  bool blocked_by_prerequisite = 3;
+  // The task has notes.
+  bool has_notes = 4;
+  // Every live subtask, completed ones included, by (rank, id); one level deep (empty on
+  // subtasks).
+  repeated DayTask subtasks = 5;
+}
+
+// DayCounts splits a day view's top-level tasks by phase; each is never negative.
+message DayCounts {
+  // In PHASE_TODO, PHASE_WAITING_FOR_FEEDBACK, PHASE_WAITING_FOR_REVIEW, PHASE_NEEDS_FOLLOW_UP or
+  // PHASE_BLOCKED.
+  int32 open = 1;
+  // In PHASE_DOING.
+  int32 in_progress = 2;
+  // In PHASE_DONE.
+  int32 done = 3;
 }
 
 // LinkTasksRequest links task_id (the dependent) to prerequisite_task_id.

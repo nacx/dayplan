@@ -370,3 +370,11 @@ func statusNoteFromProto(req *dayplanv1.SetStatusNoteRequest) (core.SetStatusNot
 		Note:   req.GetNote(),
 	}, nil
 }
+
+// dayViewToProto converts a day view, leaving each task's notes body out (has_notes says
+// whether there are notes).
+//
+//nolint:unused // contract stub
+func dayViewToProto(_ core.DayView) *dayplanv1.WatchDayResponse {
+	return &dayplanv1.WatchDayResponse{}
+}

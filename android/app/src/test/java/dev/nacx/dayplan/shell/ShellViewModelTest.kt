@@ -92,7 +92,7 @@ class ShellViewModelTest {
     }
 
     private fun holder(t: FakeTransport, fail: String? = null) =
-        CoreHolder({ File("/tmp") }, "", scope) { _, _ ->
+        CoreHolder({ File("/tmp") }, "", scope) { _, _, _ ->
             if (fail != null) throw Exception(fail)
             Opened(t, FakeHandle())
         }.also { it.ensureOpen() }

@@ -78,7 +78,7 @@ func (s *logSink) Log(_ int, message string) {
 // open opens the bridge on path, failing the test on an error, and closes it when the test ends.
 func open(t testing.TB, path string) *bridge.Core {
 	t.Helper()
-	c, err := bridge.Open(path, deviceName, &logSink{})
+	c, err := bridge.Open(path, deviceName, "", &logSink{})
 	if err != nil {
 		t.Fatalf("Open(%s): %v", path, err)
 	}

@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.ZoneId
 
 /**
  * Holds the process's one core. [ensureOpen] is idempotent: it opens the core on [io] the first
@@ -40,7 +41,7 @@ class CoreHolder(
     private val deviceName: String,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    private val open: (dbPath: String, deviceName: String) -> Opened = ::openGo,
+    private val open: (dbPath: String, deviceName: String, zone: String) -> Opened = ::openGo,
 ) {
     private val mutableState = MutableStateFlow<CoreState>(CoreState.Starting)
     private var opening = false
@@ -65,7 +66,8 @@ class CoreHolder(
         scope.launch(io) {
             val next = try {
                 val path = File(dbDir(), DB_NAME).path
-                val opened = open(path, deviceName)
+                // Go's local zone is UTC on Android: the core takes the device's (ADR 0039).
+                val opened = open(path, deviceName, ZoneId.systemDefault().id)
                 Log.i(LogcatSink.TAG, "core ready")
                 ready(opened)
             } catch (e: Exception) {

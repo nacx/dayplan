@@ -43,7 +43,7 @@ import (
 func TestAC1_OpenCreatesAndReopensAReplica(t *testing.T) {
 	t.Run("create and reopen", func(t *testing.T) {
 		path := dbPath(t)
-		c, err := bridge.Open(path, deviceName, nil)
+		c, err := bridge.Open(path, deviceName, "", nil)
 		if err != nil {
 			t.Fatalf("Open on a new path: %v", err)
 		}
@@ -76,7 +76,7 @@ func TestAC1_OpenCreatesAndReopensAReplica(t *testing.T) {
 			{"unwritable directory", filepath.Join(readOnly, "dayplan.db")},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				c, err := bridge.Open(tc.path, deviceName, nil)
+				c, err := bridge.Open(tc.path, deviceName, "", nil)
 				if err == nil {
 					_ = c.Close()
 					t.Fatalf("Open(%s) succeeded, want an error", tc.path)

@@ -33,7 +33,7 @@ class CoreHolderTest {
     fun opensOnceAndIsIdempotent() = runTest {
         val d = StandardTestDispatcher(testScheduler)
         val paths = mutableListOf<String>()
-        val h = CoreHolder({ dir }, "Pixel", TestScope(d), d) { path, name ->
+        val h = CoreHolder({ dir }, "Pixel", TestScope(d), d) { path, name, _ ->
             paths += "$path|$name"
             Opened(FakeTransport(), FakeHandle())
         }
@@ -52,7 +52,7 @@ class CoreHolderTest {
     fun aFailedOpenIsReportedAndRetried() = runTest {
         val d = StandardTestDispatcher(testScheduler)
         var fail = true
-        val h = CoreHolder({ dir }, "", TestScope(d), d) { _, _ ->
+        val h = CoreHolder({ dir }, "", TestScope(d), d) { _, _, _ ->
             if (fail) throw Exception("file is not a database")
             Opened(FakeTransport(), FakeHandle())
         }
@@ -69,7 +69,7 @@ class CoreHolderTest {
     @Test
     fun aFailureWithoutAMessageStillHasAReason() = runTest {
         val d = StandardTestDispatcher(testScheduler)
-        val h = CoreHolder({ dir }, "", TestScope(d), d) { _, _ -> throw IllegalStateException() }
+        val h = CoreHolder({ dir }, "", TestScope(d), d) { _, _, _ -> throw IllegalStateException() }
         h.ensureOpen()
         advanceUntilIdle()
         assertEquals(CoreState.Failed("IllegalStateException"), h.state.value)
@@ -79,7 +79,7 @@ class CoreHolderTest {
     fun theDirectoryIsResolvedOnTheIoDispatcher() = runTest {
         val d = StandardTestDispatcher(testScheduler)
         var resolved = false
-        val h = CoreHolder({ resolved = true; dir }, "", TestScope(d), d) { _, _ -> Opened(FakeTransport(), FakeHandle()) }
+        val h = CoreHolder({ resolved = true; dir }, "", TestScope(d), d) { _, _, _ -> Opened(FakeTransport(), FakeHandle()) }
         h.ensureOpen()
         assertEquals(false, resolved) // not on the caller's thread
         advanceUntilIdle()
