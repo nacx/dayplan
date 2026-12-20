@@ -15,7 +15,8 @@
  limitations under the License.
 -->
 
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- The sync client reaches the worker (docs/adr/0030-sync-transport-and-pairing.md). -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -51,5 +52,17 @@
                 <data android:scheme="dayplan" android:host="setup" />
             </intent-filter>
         </activity>
+        <!-- WorkManager initializes on demand from DayplanApp (Configuration.Provider), off the
+             main thread: its startup initializer would open its database at launch. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>

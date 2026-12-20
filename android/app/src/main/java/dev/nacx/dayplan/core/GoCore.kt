@@ -41,3 +41,6 @@ fun openGo(dbPath: String, deviceName: String, zone: String, discovery: Discover
     val core = Bridge.open(dbPath, deviceName, zone, LogcatSink(), nsd)
     return Opened(GoTransport(core), GoCore(core))
 }
+
+/** The bridge's message for a device the worker no longer knows (SyncNow, SyncOnce). */
+val UNAUTHORIZED_MESSAGE: String get() = Bridge.ErrUnauthorizedMessage

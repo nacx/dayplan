@@ -19,24 +19,30 @@ import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.StrictMode
+import androidx.work.Configuration
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.prefs.LocalPrefs
 import dev.nacx.dayplan.prefs.SharedLocalPrefs
 import dev.nacx.dayplan.sync.ProcessForeground
 import dev.nacx.dayplan.sync.SyncDriver
 import dev.nacx.dayplan.sync.SyncJobs
+import dev.nacx.dayplan.sync.WorkManagerJobs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** The process: installs the debug StrictMode policy, then opens the one core (ADR 0028). */
-class DayplanApp : Application() {
+class DayplanApp : Application(), Configuration.Provider {
     /** The process's core. */
     lateinit var core: CoreHolder
         private set
 
     /** Whether the app is in the foreground (the sync driver and the background job read it). */
     lateinit var foreground: ProcessForeground
+        private set
+
+    /** The background sync job (WorkManager, initialized on first use off the main thread). */
+    lateinit var syncJobs: SyncJobs
         private set
 
     /** The phone's display preferences (read and written off the main thread). */
@@ -64,14 +70,11 @@ class DayplanApp : Application() {
         core.ensureOpen()
         prefs = SharedLocalPrefs(this)
         foreground = ProcessForeground()
-        SyncDriver(core, foreground, noJobs, scope).start()
+        syncJobs = WorkManagerJobs(this)
+        SyncDriver(core, foreground, syncJobs, scope).start()
     }
 
-    private companion object {
-        /** Until the background job lands. */
-        val noJobs = object : SyncJobs {
-            override fun schedule() = Unit
-            override fun cancel() = Unit
-        }
-    }
+    /** WorkManager initializes on demand (its startup initializer is removed in the manifest). */
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setMinimumLoggingLevel(android.util.Log.WARN).build()
 }
