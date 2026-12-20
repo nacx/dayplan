@@ -124,4 +124,34 @@ class TodayViewModelTest {
         val s = withTimeout(5_000) { vm.state.first { it is TodayUiState.Failed } }
         assertEquals(TodayUiState.Failed("disk full"), s)
     }
+
+    // Back from the background (the stream stopped after the 5 s grace), the screen keeps the last
+    // view until the new stream's first view: never Starting, so the list (and its scroll) stays.
+    @Test
+    fun aRestartedStreamKeepsTheLastView(): Unit = runBlocking {
+        val opened = java.util.concurrent.atomic.AtomicInteger()
+        val t = FakeTransport(stream = { _, l ->
+            if (opened.incrementAndGet() == 1) {
+                views(l, view)
+            } else {
+                // The new stream is open but its first view hasn't arrived yet.
+                Thread { l.onHeaders(200, "Content-Type: application/connect+proto\n") }.start()
+                StreamHandle { }
+            }
+        })
+        val vm = TodayViewModel(holder(t), FakePrefs(), fixed).also { vms += it }
+        val first = scope.launch { vm.state.collect {} }
+        withTimeout(5_000) { vm.state.first { it is TodayUiState.Ready } }
+        first.cancel()
+        Thread.sleep(5_600)
+
+        val seen = java.util.Collections.synchronizedList(mutableListOf<TodayUiState>())
+        val again = scope.launch { vm.state.collect { seen += it } }
+        withTimeout(5_000) { while (opened.get() < 2) kotlinx.coroutines.delay(10) }
+        Thread.sleep(300)
+        again.cancel()
+        val starting = seen.filterIsInstance<TodayUiState.Starting>()
+        assertEquals("states seen after coming back: $seen", emptyList<TodayUiState>(), starting)
+        assertEquals(listOf("open"), (seen.last() as TodayUiState.Ready).rows.map { it.id })
+    }
 }

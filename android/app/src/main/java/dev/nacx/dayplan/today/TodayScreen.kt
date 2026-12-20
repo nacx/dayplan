@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -84,6 +86,8 @@ object TodayTags {
  */
 @Composable
 fun TodayScreen(state: TodayUiState, onToggleCollapsed: (String) -> Unit, onToggleShowCompleted: () -> Unit) {
+    // Hoisted, so the scroll position outlives any state the list isn't shown in.
+    val listState = rememberLazyListState()
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
             when (state) {
@@ -101,7 +105,7 @@ fun TodayScreen(state: TodayUiState, onToggleCollapsed: (String) -> Unit, onTogg
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
                         )
                     } else {
-                        TaskList(state.rows, state.omitted, onToggleCollapsed)
+                        TaskList(state.rows, state.omitted, listState, onToggleCollapsed)
                     }
                 }
             }
@@ -172,8 +176,9 @@ private fun Header(day: LocalDate, counts: Counts?, showCompleted: Boolean, onTo
 }
 
 @Composable
-private fun TaskList(rows: List<RowUi>, omitted: Int, onToggleCollapsed: (String) -> Unit) {
+private fun TaskList(rows: List<RowUi>, omitted: Int, listState: LazyListState, onToggleCollapsed: (String) -> Unit) {
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .testTag(TodayTags.LIST)
             .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
@@ -402,12 +407,14 @@ private fun tagOf(status: Status): String? = when (status) {
 }
 
 /**
- * What TalkBack says of a row besides its texts: status, priority, carried over, blocked or linked,
- * subtask progress, cadence, notes and reminder (spec: Accessibility).
+ * What TalkBack says of a row: its title, status (and status note), priority, carried over, blocked
+ * or linked, subtask progress, cadence, notes and reminder (spec: Accessibility). It is the row's
+ * whole spoken text: TalkBack reads a node's description instead of its children's texts.
  */
 @Composable
 private fun rowDescription(row: RowUi): String {
-    val parts = mutableListOf(stringResource(statusName(row.status)))
+    val parts = mutableListOf(row.title, stringResource(statusName(row.status)))
+    row.statusNote?.let { parts += it }
     if (row.depth == 0) {
         parts += stringResource(
             when (row.priority) {

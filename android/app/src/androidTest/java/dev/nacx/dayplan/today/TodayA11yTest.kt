@@ -92,7 +92,11 @@ class TodayA11yTest {
             val rows = compose.onAllNodes(hasText("Write report", substring = true)).fetchSemanticsNodes()
             assertEquals("nodes holding the title in the merged tree (want one TalkBack item)", 1, rows.size)
             val row = rows.single()
-            val spoken = row.spoken()
+            // What TalkBack reads: a node with a content description is spoken by it alone (its
+            // texts and children aren't), so the row's own (unmerged) description must hold it all.
+            val own = compose.onNode(androidx.compose.ui.test.SemanticsMatcher("the row's own node") { it.id == row.id }, useUnmergedTree = true)
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+            val spoken = norm(own.joinToString(" · "))
             val time = listOf("14:30", norm(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(LocalTime.of(14, 30))))
             for ((fact, ok) in listOf(
                 "title" to spoken.contains("write report"),

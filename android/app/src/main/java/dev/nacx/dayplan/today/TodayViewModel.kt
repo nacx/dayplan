@@ -90,8 +90,10 @@ class TodayViewModel(
 
     // The generated client does real work on the calling thread (connect-kotlin's javalite codec
     // loads kotlin-reflect on first use), so it is never called on the main thread.
+    // A restarted stream (back from the background) starts from the last view received, so the
+    // screen keeps its rows until the new view replaces them; null only before the first view.
     private val views: Flow<WatchDayResponse?> = holder.state.flatMapLatest { s ->
-        if (s is CoreState.Ready) dayViews(s.planner).onStart { emit(null) } else flowOf(null)
+        if (s is CoreState.Ready) dayViews(s.planner).onStart { emit(lastView) } else flowOf(null)
     }.onEach { v -> if (v != null) received(v) }.flowOn(calls)
 
     /**
