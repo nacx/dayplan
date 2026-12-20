@@ -85,4 +85,14 @@ class CoreHolderTest {
         advanceUntilIdle()
         assertEquals(true, resolved)
     }
+
+    // connect-kotlin's default 10 s timeout would cut a watch stream every 10 s.
+    @Test
+    fun streamsHaveNoTimeoutAndUnaryCallsDo() {
+        val oracle = CoreHolder.clientConfig().timeoutOracle
+        fun spec(type: com.connectrpc.StreamType) =
+            com.connectrpc.MethodSpec("/dayplan.v1.PlannerService/WatchDay", String::class, String::class, type)
+        org.junit.Assert.assertNull(oracle(spec(com.connectrpc.StreamType.SERVER)))
+        assertEquals(CoreHolder.UNARY_TIMEOUT, oracle(spec(com.connectrpc.StreamType.UNARY)))
+    }
 }
