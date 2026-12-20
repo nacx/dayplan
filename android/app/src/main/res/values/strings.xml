@@ -49,6 +49,10 @@
     <string name="link_linked">Linked</string>
     <string name="repeats">Repeats %s</string>
     <string name="reminder_at">Reminder %s</string>
+    <plurals name="subtasks_done">
+        <item quantity="one">%1$d of %2$d subtask done</item>
+        <item quantity="other">%1$d of %2$d subtasks done</item>
+    </plurals>
     <string name="expand_subtasks">Expand subtasks</string>
     <string name="collapse_subtasks">Collapse subtasks</string>
     <string name="expanded">Expanded</string>

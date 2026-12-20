@@ -53,7 +53,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -145,7 +147,12 @@ private fun Header(day: LocalDate, counts: Counts?, showCompleted: Boolean, onTo
             modifier = Modifier.testTag(TodayTags.DATE),
         )
         if (counts != null) {
-            Row(modifier = Modifier.defaultMinSize(minHeight = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            // A polite live region: TalkBack announces a change in the counts. The done toggle is
+            // its own control inside it.
+            Row(
+                modifier = Modifier.defaultMinSize(minHeight = 32.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 val muted = MaterialTheme.colorScheme.onSurfaceVariant
                 Text(stringResource(R.string.counts_open, counts.open, counts.inProgress), fontSize = 14.sp, color = muted)
                 Spacer(Modifier.width(4.dp))
@@ -196,11 +203,13 @@ private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val extras = MaterialTheme.extras
     val done = row.status == Status.DONE
+    val description = rowDescription(row)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            // One node per row: TalkBack reads it as one item (the chevron stays its own control).
-            .semantics(mergeDescendants = true) {}
+            // One TalkBack item per row: its texts (title, tag, note, cadence, reminder) and this
+            // description of what the glyphs show. The chevron stays its own control.
+            .semantics(mergeDescendants = true) { contentDescription = description }
             .defaultMinSize(minHeight = 52.dp)
             .padding(start = if (row.depth == 0) 14.dp else 46.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -236,12 +245,11 @@ private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit) {
                         )
                     }
                     row.cadence?.let {
-                        val description = stringResource(R.string.repeats, it)
                         Text(
                             text = "$REPEAT_GLYPH $it",
                             fontSize = 12.5.sp,
                             color = colors.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.CenterVertically).semantics { contentDescription = description },
+                            modifier = Modifier.align(Alignment.CenterVertically),
                         )
                     }
                     row.reminder?.let { Reminder(it) }
@@ -249,12 +257,12 @@ private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit) {
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (row.carriedOver) Glyph(Glyphs.Carried, stringResource(R.string.carried_over), extras.faint)
-            if (row.hasNotes) Glyph(Glyphs.Notes, stringResource(R.string.has_notes), extras.faint)
+            if (row.carriedOver) Glyph(Glyphs.Carried, extras.faint)
+            if (row.hasNotes) Glyph(Glyphs.Notes, extras.faint)
             if (row.blockedByPrerequisite) {
-                Glyph(Glyphs.Blocked, stringResource(R.string.link_blocked), extras.linkBlocked)
+                Glyph(Glyphs.Blocked, extras.linkBlocked)
             } else if (row.linked) {
-                Glyph(Glyphs.Linked, stringResource(R.string.link_linked), extras.linkLinked)
+                Glyph(Glyphs.Linked, extras.linkLinked)
             }
             if (row.progress != null) {
                 Chevron(row.progress) { onToggleCollapsed(row.id) }
@@ -266,8 +274,8 @@ private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit) {
 }
 
 @Composable
-private fun Glyph(icon: ImageVector, description: String, tint: Color) {
-    Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(16.dp))
+private fun Glyph(icon: ImageVector, tint: Color) {
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
 }
 
 /** The subtask progress and the collapse toggle: one 48 dp target. */
@@ -299,9 +307,8 @@ private fun Chevron(progress: Progress, onClick: () -> Unit) {
 private fun StatusCheck(status: Status) {
     val colors = MaterialTheme.colorScheme
     val extras = MaterialTheme.extras
-    val description = stringResource(statusName(status))
     val shape = RoundedCornerShape(6.dp)
-    val box = Modifier.size(20.dp).semantics { contentDescription = description }
+    val box = Modifier.size(20.dp)
     when (status) {
         Status.DONE -> Box(box.clip(shape).background(extras.doneCheck), contentAlignment = Alignment.Center) {
             Icon(Glyphs.Tick, null, tint = colors.surface, modifier = Modifier.size(14.dp))
@@ -330,15 +337,7 @@ private fun StatusCheck(status: Status) {
 @Composable
 private fun PriorityDot(priority: Priority) {
     val extras = MaterialTheme.extras
-    val description = stringResource(
-        when (priority) {
-            Priority.NONE -> R.string.priority_none
-            Priority.LOW -> R.string.priority_low
-            Priority.MEDIUM -> R.string.priority_medium
-            Priority.HIGH -> R.string.priority_high
-        },
-    )
-    val dot = Modifier.size(9.dp).semantics { contentDescription = description }
+    val dot = Modifier.size(9.dp)
     when (priority) {
         Priority.NONE -> Box(dot.border(1.5.dp, extras.faint.copy(alpha = 0.55f), CircleShape))
         Priority.LOW -> Box(dot.clip(CircleShape).background(extras.priorityLow))
@@ -370,10 +369,8 @@ private fun Reminder(reminder: ReminderUi) {
     val colors = MaterialTheme.colorScheme
     val fg = if (reminder.soon) colors.primary else colors.onSurfaceVariant
     val bg = if (reminder.soon) colors.primary.copy(alpha = 0.12f) else MaterialTheme.extras.chip
-    val description = stringResource(R.string.reminder_at, reminder.label)
     Row(
-        modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 7.dp, vertical = 2.dp)
-            .semantics { contentDescription = description },
+        modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -402,4 +399,31 @@ private fun tagOf(status: Status): String? = when (status) {
     Status.FOLLOW_UP -> stringResource(R.string.tag_followup)
     Status.BLOCKED -> stringResource(R.string.tag_blocked)
     else -> null
+}
+
+/**
+ * What TalkBack says of a row besides its texts: status, priority, carried over, blocked or linked,
+ * subtask progress, cadence, notes and reminder (spec: Accessibility).
+ */
+@Composable
+private fun rowDescription(row: RowUi): String {
+    val parts = mutableListOf(stringResource(statusName(row.status)))
+    if (row.depth == 0) {
+        parts += stringResource(
+            when (row.priority) {
+                Priority.NONE -> R.string.priority_none
+                Priority.LOW -> R.string.priority_low
+                Priority.MEDIUM -> R.string.priority_medium
+                Priority.HIGH -> R.string.priority_high
+            },
+        )
+    }
+    if (row.carriedOver) parts += stringResource(R.string.carried_over)
+    if (row.blockedByPrerequisite) parts += stringResource(R.string.link_blocked)
+    if (row.linked) parts += stringResource(R.string.link_linked)
+    row.progress?.let { parts += pluralStringResource(R.plurals.subtasks_done, it.total, it.done, it.total) }
+    row.cadence?.let { parts += stringResource(R.string.repeats, it) }
+    if (row.hasNotes) parts += stringResource(R.string.has_notes)
+    row.reminder?.let { parts += stringResource(R.string.reminder_at, it.label) }
+    return parts.joinToString(", ")
 }
