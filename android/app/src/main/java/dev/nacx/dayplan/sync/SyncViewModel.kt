@@ -182,8 +182,7 @@ class SyncViewModel(
             try {
                 ready.sync.joinWorker(JoinWorkerRequest.newBuilder().setLink(text).build()).getOrThrow()
                 Log.i(LogcatSink.TAG, "pairing succeeded ($via)")
-                pairing.value = Pairing()
-                startFirstSync(ready)
+                pairing.value = Pairing() // the sync driver starts the loop on the paired status
             } catch (e: ConnectException) {
                 Log.w(LogcatSink.TAG, "pairing failed ($via): ${e.code}")
                 val lan = local.value.lanDenied
@@ -205,11 +204,6 @@ class SyncViewModel(
         } catch (e: ConnectException) {
             null
         }
-
-    /** The first sync after pairing (until the sync driver owns the loop). */
-    private fun startFirstSync(ready: CoreState.Ready) {
-        viewModelScope.launch(io) { ready.handle.startSync() }
-    }
 
     /** Runs one pass now; a press while one runs joins it (no second pass). */
     fun syncNow() {

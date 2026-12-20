@@ -19,6 +19,7 @@
 //
 //	GET  /link          a fresh pairing link naming the worker at 10.0.2.2:<port>
 //	GET  /tasks         the peer's tasks for today, one title per line
+//	GET  /collapsed     the titles of the peer's collapsed tasks for today
 //	POST /add?title=T   adds a task for today on the peer (it syncs to the worker)
 //	POST /revoke        revokes every device but the peer
 //	POST /hang          new connections to the worker are accepted and never answered
@@ -182,7 +183,8 @@ type api struct {
 func (a *api) mux() *http.ServeMux {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /link", a.link)
-	m.HandleFunc("GET /tasks", a.tasks)
+	m.HandleFunc("GET /tasks", func(rw http.ResponseWriter, r *http.Request) { a.tasks(rw, r, false) })
+	m.HandleFunc("GET /collapsed", func(rw http.ResponseWriter, r *http.Request) { a.tasks(rw, r, true) })
 	m.HandleFunc("POST /add", a.add)
 	m.HandleFunc("POST /revoke", a.revoke)
 	m.HandleFunc("POST /hang", func(rw http.ResponseWriter, _ *http.Request) {
@@ -215,7 +217,8 @@ func today() *date.Date {
 	return &date.Date{Year: int32(now.Year()), Month: int32(now.Month()), Day: int32(now.Day())} //nolint:gosec // calendar values fit in int32
 }
 
-func (a *api) tasks(rw http.ResponseWriter, _ *http.Request) {
+// tasks writes the titles of the peer's tasks for today, only the collapsed ones when collapsed.
+func (a *api) tasks(rw http.ResponseWriter, _ *http.Request, collapsed bool) {
 	var res dayplanv1.GetSnapshotResponse
 	if _, err := call(a.peer, dayplanv1connect.PlannerServiceGetSnapshotProcedure, &dayplanv1.GetSnapshotRequest{From: today(), To: today()}, &res); err != nil {
 		http.Error(rw, err.Error(), http.StatusInternalServerError)
@@ -223,7 +226,9 @@ func (a *api) tasks(rw http.ResponseWriter, _ *http.Request) {
 	}
 	var b strings.Builder
 	for _, t := range res.GetTasks() {
-		b.WriteString(t.GetTitle() + "\n")
+		if !collapsed || t.GetCollapsed() {
+			b.WriteString(t.GetTitle() + "\n")
+		}
 	}
 	_, _ = io.WriteString(rw, b.String())
 }

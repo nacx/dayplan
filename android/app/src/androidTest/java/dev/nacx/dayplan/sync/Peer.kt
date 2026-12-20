@@ -45,6 +45,9 @@ object Peer {
     /** The peer replica's tasks for today. */
     fun tasks(): List<String> = request("GET", "/tasks").lines().filter { it.isNotBlank() }
 
+    /** The titles of the peer replica's collapsed tasks for today. */
+    fun collapsed(): List<String> = request("GET", "/collapsed").lines().filter { it.isNotBlank() }
+
     /** Adds a task titled [title] for today on the peer; it reaches the worker by the peer's sync. */
     fun add(title: String): String = request("POST", "/add?title=" + URLEncoder.encode(title, "UTF-8"))
 

@@ -22,6 +22,9 @@ import android.os.StrictMode
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.prefs.LocalPrefs
 import dev.nacx.dayplan.prefs.SharedLocalPrefs
+import dev.nacx.dayplan.sync.ProcessForeground
+import dev.nacx.dayplan.sync.SyncDriver
+import dev.nacx.dayplan.sync.SyncJobs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +33,10 @@ import kotlinx.coroutines.SupervisorJob
 class DayplanApp : Application() {
     /** The process's core. */
     lateinit var core: CoreHolder
+        private set
+
+    /** Whether the app is in the foreground (the sync driver and the background job read it). */
+    lateinit var foreground: ProcessForeground
         private set
 
     /** The phone's display preferences (read and written off the main thread). */
@@ -48,12 +55,23 @@ class DayplanApp : Application() {
         }
         // The replica is never backed up or transferred: it holds the sync device token (ADR 0038).
         // noBackupFilesDir may create the directory, so it is resolved on the IO dispatcher.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         core = CoreHolder(
             dbDir = { noBackupFilesDir },
             deviceName = Build.MODEL ?: "",
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            scope = scope,
         )
         core.ensureOpen()
         prefs = SharedLocalPrefs(this)
+        foreground = ProcessForeground()
+        SyncDriver(core, foreground, noJobs, scope).start()
+    }
+
+    private companion object {
+        /** Until the background job lands. */
+        val noJobs = object : SyncJobs {
+            override fun schedule() = Unit
+            override fun cancel() = Unit
+        }
     }
 }

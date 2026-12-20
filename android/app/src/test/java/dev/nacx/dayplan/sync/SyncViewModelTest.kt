@@ -299,8 +299,8 @@ class SyncViewModelTest {
         }
     }
 
-    // AC-2 (VM part): pairing a pasted link (whitespace around it) calls JoinWorker, clears the
-    // field and starts sync.
+    // AC-2 (VM part): pairing a pasted link (whitespace around it) calls JoinWorker and clears the
+    // field (the sync driver starts the loop on the paired status).
     @Test
     fun ac2_pairingAPastedLink() = runBlocking<Unit> {
         val core = FakeCore()
@@ -312,7 +312,6 @@ class SyncViewModelTest {
         vm.pair()
         waitFor("JoinWorker called") { core.joins.get() == 1 }
         vm.state.await("the field cleared") { it.pairing()?.let { p -> p.text.isEmpty() && !p.joining && p.mode == Pairing.Mode.CHOICES } == true }
-        waitFor("sync started") { "start" in core.handle.syncCalls }
     }
 
     // AC-11 (wording): each JoinWorker failure is explained in place, the text kept.
