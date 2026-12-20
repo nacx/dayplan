@@ -20,7 +20,8 @@
 [0003](0003-headless-core-and-seams.md) and [0004](0004-protobuf-connect-api.md); amended by
 [0038](0038-android-composition-and-build.md): the bridge also wires the sync client and serves the
 sync control, logs through a `LogSink`, its imports are narrower than main's, and the app is
-`dev.nacx.dayplan`
+`dev.nacx.dayplan`; refined by [0039](0039-android-day-views-and-zone.md): screens read core views
+(`WatchDay`), so the Kotlin store holds only pending writes
 
 **Context.** dayplan gets an Android app. It must work fully offline (every read and write with no
 network) and must not drain the battery. All product rules live in the Go core: undo, ranks,

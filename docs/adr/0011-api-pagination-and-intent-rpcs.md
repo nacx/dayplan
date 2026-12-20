@@ -18,7 +18,9 @@
 
 **Status:** accepted (2026-12-01), refined by [0014](0014-optimistic-overlay-client-ids.md); amended by
 [0034](0034-sync-worker.md): its `client_id` and page-token rules govern `PlannerService`;
-`SyncService` identifies devices by token and pages with a seq cursor
+`SyncService` identifies devices by token and pages with a seq cursor; amended by
+[0039](0039-android-day-views-and-zone.md): a latest-value view stream is bounded by its shape and a
+cap with an `omitted` count instead of pages, and a failed view preference (collapse) reverts silently
 
 **Context.** The core is command-based: one undoable command per user intent (ADR 0005). The UI
 must never wait (tenet 9) and never make the user click through pages (tenet 3). Lists of tasks
