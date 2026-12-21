@@ -28,12 +28,12 @@ const MaxDayViewTasks = 2000
 
 // DayView is the content of one day's view (the Today screen) for Day, as of Revision.
 type DayView struct {
-	// Day is the local day the view is for.
+	// Day is the day the view is for: the requested day, or the local today.
 	Day domain.Day
 	// Revision is the revision of the latest change the view includes.
 	Revision uint64
-	// Tasks are the day's top-level tasks (domain.Task.InRange(Day, Day)) in (day, rank, id)
-	// order, capped by MaxDayViewTasks.
+	// Tasks are the day's top-level tasks (domain.Task.ShownOn(Day, today): carry-over only into
+	// today) in (day, rank, id) order, capped by MaxDayViewTasks.
 	Tasks []DayTask
 	// Omitted is the number of top-level tasks the cap left out (from the end of the order).
 	Omitted int
@@ -48,8 +48,8 @@ type DayTask struct {
 	Task domain.Task
 	// Relations are the task's links, blocked state and reminder, as in a Snapshot.
 	Relations Relations
-	// CarriedOver is set when the task is planned for a day before the view's day; a subtask's
-	// equals its parent's.
+	// CarriedOver is set in today's view when the task is planned for an earlier day (never in
+	// the view of another day); a subtask's equals its parent's.
 	CarriedOver bool
 	// BlockedByPrerequisite is set when a Blocks prerequisite is unfinished, whatever the task's
 	// own phase.
@@ -79,12 +79,22 @@ type dayWatcher struct {
 
 // WatchDay implements Planner. Each watcher's own goroutine builds the view when a commit or the
 // day watcher marks it dirty and sends it only when it changed apart from Revision, replacing an
-// unread one: a slow reader gets the latest view, and a write never pays for building views.
-func (s *Service) WatchDay(ctx context.Context, _ domain.Day) <-chan DayView {
+// unread one: a slow reader gets the latest view, and a write never pays for building views. The
+// zero day follows today; a fixed day stays, and is rebuilt at the rollover too (today decides
+// what carries over).
+func (s *Service) WatchDay(ctx context.Context, day domain.Day) <-chan DayView {
 	w := &dayWatcher{dirty: make(chan struct{}, 1), out: make(chan DayView, 1)}
+	// build returns the view as of now. Must be called with mu held.
+	build := func() DayView {
+		today := domain.DayOf(s.clock.Now())
+		if day.IsZero() {
+			return s.dayView(today, today)
+		}
+		return s.dayView(day, today)
+	}
 	s.mu.Lock()
 	today := domain.DayOf(s.clock.Now())
-	last := s.dayView(today)
+	last := build()
 	w.out <- last // primed: the watch is live from here
 	s.daySubs[w] = struct{}{}
 	s.startDayWatcher(today)
@@ -101,7 +111,7 @@ func (s *Service) WatchDay(ctx context.Context, _ domain.Day) <-chan DayView {
 				return
 			case <-w.dirty:
 				s.mu.Lock()
-				v := s.dayView(domain.DayOf(s.clock.Now()))
+				v := build()
 				s.mu.Unlock()
 				if sameDayView(v, last) {
 					continue
@@ -134,13 +144,15 @@ func sameDayView(a, b DayView) bool {
 	return reflect.DeepEqual(a, b)
 }
 
-// dayView builds the view of day: its top-level tasks (InRange(day, day)) in (day, rank, id)
-// order, each with every live subtask, capped by MaxDayViewTasks, and the counts over all of
-// them. Must be called with mu held.
-func (s *Service) dayView(day domain.Day) DayView {
+// dayView builds the view of day when the local date is today: its top-level tasks
+// (ShownOn(day, today)) in (day, rank, id) order, each with every live subtask, capped by
+// MaxDayViewTasks, and the counts over all of them. Must be called with mu held.
+func (s *Service) dayView(day, today domain.Day) DayView {
 	var top []domain.Task
+	// ShownOn(day, today) is InRange(day, day) on today, the hot path: checked once, not per task.
+	onToday := day == today
 	for _, t := range s.tasks {
-		if t.ParentID == "" && t.InRange(day, day) {
+		if t.ParentID == "" && (onToday && t.InRange(day, day) || !onToday && t.ShownOn(day, today)) {
 			top = append(top, t)
 		}
 	}
@@ -154,7 +166,7 @@ func (s *Service) dayView(day domain.Day) DayView {
 			v.Omitted++
 			continue
 		}
-		dt := s.dayTask(t, t.Day.Before(day))
+		dt := s.dayTask(t, day == today && t.Day.Before(day))
 		if size+1+len(dt.Subtasks) > MaxDayViewTasks {
 			v.Omitted = 1
 			continue

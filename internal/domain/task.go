@@ -108,8 +108,14 @@ func (t Task) Pending(today Day) bool {
 // ShownOn reports whether a top-level task belongs in the view of day when the local date is
 // today: on today it is InRange(day, day), carry-over included; on any other day it is the day's
 // own tasks plus the tasks completed that day, since nothing carries into another day (ADR 0043).
-func (t Task) ShownOn(day, _ Day) bool {
-	return t.InRange(day, day)
+func (t Task) ShownOn(day, today Day) bool {
+	if day == today {
+		return t.InRange(day, day)
+	}
+	if t.Day == day {
+		return true
+	}
+	return t.Done() && !t.CompletedAt.IsZero() && DayOf(t.CompletedAt) == day
 }
 
 // InRange reports whether the task belongs in a view of the days [from, to]: either it is
