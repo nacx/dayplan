@@ -1,0 +1,151 @@
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt b/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
+index 3211b4d..4aed077 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
+@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
+             when {
+                 am == null -> ms
+                 am.isTouchExplorationEnabled -> Long.MAX_VALUE
++                // getRecommendedTimeoutMillis exists from Android 10; before it, the notice's own time.
++                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> ms
+                 else -> am.getRecommendedTimeoutMillis(
+                     ms.toInt(),
+                     AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS,
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/EntryBar.kt b/android/app/src/main/java/dev/nacx/dayplan/today/EntryBar.kt
+index 94941c3..d26f5ad 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/EntryBar.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/EntryBar.kt
+@@ -55,6 +55,13 @@ import dev.nacx.dayplan.ui.theme.extras
+ /** Most characters a title takes (the core's limit). */
+ const val MAX_TITLE = 1000
+ 
++/** The characters the core treats as line breaks (domain.LineBreaks): titles and status notes refuse them. */
++private const val LINE_BREAKS = "\r\n\u000B\u000C\u0085\u2028\u2029"
++
++/** [text] on one line: every line break the core refuses becomes a space. */
++fun singleLine(text: String): String =
++    if (text.none { it in LINE_BREAKS }) text else text.map { if (it in LINE_BREAKS) ' ' else it }.joinToString("")
++
+ /**
+  * The "New task" bar docked at the bottom of Today (design option A): a faint plus, the field
+  * ([value], capped at [MAX_TITLE]) and a send arrow while it has text. The keyboard's Done, or the
+@@ -74,7 +81,7 @@ fun EntryBar(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Uni
+             BasicTextField(
+                 value = value,
+                 // A paste longer than the core's limit keeps its first MAX_TITLE characters (spec).
+-                onValueChange = { onValueChange(it.replace('\n', ' ').take(MAX_TITLE)) },
++                onValueChange = { onValueChange(singleLine(it).take(MAX_TITLE)) },
+                 singleLine = true,
+                 textStyle = TextStyle(fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface),
+                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TaskSheet.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TaskSheet.kt
+index a78c4e2..9ecaf57 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TaskSheet.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TaskSheet.kt
+@@ -196,7 +196,7 @@ private fun NoteField(status: Status, current: String, onSet: (String) -> Unit)
+     ) {
+         BasicTextField(
+             value = text,
+-            onValueChange = { text = it.replace('\n', ' ').take(MAX_NOTE) },
++            onValueChange = { text = singleLine(it).take(MAX_NOTE) },
+             singleLine = true,
+             textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface),
+             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+index dd45512..1255dcd 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+@@ -80,6 +80,9 @@ class TodayViewModel(
+ ) : ViewModel() {
+     private val pending = Pending()
+ 
++    /** Rows of the last state, reused for entries a prediction didn't change (used only by the state's flow). */
++    private val rowCache = RowCache()
++
+     /** The snackbar's notice (null for none). */
+     private val notice = MutableStateFlow<Notice?>(null)
+ 
+@@ -122,14 +125,17 @@ class TodayViewModel(
+         when {
+             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
+             view == null -> TodayUiState.Starting(LocalDate.now(clock))
+-            else -> TodayUiState.Ready(
+-                day = view.day.toLocalDate(),
+-                counts = Counts(view.counts.open, view.counts.inProgress, view.counts.done),
+-                showCompleted = shown,
+-                rows = rows(predict(view, edits), shown, keep, now, clock.zone),
+-                omitted = view.omitted,
+-                notice = said,
+-            )
++            else -> {
++                rowCache.reset(view, now, clock.zone)
++                TodayUiState.Ready(
++                    day = view.day.toLocalDate(),
++                    counts = Counts(view.counts.open, view.counts.inProgress, view.counts.done),
++                    showCompleted = shown,
++                    rows = rows(predict(view, edits), shown, keep, now, clock.zone, rowCache),
++                    omitted = view.omitted,
++                    notice = said,
++                )
++            }
+         }
+     }.flowOn(calls).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState.Starting(LocalDate.now(clock)))
+ 
+@@ -218,21 +224,14 @@ class TodayViewModel(
+     }
+ 
+     /** Task [id] as the screen shows it (pending edits predicted), top-level or subtask. */
+-    private fun shownTask(id: String): Task? {
+-        val view = lastView ?: return null
+-        for (t in predict(view, pending.edits.value).tasksList) {
+-            if (t.task.id == id) return t.task
+-            t.subtasksList.firstOrNull { it.task.id == id }?.let { return it.task }
+-        }
+-        return null
+-    }
++    private fun shownTask(id: String): Task? = lastView?.let { predictTask(it, pending.edits.value, id) }
+ 
+     /**
+      * Adds a top-level task titled [title] (trimmed, at most 1,000 characters) at the end of
+      * today. False when [title] is blank: nothing is added and the entry keeps its text.
+      */
+     fun add(title: String): Boolean {
+-        val clean = title.trim().take(MAX_TITLE)
++        val clean = singleLine(title).take(MAX_TITLE).trim()
+         if (clean.isEmpty()) return false
+         val id = UUID.randomUUID().toString() // client-made, so the pending row is the confirmed one (ADR 0014)
+         val day = LocalDate.now(clock)
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/today/EntryTextTest.kt b/android/app/src/test/java/dev/nacx/dayplan/today/EntryTextTest.kt
+new file mode 100644
+index 0000000..240c9ca
+--- /dev/null
++++ b/android/app/src/test/java/dev/nacx/dayplan/today/EntryTextTest.kt
+@@ -0,0 +1,28 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package dev.nacx.dayplan.today
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertSame
++import org.junit.Test
++
++class EntryTextTest {
++    @Test
++    fun everyLineBreakTheCoreRefusesBecomesASpace() {
++        // domain.LineBreaks: CR, LF, VT, FF, NEL, LINE and PARAGRAPH SEPARATOR.
++        assertEquals("a b c d e f g h", singleLine("a\rb\nc\u000Bd\u000Ce\u0085f\u2028g\u2029h"))
++        val plain = "waiting on Ana"
++        assertSame(plain, singleLine(plain))
++    }
++}

@@ -131,7 +131,7 @@ Acceptance homes:
 | AC-5 | 3 |
 | AC-6 | 3 |
 | AC-7 | 3 |
-| AC-8 | 4 |
+| AC-8 | 4 (subtask priority: 88acff8) |
 | AC-9 | 4 |
 | AC-10 | 4 |
 | AC-11 | 4 |
@@ -145,5 +145,8 @@ Acceptance homes:
 | AC-19 | 3 (edit), 6 (add) |
 | AC-20 | 7 |
 | AC-21 | 7 |
-| AC-22 | 7 |
+| AC-22 | 7 (guard 100 ms; frame budget human check, settled) |
 | AC-23 | 2 |
+
+
+Build record: slices 5 and 6 were committed together (183ce99). All 23 ACs green as of a179776 (device 79/79, perf 7/7).

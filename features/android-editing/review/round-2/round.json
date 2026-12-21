@@ -1,0 +1,26 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-editing",
+  "range": "a179776278ede888611318a3b59a89ad5b0cde01..f051fc1061b09f23d76d605985d9d94cd731b2cc",
+  "full_range": "7b52c38bdc83b32c789a15dbcabe51ae68c9b007..f051fc1061b09f23d76d605985d9d94cd731b2cc",
+  "head": "f051fc1061b09f23d76d605985d9d94cd731b2cc",
+  "stats": {
+    "files": 5,
+    "added": 55,
+    "deleted": 19,
+    "tier": "small"
+  },
+  "triggers": {},
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-editing/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-editing/review/round-2/diff.patch"
+}
