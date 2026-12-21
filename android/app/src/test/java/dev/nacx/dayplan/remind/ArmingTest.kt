@@ -18,6 +18,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 class ArmingTest {
     private val now = Instant.parse("2026-12-21T10:00:00Z")
@@ -39,6 +41,24 @@ class ArmingTest {
             Case("off after a run", past, false, true, true, Arm.None),
         )
         for (c in cases) assertEquals(c.name, c.want, arm(c.next, now, c.on, c.exact, c.afterWake))
+    }
+
+    @Test
+    fun holdPassesStopWhenNoPassCanHelp() {
+        assertTrue(holdPass(false, null, 5.seconds))
+        assertTrue("a failed pass may be retried", holdPass(false, SyncPassError.OTHER, 5.seconds))
+        assertFalse("settled", holdPass(true, null, 5.seconds))
+        assertFalse("unpaired", holdPass(false, SyncPassError.NOT_PAIRED, 5.seconds))
+        assertFalse("unauthorized", holdPass(false, SyncPassError.UNAUTHORIZED, 5.seconds))
+        assertFalse("no time left", holdPass(false, null, Duration.ZERO))
+    }
+
+    @Test
+    fun syncPassErrorsMapTheBridgeMessages() {
+        assertEquals(null, syncPassError(null, "np", "un"))
+        assertEquals(SyncPassError.NOT_PAIRED, syncPassError("np", "np", "un"))
+        assertEquals(SyncPassError.UNAUTHORIZED, syncPassError("un", "np", "un"))
+        assertEquals(SyncPassError.OTHER, syncPassError("offline", "np", "un"))
     }
 
     @Test

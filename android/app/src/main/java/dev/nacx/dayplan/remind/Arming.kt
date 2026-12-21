@@ -43,8 +43,16 @@ fun settled(next: Instant?, now: Instant): Boolean = next == null || next.isAfte
 enum class SyncPassError { NOT_PAIRED, UNAUTHORIZED, OTHER }
 
 /** Whether the hold loop runs another pass: still unsettled, paired and authorized, and time [left]. */
-@Suppress("UNUSED_PARAMETER")
-fun holdPass(settled: Boolean, lastError: SyncPassError?, left: Duration): Boolean = false
+fun holdPass(settled: Boolean, lastError: SyncPassError?, left: Duration): Boolean =
+    !settled && lastError != SyncPassError.NOT_PAIRED && lastError != SyncPassError.UNAUTHORIZED && left.isPositive()
+
+/** A sync pass's error [message] (null: none) as a [SyncPassError], given the bridge's fixed messages. */
+fun syncPassError(message: String?, notPaired: String, unauthorized: String): SyncPassError? = when (message) {
+    null -> null
+    notPaired -> SyncPassError.NOT_PAIRED
+    unauthorized -> SyncPassError.UNAUTHORIZED
+    else -> SyncPassError.OTHER
+}
 
 /** Arms the one wake-up from the core's next reminder. One per process: reads and arms under one lock. */
 class Rearm(

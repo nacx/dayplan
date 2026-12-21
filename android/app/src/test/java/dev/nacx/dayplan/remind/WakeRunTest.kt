@@ -30,8 +30,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 
-/** One wake-up over fake core streams (unpaired: no hold). */
+/** One wake-up over fake core streams. */
 class WakeRunTest {
+    private companion object {
+        const val NOT_PAIRED = "sync is not paired"
+        const val UNAUTHORIZED = "not authorized"
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @After
@@ -46,7 +51,7 @@ class WakeRunTest {
         .setReminder(DueReminder.newBuilder().setTaskId(id).setTitle("T $id").setRemindAt(ts(at)).setLate(late)).build()
 
     private fun start() = scope.async {
-        WakeRun(notes, Rearm(wake, notes)).run(core.ready())
+        WakeRun(notes, Rearm(wake, notes), passError = { syncPassError(it, NOT_PAIRED, UNAUTHORIZED) }).run(core.ready())
     }
 
     @Test
@@ -88,6 +93,7 @@ class WakeRunTest {
 
     @Test
     fun aLateReminderOnAnUnpairedPhoneShowsAtOnce() {
+        core.handle.onSyncNow = { throw IllegalStateException(NOT_PAIRED) }
         val now = Instant.now()
         val past = now.minusSeconds(600)
         core.onOpen = { name, s -> if (name == "WatchNextReminder" && core.opened(name) >= 2) s.send(next(null)) }
@@ -99,7 +105,38 @@ class WakeRunTest {
         val r = runBlocking { run.await() }
         assertEquals(1, r.posted)
         assertTrue(notes.shown.getValue("late").late)
-        assertEquals("no sync pass while unpaired", emptyList<String>(), core.handle.syncCalls.filter { it.startsWith("now:" + HOLD_PASS_MS) })
+        assertTrue("at most one hold pass while unpaired", core.handle.syncCalls.count { it == "now:$HOLD_PASS_MS" } <= 1)
+    }
+
+    @Test
+    fun aHeldReminderOnAPairedPhoneRunsSyncPassesUntilReleased() {
+        val now = Instant.now()
+        val past = now.minusSeconds(600)
+        core.handle.onSyncNow = { Thread.sleep(50) }
+        core.onOpen = { name, s -> if (name == "WatchNextReminder" && core.opened(name) >= 2) s.send(next(null)) }
+        val run = start()
+        core.stream("WatchReminders").send(WatchRemindersResponse.getDefaultInstance())
+        core.stream("WatchNextReminder").send(next(past))
+        waitFor("a hold pass") { core.handle.syncCalls.count { it == "now:$HOLD_PASS_MS" } >= 2 }
+        // The attempt ended: the core releases the hold and delivers it, marked late.
+        core.stream("WatchNextReminder").send(next(null))
+        core.stream("WatchReminders").send(due("held", past, late = true))
+        val r = runBlocking { run.await() }
+        assertEquals(1, r.posted)
+        assertTrue(r.settled)
+        assertEquals("the consumption is pushed", "now:$PUSH_MS", core.handle.syncCalls.last())
+    }
+
+    @Test
+    fun anUnsettledRunRetriesLaterInsteadOfLooping() {
+        val past = Instant.now().minusSeconds(600)
+        core.handle.onSyncNow = { throw IllegalStateException(NOT_PAIRED) }
+        core.onOpen = { name, s -> if (name == "WatchNextReminder") s.send(next(past)) }
+        val started = Instant.now()
+        val r = runBlocking { start().await() }
+        assertEquals(false, r.settled)
+        val armed = wake.armed!!.at
+        assertTrue("armed RETRY_MS later, not in the past: $armed", !armed.isBefore(started.plusMillis(RETRY_MS)))
     }
 
     @Test
