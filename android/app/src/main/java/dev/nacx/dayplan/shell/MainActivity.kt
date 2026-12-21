@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
             delete = today::delete,
             undoDelete = today::undoDelete,
             dismissNotice = today::dismissNotice,
+            background = today::onBackground,
+            restoreTitle = today.restoreTitle,
         )
     }
 

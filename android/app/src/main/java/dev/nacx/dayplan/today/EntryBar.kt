@@ -13,8 +13,44 @@
 // limitations under the License.
 package dev.nacx.dayplan.today
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.nacx.dayplan.R
+import dev.nacx.dayplan.ui.theme.extras
 
 /** Most characters a title takes (the core's limit). */
 const val MAX_TITLE = 1000
@@ -26,4 +62,42 @@ const val MAX_TITLE = 1000
  */
 @Composable
 fun EntryBar(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.new_task)
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            modifier = Modifier.defaultMinSize(minHeight = 56.dp).padding(start = 18.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Glyphs.Plus, null, tint = MaterialTheme.extras.faint, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(12.dp))
+            BasicTextField(
+                value = value,
+                // A paste longer than the core's limit keeps its first MAX_TITLE characters (spec).
+                onValueChange = { onValueChange(it.replace('\n', ' ').take(MAX_TITLE)) },
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                // Done adds and keeps the keyboard up for the next task (no focus change).
+                keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) Text(label, fontSize = 16.sp, color = MaterialTheme.extras.faint)
+                        inner()
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 12.dp)
+                    .testTag(TodayTags.ENTRY)
+                    .semantics { contentDescription = label },
+            )
+            AnimatedVisibility(visible = value.isNotBlank(), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+                IconButton(onClick = onSubmit, modifier = Modifier.testTag(TodayTags.SEND)) {
+                    Icon(Glyphs.Send, stringResource(R.string.add_task), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
 }

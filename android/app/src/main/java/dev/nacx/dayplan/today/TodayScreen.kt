@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,8 +76,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -115,6 +120,8 @@ class EditActions(
     val delete: (String) -> Unit = {},
     val undoDelete: () -> Unit = {},
     val dismissNotice: () -> Unit = {},
+    val background: () -> Unit = {},
+    val restoreTitle: Flow<String> = emptyFlow(),
 )
 
 /**
@@ -132,6 +139,13 @@ fun TodayScreen(
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
+    // The entry bar's text; a failed add puts its title back when the bar is empty.
+    var entry by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(actions.restoreTitle) { actions.restoreTitle.collect { if (entry.isEmpty()) entry = it } }
+    // Set by an add: the next list change scrolls the new row into view.
+    var reveal by remember { mutableStateOf(false) }
+    // Leaving the foreground ends the delete's Undo (spec).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { actions.background() }
     // The task whose action sheet is open; it closes when the task leaves the list.
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
     val sheetRow = (state as? TodayUiState.Ready)?.rows?.firstOrNull { it.id == sheetFor }
@@ -167,6 +181,11 @@ fun TodayScreen(
                     }
                     Spacer(Modifier.weight(1f))
                     state.notice?.let { NoticeBar(it, actions) }
+                    EntryBar(entry, { entry = it }, onSubmit = { if (actions.add(entry)) { entry = ""; reveal = true } })
+                    LaunchedEffect(state.rows.size) {
+                        if (reveal && state.rows.isNotEmpty()) listState.animateScrollToItem(state.rows.lastIndex)
+                        reveal = false
+                    }
                 }
             }
         }

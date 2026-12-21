@@ -108,4 +108,6 @@
     <string name="note_blocked">What is it blocked on?</string>
     <string name="note_other">Note</string>
     <string name="note_set">Set %s</string>
+    <string name="new_task">New task</string>
+    <string name="add_task">Add</string>
 </resources>
