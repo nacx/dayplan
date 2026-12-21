@@ -166,11 +166,15 @@ fun TodayScreen(
     val ready = state is TodayUiState.Ready
     LaunchedEffect(reveal, ready) {
         if (reveal == null || state !is TodayUiState.Ready) return@LaunchedEffect
-        val i = revealIndex(reveal)
-        onRevealed()
-        if (i != null) {
-            listState.animateScrollToItem(i, scrollOffset = -listState.layoutInfo.viewportSize.height / 3)
-            flashing = state.rows.getOrNull(i)?.id
+        // Cleared only once done: clearing it changes this effect's key, which would cancel the scroll.
+        try {
+            val i = revealIndex(reveal)
+            if (i != null) {
+                listState.animateScrollToItem(i, scrollOffset = -listState.layoutInfo.viewportSize.height / 3)
+                flashing = state.rows.getOrNull(i)?.id
+            }
+        } finally {
+            onRevealed()
         }
     }
     LaunchedEffect(flashing) {
@@ -204,6 +208,7 @@ fun TodayScreen(
                 is TodayUiState.Starting -> Header(state.day, null, false, onToggleShowCompleted, null)
                 is TodayUiState.Ready -> {
                     Header(state.day, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry)
+                    state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
                     // The list fills the room above the entry bar; the snackbar floats over its
                     // bottom, just above the bar (editing option A).
                     Box(Modifier.weight(1f).fillMaxWidth()) {

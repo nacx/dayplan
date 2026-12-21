@@ -22,9 +22,19 @@ import java.time.Instant
  * The note to show for the core's [next] reminder (null: none) and the phone's permissions, unless
  * the user [dismissed] it; null for none. Notifications off wins over "may be late".
  */
-@Suppress("UNUSED_PARAMETER")
-fun noteFor(next: Instant?, notificationsOn: Boolean, canExact: Boolean, dismissed: Set<ReminderNoteKind>): ReminderNoteKind? = null
+fun noteFor(next: Instant?, notificationsOn: Boolean, canExact: Boolean, dismissed: Set<ReminderNoteKind>): ReminderNoteKind? = when {
+    next == null -> null
+    !notificationsOn -> ReminderNoteKind.NOTIFICATIONS_OFF.takeIf { it !in dismissed }
+    !canExact -> ReminderNoteKind.MAY_BE_LATE.takeIf { it !in dismissed }
+    else -> null
+}
 
 /** The dismissals whose problem no longer holds: cleared, so the note comes back if the problem returns. */
-@Suppress("UNUSED_PARAMETER")
-fun clearedDismissals(next: Instant?, notificationsOn: Boolean, canExact: Boolean, dismissed: Set<ReminderNoteKind>): Set<ReminderNoteKind> = emptySet()
+@Suppress("UNUSED_PARAMETER") // next: a dismissal is about the phone's access, whether or not a reminder is active now
+fun clearedDismissals(next: Instant?, notificationsOn: Boolean, canExact: Boolean, dismissed: Set<ReminderNoteKind>): Set<ReminderNoteKind> =
+    dismissed.filterTo(mutableSetOf()) {
+        when (it) {
+            ReminderNoteKind.NOTIFICATIONS_OFF -> notificationsOn
+            ReminderNoteKind.MAY_BE_LATE -> canExact
+        }
+    }

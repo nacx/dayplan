@@ -20,6 +20,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -28,6 +29,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +41,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.nacx.dayplan.DayplanApp
+import dev.nacx.dayplan.core.CoreState
 import dev.nacx.dayplan.core.EXTRA_REVEAL
+import dev.nacx.dayplan.core.LogcatSink
+import dev.nacx.dayplan.core.ReminderNoteKind
 import dev.nacx.dayplan.sync.CameraDenied
 import dev.nacx.dayplan.sync.Pairing
 import dev.nacx.dayplan.sync.PasteLink
@@ -54,7 +59,9 @@ import dev.nacx.dayplan.today.EditActions
 import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
 import dev.nacx.dayplan.ui.theme.DayplanTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import java.time.Instant
 
 /** The app's two screens; the shell switches between them (no navigation library). */
@@ -119,6 +126,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             DayplanTheme {
                 var screen by rememberSaveable { mutableStateOf(Screen.TODAY) }
+                ReminderAccess()
                 val link by openedLink.collectAsStateWithLifecycle()
                 LaunchedEffect(link) {
                     link?.let {
@@ -146,6 +154,8 @@ class MainActivity : ComponentActivity() {
                             reveal = reveal,
                             onRevealed = { revealTask.value = null },
                             revealIndex = today::revealIndex,
+                            onNoteAction = ::openNoteSettings,
+                            onNoteDismiss = today::dismissReminderNote,
                         )
                     }
                     Screen.SYNC -> {
@@ -253,6 +263,56 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Takes a dayplan://pair or dayplan://setup link from a VIEW intent. */
+    /**
+     * Reminders' access (android-alarms): the notification permission is asked once, in the
+     * foreground, when the core first has an active reminder (AC-11); coming back to the app or
+     * answering the prompt re-reads the access for Today's note and re-arms the wake-up from the
+     * core (allowed again → armed, AC-12).
+     */
+    @Composable
+    private fun ReminderAccess() {
+        val app = application as DayplanApp
+        val next by app.reminderStatus.next.collectAsStateWithLifecycle()
+        // Assumed asked until the stored value arrives, so nothing is asked twice.
+        val asked by app.prefs.notificationsAsked.collectAsStateWithLifecycle(initialValue = true)
+        val prompt = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { accessChanged() }
+        LaunchedEffect(next, asked) {
+            val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (shouldAskNotifications(Build.VERSION.SDK_INT, granted, asked, next)) {
+                app.prefs.setNotificationsAsked()
+                prompt.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { accessChanged() }
+    }
+
+    /** The notification or exact-alarm access may have changed: Today's note and the wake-up follow. */
+    private fun accessChanged() {
+        today.refreshAccess()
+        val app = application as DayplanApp
+        val ready = app.core.state.value as? CoreState.Ready ?: return
+        app.scope.launch(Dispatchers.IO) {
+            try {
+                app.rearm(ready.planner)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(LogcatSink.TAG, "reminder re-arm on resume failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /** A reminder note's fix: the app's notification settings, or (Android 12) Alarms & reminders. */
+    private fun openNoteSettings(kind: ReminderNoteKind) {
+        val intent = when {
+            kind == ReminderNoteKind.NOTIFICATIONS_OFF ->
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))
+            else -> null
+        }
+        if (intent == null) openAppSettings() else startActivity(intent)
+    }
+
     private fun take(intent: Intent?) {
         intent?.getStringExtra(EXTRA_REVEAL)?.let { revealTask.value = it }
         if (intent?.action != Intent.ACTION_VIEW) return
@@ -265,5 +325,5 @@ class MainActivity : ComponentActivity() {
  * Whether to ask for the notification permission now: Android 13+ ([sdk]), not [granted], never
  * [asked] before, and a reminder matters ([next], the core's next reminder, isn't null).
  */
-@Suppress("UNUSED_PARAMETER")
-fun shouldAskNotifications(sdk: Int, granted: Boolean, asked: Boolean, next: Instant?): Boolean = false
+fun shouldAskNotifications(sdk: Int, granted: Boolean, asked: Boolean, next: Instant?): Boolean =
+    sdk >= Build.VERSION_CODES.TIRAMISU && !granted && !asked && next != null
