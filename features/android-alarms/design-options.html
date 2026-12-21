@@ -1,0 +1,345 @@
+<title>Reminder alarm options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root {
+  --font: Roboto, system-ui, -apple-system, sans-serif;
+  --page: #e9e9ec; --page-text: #27272a;
+  --bg: #f4f4f5; --surface: #ffffff; --chip: rgb(0 0 0 / 5%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --on-accent: #ffffff; --done-check: #c55e3c;
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --error: #c4322b; --error-bg: rgb(196 50 43 / 8%); --sync-ok: #3f8f5a; --warn: #b7791f; --warn-bg: rgb(217 154 11 / 12%);
+  --inverse: #27272a; --on-inverse: #f4f4f5; --inverse-accent: #ff9a6e;
+  --shade: rgb(240 240 243 / 97%); --notif: #ffffff; --notif-text: #18181b; --notif-muted: #5f5f66;
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --float-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 4px 14px rgb(0 0 0 / 14%);
+  --frame: #1c1c1f; --motion: 220ms;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0c0c0e; --page-text: #d4d4d8;
+    --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --sync-ok: #6cc08b; --warn: #f2b33d; --warn-bg: rgb(242 179 61 / 12%);
+    --inverse: #e4e4e7; --on-inverse: #18181b; --inverse-accent: #c2410c;
+    --shade: rgb(20 20 22 / 97%); --notif: #2a2a2f; --notif-text: #f4f4f5; --notif-muted: #a1a1aa;
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --float-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 16px rgb(0 0 0 / 50%);
+    --frame: #3a3a40;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0c0c0e; --page-text: #d4d4d8;
+  --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --sync-ok: #6cc08b; --warn: #f2b33d; --warn-bg: rgb(242 179 61 / 12%);
+  --inverse: #e4e4e7; --on-inverse: #18181b; --inverse-accent: #c2410c;
+  --shade: rgb(20 20 22 / 97%); --notif: #2a2a2f; --notif-text: #f4f4f5; --notif-muted: #a1a1aa;
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --float-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 16px rgb(0 0 0 / 50%);
+  --frame: #3a3a40;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
+:root.reduced { --motion: 0ms; }
+body { background: var(--page); color: var(--page-text); font-family: var(--font); margin: 0; }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 24px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; }
+.lede { margin: 0 0 14px; color: var(--text-muted); max-width: 86ch; line-height: 1.5; font-size: 14px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.controls .lbl { font: 500 12px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin: 0 2px 0 8px; }
+.controls button { font: 500 13px var(--font); border: 1px solid var(--separator); background: var(--surface); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.log { font: 12px ui-monospace, monospace; color: var(--text-muted); min-height: 1.4em; margin: 6px 0 18px; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 28px; align-items: start; }
+.option { display: grid; gap: 12px; justify-items: center; min-width: 0; }
+.option h2 { font-size: 15px; font-weight: 600; margin: 0; justify-self: stretch; }
+.option h2 span { color: var(--text-muted); font-weight: 400; }
+.notes { justify-self: stretch; font-size: 13px; line-height: 1.5; }
+.notes ul { margin: 4px 0 0; padding-left: 18px; }
+
+.phone { width: 360px; max-width: 100%; height: 740px; border: 10px solid var(--frame); border-radius: 36px; background: var(--bg); color: var(--text); overflow: hidden; display: flex; flex-direction: column; font-size: 16px; position: relative; box-sizing: content-box; }
+.status-bar { height: 28px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font: 500 12px var(--font); position: relative; z-index: 9; }
+.status-bar .icons { display: flex; gap: 6px; align-items: center; }
+.status-bar .sb-ic { width: 13px; height: 13px; color: var(--text); }
+.phone :where(button) { all: unset; cursor: pointer; box-sizing: border-box; }
+.phone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.scroll { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; min-height: 0; scroll-behavior: smooth; }
+:root.reduced .scroll { scroll-behavior: auto; }
+.gesture { height: 18px; flex: none; display: grid; place-items: center; }
+.gesture::after { content: ""; width: 110px; height: 4px; border-radius: 2px; background: var(--text-faint); opacity: .6; }
+.head { padding: 18px 20px 10px; }
+.date-row { display: flex; align-items: center; gap: 8px; }
+.date { font-size: 26px; font-weight: 500; letter-spacing: -.01em; flex: 1; }
+.syncg { width: 48px; height: 48px; display: grid; place-items: center; color: var(--sync-ok); margin-right: -10px; }
+.syncg svg { width: 20px; height: 20px; }
+.counts { font-size: 14px; color: var(--text-muted); margin-top: 4px; min-height: 32px; display: flex; align-items: center; }
+.list { background: var(--surface); margin: 0 12px 16px; border-radius: 14px; box-shadow: var(--card-shadow); overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; padding: 0 4px 0 14px; min-height: 52px; border-top: 1px solid var(--separator); position: relative; transition: background var(--motion), box-shadow var(--motion); }
+.row:first-child { border-top: 0; }
+.row.sub { padding-left: 46px; }
+.row .body { flex: 1; min-width: 0; padding-block: 9px; display: grid; gap: 3px; }
+.row .meta { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--text-muted); }
+.row .tail { display: flex; align-items: center; gap: 8px; color: var(--text-faint); padding-right: 10px; font-size: 12.5px; }
+.row .bell { display: inline-flex; gap: 3px; align-items: center; }
+.row .bell svg { width: 12px; height: 12px; }
+.check { width: 20px; height: 20px; box-sizing: border-box; border-radius: 6px; border: 1.5px solid var(--text-faint); flex: none; }
+.check.doing { border: 2px solid var(--accent); display: grid; place-items: center; }
+.check.doing::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.pd { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.pd.p3 { background: var(--priority-high); } .pd.p2 { background: var(--priority-med); } .pd.p1 { background: var(--priority-low); }
+.chev { color: var(--text-faint); display: grid; }
+.entry { flex: none; display: flex; align-items: center; gap: 12px; background: var(--surface); border-top: 1px solid var(--separator); padding: 4px 8px 4px 18px; min-height: 56px; color: var(--text-faint); position: relative; }
+.entry svg { width: 18px; height: 18px; }
+
+/* The system notification (Android 16-like heads-up and shade card) */
+.hu { position: absolute; left: 8px; right: 8px; top: 34px; z-index: 8; background: var(--notif); color: var(--notif-text); border-radius: 22px; box-shadow: 0 6px 24px rgb(0 0 0 / 22%); padding: 12px 14px 6px; transform: translateY(calc(-100% - 60px)); visibility: hidden; transition: transform var(--motion) cubic-bezier(.2,0,0,1); }
+.hu.on { transform: none; visibility: visible; }
+.hu .top { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--notif-muted); }
+.hu .sic { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--notif-muted); color: var(--notif); }
+.hu .sic svg { width: 11px; height: 11px; stroke-width: 2; }
+.hu .app { font-weight: 500; }
+.hu .main { display: block; width: 100%; padding: 6px 0 4px 24px; cursor: pointer; }
+.hu .t { font-size: 15px; font-weight: 500; line-height: 1.3; }
+.hu .x { font-size: 14px; color: var(--notif-muted); margin-top: 2px; }
+.hu .acts { display: flex; gap: 4px; padding: 2px 0 0 14px; }
+.hu .acts button { font: 500 14px var(--font); padding: 10px 10px; border-radius: 18px; color: var(--notif-text); }
+.hu .acts button:hover { background: var(--chip); }
+
+/* Option-specific notification treatment */
+.A .hu .sic { background: var(--notif-muted); }
+.B .hu .sic { background: var(--accent); color: #fff; }
+.B .hu .app { color: var(--accent); }
+.B .hu .acts button { color: var(--accent); }
+.C .hu .sic { background: var(--accent); color: #fff; }
+.C .hu .late { color: var(--error); }
+.C .hu .acts button { background: var(--chip); margin-right: 2px; }
+
+/* Notes */
+.noteA { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--warn); padding: 0 6px 0 20px; margin: -6px 0 6px; min-height: 40px; }
+.noteA .tx { flex: 1; min-width: 0; }
+.noteA .act { color: var(--accent); font-weight: 500; padding: 10px 8px; }
+.noteA .dis { width: 40px; height: 40px; display: grid; place-items: center; color: var(--text-faint); }
+.noteA svg { width: 14px; height: 14px; }
+.noteB { margin: 0 12px 12px; background: var(--surface); border-radius: 14px; box-shadow: var(--card-shadow); padding: 12px 8px 4px 14px; display: grid; grid-template-columns: 22px 1fr; gap: 2px 10px; }
+.noteB .ic { color: var(--warn); padding-top: 1px; }
+.noteB .ic svg { width: 18px; height: 18px; }
+.noteB .h { font-size: 14.5px; font-weight: 500; }
+.noteB .d { font-size: 13px; color: var(--text-muted); line-height: 1.4; }
+.noteB .bt { grid-column: 2; display: flex; justify-content: flex-end; gap: 2px; }
+.noteB .bt button { font: 500 14px var(--font); padding: 10px 12px; border-radius: 10px; color: var(--accent); }
+.noteB .bt button.q { color: var(--text-muted); }
+.snackC { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 8px); background: var(--inverse); color: var(--on-inverse); border-radius: 8px; padding: 4px 4px 4px 16px; min-height: 48px; box-shadow: 0 3px 10px rgb(0 0 0 / 20%); display: flex; align-items: center; gap: 4px; font-size: 14px; transition: opacity var(--motion), transform var(--motion); z-index: 4; }
+.snackC.off { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.snackC .msg { flex: 1; min-width: 0; }
+.snackC button { color: var(--inverse-accent); font-weight: 600; padding: 10px 12px; border-radius: 8px; }
+
+/* Reveal after a tap */
+.B .row.reveal { animation: flash 1.2s ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--accent) 18%, transparent); } }
+.C .row.reveal { box-shadow: inset 0 0 0 2px var(--accent); }
+:root.reduced .row.reveal { animation: none; }
+.toast { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); background: rgb(40 40 44 / 92%); color: #fff; font-size: 13px; padding: 8px 14px; border-radius: 18px; z-index: 7; white-space: nowrap; opacity: 0; transition: opacity var(--motion); pointer-events: none; }
+.toast.on { opacity: 1; }
+.sysdlg { position: absolute; inset: 0; background: rgb(0 0 0 / 40%); z-index: 10; display: none; place-items: center; }
+.sysdlg.on { display: grid; }
+.sysdlg .box { width: 280px; background: var(--notif); color: var(--notif-text); border-radius: 28px; padding: 22px 20px 12px; text-align: center; }
+.sysdlg .box svg { width: 24px; height: 24px; color: var(--accent); margin-bottom: 10px; }
+.sysdlg .q { font-size: 17px; line-height: 1.35; margin-bottom: 14px; }
+.sysdlg button { display: block; width: 100%; padding: 12px; border-radius: 20px; font: 500 15px var(--font); color: var(--accent); }
+.sysdlg button + button { margin-top: 4px; }
+</style>
+<div class="wrap">
+  <h1>Android reminder alarms: three visual options</h1>
+  <p class="lede">Today (Desk list, editing option A) at 360 × 740 dp, with the app's tokens. Android draws reminder notifications itself, so the options differ only in what an app controls there: the small icon, the accent tint, the header sub-text and the action style. They differ more in the quiet notes on Today and in where a tap lands. To try one, fire a reminder (on time or late), then tap a snooze action or the notification body. Turn on "Notifications off" or "Exact alarms off (Android 12)" to see each option's quiet note. "First reminder (permission)" shows when the system asks for notifications. The 24 h times follow the app.</p>
+  <div class="controls" role="group" aria-label="Prototype controls">
+    <span class="lbl">Fire</span>
+    <button id="fire">Reminder on time</button>
+    <button id="late">Late reminder</button>
+    <button id="perm">First reminder (permission)</button>
+    <span class="lbl">State</span>
+    <button id="off" aria-pressed="false">Notifications off</button>
+    <button id="inexact" aria-pressed="false">Exact alarms off (Android 12)</button>
+    <button id="reset">Reset</button>
+    <span class="lbl">View</span>
+    <button id="th-system" aria-pressed="true">System</button>
+    <button id="th-light" aria-pressed="false">Light</button>
+    <button id="th-dark" aria-pressed="false">Dark</button>
+    <button id="rm" aria-pressed="false">Reduced motion</button>
+  </div>
+  <div class="log" id="log" aria-live="polite"></div>
+  <div class="options">
+    <section class="option">
+      <h2>A · Quiet line <span>(plain notification, note under the date)</span></h2>
+      <div class="phone A" id="pA"></div>
+      <div class="notes">
+        <b>What it is:</b> a plain system notification: a grey bell, "dayplan", the title, "Was due 14:02" when late, and three text actions. A note is a single amber line under the counts, with Settings and ×. A tap scrolls Today so the row is in view, with no other mark.
+        <ul>
+          <li><b>+</b> The quietest option (tenet: minimal). The note takes one line and never moves the list card.</li>
+          <li><b>+</b> The least custom UI to build and test.</li>
+          <li><b>−</b> After a tap, the row isn't marked, so in a long list it's easy to lose which task the reminder was for. The amber line is easy to overlook.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>B · Card note <span>(accent notification, card above the list, row flash)</span></h2>
+      <div class="phone B" id="pB"></div>
+      <div class="notes">
+        <b>What it is:</b> the notification uses the accent color: an orange dayplan check as its icon, the app name and the actions in accent, and "Reminder · 15:00" as the sub-text. A note is a small card above the list, with an icon, a title, one line of explanation, Settings and Dismiss. A tap scrolls to the row and flashes it once, as a newly added row does.
+        <ul>
+          <li><b>+</b> The notification is recognisably dayplan's in a busy shade. The flash answers "which task?" without staying on screen.</li>
+          <li><b>+</b> The card explains itself (why, and how to fix), and its 48 dp buttons are easy targets.</li>
+          <li><b>−</b> The card pushes the list down by about 90 dp until dismissed. The flash reuses the add highlight, so the two can be confused.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>C · Snackbar note <span>(tonal actions, one-time snackbar, row ring)</span></h2>
+      <div class="phone C" id="pC"></div>
+      <div class="notes">
+        <b>What it is:</b> an accent icon with tonal (filled) action buttons, and "Was due 14:02" in red when late. A note is editing's dark snackbar, shown once above the entry bar with a Settings action and dismissed by its own timeout or a swipe. A tap scrolls to the row and rings it in accent for 2 s.
+        <ul>
+          <li><b>+</b> It reuses the one notice component Today already has, and the list never moves.</li>
+          <li><b>+</b> The tonal buttons are the largest snooze targets on the lock screen.</li>
+          <li><b>−</b> A snackbar that times out can be missed, and then (by "once") never comes back until the problem clears and returns. The red late text is louder than the Mac's.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</div>
+<script>
+const G = {
+  bell: '<path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11Z"/><path d="M6.5 14a1.5 1.5 0 0 0 3 0"/>',
+  check: '<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>',
+  sync: '<path d="M13 8a5 5 0 0 1-8.6 3.5"/><path d="M3 8a5 5 0 0 1 8.6-3.5"/><path d="M11.5 1.8v2.8H8.7"/><path d="M4.5 14.2v-2.8h2.8"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  warn: '<path d="M8 2.5 14 13H2L8 2.5Z"/><path d="M8 6.5v3"/><path d="M8 11.5v.01"/>',
+  bellOff: '<path d="M4 11V7a4 4 0 0 1 6.5-3.1M12 7v4l1 1.5H5"/><path d="M6.5 14a1.5 1.5 0 0 0 3 0"/><path d="M2.5 2.5l11 11"/>',
+  clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/>',
+  chev: '<path d="M5 6.5 8 9.5l3-3"/>',
+  wifi: '<path d="M2 6a9 9 0 0 1 12 0M4.5 8.5a5.5 5.5 0 0 1 7 0M7 11a2 2 0 0 1 2 0"/>',
+};
+const svg = (k) => `<svg viewBox="0 0 16 16" aria-hidden="true">${G[k]}</svg>`;
+const NOW = "14:58";
+const TASKS = [
+  { id: "t1", title: "Reply to Marta about the offsite", p: 3, s: "doing" },
+  { id: "t2", title: "Review the sync PR", p: 2 },
+  { id: "t3", title: "Book dentist", p: 0 },
+  { id: "t4", title: "Prepare quarterly numbers", p: 2, subs: 3 },
+  { id: "t5", title: "Water the plants", p: 1 },
+  { id: "t6", title: "Draft the roadmap note", p: 0 },
+  { id: "t7", title: "Pay the electricity bill", p: 3 },
+  { id: "t8", title: "Call the bank", p: 0 },
+  { id: "t9", title: "Plan the weekend", p: 1 },
+  { id: "t10", title: "Send invoice to client", p: 2, rem: "15:00" },
+  { id: "t11", title: "Renew the passport", p: 0 },
+];
+const state = { off: false, inexact: false, dismissed: {}, asked: false };
+const logEl = document.getElementById("log");
+const log = (m) => { logEl.textContent = m; };
+
+function render(key) {
+  const el = document.getElementById("p" + key);
+  const note = currentNote();
+  const rows = TASKS.map((t) => `
+    <div class="row" data-id="${t.id}">
+      <span class="check ${t.s || ""}"></span>
+      <div class="body"><span class="title">${t.title}</span>
+        ${t.rem || t.subs ? `<div class="meta">${t.subs ? `<span>0/${t.subs}</span>` : ""}${t.rem ? `<span class="bell">${svg("bell")}${t.rem}</span>` : ""}</div>` : ""}
+      </div>
+      <div class="tail">${t.p ? `<span class="pd p${t.p}"></span>` : ""}${t.subs ? `<span class="chev">${svg("chev")}</span>` : ""}</div>
+    </div>`).join("");
+  let noteHtml = "", snack = "";
+  if (note && key === "A") noteHtml = `<div class="noteA" role="status"><span>${svg(note.icon)}</span><span class="tx">${note.short}</span><button class="act" data-act="settings">${note.action}</button><button class="dis" data-act="dismiss" aria-label="Dismiss">${svg("x")}</button></div>`;
+  if (note && key === "B") noteHtml = `<div class="noteB" role="status"><span class="ic">${svg(note.icon)}</span><div><div class="h">${note.title}</div><div class="d">${note.desc}</div></div><div class="bt"><button class="q" data-act="dismiss">Dismiss</button><button data-act="settings">${note.action}</button></div></div>`;
+  if (key === "C") snack = `<div class="snackC ${note ? "" : "off"}" role="status"><span class="msg">${note ? note.short : ""}</span><button data-act="settings">${note ? note.action : ""}</button></div>`;
+  el.innerHTML = `
+    <div class="status-bar"><span>${NOW}</span><span class="icons"><span class="sb-ic">${svg("wifi")}</span>100%</span></div>
+    <div class="hu" role="alert"></div>
+    <div class="scroll">
+      <div class="head"><div class="date-row"><span class="date">Mon, Dec 21</span><span class="syncg">${svg("sync")}</span></div>
+        <div class="counts">11 to do · 0 done</div></div>
+      ${key === "A" ? noteHtml : ""}${key === "B" ? noteHtml : ""}
+      <div class="list">${rows}</div>
+    </div>
+    <div class="entry">${svg("plus")}<span>New task</span>${snack}</div>
+    <div class="gesture"></div>
+    <div class="toast"></div>
+    <div class="sysdlg"><div class="box">${svg("bell")}<div class="q">Allow <b>dayplan</b> to send you notifications?</div><button data-dlg="allow">Allow</button><button data-dlg="deny">Don't allow</button></div></div>`;
+  el.onclick = (e) => {
+    const b = e.target.closest("[data-act],[data-snooze],[data-open],[data-dlg]");
+    if (!b) return;
+    if (b.dataset.act === "dismiss") { state.dismissed[note.kind] = true; renderAll(); log(`${key}: note dismissed; it comes back only if the problem clears and returns`); }
+    if (b.dataset.act === "settings") { log(`${key}: opens ${note.kind === "off" ? "the app's notification settings" : "Alarms & reminders for dayplan"}`); }
+    if (b.dataset.snooze) snooze(key, b.dataset.snooze);
+    if (b.dataset.open) openTask(key);
+    if (b.dataset.dlg) { document.querySelectorAll(".sysdlg").forEach((d) => d.classList.remove("on")); state.asked = true;
+      if (b.dataset.dlg === "deny") { setOff(true); log("Denied: no alarm, nothing consumed; the Mac still shows it. The note appears (once)."); }
+      else { log("Allowed: the alarm is armed for 15:00."); } }
+  };
+  if (key === "C" && note) setTimeout(() => { const s = el.querySelector(".snackC"); if (s && !state.dismissed[note.kind]) { s.classList.add("off"); state.dismissed[note.kind] = true; } }, 8000);
+}
+function currentNote() {
+  if (state.off && !state.dismissed.off) return { kind: "off", icon: "bellOff", short: "Reminders won't notify on this phone", title: "Reminders won't notify here", desc: "Notifications are off for dayplan. Your Mac still shows them.", action: "Settings" };
+  if (!state.off && state.inexact && !state.dismissed.inexact) return { kind: "inexact", icon: "clock", short: "Reminders may be a few minutes late", title: "Reminders may be a few minutes late", desc: "Alarms & reminders is off for dayplan, so Android may delay them.", action: "Allow" };
+  return null;
+}
+function notifHtml(key, late) {
+  const text = late ? `<div class="x ${key === "C" ? "late" : ""}">Was due 14:02</div>` : "";
+  const sub = key === "B" ? ` · Reminder · ${late ? "14:02" : "15:00"}` : " · now";
+  return `<div class="top"><span class="sic">${svg(key === "A" ? "bell" : "check")}</span><span class="app">dayplan</span><span>${sub}</span></div>
+    <button class="main" data-open="t10"><div class="t">Send invoice to client</div>${text}</button>
+    <div class="acts"><button data-snooze="10 minutes">10 minutes</button><button data-snooze="1 hour">1 hour</button><button data-snooze="Until tomorrow">Until tomorrow</button></div>`;
+}
+function fire(late) {
+  if (state.off) { log("Notifications off: no alarm was armed, so nothing shows and nothing is consumed (AC-12)."); return; }
+  for (const k of ["A", "B", "C"]) {
+    const hu = document.querySelector(`#p${k} .hu`); hu.innerHTML = notifHtml(k, late); hu.classList.add("on");
+  }
+  log(late ? "Late: the phone waited for one sync (≤ 10 s), then showed it marked late." : "15:00: the alarm woke dayplan for a moment; it consumed the reminder and posted this.");
+}
+function hideHu(key) { document.querySelector(`#p${key} .hu`).classList.remove("on"); }
+function toast(key, msg) { const t = document.querySelector(`#p${key} .toast`); t.textContent = msg; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 1800); }
+function snooze(key, label) {
+  hideHu(key);
+  const at = { "10 minutes": "15:08", "1 hour": "15:58", "Until tomorrow": "tomorrow 09:00" }[label];
+  log(`${key}: snoozed to ${at}. The app didn't open; the alarm is re-armed.`);
+  toast(key, "(app stays closed)");
+}
+function openTask(key) {
+  hideHu(key);
+  const ph = document.getElementById("p" + key);
+  const row = ph.querySelector('[data-id="t10"]');
+  const sc = ph.querySelector(".scroll");
+  sc.scrollTop = 0;
+  setTimeout(() => {
+    sc.scrollTop = row.offsetTop - sc.clientHeight / 2 + row.offsetHeight / 2;
+    row.classList.remove("reveal"); void row.offsetWidth; row.classList.add("reveal");
+    if (key === "C") setTimeout(() => row.classList.remove("reveal"), 2000);
+  }, 60);
+  log(`${key}: Today opened with the task's row in view${key === "A" ? "" : key === "B" ? ", flashed once" : ", ringed for 2 s"}.`);
+}
+function setOff(v) { state.off = v; if (!v) delete state.dismissed.off; document.getElementById("off").setAttribute("aria-pressed", v); renderAll(); }
+function renderAll() { ["A", "B", "C"].forEach(render); }
+document.getElementById("fire").onclick = () => fire(false);
+document.getElementById("late").onclick = () => fire(true);
+document.getElementById("perm").onclick = () => {
+  if (state.asked) { log("Already asked once: the app never asks again (AC-11)."); return; }
+  document.querySelectorAll(".sysdlg").forEach((d) => d.classList.add("on"));
+  log("A reminder synced from the Mac; the app is open, so Android asks once.");
+};
+document.getElementById("off").onclick = () => setOff(!state.off);
+document.getElementById("inexact").onclick = (e) => { state.inexact = !state.inexact; if (!state.inexact) delete state.dismissed.inexact; e.target.setAttribute("aria-pressed", state.inexact); renderAll(); };
+document.getElementById("reset").onclick = () => { Object.assign(state, { off: false, inexact: false, dismissed: {}, asked: false }); document.getElementById("off").setAttribute("aria-pressed", false); document.getElementById("inexact").setAttribute("aria-pressed", false); renderAll(); log(""); };
+for (const t of ["system", "light", "dark"]) document.getElementById("th-" + t).onclick = () => {
+  if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  for (const u of ["system", "light", "dark"]) document.getElementById("th-" + u).setAttribute("aria-pressed", u === t);
+};
+document.getElementById("rm").onclick = (e) => { const on = document.documentElement.classList.toggle("reduced"); e.target.setAttribute("aria-pressed", on); };
+renderAll();
+</script>
