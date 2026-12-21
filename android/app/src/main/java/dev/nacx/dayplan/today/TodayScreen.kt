@@ -173,18 +173,21 @@ fun TodayScreen(
                 is TodayUiState.Starting -> Header(state.day, null, false, onToggleShowCompleted, null)
                 is TodayUiState.Ready -> {
                     Header(state.day, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry)
-                    if (state.rows.isEmpty() && state.omitted == 0) {
-                        Text(
-                            text = stringResource(R.string.nothing_today),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
-                        )
-                    } else {
-                        TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, Modifier.weight(1f, fill = false))
+                    // The list fills the room above the entry bar; the snackbar floats over its
+                    // bottom, just above the bar (editing option A).
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (state.rows.isEmpty() && state.omitted == 0) {
+                            Text(
+                                text = stringResource(R.string.nothing_today),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                            )
+                        } else {
+                            TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it })
+                        }
+                        state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
                     }
-                    Spacer(Modifier.weight(1f))
-                    state.notice?.let { NoticeBar(it, actions) }
                     EntryBar(entry, { entry = it }, onSubmit = {
                         val title = entry.trim()
                         if (actions.add(entry)) {
@@ -209,7 +212,7 @@ fun TodayScreen(
 
 /** The snackbar (editing option A: Material's dark bar): a notice, with Undo after a delete. */
 @Composable
-private fun NoticeBar(notice: Notice, actions: EditActions) {
+private fun NoticeBar(notice: Notice, actions: EditActions, modifier: Modifier = Modifier) {
     val dismissLabel = stringResource(R.string.dismiss)
     val text = when (notice) {
         is Notice.Deleted -> if (notice.subtasks > 0) {
@@ -221,7 +224,7 @@ private fun NoticeBar(notice: Notice, actions: EditActions) {
         is Notice.Failed -> stringResource(R.string.couldnt_save, notice.reason)
     }
     Snackbar(
-        modifier = Modifier.padding(12.dp).testTag(TodayTags.SNACKBAR).semantics {
+        modifier = modifier.padding(12.dp).testTag(TodayTags.SNACKBAR).semantics {
             liveRegion = LiveRegionMode.Polite
             // Reachable with TalkBack, where the snackbar stays until dismissed.
             customActions = listOf(CustomAccessibilityAction(dismissLabel) { actions.dismissNotice(); true })

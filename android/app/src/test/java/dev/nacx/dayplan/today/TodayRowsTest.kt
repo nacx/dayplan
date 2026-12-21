@@ -24,7 +24,9 @@ import dev.nacx.dayplan.proto.dayplan.v1.Task
 import dev.nacx.dayplan.proto.dayplan.v1.TaskLink
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -122,5 +124,21 @@ class TodayRowsTest {
         assertEquals(listOf(true, false, false), r.take(3).map { it.reminder?.soon })
         assertEquals("14:50", r[0].reminder?.label)
         assertNull(r[3].reminder)
+    }
+
+    @Test
+    fun theCacheRebuildsOnlyEditedRows() {
+        val v = view(day(task("a")), day(task("b")))
+        val cache = RowCache()
+        cache.reset(v, now, zone)
+        val first = rows(v, false, emptySet(), now, zone, cache)
+        val edited = predict(v, listOf(Edit.SetPriority("b", Priority.HIGH)))
+        val second = rows(edited, false, emptySet(), now, zone, cache)
+        assertSame(first[0], second[0]) // "a" untouched: the same row
+        assertEquals(Priority.HIGH, second[1].priority)
+        // Another minute (or a new core view) starts over.
+        val later = now.plusSeconds(60)
+        cache.reset(v, later, zone)
+        assertNotSame(first[0], rows(v, false, emptySet(), later, zone, cache)[0])
     }
 }

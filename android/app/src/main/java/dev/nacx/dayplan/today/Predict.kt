@@ -40,6 +40,25 @@ fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
     return view.toBuilder().clearTasks().addAllTasks(tasks).build()
 }
 
+/** Task [id] as [edits] predict it on [view] (null when absent or deleted): the edited task alone, cheap on a tap. */
+fun predictTask(view: WatchDayResponse, edits: List<Edit>, id: String): Task? {
+    var t: Task? = view.tasksList.firstNotNullOfOrNull { d ->
+        if (d.task.id == id) d.task else d.subtasksList.firstOrNull { it.task.id == id }?.task
+    }
+    for (e in edits) {
+        if (e.id != id) continue
+        t = when (e) {
+            is Edit.Add -> t ?: newTask(e).task
+            is Edit.Collapse -> t?.toBuilder()?.setCollapsed(e.collapsed)?.build()
+            is Edit.SetPriority -> t?.toBuilder()?.setPriority(e.priority.toProto())?.build()
+            is Edit.SetStatus -> t?.let { withStatus(it, e.status, e.note) }
+            is Edit.Delete -> null
+            is Edit.Restore -> t ?: e.snapshot.task
+        }
+    }
+    return t
+}
+
 /**
  * The status note after a change from [from] to [to] (ADR 0025, domain.Task WithPhase, Complete,
  * Reopen): a change to a different open status clears it, the same status keeps it, completing

@@ -122,4 +122,20 @@ class PredictTest {
         val v = view(day(task("a")))
         assertEquals(v.tasksList, predict(v, listOf(Edit.SetPriority("x", Priority.LOW), Edit.Delete("x", day(task("x")), 0))).tasksList)
     }
+
+    @Test
+    fun predictTaskMatchesTheFullPrediction() {
+        val v = view(day(task("a", Phase.PHASE_BLOCKED, note = "n")), day(task("p"), task("s", parent = "p")))
+        val edits = listOf(
+            Edit.SetStatus("a", Status.DONE, "n"),
+            Edit.SetPriority("s", Priority.LOW),
+            Edit.Add("n1", "new", LocalDate.of(2026, 12, 21)),
+            Edit.Delete("p", v.getTasks(1), 1),
+        )
+        val full = predict(v, edits)
+        assertEquals(full.task("a"), predictTask(v, edits, "a"))
+        assertEquals(full.task("n1"), predictTask(v, edits, "n1"))
+        assertEquals(null, predictTask(v, edits, "p"))
+        assertEquals(ProtoPriority.PRIORITY_LOW, predictTask(v, edits.take(2), "s")?.priority)
+    }
 }

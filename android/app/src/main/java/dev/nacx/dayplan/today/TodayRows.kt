@@ -35,6 +35,7 @@ fun rows(
     keep: Set<String>,
     now: Instant,
     zone: ZoneId,
+    cache: RowCache? = null,
 ): List<RowUi> {
     val today = view.day.toLocalDate()
     val cadences = view.seriesList.associate { it.id to cadenceText(it.recurrence) }
@@ -47,13 +48,47 @@ fun rows(
         } else {
             null
         }
-        out += row(t, 0, progress, cadences[t.task.seriesId], today, now, zone)
+        out += cache?.get(t) ?: row(t, 0, progress, cadences[t.task.seriesId], today, now, zone).also { cache?.put(t, it) }
         if (!expanded) continue
         for (c in t.subtasksList) {
-            if (showCompleted || !c.isDone() || c.task.id in keep) out += row(c, 1, null, null, today, now, zone)
+            if (showCompleted || !c.isDone() || c.task.id in keep) {
+                out += cache?.get(c) ?: row(c, 1, null, null, today, now, zone).also { cache?.put(c, it) }
+            }
         }
     }
     return out
+}
+
+/**
+ * The rows of the last [rows] call by entry identity: a prediction keeps every entry it didn't
+ * edit (predict copies the list, not the entries), so a tap rebuilds only the edited row. Used
+ * from one thread at a time (the state's flow).
+ */
+class RowCache {
+    private var source: WatchDayResponse? = null
+    private var now: Instant? = null
+    private var zone: ZoneId? = null
+    private val rows = java.util.IdentityHashMap<DayTask, RowUi>()
+
+    /**
+     * Keeps the rows while [view] (the core's view the prediction starts from: a new one brings
+     * new entries anyway), [now] and [zone] are the same; clears them otherwise, which also
+     * bounds the cache to one core view and the edits made on it.
+     */
+    fun reset(view: WatchDayResponse, now: Instant, zone: ZoneId) {
+        if (source !== view || this.now != now || this.zone != zone) {
+            rows.clear()
+            source = view
+            this.now = now
+            this.zone = zone
+        }
+    }
+
+    internal fun get(t: DayTask): RowUi? = rows[t]
+
+    internal fun put(t: DayTask, row: RowUi) {
+        rows[t] = row
+    }
 }
 
 /** The local date of a proto date. */
