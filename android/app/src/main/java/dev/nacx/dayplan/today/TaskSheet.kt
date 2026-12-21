@@ -97,6 +97,8 @@ fun TaskSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        // The app's surface, not Material's tinted container (tokens.css has no tint).
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.testTag(TodayTags.SHEET),
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(bottom = 12.dp)) {
@@ -225,6 +227,14 @@ private fun PriorityChoice(current: Priority, onPriority: (Priority) -> Unit) {
                 selected = current == p,
                 onClick = { onPriority(p) },
                 shape = SegmentedButtonDefaults.itemShape(i, all.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                    activeContentColor = MaterialTheme.colorScheme.onSurface,
+                    activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
                 icon = {},
                 modifier = Modifier.testTag(TodayTags.sheetPriority(p)),
             ) {
