@@ -251,21 +251,40 @@ fun topResumedPackage(): String? {
 object SystemUi {
     private val automation get() = InstrumentationRegistry.getInstrumentation().uiAutomation
 
+    private const val FLAGS = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+        AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+
+    /** Every window's root: interactive windows (the shade, dialogs) need the flags set first. */
     private fun roots(): List<AccessibilityNodeInfo> {
         val info = automation.serviceInfo
-        if (info.flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS == 0) {
-            info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        if (info.flags and FLAGS != FLAGS) {
+            info.flags = info.flags or FLAGS
             automation.serviceInfo = info
+            Thread.sleep(300) // the new flags reach the window cache
         }
         return automation.windows.mapNotNull { it.root } + listOfNotNull(automation.rootInActiveWindow)
     }
 
+    /** [root] and every node under it. */
+    private fun tree(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
+        yield(root)
+        for (i in 0 until root.childCount) root.getChild(i)?.let { yieldAll(tree(it)) }
+    }
+
+    private fun label(n: AccessibilityNodeInfo): String = listOfNotNull(n.text, n.contentDescription).joinToString(" ")
+
     private fun byId(vararg ids: String): AccessibilityNodeInfo? =
         roots().firstNotNullOfOrNull { r -> ids.firstNotNullOfOrNull { r.findAccessibilityNodeInfosByViewId(it).firstOrNull() } }
 
-    private fun byText(text: String, inPackage: (String) -> Boolean): AccessibilityNodeInfo? =
-        roots().filter { inPackage(it.packageName?.toString().orEmpty()) }
-            .firstNotNullOfOrNull { r -> r.findAccessibilityNodeInfosByText(text).firstOrNull { it.text?.toString() == text } }
+    /** The first node outside the app whose text or description contains [text] (case-insensitive). */
+    private fun byText(text: String): AccessibilityNodeInfo? =
+        roots().filter { it.packageName?.toString() != context.packageName }
+            .firstNotNullOfOrNull { r -> tree(r).firstOrNull { label(it).contains(text, ignoreCase = true) } }
+
+    /** What the system UI holds, for a failure message: each window's package and its labelled nodes. */
+    private fun dump(): String = roots().joinToString("\n") { r ->
+        "${r.packageName}: " + tree(r).map { label(it) }.filter { it.isNotBlank() }.take(40).joinToString(" | ")
+    }
 
     private fun click(node: AccessibilityNodeInfo): Boolean {
         var n: AccessibilityNodeInfo? = node
@@ -290,14 +309,19 @@ object SystemUi {
 
     /** Opens the shade and taps the notification titled [title], as a user does; the shade is closed after. */
     fun tapNotification(title: String) {
+        roots() // the flags first, so the shade's window is reported
         shell("cmd statusbar expand-notifications")
         try {
             var node: AccessibilityNodeInfo? = null
-            waitUntil("the notification \"$title\" in the shade", 10_000) {
-                node = byText(title) { it.contains("systemui") }
-                node != null
+            val deadline = System.currentTimeMillis() + 10_000
+            while (node == null) {
+                if (System.currentTimeMillis() > deadline) {
+                    throw AssertionError("the notification \"$title\" isn't in the shade's accessibility tree within 10 s; it holds:\n${dump()}")
+                }
+                Thread.sleep(200)
+                node = byText(title)
             }
-            if (!click(node!!)) throw AssertionError("couldn't tap the notification \"$title\" in the shade")
+            if (!click(node)) throw AssertionError("couldn't tap the notification \"$title\" in the shade (no clickable ancestor)")
         } finally {
             Thread.sleep(500)
             shell("cmd statusbar collapse")
