@@ -102,6 +102,15 @@ object Glyphs {
     /** Back (16 grid). */
     val Back = glyph("back", "M10 3.5 5.5 8l4.5 4.5", viewport = 16f)
 
+    /** Delete: a bin (the prototype's, 14 grid). */
+    val Trash = glyph("trash", "M2.5 4h9M5.5 4V2.8h3V4M3.8 4l.6 7.6h5.2l.6-7.6")
+
+    /** The entry bar's plus (14 grid). */
+    val Plus = glyph("plus", "M7 2.5v9M2.5 7h9")
+
+    /** The entry bar's send arrow (14 grid). */
+    val Send = glyph("send", "M7 11.5v-9M3 6.5l4-4 4 4", stroke = 1.8f)
+
     /** A navigation row's chevron (16 grid). */
     val Forward = glyph("forward", "M6 3.5 10.5 8 6 12.5", viewport = 16f)
 

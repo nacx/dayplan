@@ -30,6 +30,8 @@ import dev.nacx.dayplan.proto.dayplan.v1.CompleteTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.SetCollapsedRequest
+import dev.nacx.dayplan.proto.dayplan.v1.SetPhaseRequest
+import dev.nacx.dayplan.proto.dayplan.v1.SetPriorityRequest
 import dev.nacx.dayplan.proto.dayplan.v1.StartTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.Task
 import dev.nacx.dayplan.proto.dayplan.v1.UncompleteTaskRequest
@@ -230,10 +232,34 @@ class TodayViewModel(
     }
 
     /** Sets task [id]'s [status] from the sheet; [note] is the sheet's note for a waiting status or Blocked. */
-    fun setStatus(id: String, status: Status, note: String? = null) {}
+    fun setStatus(id: String, status: Status, note: String? = null) {
+        val t = shownTask(id) ?: return
+        val from = t.phase.toStatus()
+        if (status == Status.DONE) {
+            edit(Edit.SetStatus(id, Status.DONE, predictedNote(from, Status.DONE, t.statusNote))) { p ->
+                p.completeTask(CompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+            }
+            return
+        }
+        // A waiting status or Blocked carries the sheet's note ("" for none); To do and In
+        // progress send none, so the core applies ADR 0025's default (a change clears it).
+        val explicit = if (status in NOTED) note.orEmpty() else null
+        edit(Edit.SetStatus(id, status, predictedNote(from, status, t.statusNote, explicit))) { p ->
+            val req = SetPhaseRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setPhase(status.toPhase())
+            if (explicit != null) req.setNote(explicit)
+            p.setPhase(req.build()).getOrThrow().revision
+        }
+    }
 
     /** Sets task [id]'s [priority]. */
-    fun setPriority(id: String, priority: Priority) {}
+    fun setPriority(id: String, priority: Priority) {
+        shownTask(id) ?: return
+        edit(Edit.SetPriority(id, priority)) { p ->
+            p.setPriority(
+                SetPriorityRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setPriority(priority.toProto()).build(),
+            ).getOrThrow().revision
+        }
+    }
 
     /** Deletes task [id] (and its subtasks), offering Undo. */
     fun delete(id: String) {}
@@ -278,6 +304,9 @@ class TodayViewModel(
 
         /** How long a task completed by a check tap stays while completed tasks are hidden (spec). */
         const val GRACE_MS = 2_000L
+
+        /** Statuses the sheet sets with a note. */
+        private val NOTED = setOf(Status.FEEDBACK, Status.REVIEW, Status.FOLLOW_UP, Status.BLOCKED)
 
         /** How long a "Couldn't save" notice shows. */
         const val FAILED_MS = 4_000L

@@ -17,6 +17,7 @@ package dev.nacx.dayplan.today
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,6 +132,20 @@ fun TodayScreen(
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
+    // The task whose action sheet is open; it closes when the task leaves the list.
+    var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val sheetRow = (state as? TodayUiState.Ready)?.rows?.firstOrNull { it.id == sheetFor }
+    val gone = sheetFor != null && state is TodayUiState.Ready && sheetRow == null
+    LaunchedEffect(gone) { if (gone) sheetFor = null }
+    if (sheetRow != null) {
+        TaskSheet(
+            row = sheetRow,
+            onStatus = { s, note -> sheetFor = null; actions.setStatus(sheetRow.id, s, note) },
+            onPriority = { p -> sheetFor = null; actions.setPriority(sheetRow.id, p) },
+            onDelete = { sheetFor = null; actions.delete(sheetRow.id) },
+            onDismiss = { sheetFor = null },
+        )
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
             when (state) {
@@ -143,7 +163,7 @@ fun TodayScreen(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
                         )
                     } else {
-                        TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, Modifier.weight(1f, fill = false))
+                        TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, Modifier.weight(1f, fill = false))
                     }
                     Spacer(Modifier.weight(1f))
                     state.notice?.let { NoticeBar(it, actions) }
@@ -260,6 +280,7 @@ private fun TaskList(
     listState: LazyListState,
     onToggleCollapsed: (String) -> Unit,
     actions: EditActions,
+    onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -272,7 +293,7 @@ private fun TaskList(
     ) {
         itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-            TaskRow(row, onToggleCollapsed, actions)
+            TaskRow(row, onToggleCollapsed, actions, onOpen)
         }
         if (omitted > 0) {
             item(key = "omitted") {
@@ -289,17 +310,25 @@ private fun TaskList(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: EditActions) {
+private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: EditActions, onOpen: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val extras = MaterialTheme.extras
     val done = row.status == Status.DONE
     val description = rowDescription(row)
+    val editLabel = stringResource(R.string.edit_task)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             // One TalkBack item per row: its texts (title, tag, note, cadence, reminder) and this
             // description of what the glyphs show. The chevron stays its own control.
             .semantics(mergeDescendants = true) { contentDescription = description }
+            // A tap or a long-press opens the task's action sheet (android-editing).
+            .combinedClickable(
+                onClickLabel = editLabel,
+                onLongClickLabel = editLabel,
+                onLongClick = { onOpen(row.id) },
+                onClick = { onOpen(row.id) },
+            )
             .defaultMinSize(minHeight = 52.dp)
             .padding(start = if (row.depth == 0) 0.dp else 32.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -448,7 +477,7 @@ internal fun StatusCheck(status: Status) {
 }
 
 @Composable
-private fun PriorityDot(priority: Priority) {
+internal fun PriorityDot(priority: Priority) {
     val extras = MaterialTheme.extras
     val dot = Modifier.size(9.dp)
     when (priority) {
