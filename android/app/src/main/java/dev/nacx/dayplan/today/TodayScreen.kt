@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -184,7 +185,13 @@ fun TodayScreen(
         }
     }
     // Leaving the foreground ends the delete's Undo (spec).
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { actions.background() }
+    // It also drops the entry bar's focus, so coming back never opens the keyboard by itself
+    // (android-alarms AC-15): it opens only when the user taps the field.
+    val focus = LocalFocusManager.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        actions.background()
+        focus.clearFocus(force = true)
+    }
     // The task whose action sheet is open; it closes when the task leaves the list.
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
     val sheetRow = (state as? TodayUiState.Ready)?.rows?.firstOrNull { it.id == sheetFor }
