@@ -814,3 +814,27 @@ func UndoAt(t testing.TB, c dayplanv1connect.PlannerServiceClient, client string
 	}
 	return res
 }
+
+// WatchDayOn opens a WatchDay stream for the view of day (nil: the local today, following the
+// rollover), bounded by a timeout like WatchDay. The first Next is the current view; an error the
+// server returns for the request (e.g. an impossible day) shows on the first Next's Err.
+func WatchDayOn(t testing.TB, c dayplanv1connect.PlannerServiceClient, day *date.Date) *DayWatcher {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	stream, err := c.WatchDay(ctx, connect.NewRequest(&dayplanv1.WatchDayRequest{Day: day}))
+	if err != nil {
+		t.Fatalf("WatchDay(%s): %v", DayKey(day), err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	return &DayWatcher{stream: stream}
+}
+
+// Err receives the next view and returns the stream's error instead of failing the test: nil when
+// a view arrived.
+func (w *DayWatcher) Err() error {
+	if w.stream.Receive() {
+		return nil
+	}
+	return w.stream.Err()
+}

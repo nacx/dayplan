@@ -588,6 +588,12 @@ func (s *Service) MoveTask(ctx context.Context, cmd MoveTask) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	return s.moveLocked(ctx, old, cmd)
+}
+
+// moveLocked places old as cmd says (see MoveTask), after MoveTask's stateless checks; DropTask
+// shares it. Must be called with mu held.
+func (s *Service) moveLocked(ctx context.Context, old domain.Task, cmd MoveTask) (Result, error) {
 	parent, day, err := s.moveTarget(old, cmd)
 	if err != nil {
 		return Result{}, err

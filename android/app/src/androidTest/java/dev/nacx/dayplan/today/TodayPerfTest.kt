@@ -36,7 +36,7 @@ import dev.nacx.dayplan.screenText
 import dev.nacx.dayplan.setNotes
 import dev.nacx.dayplan.shell.MainActivity
 import dev.nacx.dayplan.shell
-import dev.nacx.dayplan.showsDate
+import dev.nacx.dayplan.namesToday
 import dev.nacx.dayplan.watchDayFirst
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
@@ -104,7 +104,7 @@ class TodayPerfTest {
                 val deadline = System.nanoTime() + 15_000_000_000L
                 while (rowsAt == 0L && System.nanoTime() < deadline) {
                     val now = System.nanoTime()
-                    if (dateAt == 0L && showsDate(compose.screenText())) dateAt = now
+                    if (dateAt == 0L && namesToday(compose.screenText())) dateAt = now
                     if (compose.onAllNodes(anyRow, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) rowsAt = now
                 }
                 assertTrue("no rows within 15 s", rowsAt != 0L && dateAt != 0L)

@@ -81,7 +81,7 @@ Each seam has one implementation today; the interface exists because a second is
 | Core → persistence | `core.Store` (incl. the sync outbox and `Merge`) | SQLite, sync-capable (ADR 0032, 0033) | remote store |
 | Core → consumers (push) | `Planner.Subscribe` → `ChangeEvent` | streamed by `WatchChanges` | same |
 | Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |
-| Core → consumers (screen view) | `Planner.WatchDay` → the local day's view ([ADR 0039](adr/0039-android-day-views-and-zone.md)) | streamed by `WatchDay`; read by the Android Today screen | same |
+| Core → consumers (screen view) | `Planner.WatchDay` → the view of a day, today by default ([ADR 0039](adr/0039-android-day-views-and-zone.md), [0043](adr/0043-android-gestures-drops-and-day-views.md)) | streamed by `WatchDay`; read by the Android Today screen | same |
 | Core → consumers (due reminders) | `Planner.WatchReminders` → `DueReminder` | streamed by `WatchReminders`; read by `notify` | same |
 | Core → consumers (derived value) | `Planner.WatchNextReminder` → the earliest active reminder | streamed by `WatchNextReminder` | Android's one wake-up ([ADR 0042](adr/0042-android-reminder-delivery.md)) |
 | Core → sync client (late-reminder hold) | `core.Syncer` (`Paired`, `Attempt`), bound with `Service.UseSyncer` | `syncclient.Client` ([ADR 0037](adr/0037-late-reminder-hold.md)) | fakes in tests |

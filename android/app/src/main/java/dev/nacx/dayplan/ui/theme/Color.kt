@@ -76,6 +76,9 @@ data class DayplanColors(
     val syncOk: Color,
     /** The in-place confirm's background (--error-bg). */
     val errorBg: Color,
+    /** A row swiped right for Done: its layer, and the icon and label on it (phone only; ≥ 4.5:1 in both themes). */
+    val swipeDone: Color = syncOk,
+    val onSwipeDone: Color = Color.White,
 )
 
 /** The light extra colors (tokens.css `:root`). */
@@ -90,6 +93,9 @@ val LightExtras = DayplanColors(
     faint = Color(0xFFA1A1AA),
     syncOk = Color(0xFF3F8F5A),
     errorBg = Color(0x14C4322B),
+    // --sync-ok darkened so white text reads at 5.05:1 (white on --sync-ok is 3.97:1).
+    swipeDone = Color(0xFF2E7D4F),
+    onSwipeDone = Color(0xFFFFFFFF),
 )
 
 /** The dark extra colors (tokens.css `[data-theme="dark"]`). */
@@ -104,4 +110,7 @@ val DarkExtras = DayplanColors(
     faint = Color(0xFF55555C),
     syncOk = Color(0xFF6CC08B),
     errorBg = Color(0x1FFF6B61),
+    // Dark text on --sync-ok: 8.37:1.
+    swipeDone = Color(0xFF6CC08B),
+    onSwipeDone = Color(0xFF141416),
 )

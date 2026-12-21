@@ -298,7 +298,7 @@ Material's stock parts so it reads as an Android app:
   To do → In progress → Done, Done → the status it was completed from, a waiting status or
   Blocked → In progress. With completed tasks hidden, a task just ticked stays for 2 s, and a
   second tap takes it back.
-- **Action sheet.** A tap or a long-press elsewhere on a row opens a bottom sheet: the title, the
+- **Action sheet.** A tap elsewhere on a row (or a long-press released without moving) opens a bottom sheet: the title, the
   seven statuses (glyph, name, a tick on the current one; a waiting status or Blocked first shows
   an optional note line, pre-filled), a segmented None / Low / Medium / High priority for top-level
   tasks, and a red Delete row at the end. A choice closes it; back, a tap outside or a swipe down
@@ -308,3 +308,27 @@ Material's stock parts so it reads as an Android app:
   save: …", "Can't undo: changed on another device"). With TalkBack on, a notice stays until it is
   dismissed.
 
+## Android gestures
+
+The phone moves tasks and days with gestures (ADR 0043); every one has a TalkBack action.
+
+- **Days.** The header names the day shown: Today, Yesterday, Tomorrow, else the short weekday and
+  date ("Mon 22 Dec"). ‹ and › step a day, a "Today" pill appears away from today, and a sideways
+  swipe on the date row pages exactly one day (the date follows the finger, the list slides in).
+  The list itself never pages. Coming back to the app, or tapping a reminder, shows today. Other
+  days are live and editable; the New task bar adds to the day shown, and nothing carries over
+  into a day other than today.
+- **Drag.** A long-press lifts a row (a haptic tick); the rows stay still while the lifted block
+  floats under the finger and an accent line with a dot marks where it will land, indented in a
+  subtask list. Over a row's right part the row tints and a "Subtask of …" chip shows a nest. The
+  list scrolls near its edges. The phone sends the Mac's drop point and the core lands it with the
+  Mac's rule; a drop the list no longer fits shows "Couldn't move the task — the list changed".
+  Released without moving, it opens the action sheet; outside the list, nothing happens.
+- **Swipes.** A row swiped right past a third of its width toggles Done (green, ✓ Done or ↺ Not
+  done); swiped left it is deleted with the 8 s Undo (red, Delete). The icon pops at the threshold
+  with a haptic tick; a shorter swipe snaps back. A swipe starting at the screen edge is the
+  system's back gesture.
+- **TalkBack.** Each row offers Move up, Move down, Make subtask of “…”, Move out of “…”, Mark done
+  (or Mark not done) and Delete, only where they apply; the header's buttons are Previous day, Next
+  day and Today, and a day change is announced.
+- **Motion.** With Android's animations off, days, drops and swipes change at once.

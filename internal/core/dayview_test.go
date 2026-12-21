@@ -32,7 +32,7 @@ func firstView(t *testing.T, s *Service) DayView {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	select {
-	case v := <-s.WatchDay(ctx):
+	case v := <-s.WatchDay(ctx, domain.Day{}):
 		return v
 	case <-time.After(5 * time.Second):
 		t.Fatal("WatchDay sent no view")
@@ -236,7 +236,7 @@ func watchDays(t *testing.T, s *Service) <-chan DayView {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	return s.WatchDay(ctx)
+	return s.WatchDay(ctx, domain.Day{})
 }
 
 // nextView returns the next view on views.
@@ -369,13 +369,98 @@ func TestWatchDayRollover(t *testing.T) {
 	assertNoView(t, views, "after the rollover")
 }
 
+// watchDay returns a WatchDay stream of day, cancelled at the end of the test.
+func watchDay(t *testing.T, s *Service, day domain.Day) <-chan DayView {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	return s.WatchDay(ctx, day)
+}
+
+// Another day lists its own tasks and the tasks completed on it; nothing carries over into it.
+func TestDayViewOfAnotherDay(t *testing.T) {
+	yesterday := now.AddDate(0, 0, -1)
+	s := newService(t, newMemStore(
+		domain.Task{ID: uid(1), Day: today.AddDays(-3), Rank: "a"},                                                  // open, earlier
+		domain.Task{ID: uid(2), Day: today.AddDays(-1), Rank: "a"},                                                  // yesterday's own, open
+		domain.Task{ID: uid(3), Day: today.AddDays(-1), Rank: "b", Phase: domain.PhaseDone, CompletedAt: now},       // yesterday's, completed today
+		domain.Task{ID: uid(4), Day: today.AddDays(-3), Rank: "b", Phase: domain.PhaseDone, CompletedAt: yesterday}, // completed yesterday
+		domain.Task{ID: uid(5), Day: today, Rank: "a"},                                                              // today's
+		domain.Task{ID: uid(6), Day: today.AddDays(1), Rank: "a"},                                                   // tomorrow's
+		domain.Task{ID: uid(61), ParentID: uid(6), Day: today.AddDays(1), Rank: "a"},                                // its subtask
+	))
+	for _, tt := range []struct {
+		name string
+		day  domain.Day
+		want []domain.ID
+	}{
+		{"yesterday", today.AddDays(-1), []domain.ID{uid(4), uid(2), uid(3)}},
+		{"tomorrow", today.AddDays(1), []domain.ID{uid(6)}},
+		{"a week ahead", today.AddDays(7), nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			v := nextView(t, watchDay(t, s, tt.day), "on watch")
+			if v.Day != tt.day {
+				t.Errorf("day = %v, want %v", v.Day, tt.day)
+			}
+			if got := dayIDs(v.Tasks); !slices.Equal(got, tt.want) {
+				t.Fatalf("tasks = %v, want %v", got, tt.want)
+			}
+			for _, tk := range v.Tasks {
+				if tk.CarriedOver {
+					t.Errorf("%s carried over in the view of %v", tk.Task.ID, tt.day)
+				}
+				for _, sub := range tk.Subtasks {
+					if sub.CarriedOver {
+						t.Errorf("subtask %s carried over in the view of %v", sub.Task.ID, tt.day)
+					}
+				}
+			}
+		})
+	}
+	// The zero day is today, with carry-over.
+	v := nextView(t, watchDay(t, s, domain.Day{}), "today")
+	if got, want := dayIDs(v.Tasks), []domain.ID{uid(1), uid(2), uid(3), uid(5)}; !slices.Equal(got, want) {
+		t.Fatalf("today: tasks = %v, want %v", got, want)
+	}
+}
+
+// A fixed day keeps its day across midnight but is rebuilt (today decides carry-over), and changes
+// to it stream.
+func TestWatchDayFixedDay(t *testing.T) {
+	ctx := context.Background()
+	clock := testutil.NewSettable(now)
+	s, err := New(ctx, newMemStore(domain.Task{ID: uid(1), Day: today, Rank: "a"}), clock, WithDayCheck(time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tomorrow := today.AddDays(1)
+	views := watchDay(t, s, tomorrow)
+	if v := nextView(t, views, "on watch"); v.Day != tomorrow || len(v.Tasks) != 0 {
+		t.Fatalf("on watch: day %v, %d tasks; want %v, none", v.Day, len(v.Tasks), tomorrow)
+	}
+	// Another client adds a task for tomorrow: it streams.
+	if _, err := s.AddTask(ctx, AddTask{Client: "c2", ID: uid(2), Title: "later", Day: tomorrow}); err != nil {
+		t.Fatal(err)
+	}
+	if v := nextView(t, views, "after add"); !slices.Equal(dayIDs(v.Tasks), []domain.ID{uid(2)}) {
+		t.Fatalf("after add: tasks = %v, want [%s]", dayIDs(v.Tasks), uid(2))
+	}
+	// Midnight: tomorrow is now today, so today's open task carries into it.
+	clock.Set(now.AddDate(0, 0, 1))
+	v := nextView(t, views, "after midnight")
+	if v.Day != tomorrow || !slices.Equal(dayIDs(v.Tasks), []domain.ID{uid(1), uid(2)}) || !v.Tasks[0].CarriedOver {
+		t.Fatalf("after midnight: day %v, tasks %v; want %v with %s carried over first", v.Day, dayIDs(v.Tasks), tomorrow, uid(1))
+	}
+}
+
 // The day watcher runs while a pending count or a day view is watched, and stops when neither is.
 func TestDayWatcherServesBothStreams(t *testing.T) {
 	s := newService(t, newMemStore())
 	pctx, pcancel := context.WithCancel(context.Background())
 	dctx, dcancel := context.WithCancel(context.Background())
 	counts := s.WatchPendingCount(pctx)
-	views := s.WatchDay(dctx)
+	views := s.WatchDay(dctx, domain.Day{})
 	s.mu.Lock()
 	done := s.dayDone
 	s.mu.Unlock()
@@ -396,7 +481,7 @@ func TestDayWatcherServesBothStreams(t *testing.T) {
 	}
 }
 
-// BenchmarkDayView builds the view of a busy today: 10k tasks over a year, ~500 of them in
+// BenchmarkDayView builds the view of a busy today (and of tomorrow): 10k tasks over a year, ~500 of them in
 // today's view (carried over included), 100 with 10k-character notes, and 200 links.
 func BenchmarkDayView(b *testing.B) {
 	ts := make([]domain.Task, 0, 10_000)
@@ -432,11 +517,18 @@ func BenchmarkDayView(b *testing.B) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if n := len(s.dayView(today).Tasks); n < 450 || n > 550 {
+	if n := len(s.dayView(today, today).Tasks); n < 450 || n > 550 {
 		b.Fatalf("today's view has %d tasks, want ~500", n)
 	}
-	b.ResetTimer()
-	for b.Loop() {
-		s.dayView(today)
-	}
+	b.Run("today", func(b *testing.B) {
+		for b.Loop() {
+			s.dayView(today, today)
+		}
+	})
+	// Another day (android-gestures): its own tasks only, no carry-over.
+	b.Run("tomorrow", func(b *testing.B) {
+		for b.Loop() {
+			s.dayView(today.AddDays(1), today)
+		}
+	})
 }

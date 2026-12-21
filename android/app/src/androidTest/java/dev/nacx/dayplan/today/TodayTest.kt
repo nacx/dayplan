@@ -45,7 +45,7 @@ import dev.nacx.dayplan.setPhase
 import dev.nacx.dayplan.setRecurrence
 import dev.nacx.dayplan.setReminder
 import dev.nacx.dayplan.shell.MainActivity
-import dev.nacx.dayplan.showsDate
+import dev.nacx.dayplan.namesToday
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -103,7 +103,8 @@ class TodayTest {
         }
         showToday {
             compose.waitForCounts(4, 1, 2)
-            assertTrue("the heading isn't today's date: \"${compose.screenText()}\"", showsDate(compose.screenText()))
+            // android-gestures AC-1: the header names the day ("Today"), no longer its calendar date.
+            assertTrue("the heading doesn't name today: \"${compose.screenText()}\"", namesToday(compose.screenText()))
         }
     }
 
@@ -520,7 +521,7 @@ class TodayTest {
                 assertTrue("a progress indicator shows", compose.onAllNodes(progress, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
                 val text = compose.screenText()
                 val rows = compose.shows("Task 1")
-                if (showsDate(text)) dateSeen = true
+                if (namesToday(text)) dateSeen = true
                 assertFalse("the list shows before the header date: \"$text\"", rows && !dateSeen)
                 rows
             }

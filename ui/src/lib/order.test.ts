@@ -15,6 +15,8 @@
  */
 
 import { create } from "@bufbuild/protobuf";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Date as PbDate } from "../gen/google/type/date_pb";
@@ -936,5 +938,123 @@ describe("planAppend", () => {
 
   it("returns null when the task is already last on the day", () => {
     expect(planAppend("B", viewDay, byDay([a, b]))).toBeNull();
+  });
+});
+
+/** A visible row of the shared fixtures' row-reading cases. */
+interface RowFixture {
+  id: string;
+  day?: number;
+  parent?: string;
+  done?: boolean;
+  pinned?: boolean;
+}
+
+/** A keyboardDrop case of the shared fixtures. */
+interface StepCase {
+  name: string;
+  rows: RowFixture[];
+  move: string;
+  up: boolean;
+  want: Drop | null;
+}
+
+/** A dragDrop case of the shared fixtures. */
+interface DragCase {
+  name: string;
+  rows: RowFixture[];
+  move: string;
+  row: string;
+  edge: "top" | "bottom" | "child";
+  want: { drop: Drop; line: { id: string; edge: string } } | null;
+}
+
+/** The fixture rows as tree rows, with mayNest over them (pinned = has subtasks or repeats). */
+function fixtureRows(fs: RowFixture[]) {
+  const ts = fs.map((f) =>
+    f.parent ? sub(f.id, "1", f.parent, f.day ?? 0, f.done) : task(f.id, "1", f.day ?? 0, f.done),
+  );
+  const visible: Row[] = ts.map((t) => ({ task: t, depth: t.parentId ? 1 : 0, context: false }));
+  const nestable = (id: string) => (parent: string) =>
+    mayNest(
+      ts.find((t) => t.id === id)!,
+      ts.find((t) => t.id === parent),
+      !!fs.find((f) => f.id === id)?.pinned,
+    );
+  return { visible, nestable };
+}
+
+/** A case of the shared drop fixtures (test/fixtures/drops.json, ADR 0043). */
+interface DropCase {
+  name: string;
+  coreOnly?: boolean;
+  tasks: {
+    id: string;
+    rank: string;
+    day?: number;
+    done?: boolean;
+    completed?: number;
+    parent?: string;
+  }[];
+  move: string;
+  drop: Drop;
+  want: string[] | "noop" | "refused";
+}
+
+describe("shared drop fixtures (the core's DropTask reads them too)", () => {
+  const {
+    planMove: cases,
+    keyboardDrop: steps,
+    dragDrop: drags,
+  } = JSON.parse(
+    // Vitest runs from ui/.
+    readFileSync(resolve(process.cwd(), "../test/fixtures/drops.json"), "utf8"),
+  ) as { planMove: DropCase[]; keyboardDrop: StepCase[]; dragDrop: DragCase[] };
+
+  it.each(cases.filter((c) => !c.coreOnly).map((c) => [c.name, c] as const))("%s", (_, c) => {
+    const all = c.tasks.map((f) =>
+      f.parent
+        ? sub(f.id, f.rank, f.parent, f.day ?? 0, f.done)
+        : task(f.id, f.rank, f.day ?? 0, f.done),
+    );
+    // The view of the viewed day (TaskStore #topOf): its own tasks, the unfinished ones of
+    // earlier days and the ones completed on it.
+    const shown = c.tasks.filter((f) => {
+      if (f.parent) return false;
+      const day = f.day ?? 0;
+      return f.done ? day === 0 || (f.completed ?? day) === 0 : day <= 0;
+    });
+    const view = sorted(all.filter((t) => shown.some((f) => f.id === t.id)));
+    const target = planMove(view, c.move, c.drop, viewDay, byDay(all), kids(all));
+    if (c.want === "noop" || c.want === "refused") {
+      expect(target === null || target.rank === "").toBe(true);
+      return;
+    }
+    expect(target).not.toBeNull();
+    const { rank, day, parent } = target!;
+    expect(rank).not.toBe("");
+    const moved = all.map((t) =>
+      t.id === c.move ? create(TaskSchema, { ...t, day, rank, parentId: parent }) : t,
+    );
+    const carried = moved.map((t) =>
+      t.parentId === c.move ? create(TaskSchema, { ...t, day }) : t,
+    );
+    expect(tree(carried)).toEqual(c.want);
+  });
+
+  it.each(steps.map((c) => [c.name, c] as const))("keyboardDrop: %s", (_, c) => {
+    const { visible } = fixtureRows(c.rows);
+    expect(keyboardDrop(visible, c.move, c.up ? "up" : "down", viewDay)).toEqual(c.want);
+  });
+
+  it.each(drags.map((c) => [c.name, c] as const))("dragDrop: %s", (_, c) => {
+    const { visible, nestable } = fixtureRows(c.rows);
+    const read = dragDrop(
+      visible,
+      c.move,
+      { type: "row", id: c.row, edge: c.edge },
+      nestable(c.move),
+    );
+    expect(read).toEqual(c.want);
   });
 });

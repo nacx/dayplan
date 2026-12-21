@@ -92,6 +92,61 @@ class PredictTest {
     }
 
     @Test
+    fun aDropPredictsItsOrderForTheNextFrame() {
+        val today = java.time.LocalDate.of(2026, 12, 2)
+        fun date(d: java.time.LocalDate) = com.google.type.Date.newBuilder().setYear(d.year).setMonth(d.monthValue).setDay(d.dayOfMonth).build()
+        fun on(t: Task, d: java.time.LocalDate) = t.toBuilder().setDay(date(d)).build()
+        fun carried(t: Task) = DayTask.newBuilder().setTask(on(t, today.minusDays(1))).setCarriedOver(true).build()
+        fun own(t: Task, vararg subs: Task) = day(on(t, today), *subs.map { on(it, today) }.toTypedArray())
+        val v = WatchDayResponse.newBuilder().setDay(date(today)).addAllTasks(
+            listOf(carried(task("X")), own(task("A")), own(task("P"), task("S1", parent = "P"), task("S2", parent = "P")), own(task("B"))),
+        ).build()
+        fun move(id: String, drop: Drop) = predictDrop(v, Edit.Move(id, drop, today))
+        // Between two own rows.
+        assertEquals(listOf("X", "P", "S1", "S2", "A", "B"), move("A", Drop(above = "P", below = "B", parent = "")).ids())
+        // A carried-over task dropped among today's own takes today (no longer carried).
+        val adopted = move("X", Drop(above = "A", below = "P", parent = ""))
+        assertEquals(listOf("A", "X", "P", "S1", "S2", "B"), adopted.ids())
+        assertEquals(false, adopted.tasksList[1].carriedOver)
+        assertEquals(date(today), adopted.task("X").day)
+        // A task of the day dropped into the carried block is first among the day's own.
+        assertEquals(listOf("X", "B", "A", "P", "S1", "S2"), move("B", Drop(below = "X", parent = "")).ids())
+        // A parent moves as one block.
+        assertEquals(listOf("X", "A", "B", "P", "S1", "S2"), move("P", Drop(above = "B", parent = "")).ids())
+        // Under a parent: between siblings, and last (make child).
+        assertEquals(listOf("X", "P", "S1", "A", "S2", "B"), move("A", Drop(above = "S1", below = "S2", parent = "P")).ids())
+        assertEquals("P", move("B", Drop(parent = "P")).task("B").parentId)
+        assertEquals(listOf("X", "A", "P", "S1", "S2", "B"), move("B", Drop(parent = "P")).ids())
+        // Out of the parent, right after its block.
+        val out = move("S1", Drop(above = "P", below = "B", parent = ""))
+        assertEquals(listOf("X", "A", "P", "S2", "S1", "B"), out.ids())
+        assertEquals("", out.task("S1").parentId)
+        // A row the view lacks: nothing moves.
+        assertEquals(v.ids(), move("gone", Drop(above = "A", parent = "")).ids())
+        // predict applies it too, in its own day's view only.
+        assertEquals(listOf("X", "P", "S1", "S2", "A", "B"), predict(v, listOf(Edit.Move("A", Drop(above = "P", below = "B", parent = ""), today))).ids())
+        assertEquals(v.ids(), predict(v, listOf(Edit.Move("A", Drop(above = "P", below = "B", parent = ""), today.plusDays(1)))).ids())
+    }
+
+    @Test
+    fun addsRestoresAndMovesShowOnlyInTheirOwnDaysView() {
+        val d1 = java.time.LocalDate.of(2026, 12, 1)
+        val d2 = d1.plusDays(1)
+        val on = { d: java.time.LocalDate, v: WatchDayResponse ->
+            v.toBuilder().setDay(com.google.type.Date.newBuilder().setYear(d.year).setMonth(d.monthValue).setDay(d.dayOfMonth)).build()
+        }
+        val v = view(day(task("a")), day(task("p")))
+        val p = v.getTasks(1)
+        val gone = on(d1, predict(v, listOf(Edit.Delete("p", p, 1, d1))))
+        // Today's pending add and undone delete stay off tomorrow's view, and show on today's.
+        val edits = listOf(Edit.Add("n", "new", d1), Edit.Restore("p", p, 1, d1))
+        assertEquals(listOf("a"), predict(on(d2, gone), edits).ids())
+        assertEquals(listOf("a", "p", "n"), predict(gone, edits).ids())
+        // Edits without a day (android-editing's) apply to any view.
+        assertEquals(listOf("a", "p"), predict(on(d2, gone), listOf(Edit.Restore("p", p, 1))).ids())
+    }
+
+    @Test
     fun restorePutsTheSnapshotBackInPlace() {
         val v = view(day(task("a")), day(task("p"), task("s1", parent = "p"), task("s2", parent = "p")), day(task("z")))
         val p = v.getTasks(1)

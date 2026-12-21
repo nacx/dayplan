@@ -21,7 +21,8 @@ holds), amends [0011](0011-api-pagination-and-intent-rpcs.md) and
 [0014](0014-optimistic-overlay-client-ids.md) (how a view stream is bounded; a view preference's
 rollback) and [0038](0038-android-composition-and-build.md) (`Open` takes the zone); refined by
 [0041](0041-android-editing-and-targeted-undo.md) (the overlay is an ordered list of pending edits
-sent by one serial writer)
+sent by one serial writer); amended by [0043](0043-android-gestures-drops-and-day-views.md):
+`WatchDayRequest.day` selects the day, and nothing carries into a day other than today
 
 **Context.** The Android Today screen shows one day as the desktop does: today's tasks, unfinished
 ones carried over from any earlier day and ones completed today, in core order, with every subtask's

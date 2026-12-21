@@ -9,4 +9,27 @@ package dev.nacx.dayplan.proto.dayplan.v1;
 public interface WatchDayRequestOrBuilder extends
     // @@protoc_insertion_point(interface_extends:dayplan.v1.WatchDayRequest)
     com.google.protobuf.MessageLiteOrBuilder {
+
+  /**
+   * <pre>
+   * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+   * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+   * INVALID_ARGUMENT.
+   * </pre>
+   *
+   * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+   * @return Whether the day field is set.
+   */
+  boolean hasDay();
+  /**
+   * <pre>
+   * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+   * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+   * INVALID_ARGUMENT.
+   * </pre>
+   *
+   * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+   * @return The day.
+   */
+  com.google.type.Date getDay();
 }

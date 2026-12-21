@@ -98,7 +98,8 @@ public  final class DayTask extends
   private boolean carriedOver_;
   /**
    * <pre>
-   * Planned for a day before the view's day; the same as its parent's on a subtask.
+   * Planned for a day before the view's day, in today's view (always false in the view of any
+   * other day); the same as its parent's on a subtask.
    * </pre>
    *
    * <code>bool carried_over = 2 [json_name = "carriedOver"];</code>
@@ -110,7 +111,8 @@ public  final class DayTask extends
   }
   /**
    * <pre>
-   * Planned for a day before the view's day; the same as its parent's on a subtask.
+   * Planned for a day before the view's day, in today's view (always false in the view of any
+   * other day); the same as its parent's on a subtask.
    * </pre>
    *
    * <code>bool carried_over = 2 [json_name = "carriedOver"];</code>
@@ -122,7 +124,8 @@ public  final class DayTask extends
   }
   /**
    * <pre>
-   * Planned for a day before the view's day; the same as its parent's on a subtask.
+   * Planned for a day before the view's day, in today's view (always false in the view of any
+   * other day); the same as its parent's on a subtask.
    * </pre>
    *
    * <code>bool carried_over = 2 [json_name = "carriedOver"];</code>
@@ -537,7 +540,8 @@ public  final class DayTask extends
 
     /**
      * <pre>
-     * Planned for a day before the view's day; the same as its parent's on a subtask.
+     * Planned for a day before the view's day, in today's view (always false in the view of any
+     * other day); the same as its parent's on a subtask.
      * </pre>
      *
      * <code>bool carried_over = 2 [json_name = "carriedOver"];</code>
@@ -549,7 +553,8 @@ public  final class DayTask extends
     }
     /**
      * <pre>
-     * Planned for a day before the view's day; the same as its parent's on a subtask.
+     * Planned for a day before the view's day, in today's view (always false in the view of any
+     * other day); the same as its parent's on a subtask.
      * </pre>
      *
      * <code>bool carried_over = 2 [json_name = "carriedOver"];</code>
@@ -563,7 +568,8 @@ public  final class DayTask extends
     }
     /**
      * <pre>
-     * Planned for a day before the view's day; the same as its parent's on a subtask.
+     * Planned for a day before the view's day, in today's view (always false in the view of any
+     * other day); the same as its parent's on a subtask.
      * </pre>
      *
      * <code>bool carried_over = 2 [json_name = "carriedOver"];</code>

@@ -870,6 +870,107 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.CompleteTaskResponse'
+  /v1/tasks/{taskId}:drop:
+    post:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: DropTask
+      description: |-
+        DropTask places a task where a person dropped it in the view of day: at the drop point
+         between the visible rows above_task_id and below_task_id (either empty at a list end), in the
+         subtask list of parent_task_id (empty: the top level). The core reads the drop with the
+         landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+         next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+         task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+         among rows of its own other day keeps that day; at the top level a completed task never
+         changes day (under a parent a task takes the parent's day); hidden
+         tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+         it lands right after above_task_id, else right before below_task_id, else last (no row named:
+         the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+         one undo step; like MoveTask it doesn't change the parent's collapsed flag. Dropping a task
+         where it already is changes nothing: no undo step, unchanged revision.
+         Errors: INVALID_ARGUMENT for a malformed request (bad UUID, client id or date, a row or
+         parent equal to the task, a row equal to the parent, equal above and below rows, no row and
+         no parent); NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when the drop no
+         longer fits the stored state: the task is not in the view of day; a named row or the parent
+         is unknown, deleted or not in the view of day; a named row isn't in the drop's list (a
+         top-level row of the view at the top level, a subtask of the parent under a parent); the
+         parent is a subtask, done (unless the task is already its subtask) or the task's own
+         subtask; the task has subtasks or repeats and would go under a parent; or the neighbour
+         ranks are equal (a tie, which a refresh does not fix until ranks are rebalanced). Otherwise a
+         client seeing FAILED_PRECONDITION should show the latest view.
+      operationId: dayplan.v1.PlannerService.DropTask
+      parameters:
+        - name: taskId
+          in: path
+          description: 'Task to place (UUID): a top-level task or a subtask shown in the view of day.'
+          required: true
+          schema:
+            type: string
+            title: task_id
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  title: client_id
+                  maxLength: 64
+                  minLength: 1
+                  description: Client issuing the command; scopes its undo history.
+                day:
+                  title: day
+                  description: |
+                    Day of the view the drop happened in; decides carry-over and the day an open task takes.
+                     An impossible date (e.g. February 30) is INVALID_ARGUMENT.
+                    drop_task.day.valid // day must have year 1..9999, month 1..12 and day 1..31
+                  $ref: '#/components/schemas/google.type.Date'
+                aboveTaskId:
+                  type: string
+                  title: above_task_id
+                  format: uuid
+                  description: |-
+                    Optional visible row (UUID) right above the drop point; empty at the start of the list (or
+                     of the parent's subtasks).
+                belowTaskId:
+                  type: string
+                  title: below_task_id
+                  format: uuid
+                  description: |-
+                    Optional visible row (UUID) right below the drop point; empty at the end of the list (or of
+                     the parent's subtasks).
+                parentTaskId:
+                  type: string
+                  title: parent_task_id
+                  format: uuid
+                  description: 'Parent (UUID) whose subtask list the drop point is in; empty: the top level.'
+              title: DropTaskRequest
+              required:
+                - day
+              additionalProperties: false
+              description: |
+                DropTaskRequest places a task at a drop point of a day view.
+                drop_task.point // a drop names a row above or below it, or a parent
+                drop_task.row_not_parent // above_task_id and below_task_id must differ from parent_task_id
+                drop_task.rows_distinct // above_task_id and below_task_id must differ
+                drop_task.rows_not_self // above_task_id, below_task_id and parent_task_id must differ from task_id
+        required: true
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.DropTaskResponse'
   /v1/tasks/{taskId}:link:
     post:
       tags:
@@ -2035,7 +2136,9 @@ components:
         carriedOver:
           type: boolean
           title: carried_over
-          description: Planned for a day before the view's day; the same as its parent's on a subtask.
+          description: |-
+            Planned for a day before the view's day, in today's view (always false in the view of any
+             other day); the same as its parent's on a subtask.
         blockedByPrerequisite:
           type: boolean
           title: blocked_by_prerequisite
@@ -2120,6 +2223,89 @@ components:
       title: DiscoveredWorker
       additionalProperties: false
       description: DiscoveredWorker is a sync worker advertised on the local network.
+    dayplan.v1.DropTaskRequest:
+      type: object
+      properties:
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 64
+          minLength: 1
+          description: Client issuing the command; scopes its undo history.
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: 'Task to place (UUID): a top-level task or a subtask shown in the view of day.'
+        day:
+          title: day
+          description: |
+            Day of the view the drop happened in; decides carry-over and the day an open task takes.
+             An impossible date (e.g. February 30) is INVALID_ARGUMENT.
+            drop_task.day.valid // day must have year 1..9999, month 1..12 and day 1..31
+          $ref: '#/components/schemas/google.type.Date'
+        aboveTaskId:
+          type: string
+          title: above_task_id
+          format: uuid
+          description: |-
+            Optional visible row (UUID) right above the drop point; empty at the start of the list (or
+             of the parent's subtasks).
+        belowTaskId:
+          type: string
+          title: below_task_id
+          format: uuid
+          description: |-
+            Optional visible row (UUID) right below the drop point; empty at the end of the list (or of
+             the parent's subtasks).
+        parentTaskId:
+          type: string
+          title: parent_task_id
+          format: uuid
+          description: 'Parent (UUID) whose subtask list the drop point is in; empty: the top level.'
+      title: DropTaskRequest
+      required:
+        - day
+      additionalProperties: false
+      description: |
+        DropTaskRequest places a task at a drop point of a day view.
+        drop_task.point // a drop names a row above or below it, or a parent
+        drop_task.row_not_parent // above_task_id and below_task_id must differ from parent_task_id
+        drop_task.rows_distinct // above_task_id and below_task_id must differ
+        drop_task.rows_not_self // above_task_id, below_task_id and parent_task_id must differ from task_id
+    dayplan.v1.DropTaskResponse:
+      type: object
+      properties:
+        task:
+          title: task
+          description: The task after the command.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision after the command; unchanged when the task was already there (no undo step).
+        upserted:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: upserted
+          description: |-
+            Tasks the command changed: the task and every subtask or parent it changed with it, in
+             their new state, with their links and blocked state. It may also include tasks whose links
+             or blocked state changed as a consequence, which WatchChanges delivers too. Empty when
+             nothing changed.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Repeating series of the tasks in this message (and the series the command created or
+             changed), each once.
+      title: DropTaskResponse
+      additionalProperties: false
+      description: DropTaskResponse is the result of DropTask.
     dayplan.v1.DueReminder:
       type: object
       properties:
@@ -4000,15 +4186,24 @@ components:
       description: WatchChangesResponse is one change, or the baseline message that opens the stream.
     dayplan.v1.WatchDayRequest:
       type: object
+      properties:
+        day:
+          title: day
+          description: |
+            Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+             when it becomes today or yesterday. An impossible date (e.g. February 30) is
+             INVALID_ARGUMENT.
+            watch_day.day.valid // day must have year 1..9999, month 1..12 and day 1..31
+          $ref: '#/components/schemas/google.type.Date'
       title: WatchDayRequest
       additionalProperties: false
-      description: 'WatchDayRequest opens a day-view stream. It has no fields: the view is for the local today.'
+      description: WatchDayRequest opens a day-view stream.
     dayplan.v1.WatchDayResponse:
       type: object
       properties:
         day:
           title: day
-          description: The local day the view is for.
+          description: 'The day the view is for: the requested day, or the local today when none was requested.'
           $ref: '#/components/schemas/google.type.Date'
         revision:
           type: string
@@ -4023,8 +4218,9 @@ components:
             $ref: '#/components/schemas/dayplan.v1.DayTask'
           title: tasks
           description: |-
-            The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-             over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+            The day's top-level tasks: those planned for day and those completed on day; when day is the
+             local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+             order. Empty when nothing is planned.
         counts:
           title: counts
           description: Splits every top-level task of the day by phase (omitted ones included).

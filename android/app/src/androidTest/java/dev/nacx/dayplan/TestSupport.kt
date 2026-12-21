@@ -239,6 +239,9 @@ fun ComposeTestRule.waitForCount(expected: String, timeoutMs: Long = SOON_MS) {
     }
 }
 
+/** Whether the screen [text] starts with the Today header's label (android-gestures: the header names the day). */
+fun namesToday(text: String): Boolean = text.startsWith("Today")
+
 /**
  * Whether [text] shows [date] in the device's locale: one of its localized formats, or its day of
  * the month with its month's name (full or short).

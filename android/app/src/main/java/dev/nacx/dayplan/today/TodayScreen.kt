@@ -15,11 +15,32 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.SideEffect
+import android.animation.ValueAnimator
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import android.content.res.Resources
+import kotlinx.coroutines.flow.first
+import kotlin.math.abs
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,7 +111,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 /** Test tags of the Today screen's fixed texts. */
 object TodayTags {
@@ -110,6 +130,15 @@ object TodayTags {
     const val REMINDER_NOTE = "reminder-note"
     const val NOTE_ACTION = "reminder-note-action"
     const val NOTE_DISMISS = "reminder-note-dismiss"
+    const val PREV_DAY = "day-prev"
+    const val NEXT_DAY = "day-next"
+    const val TODAY_PILL = "day-today"
+    const val DAY_ROW = "day-row"
+    const val DROP_LINE = "drop-line"
+    const val DROP_CHIP = "drop-chip"
+    const val DRAG_FLOAT = "drag-float"
+    const val SWIPE_DONE = "swipe-done"
+    const val SWIPE_DELETE = "swipe-delete"
 
     /** A row's status check. */
     fun check(id: String) = "check-$id"
@@ -132,6 +161,16 @@ class EditActions(
     val dismissNotice: () -> Unit = {},
     val background: () -> Unit = {},
     val restoreTitle: Flow<String> = emptyFlow(),
+    /** Day navigation (android-gestures): one day back or forward, today, and the return to the foreground. */
+    val go: (Int) -> Unit = {},
+    val goToday: () -> Unit = {},
+    val foreground: () -> Unit = {},
+    /** A drag or TalkBack drop of a task (DropTask), a nest (NestTask) and an unnest (UnnestTask). */
+    val drop: (String, Drop) -> Unit = { _, _ -> },
+    val nest: (String, String) -> Unit = { _, _ -> },
+    val unnest: (String) -> Unit = {},
+    /** A swipe right: Done (with the grace), or back to To do when done. */
+    val toggleDone: (String) -> Unit = {},
 )
 
 /**
@@ -148,7 +187,8 @@ fun TodayScreen(
     actions: EditActions = EditActions(),
     reveal: String? = null,
     onRevealed: () -> Unit = {},
-    revealIndex: (String) -> Int? = { null },
+    /** For a tapped reminder: shows today, then the row index to scroll to (null: not on Today). */
+    revealIndex: suspend (String) -> Int? = { null },
     onNoteAction: (ReminderNoteKind) -> Unit = {},
     onNoteDismiss: () -> Unit = {},
 ) {
@@ -164,20 +204,41 @@ fun TodayScreen(
     // A tapped reminder (android-alarms AC-10): once the list is there, scroll its row (or its
     // collapsed parent's) into view and flash it once; a task not on Today scrolls nowhere.
     var flashing by remember { mutableStateOf<String?>(null) }
-    val ready = state is TodayUiState.Ready
-    LaunchedEffect(reveal, ready) {
-        if (reveal == null || state !is TodayUiState.Ready) return@LaunchedEffect
+    val current by rememberUpdatedState(state)
+    LaunchedEffect(reveal) {
+        if (reveal == null) return@LaunchedEffect
         // Cleared only once done: clearing it changes this effect's key, which would cancel the scroll.
+        // revealIndex shows today first (android-gestures AC-9) and waits for its view.
         try {
             val i = revealIndex(reveal)
             if (i != null) {
+                // The list is composed once today's view is on screen.
+                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > i }
                 listState.animateScrollToItem(i, scrollOffset = -listState.layoutInfo.viewportSize.height / 3)
-                flashing = state.rows.getOrNull(i)?.id
+                flashing = (current as? TodayUiState.Ready)?.rows?.getOrNull(i)?.id
             }
         } finally {
             onRevealed()
         }
     }
+    // A day change slides the list in from the side it came from and starts it at the top
+    // (option A); instant when animations are off (Compose scales its durations).
+    val density = LocalDensity.current
+    val slide = remember { Animatable(0f) }
+    val shownDay = (state as? TodayUiState.Ready)?.day ?: (state as? TodayUiState.Starting)?.day
+    var lastDay by remember { mutableStateOf(shownDay) }
+    LaunchedEffect(shownDay) {
+        val from = lastDay
+        lastDay = shownDay
+        if (shownDay == null || from == null || shownDay == from) return@LaunchedEffect
+        listState.scrollToItem(0)
+        // Animations off (Remove animations): no slide at all, not even its first frame (AC-29).
+        if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
+        slide.snapTo(with(density) { (if (shownDay > from) SLIDE_DP else -SLIDE_DP).dp.toPx() })
+        slide.animateTo(0f, tween(SLIDE_MS))
+    }
+    // Back in the foreground: today again (spec).
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { actions.foreground() }
     LaunchedEffect(flashing) {
         if (flashing != null) {
             delay(FLASH_MS)
@@ -211,22 +272,29 @@ fun TodayScreen(
                 // Core failed: only why, nothing else (the date would suggest a usable day).
                 is TodayUiState.Failed -> Failed(state.reason)
                 // Starting: the date alone, no spinner (tenet: never wait).
-                is TodayUiState.Starting -> Header(state.day, null, false, onToggleShowCompleted, null)
+                is TodayUiState.Starting -> Header(state.day, state.today, null, false, onToggleShowCompleted, null, actions)
                 is TodayUiState.Ready -> {
-                    Header(state.day, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry)
+                    Header(state.day, state.today, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
                     state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
                     // The list fills the room above the entry bar; the snackbar floats over its
                     // bottom, just above the bar (editing option A).
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         if (state.rows.isEmpty() && state.omitted == 0) {
                             Text(
-                                text = stringResource(R.string.nothing_today),
+                                text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
                             )
                         } else {
-                            TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
+                            Box(
+                                Modifier.fillMaxSize().graphicsLayer {
+                                    translationX = slide.value
+                                    alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
+                                },
+                            ) {
+                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
+                            }
                         }
                         state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
                     }
@@ -263,6 +331,7 @@ private fun NoticeBar(notice: Notice, actions: EditActions, modifier: Modifier =
             stringResource(R.string.deleted, notice.title)
         }
         Notice.CantUndo -> stringResource(R.string.cant_undo)
+        Notice.MoveRefused -> stringResource(R.string.move_refused)
         is Notice.Failed -> stringResource(R.string.couldnt_save, notice.reason)
     }
     Snackbar(
@@ -310,26 +379,78 @@ private fun Failed(reason: String) {
     }
 }
 
-private val headingFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 @Composable
 private fun Header(
     day: LocalDate,
+    today: LocalDate,
     counts: Counts?,
     showCompleted: Boolean,
     onToggleShowCompleted: () -> Unit,
     syncEntry: (@Composable () -> Unit)?,
+    actions: EditActions,
 ) {
+    val go by rememberUpdatedState(actions.go)
+    // The date row follows a horizontal swipe and pages exactly one day per gesture, however long
+    // or fast (option A); vertical moves are left alone. It snaps back below the threshold.
+    var drag by remember { mutableFloatStateOf(0f) }
+    val follow by animateFloatAsState(drag * DAY_FOLLOW, label = "day-follow")
+    val threshold = with(LocalDensity.current) { DAY_SWIPE_DP.dp.toPx() }
     Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)) {
         // The sync entry sits at the end of the date row (sync design option A), only once ready.
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.testTag(TodayTags.DAY_ROW).pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        val d = drag
+                        drag = 0f
+                        if (abs(d) > threshold) go(if (d < 0) 1 else -1)
+                    },
+                    onDragCancel = { drag = 0f },
+                ) { change, amount ->
+                    change.consume()
+                    drag += amount
+                }
+            },
+        ) {
             Text(
-                text = day.format(headingFormat),
+                text = when (day) {
+                    today -> stringResource(R.string.today)
+                    today.minusDays(1) -> stringResource(R.string.yesterday)
+                    today.plusDays(1) -> stringResource(R.string.tomorrow)
+                    else -> dayLabel(day, today)
+                },
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f).testTag(TodayTags.DATE),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { translationX = follow }
+                    .testTag(TodayTags.DATE)
+                    // TalkBack hears the new day when it changes (AC-28).
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             )
+            if (day != today) {
+                Text(
+                    text = stringResource(R.string.today),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .clickable(role = Role.Button, onClick = actions.goToday)
+                        .defaultMinSize(minHeight = 32.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag(TodayTags.TODAY_PILL),
+                )
+            }
+            DayButton(Glyphs.Back, stringResource(R.string.previous_day), TodayTags.PREV_DAY) { actions.go(-1) }
+            DayButton(Glyphs.Forward, stringResource(R.string.next_day), TodayTags.NEXT_DAY) { actions.go(1) }
             if (syncEntry != null) Box(Modifier.offset(x = 10.dp)) { syncEntry() }
         }
         if (counts != null) {
@@ -357,9 +478,26 @@ private fun Header(
     }
 }
 
+/** A 48 dp day-navigation button (‹ or ›) labelled for TalkBack. */
+@Composable
+private fun DayButton(glyph: ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag(tag),
+    ) {
+        Icon(glyph, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+    }
+}
+
 @Composable
 private fun TaskList(
     rows: List<RowUi>,
+    day: LocalDate,
     omitted: Int,
     listState: LazyListState,
     onToggleCollapsed: (String) -> Unit,
@@ -368,34 +506,143 @@ private fun TaskList(
     flashing: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .testTag(TodayTags.LIST)
-            .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface),
-    ) {
-        itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
-            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-            TaskRow(row, onToggleCollapsed, actions, onOpen, flash = row.id == flashing)
+    // The row facts the drop ports read, and titles for the TalkBack actions, once per list.
+    val dropRows = remember(rows, day) { rows.map { it.dropRow(day) } }
+    val titles = remember(rows) { rows.associate { it.id to it.title } }
+    // The drag (option B): one detector over the list lifts a row on a long-press; the rows stay
+    // still while the drag layer draws the line and the floating copy (AC-10..AC-20).
+    val drag = remember(listState) { DragState(listState) }
+    val density = LocalDensity.current
+    drag.inset = with(density) { LIST_INSET.toPx() }
+    val haptics = LocalHapticFeedback.current
+    val current by rememberUpdatedState(rows)
+    val currentDrop by rememberUpdatedState(dropRows)
+    val currentActions by rememberUpdatedState(actions)
+    val currentOpen by rememberUpdatedState(onOpen)
+    // A row swipe (option A): right toggles Done, left deletes; past a third of the row's width.
+    val swipe = remember { SwipeState() }
+    val scope = rememberCoroutineScope()
+    val callbacks = remember(drag) {
+        ListGestureCallbacks(
+            rowAt = { at -> drag.rowAt(at) },
+            onLift = { id, at ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                drag.lift(id, at, current)
+            },
+            onDrag = { at -> drag.move(at, current, currentDrop) },
+            onRelease = { moved, cancelled ->
+                val id = drag.lifted?.taskId
+                val point = drag.release()
+                when {
+                    id == null || cancelled -> Unit
+                    // A long-press released without moving opens the sheet, as before (AC-10).
+                    !moved -> currentOpen(id)
+                    point != null -> {
+                        EditTiming.released()
+                        currentActions.drop(id, point)
+                    }
+                }
+            },
+            onSwipe = { id, dx ->
+                // Read here, not in composition: layoutInfo changes on every scroll frame.
+                swipe.threshold = listState.layoutInfo.viewportSize.width / 3f
+                if (swipe.rowId != id) swipe.start(id)
+                swipe.dx = dx
+                val armed = abs(dx) > swipe.threshold
+                if (armed && !swipe.armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                swipe.armed = armed
+            },
+            onSwipeEnd = { id, dx, cancelled ->
+                // A committed swipe acts at once (its result shows the next frame); the row slides back.
+                if (!cancelled && abs(dx) > swipe.threshold) {
+                    EditTiming.released()
+                    if (dx > 0) currentActions.toggleDone(id) else currentActions.delete(id)
+                }
+                scope.launch {
+                    val back = Animatable(dx)
+                    back.animateTo(0f, tween(SWIPE_BACK_MS)) { swipe.dx = value }
+                    swipe.end()
+                }
+            },
+        )
+    }
+    // AC-30's in-app timing: a release's result is composed once the rows change (tests only).
+    val seenRows = remember { arrayOfNulls<List<RowUi>>(1) }
+    SideEffect {
+        if (seenRows[0] !== rows) {
+            seenRows[0] = rows
+            EditTiming.composed()
         }
-        if (omitted > 0) {
-            item(key = "omitted") {
-                Text(
-                    text = pluralStringResource(R.plurals.more_tasks, omitted, omitted),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                )
+    }
+    val lifted = drag.lifted
+    // Autoscroll while the finger is near the list's top or bottom edge.
+    LaunchedEffect(lifted?.taskId) {
+        if (lifted == null) return@LaunchedEffect
+        val edge = with(density) { AUTOSCROLL_EDGE.toPx() }
+        val max = with(density) { AUTOSCROLL_MAX.toPx() }
+        while (true) {
+            withFrameNanos { }
+            val v = drag.scrollSpeed(edge, max)
+            if (v != 0f) {
+                listState.scrollBy(v)
+                drag.lifted?.let { drag.retarget(it, current, currentDrop) }
             }
         }
+    }
+    Box(modifier.fillMaxSize().listGestures(enabled = true) { callbacks }) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .testTag(TodayTags.LIST)
+                .padding(start = LIST_INSET, end = LIST_INSET, bottom = 16.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surface),
+        ) {
+            itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                val swiping = swipe.rowId == row.id
+                Box {
+                    if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
+                    TaskRow(
+                        row, onToggleCollapsed, actions, onOpen,
+                        flash = row.id == flashing,
+                        dimmed = lifted != null && row.id in lifted.block,
+                        moves = { rowMoves(dropRows, row.id, day) },
+                        titleOf = { id -> titles[id] },
+                        modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
+                    )
+                }
+            }
+            if (omitted > 0) {
+                item(key = "omitted") {
+                    Text(
+                        text = pluralStringResource(R.plurals.more_tasks, omitted, omitted),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                    )
+                }
+            }
+        }
+        DragLayer(drag, rows, listState, Modifier.matchParentSize())
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: EditActions, onOpen: (String) -> Unit, flash: Boolean = false) {
+internal fun TaskRow(
+    row: RowUi,
+    onToggleCollapsed: (String) -> Unit,
+    actions: EditActions,
+    onOpen: (String) -> Unit,
+    flash: Boolean = false,
+    /** The row is part of a lifted block: the drag layer floats its copy, the row itself dims. */
+    dimmed: Boolean = false,
+    /** The TalkBack moves that apply to the row (computed only when the semantics are read). */
+    moves: () -> RowMoves = { RowMoves(null, null, null, false) },
+    titleOf: (String) -> String? = { null },
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     // The reveal's flash (option B, the desktop's add highlight): the accent tint fading out once.
     // Compose scales it with the system's animation setting, so reduced motion shows none.
@@ -410,19 +657,23 @@ private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: Ed
     val done = row.status == Status.DONE
     val description = rowDescription(row)
     val editLabel = stringResource(R.string.edit_task)
+    val res = LocalContext.current.resources
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            // Opaque, so a swipe's layer shows only where the row has slid away.
+            .background(colors.surface)
             // One TalkBack item per row: its texts (title, tag, note, cadence, reminder) and this
             // description of what the glyphs show. The chevron stays its own control.
-            .semantics(mergeDescendants = true) { contentDescription = description }
-            // A tap or a long-press opens the task's action sheet (android-editing).
-            .combinedClickable(
-                onClickLabel = editLabel,
-                onLongClickLabel = editLabel,
-                onLongClick = { onOpen(row.id) },
-                onClick = { onOpen(row.id) },
-            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                // TalkBack's alternatives to drag (AC-27), offered only where they apply.
+                customActions = moveActions(row, moves(), titleOf, res, actions) + statusActions(row, res, actions)
+            }
+            // A tap opens the task's action sheet (android-editing); a long-press lifts the row
+            // for a drag, and opens the sheet when released without moving (the list's gestures).
+            .clickable(onClickLabel = editLabel, onClick = { onOpen(row.id) })
+            .alpha(if (dimmed) DIMMED_ALPHA else 1f)
             .background(colors.primary.copy(alpha = tint.value))
             .defaultMinSize(minHeight = 52.dp)
             .padding(start = if (row.depth == 0) 0.dp else 32.dp, end = 4.dp),
@@ -513,6 +764,80 @@ private fun Chevron(progress: Progress, onClick: () -> Unit) {
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(14.dp).rotate(if (progress.expanded) 90f else 0f),
         )
+    }
+}
+
+/** The TalkBack moves of [row]: Move up/down (DropTask), Make subtask of the row above (NestTask), Move out of its parent (UnnestTask). */
+private fun moveActions(row: RowUi, moves: RowMoves, titleOf: (String) -> String?, res: Resources, actions: EditActions): List<CustomAccessibilityAction> =
+    buildList {
+        moves.up?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_up)) { actions.drop(row.id, d); true }) }
+        moves.down?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_down)) { actions.drop(row.id, d); true }) }
+        moves.nestUnder?.let { p ->
+            add(CustomAccessibilityAction(res.getString(R.string.make_subtask_of, titleOf(p).orEmpty())) { actions.nest(row.id, p); true })
+        }
+        if (moves.unnest) {
+            val parent = row.parentId?.let(titleOf).orEmpty()
+            add(CustomAccessibilityAction(res.getString(R.string.move_out_of, parent)) { actions.unnest(row.id); true })
+        }
+    }
+
+/** The TalkBack alternatives to the row swipes: Mark done / Mark not done, and Delete (AC-27). */
+private fun statusActions(row: RowUi, res: Resources, actions: EditActions): List<CustomAccessibilityAction> = listOf(
+    CustomAccessibilityAction(res.getString(if (row.status == Status.DONE) R.string.mark_not_done else R.string.mark_done)) { actions.toggleDone(row.id); true },
+    CustomAccessibilityAction(res.getString(R.string.delete_task)) { actions.delete(row.id); true },
+)
+
+/** A row swipe in progress: which row, how far, and whether it is past the threshold. */
+@Stable
+private class SwipeState {
+    var rowId by mutableStateOf<String?>(null)
+        private set
+    var dx by mutableFloatStateOf(0f)
+    var armed by mutableStateOf(false)
+
+    /** The commit threshold in px: a third of the row's width. */
+    var threshold = Float.MAX_VALUE
+
+    fun start(id: String) {
+        rowId = id
+        armed = false
+    }
+
+    fun end() {
+        rowId = null
+        dx = 0f
+        armed = false
+    }
+}
+
+/**
+ * What a swipe reveals behind the row (option A): a full-width green layer with ✓ Done (↺ Not done
+ * on a done task) when swiping right, red with Delete when swiping left; the icon pops past the
+ * threshold.
+ */
+@Composable
+private fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
+    val right = swipe.dx > 0
+    // On-colours from the theme: ≥ 4.5:1 in both themes (white on these fills isn't).
+    val color = if (right) MaterialTheme.extras.swipeDone else MaterialTheme.colorScheme.error
+    val onColor = if (right) MaterialTheme.extras.onSwipeDone else MaterialTheme.colorScheme.onError
+    val scale by animateFloatAsState(if (swipe.armed) 1.25f else 1f, label = "swipe-icon")
+    val label = stringResource(if (!right) R.string.delete_task else if (done) R.string.swipe_not_done else R.string.swipe_done)
+    val icon = if (!right) Glyphs.Trash else if (done) Glyphs.Reopen else Glyphs.Tick
+    Row(
+        modifier = modifier
+            .background(color)
+            .padding(horizontal = 22.dp)
+            .testTag(if (right) TodayTags.SWIPE_DONE else TodayTags.SWIPE_DELETE),
+        horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val content = @Composable {
+            Icon(icon, contentDescription = null, tint = onColor, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+        }
+        if (right) content()
+        Text(label, color = onColor, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp))
+        if (!right) content()
     }
 }
 
@@ -669,6 +994,31 @@ private fun rowDescription(row: RowUi): String {
 
 /** How long the reveal's flash lasts. */
 private const val FLASH_MS = 1_200L
+
+/** The list card's side margin (Desk list): the list's viewport starts this far into the gesture area. */
+private val LIST_INSET = 12.dp
+
+/** How close to the list's top or bottom edge a dragged row scrolls it, and its fastest scroll per frame. */
+private val AUTOSCROLL_EDGE = 48.dp
+private val AUTOSCROLL_MAX = 14.dp
+
+/** A lifted block's rows in the list (option B: the source dims while its copy floats). */
+private const val DIMMED_ALPHA = 0.35f
+
+/** How long a released row slides back into place. */
+private const val SWIPE_BACK_MS = 160
+
+/** A day change slides the list this far (dp) and back (option A). */
+private const val SLIDE_DP = 48
+
+/** How long the day change's slide lasts. */
+private const val SLIDE_MS = 220
+
+/** How far the date row's swipe goes (dp) before it pages a day. */
+private const val DAY_SWIPE_DP = 56
+
+/** How much of the finger's travel the date follows while swiping. */
+private const val DAY_FOLLOW = 0.6f
 
 /** The flash's starting accent alpha (the desktop's 18 % highlight). */
 private const val FLASH_ALPHA = 0.18f

@@ -94,6 +94,8 @@ const (
 	PlannerServiceWatchPendingCountProcedure = "/dayplan.v1.PlannerService/WatchPendingCount"
 	// PlannerServiceWatchDayProcedure is the fully-qualified name of the PlannerService's WatchDay RPC.
 	PlannerServiceWatchDayProcedure = "/dayplan.v1.PlannerService/WatchDay"
+	// PlannerServiceDropTaskProcedure is the fully-qualified name of the PlannerService's DropTask RPC.
+	PlannerServiceDropTaskProcedure = "/dayplan.v1.PlannerService/DropTask"
 	// PlannerServiceLinkTasksProcedure is the fully-qualified name of the PlannerService's LinkTasks
 	// RPC.
 	PlannerServiceLinkTasksProcedure = "/dayplan.v1.PlannerService/LinkTasks"
@@ -275,14 +277,41 @@ type PlannerServiceClient interface {
 	// the client cancels or the connection closes (e.g. on server shutdown); a client that still
 	// wants updates resubscribes.
 	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest]) (*connect.ServerStreamForClient[v1.WatchPendingCountResponse], error)
-	// WatchDay streams the local day's view, the content of the Today screen: the current view
+	// WatchDay streams the view of a day, the content of the Today screen: the view of day, or of
+	// the local today when day is unset (following the local day rollover). The current view comes
 	// first, then the latest whenever any client's change (or a sync merge) or the local day
-	// rollover changes it; a change that doesn't alter the view sends nothing. A slow reader gets
-	// the latest view: the stream is never aborted for falling behind. "Today" is the local day of
+	// rollover changes it (the rollover decides what carries over, so a fixed day's view is
+	// rebuilt too); a change that doesn't alter the view sends nothing. A slow reader gets the
+	// latest view: the stream is never aborted for falling behind. "Today" is the local day of
 	// the device running the core. It ends when the client cancels or the connection closes; a
 	// client that still wants updates resubscribes.
-	// Errors: INTERNAL on an unexpected core failure.
+	// Errors: INVALID_ARGUMENT for an impossible day (e.g. February 30); INTERNAL on an
+	// unexpected core failure.
 	WatchDay(context.Context, *connect.Request[v1.WatchDayRequest]) (*connect.ServerStreamForClient[v1.WatchDayResponse], error)
+	// DropTask places a task where a person dropped it in the view of day: at the drop point
+	// between the visible rows above_task_id and below_task_id (either empty at a list end), in the
+	// subtask list of parent_task_id (empty: the top level). The core reads the drop with the
+	// landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+	// next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+	// task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+	// among rows of its own other day keeps that day; at the top level a completed task never
+	// changes day (under a parent a task takes the parent's day); hidden
+	// tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+	// it lands right after above_task_id, else right before below_task_id, else last (no row named:
+	// the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+	// one undo step; like MoveTask it doesn't change the parent's collapsed flag. Dropping a task
+	// where it already is changes nothing: no undo step, unchanged revision.
+	// Errors: INVALID_ARGUMENT for a malformed request (bad UUID, client id or date, a row or
+	// parent equal to the task, a row equal to the parent, equal above and below rows, no row and
+	// no parent); NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when the drop no
+	// longer fits the stored state: the task is not in the view of day; a named row or the parent
+	// is unknown, deleted or not in the view of day; a named row isn't in the drop's list (a
+	// top-level row of the view at the top level, a subtask of the parent under a parent); the
+	// parent is a subtask, done (unless the task is already its subtask) or the task's own
+	// subtask; the task has subtasks or repeats and would go under a parent; or the neighbour
+	// ranks are equal (a tie, which a refresh does not fix until ranks are rebalanced). Otherwise a
+	// client seeing FAILED_PRECONDITION should show the latest view.
+	DropTask(context.Context, *connect.Request[v1.DropTaskRequest]) (*connect.Response[v1.DropTaskResponse], error)
 	// LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
 	// the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
 	// two tasks: linking a linked pair again with another kind or direction replaces the link, and
@@ -494,6 +523,12 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("WatchDay")),
 			connect.WithClientOptions(opts...),
 		),
+		dropTask: connect.NewClient[v1.DropTaskRequest, v1.DropTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceDropTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("DropTask")),
+			connect.WithClientOptions(opts...),
+		),
 		linkTasks: connect.NewClient[v1.LinkTasksRequest, v1.LinkTasksResponse](
 			httpClient,
 			baseURL+PlannerServiceLinkTasksProcedure,
@@ -590,6 +625,7 @@ type plannerServiceClient struct {
 	getPendingCount      *connect.Client[v1.GetPendingCountRequest, v1.GetPendingCountResponse]
 	watchPendingCount    *connect.Client[v1.WatchPendingCountRequest, v1.WatchPendingCountResponse]
 	watchDay             *connect.Client[v1.WatchDayRequest, v1.WatchDayResponse]
+	dropTask             *connect.Client[v1.DropTaskRequest, v1.DropTaskResponse]
 	linkTasks            *connect.Client[v1.LinkTasksRequest, v1.LinkTasksResponse]
 	unlinkTasks          *connect.Client[v1.UnlinkTasksRequest, v1.UnlinkTasksResponse]
 	searchLinkCandidates *connect.Client[v1.SearchLinkCandidatesRequest, v1.SearchLinkCandidatesResponse]
@@ -692,6 +728,11 @@ func (c *plannerServiceClient) WatchPendingCount(ctx context.Context, req *conne
 // WatchDay calls dayplan.v1.PlannerService.WatchDay.
 func (c *plannerServiceClient) WatchDay(ctx context.Context, req *connect.Request[v1.WatchDayRequest]) (*connect.ServerStreamForClient[v1.WatchDayResponse], error) {
 	return c.watchDay.CallServerStream(ctx, req)
+}
+
+// DropTask calls dayplan.v1.PlannerService.DropTask.
+func (c *plannerServiceClient) DropTask(ctx context.Context, req *connect.Request[v1.DropTaskRequest]) (*connect.Response[v1.DropTaskResponse], error) {
+	return c.dropTask.CallUnary(ctx, req)
 }
 
 // LinkTasks calls dayplan.v1.PlannerService.LinkTasks.
@@ -898,14 +939,41 @@ type PlannerServiceHandler interface {
 	// the client cancels or the connection closes (e.g. on server shutdown); a client that still
 	// wants updates resubscribes.
 	WatchPendingCount(context.Context, *connect.Request[v1.WatchPendingCountRequest], *connect.ServerStream[v1.WatchPendingCountResponse]) error
-	// WatchDay streams the local day's view, the content of the Today screen: the current view
+	// WatchDay streams the view of a day, the content of the Today screen: the view of day, or of
+	// the local today when day is unset (following the local day rollover). The current view comes
 	// first, then the latest whenever any client's change (or a sync merge) or the local day
-	// rollover changes it; a change that doesn't alter the view sends nothing. A slow reader gets
-	// the latest view: the stream is never aborted for falling behind. "Today" is the local day of
+	// rollover changes it (the rollover decides what carries over, so a fixed day's view is
+	// rebuilt too); a change that doesn't alter the view sends nothing. A slow reader gets the
+	// latest view: the stream is never aborted for falling behind. "Today" is the local day of
 	// the device running the core. It ends when the client cancels or the connection closes; a
 	// client that still wants updates resubscribes.
-	// Errors: INTERNAL on an unexpected core failure.
+	// Errors: INVALID_ARGUMENT for an impossible day (e.g. February 30); INTERNAL on an
+	// unexpected core failure.
 	WatchDay(context.Context, *connect.Request[v1.WatchDayRequest], *connect.ServerStream[v1.WatchDayResponse]) error
+	// DropTask places a task where a person dropped it in the view of day: at the drop point
+	// between the visible rows above_task_id and below_task_id (either empty at a list end), in the
+	// subtask list of parent_task_id (empty: the top level). The core reads the drop with the
+	// landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+	// next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+	// task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+	// among rows of its own other day keeps that day; at the top level a completed task never
+	// changes day (under a parent a task takes the parent's day); hidden
+	// tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+	// it lands right after above_task_id, else right before below_task_id, else last (no row named:
+	// the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+	// one undo step; like MoveTask it doesn't change the parent's collapsed flag. Dropping a task
+	// where it already is changes nothing: no undo step, unchanged revision.
+	// Errors: INVALID_ARGUMENT for a malformed request (bad UUID, client id or date, a row or
+	// parent equal to the task, a row equal to the parent, equal above and below rows, no row and
+	// no parent); NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when the drop no
+	// longer fits the stored state: the task is not in the view of day; a named row or the parent
+	// is unknown, deleted or not in the view of day; a named row isn't in the drop's list (a
+	// top-level row of the view at the top level, a subtask of the parent under a parent); the
+	// parent is a subtask, done (unless the task is already its subtask) or the task's own
+	// subtask; the task has subtasks or repeats and would go under a parent; or the neighbour
+	// ranks are equal (a tie, which a refresh does not fix until ranks are rebalanced). Otherwise a
+	// client seeing FAILED_PRECONDITION should show the latest view.
+	DropTask(context.Context, *connect.Request[v1.DropTaskRequest]) (*connect.Response[v1.DropTaskResponse], error)
 	// LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
 	// the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
 	// two tasks: linking a linked pair again with another kind or direction replaces the link, and
@@ -1113,6 +1181,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("WatchDay")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceDropTaskHandler := connect.NewUnaryHandler(
+		PlannerServiceDropTaskProcedure,
+		svc.DropTask,
+		connect.WithSchema(plannerServiceMethods.ByName("DropTask")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceLinkTasksHandler := connect.NewUnaryHandler(
 		PlannerServiceLinkTasksProcedure,
 		svc.LinkTasks,
@@ -1224,6 +1298,8 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceWatchPendingCountHandler.ServeHTTP(w, r)
 		case PlannerServiceWatchDayProcedure:
 			plannerServiceWatchDayHandler.ServeHTTP(w, r)
+		case PlannerServiceDropTaskProcedure:
+			plannerServiceDropTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceLinkTasksProcedure:
 			plannerServiceLinkTasksHandler.ServeHTTP(w, r)
 		case PlannerServiceUnlinkTasksProcedure:
@@ -1327,6 +1403,10 @@ func (UnimplementedPlannerServiceHandler) WatchPendingCount(context.Context, *co
 
 func (UnimplementedPlannerServiceHandler) WatchDay(context.Context, *connect.Request[v1.WatchDayRequest], *connect.ServerStream[v1.WatchDayResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchDay is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) DropTask(context.Context, *connect.Request[v1.DropTaskRequest]) (*connect.Response[v1.DropTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.DropTask is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) LinkTasks(context.Context, *connect.Request[v1.LinkTasksRequest]) (*connect.Response[v1.LinkTasksResponse], error) {
