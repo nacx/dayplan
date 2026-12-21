@@ -415,8 +415,26 @@ class TodayViewModel(
         else -> Notice.Failed(reason(e))
     }
 
-    /** A swipe right: completes task [id] (with the grace period), or reopens it to To do when done. */
-    fun toggleDone(id: String) {}
+    /**
+     * A swipe right (or TalkBack's Mark done / Mark not done): completes task [id], kept in place for
+     * [GRACE_MS] while completed tasks are hidden, as a check tap that completes; a done task goes
+     * back to To do.
+     */
+    fun toggleDone(id: String) {
+        val t = shownTask(id) ?: return
+        val from = t.phase.toStatus()
+        if (from == Status.DONE) {
+            endGrace(id)
+            edit(Edit.SetStatus(id, Status.TODO, predictedNote(from, Status.TODO, t.statusNote))) { p ->
+                p.setPhase(SetPhaseRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setPhase(Phase.PHASE_TODO).build()).getOrThrow().revision
+            }
+            return
+        }
+        if (!showCompleted) startGrace(id)
+        edit(Edit.SetStatus(id, Status.DONE, predictedNote(from, Status.DONE, t.statusNote))) { p ->
+            p.completeTask(CompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+        }
+    }
 
     /** Deletes task [id] (and its subtasks) at once, offering Undo on the snackbar for [DELETE_MS]. */
     fun delete(id: String) {

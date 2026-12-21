@@ -107,6 +107,9 @@ object Glyphs {
     /** Delete: a bin (the prototype's, 14 grid). */
     val Trash = glyph("trash", "M2.5 4h9M5.5 4V2.8h3V4M3.8 4l.6 7.6h5.2l.6-7.6")
 
+    /** Reopen (back to To do): a turning arrow (14 grid). */
+    val Reopen = glyph("reopen", "M3 7a4 4 0 1 0 1.2-2.85", "M3.6 2.2v2.6h2.6", stroke = 1.6f)
+
     /** The entry bar's plus (14 grid). */
     val Plus = glyph("plus", "M7 2.5v9M2.5 7h9")
 

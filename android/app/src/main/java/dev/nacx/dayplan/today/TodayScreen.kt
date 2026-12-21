@@ -17,6 +17,9 @@ package dev.nacx.dayplan.today
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -507,6 +510,9 @@ private fun TaskList(
     val currentDrop by rememberUpdatedState(dropRows)
     val currentActions by rememberUpdatedState(actions)
     val currentOpen by rememberUpdatedState(onOpen)
+    // A row swipe (option A): right toggles Done, left deletes; past a third of the row's width.
+    val swipe = remember { SwipeState() }
+    val scope = rememberCoroutineScope()
     val callbacks = remember(drag) {
         ListGestureCallbacks(
             rowAt = { at -> drag.rowAt(at) },
@@ -523,6 +529,26 @@ private fun TaskList(
                     // A long-press released without moving opens the sheet, as before (AC-10).
                     !moved -> currentOpen(id)
                     point != null -> currentActions.drop(id, point)
+                }
+            },
+            onSwipe = { id, dx ->
+                // Read here, not in composition: layoutInfo changes on every scroll frame.
+                swipe.threshold = listState.layoutInfo.viewportSize.width / 3f
+                if (swipe.rowId != id) swipe.start(id)
+                swipe.dx = dx
+                val armed = abs(dx) > swipe.threshold
+                if (armed && !swipe.armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                swipe.armed = armed
+            },
+            onSwipeEnd = { id, dx, cancelled ->
+                // A committed swipe acts at once (its result shows the next frame); the row slides back.
+                if (!cancelled && abs(dx) > swipe.threshold) {
+                    if (dx > 0) currentActions.toggleDone(id) else currentActions.delete(id)
+                }
+                scope.launch {
+                    val back = Animatable(dx)
+                    back.animateTo(0f, tween(SWIPE_BACK_MS)) { swipe.dx = value }
+                    swipe.end()
                 }
             },
         )
@@ -553,13 +579,18 @@ private fun TaskList(
         ) {
             itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-                TaskRow(
-                    row, onToggleCollapsed, actions, onOpen,
-                    flash = row.id == flashing,
-                    dimmed = lifted != null && row.id in lifted.block,
-                    moves = { rowMoves(dropRows, row.id, day) },
-                    titleOf = { id -> titles[id] },
-                )
+                val swiping = swipe.rowId == row.id
+                Box {
+                    if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
+                    TaskRow(
+                        row, onToggleCollapsed, actions, onOpen,
+                        flash = row.id == flashing,
+                        dimmed = lifted != null && row.id in lifted.block,
+                        moves = { rowMoves(dropRows, row.id, day) },
+                        titleOf = { id -> titles[id] },
+                        modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
+                    )
+                }
             }
             if (omitted > 0) {
                 item(key = "omitted") {
@@ -589,6 +620,7 @@ internal fun TaskRow(
     /** The TalkBack moves that apply to the row (computed only when the semantics are read). */
     moves: () -> RowMoves = { RowMoves(null, null, null, false) },
     titleOf: (String) -> String? = { null },
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     // The reveal's flash (option B, the desktop's add highlight): the accent tint fading out once.
@@ -606,14 +638,16 @@ internal fun TaskRow(
     val editLabel = stringResource(R.string.edit_task)
     val res = LocalContext.current.resources
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            // Opaque, so a swipe's layer shows only where the row has slid away.
+            .background(colors.surface)
             // One TalkBack item per row: its texts (title, tag, note, cadence, reminder) and this
             // description of what the glyphs show. The chevron stays its own control.
             .semantics(mergeDescendants = true) {
                 contentDescription = description
                 // TalkBack's alternatives to drag (AC-27), offered only where they apply.
-                customActions = moveActions(row, moves(), titleOf, res, actions)
+                customActions = moveActions(row, moves(), titleOf, res, actions) + statusActions(row, res, actions)
             }
             // A tap opens the task's action sheet (android-editing); a long-press lifts the row
             // for a drag, and opens the sheet when released without moving (the list's gestures).
@@ -725,6 +759,64 @@ private fun moveActions(row: RowUi, moves: RowMoves, titleOf: (String) -> String
             add(CustomAccessibilityAction(res.getString(R.string.move_out_of, parent)) { actions.unnest(row.id); true })
         }
     }
+
+/** The TalkBack alternatives to the row swipes: Mark done / Mark not done, and Delete (AC-27). */
+private fun statusActions(row: RowUi, res: Resources, actions: EditActions): List<CustomAccessibilityAction> = listOf(
+    CustomAccessibilityAction(res.getString(if (row.status == Status.DONE) R.string.mark_not_done else R.string.mark_done)) { actions.toggleDone(row.id); true },
+    CustomAccessibilityAction(res.getString(R.string.delete_task)) { actions.delete(row.id); true },
+)
+
+/** A row swipe in progress: which row, how far, and whether it is past the threshold. */
+@Stable
+private class SwipeState {
+    var rowId by mutableStateOf<String?>(null)
+        private set
+    var dx by mutableFloatStateOf(0f)
+    var armed by mutableStateOf(false)
+
+    /** The commit threshold in px: a third of the row's width. */
+    var threshold = Float.MAX_VALUE
+
+    fun start(id: String) {
+        rowId = id
+        armed = false
+    }
+
+    fun end() {
+        rowId = null
+        dx = 0f
+        armed = false
+    }
+}
+
+/**
+ * What a swipe reveals behind the row (option A): a full-width green layer with ✓ Done (↺ Not done
+ * on a done task) when swiping right, red with Delete when swiping left; the icon pops past the
+ * threshold.
+ */
+@Composable
+private fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
+    val right = swipe.dx > 0
+    val color = if (right) MaterialTheme.extras.syncOk else MaterialTheme.colorScheme.error
+    val scale by animateFloatAsState(if (swipe.armed) 1.25f else 1f, label = "swipe-icon")
+    val label = stringResource(if (!right) R.string.delete_task else if (done) R.string.swipe_not_done else R.string.swipe_done)
+    val icon = if (!right) Glyphs.Trash else if (done) Glyphs.Reopen else Glyphs.Tick
+    Row(
+        modifier = modifier
+            .background(color)
+            .padding(horizontal = 22.dp)
+            .testTag(if (right) TodayTags.SWIPE_DONE else TodayTags.SWIPE_DELETE),
+        horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val content = @Composable {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+        }
+        if (right) content()
+        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp))
+        if (!right) content()
+    }
+}
 
 /** The status check as a 48 dp control: a tap cycles the status (start, complete, reopen). */
 @Composable
@@ -889,6 +981,9 @@ private val AUTOSCROLL_MAX = 14.dp
 
 /** A lifted block's rows in the list (option B: the source dims while its copy floats). */
 private const val DIMMED_ALPHA = 0.35f
+
+/** How long a released row slides back into place. */
+private const val SWIPE_BACK_MS = 160
 
 /** A day change slides the list this far (dp) and back (option A). */
 private const val SLIDE_DP = 48
