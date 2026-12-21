@@ -27,13 +27,13 @@ import dev.nacx.dayplan.core.minutes
 import dev.nacx.dayplan.prefs.LocalPrefs
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.SetCollapsedRequest
+import dev.nacx.dayplan.proto.dayplan.v1.Task
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayRequest
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -44,22 +44,15 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
-import java.util.concurrent.atomic.AtomicLong
 
 /**
- * A collapse shown before the core confirms it: [collapsed] until a view at [revision] or later
- * arrives (null while the answer is pending). [token] tells a newer tap's override from this one.
- */
-private data class Override(val collapsed: Boolean, val token: Long, val revision: Long? = null)
-
-/**
- * Follows the core's day view (WatchDay) and the local preferences into the Today screen's state.
- * The view is the core's: this only hides completed tasks (a display preference), applies a
- * pending collapse and formats (ADR 0028).
+ * Follows the core's day view (WatchDay) and the local preferences into the Today screen's state,
+ * and makes the screen's edits. The view is the core's: this only predicts pending edits on it
+ * (ADR 0039, 0041), hides completed tasks (a display preference) and formats (ADR 0028). Edits go
+ * through the process's [EditWriter], in order.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(
@@ -68,13 +61,9 @@ class TodayViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val calls: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
-    private val overrides = MutableStateFlow<Map<String, Override>>(emptyMap())
-    private val tokens = AtomicLong()
+    private val pending = Pending()
 
-    /** The revision of the last view received, to settle a collapse answered after it. */
-    private val lastRevision = AtomicLong(-1)
-
-    /** The last view received, to know what a tap toggles. */
+    /** The last view received (the core's, without predictions). */
     @Volatile private var lastView: WatchDayResponse? = null
 
     @Volatile private var showCompleted = false
@@ -95,9 +84,9 @@ class TodayViewModel(
         holder.state,
         views,
         prefs.showCompleted.onEach { showCompleted = it },
-        overrides,
+        pending.edits,
         minutes(clock),
-    ) { core, view, shown, pending, now ->
+    ) { core, view, shown, edits, now ->
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
             view == null -> TodayUiState.Starting(LocalDate.now(clock))
@@ -105,33 +94,44 @@ class TodayViewModel(
                 day = view.day.toLocalDate(),
                 counts = Counts(view.counts.open, view.counts.inProgress, view.counts.done),
                 showCompleted = shown,
-                rows = rows(view, shown, pending.mapValues { it.value.collapsed }, now, clock.zone),
+                rows = rows(predict(view, edits), shown, emptySet(), now, clock.zone),
                 omitted = view.omitted,
             )
         }
     }.flowOn(calls).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState.Starting(LocalDate.now(clock)))
 
-    /** Collapses or expands parent [id]'s subtasks at once, and stores it through the core. */
+    /**
+     * Collapses or expands parent [id]'s subtasks at once, and stores it through the core. A view
+     * preference (ADR 0039): a failure reverts silently, and it ends no delete's Undo.
+     */
     fun toggleCollapsed(id: String) {
-        val stored = lastView?.tasksList?.firstOrNull { it.task.id == id }?.task?.collapsed ?: return
-        val token = tokens.incrementAndGet()
-        var collapsed = false
-        overrides.update { o ->
-            collapsed = !(o[id]?.collapsed ?: stored)
-            o + (id to Override(collapsed, token))
-        }
-        val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return drop(id, token)
-        viewModelScope.launch(calls) {
-            try {
-                val answer = planner.setCollapsed(
+        val shown = shownTask(id) ?: return
+        val collapsed = !shown.collapsed
+        val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
+        val token = pending.add(Edit.Collapse(id, collapsed))
+        holder.writer.submit(
+            send = {
+                planner.setCollapsed(
                     SetCollapsedRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setCollapsed(collapsed).build(),
-                ).getOrThrow()
-                settle(id, token, answer.revision)
-            } catch (e: ConnectException) {
-                Log.w(LogcatSink.TAG, "collapse failed: task $id: ${e.code}")
-                drop(id, token)
-            }
+                ).getOrThrow().revision
+            },
+            onDone = { r ->
+                r.onSuccess { pending.settle(token, it) }.onFailure { e ->
+                    Log.w(LogcatSink.TAG, "collapse failed: task $id: ${(e as? ConnectException)?.code ?: e}")
+                    pending.drop(token)
+                }
+            },
+        )
+    }
+
+    /** Task [id] as the screen shows it (pending edits predicted), top-level or subtask. */
+    private fun shownTask(id: String): Task? {
+        val view = lastView ?: return null
+        for (t in predict(view, pending.edits.value).tasksList) {
+            if (t.task.id == id) return t.task
+            t.subtasksList.firstOrNull { it.task.id == id }?.let { return it.task }
         }
+        return null
     }
 
     /**
@@ -170,28 +170,10 @@ class TodayViewModel(
         viewModelScope.launch(calls) { prefs.setShowCompleted(next) }
     }
 
-    /** Clears the overrides a view at [v]'s revision confirms. */
+    /** Drops the pending edits a view at [v]'s revision confirms. */
     private fun received(v: WatchDayResponse) {
         lastView = v
-        lastRevision.set(v.revision)
-        overrides.update { o -> o.filterValues { it.revision == null || v.revision < it.revision } }
-    }
-
-    /** The core answered tap [token] at [revision]: keep it until a view reflects it. */
-    private fun settle(id: String, token: Long, revision: Long) {
-        overrides.update { o ->
-            val cur = o[id]
-            when {
-                cur == null || cur.token != token -> o
-                lastRevision.get() >= revision -> o - id
-                else -> o + (id to cur.copy(revision = revision))
-            }
-        }
-    }
-
-    /** Drops tap [token]'s override: the row shows the core's state. */
-    private fun drop(id: String, token: Long) {
-        overrides.update { o -> if (o[id]?.token == token) o - id else o }
+        pending.received(v.revision)
     }
 
     /**

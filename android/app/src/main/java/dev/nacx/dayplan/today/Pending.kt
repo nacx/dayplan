@@ -45,23 +45,55 @@ sealed interface Edit {
 /**
  * The pending edits, in the order they were made, each with a token and, once the core answered,
  * the answer's revision. An edit is dropped once a view at or past its revision arrives (it is
- * then in the view), or when it fails.
+ * then in the view), or when it fails. Thread-safe: taps add from the main thread, answers and
+ * views settle from others.
  */
 class Pending {
+    private class Entry(val edit: Edit, val token: Long, val revision: Long?)
+
+    private var entries = emptyList<Entry>()
+    private var tokens = 0L
+
+    /** The revision of the last view received, to settle an answer that arrives after it. */
+    private var lastRevision = -1L
     private val mutable = MutableStateFlow<List<Edit>>(emptyList())
 
     /** The pending edits, oldest first. */
     val edits: StateFlow<List<Edit>> get() = mutable
 
     /** Adds [edit] (shown at once) and returns its token. */
-    fun add(edit: Edit): Long = TODO("slice 2")
+    fun add(edit: Edit): Long = synchronized(this) {
+        val token = ++tokens
+        publish(entries + Entry(edit, token, null))
+        token
+    }
 
     /** The core answered edit [token] at [revision]: dropped now if a view at [revision] already arrived. */
-    fun settle(token: Long, revision: Long): Unit = TODO("slice 2")
+    fun settle(token: Long, revision: Long): Unit = synchronized(this) {
+        if (entries.none { it.token == token }) return
+        publish(
+            if (lastRevision >= revision) {
+                entries.filter { it.token != token }
+            } else {
+                entries.map { if (it.token == token) Entry(it.edit, token, revision) else it }
+            },
+        )
+    }
 
     /** A view at [viewRevision] arrived: drops every edit answered at or before it. */
-    fun received(viewRevision: Long): Unit = TODO("slice 2")
+    fun received(viewRevision: Long): Unit = synchronized(this) {
+        lastRevision = viewRevision
+        publish(entries.filter { it.revision == null || viewRevision < it.revision })
+    }
 
     /** Drops edit [token] (it failed, or it is no longer wanted). */
-    fun drop(token: Long): Unit = TODO("slice 2")
+    fun drop(token: Long): Unit = synchronized(this) {
+        publish(entries.filter { it.token != token })
+    }
+
+    private fun publish(next: List<Entry>) {
+        if (next.size == entries.size && next.zip(entries).all { (a, b) -> a === b }) return
+        entries = next
+        mutable.value = next.map { it.edit }
+    }
 }
