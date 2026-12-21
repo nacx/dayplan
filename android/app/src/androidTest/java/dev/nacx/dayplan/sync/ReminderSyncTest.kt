@@ -26,6 +26,7 @@ import dev.nacx.dayplan.app
 import dev.nacx.dayplan.awaitReady
 import dev.nacx.dayplan.context
 import dev.nacx.dayplan.proto.dayplan.v1.JoinWorkerRequest
+import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.ResetSyncRequest
 import dev.nacx.dayplan.remind.FIRE_AHEAD_MS
@@ -42,6 +43,7 @@ import dev.nacx.dayplan.remind.reminderOf
 import dev.nacx.dayplan.remind.shown
 import dev.nacx.dayplan.remind.sleepUntil
 import dev.nacx.dayplan.remind.snoozed
+import dev.nacx.dayplan.remind.task
 import dev.nacx.dayplan.remind.text
 import dev.nacx.dayplan.remind.waitArmed
 import dev.nacx.dayplan.remind.waitGone
@@ -246,6 +248,11 @@ class ReminderSyncTest {
         Thread.sleep(2_000) // the app is in the background again
         Peer.complete(bg)
         assertEquals(ListenableWorker.Result.success(), backgroundRun())
+        assertEquals(
+            "fixture: the background run didn't bring the Mac's completion (the phone has it ${runBlocking { planner.task(bgId)?.phase }})",
+            Phase.PHASE_DONE,
+            runBlocking { planner.task(bgId)?.phase },
+        )
         waitGone("completed on the Mac, seen by the background job", bgId, 10_000)
 
         val deleted = unique("Deleted on the Mac")
