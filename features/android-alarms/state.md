@@ -5,7 +5,7 @@ source: mobile roadmap feature 13; ADR 0031
 size: medium
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-alarms
 target: mobile
@@ -34,3 +34,4 @@ updated: 2026-12-21
 - 2026-12-21 review r1: FIX (SPEC-1 boot re-arm log, TEST-1 sync fixture); 10 minors deferred
 - 2026-12-21 review r1 fix: e483b75 (FX-1, FX-2); full device rerun in progress
 - 2026-12-21 review r2: DONE → learn
+- 2026-12-21 learn: promoted (architecture, conventions, abstractions, project + global learnings) → done

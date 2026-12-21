@@ -149,6 +149,22 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 | `UndoAt` / `harness.UndoAt`, `UndoAtErr` | `internal/core/planner.go`, `test/acceptance/harness/helpers.go` | Undo one named step (ADR 0041) |
 | Peer `GET /states`, `Peer.states()`; `today/EditingSupport.kt` | `test/androidpeer`, androidTest | Title/phase/priority per hub task; device helpers for the entry bar, checks, sheet and snackbar by `TodayTags` |
 
+## Android reminders (Kotlin) <!-- confirmed: android-alarms learn 2026-12-21 (branch: android-alarms → mobile) -->
+
+| Name | Location | Use for |
+|------|----------|---------|
+| `WakeUps` / `AlarmWakeUps`, `ReminderNotifications` / `SystemNotifications`, `Arm`, `arm()`, `Rearm` | `android/.../remind/` | The one wake-up and the notifications behind seams; `Rearm(planner)` reads `WatchNextReminder` and arms under one lock; `apply(next)` when the caller has the value |
+| `WakeRun`, `settled`, `holdPass`, `syncPassError` | `remind/WakeRun.kt`, `Arming.kt` | A bounded consumer of `WatchReminders` (drain, margin, hold passes, push, retry) |
+| `withdrawDuring` / `withdrawFinished` / `finishedOrRemoved` | `remind/Withdraw.kt` | Withdraw finished tasks' notifications around a block (drains after it: the bridge delivers after the call returns) or from a change |
+| `onCore`, `rearmFor`/`rearmTrigger`, `snoozeTask`/`isTaskId` | `remind/Receivers.kt`, `RearmReceiver.kt`, `SnoozeReceiver.kt` | goAsync receivers on the process's core; their testable logic |
+| `BackgroundHooks`/`NoHooks`, `ReminderStatus`/`NoReminderStatus`/`ReminderNoteKind`, `ForegroundSource`, `EXTRA_REVEAL` | `core/` | Cross-feature seams (`sync/`, `remind/`, `today/` never import each other) |
+| `firstOf`, `Timestamp.toInstant()` | `core/Streams.kt`, `core/Protos.kt` | One-shot read of a latest-value stream; the one Timestamp conversion |
+| `shortTime`, `lateText` | `ui/Times.kt` | 24 h times and the Mac's late text, shared by `today/` and `remind/` |
+| `CoreHandle.snoozeAt` / `bridge.SnoozeAt` | `core/CoreHandle.kt`, `mobile/bridge/snooze.go` | Go's snooze rule from Kotlin |
+| `StreamCore`, `FakeWakeUps`, `FakeNotifications` | `android/app/src/test/.../remind/` | JVM fakes: server streams driven by procedure name; recorded arms and posts |
+| `LogLines` + `android/util/Log.java` shadow | `android/app/src/test/java/` | Assert what is logged on the JVM |
+| `RemindSupport` (`SystemUi`, `armed()`, `fireNow()`, `phoneOff()`, `shown()`), Peer `/remind` `/clear-reminder` `/complete` `/reminder` | androidTest `remind/`, `test/androidpeer` | Device tests of alarms, the shade and Mac-side reminders |
+
 ## Test helpers & fixtures
 
 | Name | Location | Use for |
