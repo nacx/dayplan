@@ -1,0 +1,837 @@
+<title>Android Gestures Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600&family=Roboto+Mono:wght@400&display=swap">
+<style>
+/* Three phone frames (360 x 740 dp) with the shipped Today (Desk list, docked entry bar, dark snackbar); each option shows one way to drag, swipe and change day. Colors are the app tokens (android ui/theme/Color.kt). */
+:root {
+  --font: Roboto, system-ui, -apple-system, sans-serif;
+  --mono: "Roboto Mono", ui-monospace, monospace;
+  --page: #e9e9ec; --page-text: #27272a;
+  --bg: #f4f4f5; --surface: #ffffff; --chip: rgb(0 0 0 / 5%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --on-accent: #ffffff; --done-check: #c55e3c;
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --link-blocked: #e11d48; --error: #c4322b; --error-bg: rgb(196 50 43 / 8%); --sync-ok: #3f8f5a;
+  --inverse: #27272a; --on-inverse: #f4f4f5; --inverse-accent: #ff9a6e;
+  --scrim: rgb(0 0 0 / 32%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --float-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 4px 14px rgb(0 0 0 / 12%);
+  --frame: #1c1c1f;
+  --motion: 220ms;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0c0c0e; --page-text: #d4d4d8;
+    --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --link-blocked: #fb7185; --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --sync-ok: #6cc08b;
+    --inverse: #e4e4e7; --on-inverse: #18181b; --inverse-accent: #c2410c;
+    --scrim: rgb(0 0 0 / 55%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --float-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 16px rgb(0 0 0 / 50%);
+    --frame: #3a3a40;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0c0c0e; --page-text: #d4d4d8;
+  --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --link-blocked: #fb7185; --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --sync-ok: #6cc08b;
+  --inverse: #e4e4e7; --on-inverse: #18181b; --inverse-accent: #c2410c;
+  --scrim: rgb(0 0 0 / 55%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --float-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 16px rgb(0 0 0 / 50%);
+  --frame: #3a3a40;
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
+:root.reduced { --motion: 0ms; }
+body { background: var(--page); color: var(--page-text); font-family: var(--font); margin: 0; }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; max-width: 1260px; margin: 0 auto; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; text-wrap: balance; }
+.lede { margin: 0 0 14px; color: var(--text-muted); max-width: 80ch; line-height: 1.5; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.controls .lbl { font: 500 12px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin-right: 2px; }
+.controls button { font: 500 13px var(--font); border: 1px solid var(--separator); background: var(--surface); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.log { font: 12px var(--mono); color: var(--text-muted); min-height: 1.4em; margin: 6px 0 18px; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 28px; align-items: start; }
+.option { display: grid; gap: 12px; justify-items: center; min-width: 0; }
+.option h2 { font-size: 15px; font-weight: 600; margin: 0; justify-self: stretch; }
+.option h2 span { color: var(--text-muted); font-weight: 400; }
+.notes { justify-self: stretch; font-size: 13px; line-height: 1.5; }
+.notes ul { margin: 4px 0 0; padding-left: 18px; }
+.notes b { font-weight: 600; }
+
+/* The phone */
+.phone { width: 360px; max-width: 100%; height: 740px; border: 10px solid var(--frame); border-radius: 36px; background: var(--bg); color: var(--text); overflow: hidden; display: flex; flex-direction: column; font-size: 16px; position: relative; box-sizing: content-box; }
+.status-bar { height: 28px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font: 500 12px var(--font); }
+.scroll { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; min-height: 0; }
+.phone :where(button) { all: unset; cursor: pointer; box-sizing: border-box; }
+.phone :where(input) { all: unset; box-sizing: border-box; }
+.phone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.gesture { height: 18px; flex: none; display: grid; place-items: center; }
+.gesture::after { content: ""; width: 110px; height: 4px; border-radius: 2px; background: var(--text-faint); opacity: .6; }
+
+/* Today, as shipped */
+.head { padding: 18px 20px 10px; }
+.date-row { display: flex; align-items: center; gap: 8px; }
+.date { font-size: 26px; font-weight: 500; letter-spacing: -.01em; flex: 1; }
+.syncg { width: 48px; height: 48px; display: grid; place-items: center; color: var(--sync-ok); margin-right: -10px; }
+.syncg svg { width: 20px; height: 20px; }
+.counts { font-size: 14px; color: var(--text-muted); margin-top: 4px; display: flex; gap: 4px; align-items: center; min-height: 32px; }
+.counts button { text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 3px; padding: 8px 0; }
+.counts button[aria-pressed="true"] { color: var(--accent); }
+.list { background: var(--surface); margin: 0 12px 16px; border-radius: 14px; box-shadow: var(--card-shadow); overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; padding: 0 4px 0 14px; min-height: 52px; border-top: 1px solid var(--separator); cursor: pointer; position: relative; transition: background var(--motion); }
+.row:first-child { border-top: 0; }
+.row.sub { padding-left: 46px; }
+.row:active, .row.pressed { background: var(--chip); }
+.row .body { flex: 1; min-width: 0; padding-block: 9px; display: grid; gap: 3px; }
+.row .title { line-height: 1.35; }
+.row.done .title { color: var(--text-muted); text-decoration: line-through; }
+.row.leaving { opacity: .55; }
+.row .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.row .note { font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+.row .tail { display: flex; align-items: center; gap: 8px; color: var(--text-faint); padding-right: 6px; font-size: 12.5px; }
+.row.new { animation: flash 1s ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
+:root.reduced .row.new { animation: none; }
+.tag { font: 500 12px var(--font); padding: 2px 7px; border-radius: 99px; background: var(--chip); color: var(--text-muted); }
+.tag.doing { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tag.blocked { color: var(--link-blocked); background: color-mix(in srgb, var(--link-blocked) 11%, transparent); }
+/* The check: a 48 dp target around the 20 dp glyph */
+.hit { width: 44px; height: 48px; margin: 0 -12px; display: grid; place-items: center; flex: none; border-radius: 12px; }
+.check { width: 20px; height: 20px; box-sizing: border-box; border-radius: 6px; display: grid; place-items: center; }
+.check[data-s="todo"] { border: 1.5px solid var(--text-faint); }
+.check[data-s="doing"] { border: 2px solid var(--accent); }
+.check[data-s="doing"]::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.check[data-s="done"] { background: var(--done-check); color: var(--surface); }
+.check[data-s="done"] svg { width: 14px; height: 14px; stroke-width: 2; }
+.check.wait { border: 1.5px solid color-mix(in srgb, var(--text-muted) 70%, transparent); color: var(--text-muted); }
+.check.wait svg { width: 13px; height: 13px; stroke-width: 1.6; }
+.check[data-s="blocked"] { color: var(--link-blocked); }
+.check[data-s="blocked"] svg { width: 20px; height: 20px; }
+.pd { width: 9px; height: 9px; border-radius: 50%; flex: none; box-sizing: border-box; }
+.pd[data-p="0"] { border: 1.5px solid var(--text-faint); opacity: .55; }
+.pd[data-p="1"] { background: var(--priority-low); } .pd[data-p="2"] { background: var(--priority-med); } .pd[data-p="3"] { background: var(--priority-high); }
+.empty { color: var(--text-muted); padding: 24px 20px; font-size: 16px; }
+
+/* Bottom layer: entry bar, snackbar, sheet */
+.bottom { flex: none; position: relative; }
+.sendb { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; color: var(--accent); transition: opacity var(--motion), transform var(--motion); }
+.sendb[aria-disabled="true"] { opacity: 0; transform: scale(.6); pointer-events: none; }
+.sendb svg { width: 18px; height: 18px; stroke-width: 1.8; }
+.entry input { flex: 1; min-width: 0; font: 16px var(--font); color: var(--text); padding: 12px 0; }
+.entry input::placeholder { color: var(--text-faint); }
+.scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity var(--motion); z-index: 5; }
+.scrim.on { opacity: 1; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-radius: 20px 20px 0 0; z-index: 6; transform: translateY(100%); transition: transform var(--motion) cubic-bezier(.2,0,0,1); padding: 8px 0 22px; max-height: 88%; overflow-y: auto; box-shadow: 0 -2px 16px rgb(0 0 0 / 12%); }
+.sheet.on { transform: none; }
+.sheet .grab { width: 32px; height: 4px; border-radius: 2px; background: var(--text-faint); margin: 4px auto 10px; opacity: .7; }
+.sheet .sec { font: 500 12px var(--font); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); padding: 12px 20px 6px; }
+.sheet .ttl { padding: 2px 20px 4px; font-size: 17px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notebox { margin: 6px 16px 4px; display: flex; gap: 8px; align-items: center; background: var(--bg); border-radius: 12px; padding: 0 6px 0 14px; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.notebox input { flex: 1; font: 15px var(--font); color: var(--text); padding: 12px 0; min-width: 0; }
+.notebox input::placeholder { color: var(--text-faint); }
+.notebox .set { font: 500 14px var(--font); color: var(--accent); padding: 10px 12px; border-radius: 10px; }
+.snack { position: absolute; z-index: 4; display: flex; align-items: center; gap: 8px; font-size: 14px; transition: opacity var(--motion), transform var(--motion); }
+.snack.off { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.snack .msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snack .undo { font-weight: 600; padding: 10px 12px; border-radius: 8px; }
+
+
+/* ---------- Gestures: shared ---------- */
+.phone { user-select: none; -webkit-user-select: none; }
+.phone [hidden] { display: none !important; }
+.A .entry, .B .entry, .C .entry { display: flex; align-items: center; gap: 12px; background: var(--surface); border-top: 1px solid var(--separator); padding: 4px 8px 4px 18px; min-height: 56px; }
+.entry .plus { color: var(--text-faint); display: grid; } .entry .plus svg { width: 18px; height: 18px; }
+.snack { left: 12px; right: 12px; bottom: calc(100% + 8px); background: var(--inverse); color: var(--on-inverse); border-radius: 8px; padding: 4px 4px 4px 16px; min-height: 48px; box-shadow: 0 3px 10px rgb(0 0 0 / 20%); }
+.snack .undo { color: var(--inverse-accent); }
+.toast { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); background: var(--inverse); color: var(--on-inverse); font-size: 13px; padding: 8px 14px; border-radius: 18px; z-index: 9; opacity: 0; transition: opacity var(--motion); pointer-events: none; white-space: nowrap; }
+.toast.on { opacity: 1; }
+.list { position: relative; touch-action: pan-y; }
+.rw { position: relative; overflow: hidden; border-top: 1px solid var(--separator); touch-action: pan-y; }
+.rw:first-child { border-top: 0; }
+.rw .row { border-top: 0; background: var(--surface); will-change: transform; }
+.rw.gone { transition: height var(--motion) ease, opacity var(--motion); }
+.behind { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-size: 14px; font-weight: 500; }
+.behind .act { display: flex; align-items: center; gap: 8px; }
+.behind svg { width: 20px; height: 20px; stroke-width: 1.8; transition: transform 120ms; }
+.behind.armed svg { transform: scale(1.25); }
+.cg { color: var(--text-faint); display: inline-flex; } .cg svg { width: 13px; height: 13px; }
+.from { font-size: 12.5px; color: var(--text-muted); }
+.prog { font-size: 12.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.daypane { transition: transform var(--motion) cubic-bezier(.2,0,0,1), opacity var(--motion); }
+.empty { text-align: center; }
+.float { position: absolute; z-index: 7; pointer-events: none; background: var(--surface); }
+.float .row { background: var(--surface); }
+.navb { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 24px; color: var(--text-muted); flex: none; }
+.navb svg { width: 18px; height: 18px; stroke-width: 1.7; }
+.navb.l svg { transform: scaleX(-1); }
+.navb:active { background: var(--chip); }
+.sheet .stub { padding: 4px 20px 8px; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+
+/* ---------- Option A: inline header, lift & make room, full-colour swipe ---------- */
+.A .date-row { gap: 0; }
+.A .date { transition: transform var(--motion) cubic-bezier(.2,0,0,1); }
+.A .todayp { font: 500 13px var(--font); color: var(--accent); padding: 6px 12px; border-radius: 16px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); margin-right: 4px; }
+.A .float { border-radius: 10px; box-shadow: var(--float-shadow), 0 10px 28px rgb(0 0 0 / 18%); transform: scale(1.02); }
+.A .slot { background: color-mix(in srgb, var(--accent) 7%, transparent); border-top: 1px solid var(--separator); }
+.A .slot.sub { margin-left: 46px; border-radius: 8px 0 0 8px; }
+.A .rw.target .row { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.A .behind.done { background: var(--sync-ok); color: #fff; }
+.A .behind.del { background: var(--error); color: #fff; }
+
+/* ---------- Option B: centred header with peeking days, insertion line, quiet swipe ---------- */
+.B .head { padding: 12px 8px 8px; }
+.B .navrow { display: flex; align-items: center; }
+.B .strip { flex: 1; overflow: hidden; position: relative; height: 56px; touch-action: pan-y; }
+.B .track { display: flex; position: absolute; left: -25%; width: 150%; height: 100%; transition: transform var(--motion) cubic-bezier(.2,0,0,1); }
+.B .cell { width: 33.333%; display: grid; place-content: center; text-align: center; gap: 2px; }
+.B .cell .big { font-size: 24px; font-weight: 500; letter-spacing: -.01em; }
+.B .cell .small { font-size: 12.5px; color: var(--text-muted); }
+.B .cell.side .big { color: var(--text-faint); font-size: 20px; }
+.B .sub2 { position: relative; padding: 0 48px; display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 32px; font-size: 14px; color: var(--text-muted); }
+.B .sub2 .back { color: var(--accent); font-weight: 500; padding: 6px 4px; }
+.B .counts { justify-content: center; margin-top: 0; }
+.B .rw.dim .row { opacity: .35; }
+.B .line { position: absolute; left: 10px; right: 10px; height: 2px; background: var(--accent); border-radius: 1px; z-index: 3; pointer-events: none; }
+.B .line::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 4px; background: var(--accent); }
+.B .line.sub { left: 52px; }
+.B .chipl { position: absolute; right: 14px; z-index: 4; font-size: 12px; font-weight: 500; color: var(--on-accent); background: var(--accent); padding: 3px 9px; border-radius: 10px; pointer-events: none; }
+.B .rw.target .row { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.B .float { border-radius: 10px; box-shadow: var(--float-shadow); opacity: .92; }
+.B .behind { background: var(--chip); color: var(--text-muted); transition: background 120ms, color 120ms; }
+.B .behind.done.armed { background: color-mix(in srgb, var(--sync-ok) 22%, var(--surface)); color: var(--sync-ok); }
+.B .behind.del.armed { background: var(--error-bg); color: var(--error); }
+
+/* ---------- Option C: bottom day bar, placeholder slot, pill actions ---------- */
+.C .daybar { display: flex; align-items: center; gap: 4px; background: var(--surface); border-top: 1px solid var(--separator); padding: 2px 6px; min-height: 52px; touch-action: pan-y; }
+.C .daybar .mid { flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; transition: transform var(--motion) cubic-bezier(.2,0,0,1); }
+.C .daybar .dot { width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+.C .daybar .home { font-size: 13px; color: var(--accent); font-weight: 500; padding: 6px 10px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.C .float { border-radius: 12px; box-shadow: var(--float-shadow), 0 12px 30px rgb(0 0 0 / 20%); transform: rotate(-1.2deg) scale(1.03); }
+:root.reduced .C .float { transform: none; }
+.C .slot { margin: 4px 8px; border-radius: 10px; border: 1.5px dashed color-mix(in srgb, var(--accent) 55%, transparent); display: flex; align-items: center; padding: 0 14px; color: var(--text-faint); font-size: 14px; box-sizing: border-box; }
+.C .slot.sub { margin-left: 46px; }
+.C .rw.target .row .title::after { content: "  ＋ subtask"; color: var(--accent); font-size: 13px; }
+.C .behind { padding: 0 10px; }
+.C .pill { display: flex; align-items: center; gap: 6px; padding: 0 14px; height: 36px; border-radius: 18px; font-size: 13.5px; font-weight: 500; transition: transform 120ms; }
+.C .done .pill { background: color-mix(in srgb, var(--sync-ok) 16%, var(--surface)); color: var(--sync-ok); }
+.C .del .pill { background: var(--error-bg); color: var(--error); }
+.C .behind.armed .pill { transform: scale(1.08); }
+.C .behind.done.armed .pill { background: var(--sync-ok); color: #fff; }
+.C .behind.del.armed .pill { background: var(--error); color: #fff; }
+.C .behind .pill svg { width: 16px; height: 16px; }
+.demos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 6px; padding: 12px; border-radius: 12px; background: var(--surface); box-shadow: var(--card-shadow); }
+.demos .lbl { font: 500 12px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; flex-basis: 100%; }
+.demos button { font: 500 13px var(--font); border: 1px solid var(--separator); background: var(--bg); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.demos button:hover { border-color: var(--accent); }
+.demos button:disabled { opacity: .45; cursor: default; }
+.finger { position: fixed; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 35%, transparent); border: 2px solid var(--accent); pointer-events: none; z-index: 50; transition: transform 120ms; }
+.finger.down { transform: scale(.8); background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.A .syncg { margin-right: -10px; margin-left: 2px; }
+.B .sub2 .syncg { position: absolute; right: 0; top: 50%; transform: translateY(-50%); margin: 0; }
+</style>
+<div class="wrap">
+  <h1>Android gestures: three options</h1>
+  <p class="lede">Each phone is the shipped Today (Desk list, docked New task bar, dark snackbar). Try them with a mouse or a finger:
+    <b>press and hold</b> a row, then drag it (drop on the right half of a row to make it a subtask); <b>swipe a row</b> right for Done, left to delete;
+    <b>change day</b> with the arrows or by swiping the day control. Hold and release without moving opens the action sheet. Tap a check to cycle status.</p>
+  <div class="controls">
+    <span class="lbl">Theme</span>
+    <button data-theme-set="system" aria-pressed="true">System</button><button data-theme-set="light" aria-pressed="false">Light</button><button data-theme-set="dark" aria-pressed="false">Dark</button>
+    <span class="lbl" style="margin-left:12px">Motion</span>
+    <button id="motion" aria-pressed="false">Remove animations</button>
+    <button id="reset" style="margin-left:12px">Reset data</button>
+  </div>
+  <div class="demos" id="demos">
+    <span class="lbl">Play a gesture on all three phones (data resets first; the orange dot is the finger)</span>
+    <button data-demo="reorder">Drag: Call mum to the top</button>
+    <button data-demo="nest">Drag: Gym → subtask of Call mum</button>
+    <button data-demo="unnest">Drag: Milk out of Groceries</button>
+    <button data-demo="carried">Drag: carried-over task into today</button>
+    <button data-demo="hold">Hold and release (opens sheet)</button>
+    <button data-demo="done">Swipe right: Done</button>
+    <button data-demo="delete">Swipe left: Delete + Undo</button>
+    <button data-demo="short">Short swipe: snaps back</button>
+    <button data-demo="next">Swipe day control: next day</button>
+    <button data-demo="prev">Swipe day control: previous day</button>
+  </div>
+  <div class="log" id="log" aria-live="polite">Ready.</div>
+  <div class="options">
+    <section class="option">
+      <h2>A · Lift and make room <span>inline arrows, full-colour swipe</span></h2>
+      <div class="phone A" id="pA"></div>
+      <div class="notes">
+        <ul>
+          <li><b>Day:</b> ‹ › sit beside the date; a "Today" pill appears when away. Swiping the date makes it follow the finger, then the list slides in.</li>
+          <li><b>Drag:</b> the row lifts with a shadow and the others slide apart to open a tinted gap. On a row's right half, that row is outlined and the gap is indented.</li>
+          <li><b>Swipe:</b> a full-width green or red layer with an icon and label behind the row; the icon pops at the threshold.</li>
+          <li><b>+</b> This is the familiar Android pattern (Gmail, Keep). The landing spot is always visible as real space.</li>
+          <li><b>−</b> It has the most motion: rows keep moving while you drag (that's a perf budget to watch with 500 rows). The strong colours are loud for a quiet app.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>B · Insertion line <span>centred day with neighbours, quiet swipe</span></h2>
+      <div class="phone B" id="pB"></div>
+      <div class="notes">
+        <ul>
+          <li><b>Day:</b> the date sits in the centre with yesterday and tomorrow peeking faintly at the sides, and ‹ › at the edges. A "Back to today" link shows when away. Swiping slides the strip, like a carousel.</li>
+          <li><b>Drag:</b> the rows stay still. An accent line with a dot marks the drop spot (indented for a subtask), and nesting tints the target row with a "Subtask of …" chip.</li>
+          <li><b>Swipe:</b> a neutral grey layer with the icon; it takes the action's colour only past the threshold.</li>
+          <li><b>+</b> It's the calmest option, with the least layout work while dragging (cheapest at 500 rows), and it mirrors the Mac's drop line.</li>
+          <li><b>−</b> The line is thin under a finger, and you only see the final order after dropping. The centred header breaks the left-aligned Desk list look.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>C · Placeholder and day bar <span>day control at the bottom, pill actions</span></h2>
+      <div class="phone C" id="pC"></div>
+      <div class="notes">
+        <ul>
+          <li><b>Day:</b> a day bar docked above New task (‹ day ›, with a dot on today and a "Today" chip when away), within thumb reach. Swiping the bar pages. The top keeps the large date.</li>
+          <li><b>Drag:</b> the lifted card tilts a little, and a dashed placeholder opens where it will land (indented for a subtask). Nesting adds "＋ subtask" to the target row.</li>
+          <li><b>Swipe:</b> a rounded pill ("Done" / "Delete") is revealed and fills in at the threshold.</li>
+          <li><b>+</b> One-handed: every gesture and the day control sit in the lower half. The placeholder reads clearly under a finger.</li>
+          <li><b>−</b> The spec puts the day controls in the "date header", so this needs a one-line spec change. Two docked bars take about 108 dp at the bottom, and the tilt is playful for the Desk list.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</div>
+<script>
+(() => {
+  const P = {
+    tick: '<path d="M3.5 7.2 6 9.5l4.5-5"/>',
+    carried: '<path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5"/>',
+    chevron: '<path d="M5 3.5 8.5 7 5 10.5"/>',
+    plus: '<path d="M7 2.5v9M2.5 7h9"/>',
+    trash: '<path d="M2.5 4h9M5.5 4V2.8h3V4M3.8 4l.6 7.6h5.2l.6-7.6"/>',
+    reopen: '<path d="M3 7a4 4 0 1 0 1.2-2.85"/><path d="M3.6 2.2v2.6h2.6"/>',
+    sync: '<path d="M2.8 6.2A5.4 5.4 0 0 1 12.6 4.6"/><path d="M12.9 2.2v2.6h-2.6"/><path d="M13.2 9.8A5.4 5.4 0 0 1 3.4 11.4"/><path d="M3.1 13.8v-2.6h2.6"/>',
+  };
+  const svg = (k, vb = 14) => `<svg viewBox="0 0 ${vb} ${vb}" aria-hidden="true">${P[k]}</svg>`;
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const check = (s) => `<span class="check" data-s="${s}">${s === "done" ? svg("tick") : ""}</span>`;
+  const BASE = new Date(2026, 11, 21);
+  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dateOf = (off) => { const d = new Date(BASE); d.setDate(d.getDate() + off); return d; };
+  const plain = (off) => { const d = dateOf(off); return `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`; };
+  const label = (off) => (off === 0 ? "Today" : off === -1 ? "Yesterday" : off === 1 ? "Tomorrow" : plain(off));
+  const root = document.documentElement;
+  const reduced = () => root.classList.contains("reduced") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const logEl = document.getElementById("log");
+  const log = (m) => { logEl.textContent = m; };
+  const LONG_MS = 400;
+  let nid = 1000;
+  const seed = () => [
+    { id: "c1", title: "Renew passport photos", day: -2, s: "todo", p: 1 },
+    { id: "c2", title: "Reply to the landlord", day: -1, s: "todo", p: 2 },
+    { id: "y1", title: "Book the dentist", day: -1, s: "done", p: 0, doneDay: -1 },
+    { id: "y2", title: "Return the library books", day: -1, s: "done", p: 0, doneDay: -1 },
+    { id: "t1", title: "Review the gestures spec", day: 0, s: "doing", p: 3 },
+    { id: "t2", title: "Groceries", day: 0, s: "todo", p: 0 },
+    { id: "t2a", title: "Milk", day: 0, s: "todo", p: 0, parent: "t2" },
+    { id: "t2b", title: "Bread", day: 0, s: "done", p: 0, parent: "t2", doneDay: 0 },
+    { id: "t2c", title: "Coffee beans", day: 0, s: "todo", p: 0, parent: "t2" },
+    { id: "t3", title: "Call mum", day: 0, s: "todo", p: 2 },
+    { id: "t4", title: "Pay the electricity bill", day: 0, s: "todo", p: 1 },
+    { id: "t5", title: "Gym at 18:00", day: 0, s: "todo", p: 0 },
+    { id: "t6", title: "Water the plants", day: 0, s: "done", p: 0, doneDay: 0 },
+    { id: "m1", title: "Ship the gestures PR", day: 1, s: "todo", p: 3 },
+    { id: "m2", title: "Haircut", day: 1, s: "todo", p: 0 },
+    { id: "n1", title: "Team lunch", day: 2, s: "todo", p: 1 },
+  ];
+
+  class Phone {
+    constructor(el, opt) {
+      this.el = el; this.opt = opt; this.mode = { A: "room", B: "line", C: "slot" }[opt];
+      this.tasks = seed(); this.off = 0; this.grace = new Set(); this.g = null; this.drag = null;
+      this.build(); this.render();
+    }
+    by(id) { return this.tasks.find((t) => t.id === id); }
+    kids(id) { return this.tasks.filter((t) => t.parent === id); }
+    vis(t) { return t.s !== "done" || this.grace.has(t.id); }
+    rows() {
+      const tops = this.tasks.filter((t) => !t.parent);
+      const idx = (t) => this.tasks.indexOf(t);
+      const carried = this.off === 0 ? tops.filter((t) => t.day < 0 && this.vis(t)).sort((a, b) => a.day - b.day || idx(a) - idx(b)) : [];
+      const own = tops.filter((t) => t.day === this.off && this.vis(t));
+      const out = [];
+      for (const [g, list] of [["carried", carried], ["own", own]])
+        for (const t of list) {
+          out.push({ t, depth: 0, g });
+          for (const c of this.kids(t.id)) if (this.vis(c)) out.push({ t: c, depth: 1, g });
+        }
+      return out;
+    }
+    build() {
+      const nav = (d) => `<button class="navb ${d}" aria-label="${d === "l" ? "Previous day" : "Next day"}">${svg("chevron")}</button>`;
+      const head = {
+        A: `<div class="head sw"><div class="date-row"><span class="date"></span><button class="todayp go0" hidden>Today</button>${nav("l")}${nav("r")}<span class="syncg" aria-label="Synced">${svg("sync", 16)}</span></div><div class="counts"></div></div>`,
+        B: `<div class="head">
+              <div class="navrow">${nav("l")}<div class="strip sw"><div class="track"><div class="cell side c0"></div><div class="cell c1"></div><div class="cell side c2"></div></div></div>${nav("r")}</div>
+              <div class="sub2"><span class="counts"></span><button class="back go0" hidden>Back to today</button><span class="syncg" aria-label="Synced">${svg("sync", 16)}</span></div></div>`,
+        C: `<div class="head"><div class="date-row"><span class="date"></span><span class="syncg">${svg("sync", 16)}</span></div><div class="counts"></div></div>`,
+      }[this.opt];
+      const daybar = this.opt === "C" ? `<div class="daybar sw">${nav("l")}<div class="mid"></div><button class="home go0" hidden>Today</button>${nav("r")}</div>` : "";
+      this.el.innerHTML = `
+        <div class="status-bar"><span>9:41</span><span>5G ▮▮▮</span></div>
+        ${head}
+        <div class="scroll"><div class="daypane"><div class="list"></div></div></div>
+        <div class="bottom">
+          <div class="snack off"><span class="msg"></span><button class="undo">Undo</button></div>
+          ${daybar}
+          <div class="entry"><span class="plus">${svg("plus")}</span><input placeholder="New task" aria-label="New task" id="new-${this.opt}"></div>
+        </div>
+        <div class="gesture"></div>
+        <div class="scrim"></div>
+        <div class="sheet" role="dialog" aria-label="Task actions"><div class="grab"></div><div class="ttl"></div>
+          <div class="stub">Status, priority and Delete, as shipped in android-editing (option A). Tap outside to close.</div></div>
+        <div class="toast"></div>`;
+      const $ = (s) => this.el.querySelector(s);
+      this.list = $(".list"); this.scroll = $(".scroll"); this.pane = $(".daypane");
+      this.el.querySelectorAll(".navb.l").forEach((b) => b.addEventListener("click", () => this.go(-1)));
+      this.el.querySelectorAll(".navb.r").forEach((b) => b.addEventListener("click", () => this.go(1)));
+      this.el.querySelectorAll(".go0").forEach((b) => b.addEventListener("click", () => this.go(-this.off)));
+      $(".scrim").addEventListener("click", () => this.sheet(null));
+      $(".undo").addEventListener("click", () => this.undoDelete());
+      $(".entry input").addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || !e.target.value.trim()) return;
+        this.tasks.push({ id: "n" + nid++, title: e.target.value.trim(), day: this.off, s: "todo", p: 0 });
+        e.target.value = ""; this.render(); log(`Added to ${label(this.off).toLowerCase() === "today" ? "today" : label(this.off)}.`);
+      });
+      this.headerSwipe($(".sw"));
+      this.listGestures();
+    }
+    counts() {
+      const inView = this.tasks.filter((t) => {
+        const top = t.parent ? this.by(t.parent) : t;
+        if (!top) return false;
+        if (top.day === this.off) return true;
+        return this.off === 0 && top.day < 0 && (top.s !== "done" || top.doneDay === 0);
+      });
+      const n = (f) => inView.filter(f).length;
+      return `${n((t) => t.s === "todo")} open · ${n((t) => t.s === "doing")} in progress · ${n((t) => t.s === "done")} done`;
+    }
+    render(flip) {
+      const before = flip && !reduced() ? this.rects() : null;
+      const away = this.off !== 0;
+      this.el.querySelectorAll(".go0").forEach((b) => (b.hidden = !away));
+      this.el.querySelectorAll(".counts").forEach((c) => (c.textContent = this.counts()));
+      if (this.opt === "A" || this.opt === "C") this.el.querySelector(".date").textContent = this.opt === "C" ? (away ? plain(this.off) : `Today · ${plain(0)}`) : label(this.off);
+      if (this.opt === "B") {
+        const cells = this.el.querySelectorAll(".cell");
+        [-1, 0, 1].forEach((d, i) => {
+          const o = this.off + d;
+          cells[i].innerHTML = `<span class="big">${label(o)}</span>${i === 1 && Math.abs(o) <= 1 ? `<span class="small">${plain(o)}</span>` : ""}`;
+        });
+      }
+      if (this.opt === "C") this.el.querySelector(".mid").innerHTML = `${away ? "" : '<span class="dot"></span>'}<span>${label(this.off)}</span>`;
+      this.list.innerHTML = this.listHTML();
+      if (before) this.play(before);
+    }
+    rowHTML(r, extra = "") {
+      const t = r.t, ks = this.kids(t.id);
+      const prog = r.depth === 0 && ks.length ? `<span class="prog">${ks.filter((k) => k.s === "done").length}/${ks.length}</span>` : "";
+      const from = r.g === "carried" && r.depth === 0 ? `<span class="cg">${svg("carried")}</span><span class="from">${label(t.day)}</span>` : "";
+      const tag = t.s === "doing" ? '<span class="tag doing">In progress</span>' : "";
+      const meta = tag || from ? `<div class="meta">${tag}${from}</div>` : "";
+      const pd = r.depth === 0 ? `<span class="pd" data-p="${t.p}"></span>` : "";
+      return `<div class="rw${extra}" data-id="${t.id}"><div class="behind"></div><div class="row${r.depth ? " sub" : ""}${t.s === "done" ? " done" : ""}"><span class="hit">${check(t.s)}</span>${pd}<div class="body"><span class="title">${esc(t.title)}</span>${meta}</div><div class="tail">${prog}</div></div></div>`;
+    }
+    listHTML() {
+      const d = this.drag;
+      if (d && d.lifted && this.mode !== "line") {
+        const out = [];
+        const slot = () => {
+          const h = this.mode === "slot" ? d.blockH - 8 : d.blockH;
+          const sub = d.target && (d.target.kind === "child" || d.target.depth === 1) ? " sub" : "";
+          return `<div class="slot${sub}" data-id="__slot" style="height:${h}px">${this.mode === "slot" ? esc(this.by(d.id).title) : ""}</div>`;
+        };
+        let at = d.target ? (d.target.kind === "child" ? d.childAt : d.target.i) : -1;
+        d.rem.forEach((r, i) => {
+          if (i === at) out.push(slot());
+          out.push(this.rowHTML(r, d.target && d.target.kind === "child" && d.target.parent === r.t.id ? " target" : ""));
+        });
+        if (at === d.rem.length) out.push(slot());
+        return out.join("") || `<div class="empty">Nothing planned for ${label(this.off)}.</div>`;
+      }
+      const rows = this.rows();
+      if (!rows.length) return `<div class="empty">Nothing planned for ${this.off === 0 ? "today" : label(this.off)}.</div>`;
+      return rows.map((r) => this.rowHTML(r, d && d.lifted && d.block.includes(r.t.id) ? " dim" : "")).join("");
+    }
+    rects() { const m = new Map(); this.list.querySelectorAll("[data-id]").forEach((e) => m.set(e.dataset.id, e.getBoundingClientRect().top)); return m; }
+    play(before) {
+      this.list.querySelectorAll("[data-id]").forEach((e) => {
+        const b = before.get(e.dataset.id); if (b === undefined) return;
+        const dy = b - e.getBoundingClientRect().top; if (!dy) return;
+        e.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(.2,0,0,1)" });
+      });
+    }
+    toast(m) {
+      const t = this.el.querySelector(".toast"); t.textContent = m; t.classList.add("on");
+      clearTimeout(this.tt); this.tt = setTimeout(() => t.classList.remove("on"), 1300);
+    }
+    haptic(what) { log(`Haptic tick: ${what}.`); try { navigator.vibrate && navigator.vibrate(8); } catch {} }
+
+    /* ---- day navigation ---- */
+    go(delta) {
+      if (!delta) return;
+      this.off += delta;
+      this.render();
+      log(`Day: ${label(this.off)} (announced politely to TalkBack).`);
+      if (reduced()) return;
+      const p = this.pane;
+      p.style.transition = "none"; p.style.transform = `translateX(${delta * 48}px)`; p.style.opacity = "0";
+      p.getBoundingClientRect();
+      p.style.transition = ""; p.style.transform = ""; p.style.opacity = "";
+    }
+    headerSwipe(el) {
+      let s = null;
+      const follower = () => this.el.querySelector(this.opt === "A" ? ".date" : this.opt === "B" ? ".track" : ".mid");
+      el.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("button")) return;
+        s = { x: e.clientX, y: e.clientY, dx: 0, axis: null }; try { el.setPointerCapture(e.pointerId); } catch {}
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (!s) return;
+        const dx = e.clientX - s.x, dy = e.clientY - s.y;
+        if (!s.axis && Math.hypot(dx, dy) > 6) s.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+        if (s.axis !== "x") return;
+        s.dx = dx;
+        const f = follower(); f.style.transition = "none";
+        f.style.transform = `translateX(${this.opt === "B" ? dx : dx * 0.6}px)`;
+      });
+      const end = () => {
+        if (!s) return;
+        const f = follower(); f.style.transition = ""; const dx = s.dx; s = null;
+        if (Math.abs(dx) > 56) {
+          if (this.opt === "B" && !reduced()) {
+            f.style.transform = `translateX(${dx < 0 ? -33.333 : 33.333}%)`;
+            setTimeout(() => { f.style.transition = "none"; f.style.transform = ""; this.go(dx < 0 ? 1 : -1); f.getBoundingClientRect(); f.style.transition = ""; }, 200);
+          } else { f.style.transform = ""; this.go(dx < 0 ? 1 : -1); }
+        } else f.style.transform = "";
+      };
+      el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+    }
+
+    /* ---- row gestures ---- */
+    listGestures() {
+      const L = this.list;
+      L.addEventListener("contextmenu", (e) => e.preventDefault());
+      L.addEventListener("touchmove", (e) => { if (this.g && (this.g.swiping || (this.drag && this.drag.lifted))) e.preventDefault(); }, { passive: false });
+      L.addEventListener("pointerdown", (e) => {
+        const rw = e.target.closest(".rw"); if (!rw || this.g) return;
+        const onCheck = !!e.target.closest(".hit");
+        this.g = { id: rw.dataset.id, rw, x: e.clientX, y: e.clientY, onCheck, moved: false, swiping: false, pid: e.pointerId };
+        try { L.setPointerCapture(e.pointerId); } catch {}
+        if (!onCheck) this.g.timer = setTimeout(() => this.lift(e), LONG_MS);
+      });
+      L.addEventListener("pointermove", (e) => {
+        const g = this.g; if (!g || e.pointerId !== g.pid) return;
+        const dx = e.clientX - g.x, dy = e.clientY - g.y;
+        if (this.drag && this.drag.lifted) { this.dragMove(e); return; }
+        if (!g.swiping && !g.moved && Math.hypot(dx, dy) > 8) {
+          g.moved = true; clearTimeout(g.timer);
+          if (!g.onCheck && Math.abs(dx) > Math.abs(dy) * 1.2) g.swiping = true;
+        }
+        if (g.swiping) this.swipeMove(dx);
+      });
+      const up = (e, cancel) => {
+        const g = this.g; if (!g || e.pointerId !== g.pid) return;
+        clearTimeout(g.timer);
+        if (this.drag && this.drag.lifted) this.dragEnd(e, cancel);
+        else if (g.swiping) this.swipeEnd(cancel);
+        else if (!g.moved && !cancel) {
+          const t = this.by(g.id);
+          if (g.onCheck) this.cycle(t); else this.sheet(t);
+        }
+        this.g = null;
+      };
+      L.addEventListener("pointerup", (e) => up(e, false));
+      L.addEventListener("pointercancel", (e) => up(e, true));
+    }
+    cycle(t) {
+      if (t.s === "todo") t.s = "doing";
+      else if (t.s === "doing") this.setDone(t, true);
+      else { t.s = "todo"; t.doneDay = null; }
+      this.render();
+    }
+    setDone(t, on) {
+      const ids = [t.id, ...this.kids(t.id).map((k) => k.id)];
+      for (const id of ids) {
+        const x = this.by(id);
+        if (on) { if (x.s !== "done") { x.s = "done"; x.doneDay = this.off; } this.grace.add(id); }
+        else if (id === t.id) { x.s = "todo"; x.doneDay = null; }
+      }
+      if (on) setTimeout(() => { ids.forEach((id) => this.grace.delete(id)); this.render(true); }, 2000);
+    }
+    sheet(t) {
+      this.el.querySelector(".scrim").classList.toggle("on", !!t);
+      this.el.querySelector(".sheet").classList.toggle("on", !!t);
+      if (t) { this.el.querySelector(".sheet .ttl").textContent = t.title; log("Action sheet opened."); }
+    }
+
+    swipeMove(dx) {
+      const g = this.g, row = g.rw.querySelector(".row"), b = g.rw.querySelector(".behind");
+      const w = g.rw.offsetWidth, th = w * 0.33, dir = dx > 0 ? "done" : "del";
+      row.style.transition = "none"; row.style.transform = `translateX(${dx}px)`;
+      if (g.dir !== dir) {
+        g.dir = dir; const t = this.by(g.id);
+        const lbl = dir === "done" ? (t.s === "done" ? "Not done" : "Done") : "Delete";
+        const ic = dir === "done" ? (t.s === "done" ? svg("reopen") : svg("tick")) : svg("trash");
+        const inner = this.opt === "A" ? (dir === "done" ? `${ic}${lbl}` : `${lbl}${ic}`) : this.opt === "B" ? ic : `<span class="pill">${ic}${lbl}</span>`;
+        b.className = "behind " + dir; b.style.justifyContent = dir === "done" ? "flex-start" : "flex-end";
+        b.innerHTML = `<span class="act">${inner}</span>`;
+      }
+      const armed = Math.abs(dx) > th;
+      if (armed !== !!g.armed) { g.armed = armed; b.classList.toggle("armed", armed); if (armed) this.haptic("swipe threshold"); }
+    }
+    swipeEnd(cancel) {
+      const g = this.g, row = g.rw.querySelector(".row"), t = this.by(g.id);
+      row.style.transition = reduced() ? "none" : "transform 180ms cubic-bezier(.2,0,0,1)";
+      if (!g.armed || cancel) { row.style.transform = ""; log("Swipe below the threshold: nothing changed."); return; }
+      if (g.dir === "done") {
+        row.style.transform = "";
+        const on = t.s !== "done"; this.setDone(t, on);
+        setTimeout(() => this.render(), reduced() ? 0 : 180);
+        log(on ? `“${t.title}” done (stays 2 s, then hides).` : `“${t.title}” back to To do.`);
+        return;
+      }
+      const rw = g.rw;
+      row.style.transform = "translateX(-110%)";
+      const finish = () => this.delete(t);
+      if (reduced()) { finish(); return; }
+      setTimeout(() => { rw.style.height = rw.offsetHeight + "px"; rw.classList.add("gone"); rw.getBoundingClientRect(); rw.style.height = "0px"; rw.style.opacity = "0"; setTimeout(finish, 200); }, 170);
+    }
+    delete(t) {
+      this.saved = JSON.parse(JSON.stringify(this.tasks));
+      const ids = new Set([t.id, ...this.kids(t.id).map((k) => k.id)]);
+      this.tasks = this.tasks.filter((x) => !ids.has(x.id));
+      this.render();
+      const sn = this.el.querySelector(".snack"); sn.querySelector(".msg").textContent = `Deleted “${t.title}”`; sn.classList.remove("off");
+      clearTimeout(this.st); this.st = setTimeout(() => { sn.classList.add("off"); this.saved = null; }, 8000);
+      log("Deleted, Undo offered for 8 s.");
+    }
+    undoDelete() {
+      if (!this.saved) return;
+      this.tasks = this.saved; this.saved = null; this.el.querySelector(".snack").classList.add("off");
+      this.render(true); log("Restored in place.");
+    }
+
+    /* ---- drag ---- */
+    canNest(t, p) {
+      if (!p || p.id === t.id || p.parent) return false;
+      if (t.parent === p.id) return true;
+      return this.kids(t.id).length === 0 && p.s !== "done";
+    }
+    lift(e) {
+      const g = this.g; if (!g || g.moved) return;
+      const rows = this.rows(); const i0 = rows.findIndex((r) => r.t.id === g.id); if (i0 < 0) return;
+      const r0 = rows[i0];
+      const block = [r0.t.id]; if (r0.depth === 0) for (let k = i0 + 1; k < rows.length && rows[k].depth === 1; k++) block.push(rows[k].t.id);
+      const heights = new Map(); this.list.querySelectorAll(".rw").forEach((el) => heights.set(el.dataset.id, el.offsetHeight));
+      const rem = rows.filter((r) => !block.includes(r.t.id));
+      const blockH = block.reduce((a, id) => a + heights.get(id), 0);
+      const lr = this.list.getBoundingClientRect(), pr = this.el.getBoundingClientRect();
+      const rowTop = g.rw.getBoundingClientRect().top;
+      const fl = document.createElement("div"); fl.className = "float";
+      fl.innerHTML = rows.slice(i0, i0 + block.length).map((r) => this.rowHTML(r)).join("");
+      fl.style.width = lr.width + "px"; fl.style.left = (lr.left - pr.left - 10) + "px";
+      this.el.appendChild(fl);
+      this.drag = { id: g.id, block, rem, heights, blockH, lifted: true, grabDy: e.clientY - rowTop, fl, start: { i: i0, depth: r0.depth }, x: e.clientX, y: g.y };
+      this.drag.target = { kind: "gap", i: rows.slice(0, i0).filter((r) => !block.includes(r.t.id)).length, depth: r0.depth, parent: r0.t.parent || null };
+      this.drag.orig = JSON.stringify(this.drag.target);
+      this.haptic("lifted for drag");
+      this.render(true); this.place(); this.autoscroll();
+    }
+    place() {
+      const d = this.drag, pr = this.el.getBoundingClientRect();
+      d.fl.style.top = (d.y - d.grabDy - pr.top - 10) + "px";
+      if (this.mode === "line") this.drawLine();
+    }
+    dragMove(e) { const d = this.drag; d.x = e.clientX; d.y = e.clientY; this.hit(); this.place(); }
+    autoscroll() {
+      const d = this.drag; if (!d || !d.lifted) return;
+      const sr = this.scroll.getBoundingClientRect(); let v = 0;
+      if (d.y < sr.top + 44) v = -Math.ceil((sr.top + 44 - d.y) / 6); else if (d.y > sr.bottom - 44) v = Math.ceil((d.y - sr.bottom + 44) / 6);
+      if (v) { this.scroll.scrollTop += v; this.hit(); this.place(); }
+      requestAnimationFrame(() => this.autoscroll());
+    }
+    hit() {
+      const d = this.drag, lr = this.list.getBoundingClientRect(), sr = this.scroll.getBoundingClientRect();
+      if (d.x < lr.left - 30 || d.x > lr.right + 30 || d.y < sr.top - 60 || d.y > sr.bottom + 60) { this.setTarget(null); return; }
+      const t = this.by(d.id);
+      const cy = d.y - lr.top; const cx = d.x - lr.left;
+      // virtual layout of the remaining rows (no slot, no dragged block)
+      let acc = 0;
+      const tops = this.mode === "line"
+        ? d.rem.map((r) => this.list.querySelector(`.rw[data-id="${r.t.id}"]`).getBoundingClientRect().top - lr.top)
+        : d.rem.map((r) => { const top = acc; acc += d.heights.get(r.t.id); return top; });
+      const y = cy;
+      for (let k = 0; k < d.rem.length; k++) {
+        const r = d.rem[k], h = d.heights.get(r.t.id), top = tops[k];
+        if (r.depth === 0 && y > top + h * 0.2 && y < top + h * 0.8 && cx > lr.width * 0.55 && this.canNest(t, r.t)) {
+          let end = k + 1; while (end < d.rem.length && d.rem[end].depth === 1) end++;
+          d.childAt = end; this.setTarget({ kind: "child", parent: r.t.id, k }); return;
+        }
+      }
+      let i = 0; while (i < d.rem.length && tops[i] + d.heights.get(d.rem[i].t.id) / 2 < y) i++;
+      const prev = d.rem[i - 1], next = d.rem[i];
+      let tg = { kind: "gap", i, depth: 0, parent: null };
+      if (next && next.depth === 1) {
+        if (this.canNest(t, this.by(next.t.parent))) tg = { kind: "gap", i, depth: 1, parent: next.t.parent };
+        else { let j = i; while (j < d.rem.length && d.rem[j].depth === 1) j++; tg = { kind: "gap", i: j, depth: 0, parent: null }; }
+      } else if (prev && prev.depth === 1 && cx > 56 && this.canNest(t, this.by(prev.t.parent))) tg = { kind: "gap", i, depth: 1, parent: prev.t.parent };
+      this.setTarget(tg);
+    }
+    setTarget(tg) {
+      const d = this.drag; const k = JSON.stringify(tg);
+      if (k === JSON.stringify(d.target)) return;
+      d.target = tg;
+      if (this.mode === "line") { this.list.querySelectorAll(".rw.target").forEach((e) => e.classList.remove("target")); if (tg && tg.kind === "child") this.list.querySelector(`.rw[data-id="${tg.parent}"]`).classList.add("target"); this.drawLine(); }
+      else this.render(true);
+    }
+    drawLine() {
+      const d = this.drag; this.list.querySelectorAll(".line,.chipl").forEach((e) => e.remove());
+      const tg = d.target; if (!tg) return;
+      const lr = this.list.getBoundingClientRect();
+      if (tg.kind === "child") {
+        const el = this.list.querySelector(`.rw[data-id="${tg.parent}"]`); const c = document.createElement("div");
+        c.className = "chipl"; c.textContent = `Subtask of ${this.by(tg.parent).title}`;
+        c.style.top = (el.getBoundingClientRect().top - lr.top + 4) + "px"; this.list.appendChild(c); return;
+      }
+      let y;
+      if (tg.i < d.rem.length) y = this.list.querySelector(`.rw[data-id="${d.rem[tg.i].t.id}"]`).getBoundingClientRect().top - lr.top;
+      else { const last = d.rem[d.rem.length - 1]; y = last ? this.list.querySelector(`.rw[data-id="${last.t.id}"]`).getBoundingClientRect().bottom - lr.top : 0; }
+      const ln = document.createElement("div"); ln.className = "line" + (tg.depth === 1 ? " sub" : ""); ln.style.top = (y - 1) + "px";
+      this.list.appendChild(ln);
+    }
+    dragEnd(e, cancel) {
+      const d = this.drag; d.lifted = false; d.fl.remove();
+      this.list.querySelectorAll(".line,.chipl").forEach((x) => x.remove());
+      const moved = Math.hypot(d.x - this.g.x, d.y - this.g.y) > 8;
+      if (!moved && !cancel) { this.drag = null; this.render(); this.sheet(this.by(d.id)); return; }
+      let msg = "Dropped where it started: nothing changed.";
+      if (cancel || !d.target) msg = "Released outside the list: nothing changed.";
+      else if (JSON.stringify(d.target) !== d.orig) msg = this.apply(d);
+      const r = this.list.querySelector('[data-id="__slot"]');
+      const before = this.rects(); if (r) before.set(d.id, r.getBoundingClientRect().top);
+      this.drag = null; this.render(); if (!reduced()) this.play(before);
+      const el = this.list.querySelector(`.rw[data-id="${d.id}"] .row`); if (el && !reduced()) el.animate([{ background: "color-mix(in srgb, var(--accent) 14%, var(--surface))" }, { background: "var(--surface)" }], 700);
+      log(msg);
+    }
+    apply(d) {
+      const t = this.by(d.id), tg = d.target, ids = [t.id, ...this.kids(t.id).map((k) => k.id)];
+      const snapshot = JSON.stringify(this.tasks);
+      const take = () => { const b = ids.map((id) => this.by(id)); this.tasks = this.tasks.filter((x) => !ids.includes(x.id)); return b; };
+      const lastOf = (p) => { const ks = this.kids(p.id); return ks.length ? ks[ks.length - 1] : p; };
+      const putBefore = (ref) => { const b = take(); this.tasks.splice(this.tasks.indexOf(ref), 0, ...b); };
+      const putAfter = (ref) => { const b = take(); this.tasks.splice(this.tasks.indexOf(ref) + 1, 0, ...b); };
+      const putEnd = () => { const b = take(); this.tasks.push(...b); };
+      const setDay = (day) => { if (t.s === "done") return; ids.forEach((id) => (this.by(id).day = day)); };
+      let msg;
+      if (tg.kind === "child") {
+        const p = this.by(tg.parent); t.parent = p.id; setDay(p.day); putAfter(lastOf(p));
+        msg = `“${t.title}” is now a subtask of “${p.title}”.`;
+      } else if (tg.depth === 1) {
+        const p = this.by(tg.parent), next = d.rem[tg.i];
+        t.parent = p.id; setDay(p.day);
+        if (next && next.depth === 1 && next.t.parent === p.id) putBefore(next.t); else putAfter(lastOf(p));
+        msg = `Moved “${t.title}” among the subtasks of “${p.title}”.`;
+      } else {
+        const wasSub = !!t.parent; t.parent = undefined;
+        let below = null, above = null;
+        for (let k = tg.i; k < d.rem.length; k++) if (d.rem[k].depth === 0) { below = d.rem[k]; break; }
+        for (let k = tg.i - 1; k >= 0; k--) if (d.rem[k].depth === 0) { above = d.rem[k]; break; }
+        let note = "";
+        if (this.off === 0 && t.s !== "done") {
+          const own = (below && below.g === "own") || (!below && (!above || above.g === "own"));
+          if (own) { if (t.day < 0) note = " It's no longer carried over: it now belongs to today."; setDay(0); }
+          else if (t.day === 0) { below = d.rem.find((r) => r.depth === 0 && r.g === "own") || null; above = null; note = " (Today's tasks can't go above carried-over ones: it's first among today's.)"; }
+        } else if (this.off !== 0) setDay(this.off);
+        if (below) putBefore(below.t); else if (above) putAfter(lastOf(above.t)); else putEnd();
+        msg = (wasSub ? `“${t.title}” left its parent.` : `Moved “${t.title}”.`) + note;
+      }
+      if (JSON.stringify(this.tasks) === snapshot) return "Same place: nothing changed.";
+      return msg;
+    }
+  }
+
+  const phones = ["A", "B", "C"].map((o) => new Phone(document.getElementById("p" + o), o));
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", () => {
+    const v = b.dataset.themeSet;
+    if (v === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", v);
+    document.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  }));
+  const mb = document.getElementById("motion");
+  mb.addEventListener("click", () => { const on = root.classList.toggle("reduced"); mb.setAttribute("aria-pressed", String(on)); log(on ? "Animations removed: changes are instant." : "Animations on."); });
+  document.getElementById("reset").addEventListener("click", () => { phones.forEach((p) => { p.tasks = seed(); p.off = 0; p.grace.clear(); p.render(); }); log("Data reset."); });
+
+  /* ---- demo player: synthetic pointer events with a visible finger ---- */
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const fire = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 77, pointerType: "touch", isPrimary: true }));
+  class Finger {
+    constructor(ph) { this.ph = ph; this.dot = document.createElement("div"); this.dot.className = "finger"; document.body.appendChild(this.dot); }
+    at(x, y) { this.x = x; this.y = y; this.dot.style.left = x + "px"; this.dot.style.top = y + "px"; }
+    async down(el, x, y) { this.at(x, y); this.dot.classList.add("down"); this.el = el; fire(el, "pointerdown", x, y); }
+    async move(x, y, ms, target) {
+      const n = Math.max(1, Math.round(ms / 16)), x0 = this.x, y0 = this.y;
+      for (let i = 1; i <= n; i++) {
+        const k = i / n, e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        this.at(x0 + (x - x0) * e, y0 + (y - y0) * e); fire(target, "pointermove", this.x, this.y); await wait(16);
+      }
+    }
+    async up(target) { fire(target, "pointerup", this.x, this.y); this.dot.classList.remove("down"); await wait(250); this.dot.remove(); }
+  }
+  const rowEl = (ph, id) => ph.list.querySelector(`.rw[data-id="${id}"]`);
+  const pt = (el, fx, fy = .5) => { const r = el.getBoundingClientRect(); return [r.left + r.width * fx, r.top + r.height * fy]; };
+  async function dragDemo(ph, id, to) {
+    const el = rowEl(ph, id), f = new Finger(ph); const [x, y] = pt(el, .3);
+    await f.down(el, x, y); await wait(650);
+    const [tx, ty] = to(); await f.move(tx, ty, 1100, ph.list); await wait(450); await f.up(ph.list);
+  }
+  async function swipeDemo(ph, id, frac) {
+    const el = rowEl(ph, id), f = new Finger(ph); const [x, y] = pt(el, frac > 0 ? .2 : .8);
+    await f.down(el, x, y); await wait(60);
+    await f.move(x + el.offsetWidth * frac, y + 3, 650, ph.list); await wait(250); await f.up(ph.list);
+  }
+  async function daySwipe(ph, dir) {
+    const sw = ph.el.querySelector(".sw"); const tgt = ph.opt === "A" ? ph.el.querySelector(".date") : ph.opt === "B" ? sw : ph.el.querySelector(".daybar .mid");
+    const f = new Finger(ph); const [x, y] = pt(tgt, .5);
+    await f.down(tgt, x, y); await f.move(x - dir * 120, y + 4, 450, sw); await wait(120); await f.up(sw);
+  }
+  const DEMOS = {
+    reorder: (ph) => dragDemo(ph, "t3", () => pt(rowEl(ph, "t1"), .3, .08)),
+    nest: (ph) => dragDemo(ph, "t5", () => pt(rowEl(ph, "t3"), .8, .5)),
+    unnest: (ph) => dragDemo(ph, "t2a", () => pt(rowEl(ph, "t4"), .2, .92)),
+    carried: (ph) => dragDemo(ph, "c2", () => pt(rowEl(ph, "t4"), .3, .08)),
+    hold: async (ph) => { const el = rowEl(ph, "t4"), f = new Finger(ph); const [x, y] = pt(el, .4); await f.down(el, x, y); await wait(800); await f.up(ph.list); await wait(1400); ph.sheet(null); },
+    done: (ph) => swipeDemo(ph, "t1", .6),
+    delete: (ph) => swipeDemo(ph, "t4", -.6),
+    short: (ph) => swipeDemo(ph, "t3", .18),
+    next: (ph) => daySwipe(ph, 1),
+    prev: (ph) => daySwipe(ph, -1),
+  };
+  const msgs = { reorder: "Long-press Call mum, drag it above Review the gestures spec, drop.", nest: "Long-press Gym, drop on the right half of Call mum.", unnest: "Long-press Milk, drop it at the left, below Pay the electricity bill.", carried: "Long-press the carried-over Reply to the landlord, drop it among today's tasks: it adopts today.", hold: "Long-press without moving, then release: the action sheet opens.", done: "Swipe Review the gestures spec right past the threshold.", delete: "Swipe Pay the electricity bill left: it's deleted, with Undo for 8 s.", short: "A short swipe below the threshold snaps back.", next: "Swipe the day control left: one day forward.", prev: "Swipe the day control right: one day back." };
+  document.getElementById("demos").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-demo]"); if (!b) return;
+    const btns = document.querySelectorAll("[data-demo]"); btns.forEach((x) => (x.disabled = true));
+    phones.forEach((p) => { p.tasks = seed(); p.off = 0; p.grace.clear(); p.sheet(null); p.el.querySelector(".snack").classList.add("off"); p.scroll.scrollTop = 0; p.render(); });
+    await wait(150);
+    try { await Promise.all(phones.map((p) => DEMOS[b.dataset.demo](p))); } finally { btns.forEach((x) => (x.disabled = false)); }
+    setTimeout(() => log("Demo: " + msgs[b.dataset.demo] + " " + logEl.textContent), 50);
+  });
+})();
+</script>
