@@ -82,4 +82,17 @@ class LabelsTest {
         assertEquals(false, isSoon(now, now))
         assertEquals(false, isSoon(at(2026, 12, 1, 14, 0), now))
     }
+
+    @Test
+    fun dayLabelNamesNearDaysAndWritesOthersShort() {
+        val today = LocalDate.of(2026, 12, 21)
+        assertEquals("Today", dayLabel(today, today, Locale.UK))
+        assertEquals("Yesterday", dayLabel(today.minusDays(1), today, Locale.UK))
+        assertEquals("Tomorrow", dayLabel(today.plusDays(1), today, Locale.UK))
+        assertEquals("Wed 23 Dec", dayLabel(today.plusDays(2), today, Locale.UK))
+        assertEquals("Mon 14 Dec", dayLabel(today.minusDays(7), today, Locale.UK))
+        assertEquals("Fri 1 Jan", dayLabel(LocalDate.of(2027, 1, 1), today, Locale.UK))
+        // Names follow the locale.
+        assertEquals("mié 23 dic", dayLabel(today.plusDays(2), today, Locale.forLanguageTag("es-ES")).replace(".", ""))
+    }
 }

@@ -87,6 +87,13 @@ class MainActivity : ComponentActivity() {
             dismissNotice = today::dismissNotice,
             background = today::onBackground,
             restoreTitle = today.restoreTitle,
+            go = today::go,
+            goToday = today::goToday,
+            foreground = today::onForeground,
+            drop = today::drop,
+            nest = today::nest,
+            unnest = today::unnest,
+            toggleDone = today::toggleDone,
         )
     }
 
@@ -101,6 +108,12 @@ class MainActivity : ComponentActivity() {
 
     /** A tapped reminder's task, to scroll Today to (a hint: an unknown ID scrolls nowhere). */
     private val revealTask = MutableStateFlow<String?>(null)
+
+    override fun onStop() {
+        super.onStop()
+        // A real trip to the background, not a rotation: Today goes back to today when it returns.
+        if (!isChangingConfigurations) today.onStopped()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -153,7 +166,7 @@ class MainActivity : ComponentActivity() {
                             actions = edits,
                             reveal = reveal,
                             onRevealed = { revealTask.value = null },
-                            revealIndex = today::revealIndex,
+                            revealIndex = today::revealOnToday,
                             onNoteAction = ::openNoteSettings,
                             onNoteDismiss = today::dismissReminderNote,
                         )

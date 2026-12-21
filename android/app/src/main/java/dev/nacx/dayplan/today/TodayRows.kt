@@ -128,6 +128,9 @@ private fun row(
         progress = progress,
         parentId = task.parentId.ifEmpty { null },
         reopenStatus = if (task.phase == Phase.PHASE_DONE) task.reopenPhase.toStatus() else null,
+        day = if (task.hasDay()) task.day.toLocalDate() else null,
+        // Must stay top-level (the core's checkParent/checkSeries): it has subtasks or repeats.
+        pinned = depth == 0 && (t.subtasksCount > 0 || cadence != null),
     )
 }
 

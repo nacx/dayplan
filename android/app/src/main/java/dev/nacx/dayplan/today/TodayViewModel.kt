@@ -33,6 +33,9 @@ import dev.nacx.dayplan.proto.dayplan.v1.AddTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.CompleteTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.DayTask
 import dev.nacx.dayplan.proto.dayplan.v1.DeleteTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.DropTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.NestTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.UnnestTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.SetCollapsedRequest
@@ -57,12 +60,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
@@ -96,7 +101,7 @@ class TodayViewModel(
     @Volatile private var noticeJob: Job? = null
 
     /** The latest delete while its Undo is offered; [revision] is set once the core answered it. */
-    private class DeleteUndo(val id: String, val snapshot: DayTask, val index: Int) {
+    private class DeleteUndo(val id: String, val snapshot: DayTask, val index: Int, val day: LocalDate) {
         @Volatile var revision: Long? = null
     }
 
@@ -106,6 +111,9 @@ class TodayViewModel(
     @Volatile private var lastView: WatchDayResponse? = null
 
     @Volatile private var showCompleted = false
+
+    /** The day shown; null follows today (android-gestures). */
+    private val shownDay = MutableStateFlow<LocalDate?>(null)
 
     /** The phone's notification and exact-alarm access, read off the main thread; null until read. */
     private data class Access(val notificationsOn: Boolean, val canExact: Boolean)
@@ -129,9 +137,16 @@ class TodayViewModel(
     // The generated client does real work on the calling thread (connect-kotlin's javalite codec
     // loads kotlin-reflect on first use), so it is never called on the main thread.
     // A restarted stream (back from the background) starts from the last view received, so the
-    // screen keeps its rows until the new view replaces them; null only before the first view.
+    // screen keeps its rows until the new view replaces them; null before the first view of a day.
+    // A day change never starts from another day's view.
     private val views: Flow<WatchDayResponse?> = holder.state.flatMapLatest { s ->
-        if (s is CoreState.Ready) dayViews(s.planner).onStart { emit(lastView) } else flowOf(null)
+        if (s !is CoreState.Ready) {
+            flowOf(null)
+        } else {
+            shownDay.flatMapLatest { day ->
+                dayViews(s.planner, day).onStart { emit(lastView?.takeIf { it.day.toLocalDate() == (day ?: LocalDate.now(clock)) }) }
+            }
+        }
     }.onEach { v -> if (v != null) received(v) }.flowOn(calls)
 
     /**
@@ -147,7 +162,7 @@ class TodayViewModel(
     ) { core, view, shown, (edits, keep, said, reminderNote), now ->
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
-            view == null -> TodayUiState.Starting(LocalDate.now(clock))
+            view == null -> LocalDate.now(clock).let { today -> TodayUiState.Starting(shownDay.value ?: today, today) }
             else -> {
                 rowCache.reset(view, now, clock.zone)
                 TodayUiState.Ready(
@@ -158,6 +173,7 @@ class TodayViewModel(
                     omitted = view.omitted,
                     notice = said,
                     reminderNote = reminderNote,
+                    today = now.atZone(clock.zone).toLocalDate(),
                 )
             }
         }
@@ -191,7 +207,12 @@ class TodayViewModel(
      * Makes intent edit [e]: shown at once, sent in order by the writer ([send] returns the
      * answer's revision), dropped with a "Couldn't save" notice when it fails (ADR 0039, 0041).
      */
-    private fun edit(e: Edit, onFail: () -> Unit = {}, send: suspend (PlannerServiceClientInterface) -> Long): Long? {
+    private fun edit(
+        e: Edit,
+        onFail: () -> Unit = {},
+        failure: (Throwable) -> Notice? = { Notice.Failed(reason(it)) },
+        send: suspend (PlannerServiceClientInterface) -> Long,
+    ): Long? {
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return null
         endOffer() // another edit ends the delete's Undo (spec)
         val token = pending.add(e)
@@ -203,7 +224,7 @@ class TodayViewModel(
                     pending.drop(token)
                     endGrace(e.id)
                     onFail()
-                    say(Notice.Failed(reason(err)), FAILED_MS)
+                    failure(err)?.let { say(it, FAILED_MS) }
                 }
             },
         )
@@ -258,7 +279,7 @@ class TodayViewModel(
         val clean = singleLine(title).take(MAX_TITLE).trim()
         if (clean.isEmpty()) return false
         val id = UUID.randomUUID().toString() // client-made, so the pending row is the confirmed one (ADR 0014)
-        val day = LocalDate.now(clock)
+        val day = shownDay.value ?: LocalDate.now(clock)
         val date = com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth).build()
         return edit(Edit.Add(id, clean, day), onFail = { restore.tryEmit(clean) }) { p ->
             p.addTask(AddTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setTitle(clean).setDay(date).build())
@@ -325,16 +346,123 @@ class TodayViewModel(
         }
     }
 
+    /** Shows the day [delta] days from the one shown (android-gestures); landing on today follows today again. */
+    fun go(delta: Int) {
+        if (delta == 0) return
+        val today = LocalDate.now(clock)
+        shownDay.update { d -> (d ?: today).plusDays(delta.toLong()).takeIf { it != today } }
+    }
+
+    /** Shows today (and follows it across midnight). */
+    fun goToday() {
+        shownDay.value = null
+    }
+
+    /** The activity really stopped (not a configuration change): the next start is a return to the foreground. */
+    @Volatile private var stopped = false
+
+    /** The app left the foreground for real (the shell calls it from onStop unless the activity is changing configuration). */
+    fun onStopped() {
+        stopped = true
+    }
+
+    /**
+     * The Today screen started. Only a return to the foreground after a real stop shows today
+     * (spec); a rotation or coming back from the Sync screen replays the start and keeps the day.
+     */
+    fun onForeground() {
+        if (!stopped) return
+        stopped = false
+        goToday()
+    }
+
+    /**
+     * For a tapped reminder: shows today, waits for today's view, then gives the row index to
+     * scroll to for [taskId] (as revealIndex); null when it isn't on Today.
+     */
+    suspend fun revealOnToday(taskId: String): Int? {
+        goToday()
+        withTimeoutOrNull(REVEAL_WAIT_MS) {
+            state.first { it is TodayUiState.Ready && !it.away && lastView?.day?.toLocalDate() == it.day }
+        } ?: return null
+        return revealIndex(taskId)
+    }
+
+    /**
+     * Drops task [id] at [drop] in the shown day's view (DropTask, ADR 0043): shown at once, landed
+     * by the core. A refusal (the list changed, a tie, a nest the core refuses) shows the core's
+     * order and "Couldn't move the task — the list changed"; a task deleted meanwhile ends silently.
+     */
+    fun drop(id: String, drop: Drop) {
+        val day = shownDay.value ?: LocalDate.now(clock)
+        val date = com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth).build()
+        edit(Edit.Move(id, drop, day), failure = ::moveFailure) { p ->
+            val req = DropTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setDay(date)
+            drop.above?.let { req.setAboveTaskId(it) }
+            drop.below?.let { req.setBelowTaskId(it) }
+            drop.parent?.let { req.setParentTaskId(it) }
+            p.dropTask(req.build()).getOrThrow().revision
+        }
+    }
+
+    /** Makes task [id] the last subtask of [parentId] (NestTask, as the Mac's Tab: the TalkBack action). */
+    fun nest(id: String, parentId: String) {
+        val day = shownDay.value ?: LocalDate.now(clock)
+        edit(Edit.Move(id, Drop(parent = parentId), day), failure = ::moveFailure) { p ->
+            p.nestTask(NestTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setParentTaskId(parentId).build()).getOrThrow().revision
+        }
+    }
+
+    /** Moves subtask [id] out of its parent, right after it (UnnestTask, as the Mac's Shift+Tab: the TalkBack action). */
+    fun unnest(id: String) {
+        val parent = shownTask(id)?.parentId?.takeIf { it.isNotEmpty() } ?: return
+        val day = shownDay.value ?: LocalDate.now(clock)
+        val next = lastView?.let { v -> v.tasksList.getOrNull(v.tasksList.indexOfFirst { it.task.id == parent } + 1)?.task?.id }
+        edit(Edit.Move(id, Drop(above = parent, below = next, parent = ""), day), failure = ::moveFailure) { p ->
+            p.unnestTask(UnnestTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+        }
+    }
+
+    /** The notice of a failed move: the list changed (refused), none when the task is gone, else "Couldn't save". */
+    private fun moveFailure(e: Throwable): Notice? = when ((e as? ConnectException)?.code) {
+        Code.FAILED_PRECONDITION -> Notice.MoveRefused
+        Code.NOT_FOUND -> null
+        else -> Notice.Failed(reason(e))
+    }
+
+    /**
+     * A swipe right (or TalkBack's Mark done / Mark not done): completes task [id], kept in place for
+     * [GRACE_MS] while completed tasks are hidden, as a check tap that completes; a done task goes
+     * back to To do.
+     */
+    fun toggleDone(id: String) {
+        val t = shownTask(id) ?: return
+        val from = t.phase.toStatus()
+        if (from == Status.DONE) {
+            endGrace(id)
+            edit(Edit.SetStatus(id, Status.TODO, predictedNote(from, Status.TODO, t.statusNote))) { p ->
+                p.setPhase(SetPhaseRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setPhase(Phase.PHASE_TODO).build()).getOrThrow().revision
+            }
+            return
+        }
+        if (!showCompleted) startGrace(id)
+        edit(Edit.SetStatus(id, Status.DONE, predictedNote(from, Status.DONE, t.statusNote))) { p ->
+            p.completeTask(CompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+        }
+    }
+
     /** Deletes task [id] (and its subtasks) at once, offering Undo on the snackbar for [DELETE_MS]. */
     fun delete(id: String) {
-        val view = lastView?.let { predict(it, pending.edits.value) } ?: return
+        // The row as shown, for Undo: the view itself when nothing is pending (a swipe's next frame).
+        val view = lastView?.let { v -> pending.edits.value.let { if (it.isEmpty()) v else predict(v, it) } } ?: return
         val (snapshot, index) = locate(view, id) ?: return
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
-        val u = DeleteUndo(id, snapshot, index)
+        val u = DeleteUndo(id, snapshot, index, view.day.toLocalDate())
         endOffer()
         offer = u
+        // The row goes first, then the snackbar: one recomputation of the rows carries the delete.
+        val token = pending.add(Edit.Delete(id, snapshot, index, view.day.toLocalDate()))
         say(Notice.Deleted(snapshot.task.title, snapshot.subtasksCount), DELETE_MS)
-        val token = pending.add(Edit.Delete(id, snapshot, index))
         holder.writer.submit(
             send = { planner.deleteTask(DeleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision },
             onDone = { r ->
@@ -361,7 +489,7 @@ class TodayViewModel(
         val u = offer ?: return
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
         endOffer()
-        val token = pending.add(Edit.Restore(u.id, u.snapshot, u.index))
+        val token = pending.add(Edit.Restore(u.id, u.snapshot, u.index, u.day))
         holder.writer.submit(
             send = {
                 // The writer is ordered: the delete has been answered before this runs.
@@ -441,8 +569,14 @@ class TodayViewModel(
      * The day views, kept: a stream that ends or fails is reopened after a backoff (keptStream).
      * The screen keeps its last rows meanwhile.
      */
-    private fun dayViews(planner: PlannerServiceClientInterface): Flow<WatchDayResponse?> =
-        keptStream("today", WatchDayRequest.getDefaultInstance()) { planner.watchDay() }
+    private fun dayViews(planner: PlannerServiceClientInterface, day: LocalDate?): Flow<WatchDayResponse?> {
+        val request = if (day == null) {
+            WatchDayRequest.getDefaultInstance()
+        } else {
+            WatchDayRequest.newBuilder().setDay(com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth)).build()
+        }
+        return keptStream("today", request) { planner.watchDay() }
+    }
 
     companion object {
         /** The planner client ID of this screen's commands. */
@@ -456,6 +590,9 @@ class TodayViewModel(
 
         /** How long a delete's Undo is offered (spec). */
         const val DELETE_MS = 8_000L
+
+        /** How long a tapped reminder waits for today's view before giving up the scroll. */
+        private const val REVEAL_WAIT_MS = 5_000L
 
         /** How long a "Couldn't save" notice shows. */
         const val FAILED_MS = 4_000L

@@ -79,6 +79,11 @@ type Planner interface {
 	// revision stays the same. Placing a task of an active series under a parent is
 	// ErrPrecondition.
 	MoveTask(ctx context.Context, cmd MoveTask) (Result, error)
+	// DropTask places a task where a person dropped it in the view of cmd.Day (see DropTask): the
+	// landing rule of that view picks the day, parent and neighbours, and the task moves as with
+	// MoveTask, in one undo step. Dropping a task where it already is changes nothing: no undo
+	// step, and the revision stays the same.
+	DropTask(ctx context.Context, cmd DropTask) (Result, error)
 	// NestTask makes a top-level task without subtasks the last subtask of another top-level
 	// task that isn't done, on the parent's day, and expands a collapsed parent. One undo step.
 	// A task of an active series is ErrPrecondition.
@@ -133,10 +138,12 @@ type Planner interface {
 	// whenever it changes, after a change is applied or when the local day rolls over. A slow
 	// reader is never dropped: it gets the latest value. The channel is closed when ctx is done.
 	WatchPendingCount(ctx context.Context) <-chan int
-	// WatchDay streams the local day's view (see DayView): the current one first, then the latest
-	// whenever a commit or the local day rollover changes it (apart from Revision). A slow reader
-	// is never dropped: it gets the latest view. The channel is closed when ctx is done.
-	WatchDay(ctx context.Context) <-chan DayView
+	// WatchDay streams the view of day (see DayView), or of the local today when day is the zero
+	// Day (following the local day rollover): the current one first, then the latest whenever a
+	// commit or the local day rollover changes it (apart from Revision); the rollover rebuilds a
+	// fixed day's view too, since today decides what carries over. A slow reader is never
+	// dropped: it gets the latest view. The channel is closed when ctx is done.
+	WatchDay(ctx context.Context, day domain.Day) <-chan DayView
 	// LinkTasks links cmd.Dependent to cmd.Prereq with cmd.Kind, replacing any link between
 	// the two. The same link again changes nothing: no undo step, and the revision stays the
 	// same. A Blocks link that would create a cycle is ErrPrecondition.
@@ -373,6 +380,26 @@ type SetStatusNote struct {
 	Client ClientID
 	ID     domain.ID
 	Note   string
+}
+
+// DropTask is the command to place a task at a drop point of the view of Day (ADR 0043): between
+// the visible rows Above and Below (either empty at an end of the list), in the subtask list of
+// Parent ("" is the top level), as the Mac's order.ts Drop. Stateless checks are ErrInvalid: a
+// zero Day, a non-canonical UUID, a row or Parent equal to ID, a row equal to Parent, Above ==
+// Below (both set), or no row and no Parent. Checks against stored state are ErrPrecondition: the
+// task not in the view of Day; a row or Parent unknown, deleted, not in that view or not in the
+// drop's list (top-level rows at the top level, Parent's subtasks under Parent); Parent a subtask,
+// done (unless ID is already its subtask) or ID's own subtask; ID with subtasks or in an active
+// series going under a parent; equal neighbour ranks. An unknown or deleted ID is ErrNotFound.
+type DropTask struct {
+	Client ClientID
+	ID     domain.ID
+	// Day is the day of the view the drop happened in; it decides carry-over and the day an
+	// open task adopts. Required.
+	Day    domain.Day
+	Above  domain.ID
+	Below  domain.ID
+	Parent domain.ID
 }
 
 // MoveTask is the command to place a task at a position among its siblings under a parent on

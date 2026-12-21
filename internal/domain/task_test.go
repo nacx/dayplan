@@ -48,6 +48,39 @@ func TestTaskInRange(t *testing.T) {
 	}
 }
 
+func TestTaskShownOn(t *testing.T) {
+	today := NewDay(2026, 12, 21)
+	at := func(d Day) time.Time { return time.Date(d.Year, d.Month, d.Day, 15, 0, 0, 0, time.UTC) }
+	yesterday, tomorrow := today.AddDays(-1), today.AddDays(1)
+	tests := []struct {
+		name string
+		task Task
+		day  Day
+		want bool
+	}{
+		{"today: own", Task{Day: today}, today, true},
+		{"today: carried over", Task{Day: today.AddDays(-3)}, today, true},
+		{"today: carried, completed today", Task{Day: yesterday, Phase: PhaseDone, CompletedAt: at(today)}, today, true},
+		{"today: done before today", Task{Day: yesterday, Phase: PhaseDone, CompletedAt: at(yesterday)}, today, false},
+		{"today: tomorrow's open task", Task{Day: tomorrow}, today, false},
+		{"tomorrow: own open task", Task{Day: tomorrow}, tomorrow, true},
+		{"tomorrow: nothing carries in", Task{Day: yesterday}, tomorrow, false},
+		{"tomorrow: today's open task", Task{Day: today}, tomorrow, false},
+		{"yesterday: own open task", Task{Day: yesterday}, yesterday, true},
+		{"yesterday: own task completed later", Task{Day: yesterday, Phase: PhaseDone, CompletedAt: at(today)}, yesterday, true},
+		{"yesterday: earlier open task doesn't carry", Task{Day: today.AddDays(-3)}, yesterday, false},
+		{"yesterday: other day's task completed yesterday", Task{Day: today.AddDays(-3), Phase: PhaseDone, CompletedAt: at(yesterday)}, yesterday, true},
+		{"yesterday: not done ignores a stale completion time", Task{Day: today.AddDays(-3), CompletedAt: at(yesterday)}, yesterday, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.task.ShownOn(tt.day, today); got != tt.want {
+				t.Errorf("ShownOn(%v, %v) = %v, want %v", tt.day, today, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestTaskPending(t *testing.T) {
 	today := NewDay(2026, 12, 2)
 	at := func(d Day) time.Time { return time.Date(d.Year, d.Month, d.Day, 15, 0, 0, 0, time.UTC) }
