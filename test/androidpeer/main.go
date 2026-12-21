@@ -20,6 +20,7 @@
 //	GET  /link          a fresh pairing link naming the worker at 10.0.2.2:<port>
 //	GET  /tasks         the peer's tasks for today, one title per line
 //	GET  /collapsed     the titles of the peer's collapsed tasks for today
+//	GET  /states        the peer's tasks for today, one "title<TAB>phase<TAB>priority" per line
 //	POST /add?title=T   adds a task for today on the peer (it syncs to the worker)
 //	POST /clear         deletes every task of the peer's today (the deletions sync)
 //	POST /revoke        revokes every device but the peer
@@ -188,6 +189,7 @@ func (a *api) mux() *http.ServeMux {
 	m.HandleFunc("GET /link", a.link)
 	m.HandleFunc("GET /tasks", func(rw http.ResponseWriter, r *http.Request) { a.tasks(rw, r, false) })
 	m.HandleFunc("GET /collapsed", func(rw http.ResponseWriter, r *http.Request) { a.tasks(rw, r, true) })
+	m.HandleFunc("GET /states", a.states)
 	m.HandleFunc("POST /add", a.add)
 	m.HandleFunc("POST /revoke", a.revoke)
 	m.HandleFunc("POST /clear", a.clear)
@@ -233,6 +235,21 @@ func (a *api) tasks(rw http.ResponseWriter, _ *http.Request, collapsed bool) {
 		if !collapsed || t.GetCollapsed() {
 			b.WriteString(t.GetTitle() + "\n")
 		}
+	}
+	_, _ = io.WriteString(rw, b.String())
+}
+
+// states writes the peer's tasks for today, one "title<TAB>phase<TAB>priority" line each (the
+// enum names, e.g. "Report\tPHASE_DONE\tPRIORITY_HIGH").
+func (a *api) states(rw http.ResponseWriter, _ *http.Request) {
+	var res dayplanv1.GetSnapshotResponse
+	if _, err := call(a.peer, dayplanv1connect.PlannerServiceGetSnapshotProcedure, &dayplanv1.GetSnapshotRequest{From: today(), To: today()}, &res); err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var b strings.Builder
+	for _, t := range res.GetTasks() {
+		_, _ = fmt.Fprintf(&b, "%s\t%s\t%s\n", t.GetTitle(), t.GetPhase(), t.GetPriority())
 	}
 	_, _ = io.WriteString(rw, b.String())
 }
