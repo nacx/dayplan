@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.nacx.dayplan.DayplanApp
+import dev.nacx.dayplan.core.EXTRA_REVEAL
 import dev.nacx.dayplan.sync.CameraDenied
 import dev.nacx.dayplan.sync.Pairing
 import dev.nacx.dayplan.sync.PasteLink
@@ -91,6 +92,9 @@ class MainActivity : ComponentActivity() {
     /** A pairing link opened from another app, waiting for the sync page to take it. */
     private val openedLink = MutableStateFlow<String?>(null)
 
+    /** A tapped reminder's task, to scroll Today to (a hint: an unknown ID scrolls nowhere). */
+    private val revealTask = MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) take(intent)
@@ -123,6 +127,8 @@ class MainActivity : ComponentActivity() {
                         screen = Screen.SYNC
                     }
                 }
+                val reveal by revealTask.collectAsStateWithLifecycle()
+                LaunchedEffect(reveal) { if (reveal != null) screen = Screen.TODAY }
                 val leave = {
                     sync.left()
                     screen = Screen.TODAY
@@ -137,6 +143,9 @@ class MainActivity : ComponentActivity() {
                             today::toggleShowCompleted,
                             syncEntry = entry?.let { e -> { SyncEntry(e, onClick = { screen = Screen.SYNC }) } },
                             actions = edits,
+                            reveal = reveal,
+                            onRevealed = { revealTask.value = null },
+                            revealIndex = today::revealIndex,
                         )
                     }
                     Screen.SYNC -> {
@@ -245,6 +254,7 @@ class MainActivity : ComponentActivity() {
 
     /** Takes a dayplan://pair or dayplan://setup link from a VIEW intent. */
     private fun take(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_REVEAL)?.let { revealTask.value = it }
         if (intent?.action != Intent.ACTION_VIEW) return
         val link = intent.dataString ?: return
         if (link.startsWith("dayplan://")) openedLink.value = link

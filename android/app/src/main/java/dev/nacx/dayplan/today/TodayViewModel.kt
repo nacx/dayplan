@@ -385,8 +385,13 @@ class TodayViewModel(
      * The index in the last state's rows to scroll to for [taskId] (a tapped reminder): its own row,
      * else its parent's row (a subtask of a collapsed parent); null when it isn't on Today.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun revealIndex(taskId: String): Int? = null
+    fun revealIndex(taskId: String): Int? {
+        val rows = (state.value as? TodayUiState.Ready)?.rows ?: return null
+        rows.indexOfFirst { it.id == taskId }.takeIf { it >= 0 }?.let { return it }
+        // A subtask hidden under a collapsed parent: the parent's row (the collapse is kept).
+        val parent = lastView?.tasksList?.firstOrNull { t -> t.subtasksList.any { it.task.id == taskId } }?.task?.id ?: return null
+        return rows.indexOfFirst { it.id == parent }.takeIf { it >= 0 }
+    }
 
     /** The reminder note was dismissed: stored, so it stays hidden until its problem clears and returns. */
     fun dismissReminderNote() {}
