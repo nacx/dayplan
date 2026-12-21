@@ -6,7 +6,7 @@ size: medium
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: android-alarms
 target: mobile
 base: a97356779c191ee3043d23fe36a44e96bc7722fc
@@ -20,3 +20,4 @@ updated: 2026-12-21
 - 2026-12-21: worktree created at origin/mobile a973567 (target mobile), after android-editing (#77) merged.
 - 2026-12-21 spec: approved (medium, lean format, 16 ACs) → design
 - 2026-12-21 design: approved (option B, 2 critique rounds) → plan
+- 2026-12-21 plan: approved (9 slices, lean)
