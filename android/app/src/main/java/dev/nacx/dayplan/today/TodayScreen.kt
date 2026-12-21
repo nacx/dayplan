@@ -14,6 +14,8 @@
 
 package dev.nacx.dayplan.today
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -80,8 +83,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.nacx.dayplan.core.ReminderNoteKind
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.time.LocalDate
@@ -102,6 +107,9 @@ object TodayTags {
     const val NOTE_SET = "sheet-note-set"
     const val SNACKBAR = "snackbar"
     const val UNDO = "snackbar-undo"
+    const val REMINDER_NOTE = "reminder-note"
+    const val NOTE_ACTION = "reminder-note-action"
+    const val NOTE_DISMISS = "reminder-note-dismiss"
 
     /** A row's status check. */
     fun check(id: String) = "check-$id"
@@ -138,6 +146,11 @@ fun TodayScreen(
     onToggleShowCompleted: () -> Unit,
     syncEntry: (@Composable () -> Unit)? = null,
     actions: EditActions = EditActions(),
+    reveal: String? = null,
+    onRevealed: () -> Unit = {},
+    revealIndex: (String) -> Int? = { null },
+    onNoteAction: (ReminderNoteKind) -> Unit = {},
+    onNoteDismiss: () -> Unit = {},
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
@@ -147,9 +160,37 @@ fun TodayScreen(
     // The last task added, for TalkBack's announcement.
     var added by remember { mutableStateOf("") }
     // Set by an add: the next list change scrolls the new row into view.
-    var reveal by remember { mutableStateOf(false) }
+    var revealAdded by remember { mutableStateOf(false) }
+    // A tapped reminder (android-alarms AC-10): once the list is there, scroll its row (or its
+    // collapsed parent's) into view and flash it once; a task not on Today scrolls nowhere.
+    var flashing by remember { mutableStateOf<String?>(null) }
+    val ready = state is TodayUiState.Ready
+    LaunchedEffect(reveal, ready) {
+        if (reveal == null || state !is TodayUiState.Ready) return@LaunchedEffect
+        // Cleared only once done: clearing it changes this effect's key, which would cancel the scroll.
+        try {
+            val i = revealIndex(reveal)
+            if (i != null) {
+                listState.animateScrollToItem(i, scrollOffset = -listState.layoutInfo.viewportSize.height / 3)
+                flashing = state.rows.getOrNull(i)?.id
+            }
+        } finally {
+            onRevealed()
+        }
+    }
+    LaunchedEffect(flashing) {
+        if (flashing != null) {
+            delay(FLASH_MS)
+            flashing = null
+        }
+    }
     // Leaving the foreground ends the delete's Undo (spec).
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { actions.background() }
+    // Leaving the screen drops the entry bar's focus, so coming back never opens the keyboard by
+    // itself (android-alarms AC-15): it opens only when the user taps the field. On pause, not stop:
+    // the app switcher pauses the activity without always stopping it.
+    val focus = LocalFocusManager.current
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { focus.clearFocus(force = true) }
     // The task whose action sheet is open; it closes when the task leaves the list.
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
     val sheetRow = (state as? TodayUiState.Ready)?.rows?.firstOrNull { it.id == sheetFor }
@@ -173,6 +214,7 @@ fun TodayScreen(
                 is TodayUiState.Starting -> Header(state.day, null, false, onToggleShowCompleted, null)
                 is TodayUiState.Ready -> {
                     Header(state.day, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry)
+                    state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
                     // The list fills the room above the entry bar; the snackbar floats over its
                     // bottom, just above the bar (editing option A).
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -184,7 +226,7 @@ fun TodayScreen(
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
                             )
                         } else {
-                            TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it })
+                            TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
                         }
                         state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
                     }
@@ -192,7 +234,7 @@ fun TodayScreen(
                         val title = entry.trim()
                         if (actions.add(entry)) {
                             entry = ""
-                            reveal = true
+                            revealAdded = true
                             added = title
                         }
                     })
@@ -201,8 +243,8 @@ fun TodayScreen(
                     val addedText = if (added.isEmpty()) "" else stringResource(R.string.added, added)
                     Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = addedText })
                     LaunchedEffect(state.rows.size) {
-                        if (reveal && state.rows.isNotEmpty()) listState.animateScrollToItem(state.rows.lastIndex)
-                        reveal = false
+                        if (revealAdded && state.rows.isNotEmpty()) listState.animateScrollToItem(state.rows.lastIndex)
+                        revealAdded = false
                     }
                 }
             }
@@ -323,6 +365,7 @@ private fun TaskList(
     onToggleCollapsed: (String) -> Unit,
     actions: EditActions,
     onOpen: (String) -> Unit,
+    flashing: String? = null,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -335,7 +378,7 @@ private fun TaskList(
     ) {
         itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-            TaskRow(row, onToggleCollapsed, actions, onOpen)
+            TaskRow(row, onToggleCollapsed, actions, onOpen, flash = row.id == flashing)
         }
         if (omitted > 0) {
             item(key = "omitted") {
@@ -352,8 +395,17 @@ private fun TaskList(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: EditActions, onOpen: (String) -> Unit) {
+private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: EditActions, onOpen: (String) -> Unit, flash: Boolean = false) {
     val colors = MaterialTheme.colorScheme
+    // The reveal's flash (option B, the desktop's add highlight): the accent tint fading out once.
+    // Compose scales it with the system's animation setting, so reduced motion shows none.
+    val tint = remember { Animatable(0f) }
+    LaunchedEffect(flash) {
+        if (flash) {
+            tint.snapTo(FLASH_ALPHA)
+            tint.animateTo(0f, tween(FLASH_MS.toInt()))
+        }
+    }
     val extras = MaterialTheme.extras
     val done = row.status == Status.DONE
     val description = rowDescription(row)
@@ -371,6 +423,7 @@ private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: Ed
                 onLongClick = { onOpen(row.id) },
                 onClick = { onOpen(row.id) },
             )
+            .background(colors.primary.copy(alpha = tint.value))
             .defaultMinSize(minHeight = 52.dp)
             .padding(start = if (row.depth == 0) 0.dp else 32.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -613,3 +666,9 @@ private fun rowDescription(row: RowUi): String {
     row.reminder?.let { parts += stringResource(R.string.reminder_at, it.label) }
     return parts.joinToString(", ")
 }
+
+/** How long the reveal's flash lasts. */
+private const val FLASH_MS = 1_200L
+
+/** The flash's starting accent alpha (the desktop's 18 % highlight). */
+private const val FLASH_ALPHA = 0.18f

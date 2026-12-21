@@ -23,6 +23,9 @@ import com.connectrpc.getOrThrow
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.CoreState
 import dev.nacx.dayplan.core.LogcatSink
+import dev.nacx.dayplan.core.NoReminderStatus
+import dev.nacx.dayplan.core.ReminderNoteKind
+import dev.nacx.dayplan.core.ReminderStatus
 import dev.nacx.dayplan.core.keptStream
 import dev.nacx.dayplan.core.minutes
 import dev.nacx.dayplan.prefs.LocalPrefs
@@ -77,6 +80,7 @@ class TodayViewModel(
     private val prefs: LocalPrefs,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val calls: CoroutineDispatcher = Dispatchers.Default,
+    private val status: ReminderStatus = NoReminderStatus,
 ) : ViewModel() {
     private val pending = Pending()
 
@@ -103,6 +107,25 @@ class TodayViewModel(
 
     @Volatile private var showCompleted = false
 
+    /** The phone's notification and exact-alarm access, read off the main thread; null until read. */
+    private data class Access(val notificationsOn: Boolean, val canExact: Boolean)
+
+    private val access = MutableStateFlow<Access?>(null)
+
+    /** The quiet reminder note (android-alarms option B), from the core's next reminder, the access and the dismissals. */
+    private val note: Flow<ReminderNoteKind?> = combine(status.next, access, prefs.dismissedNotes) { next, a, dismissed ->
+        a?.let { noteFor(next, it.notificationsOn, it.canExact, dismissed) }
+    }
+
+    init {
+        refreshAccess()
+        // A dismissal ends with its problem, so the note comes back if the problem does.
+        viewModelScope.launch(calls) {
+            combine(access, prefs.dismissedNotes) { a, d -> a?.let { clearedDismissals(status.next.value, it.notificationsOn, it.canExact, d) }.orEmpty() }
+                .collect { cleared -> for (k in cleared) prefs.setNoteDismissed(k, false) }
+        }
+    }
+
     // The generated client does real work on the calling thread (connect-kotlin's javalite codec
     // loads kotlin-reflect on first use), so it is never called on the main thread.
     // A restarted stream (back from the background) starts from the last view received, so the
@@ -119,9 +142,9 @@ class TodayViewModel(
         holder.state,
         views,
         prefs.showCompleted.onEach { showCompleted = it },
-        combine(pending.edits, grace, notice, ::Triple),
+        combine(pending.edits, grace, notice, note, ::Overlay),
         minutes(clock),
-    ) { core, view, shown, (edits, keep, said), now ->
+    ) { core, view, shown, (edits, keep, said, reminderNote), now ->
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
             view == null -> TodayUiState.Starting(LocalDate.now(clock))
@@ -134,6 +157,7 @@ class TodayViewModel(
                     rows = rows(predict(view, edits), shown, keep, now, clock.zone, rowCache),
                     omitted = view.omitted,
                     notice = said,
+                    reminderNote = reminderNote,
                 )
             }
         }
@@ -378,6 +402,29 @@ class TodayViewModel(
     /** Titles of failed adds, to put back in an empty entry bar. */
     val restoreTitle: Flow<String> get() = restore
 
+    /**
+     * The index in the last state's rows to scroll to for [taskId] (a tapped reminder): its own row,
+     * else its parent's row (a subtask of a collapsed parent); null when it isn't on Today.
+     */
+    fun revealIndex(taskId: String): Int? {
+        val rows = (state.value as? TodayUiState.Ready)?.rows ?: return null
+        rows.indexOfFirst { it.id == taskId }.takeIf { it >= 0 }?.let { return it }
+        // A subtask hidden under a collapsed parent: the parent's row (the collapse is kept).
+        val parent = lastView?.tasksList?.firstOrNull { t -> t.subtasksList.any { it.task.id == taskId } }?.task?.id ?: return null
+        return rows.indexOfFirst { it.id == parent }.takeIf { it >= 0 }
+    }
+
+    /** The reminder note was dismissed: stored, so it stays hidden until its problem clears and returns. */
+    fun dismissReminderNote() {
+        val kind = (state.value as? TodayUiState.Ready)?.reminderNote ?: return
+        viewModelScope.launch(calls) { prefs.setNoteDismissed(kind, true) }
+    }
+
+    /** Re-reads the notification and exact-alarm access (the app came back to the foreground). */
+    fun refreshAccess() {
+        viewModelScope.launch(calls) { access.value = Access(status.notificationsOn(), status.canExact()) }
+    }
+
     /** Shows or hides completed tasks, and stores the choice. */
     fun toggleShowCompleted() {
         val next = !showCompleted
@@ -424,3 +471,6 @@ class TodayViewModel(
         }
     }
 }
+
+/** What the screen shows over the view: pending edits, the grace set, the snackbar and the reminder note. */
+private data class Overlay(val edits: List<Edit>, val grace: Set<String>, val notice: Notice?, val note: ReminderNoteKind?)

@@ -68,6 +68,20 @@ fun <Req, Res> keptStream(label: String, request: Req, open: suspend () -> Serve
     }
 }
 
+/**
+ * The first message of a server stream opened with [open] for [request], then the stream is closed:
+ * for latest-value streams that send their current value at once (WatchNextReminder). Off the main thread.
+ */
+suspend fun <Req, Res> firstOf(request: Req, open: suspend () -> ServerOnlyStreamInterface<Req, Res>): Res {
+    val stream = open()
+    try {
+        stream.sendAndClose(request)
+        return stream.responseChannel().receive()
+    } finally {
+        stream.receiveClose()
+    }
+}
+
 /** [clock]'s instant now and at every minute boundary, for texts that age ("5 min ago", "soon"). */
 fun minutes(clock: Clock): Flow<Instant> = flow {
     while (true) {

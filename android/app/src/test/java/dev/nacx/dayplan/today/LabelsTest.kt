@@ -16,6 +16,7 @@ package dev.nacx.dayplan.today
 
 import com.google.type.DayOfWeek
 import dev.nacx.dayplan.proto.dayplan.v1.Recurrence
+import dev.nacx.dayplan.ui.shortTime
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate

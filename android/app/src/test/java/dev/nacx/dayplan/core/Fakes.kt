@@ -66,6 +66,14 @@ class FakeHandle : CoreHandle {
         onSyncNow(timeoutMs)
     }
     override fun parseLink(text: String): LinkInfo? = links(text)
+    /** Every snoozeAt call: "<choice>@<nowMs>@<zone>". */
+    val snoozes = java.util.concurrent.CopyOnWriteArrayList<String>()
+    /** What snoozeAt answers (default: [nowMs] + 10 minutes); throw to fail it. */
+    @Volatile var onSnoozeAt: (String, Long, String) -> Long = { _, now, _ -> now + 600_000L }
+    override fun snoozeAt(choice: String, nowMs: Long, zone: String): Long {
+        snoozes += "$choice@$nowMs@$zone"
+        return onSnoozeAt(choice, nowMs, zone)
+    }
     override fun close() {
         closes++
     }

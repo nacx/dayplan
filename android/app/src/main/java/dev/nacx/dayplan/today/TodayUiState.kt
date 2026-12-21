@@ -14,6 +14,7 @@
 
 package dev.nacx.dayplan.today
 
+import dev.nacx.dayplan.core.ReminderNoteKind
 import java.time.Instant
 import java.time.LocalDate
 
@@ -31,6 +32,8 @@ sealed interface TodayUiState {
         val omitted: Int,
         /** The snackbar's notice: a delete with Undo, a failed undo or a failed edit; null for none. */
         val notice: Notice? = null,
+        /** The quiet reminder note above the list (android-alarms); null for none. */
+        val reminderNote: ReminderNoteKind? = null,
     ) : TodayUiState
 
     /** The core couldn't open. */

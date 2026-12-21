@@ -14,7 +14,7 @@
 package dev.nacx.dayplan.sync
 
 import com.connectrpc.Code
-import com.google.protobuf.Timestamp
+import dev.nacx.dayplan.core.toInstant
 import dev.nacx.dayplan.proto.dayplan.v1.SyncRole
 import dev.nacx.dayplan.proto.dayplan.v1.SyncState
 import dev.nacx.dayplan.proto.dayplan.v1.SyncStatus
@@ -35,7 +35,6 @@ data class StatusLine(val line: String, val meta: String?, val tone: SyncTone, v
 
 private val SHORT_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 
-private fun Timestamp.instant(): Instant = Instant.ofEpochSecond(seconds, nanos.toLong())
 
 /** A count of pending local changes, or null when there are none. */
 private fun waiting(n: Int): String? = when {
@@ -54,10 +53,10 @@ fun statusLine(s: SyncStatus?, now: Instant, zone: ZoneId): StatusLine {
     if (s.state == SyncState.SYNC_STATE_UNAUTHORIZED) {
         return StatusLine("This device was removed from sync", "Pair again with a new code from your Mac.", SyncTone.ERROR, true)
     }
-    val last = if (s.hasLastSuccessAt()) s.lastSuccessAt.instant() else null
+    val last = if (s.hasLastSuccessAt()) s.lastSuccessAt.toInstant() else null
     if (s.state == SyncState.SYNC_STATE_OFFLINE) {
         if (s.attention) {
-            val since = last ?: if (s.hasPairedAt()) s.pairedAt.instant() else null
+            val since = last ?: if (s.hasPairedAt()) s.pairedAt.toInstant() else null
             return StatusLine(
                 since?.let { "Not synced since ${SHORT_DAY.format(it.atZone(zone))}" } ?: "Not synced yet",
                 s.lastError.takeIf { it.isNotEmpty() }?.let { "$it." },

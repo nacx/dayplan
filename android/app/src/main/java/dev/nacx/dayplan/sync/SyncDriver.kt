@@ -17,6 +17,7 @@ import android.util.Log
 import dev.nacx.dayplan.core.CoreHandle
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.CoreState
+import dev.nacx.dayplan.core.ForegroundSource
 import dev.nacx.dayplan.core.LogcatSink
 import dev.nacx.dayplan.core.keptStream
 import dev.nacx.dayplan.proto.dayplan.v1.SyncRole

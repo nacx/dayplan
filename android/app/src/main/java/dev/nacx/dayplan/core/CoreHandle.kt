@@ -35,6 +35,12 @@ interface CoreHandle {
     /** The pairing link in [text] for display (Go's parser), or null when it isn't one. */
     fun parseLink(text: String): LinkInfo?
 
+    /**
+     * The instant, in Unix ms, a reminder's snooze [choice] ("10m", "1h", "tomorrow") sets from
+     * [nowMs] in [zone] (an IANA name): Go's rule (the bridge's SnoozeAt). Throws on an unknown choice.
+     */
+    fun snoozeAt(choice: String, nowMs: Long, zone: String): Long
+
     /** Closes the core: ends every stream and closes the database. */
     fun close()
 }

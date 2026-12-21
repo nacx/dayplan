@@ -32,6 +32,7 @@ class GoCore(private val core: Core) : CoreHandle {
     } catch (e: Exception) {
         null
     }
+    override fun snoozeAt(choice: String, nowMs: Long, zone: String): Long = Bridge.snoozeAt(choice, nowMs, zone)
     override fun close() = core.close()
 }
 
@@ -41,6 +42,9 @@ fun openGo(dbPath: String, deviceName: String, zone: String, discovery: Discover
     val core = Bridge.open(dbPath, deviceName, zone, LogcatSink(), nsd)
     return Opened(GoTransport(core), GoCore(core))
 }
+
+/** The bridge's message for an unpaired device (SyncNow, SyncOnce). */
+val NOT_PAIRED_MESSAGE: String get() = Bridge.ErrNotPairedMessage
 
 /** The bridge's message for a device the worker no longer knows (SyncNow, SyncOnce). */
 val UNAUTHORIZED_MESSAGE: String get() = Bridge.ErrUnauthorizedMessage

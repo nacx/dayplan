@@ -16,20 +16,34 @@
 package dev.nacx.dayplan
 
 import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.StrictMode
 import androidx.work.Configuration
+import dev.nacx.dayplan.core.BackgroundHooks
 import dev.nacx.dayplan.core.CoreHolder
+import dev.nacx.dayplan.core.EXTRA_REVEAL
+import dev.nacx.dayplan.core.NoHooks
 import dev.nacx.dayplan.core.NSD_SERVICE_TYPE
 import dev.nacx.dayplan.core.NSD_TXT_FINGERPRINT
 import dev.nacx.dayplan.core.openGo
+import dev.nacx.dayplan.core.ReminderStatus
 import dev.nacx.dayplan.prefs.LocalPrefs
 import dev.nacx.dayplan.prefs.SharedLocalPrefs
+import dev.nacx.dayplan.remind.AlarmWakeUps
+import dev.nacx.dayplan.remind.Rearm
+import dev.nacx.dayplan.remind.RemindHooks
+import dev.nacx.dayplan.remind.ReminderFollower
+import dev.nacx.dayplan.remind.ReminderNotifications
+import dev.nacx.dayplan.remind.SystemNotifications
+import dev.nacx.dayplan.remind.WakeUps
+import dev.nacx.dayplan.shell.MainActivity
 import dev.nacx.dayplan.sync.CameraQrSource
 import dev.nacx.dayplan.sync.NsdBrowser
-import dev.nacx.dayplan.sync.QrSource
 import dev.nacx.dayplan.sync.ProcessForeground
+import dev.nacx.dayplan.sync.QrSource
 import dev.nacx.dayplan.sync.SyncDriver
 import dev.nacx.dayplan.sync.SyncJobs
 import dev.nacx.dayplan.sync.WorkManagerJobs
@@ -58,6 +72,30 @@ class DayplanApp : Application(), Configuration.Provider {
     lateinit var prefs: LocalPrefs
         private set
 
+    /** The process's coroutines (receivers run their work here under goAsync). */
+    lateinit var scope: CoroutineScope
+        private set
+
+    /** The one reminder wake-up (AlarmManager). */
+    lateinit var wakeUps: WakeUps
+        private set
+
+    /** The reminder notifications. */
+    lateinit var notifications: ReminderNotifications
+        private set
+
+    /** Arms the wake-up from the core's next reminder (one per process). */
+    lateinit var rearm: Rearm
+        private set
+
+    /** What the screens read about reminders (the foreground follower). */
+    lateinit var reminderStatus: ReminderStatus
+        private set
+
+    /** What runs around the background sync job's pass. */
+    var backgroundHooks: BackgroundHooks = NoHooks
+        private set
+
     override fun onCreate() {
         super.onCreate()
         // First, so it also covers what the process does at launch: in debug builds any disk or
@@ -70,7 +108,7 @@ class DayplanApp : Application(), Configuration.Provider {
         }
         // The replica is never backed up or transferred: it holds the sync device token (ADR 0038).
         // noBackupFilesDir may create the directory, so it is resolved on the IO dispatcher.
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         // The core looks for the hub with NsdManager when the addresses it knows fail.
         val nsd = NsdBrowser.create(this, { NSD_SERVICE_TYPE }, { NSD_TXT_FINGERPRINT })
         core = CoreHolder(
@@ -84,6 +122,20 @@ class DayplanApp : Application(), Configuration.Provider {
         foreground = ProcessForeground()
         syncJobs = WorkManagerJobs(this)
         SyncDriver(core, foreground, syncJobs, scope).start()
+        // Reminders (docs/adr/0042-android-reminder-delivery.md): a tap opens Today at the task.
+        wakeUps = AlarmWakeUps(this)
+        notifications = SystemNotifications(this, openTask = { taskId, _ -> openTask(taskId) })
+        rearm = Rearm(wakeUps, notifications)
+        reminderStatus = ReminderFollower(core, foreground, rearm, wakeUps, notifications, scope).also { it.start() }
+        backgroundHooks = RemindHooks(notifications, rearm)
+    }
+
+    /** A reminder notification's tap: Today, scrolled to [taskId]. */
+    private fun openTask(taskId: String): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java)
+            .putExtra(EXTRA_REVEAL, taskId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(this, taskId.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     /** WorkManager initializes on demand (its startup initializer is removed in the manifest). */

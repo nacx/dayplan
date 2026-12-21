@@ -20,7 +20,8 @@
 **Status:** accepted (2026-12-20); amends [0038](0038-android-composition-and-build.md) (the bridge
 gains a Kotlin `NsdDiscoverer` in `Open`, `SyncNow` and `ParseLink`) and
 [0030](0030-sync-transport-and-pairing.md) (Android 17's local network permission; how the phone's
-triggers run)
+triggers run); refined by [0042](0042-android-reminder-delivery.md): bounded in-process streams may run
+during a background run (a reminder wake-up, the sync job's pass)
 
 **Context.** ADR 0030 makes the phone a replica that syncs when the app comes to the foreground, a
 couple of seconds after local writes, and about every 15 minutes in the background, finds the hub
