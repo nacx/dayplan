@@ -55,6 +55,13 @@ import dev.nacx.dayplan.ui.theme.extras
 /** Most characters a title takes (the core's limit). */
 const val MAX_TITLE = 1000
 
+/** The characters the core treats as line breaks (domain.LineBreaks): titles and status notes refuse them. */
+private const val LINE_BREAKS = "\r\n\u000B\u000C\u0085\u2028\u2029"
+
+/** [text] on one line: every line break the core refuses becomes a space. */
+fun singleLine(text: String): String =
+    if (text.none { it in LINE_BREAKS }) text else text.map { if (it in LINE_BREAKS) ' ' else it }.joinToString("")
+
 /**
  * The "New task" bar docked at the bottom of Today (design option A): a faint plus, the field
  * ([value], capped at [MAX_TITLE]) and a send arrow while it has text. The keyboard's Done, or the
@@ -74,7 +81,7 @@ fun EntryBar(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Uni
             BasicTextField(
                 value = value,
                 // A paste longer than the core's limit keeps its first MAX_TITLE characters (spec).
-                onValueChange = { onValueChange(it.replace('\n', ' ').take(MAX_TITLE)) },
+                onValueChange = { onValueChange(singleLine(it).take(MAX_TITLE)) },
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

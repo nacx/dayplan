@@ -196,7 +196,7 @@ private fun NoteField(status: Status, current: String, onSet: (String) -> Unit) 
     ) {
         BasicTextField(
             value = text,
-            onValueChange = { text = it.replace('\n', ' ').take(MAX_NOTE) },
+            onValueChange = { text = singleLine(it).take(MAX_NOTE) },
             singleLine = true,
             textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

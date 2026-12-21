@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
             when {
                 am == null -> ms
                 am.isTouchExplorationEnabled -> Long.MAX_VALUE
+                // getRecommendedTimeoutMillis exists from Android 10; before it, the notice's own time.
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> ms
                 else -> am.getRecommendedTimeoutMillis(
                     ms.toInt(),
                     AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS,

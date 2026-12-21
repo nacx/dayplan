@@ -80,6 +80,9 @@ class TodayViewModel(
 ) : ViewModel() {
     private val pending = Pending()
 
+    /** Rows of the last state, reused for entries a prediction didn't change (used only by the state's flow). */
+    private val rowCache = RowCache()
+
     /** The snackbar's notice (null for none). */
     private val notice = MutableStateFlow<Notice?>(null)
 
@@ -122,14 +125,17 @@ class TodayViewModel(
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
             view == null -> TodayUiState.Starting(LocalDate.now(clock))
-            else -> TodayUiState.Ready(
-                day = view.day.toLocalDate(),
-                counts = Counts(view.counts.open, view.counts.inProgress, view.counts.done),
-                showCompleted = shown,
-                rows = rows(predict(view, edits), shown, keep, now, clock.zone),
-                omitted = view.omitted,
-                notice = said,
-            )
+            else -> {
+                rowCache.reset(view, now, clock.zone)
+                TodayUiState.Ready(
+                    day = view.day.toLocalDate(),
+                    counts = Counts(view.counts.open, view.counts.inProgress, view.counts.done),
+                    showCompleted = shown,
+                    rows = rows(predict(view, edits), shown, keep, now, clock.zone, rowCache),
+                    omitted = view.omitted,
+                    notice = said,
+                )
+            }
         }
     }.flowOn(calls).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState.Starting(LocalDate.now(clock)))
 
@@ -218,21 +224,14 @@ class TodayViewModel(
     }
 
     /** Task [id] as the screen shows it (pending edits predicted), top-level or subtask. */
-    private fun shownTask(id: String): Task? {
-        val view = lastView ?: return null
-        for (t in predict(view, pending.edits.value).tasksList) {
-            if (t.task.id == id) return t.task
-            t.subtasksList.firstOrNull { it.task.id == id }?.let { return it.task }
-        }
-        return null
-    }
+    private fun shownTask(id: String): Task? = lastView?.let { predictTask(it, pending.edits.value, id) }
 
     /**
      * Adds a top-level task titled [title] (trimmed, at most 1,000 characters) at the end of
      * today. False when [title] is blank: nothing is added and the entry keeps its text.
      */
     fun add(title: String): Boolean {
-        val clean = title.trim().take(MAX_TITLE)
+        val clean = singleLine(title).take(MAX_TITLE).trim()
         if (clean.isEmpty()) return false
         val id = UUID.randomUUID().toString() // client-made, so the pending row is the confirmed one (ADR 0014)
         val day = LocalDate.now(clock)
