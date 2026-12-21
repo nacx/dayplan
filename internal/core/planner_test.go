@@ -2794,3 +2794,122 @@ func BenchmarkPublishWithPendingWatcher(b *testing.B) {
 		}
 	}
 }
+
+func TestUndoAt(t *testing.T) {
+	ctx := context.Background()
+	open := func(id string) domain.Task { return domain.Task{ID: domain.ID(id), Day: today, Rank: "V", Title: id} }
+	priority := func(t *testing.T, s *Service, id domain.ID, p domain.Priority) uint64 {
+		t.Helper()
+		res, err := s.SetPriority(ctx, SetPriority{Client: "c1", ID: id, Priority: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Revision
+	}
+	del := func(t *testing.T, s *Service, id domain.ID) uint64 {
+		t.Helper()
+		ev, err := s.DeleteTask(ctx, DeleteTask{Client: "c1", ID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ev.Revision
+	}
+
+	t.Run("matching revision undoes that step only", func(t *testing.T) {
+		store := newMemStore(open("a"), open("b"))
+		s := newService(t, store)
+		priority(t, s, "a", domain.PriorityHigh)
+		afterPriority := maps.Clone(store.tasks)
+		r := del(t, s, "b")
+		if _, err := s.UndoAt(ctx, "c1", r); err != nil {
+			t.Fatal(err)
+		}
+		assertTasks(t, s, store, afterPriority)
+		// The earlier step is still there for a plain Undo.
+		if h := s.history.get("c1"); len(h.undo) != 1 {
+			t.Errorf("undo stack = %d steps, want 1", len(h.undo))
+		}
+	})
+
+	t.Run("later command fails and keeps everything", func(t *testing.T) {
+		store := newMemStore(open("a"), open("b"))
+		s := newService(t, store)
+		r := del(t, s, "b")
+		priority(t, s, "a", domain.PriorityLow)
+		before := maps.Clone(store.tasks)
+		events := s.Subscribe(ctx)
+		<-events // baseline
+		if _, err := s.UndoAt(ctx, "c1", r); !errors.Is(err, ErrPrecondition) {
+			t.Fatalf("UndoAt = %v, want ErrPrecondition", err)
+		}
+		assertTasks(t, s, store, before)
+		assertNoEvent(t, events)
+		if h := s.history.get("c1"); len(h.undo) != 2 || len(h.redo) != 0 {
+			t.Errorf("history = %d undo, %d redo, want 2, 0", len(h.undo), len(h.redo))
+		}
+	})
+
+	t.Run("no history fails", func(t *testing.T) {
+		s := newService(t, newMemStore(open("a")))
+		if _, err := s.UndoAt(ctx, "c1", 1); !errors.Is(err, ErrPrecondition) {
+			t.Errorf("UndoAt = %v, want ErrPrecondition", err)
+		}
+		if _, err := s.UndoAt(ctx, "", 1); !errors.Is(err, ErrInvalid) {
+			t.Errorf("UndoAt without client = %v, want ErrInvalid", err)
+		}
+		if len(s.history.byClient) != 0 {
+			t.Errorf("UndoAt created histories: %v", s.history.byClient)
+		}
+	})
+
+	t.Run("a merged run is named by its newest revision", func(t *testing.T) {
+		store := newMemStore(open("a"))
+		s := newService(t, store)
+		before := maps.Clone(store.tasks)
+		first := priority(t, s, "a", domain.PriorityLow)
+		last := priority(t, s, "a", domain.PriorityHigh)
+		if _, err := s.UndoAt(ctx, "c1", first); !errors.Is(err, ErrPrecondition) {
+			t.Errorf("UndoAt(first) = %v, want ErrPrecondition", err)
+		}
+		if _, err := s.UndoAt(ctx, "c1", last); err != nil {
+			t.Fatal(err)
+		}
+		assertTasks(t, s, store, before)
+	})
+
+	t.Run("a redone step is named by the redo's revision", func(t *testing.T) {
+		store := newMemStore(open("a"))
+		s := newService(t, store)
+		before := maps.Clone(store.tasks)
+		r := del(t, s, "a")
+		if _, err := s.Undo(ctx, "c1"); err != nil {
+			t.Fatal(err)
+		}
+		redo, err := s.Redo(ctx, "c1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.UndoAt(ctx, "c1", r); !errors.Is(err, ErrPrecondition) {
+			t.Errorf("UndoAt(delete's revision) = %v, want ErrPrecondition", err)
+		}
+		if _, err := s.UndoAt(ctx, "c1", redo.Revision); err != nil {
+			t.Fatal(err)
+		}
+		assertTasks(t, s, store, before)
+	})
+
+	t.Run("a step dropped by a remote change fails", func(t *testing.T) {
+		store := newMemStore(open("a"), open("b"))
+		s := newService(t, store)
+		priority(t, s, "a", domain.PriorityHigh)
+		r := del(t, s, "b")
+		s.mu.Lock()
+		s.history.drop([]EntityRef{{Entity: domain.EntityTask, ID: "b"}})
+		s.mu.Unlock()
+		before := maps.Clone(store.tasks)
+		if _, err := s.UndoAt(ctx, "c1", r); !errors.Is(err, ErrPrecondition) {
+			t.Fatalf("UndoAt = %v, want ErrPrecondition", err)
+		}
+		assertTasks(t, s, store, before)
+	})
+}

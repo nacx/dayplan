@@ -21,7 +21,8 @@
 (merged steps are a union, view state records no step) and [0020](0020-calendar-views.md)
 (same-session move steps merge their after states by union); amended by
 [0029](0029-sync-model.md) (undo stays per device); amended (2026-12-19) for remote drops by kind
-and shared entity
+and shared entity; amended by [0041](0041-android-editing-and-targeted-undo.md) (each step
+knows its commit revision; `UndoAt` undoes only a named step)
 
 **Context.** ADR 0005 puts a bounded per-client undo/redo stack in the core, phrased as commands
 with `Do` and `Undo`. Every mutation built so far, and the planned move, nest and postpone, changes
