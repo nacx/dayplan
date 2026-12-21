@@ -12,7 +12,7 @@ target: mobile
 base: a97356779c191ee3043d23fe36a44e96bc7722fc
 slice: 8
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/78
 created: 2026-12-21
 updated: 2026-12-21
 ---
@@ -35,3 +35,4 @@ updated: 2026-12-21
 - 2026-12-21 review r1 fix: e483b75 (FX-1, FX-2); full device rerun in progress
 - 2026-12-21 review r2: DONE → learn
 - 2026-12-21 learn: promoted (architecture, conventions, abstractions, project + global learnings) → done
+- 2026-12-21 pr: https://github.com/nacx/dayplan/pull/78 (into mobile)
