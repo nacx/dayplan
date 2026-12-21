@@ -2,11 +2,11 @@
 slug: android-gestures
 title: Android gestures (drag to reorder, swipe actions, day navigation)
 source: mobile roadmap feature 14; android-today and android-editing deferrals
-size:
+size: medium
 max_rounds: 5
 mode: lean
-phase: spec
-gates: { spec: pending, design: pending, plan: pending }
+phase: design
+gates: { spec: approved, design: pending, plan: pending }
 branch: android-gestures
 target: mobile
 base: 72283e5021079127e4b32356bed095528949aacb
@@ -18,3 +18,5 @@ updated: 2026-12-21
 ---
 ## Log
 - 2026-12-21: worktree created at origin/mobile 72283e5 (target mobile), after android-alarms (#78) merged.
+- 2026-12-21 spec: sized medium, lean spec format
+- 2026-12-21 spec: gate approved (30 ACs) → design

@@ -1,0 +1,11 @@
+- [spec] Size medium → lean spec format; mode lean; target `mobile`.
+- [spec] Swipe roles: row swipes run row actions; day paging is on the date header (swipe on it, or ‹ › and a Today control) — user choice
+- [spec] Row swipes: → toggles Done (2 s grace as the check), ← deletes with the existing 8 s Undo snackbar — user choice (over ← Tomorrow)
+- [spec] Drag: long-press lifts the row; a drop reorders among siblings (desktop carried-over landing rule) and can nest (drop on a row's right side → last subtask) or un-nest, as on the desktop — user choice (over reorder only)
+- [spec] Other days are fully editable like the Mac; the New task bar adds to the day shown; carry-over shows only on today — user choice
+- [spec] A long-press released without moving still opens the action sheet; moving turns it into a drag — user choice
+- [spec] Undo only for delete (incl. swipe-delete); no undo for drags or swipe → Done — user choice
+- [spec] Returning to the foreground (and a reminder notification tap) shows today — user choice
+- [spec] Perf: same as Today — a changed day shows ≤ 100 ms; drag with ~500 rows ≤ 3% janky frames on the AVD, ≤ 1% on the Nord 4 (human check); a drop or swipe shows its result the next frame; measured in-app on the benchmark build — user choice
+- [spec] TalkBack: custom accessibility actions on each row (Move up, Move down, Make subtask of the task above, Move out of parent, Mark done/not done, Delete) and labelled Previous day / Next day / Today header buttons; nothing extra in the visible sheet — user choice (personal app, but Today already supports TalkBack and tests can use the actions)
+- [spec] Spec approved as written (header day labels, unbounded navigation, refused-move notice, edge swipe = system back are defaults)
