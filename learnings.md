@@ -10,7 +10,7 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 -->
 
 ## Bridge watchers drain after the call; don't clear an effect's key inside it; trace each listed log event <!-- confirmed: android-alarms learn 2026-12-21 (branch: android-alarms → mobile) -->
-- **Build:** a watcher around a bridge call (`withdrawDuring` around `SyncNow`) keeps draining after the call returns, counting quiet from the call's end: the bridge delivers stream messages asynchronously. Clearing a `LaunchedEffect`'s key inside it cancels the effect mid-work: call the "done" callback in `finally` after the suspending work. Strip debug lines by exact text, never by a filter that can drop neighbouring code (a `DBGW` filter removed `block()`).
+- **Build:** a watcher around a bridge call (`withdrawDuring` around `SyncNow`) keeps draining after the call returns, counting quiet from the call's end: the bridge delivers stream messages asynchronously. Clearing a `LaunchedEffect`'s key inside it cancels the effect mid-work: call the "done" callback in `finally` after the suspending work.
 - **Design:** a bounded consumer of a stream that consumes on send (`WatchReminders`) never stops on another stream's signal alone (the next instant arrives first): margin plus quiet drain. Feature packages meet only through `core/` seams; a value written to storage is never computed by a Kotlin mirror.
 - **Review/build:** the Observability list is traced to lines whose text names each event; a generic downstream line doesn't count.
 - Why: android-alarms design critique ARCH-1/ARCH-2/ARCH-3 (r1) and r2 ARCH-1/ARCH-2; ReminderSyncTest ac9 (sync-job withdraw missed the change); RevealTest (reveal never scrolled); review r1 SPEC-1 (boot re-arm had no own line).
