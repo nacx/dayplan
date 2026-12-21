@@ -13,13 +13,59 @@
 // limitations under the License.
 package dev.nacx.dayplan.remind
 
+import android.util.Log
+import com.connectrpc.ConnectException
+import dev.nacx.dayplan.core.LogcatSink
+import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
+import dev.nacx.dayplan.proto.dayplan.v1.WatchChangesRequest
 import dev.nacx.dayplan.proto.dayplan.v1.WatchChangesResponse
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** The tasks of [change] whose reminder notification should go: removed, or completed. */
-@Suppress("UNUSED_PARAMETER")
-fun finishedOrRemoved(change: WatchChangesResponse): Set<String> = emptySet()
+/** The tasks of [change] whose reminder notification should go: removed, or completed (the Mac's rule). */
+fun finishedOrRemoved(change: WatchChangesResponse): Set<String> =
+    change.removedIdsList.toSet() + change.upsertedList.filter { it.phase == Phase.PHASE_DONE }.map { it.id }
 
-/** Runs [block], withdrawing the notifications of tasks finished or removed meanwhile. */
-@Suppress("UNUSED_PARAMETER")
-suspend fun <T> withdrawDuring(planner: PlannerServiceClientInterface, notes: ReminderNotifications, block: suspend () -> T): T = block()
+/** Withdraws the notifications of the tasks [change] finished or removed. */
+fun withdrawFinished(change: WatchChangesResponse, notes: ReminderNotifications) {
+    for (id in finishedOrRemoved(change)) {
+        notes.withdraw(id)
+        Log.d(LogcatSink.TAG, "reminder notification withdrawn: $id")
+    }
+}
+
+/**
+ * Runs [block], withdrawing the notifications of tasks finished or removed meanwhile (the
+ * background sync job's pass, a wake-up). The change stream is live before [block] starts (its
+ * baseline arrived, or [LIVE_MS] passed); a stream that ends early only loses withdrawals.
+ */
+suspend fun <T> withdrawDuring(planner: PlannerServiceClientInterface, notes: ReminderNotifications, block: suspend () -> T): T = coroutineScope {
+    val live = CompletableDeferred<Unit>()
+    val watch = launch {
+        val stream = planner.watchChanges()
+        try {
+            stream.sendAndClose(WatchChangesRequest.getDefaultInstance())
+            for (c in stream.responseChannel()) {
+                live.complete(Unit)
+                withdrawFinished(c, notes)
+            }
+        } catch (e: ConnectException) {
+            Log.w(LogcatSink.TAG, "reminder withdraw: change stream ended: ${e.code}")
+        } finally {
+            live.complete(Unit)
+            stream.receiveClose()
+        }
+    }
+    withTimeoutOrNull(LIVE_MS) { live.await() }
+    try {
+        block()
+    } finally {
+        watch.cancel()
+    }
+}
+
+/** How long [withdrawDuring] waits for the change stream's baseline. */
+private const val LIVE_MS = 2_000L

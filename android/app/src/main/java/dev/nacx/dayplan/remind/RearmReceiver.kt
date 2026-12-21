@@ -19,5 +19,17 @@ import android.content.Intent
 
 /** Boot, app update and exact-alarm access changes: re-arms the wake-up from the core. */
 class RearmReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {}
+    override fun onReceive(context: Context, intent: Intent) {
+        // Only the system's broadcasts: the receiver is exported for them, and reads no extras.
+        if (intent.action !in ACTIONS) return
+        onCore(context, "reminder re-arm (${intent.action})") { app, core -> app.rearm(core.planner) }
+    }
+
+    private companion object {
+        val ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+        )
+    }
 }

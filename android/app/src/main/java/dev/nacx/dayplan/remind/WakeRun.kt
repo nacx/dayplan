@@ -24,6 +24,7 @@ import dev.nacx.dayplan.proto.dayplan.v1.DueReminder
 import dev.nacx.dayplan.proto.dayplan.v1.WatchNextReminderRequest
 import dev.nacx.dayplan.proto.dayplan.v1.WatchRemindersRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -79,7 +80,9 @@ class WakeRun(
         try {
             coroutineScope {
                 val events = Channel<Event>(Channel.UNLIMITED)
+                // A task finished or deleted (here or by the hold's sync) loses its notification.
                 val streams = listOf(
+                    launch { withdrawDuring(ready.planner, notifications) { awaitCancellation() } },
                     launch { dueReminders(ready, events) },
                     launch { nextReminders(ready, events) },
                 )

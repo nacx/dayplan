@@ -34,6 +34,7 @@ import dev.nacx.dayplan.prefs.LocalPrefs
 import dev.nacx.dayplan.prefs.SharedLocalPrefs
 import dev.nacx.dayplan.remind.AlarmWakeUps
 import dev.nacx.dayplan.remind.Rearm
+import dev.nacx.dayplan.remind.RemindHooks
 import dev.nacx.dayplan.remind.ReminderFollower
 import dev.nacx.dayplan.remind.ReminderNotifications
 import dev.nacx.dayplan.remind.SystemNotifications
@@ -125,7 +126,8 @@ class DayplanApp : Application(), Configuration.Provider {
         wakeUps = AlarmWakeUps(this)
         notifications = SystemNotifications(this, openTask = { taskId, _ -> openTask(taskId) })
         rearm = Rearm(wakeUps, notifications)
-        reminderStatus = ReminderFollower(core, foreground, rearm, wakeUps, notifications, scope)
+        reminderStatus = ReminderFollower(core, foreground, rearm, wakeUps, notifications, scope).also { it.start() }
+        backgroundHooks = RemindHooks(notifications, rearm)
     }
 
     /** A reminder notification's tap: Today, scrolled to [taskId]. */

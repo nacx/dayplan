@@ -13,11 +13,26 @@
 // limitations under the License.
 package dev.nacx.dayplan.remind
 
+import android.util.Log
 import dev.nacx.dayplan.core.BackgroundHooks
 import dev.nacx.dayplan.core.CoreState
+import dev.nacx.dayplan.core.LogcatSink
+import kotlinx.coroutines.CancellationException
 
-/** The sync job's hook: withdraw finished tasks' notifications during the pass, then re-arm. */
-@Suppress("UnusedPrivateProperty")
+/**
+ * The background sync job's hook: withdraws the notifications of tasks finished or deleted during
+ * the pass, then re-arms the wake-up from what the pass brought (a reminder that arrives by sync is
+ * armed within the job's ~15 minutes, spec AC-4).
+ */
 class RemindHooks(private val notifications: ReminderNotifications, private val rearm: Rearm) : BackgroundHooks {
-    override suspend fun aroundSync(ready: CoreState.Ready, pass: suspend () -> Unit) = pass()
+    override suspend fun aroundSync(ready: CoreState.Ready, pass: suspend () -> Unit) {
+        withdrawDuring(ready.planner, notifications) { pass() }
+        try {
+            rearm(ready.planner)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(LogcatSink.TAG, "reminder re-arm after sync failed: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
 }
