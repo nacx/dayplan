@@ -1,0 +1,35 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-alarms",
+  "range": "676e808f5e1bd336bd4d23f918ad45b6fa7fd6dc..6724c6d6200414d038f6bcc6b76caa29dcf79f1b",
+  "full_range": "a97356779c191ee3043d23fe36a44e96bc7722fc..6724c6d6200414d038f6bcc6b76caa29dcf79f1b",
+  "head": "6724c6d6200414d038f6bcc6b76caa29dcf79f1b",
+  "stats": {
+    "files": 4,
+    "added": 66,
+    "deleted": 4,
+    "tier": "small"
+  },
+  "triggers": {
+    "security": [
+      "added code uses secret"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "added code uses secret"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-alarms/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-alarms/review/round-2/diff.patch"
+}

@@ -1,0 +1,43 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-alarms",
+  "range": "a97356779c191ee3043d23fe36a44e96bc7722fc..676e808f5e1bd336bd4d23f918ad45b6fa7fd6dc",
+  "full_range": "a97356779c191ee3043d23fe36a44e96bc7722fc..676e808f5e1bd336bd4d23f918ad45b6fa7fd6dc",
+  "head": "676e808f5e1bd336bd4d23f918ad45b6fa7fd6dc",
+  "stats": {
+    "files": 75,
+    "added": 5791,
+    "deleted": 47,
+    "tier": "large"
+  },
+  "triggers": {
+    "security": [
+      "added code uses .query(, secret"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "added code uses .query(, secret"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-alarms/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-alarms/review/round-1/diff.patch"
+}

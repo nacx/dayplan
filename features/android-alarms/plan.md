@@ -230,3 +230,5 @@ Acceptance homes:
 | AC-14 | 1 |
 | AC-15 | 7 |
 | AC-16 | 8 (log lines added per slice; the guard test in 8) |
+
+Build record (2026-12-21): slices 0 0f45abc, 1 f99d3f0, 2 da48709, 3 990e286, 4 89844b9, 5 2d2cbad, 6 b6d1934 (+ reveal fix), 7 60bb99c, 8 c13f70f (docs) + 676e808 (device-found fixes). Acceptance tests 80b8bb4 (+ test-side fixes 6dfcf0d, 7e052a8, 4d328d4, 8911123). All 16 ACs green on JVM/Go/device; full device run 100/103 (2 load timeouts in ReminderSyncTest, 6/6 alone; 1 pre-existing TodayA11yTest time bomb).
