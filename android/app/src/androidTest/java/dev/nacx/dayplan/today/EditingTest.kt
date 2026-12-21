@@ -302,6 +302,8 @@ class EditingTest {
             assertTrue("the sheet doesn't show the subtask's title", compose.sheetShowsText("Child"))
             for (s in Status.entries) assertTrue("the sheet lacks status $s", compose.hasTag(TodayTags.sheetStatus(s)))
             assertTrue("the sheet lacks Delete", compose.hasTag(TodayTags.SHEET_DELETE))
+            // Settled at build: a subtask's sheet offers the priority too.
+            for (p in Priority.entries) assertTrue("the sheet lacks priority $p", compose.hasTag(TodayTags.sheetPriority(p)))
             assertEquals("the statuses marked", listOf(Status.DOING), compose.selectedStatuses())
             pressBack()
             compose.waitForSheetClosed()

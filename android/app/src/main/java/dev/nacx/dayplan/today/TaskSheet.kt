@@ -80,7 +80,7 @@ private val NOTED = setOf(Status.FEEDBACK, Status.REVIEW, Status.FOLLOW_UP, Stat
 
 /**
  * The action sheet of [row] (design option A): its title, the seven statuses (a waiting status or
- * Blocked first asks for an optional note), the priority (top-level tasks), and Delete. Choosing
+ * Blocked first asks for an optional note), the priority, and Delete. Choosing
  * closes it; back, a tap outside or a swipe down closes it with nothing written ([onDismiss]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,10 +118,9 @@ fun TaskSheet(
                     if (noting == s) NoteField(s, row.statusNote.orEmpty()) { note -> onStatus(s, note) }
                 }
             }
-            if (row.depth == 0) {
-                Section(stringResource(R.string.sheet_priority))
-                PriorityChoice(row.priority, onPriority)
-            }
+            // Subtasks too (settled at build): their rows show no priority, but it is stored.
+            Section(stringResource(R.string.sheet_priority))
+            PriorityChoice(row.priority, onPriority)
             HorizontalDivider(Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier
