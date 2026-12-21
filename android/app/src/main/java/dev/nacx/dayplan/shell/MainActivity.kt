@@ -20,12 +20,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,14 +40,15 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.nacx.dayplan.DayplanApp
 import dev.nacx.dayplan.sync.CameraDenied
 import dev.nacx.dayplan.sync.Pairing
-import dev.nacx.dayplan.sync.QrScanner
 import dev.nacx.dayplan.sync.PasteLink
+import dev.nacx.dayplan.sync.QrScanner
 import dev.nacx.dayplan.sync.SyncActions
 import dev.nacx.dayplan.sync.SyncEntry
 import dev.nacx.dayplan.sync.SyncScreen
 import dev.nacx.dayplan.sync.SyncViewModel
 import dev.nacx.dayplan.sync.hasLanAccess
 import dev.nacx.dayplan.sync.needsLanRequest
+import dev.nacx.dayplan.today.EditActions
 import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
 import dev.nacx.dayplan.ui.theme.DayplanTheme
@@ -62,6 +63,19 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer { (application as DayplanApp).let { TodayViewModel(it.core, it.prefs) } }
         }
+    }
+
+    /** The Today screen's edit intents. */
+    private val edits by lazy {
+        EditActions(
+            tapCheck = today::tapCheck,
+            add = today::add,
+            setStatus = today::setStatus,
+            setPriority = today::setPriority,
+            delete = today::delete,
+            undoDelete = today::undoDelete,
+            dismissNotice = today::dismissNotice,
+        )
     }
 
     private val sync: SyncViewModel by viewModels {
@@ -103,6 +117,7 @@ class MainActivity : ComponentActivity() {
                             today::toggleCollapsed,
                             today::toggleShowCompleted,
                             syncEntry = entry?.let { e -> { SyncEntry(e, onClick = { screen = Screen.SYNC }) } },
+                            actions = edits,
                         )
                     }
                     Screen.SYNC -> {

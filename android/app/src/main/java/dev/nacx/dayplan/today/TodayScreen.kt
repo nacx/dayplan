@@ -36,16 +36,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,8 +60,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -98,9 +100,21 @@ object TodayTags {
     fun sheetPriority(priority: Priority) = "sheet-priority-${priority.name}"
 }
 
+/** What the Today screen's edit controls do: the view model's intents (android-editing). */
+class EditActions(
+    val tapCheck: (String) -> Unit = {},
+    val add: (String) -> Boolean = { false },
+    val setStatus: (String, Status, String?) -> Unit = { _, _, _ -> },
+    val setPriority: (String, Priority) -> Unit = { _, _ -> },
+    val delete: (String) -> Unit = {},
+    val undoDelete: () -> Unit = {},
+    val dismissNotice: () -> Unit = {},
+)
+
 /**
  * The Today screen (design option A, "Desk list"): the date and the counts, then one card with a
- * row per task as on the desktop. Read-only but for the subtask chevron and the done toggle.
+ * row per task as on the desktop. A tap on a status check cycles the status; the snackbar shows
+ * notices (editing option A, "Docked bar").
  */
 @Composable
 fun TodayScreen(
@@ -108,6 +122,7 @@ fun TodayScreen(
     onToggleCollapsed: (String) -> Unit,
     onToggleShowCompleted: () -> Unit,
     syncEntry: (@Composable () -> Unit)? = null,
+    actions: EditActions = EditActions(),
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
@@ -128,11 +143,41 @@ fun TodayScreen(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
                         )
                     } else {
-                        TaskList(state.rows, state.omitted, listState, onToggleCollapsed)
+                        TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, Modifier.weight(1f, fill = false))
                     }
+                    Spacer(Modifier.weight(1f))
+                    state.notice?.let { NoticeBar(it, actions) }
                 }
             }
         }
+    }
+}
+
+/** The snackbar (editing option A: Material's dark bar): a notice, with Undo after a delete. */
+@Composable
+private fun NoticeBar(notice: Notice, actions: EditActions) {
+    val text = when (notice) {
+        is Notice.Deleted -> if (notice.subtasks > 0) {
+            pluralStringResource(R.plurals.deleted_with_subtasks, notice.subtasks, notice.title, notice.subtasks)
+        } else {
+            stringResource(R.string.deleted, notice.title)
+        }
+        Notice.CantUndo -> stringResource(R.string.cant_undo)
+        is Notice.Failed -> stringResource(R.string.couldnt_save, notice.reason)
+    }
+    Snackbar(
+        modifier = Modifier.padding(12.dp).testTag(TodayTags.SNACKBAR).semantics { liveRegion = LiveRegionMode.Polite },
+        action = if (notice is Notice.Deleted) {
+            {
+                TextButton(onClick = actions.undoDelete, modifier = Modifier.testTag(TodayTags.UNDO)) {
+                    Text(stringResource(R.string.undo))
+                }
+            }
+        } else {
+            null
+        },
+    ) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -209,10 +254,17 @@ private fun Header(
 }
 
 @Composable
-private fun TaskList(rows: List<RowUi>, omitted: Int, listState: LazyListState, onToggleCollapsed: (String) -> Unit) {
+private fun TaskList(
+    rows: List<RowUi>,
+    omitted: Int,
+    listState: LazyListState,
+    onToggleCollapsed: (String) -> Unit,
+    actions: EditActions,
+    modifier: Modifier = Modifier,
+) {
     LazyColumn(
         state = listState,
-        modifier = Modifier
+        modifier = modifier
             .testTag(TodayTags.LIST)
             .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
             .clip(RoundedCornerShape(14.dp))
@@ -220,7 +272,7 @@ private fun TaskList(rows: List<RowUi>, omitted: Int, listState: LazyListState, 
     ) {
         itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-            TaskRow(row, onToggleCollapsed)
+            TaskRow(row, onToggleCollapsed, actions)
         }
         if (omitted > 0) {
             item(key = "omitted") {
@@ -237,7 +289,7 @@ private fun TaskList(rows: List<RowUi>, omitted: Int, listState: LazyListState, 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit) {
+private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: EditActions) {
     val colors = MaterialTheme.colorScheme
     val extras = MaterialTheme.extras
     val done = row.status == Status.DONE
@@ -249,11 +301,10 @@ private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit) {
             // description of what the glyphs show. The chevron stays its own control.
             .semantics(mergeDescendants = true) { contentDescription = description }
             .defaultMinSize(minHeight = 52.dp)
-            .padding(start = if (row.depth == 0) 14.dp else 46.dp, end = 4.dp),
+            .padding(start = if (row.depth == 0) 0.dp else 32.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusCheck(row.status)
-        Spacer(Modifier.width(12.dp))
+        CheckButton(row) { actions.tapCheck(row.id) }
         if (row.depth == 0) {
             PriorityDot(row.priority)
             Spacer(Modifier.width(12.dp))
@@ -341,8 +392,32 @@ private fun Chevron(progress: Progress, onClick: () -> Unit) {
     }
 }
 
+/** The status check as a 48 dp control: a tap cycles the status (start, complete, reopen). */
 @Composable
-private fun StatusCheck(status: Status) {
+private fun CheckButton(row: RowUi, onClick: () -> Unit) {
+    val name = stringResource(statusName(row.status))
+    val label = stringResource(
+        when (row.status) {
+            Status.DOING -> R.string.check_complete
+            Status.DONE -> R.string.check_reopen
+            else -> R.string.check_start
+        },
+    )
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = label, role = Role.Checkbox, onClick = onClick)
+            .semantics { stateDescription = name }
+            .testTag(TodayTags.check(row.id)),
+        contentAlignment = Alignment.Center,
+    ) {
+        StatusCheck(row.status)
+    }
+}
+
+@Composable
+internal fun StatusCheck(status: Status) {
     val colors = MaterialTheme.colorScheme
     val extras = MaterialTheme.extras
     val shape = RoundedCornerShape(6.dp)

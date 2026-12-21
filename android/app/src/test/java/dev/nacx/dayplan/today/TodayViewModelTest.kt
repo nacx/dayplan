@@ -154,4 +154,41 @@ class TodayViewModelTest {
         assertEquals("states seen after coming back: $seen", emptyList<TodayUiState>(), starting)
         assertEquals(listOf("open"), (seen.last() as TodayUiState.Ready).rows.map { it.id })
     }
+
+    // The check tap maps the shown status to the desktop's click: To do and waiting statuses start,
+    // In progress completes, Done reopens; each tap reads what the screen shows (pending included).
+    @Test
+    fun aCheckTapSendsTheIntentForTheShownStatus(): Unit = runBlocking {
+        val waiting = WatchDayResponse.newBuilder(view)
+            .addTasks(DayTask.newBuilder().setTask(Task.newBuilder().setId("w").setPhase(Phase.PHASE_BLOCKED).setStatusNote("Ana")))
+            .build()
+        val answer = dev.nacx.dayplan.proto.dayplan.v1.StartTaskResponse.newBuilder().setRevision(1).build().toByteArray()
+        val t = FakeTransport(
+            unary = { _, _, _ -> dev.nacx.dayplan.core.TransportResponse(200, "Content-Type: application/proto\n", answer) },
+            stream = { _, l -> views(l, waiting) },
+        )
+        val vm = vm(holder(t), FakePrefs(showCompleted = true))
+        withTimeout(5_000) { vm.state.first { it is TodayUiState.Ready } }
+        vm.tapCheck("open")
+        vm.tapCheck("open")
+        vm.tapCheck("done")
+        vm.tapCheck("w")
+        val s = withTimeout(5_000) {
+            vm.state.first { it is TodayUiState.Ready && it.rows.first { r -> r.id == "w" }.status == Status.DOING }
+        } as TodayUiState.Ready
+        assertEquals(Status.DONE, s.rows.first { it.id == "open" }.status)
+        assertEquals(Status.TODO, s.rows.first { it.id == "done" }.status)
+        assertEquals(null, s.rows.first { it.id == "w" }.statusNote) // starting clears the note (ADR 0025)
+        withTimeout(5_000) { while (synchronized(t) { t.paths.count { !it.endsWith("WatchDay") } } < 4) kotlinx.coroutines.delay(10) }
+        assertEquals(
+            listOf("StartTask", "CompleteTask", "UncompleteTask", "StartTask"),
+            synchronized(t) { t.paths.filter { !it.endsWith("WatchDay") }.map { it.substringAfterLast('/') } },
+        )
+    }
+
+    @Test
+    fun failedEditReasonsAreShort() {
+        assertEquals("the task was deleted elsewhere", TodayViewModel.reason(com.connectrpc.ConnectException(com.connectrpc.Code.NOT_FOUND)))
+        assertEquals("the planner couldn't be reached", TodayViewModel.reason(IllegalStateException()))
+    }
 }

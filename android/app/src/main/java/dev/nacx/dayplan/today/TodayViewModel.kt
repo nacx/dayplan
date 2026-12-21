@@ -17,6 +17,7 @@ package dev.nacx.dayplan.today
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.getOrThrow
 import dev.nacx.dayplan.core.CoreHolder
@@ -25,15 +26,22 @@ import dev.nacx.dayplan.core.LogcatSink
 import dev.nacx.dayplan.core.keptStream
 import dev.nacx.dayplan.core.minutes
 import dev.nacx.dayplan.prefs.LocalPrefs
+import dev.nacx.dayplan.proto.dayplan.v1.CompleteTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.SetCollapsedRequest
+import dev.nacx.dayplan.proto.dayplan.v1.StartTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.Task
+import dev.nacx.dayplan.proto.dayplan.v1.UncompleteTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayRequest
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -44,9 +52,11 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Follows the core's day view (WatchDay) and the local preferences into the Today screen's state,
@@ -62,6 +72,14 @@ class TodayViewModel(
     private val calls: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val pending = Pending()
+
+    /** The snackbar's notice (null for none). */
+    private val notice = MutableStateFlow<Notice?>(null)
+
+    /** Tasks completed by a check tap while completed tasks are hidden: shown for [GRACE_MS]. */
+    private val grace = MutableStateFlow<Set<String>>(emptySet())
+    private val graceJobs = ConcurrentHashMap<String, Job>()
+    @Volatile private var noticeJob: Job? = null
 
     /** The last view received (the core's, without predictions). */
     @Volatile private var lastView: WatchDayResponse? = null
@@ -84,9 +102,9 @@ class TodayViewModel(
         holder.state,
         views,
         prefs.showCompleted.onEach { showCompleted = it },
-        pending.edits,
+        combine(pending.edits, grace, notice, ::Triple),
         minutes(clock),
-    ) { core, view, shown, edits, now ->
+    ) { core, view, shown, (edits, keep, said), now ->
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
             view == null -> TodayUiState.Starting(LocalDate.now(clock))
@@ -94,8 +112,9 @@ class TodayViewModel(
                 day = view.day.toLocalDate(),
                 counts = Counts(view.counts.open, view.counts.inProgress, view.counts.done),
                 showCompleted = shown,
-                rows = rows(predict(view, edits), shown, emptySet(), now, clock.zone),
+                rows = rows(predict(view, edits), shown, keep, now, clock.zone),
                 omitted = view.omitted,
+                notice = said,
             )
         }
     }.flowOn(calls).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState.Starting(LocalDate.now(clock)))
@@ -124,6 +143,47 @@ class TodayViewModel(
         )
     }
 
+    /**
+     * Makes intent edit [e]: shown at once, sent in order by the writer ([send] returns the
+     * answer's revision), dropped with a "Couldn't save" notice when it fails (ADR 0039, 0041).
+     */
+    private fun edit(e: Edit, send: suspend (PlannerServiceClientInterface) -> Long): Long? {
+        val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return null
+        val token = pending.add(e)
+        holder.writer.submit(
+            send = { send(planner) },
+            onDone = { r ->
+                r.onSuccess { pending.settle(token, it) }.onFailure { err ->
+                    Log.w(LogcatSink.TAG, "edit failed: ${e::class.simpleName} ${e.id}: ${(err as? ConnectException)?.code ?: err}")
+                    pending.drop(token)
+                    endGrace(e.id)
+                    say(Notice.Failed(reason(err)), FAILED_MS)
+                }
+            },
+        )
+        return token
+    }
+
+    /** Shows notice [n] for [ms] (the newest notice replaces the one showing). */
+    private fun say(n: Notice, ms: Long) {
+        noticeJob?.cancel()
+        notice.value = n
+        noticeJob = viewModelScope.launch {
+            delay(ms)
+            notice.compareAndSet(n, null)
+        }
+    }
+
+    private fun startGrace(id: String) {
+        grace.update { it + id }
+        graceJobs.put(id, viewModelScope.launch { delay(GRACE_MS); endGrace(id) })?.cancel()
+    }
+
+    private fun endGrace(id: String) {
+        graceJobs.remove(id)?.cancel()
+        grace.update { it - id }
+    }
+
     /** Task [id] as the screen shows it (pending edits predicted), top-level or subtask. */
     private fun shownTask(id: String): Task? {
         val view = lastView ?: return null
@@ -140,8 +200,34 @@ class TodayViewModel(
      */
     fun add(title: String): Boolean = false
 
-    /** A tap on task [id]'s status check: To do or waiting → start, In progress → complete, Done → reopen. */
-    fun tapCheck(id: String) {}
+    /**
+     * A tap on task [id]'s status check, as a desktop click: To do, a waiting status or Blocked →
+     * start; In progress → complete (kept in place for [GRACE_MS] while completed tasks are
+     * hidden); Done → reopen to the status it was completed from. A tap in the grace period
+     * reopens the task.
+     */
+    fun tapCheck(id: String) {
+        val t = shownTask(id) ?: return
+        val from = t.phase.toStatus()
+        when (from) {
+            Status.DONE -> {
+                endGrace(id)
+                val to = if (t.reopenPhase == Phase.PHASE_UNSPECIFIED) Status.TODO else t.reopenPhase.toStatus()
+                edit(Edit.SetStatus(id, to, predictedNote(from, to, t.statusNote, reopen = true))) { p ->
+                    p.uncompleteTask(UncompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+                }
+            }
+            Status.DOING -> {
+                if (!showCompleted) startGrace(id)
+                edit(Edit.SetStatus(id, Status.DONE, predictedNote(from, Status.DONE, t.statusNote))) { p ->
+                    p.completeTask(CompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+                }
+            }
+            else -> edit(Edit.SetStatus(id, Status.DOING, predictedNote(from, Status.DOING, t.statusNote))) { p ->
+                p.startTask(StartTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+            }
+        }
+    }
 
     /** Sets task [id]'s [status] from the sheet; [note] is the sheet's note for a waiting status or Blocked. */
     fun setStatus(id: String, status: Status, note: String? = null) {}
@@ -155,8 +241,11 @@ class TodayViewModel(
     /** Undoes the delete the snackbar offers, and only that delete. */
     fun undoDelete() {}
 
-    /** The snackbar went away (timeout or swipe): its Undo is no longer offered. */
-    fun dismissNotice() {}
+    /** The snackbar was swiped away: its Undo is no longer offered. */
+    fun dismissNotice() {
+        noticeJob?.cancel()
+        notice.value = null
+    }
 
     /** The app left the foreground: the delete's Undo is no longer offered. */
     fun onBackground() {}
@@ -183,8 +272,24 @@ class TodayViewModel(
     private fun dayViews(planner: PlannerServiceClientInterface): Flow<WatchDayResponse?> =
         keptStream("today", WatchDayRequest.getDefaultInstance()) { planner.watchDay() }
 
-    private companion object {
+    companion object {
         /** The planner client ID of this screen's commands. */
-        const val CLIENT_ID = "android-today"
+        private const val CLIENT_ID = "android-today"
+
+        /** How long a task completed by a check tap stays while completed tasks are hidden (spec). */
+        const val GRACE_MS = 2_000L
+
+        /** How long a "Couldn't save" notice shows. */
+        const val FAILED_MS = 4_000L
+
+        /** A short reason for a failed edit, for "Couldn't save: <reason>". */
+        internal fun reason(e: Throwable): String = when ((e as? ConnectException)?.code) {
+            Code.NOT_FOUND -> "the task was deleted elsewhere"
+            Code.FAILED_PRECONDITION -> "it no longer fits the plan"
+            Code.ALREADY_EXISTS -> "it already exists"
+            Code.INVALID_ARGUMENT -> "the planner refused it"
+            null -> "the planner couldn't be reached"
+            else -> "the planner couldn't save it"
+        }
     }
 }
