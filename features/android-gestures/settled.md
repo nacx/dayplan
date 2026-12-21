@@ -13,3 +13,4 @@
 - [design] The sync glyph stays visible in every header layout — user (prototype review)
 - [design] Day control from option A: left-aligned date, Today pill when away, ‹ ›, sync glyph on the date row; swiping the date row pages one day, the list slides in — user choice
 - [design] Approved: DropTask(task, day, above, below, parent) = literal Go port of order.ts planMove/land/underParent; WatchDayRequest.day + domain.Task.ShownOn (carry only into today); Kotlin Drops.kt ports dragDrop/keyboardDrop/mayNest over DropRow; TalkBack nest/unnest reuse NestTask/UnnestTask; Edit.Move + predictDrop; ADR docs/adr/0043-android-gestures-drops-and-day-views.md written in build (BRAIN/decisions unused)
+- [plan] Plan approved in lean mode (9 slices) despite the public API trigger (DropTask, WatchDayRequest.day) — user standing choice for mobile features; API reviewer joins review rounds

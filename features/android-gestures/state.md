@@ -6,7 +6,7 @@ size: medium
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: android-gestures
 target: mobile
 base: 72283e5021079127e4b32356bed095528949aacb
@@ -21,3 +21,4 @@ updated: 2026-12-21
 - 2026-12-21 spec: sized medium, lean spec format
 - 2026-12-21 spec: gate approved (30 ACs) → design
 - 2026-12-21 design: gate approved (DropTask with the Mac's Drop shape, WatchDay day, visual A header+swipe / B drag; 2 critique rounds) → plan
+- 2026-12-21 plan: gate approved (9 slices, lean)
