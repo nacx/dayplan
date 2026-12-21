@@ -139,6 +139,17 @@ fun ComposeTestRule.confirmNote(note: String) {
 /** Closes the open sheet with the system back action. */
 fun pressBack() = InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
 
+/**
+ * Leaves the sheet with Back as a user does: the note field's keyboard takes the first Back
+ * (settled at build), so a second one closes the sheet when it is still open.
+ */
+fun ComposeTestRule.backOutOfSheet() {
+    pressBack()
+    waitForIdle()
+    Thread.sleep(300)
+    if (hasTag(TodayTags.SHEET)) pressBack()
+}
+
 /** Closes the open sheet with a swipe down on it. */
 fun ComposeTestRule.swipeSheetDown() = onNodeWithTagUnmerged(TodayTags.SHEET).performTouchInput { swipeDown() }
 

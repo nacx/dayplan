@@ -370,7 +370,7 @@ class EditingTest {
             compose.openSheet("Foxtrot", known)
             compose.pickStatus(Status.FEEDBACK)
             compose.waitFor("the note field") { compose.hasTag(TodayTags.NOTE_FIELD) }
-            pressBack()
+            compose.backOutOfSheet()
             compose.waitForSheetClosed()
             Thread.sleep(500)
             assertEquals("Foxtrot after a dismissed Feedback", foxtrot, runBlocking { planner.storedState(f) })
@@ -379,7 +379,7 @@ class EditingTest {
             compose.pickStatus(Status.FOLLOW_UP)
             compose.waitFor("the note field") { compose.hasTag(TodayTags.NOTE_FIELD) }
             assertEquals("Whiskey's note pre-filled", "vendor reply", compose.noteText())
-            pressBack()
+            compose.backOutOfSheet()
             compose.waitForSheetClosed()
             assertEquals("Whiskey's stored status", Phase.PHASE_BLOCKED, runBlocking { planner.stored(w)?.phase })
         }

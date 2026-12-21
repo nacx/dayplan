@@ -24,10 +24,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import com.connectrpc.getOrThrow
+import com.google.protobuf.FieldMask
 import dev.nacx.dayplan.ME
 import dev.nacx.dayplan.SOON_MS
 import dev.nacx.dayplan.context
@@ -43,7 +46,6 @@ import dev.nacx.dayplan.proto.dayplan.v1.StopRecurrenceRequest
 import dev.nacx.dayplan.proto.dayplan.v1.Task
 import dev.nacx.dayplan.proto.dayplan.v1.UpdateTaskRequest
 import dev.nacx.dayplan.screenText
-import com.google.protobuf.FieldMask
 import java.io.File
 
 // Helpers of the Today instrumented tests (README: test/acceptance/android-today). Rows are found
@@ -136,6 +138,11 @@ fun ComposeTestRule.titleNode(title: String): SemanticsNode? =
 fun ComposeTestRule.shows(title: String): Boolean = titleNode(title) != null
 
 /** Waits until the row titled [title] shows ([shown]) or is gone. */
+/** Scrolls the list until the row titled [title] is composed (rows below the fold aren't). */
+fun ComposeTestRule.scrollToRow(title: String) {
+    onNodeWithTag(TodayTags.LIST).performScrollToNode(hasText(title))
+}
+
 fun ComposeTestRule.waitForRow(title: String, shown: Boolean = true, timeoutMs: Long = SOON_MS) =
     waitFor(if (shown) "the row \"$title\" shown" else "the row \"$title\" gone", timeoutMs) { shows(title) == shown }
 
