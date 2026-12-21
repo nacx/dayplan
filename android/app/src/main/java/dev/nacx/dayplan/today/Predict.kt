@@ -23,11 +23,23 @@ import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
 // The phone's prediction mirror of the core's per-task rules (ADR 0025, 0041): what an edit does to
 // the edited task only. Cascades, ordering and counts come from the confirming view (ADR 0028).
 
+/** The view day an edit belongs to, for the edits that add or move rows (null: any view). */
+private val Edit.day: java.time.LocalDate?
+    get() = when (this) {
+        is Edit.Add -> day
+        is Edit.Restore -> day
+        is Edit.Move -> day
+        else -> null
+    }
+
 /** [view] with every edit in [edits] applied, in order. */
 fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
     if (edits.isEmpty()) return view
     val tasks = view.tasksList.toMutableList()
+    val day = if (view.hasDay()) view.day.toLocalDate() else null
     for (e in edits) {
+        // An add, an undone delete or a drop shows only in its own day's view (ADR 0043).
+        if (day != null && e.day?.let { it != day } == true) continue
         when (e) {
             is Edit.Add -> if (find(tasks, e.id) == null) tasks += newTask(e)
             is Edit.Collapse -> update(tasks, e.id) { it.toBuilder().setCollapsed(e.collapsed).build() }

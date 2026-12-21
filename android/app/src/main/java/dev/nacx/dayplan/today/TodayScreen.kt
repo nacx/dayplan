@@ -15,6 +15,16 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.flow.first
+import kotlin.math.abs
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,7 +100,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 /** Test tags of the Today screen's fixed texts. */
 object TodayTags {
@@ -167,7 +176,8 @@ fun TodayScreen(
     actions: EditActions = EditActions(),
     reveal: String? = null,
     onRevealed: () -> Unit = {},
-    revealIndex: (String) -> Int? = { null },
+    /** For a tapped reminder: shows today, then the row index to scroll to (null: not on Today). */
+    revealIndex: suspend (String) -> Int? = { null },
     onNoteAction: (ReminderNoteKind) -> Unit = {},
     onNoteDismiss: () -> Unit = {},
 ) {
@@ -183,20 +193,39 @@ fun TodayScreen(
     // A tapped reminder (android-alarms AC-10): once the list is there, scroll its row (or its
     // collapsed parent's) into view and flash it once; a task not on Today scrolls nowhere.
     var flashing by remember { mutableStateOf<String?>(null) }
-    val ready = state is TodayUiState.Ready
-    LaunchedEffect(reveal, ready) {
-        if (reveal == null || state !is TodayUiState.Ready) return@LaunchedEffect
+    val current by rememberUpdatedState(state)
+    LaunchedEffect(reveal) {
+        if (reveal == null) return@LaunchedEffect
         // Cleared only once done: clearing it changes this effect's key, which would cancel the scroll.
+        // revealIndex shows today first (android-gestures AC-9) and waits for its view.
         try {
             val i = revealIndex(reveal)
             if (i != null) {
+                // The list is composed once today's view is on screen.
+                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > i }
                 listState.animateScrollToItem(i, scrollOffset = -listState.layoutInfo.viewportSize.height / 3)
-                flashing = state.rows.getOrNull(i)?.id
+                flashing = (current as? TodayUiState.Ready)?.rows?.getOrNull(i)?.id
             }
         } finally {
             onRevealed()
         }
     }
+    // A day change slides the list in from the side it came from and starts it at the top
+    // (option A); instant when animations are off (Compose scales its durations).
+    val density = LocalDensity.current
+    val slide = remember { Animatable(0f) }
+    val shownDay = (state as? TodayUiState.Ready)?.day ?: (state as? TodayUiState.Starting)?.day
+    var lastDay by remember { mutableStateOf(shownDay) }
+    LaunchedEffect(shownDay) {
+        val from = lastDay
+        lastDay = shownDay
+        if (shownDay == null || from == null || shownDay == from) return@LaunchedEffect
+        listState.scrollToItem(0)
+        slide.snapTo(with(density) { (if (shownDay > from) SLIDE_DP else -SLIDE_DP).dp.toPx() })
+        slide.animateTo(0f, tween(SLIDE_MS))
+    }
+    // Back in the foreground: today again (spec).
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { actions.foreground() }
     LaunchedEffect(flashing) {
         if (flashing != null) {
             delay(FLASH_MS)
@@ -230,22 +259,29 @@ fun TodayScreen(
                 // Core failed: only why, nothing else (the date would suggest a usable day).
                 is TodayUiState.Failed -> Failed(state.reason)
                 // Starting: the date alone, no spinner (tenet: never wait).
-                is TodayUiState.Starting -> Header(state.day, null, false, onToggleShowCompleted, null)
+                is TodayUiState.Starting -> Header(state.day, LocalDate.now(), null, false, onToggleShowCompleted, null, actions)
                 is TodayUiState.Ready -> {
-                    Header(state.day, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry)
+                    Header(state.day, state.today, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
                     state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
                     // The list fills the room above the entry bar; the snackbar floats over its
                     // bottom, just above the bar (editing option A).
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         if (state.rows.isEmpty() && state.omitted == 0) {
                             Text(
-                                text = stringResource(R.string.nothing_today),
+                                text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
                             )
                         } else {
-                            TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
+                            Box(
+                                Modifier.fillMaxSize().graphicsLayer {
+                                    translationX = slide.value
+                                    alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
+                                },
+                            ) {
+                                TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
+                            }
                         }
                         state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
                     }
@@ -330,26 +366,73 @@ private fun Failed(reason: String) {
     }
 }
 
-private val headingFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 @Composable
 private fun Header(
     day: LocalDate,
+    today: LocalDate,
     counts: Counts?,
     showCompleted: Boolean,
     onToggleShowCompleted: () -> Unit,
     syncEntry: (@Composable () -> Unit)?,
+    actions: EditActions,
 ) {
+    val go by rememberUpdatedState(actions.go)
+    // The date row follows a horizontal swipe and pages exactly one day per gesture, however long
+    // or fast (option A); vertical moves are left alone. It snaps back below the threshold.
+    var drag by remember { mutableFloatStateOf(0f) }
+    val follow by animateFloatAsState(drag * DAY_FOLLOW, label = "day-follow")
+    val threshold = with(LocalDensity.current) { DAY_SWIPE_DP.dp.toPx() }
     Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)) {
         // The sync entry sits at the end of the date row (sync design option A), only once ready.
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.testTag(TodayTags.DAY_ROW).pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        val d = drag
+                        drag = 0f
+                        if (abs(d) > threshold) go(if (d < 0) 1 else -1)
+                    },
+                    onDragCancel = { drag = 0f },
+                ) { change, amount ->
+                    change.consume()
+                    drag += amount
+                }
+            },
+        ) {
             Text(
-                text = day.format(headingFormat),
+                text = dayLabel(day, today),
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f).testTag(TodayTags.DATE),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { translationX = follow }
+                    .testTag(TodayTags.DATE)
+                    // TalkBack hears the new day when it changes (AC-28).
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             )
+            if (day != today) {
+                Text(
+                    text = stringResource(R.string.today),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .clickable(role = Role.Button, onClick = actions.goToday)
+                        .defaultMinSize(minHeight = 32.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag(TodayTags.TODAY_PILL),
+                )
+            }
+            DayButton(Glyphs.Back, stringResource(R.string.previous_day), TodayTags.PREV_DAY) { actions.go(-1) }
+            DayButton(Glyphs.Forward, stringResource(R.string.next_day), TodayTags.NEXT_DAY) { actions.go(1) }
             if (syncEntry != null) Box(Modifier.offset(x = 10.dp)) { syncEntry() }
         }
         if (counts != null) {
@@ -374,6 +457,22 @@ private fun Header(
                 )
             }
         }
+    }
+}
+
+/** A 48 dp day-navigation button (‹ or ›) labelled for TalkBack. */
+@Composable
+private fun DayButton(glyph: ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag(tag),
+    ) {
+        Icon(glyph, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -689,6 +788,18 @@ private fun rowDescription(row: RowUi): String {
 
 /** How long the reveal's flash lasts. */
 private const val FLASH_MS = 1_200L
+
+/** A day change slides the list this far (dp) and back (option A). */
+private const val SLIDE_DP = 48
+
+/** How long the day change's slide lasts. */
+private const val SLIDE_MS = 220
+
+/** How far the date row's swipe goes (dp) before it pages a day. */
+private const val DAY_SWIPE_DP = 56
+
+/** How much of the finger's travel the date follows while swiping. */
+private const val DAY_FOLLOW = 0.6f
 
 /** The flash's starting accent alpha (the desktop's 18 % highlight). */
 private const val FLASH_ALPHA = 0.18f

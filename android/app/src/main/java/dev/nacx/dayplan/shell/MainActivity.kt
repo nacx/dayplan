@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
                             actions = edits,
                             reveal = reveal,
                             onRevealed = { revealTask.value = null },
-                            revealIndex = today::revealIndex,
+                            revealIndex = today::revealOnToday,
                             onNoteAction = ::openNoteSettings,
                             onNoteDismiss = today::dismissReminderNote,
                         )

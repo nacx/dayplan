@@ -20,7 +20,6 @@ import dev.nacx.dayplan.ui.shortTime
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -66,8 +65,12 @@ fun cadenceText(r: Recurrence): String? = when (r.cadenceCase) {
  * "Dec 8, 09:00" otherwise (later, or a past day).
  */
 /** The day header's label: "Today", "Yesterday", "Tomorrow", else the locale's short weekday and date ("Mon 22 Dec"). */
-fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String =
-    DateTimeFormatter.ofPattern("EEE, MMM d", locale).format(day)
+fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String = when (day) {
+    today -> "Today"
+    today.minusDays(1) -> "Yesterday"
+    today.plusDays(1) -> "Tomorrow"
+    else -> "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} ${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.SHORT, locale)}"
+}
 
 fun reminderLabel(at: Instant, today: LocalDate, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
     val time = shortTime(at, zone)

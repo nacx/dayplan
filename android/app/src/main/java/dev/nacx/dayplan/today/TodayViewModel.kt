@@ -57,12 +57,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
@@ -96,7 +98,7 @@ class TodayViewModel(
     @Volatile private var noticeJob: Job? = null
 
     /** The latest delete while its Undo is offered; [revision] is set once the core answered it. */
-    private class DeleteUndo(val id: String, val snapshot: DayTask, val index: Int) {
+    private class DeleteUndo(val id: String, val snapshot: DayTask, val index: Int, val day: LocalDate) {
         @Volatile var revision: Long? = null
     }
 
@@ -106,6 +108,9 @@ class TodayViewModel(
     @Volatile private var lastView: WatchDayResponse? = null
 
     @Volatile private var showCompleted = false
+
+    /** The day shown; null follows today (android-gestures). */
+    private val shownDay = MutableStateFlow<LocalDate?>(null)
 
     /** The phone's notification and exact-alarm access, read off the main thread; null until read. */
     private data class Access(val notificationsOn: Boolean, val canExact: Boolean)
@@ -129,9 +134,16 @@ class TodayViewModel(
     // The generated client does real work on the calling thread (connect-kotlin's javalite codec
     // loads kotlin-reflect on first use), so it is never called on the main thread.
     // A restarted stream (back from the background) starts from the last view received, so the
-    // screen keeps its rows until the new view replaces them; null only before the first view.
+    // screen keeps its rows until the new view replaces them; null before the first view of a day.
+    // A day change never starts from another day's view.
     private val views: Flow<WatchDayResponse?> = holder.state.flatMapLatest { s ->
-        if (s is CoreState.Ready) dayViews(s.planner).onStart { emit(lastView) } else flowOf(null)
+        if (s !is CoreState.Ready) {
+            flowOf(null)
+        } else {
+            shownDay.flatMapLatest { day ->
+                dayViews(s.planner, day).onStart { emit(lastView?.takeIf { it.day.toLocalDate() == (day ?: LocalDate.now(clock)) }) }
+            }
+        }
     }.onEach { v -> if (v != null) received(v) }.flowOn(calls)
 
     /**
@@ -147,7 +159,7 @@ class TodayViewModel(
     ) { core, view, shown, (edits, keep, said, reminderNote), now ->
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
-            view == null -> TodayUiState.Starting(LocalDate.now(clock))
+            view == null -> TodayUiState.Starting(shownDay.value ?: LocalDate.now(clock))
             else -> {
                 rowCache.reset(view, now, clock.zone)
                 TodayUiState.Ready(
@@ -158,6 +170,7 @@ class TodayViewModel(
                     omitted = view.omitted,
                     notice = said,
                     reminderNote = reminderNote,
+                    today = now.atZone(clock.zone).toLocalDate(),
                 )
             }
         }
@@ -258,7 +271,7 @@ class TodayViewModel(
         val clean = singleLine(title).take(MAX_TITLE).trim()
         if (clean.isEmpty()) return false
         val id = UUID.randomUUID().toString() // client-made, so the pending row is the confirmed one (ADR 0014)
-        val day = LocalDate.now(clock)
+        val day = shownDay.value ?: LocalDate.now(clock)
         val date = com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth).build()
         return edit(Edit.Add(id, clean, day), onFail = { restore.tryEmit(clean) }) { p ->
             p.addTask(AddTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setTitle(clean).setDay(date).build())
@@ -325,14 +338,32 @@ class TodayViewModel(
         }
     }
 
-    /** Shows the day [delta] days from the one shown (android-gestures). */
-    fun go(delta: Int) {}
+    /** Shows the day [delta] days from the one shown (android-gestures); landing on today follows today again. */
+    fun go(delta: Int) {
+        if (delta == 0) return
+        val today = LocalDate.now(clock)
+        shownDay.update { d -> (d ?: today).plusDays(delta.toLong()).takeIf { it != today } }
+    }
 
-    /** Shows today. */
-    fun goToday() {}
+    /** Shows today (and follows it across midnight). */
+    fun goToday() {
+        shownDay.value = null
+    }
 
-    /** The app came back to the foreground: shows today. */
-    fun onForeground() {}
+    /** The app came back to the foreground: shows today (spec). */
+    fun onForeground() = goToday()
+
+    /**
+     * For a tapped reminder: shows today, waits for today's view, then gives the row index to
+     * scroll to for [taskId] (as revealIndex); null when it isn't on Today.
+     */
+    suspend fun revealOnToday(taskId: String): Int? {
+        goToday()
+        withTimeoutOrNull(REVEAL_WAIT_MS) {
+            state.first { it is TodayUiState.Ready && !it.away && lastView?.day?.toLocalDate() == it.day }
+        } ?: return null
+        return revealIndex(taskId)
+    }
 
     /** Drops task [id] at [drop] in the shown day's view (DropTask), predicted at once. */
     fun drop(id: String, drop: Drop) {}
@@ -351,11 +382,11 @@ class TodayViewModel(
         val view = lastView?.let { predict(it, pending.edits.value) } ?: return
         val (snapshot, index) = locate(view, id) ?: return
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
-        val u = DeleteUndo(id, snapshot, index)
+        val u = DeleteUndo(id, snapshot, index, view.day.toLocalDate())
         endOffer()
         offer = u
         say(Notice.Deleted(snapshot.task.title, snapshot.subtasksCount), DELETE_MS)
-        val token = pending.add(Edit.Delete(id, snapshot, index))
+        val token = pending.add(Edit.Delete(id, snapshot, index, view.day.toLocalDate()))
         holder.writer.submit(
             send = { planner.deleteTask(DeleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision },
             onDone = { r ->
@@ -382,7 +413,7 @@ class TodayViewModel(
         val u = offer ?: return
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
         endOffer()
-        val token = pending.add(Edit.Restore(u.id, u.snapshot, u.index))
+        val token = pending.add(Edit.Restore(u.id, u.snapshot, u.index, u.day))
         holder.writer.submit(
             send = {
                 // The writer is ordered: the delete has been answered before this runs.
@@ -462,8 +493,14 @@ class TodayViewModel(
      * The day views, kept: a stream that ends or fails is reopened after a backoff (keptStream).
      * The screen keeps its last rows meanwhile.
      */
-    private fun dayViews(planner: PlannerServiceClientInterface): Flow<WatchDayResponse?> =
-        keptStream("today", WatchDayRequest.getDefaultInstance()) { planner.watchDay() }
+    private fun dayViews(planner: PlannerServiceClientInterface, day: LocalDate?): Flow<WatchDayResponse?> {
+        val request = if (day == null) {
+            WatchDayRequest.getDefaultInstance()
+        } else {
+            WatchDayRequest.newBuilder().setDay(com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth)).build()
+        }
+        return keptStream("today", request) { planner.watchDay() }
+    }
 
     companion object {
         /** The planner client ID of this screen's commands. */
@@ -477,6 +514,9 @@ class TodayViewModel(
 
         /** How long a delete's Undo is offered (spec). */
         const val DELETE_MS = 8_000L
+
+        /** How long a tapped reminder waits for today's view before giving up the scroll. */
+        private const val REVEAL_WAIT_MS = 5_000L
 
         /** How long a "Couldn't save" notice shows. */
         const val FAILED_MS = 4_000L

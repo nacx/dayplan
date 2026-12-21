@@ -22,6 +22,10 @@
     <string name="counts_done">%d done</string>
     <string name="show_completed">Show completed tasks</string>
     <string name="nothing_today">Nothing planned for today.</string>
+    <string name="nothing_planned">Nothing planned.</string>
+    <string name="today">Today</string>
+    <string name="previous_day">Previous day</string>
+    <string name="next_day">Next day</string>
     <plurals name="more_tasks">
         <item quantity="one">%d more task not shown</item>
         <item quantity="other">%d more tasks not shown</item>

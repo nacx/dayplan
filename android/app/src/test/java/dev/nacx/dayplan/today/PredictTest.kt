@@ -92,6 +92,24 @@ class PredictTest {
     }
 
     @Test
+    fun addsRestoresAndMovesShowOnlyInTheirOwnDaysView() {
+        val d1 = java.time.LocalDate.of(2026, 12, 1)
+        val d2 = d1.plusDays(1)
+        val on = { d: java.time.LocalDate, v: WatchDayResponse ->
+            v.toBuilder().setDay(com.google.type.Date.newBuilder().setYear(d.year).setMonth(d.monthValue).setDay(d.dayOfMonth)).build()
+        }
+        val v = view(day(task("a")), day(task("p")))
+        val p = v.getTasks(1)
+        val gone = on(d1, predict(v, listOf(Edit.Delete("p", p, 1, d1))))
+        // Today's pending add and undone delete stay off tomorrow's view, and show on today's.
+        val edits = listOf(Edit.Add("n", "new", d1), Edit.Restore("p", p, 1, d1))
+        assertEquals(listOf("a"), predict(on(d2, gone), edits).ids())
+        assertEquals(listOf("a", "p", "n"), predict(gone, edits).ids())
+        // Edits without a day (android-editing's) apply to any view.
+        assertEquals(listOf("a", "p"), predict(on(d2, gone), listOf(Edit.Restore("p", p, 1))).ids())
+    }
+
+    @Test
     fun restorePutsTheSnapshotBackInPlace() {
         val v = view(day(task("a")), day(task("p"), task("s1", parent = "p"), task("s2", parent = "p")), day(task("z")))
         val p = v.getTasks(1)

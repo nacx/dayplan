@@ -18,7 +18,9 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
@@ -200,12 +202,13 @@ class GesturesTest {
         val before = runBlocking { planner.storedState(alpha) }
         showToday {
             compose.waitForRow("Bravo")
-            val list = compose.listBounds()
-            val empty = compose.rowBounds("Bravo", listOf("Alpha", "Bravo")).bottom + 100f
-            assertTrue("fixture: no empty part below the rows", empty < list.bottom - 50f)
-            compose.onNodeWithTagUnmerged(TodayTags.LIST).performTouchInput {
-                val y = empty - list.top
-                swipe(Offset(width * 0.9f, y), Offset(width * 0.05f, y), 120)
+            // The Desk-list card wraps its rows: the list's empty part is the room below the card,
+            // above the entry bar (settled at build).
+            val empty = compose.listBounds().bottom + 60f
+            val entryTop = compose.onAllNodes(hasTestTag(TodayTags.ENTRY), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.top
+            assertTrue("fixture: no empty part below the rows", empty < entryTop - 20f)
+            compose.onRoot().performTouchInput {
+                swipe(Offset(width * 0.9f, empty), Offset(width * 0.05f, empty), 120)
             }
             Thread.sleep(800)
             assertTrue("the day changed: \"${compose.headerDay()}\"", mentions(compose.headerDay(), "today"))
@@ -220,7 +223,10 @@ class GesturesTest {
         runBlocking { for (i in 1..40) planner.add("Row %02d".format(i)) }
         showToday {
             compose.waitForRow("Row 01")
-            compose.onNodeWithTagUnmerged(TodayTags.LIST).performTouchInput { swipeUp() }
+            // Starts inside the rows: swipeUp() begins in the card's bottom padding, which doesn't scroll.
+            compose.onNodeWithTagUnmerged(TodayTags.LIST).performTouchInput {
+                swipe(Offset(centerX, height * 0.8f), Offset(centerX, height * 0.1f), 300)
+            }
             compose.waitFor("Row 01 scrolled away") { !inView("Row 01") }
             assertTrue("the day changed: \"${compose.headerDay()}\"", mentions(compose.headerDay(), "today"))
         }
