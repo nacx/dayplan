@@ -24,6 +24,8 @@
     <string name="nothing_today">Nothing planned for today.</string>
     <string name="nothing_planned">Nothing planned.</string>
     <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="tomorrow">Tomorrow</string>
     <string name="previous_day">Previous day</string>
     <string name="next_day">Next day</string>
     <string name="subtask_of">Subtask of %s</string>

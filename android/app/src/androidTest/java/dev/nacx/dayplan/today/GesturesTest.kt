@@ -20,6 +20,8 @@ package dev.nacx.dayplan.today
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -38,6 +40,7 @@ import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.remind.ReminderNote
 import dev.nacx.dayplan.remind.SystemUi
+import dev.nacx.dayplan.sync.SyncTags
 import dev.nacx.dayplan.remind.clearNotifications
 import dev.nacx.dayplan.remind.finishActivities
 import dev.nacx.dayplan.remind.grantNotifications
@@ -280,6 +283,27 @@ class GesturesTest {
             scenario.moveToState(Lifecycle.State.RESUMED)
             compose.waitForDay("today")
             compose.waitForRow("Today one")
+        }
+    }
+
+    // AC-9 (review r1 PRAC-1): only a return to the foreground shows today; coming back from the
+    // Sync screen and a rotation (the activity recreated) keep the day shown.
+    @Test
+    fun ac9_syncAndRotationKeepTheDay() {
+        runBlocking { planner.addOn("Tomorrow one", 1); planner.add("Today one") }
+        showToday { scenario ->
+            compose.waitForRow("Today one")
+            compose.onNodeWithTagUnmerged(TodayTags.NEXT_DAY).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForDay("tomorrow")
+            compose.waitUntil(10_000) { compose.hasTag(SyncTags.ENTRY) }
+            compose.onNodeWithTagUnmerged(SyncTags.ENTRY).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntil(10_000) { compose.hasTag(SyncTags.PAGE) }
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForDay("tomorrow")
+            compose.waitForRow("Tomorrow one")
+            scenario.recreate()
+            compose.waitForDay("tomorrow")
+            compose.waitForRow("Tomorrow one")
         }
     }
 

@@ -272,7 +272,7 @@ fun TodayScreen(
                 // Core failed: only why, nothing else (the date would suggest a usable day).
                 is TodayUiState.Failed -> Failed(state.reason)
                 // Starting: the date alone, no spinner (tenet: never wait).
-                is TodayUiState.Starting -> Header(state.day, LocalDate.now(), null, false, onToggleShowCompleted, null, actions)
+                is TodayUiState.Starting -> Header(state.day, state.today, null, false, onToggleShowCompleted, null, actions)
                 is TodayUiState.Ready -> {
                     Header(state.day, state.today, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
                     state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
@@ -415,7 +415,12 @@ private fun Header(
             },
         ) {
             Text(
-                text = dayLabel(day, today),
+                text = when (day) {
+                    today -> stringResource(R.string.today)
+                    today.minusDays(1) -> stringResource(R.string.yesterday)
+                    today.plusDays(1) -> stringResource(R.string.tomorrow)
+                    else -> dayLabel(day, today)
+                },
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -813,7 +818,9 @@ private class SwipeState {
 @Composable
 private fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
     val right = swipe.dx > 0
-    val color = if (right) MaterialTheme.extras.syncOk else MaterialTheme.colorScheme.error
+    // On-colours from the theme: ≥ 4.5:1 in both themes (white on these fills isn't).
+    val color = if (right) MaterialTheme.extras.swipeDone else MaterialTheme.colorScheme.error
+    val onColor = if (right) MaterialTheme.extras.onSwipeDone else MaterialTheme.colorScheme.onError
     val scale by animateFloatAsState(if (swipe.armed) 1.25f else 1f, label = "swipe-icon")
     val label = stringResource(if (!right) R.string.delete_task else if (done) R.string.swipe_not_done else R.string.swipe_done)
     val icon = if (!right) Glyphs.Trash else if (done) Glyphs.Reopen else Glyphs.Tick
@@ -826,10 +833,10 @@ private fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val content = @Composable {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+            Icon(icon, contentDescription = null, tint = onColor, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale })
         }
         if (right) content()
-        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp))
+        Text(label, color = onColor, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp))
         if (!right) content()
     }
 }

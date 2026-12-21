@@ -499,7 +499,13 @@ class GesturesAcceptanceTest {
         onMain { vm.go(-1) }
         vm.await("yesterday shown") { it.day == nov30 && it.ids() == listOf("Y") }
 
+        // A start without a real stop first (a rotation, back from Sync) keeps the day (review r1 PRAC-1).
         onMain { vm.onForeground() }
+        kotlinx.coroutines.delay(300)
+        assertTrue("a replayed start left yesterday", (vm.state.value as? TodayUiState.Ready)?.day == nov30)
+
+        // The app went to the background (onStop, not a configuration change) and came back.
+        onMain { vm.onStopped(); vm.onForeground() }
         val today = vm.await("today after the foreground") { it.day == dec1 && it.ids() == listOf("A") }
         assertFalse("away after the foreground", today.away)
     }

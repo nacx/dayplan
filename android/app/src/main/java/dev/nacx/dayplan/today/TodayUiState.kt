@@ -21,7 +21,7 @@ import java.time.LocalDate
 /** What the Today screen shows. */
 sealed interface TodayUiState {
     /** The core is opening: the header date only, no list and no spinner. */
-    data class Starting(val day: LocalDate) : TodayUiState
+    data class Starting(val day: LocalDate, val today: LocalDate = day) : TodayUiState
 
     /** Today's view. [rows] empty reads "Nothing planned for today."; [omitted] > 0 ends the list with a line. */
     data class Ready(

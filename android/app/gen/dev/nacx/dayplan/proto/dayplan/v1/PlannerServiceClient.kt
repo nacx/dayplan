@@ -438,7 +438,8 @@ public class PlannerServiceClient(
    *  landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
    *  next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
    *  task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
-   *  among rows of its own other day keeps that day; a completed task never changes day; hidden
+   *  among rows of its own other day keeps that day; at the top level a completed task never
+   *  changes day (under a parent a task takes the parent's day); hidden
    *  tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
    *  it lands right after above_task_id, else right before below_task_id, else last (no row named:
    *  the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in

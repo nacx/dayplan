@@ -162,7 +162,7 @@ class TodayViewModel(
     ) { core, view, shown, (edits, keep, said, reminderNote), now ->
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
-            view == null -> TodayUiState.Starting(shownDay.value ?: LocalDate.now(clock))
+            view == null -> LocalDate.now(clock).let { today -> TodayUiState.Starting(shownDay.value ?: today, today) }
             else -> {
                 rowCache.reset(view, now, clock.zone)
                 TodayUiState.Ready(
@@ -358,8 +358,23 @@ class TodayViewModel(
         shownDay.value = null
     }
 
-    /** The app came back to the foreground: shows today (spec). */
-    fun onForeground() = goToday()
+    /** The activity really stopped (not a configuration change): the next start is a return to the foreground. */
+    @Volatile private var stopped = false
+
+    /** The app left the foreground for real (the shell calls it from onStop unless the activity is changing configuration). */
+    fun onStopped() {
+        stopped = true
+    }
+
+    /**
+     * The Today screen started. Only a return to the foreground after a real stop shows today
+     * (spec); a rotation or coming back from the Sync screen replays the start and keeps the day.
+     */
+    fun onForeground() {
+        if (!stopped) return
+        stopped = false
+        goToday()
+    }
 
     /**
      * For a tapped reminder: shows today, waits for today's view, then gives the row index to

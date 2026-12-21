@@ -109,6 +109,12 @@ class MainActivity : ComponentActivity() {
     /** A tapped reminder's task, to scroll Today to (a hint: an unknown ID scrolls nowhere). */
     private val revealTask = MutableStateFlow<String?>(null)
 
+    override fun onStop() {
+        super.onStop()
+        // A real trip to the background, not a rotation: Today goes back to today when it returns.
+        if (!isChangingConfigurations) today.onStopped()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) take(intent)
