@@ -54,11 +54,16 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             BackgroundRun.NOT_READY -> Log.i(LogcatSink.TAG, "background run: core not ready")
             BackgroundRun.IN_FOREGROUND -> Log.i(LogcatSink.TAG, "background run: skipped, in the foreground")
             BackgroundRun.SYNC -> {
-                val error = try {
-                    withContext(Dispatchers.IO) { (core as CoreState.Ready).handle.syncNow(RUN_MS) }
-                    null
-                } catch (e: Exception) {
-                    e.message ?: e.javaClass.simpleName
+                val ready = core as CoreState.Ready
+                var error: String? = null
+                // The app's hooks run around the pass (reminders: withdraw, then re-arm).
+                app.backgroundHooks.aroundSync(ready) {
+                    error = try {
+                        withContext(Dispatchers.IO) { ready.handle.syncNow(RUN_MS) }
+                        null
+                    } catch (e: Exception) {
+                        e.message ?: e.javaClass.simpleName
+                    }
                 }
                 Log.i(LogcatSink.TAG, "background run: ${error ?: "ok"}")
                 if (cancelsTheJob(error, UNAUTHORIZED_MESSAGE)) app.syncJobs.cancel()

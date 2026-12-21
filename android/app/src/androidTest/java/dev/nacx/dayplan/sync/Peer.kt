@@ -69,6 +69,21 @@ object Peer {
 
     fun resume() = request("POST", "/resume")
 
+    /** Sets the reminder of the peer's today task [title] to [at] (it reaches the phone by sync). */
+    fun remind(title: String, at: java.time.Instant) = request("POST", "/remind?title=" + enc(title) + "&at=" + at.toEpochMilli())
+
+    /** Clears the reminder of the peer's today task [title]. */
+    fun clearReminder(title: String) = request("POST", "/clear-reminder?title=" + enc(title))
+
+    /** Completes the peer's today task [title]. */
+    fun complete(title: String) = request("POST", "/complete?title=" + enc(title))
+
+    /** The peer's pending reminder of its today task [title], or null (consumed, cleared, never set). */
+    fun reminder(title: String): java.time.Instant? =
+        request("GET", "/reminder?title=" + enc(title)).trim().let { if (it == "none") null else java.time.Instant.ofEpochMilli(it.toLong()) }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
     private fun request(method: String, path: String): String {
         val c = URL(CONTROL + path).openConnection() as HttpURLConnection
         try {

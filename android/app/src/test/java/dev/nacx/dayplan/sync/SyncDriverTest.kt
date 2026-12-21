@@ -16,6 +16,7 @@ package dev.nacx.dayplan.sync
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.FakeHandle
 import dev.nacx.dayplan.core.FakeTransport
+import dev.nacx.dayplan.core.ForegroundSource
 import dev.nacx.dayplan.core.Opened
 import dev.nacx.dayplan.core.StreamHandle
 import dev.nacx.dayplan.core.TransportListener

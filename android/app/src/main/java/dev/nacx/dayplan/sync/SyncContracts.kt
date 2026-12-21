@@ -16,12 +16,6 @@ package dev.nacx.dayplan.sync
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
-
-/** Whether the app is in the foreground (ProcessLifecycleOwner in the app, a fake in tests). */
-interface ForegroundSource {
-    val foreground: StateFlow<Boolean>
-}
 
 /** The periodic background sync job (WorkManager in the app). Both calls are idempotent. */
 interface SyncJobs {

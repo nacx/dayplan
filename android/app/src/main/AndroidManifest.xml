@@ -26,6 +26,13 @@
     <!-- Scanning the pairing QR code, asked only when the user taps Scan; never required. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Reminders (docs/adr/0042-android-reminder-delivery.md): notifications, asked once when a
+         reminder first matters; exact wake-ups, granted at install on Android 13+ (USE_EXACT_ALARM)
+         and the user's "Alarms & reminders" access on Android 12; re-armed after a reboot. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- The replica is never backed up or transferred: it holds the sync device token (ADR 0038). -->
     <application
@@ -56,6 +63,18 @@
                 <data android:scheme="dayplan" android:host="setup" />
             </intent-filter>
         </activity>
+        <!-- The reminder wake-up and the notifications' snooze actions: reached only through the
+             app's own immutable PendingIntents. -->
+        <receiver android:name=".remind.WakeReceiver" android:exported="false" />
+        <receiver android:name=".remind.SnoozeReceiver" android:exported="false" />
+        <!-- Re-arms the reminder wake-up from the core; reads no extras. -->
+        <receiver android:name=".remind.RearmReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- WorkManager initializes on demand from DayplanApp (Configuration.Provider), off the
              main thread: its startup initializer would open its database at launch. -->
         <provider

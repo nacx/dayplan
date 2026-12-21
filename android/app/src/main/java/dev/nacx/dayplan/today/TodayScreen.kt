@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.nacx.dayplan.core.ReminderNoteKind
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
 import kotlinx.coroutines.flow.Flow
@@ -102,6 +103,9 @@ object TodayTags {
     const val NOTE_SET = "sheet-note-set"
     const val SNACKBAR = "snackbar"
     const val UNDO = "snackbar-undo"
+    const val REMINDER_NOTE = "reminder-note"
+    const val NOTE_ACTION = "reminder-note-action"
+    const val NOTE_DISMISS = "reminder-note-dismiss"
 
     /** A row's status check. */
     fun check(id: String) = "check-$id"
@@ -138,6 +142,10 @@ fun TodayScreen(
     onToggleShowCompleted: () -> Unit,
     syncEntry: (@Composable () -> Unit)? = null,
     actions: EditActions = EditActions(),
+    reveal: String? = null,
+    onRevealed: () -> Unit = {},
+    onNoteAction: (ReminderNoteKind) -> Unit = {},
+    onNoteDismiss: () -> Unit = {},
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()

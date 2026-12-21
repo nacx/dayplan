@@ -23,6 +23,10 @@
 //	GET  /states        the peer's tasks for today, one "title<TAB>phase<TAB>priority" per line
 //	POST /add?title=T   adds a task for today on the peer (it syncs to the worker)
 //	POST /clear         deletes every task of the peer's today (the deletions sync)
+//	POST /remind?title=T&at=MS          sets the reminder of today's task T to Unix ms MS
+//	POST /clear-reminder?title=T        clears the reminder of today's task T
+//	POST /complete?title=T              completes today's task T
+//	GET  /reminder?title=T              today's task T's pending reminder (Unix ms), or "none"
 //	POST /revoke        revokes every device but the peer
 //	POST /hang          new connections to the worker are accepted and never answered
 //	POST /resume        connections reach the worker again
@@ -49,6 +53,7 @@ import (
 
 	"google.golang.org/genproto/googleapis/type/date"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
@@ -193,6 +198,10 @@ func (a *api) mux() *http.ServeMux {
 	m.HandleFunc("POST /add", a.add)
 	m.HandleFunc("POST /revoke", a.revoke)
 	m.HandleFunc("POST /clear", a.clear)
+	m.HandleFunc("POST /remind", a.remind)
+	m.HandleFunc("POST /clear-reminder", a.clearReminder)
+	m.HandleFunc("POST /complete", a.complete)
+	m.HandleFunc("GET /reminder", a.reminder)
 	m.HandleFunc("POST /hang", func(rw http.ResponseWriter, _ *http.Request) {
 		a.relay.hang.Store(true)
 		_, _ = io.WriteString(rw, "ok\n")
@@ -286,6 +295,85 @@ func (a *api) clear(rw http.ResponseWriter, _ *http.Request) {
 		n++
 	}
 	_, _ = fmt.Fprintf(rw, "%d\n", n)
+}
+
+// find returns today's task of the peer titled as the request's title parameter.
+func (a *api) find(r *http.Request) (*dayplanv1.Task, error) {
+	title := r.URL.Query().Get("title")
+	var res dayplanv1.GetSnapshotResponse
+	if _, err := call(a.peer, dayplanv1connect.PlannerServiceGetSnapshotProcedure, &dayplanv1.GetSnapshotRequest{From: today(), To: today()}, &res); err != nil {
+		return nil, err
+	}
+	for _, t := range res.GetTasks() {
+		if t.GetTitle() == title {
+			return t, nil
+		}
+	}
+	return nil, fmt.Errorf("no task %q today", title)
+}
+
+// remind sets the reminder of a task (reminder tests: the phone learns it through sync).
+func (a *api) remind(rw http.ResponseWriter, r *http.Request) {
+	t, err := a.find(r)
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusNotFound)
+		return
+	}
+	var ms int64
+	if _, err := fmt.Sscan(r.URL.Query().Get("at"), &ms); err != nil {
+		http.Error(rw, "at must be Unix milliseconds", http.StatusBadRequest)
+		return
+	}
+	req := &dayplanv1.SetReminderRequest{ClientId: peerName, TaskId: t.GetId(), RemindAt: timestamppb.New(time.UnixMilli(ms))}
+	if _, err := call(a.peer, dayplanv1connect.PlannerServiceSetReminderProcedure, req, &dayplanv1.SetReminderResponse{}); err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_, _ = io.WriteString(rw, "ok\n")
+}
+
+// clearReminder clears a task's reminder (it counts as cleared elsewhere for the phone).
+func (a *api) clearReminder(rw http.ResponseWriter, r *http.Request) {
+	t, err := a.find(r)
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusNotFound)
+		return
+	}
+	req := &dayplanv1.ClearReminderRequest{ClientId: peerName, TaskId: t.GetId()}
+	if _, err := call(a.peer, dayplanv1connect.PlannerServiceClearReminderProcedure, req, &dayplanv1.ClearReminderResponse{}); err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_, _ = io.WriteString(rw, "ok\n")
+}
+
+// complete completes a task on the peer.
+func (a *api) complete(rw http.ResponseWriter, r *http.Request) {
+	t, err := a.find(r)
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusNotFound)
+		return
+	}
+	req := &dayplanv1.CompleteTaskRequest{ClientId: peerName, TaskId: t.GetId()}
+	if _, err := call(a.peer, dayplanv1connect.PlannerServiceCompleteTaskProcedure, req, &dayplanv1.CompleteTaskResponse{}); err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_, _ = io.WriteString(rw, "ok\n")
+}
+
+// reminder writes a task's pending reminder in Unix ms, or "none" (consumed, cleared or never set).
+func (a *api) reminder(rw http.ResponseWriter, r *http.Request) {
+	t, err := a.find(r)
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusNotFound)
+		return
+	}
+	if t.GetRemindAt() == nil {
+		_, _ = io.WriteString(rw, "none\n")
+		return
+	}
+	_, _ = fmt.Fprintf(rw, "%d\n", t.GetRemindAt().AsTime().UnixMilli())
 }
 
 func (a *api) revoke(rw http.ResponseWriter, r *http.Request) {

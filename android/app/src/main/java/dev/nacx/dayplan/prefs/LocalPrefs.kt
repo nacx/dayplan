@@ -14,6 +14,7 @@
 
 package dev.nacx.dayplan.prefs
 
+import dev.nacx.dayplan.core.ReminderNoteKind
 import kotlinx.coroutines.flow.Flow
 
 /** The phone's local display preferences (not synced, not backed up). */
@@ -23,4 +24,16 @@ interface LocalPrefs {
 
     /** Stores whether completed tasks are shown. */
     suspend fun setShowCompleted(value: Boolean)
+
+    /** Whether the app has asked for the notification permission (it asks at most once); default false. */
+    val notificationsAsked: Flow<Boolean>
+
+    /** Records that the notification permission was asked. */
+    suspend fun setNotificationsAsked()
+
+    /** The reminder notes the user dismissed (each comes back once its problem clears and returns). */
+    val dismissedNotes: Flow<Set<ReminderNoteKind>>
+
+    /** Stores whether the note [kind] is dismissed. */
+    suspend fun setNoteDismissed(kind: ReminderNoteKind, dismissed: Boolean)
 }

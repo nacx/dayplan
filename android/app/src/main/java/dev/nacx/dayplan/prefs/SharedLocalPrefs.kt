@@ -16,6 +16,7 @@ package dev.nacx.dayplan.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import dev.nacx.dayplan.core.ReminderNoteKind
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -33,14 +34,22 @@ class SharedLocalPrefs(private val context: Context, private val io: CoroutineDi
     private suspend fun prefs(): SharedPreferences =
         withContext(io) { context.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { it.all } }
 
-    override val showCompleted: Flow<Boolean> = callbackFlow {
+    override val showCompleted: Flow<Boolean> = watch(SHOW_COMPLETED) { it.getBoolean(SHOW_COMPLETED, false) }
+
+    override val notificationsAsked: Flow<Boolean> = watch(NOTIFICATIONS_ASKED) { it.getBoolean(NOTIFICATIONS_ASKED, false) }
+
+    override val dismissedNotes: Flow<Set<ReminderNoteKind>> = watch(DISMISSED_NOTES) { p ->
+        p.getStringSet(DISMISSED_NOTES, emptySet()).orEmpty().mapNotNull { n -> ReminderNoteKind.entries.firstOrNull { it.name == n } }.toSet()
+    }
+
+    /** [key]'s value, read by [read], now and after every change (a null key: the file was cleared). */
+    private fun <T> watch(key: String, read: (SharedPreferences) -> T): Flow<T> = callbackFlow {
         val prefs = prefs()
-        // A null key: the file was cleared.
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
-            if (key == null || key == SHOW_COMPLETED) trySend(p.getBoolean(SHOW_COMPLETED, false))
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, k ->
+            if (k == null || k == key) trySend(read(p))
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        send(prefs.getBoolean(SHOW_COMPLETED, false))
+        send(read(prefs))
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }.distinctUntilChanged()
 
@@ -49,8 +58,24 @@ class SharedLocalPrefs(private val context: Context, private val io: CoroutineDi
         withContext(io) { prefs.edit().putBoolean(SHOW_COMPLETED, value).apply() }
     }
 
+    override suspend fun setNotificationsAsked() {
+        val prefs = prefs()
+        withContext(io) { prefs.edit().putBoolean(NOTIFICATIONS_ASKED, true).apply() }
+    }
+
+    override suspend fun setNoteDismissed(kind: ReminderNoteKind, dismissed: Boolean) {
+        val prefs = prefs()
+        withContext(io) {
+            val now = prefs.getStringSet(DISMISSED_NOTES, emptySet()).orEmpty().toMutableSet()
+            if (dismissed) now += kind.name else now -= kind.name
+            prefs.edit().putStringSet(DISMISSED_NOTES, now).apply()
+        }
+    }
+
     private companion object {
         const val FILE = "dayplan"
         const val SHOW_COMPLETED = "showCompleted"
+        const val NOTIFICATIONS_ASKED = "notificationsAsked"
+        const val DISMISSED_NOTES = "dismissedNotes"
     }
 }

@@ -1,0 +1,53 @@
+// Copyright 2026 Ignasi Barrera
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+package dev.nacx.dayplan.remind
+
+import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
+import java.time.Clock
+import java.time.Instant
+import kotlin.time.Duration
+
+/**
+ * The wake-up for the core's [next] reminder (null: none) at [now]. Notifications off → none: the
+ * phone consumes nothing, so the other devices still show every reminder. A past [next] arms at
+ * once, except right after a wake-up that didn't settle ([afterWake]): then [RETRY_MS] from now.
+ */
+@Suppress("UNUSED_PARAMETER")
+fun arm(next: Instant?, now: Instant, notificationsOn: Boolean, canExact: Boolean, afterWake: Boolean): Arm = Arm.None
+
+/** A wake-up run is settled when nothing due or held remains: no next reminder, or one beyond [END_MARGIN_MS]. */
+@Suppress("UNUSED_PARAMETER")
+fun settled(next: Instant?, now: Instant): Boolean = false
+
+/** How a hold's sync pass ended, when it says whether a later pass can help. */
+enum class SyncPassError { NOT_PAIRED, UNAUTHORIZED, OTHER }
+
+/** Whether the hold loop runs another pass: still unsettled, paired and authorized, and time [left]. */
+@Suppress("UNUSED_PARAMETER")
+fun holdPass(settled: Boolean, lastError: SyncPassError?, left: Duration): Boolean = false
+
+/** Arms the one wake-up from the core's next reminder. One per process: reads and arms under one lock. */
+class Rearm(
+    private val wakeUps: WakeUps,
+    private val notifications: ReminderNotifications,
+    private val clock: Clock = Clock.systemUTC(),
+) {
+    /** Reads WatchNextReminder's current value from [planner] and applies it. */
+    @Suppress("UNUSED_PARAMETER")
+    suspend operator fun invoke(planner: PlannerServiceClientInterface, afterWake: Boolean = false): Arm = Arm.None
+
+    /** Applies a next reminder the caller already has. */
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun apply(next: Instant?, afterWake: Boolean = false): Arm = Arm.None
+}

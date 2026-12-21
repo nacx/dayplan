@@ -32,6 +32,7 @@ class GoCore(private val core: Core) : CoreHandle {
     } catch (e: Exception) {
         null
     }
+    override fun snoozeAt(choice: String, nowMs: Long, zone: String): Long = Bridge.snoozeAt(choice, nowMs, zone)
     override fun close() = core.close()
 }
 

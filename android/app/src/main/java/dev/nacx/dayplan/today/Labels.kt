@@ -16,6 +16,7 @@ package dev.nacx.dayplan.today
 
 import com.google.type.DayOfWeek
 import dev.nacx.dayplan.proto.dayplan.v1.Recurrence
+import dev.nacx.dayplan.ui.shortTime
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -57,12 +58,6 @@ fun cadenceText(r: Recurrence): String? = when (r.cadenceCase) {
     Recurrence.CadenceCase.EVERY_N_WEEKS -> "every ${r.everyNWeeks.n}w"
     Recurrence.CadenceCase.MONTHLY -> "monthly ${r.monthly.dayOfMonth}"
     else -> null
-}
-
-/** A time of day on a 24-hour clock, "09:00". */
-fun shortTime(at: Instant, zone: ZoneId): String {
-    val t = at.atZone(zone)
-    return "%02d:%02d".format(t.hour, t.minute)
 }
 
 /**

@@ -54,6 +54,7 @@ import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
 import dev.nacx.dayplan.ui.theme.DayplanTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.time.Instant
 
 /** The app's two screens; the shell switches between them (no navigation library). */
 enum class Screen { TODAY, SYNC }
@@ -62,7 +63,7 @@ enum class Screen { TODAY, SYNC }
 class MainActivity : ComponentActivity() {
     private val today: TodayViewModel by viewModels {
         viewModelFactory {
-            initializer { (application as DayplanApp).let { TodayViewModel(it.core, it.prefs) } }
+            initializer { (application as DayplanApp).let { TodayViewModel(it.core, it.prefs, status = it.reminderStatus) } }
         }
     }
 
@@ -249,3 +250,10 @@ class MainActivity : ComponentActivity() {
         if (link.startsWith("dayplan://")) openedLink.value = link
     }
 }
+
+/**
+ * Whether to ask for the notification permission now: Android 13+ ([sdk]), not [granted], never
+ * [asked] before, and a reminder matters ([next], the core's next reminder, isn't null).
+ */
+@Suppress("UNUSED_PARAMETER")
+fun shouldAskNotifications(sdk: Int, granted: Boolean, asked: Boolean, next: Instant?): Boolean = false

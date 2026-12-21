@@ -23,6 +23,8 @@ import com.connectrpc.getOrThrow
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.CoreState
 import dev.nacx.dayplan.core.LogcatSink
+import dev.nacx.dayplan.core.NoReminderStatus
+import dev.nacx.dayplan.core.ReminderStatus
 import dev.nacx.dayplan.core.keptStream
 import dev.nacx.dayplan.core.minutes
 import dev.nacx.dayplan.prefs.LocalPrefs
@@ -77,6 +79,7 @@ class TodayViewModel(
     private val prefs: LocalPrefs,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val calls: CoroutineDispatcher = Dispatchers.Default,
+    private val status: ReminderStatus = NoReminderStatus,
 ) : ViewModel() {
     private val pending = Pending()
 
@@ -377,6 +380,19 @@ class TodayViewModel(
 
     /** Titles of failed adds, to put back in an empty entry bar. */
     val restoreTitle: Flow<String> get() = restore
+
+    /**
+     * The index in the last state's rows to scroll to for [taskId] (a tapped reminder): its own row,
+     * else its parent's row (a subtask of a collapsed parent); null when it isn't on Today.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun revealIndex(taskId: String): Int? = null
+
+    /** The reminder note was dismissed: stored, so it stays hidden until its problem clears and returns. */
+    fun dismissReminderNote() {}
+
+    /** Re-reads the notification and exact-alarm access (the app came back to the foreground). */
+    fun refreshAccess() {}
 
     /** Shows or hides completed tasks, and stores the choice. */
     fun toggleShowCompleted() {

@@ -14,6 +14,7 @@
 
 package dev.nacx.dayplan.today
 
+import dev.nacx.dayplan.core.ReminderNoteKind
 import dev.nacx.dayplan.prefs.LocalPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,5 +27,17 @@ class FakePrefs(showCompleted: Boolean = false) : LocalPrefs {
 
     override suspend fun setShowCompleted(value: Boolean) {
         stored.value = value
+    }
+
+    val asked = MutableStateFlow(false)
+    override val notificationsAsked: Flow<Boolean> get() = asked
+    override suspend fun setNotificationsAsked() {
+        asked.value = true
+    }
+
+    val dismissed = MutableStateFlow<Set<ReminderNoteKind>>(emptySet())
+    override val dismissedNotes: Flow<Set<ReminderNoteKind>> get() = dismissed
+    override suspend fun setNoteDismissed(kind: ReminderNoteKind, dismissed: Boolean) {
+        this.dismissed.value = if (dismissed) this.dismissed.value + kind else this.dismissed.value - kind
     }
 }
