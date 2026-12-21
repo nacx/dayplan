@@ -1,0 +1,8 @@
+- [spec] Size medium → lean spec format; mode lean; target `mobile`.
+- [spec] POST_NOTIFICATIONS (Android 13+) is asked once, in the foreground, the first time the core knows of an active reminder (e.g. synced from the Mac), as the Mac does; never from the background — user choice
+- [spec] Exact timing via USE_EXACT_ALARM (granted at install, no prompt) on Android 13+; SCHEDULE_EXACT_ALARM (maxSdk 32) on Android 12; if exact alarms are not allowed, inexact alarm + one quiet note that reminders may be a few minutes late — user choice (after an explanation: the "alarm" is an invisible OS wake-up, the user only ever sees a notification)
+- [spec] Notification actions: Mac parity, snooze 10 minutes / 1 hour / Until tomorrow (09:00); no Done action — user choice
+- [spec] No battery-optimization prompt or hint; check behaviour on the Nord 4 during build and revisit if late — user choice
+- [spec] Notifications denied or turned off: the phone sets no alarm and consumes nothing (the Mac still shows every reminder); Today shows one quiet note that reminders won't notify on this phone — user choice
+- [spec] A showing reminder notification is withdrawn when the phone's core sees its task completed or deleted while it runs (foreground, background sync, alarm); not instant while the phone sleeps — user choice (Mac parity)
+- [spec] Tapping a notification opens Today scrolled to the task's row when it is on Today (today or carried over), otherwise Today as is — user choice
