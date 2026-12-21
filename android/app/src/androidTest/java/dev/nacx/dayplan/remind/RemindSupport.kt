@@ -175,7 +175,18 @@ fun sleepUntil(at: Instant) {
 }
 
 /** The phone was off over the reminder: no wake-up armed (as after a power-off past it). */
-fun phoneOff() = app().wakeUps.cancel()
+/**
+ * The phone is off: no wake-up fires. A re-arm for the reminder the test just set may still be on its
+ * way (the foreground follower runs while any activity of the process shows, the test's own
+ * included), so it waits for that to land before cancelling.
+ */
+fun phoneOff() {
+    Thread.sleep(PHONE_OFF_SETTLE_MS)
+    app().wakeUps.cancel()
+}
+
+/** How long [phoneOff] lets a pending re-arm land. */
+private const val PHONE_OFF_SETTLE_MS = 1_500L
 
 /**
  * The wake-up fires (as when the phone comes back on, or a delayed alarm lands), as soon as
