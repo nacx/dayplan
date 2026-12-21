@@ -15,6 +15,8 @@
  */
 
 import { create } from "@bufbuild/protobuf";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Phase, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Date as PbDate } from "../gen/google/type/date_pb";
@@ -936,5 +938,60 @@ describe("planAppend", () => {
 
   it("returns null when the task is already last on the day", () => {
     expect(planAppend("B", viewDay, byDay([a, b]))).toBeNull();
+  });
+});
+
+/** A case of the shared drop fixtures (test/fixtures/drops.json, ADR 0043). */
+interface DropCase {
+  name: string;
+  coreOnly?: boolean;
+  tasks: {
+    id: string;
+    rank: string;
+    day?: number;
+    done?: boolean;
+    completed?: number;
+    parent?: string;
+  }[];
+  move: string;
+  drop: Drop;
+  want: string[] | "noop" | "refused";
+}
+
+describe("shared drop fixtures (the core's DropTask reads them too)", () => {
+  const { planMove: cases } = JSON.parse(
+    // Vitest runs from ui/.
+    readFileSync(resolve(process.cwd(), "../test/fixtures/drops.json"), "utf8"),
+  ) as { planMove: DropCase[] };
+
+  it.each(cases.filter((c) => !c.coreOnly).map((c) => [c.name, c] as const))("%s", (_, c) => {
+    const all = c.tasks.map((f) =>
+      f.parent
+        ? sub(f.id, f.rank, f.parent, f.day ?? 0, f.done)
+        : task(f.id, f.rank, f.day ?? 0, f.done),
+    );
+    // The view of the viewed day (TaskStore #topOf): its own tasks, the unfinished ones of
+    // earlier days and the ones completed on it.
+    const shown = c.tasks.filter((f) => {
+      if (f.parent) return false;
+      const day = f.day ?? 0;
+      return f.done ? day === 0 || (f.completed ?? day) === 0 : day <= 0;
+    });
+    const view = sorted(all.filter((t) => shown.some((f) => f.id === t.id)));
+    const target = planMove(view, c.move, c.drop, viewDay, byDay(all), kids(all));
+    if (c.want === "noop" || c.want === "refused") {
+      expect(target === null || target.rank === "").toBe(true);
+      return;
+    }
+    expect(target).not.toBeNull();
+    const { rank, day, parent } = target!;
+    expect(rank).not.toBe("");
+    const moved = all.map((t) =>
+      t.id === c.move ? create(TaskSchema, { ...t, day, rank, parentId: parent }) : t,
+    );
+    const carried = moved.map((t) =>
+      t.parentId === c.move ? create(TaskSchema, { ...t, day }) : t,
+    );
+    expect(tree(carried)).toEqual(c.want);
   });
 });

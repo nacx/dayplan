@@ -19,7 +19,8 @@
 **Status:** accepted (2026-12-21); amends [0013](0013-undo-steps.md) (each undo step knows its
 commit revision, and an undo can name the step it reverts) and refines
 [0039](0039-android-day-views-and-zone.md) (what the Android overlay holds and how its writes are
-sent)
+sent); amended by [0043](0043-android-gestures-drops-and-day-views.md): the overlay predicts a pending
+drop's order, and pending edits apply only to their own day's view
 
 **Context.** Android editing makes the Today screen editable: add a task, tap the status check,
 set a status (with a note) or a priority from an action sheet, and delete with an **Undo** offered
