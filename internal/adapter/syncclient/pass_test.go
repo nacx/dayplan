@@ -98,6 +98,58 @@ func TestStopWhileTheLoopWaitsForAPass(t *testing.T) {
 	<-c.sem
 }
 
+// Hold ends a pass in flight and lets none start until release, which resumes the loop: the
+// controller unpairs under it, so an unpaired device sends nothing more.
+func TestHoldStopsEveryRequestUntilRelease(t *testing.T) {
+	w := &fakeWorker{block: make(chan struct{})}
+	defer close(w.block)
+	store := pairedStore(serve(t, w))
+	store.add(titleWrite(testReplica, 1))
+	c := New(&fakeReplica{}, store, WithPoll(fastPoll))
+	c.Start()
+	defer c.Stop()
+	entered := func() int {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.entered
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for entered() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the loop never pushed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	start := time.Now()
+	release, err := c.Hold(context.Background())
+	if err != nil {
+		t.Fatalf("Hold: %v", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("Hold took %v with a pass blocked in Push", d)
+	}
+	held := entered()
+	store.add(titleWrite(testReplica, 2)) // a change that would trigger a pass
+	c.Kick()
+	// The loop is stopped while held: a SyncOnce waits for the token until its deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := c.SyncOnce(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("SyncOnce while held = %v, want context.DeadlineExceeded", err)
+	}
+	if n := entered() - held; n != 0 {
+		t.Errorf("%d pushes while held, want none", n)
+	}
+	release()
+	deadline = time.Now().Add(5 * time.Second)
+	for entered() == held {
+		if time.Now().After(deadline) {
+			t.Fatal("the loop didn't resume after release")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // A SyncOnce waiting for another pass gives up when its context does.
 func TestSyncOnceWaitHonoursItsDeadline(t *testing.T) {
 	w := &fakeWorker{}

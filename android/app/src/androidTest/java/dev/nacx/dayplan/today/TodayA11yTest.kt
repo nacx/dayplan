@@ -36,6 +36,7 @@ import dev.nacx.dayplan.screenText
 import dev.nacx.dayplan.setPhase
 import dev.nacx.dayplan.setReminder
 import dev.nacx.dayplan.shell.MainActivity
+import dev.nacx.dayplan.ui.shortTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -45,11 +46,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.LocalDate
-import java.time.LocalTime
+import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 
 /** TalkBack semantics of the Today screen (merged tree: what an accessibility service reads). */
 @RunWith(AndroidJUnit4::class)
@@ -69,13 +68,15 @@ class TodayA11yTest {
             listOfNotNull(config.getOrNull(SemanticsProperties.StateDescription))).joinToString(" · "),
     )
 
-    // AC-20: the row "Write report" (In progress, high priority, carried over, 1/3 subtasks,
-    // reminder at 14:30) is one node whose description holds each fact; its chevron is a separate
+    // AC-20: the row "Write report" (In progress, high priority, carried over, 1/3 subtasks, a
+    // reminder two hours ahead) is one node whose description holds each fact; its chevron is a separate
     // node with an expand/collapse action and state; the counts line is a polite live region; the
     // done count is a toggle with its state.
     @Test
     fun ac20_talkBackReadsEachRowAndTheHeaderControls() {
-        val reminder = LocalDate.now().atTime(LocalTime.of(14, 30)).atZone(ZoneId.systemDefault()).toInstant()
+        // Relative to now: the core takes only reminders after the current minute (a fixed 14:30
+        // failed every afternoon). Late in the day it falls tomorrow; the label follows it.
+        val reminder = Instant.now().truncatedTo(ChronoUnit.MINUTES).plus(2, ChronoUnit.HOURS)
         runBlocking {
             val planner = awaitReady().planner
             val p = planner.add("Write report", day(-1), Priority.PRIORITY_HIGH).id
@@ -97,14 +98,15 @@ class TodayA11yTest {
             val own = compose.onNode(androidx.compose.ui.test.SemanticsMatcher("the row's own node") { it.id == row.id }, useUnmergedTree = true)
                 .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
             val spoken = norm(own.joinToString(" · "))
-            val time = listOf("14:30", norm(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(LocalTime.of(14, 30))))
+            // The chip's own text (shortTime: 24 h), which a midnight between seeding and reading can't change.
+            val time = shortTime(reminder, ZoneId.systemDefault())
             for ((fact, ok) in listOf(
                 "title" to spoken.contains("write report"),
                 "status in progress" to spoken.contains("in progress"),
                 "high priority" to mentions(spoken, "high"),
                 "carried over" to spoken.contains("carried over"),
                 "subtasks 1 of 3 done" to spoken.contains("1 of 3"),
-                "reminder at 14:30" to time.any { spoken.contains(it) },
+                "reminder at $time" to spoken.contains(time),
             )) {
                 assertTrue("the row's description lacks $fact: \"$spoken\"", ok)
             }

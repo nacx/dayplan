@@ -146,6 +146,10 @@ func becomeHub(t testing.TB, m *harness.Mac) *dayplanv1.SyncStatus {
 	if s := res.Msg.GetStatus(); s.GetRole() != dayplanv1.SyncRole_SYNC_ROLE_HUB {
 		t.Fatalf("BecomeHub: role %v, want hub", s.GetRole())
 	}
+	// A hub that can't listen is never advertised: say so here, not as a later timeout.
+	if h := res.Msg.GetStatus().GetHub(); !h.GetServing() {
+		t.Fatalf("BecomeHub: the hub isn't serving on %d: %s", h.GetPort(), h.GetListenError())
+	}
 	return setAddresses(t, m, m.LoopbackAddress())
 }
 

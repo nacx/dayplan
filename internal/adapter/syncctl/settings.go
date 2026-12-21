@@ -213,9 +213,16 @@ func (c *Controller) updateHubLocked(ctx context.Context, change func(*core.HubC
 // Reset unpairs this device and forgets the sync key; on a hub it also stops and closes the hub
 // and deletes its data and devices. Local data stays. Resetting while off changes nothing.
 func (c *Controller) Reset(ctx context.Context) (Status, error) {
+	// No pass may run across the reset: one in flight would finish with the forgotten pairing,
+	// so an unpaired device would still send requests.
+	release, err := c.client.Hold(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	c.mu.Lock()
-	err := c.reset(ctx)
+	err = c.reset(ctx)
 	c.mu.Unlock()
+	release()
 	if err != nil {
 		return Status{}, err
 	}

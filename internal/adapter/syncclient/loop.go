@@ -78,6 +78,38 @@ func (c *Client) Stop() {
 	}
 }
 
+// Hold stops every sync request until release: it stops the loop (ending its session and Watch
+// stream), cancels a SyncOnce in flight, and waits for the pass token, so no pass is running or
+// can start. release returns the token and restarts the loop if it was running; a pass after it
+// reads the pairing afresh. The controller holds the client while it unpairs, so an unpaired
+// device sends nothing more (a pass in flight would otherwise finish with the old pairing). An
+// error (ctx done while a pass was ending) leaves the client as it was.
+func (c *Client) Hold(ctx context.Context) (release func(), err error) {
+	c.mu.Lock()
+	running := c.running
+	for id, cancelOnce := range c.onces {
+		cancelOnce()
+		delete(c.onces, id)
+	}
+	c.mu.Unlock()
+	if running {
+		c.Stop()
+	}
+	token, err := c.acquire(ctx)
+	if err != nil {
+		if running {
+			c.Start()
+		}
+		return nil, err
+	}
+	return func() {
+		token()
+		if running {
+			c.Start()
+		}
+	}, nil
+}
+
 // active is the loop's state for the current pairing.
 type active struct {
 	s        *session

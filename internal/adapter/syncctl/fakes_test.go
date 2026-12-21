@@ -78,6 +78,7 @@ func (f *fakeSettings) ResetSync(context.Context) error {
 type fakeClient struct {
 	mu     sync.Mutex
 	status syncclient.Status
+	holds  int
 	kicks  int
 	pair   func(syncclient.PairRequest) (core.Pairing, error)
 	code   func() (string, time.Time, error)
@@ -113,6 +114,13 @@ func (f *fakeClient) Kick() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.kicks++
+}
+
+func (f *fakeClient) Hold(context.Context) (func(), error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.holds++
+	return func() {}, nil
 }
 
 // fakeHub is a hub that "listens" unless its port is in taken.
@@ -208,15 +216,23 @@ func (n fakeNet) Addrs() ([]netip.Addr, error) { return n.addrs, nil }
 func (n fakeNet) LocalHostName() string        { return n.host }
 func (n fakeNet) ComputerName() string         { return "Studio Mac" }
 
-// fakeBrowser returns a fixed set.
+// fakeBrowser returns a fixed set; when gate is set, the first Browse waits for it to close.
 type fakeBrowser struct {
 	mu    sync.Mutex
 	found []Found
 	err   error
 	calls int
+	gate  chan struct{}
 }
 
-func (b *fakeBrowser) Browse(context.Context, time.Duration) ([]Found, error) {
+func (b *fakeBrowser) Browse(ctx context.Context, _ time.Duration) ([]Found, error) {
+	if b.gate != nil {
+		select {
+		case <-b.gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.calls++

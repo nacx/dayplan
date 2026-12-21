@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"slices"
@@ -166,12 +167,27 @@ func (n *Network) ComputerName() string {
 	return n.computer
 }
 
-// FreePort returns a TCP port free on this machine right now.
+// FreePort returns a TCP port free on this machine right now, on every interface (as a hub
+// listens). It picks below the kernels' ephemeral ranges (Linux 32768+, macOS 49152+): a port the
+// kernel hands out to binds on :0 and to outgoing connections can be taken again between this
+// check and the caller's listen, and a hub that can't listen is never advertised.
 func FreePort() (int, error) {
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
+	var lastErr error
+	for range 200 {
+		p := freePortMin + rand.IntN(freePortMax-freePortMin) //nolint:gosec // test port picking
+		ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", fmt.Sprintf(":%d", p))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		_ = ln.Close()
+		return p, nil
 	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port, nil
+	return 0, fmt.Errorf("no free port in %d-%d: %w", freePortMin, freePortMax, lastErr)
 }
+
+// The range FreePort picks from: registered ports below every common ephemeral range.
+const (
+	freePortMin = 20000
+	freePortMax = 32000
+)
