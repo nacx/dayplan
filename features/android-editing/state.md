@@ -12,7 +12,7 @@ target: mobile
 base: 7b52c38bdc83b32c789a15dbcabe51ae68c9b007
 slice: 8
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/77
 created: 2026-12-21
 updated: 2026-12-21
 ---
@@ -31,3 +31,4 @@ updated: 2026-12-21
 - 2026-12-21 review: r1 FIX (2 major: unwired perf helpers, API-29 call on minSdk 26; 1 minor fix; 6 deferred)
 - 2026-12-21 review: r2 DONE → learn
 - 2026-12-21 learn: promoted architecture/abstractions/conventions (overlay, undo guard, Compose/test rules, guard fields), project learnings (perf wiring, minSdk, predictors, perf AC measurement), global (no checkout for debug) → done
+- 2026-12-21 pr: https://github.com/nacx/dayplan/pull/77
