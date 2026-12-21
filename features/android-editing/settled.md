@@ -8,3 +8,5 @@
 - [spec] Picking Blocked, Feedback, Review or Follow-up in the sheet offers an optional status note field (empty = none) — user choice
 - [spec] Entry bar adds top-level tasks with title only (no priority, no subtasks) — user choice
 - [spec] Approved with defaults: 2 s completion grace, 8 s delete snackbar, Undo targets only that delete (design may add API for it)
+- [design] Visual option A (Docked bar: flat entry bar docked at the bottom, Material list sheet with 7 status rows + segmented priority + red Delete row at the end, standard dark snackbar) chosen from the 3-option prototype (https://claude.ai/artifact/3WE48rhik4Q7NcSAGNxWTM) — user choice
+- [design] Approved: UndoRequest.step_revision + Planner.UndoAt (FAILED_PRECONDITION on mismatch; any targeted-undo failure → CantUndo on the phone); Kotlin Pending + Predict (predictedNote mirrors ADR 0025) + process-scoped core/EditWriter owned by CoreHolder; collapse stays a silent view preference; ADR docs/adr/0041-android-editing-and-targeted-undo.md written in build (BRAIN/decisions unused)

@@ -1,0 +1,475 @@
+<title>Android Editing Options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600&family=Roboto+Mono:wght@400&display=swap">
+<style>
+/* Three phone frames (360 x 740 dp) with the shipped Today (android-today option A "Desk list", android-sync corner glyph), each with its own entry bar, action sheet and delete snackbar. Colors are the app's tokens (android ui/theme/Color.kt). */
+:root {
+  --font: Roboto, system-ui, -apple-system, sans-serif;
+  --mono: "Roboto Mono", ui-monospace, monospace;
+  --page: #e9e9ec; --page-text: #27272a;
+  --bg: #f4f4f5; --surface: #ffffff; --chip: rgb(0 0 0 / 5%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --on-accent: #ffffff; --done-check: #c55e3c;
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --link-blocked: #e11d48; --error: #c4322b; --error-bg: rgb(196 50 43 / 8%); --sync-ok: #3f8f5a;
+  --inverse: #27272a; --on-inverse: #f4f4f5; --inverse-accent: #ff9a6e;
+  --scrim: rgb(0 0 0 / 32%);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --float-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 4px 14px rgb(0 0 0 / 12%);
+  --frame: #1c1c1f;
+  --motion: 220ms;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0c0c0e; --page-text: #d4d4d8;
+    --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --link-blocked: #fb7185; --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --sync-ok: #6cc08b;
+    --inverse: #e4e4e7; --on-inverse: #18181b; --inverse-accent: #c2410c;
+    --scrim: rgb(0 0 0 / 55%);
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --float-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 16px rgb(0 0 0 / 50%);
+    --frame: #3a3a40;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0c0c0e; --page-text: #d4d4d8;
+  --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --link-blocked: #fb7185; --error: #ff6b61; --error-bg: rgb(255 107 97 / 12%); --sync-ok: #6cc08b;
+  --inverse: #e4e4e7; --on-inverse: #18181b; --inverse-accent: #c2410c;
+  --scrim: rgb(0 0 0 / 55%);
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --float-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 16px rgb(0 0 0 / 50%);
+  --frame: #3a3a40;
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
+:root.reduced { --motion: 0ms; }
+body { background: var(--page); color: var(--page-text); font-family: var(--font); margin: 0; }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; max-width: 1260px; margin: 0 auto; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; text-wrap: balance; }
+.lede { margin: 0 0 14px; color: var(--text-muted); max-width: 80ch; line-height: 1.5; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.controls .lbl { font: 500 12px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin-right: 2px; }
+.controls button { font: 500 13px var(--font); border: 1px solid var(--separator); background: var(--surface); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.log { font: 12px var(--mono); color: var(--text-muted); min-height: 1.4em; margin: 6px 0 18px; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 28px; align-items: start; }
+.option { display: grid; gap: 12px; justify-items: center; min-width: 0; }
+.option h2 { font-size: 15px; font-weight: 600; margin: 0; justify-self: stretch; }
+.option h2 span { color: var(--text-muted); font-weight: 400; }
+.notes { justify-self: stretch; font-size: 13px; line-height: 1.5; }
+.notes ul { margin: 4px 0 0; padding-left: 18px; }
+.notes b { font-weight: 600; }
+
+/* The phone */
+.phone { width: 360px; max-width: 100%; height: 740px; border: 10px solid var(--frame); border-radius: 36px; background: var(--bg); color: var(--text); overflow: hidden; display: flex; flex-direction: column; font-size: 16px; position: relative; box-sizing: content-box; }
+.status-bar { height: 28px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font: 500 12px var(--font); }
+.scroll { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; min-height: 0; }
+.phone :where(button) { all: unset; cursor: pointer; box-sizing: border-box; }
+.phone :where(input) { all: unset; box-sizing: border-box; }
+.phone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.gesture { height: 18px; flex: none; display: grid; place-items: center; }
+.gesture::after { content: ""; width: 110px; height: 4px; border-radius: 2px; background: var(--text-faint); opacity: .6; }
+
+/* Today, as shipped */
+.head { padding: 18px 20px 10px; }
+.date-row { display: flex; align-items: center; gap: 8px; }
+.date { font-size: 26px; font-weight: 500; letter-spacing: -.01em; flex: 1; }
+.syncg { width: 48px; height: 48px; display: grid; place-items: center; color: var(--sync-ok); margin-right: -10px; }
+.syncg svg { width: 20px; height: 20px; }
+.counts { font-size: 14px; color: var(--text-muted); margin-top: 4px; display: flex; gap: 4px; align-items: center; min-height: 32px; }
+.counts button { text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 3px; padding: 8px 0; }
+.counts button[aria-pressed="true"] { color: var(--accent); }
+.list { background: var(--surface); margin: 0 12px 16px; border-radius: 14px; box-shadow: var(--card-shadow); overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; padding: 0 4px 0 14px; min-height: 52px; border-top: 1px solid var(--separator); cursor: pointer; position: relative; transition: background var(--motion); }
+.row:first-child { border-top: 0; }
+.row.sub { padding-left: 46px; }
+.row:active, .row.pressed { background: var(--chip); }
+.row .body { flex: 1; min-width: 0; padding-block: 9px; display: grid; gap: 3px; }
+.row .title { line-height: 1.35; }
+.row.done .title { color: var(--text-muted); text-decoration: line-through; }
+.row.leaving { opacity: .55; }
+.row .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.row .note { font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+.row .tail { display: flex; align-items: center; gap: 8px; color: var(--text-faint); padding-right: 6px; font-size: 12.5px; }
+.row.new { animation: flash 1s ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
+:root.reduced .row.new { animation: none; }
+.tag { font: 500 12px var(--font); padding: 2px 7px; border-radius: 99px; background: var(--chip); color: var(--text-muted); }
+.tag.doing { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tag.blocked { color: var(--link-blocked); background: color-mix(in srgb, var(--link-blocked) 11%, transparent); }
+/* The check: a 48 dp target around the 20 dp glyph */
+.hit { width: 44px; height: 48px; margin: 0 -12px; display: grid; place-items: center; flex: none; border-radius: 12px; }
+.check { width: 20px; height: 20px; box-sizing: border-box; border-radius: 6px; display: grid; place-items: center; }
+.check[data-s="todo"] { border: 1.5px solid var(--text-faint); }
+.check[data-s="doing"] { border: 2px solid var(--accent); }
+.check[data-s="doing"]::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.check[data-s="done"] { background: var(--done-check); color: var(--surface); }
+.check[data-s="done"] svg { width: 14px; height: 14px; stroke-width: 2; }
+.check.wait { border: 1.5px solid color-mix(in srgb, var(--text-muted) 70%, transparent); color: var(--text-muted); }
+.check.wait svg { width: 13px; height: 13px; stroke-width: 1.6; }
+.check[data-s="blocked"] { color: var(--link-blocked); }
+.check[data-s="blocked"] svg { width: 20px; height: 20px; }
+.pd { width: 9px; height: 9px; border-radius: 50%; flex: none; box-sizing: border-box; }
+.pd[data-p="0"] { border: 1.5px solid var(--text-faint); opacity: .55; }
+.pd[data-p="1"] { background: var(--priority-low); } .pd[data-p="2"] { background: var(--priority-med); } .pd[data-p="3"] { background: var(--priority-high); }
+.empty { color: var(--text-muted); padding: 24px 20px; font-size: 16px; }
+
+/* Bottom layer: entry bar, snackbar, sheet */
+.bottom { flex: none; position: relative; }
+.sendb { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; color: var(--accent); transition: opacity var(--motion), transform var(--motion); }
+.sendb[aria-disabled="true"] { opacity: 0; transform: scale(.6); pointer-events: none; }
+.sendb svg { width: 18px; height: 18px; stroke-width: 1.8; }
+.entry input { flex: 1; min-width: 0; font: 16px var(--font); color: var(--text); padding: 12px 0; }
+.entry input::placeholder { color: var(--text-faint); }
+.scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity var(--motion); z-index: 5; }
+.scrim.on { opacity: 1; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-radius: 20px 20px 0 0; z-index: 6; transform: translateY(100%); transition: transform var(--motion) cubic-bezier(.2,0,0,1); padding: 8px 0 22px; max-height: 88%; overflow-y: auto; box-shadow: 0 -2px 16px rgb(0 0 0 / 12%); }
+.sheet.on { transform: none; }
+.sheet .grab { width: 32px; height: 4px; border-radius: 2px; background: var(--text-faint); margin: 4px auto 10px; opacity: .7; }
+.sheet .sec { font: 500 12px var(--font); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); padding: 12px 20px 6px; }
+.sheet .ttl { padding: 2px 20px 4px; font-size: 17px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notebox { margin: 6px 16px 4px; display: flex; gap: 8px; align-items: center; background: var(--bg); border-radius: 12px; padding: 0 6px 0 14px; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.notebox input { flex: 1; font: 15px var(--font); color: var(--text); padding: 12px 0; min-width: 0; }
+.notebox input::placeholder { color: var(--text-faint); }
+.notebox .set { font: 500 14px var(--font); color: var(--accent); padding: 10px 12px; border-radius: 10px; }
+.snack { position: absolute; z-index: 4; display: flex; align-items: center; gap: 8px; font-size: 14px; transition: opacity var(--motion), transform var(--motion); }
+.snack.off { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.snack .msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snack .undo { font-weight: 600; padding: 10px 12px; border-radius: 8px; }
+
+/* ---------- Option A: docked bar, list sheet, inverse snackbar ---------- */
+.A .entry { display: flex; align-items: center; gap: 12px; background: var(--surface); border-top: 1px solid var(--separator); padding: 4px 8px 4px 18px; min-height: 56px; }
+.A .entry .plus { color: var(--text-faint); display: grid; }
+.A .entry .plus svg { width: 18px; height: 18px; }
+.A .snack { left: 12px; right: 12px; bottom: calc(100% + 8px); background: var(--inverse); color: var(--on-inverse); border-radius: 8px; padding: 4px 4px 4px 16px; min-height: 48px; box-shadow: 0 3px 10px rgb(0 0 0 / 20%); }
+.A .snack .undo { color: var(--inverse-accent); }
+.A .opt { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 0 20px; width: 100%; font-size: 15.5px; }
+.A .opt .grow { flex: 1; }
+.A .opt .tick { color: var(--accent); display: grid; }
+.A .opt .tick svg { width: 18px; height: 18px; stroke-width: 2; }
+.A .opt[aria-checked="true"] { font-weight: 500; }
+.A .seg { display: grid; grid-template-columns: repeat(4, 1fr); margin: 4px 16px 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--separator); overflow: hidden; }
+.A .seg button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 56px; font-size: 13px; color: var(--text-muted); border-left: 1px solid var(--separator); }
+.A .seg button:first-child { border-left: 0; }
+.A .seg button[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); font-weight: 500; }
+.A .del { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 20px; width: 100%; color: var(--error); font-size: 15.5px; margin-top: 10px; border-top: 1px solid var(--separator); }
+.A .del svg { width: 18px; height: 18px; }
+
+/* ---------- Option B: floating pill, chip sheet, floating snackbar ---------- */
+.B .bottom { padding: 6px 12px 2px; }
+.B .entry { display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: 26px; box-shadow: var(--float-shadow); padding: 2px 6px 2px 18px; min-height: 52px; }
+.B .snack { left: 12px; right: 12px; bottom: calc(100% + 4px); background: var(--surface); color: var(--text); border-radius: 26px; padding: 2px 6px 2px 18px; min-height: 48px; box-shadow: var(--float-shadow); }
+.B .snack .undo { color: var(--accent); }
+.B .snack .bin { color: var(--error); display: grid; }
+.B .top { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 20px; }
+.B .top .ttl { flex: 1; padding: 0; }
+.B .trash { width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; color: var(--error); }
+.B .trash svg { width: 20px; height: 20px; }
+.B .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 16px; }
+.B .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 10px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--separator); font-size: 14.5px; }
+.B .chip .check { transform: scale(.85); }
+.B .chip[aria-checked="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-weight: 500; }
+.B .dots { display: grid; grid-template-columns: repeat(4, 1fr); padding: 2px 12px; }
+.B .dots button { display: grid; justify-items: center; gap: 6px; padding: 8px 0; font-size: 13px; color: var(--text-muted); border-radius: 12px; }
+.B .dots .ring { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; box-shadow: inset 0 0 0 1px var(--separator); }
+.B .dots .pd { width: 14px; height: 14px; }
+.B .dots button[aria-checked="true"] { color: var(--text); font-weight: 500; }
+.B .dots button[aria-checked="true"] .ring { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* ---------- Option C: card-end entry, preview sheet, snackbar in the bar ---------- */
+.C .bottom { padding: 0 12px 6px; }
+.C .entry { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 14px; box-shadow: var(--card-shadow); padding: 2px 6px 2px 14px; min-height: 52px; position: relative; overflow: hidden; }
+.C .entry .plusbox { width: 20px; height: 20px; border-radius: 6px; border: 1.5px dashed var(--text-faint); display: grid; place-items: center; color: var(--text-faint); flex: none; }
+.C .entry .plusbox svg { width: 12px; height: 12px; stroke-width: 2; }
+.C .snack { inset: 0; background: var(--surface); color: var(--text); padding: 2px 6px 2px 14px; border-radius: 14px; }
+.C .snack.off { transform: translateY(100%); }
+.C .snack .undo { color: var(--accent); }
+.C .snack .bin { color: var(--error); display: grid; width: 20px; place-items: center; }
+.C .snack .bar8 { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); opacity: .5; }
+.C .preview { margin: 0 16px 4px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--separator); overflow: hidden; }
+.C .preview .row { cursor: default; border: 0; }
+.C .tiles { display: flex; gap: 8px; padding: 2px 16px 4px; overflow-x: auto; scrollbar-width: none; }
+.C .tile { flex: none; width: 76px; min-height: 68px; display: grid; justify-items: center; align-content: center; gap: 8px; border-radius: 14px; background: var(--chip); font-size: 12.5px; color: var(--text-muted); text-align: center; }
+.C .tile[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); font-weight: 500; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.C .ptiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 2px 16px; }
+.C .ptiles .tile { width: auto; min-height: 56px; }
+.C .ptiles .pd { width: 12px; height: 12px; }
+.C .delbtn { margin: 16px 16px 0; min-height: 48px; border-radius: 12px; background: var(--error-bg); color: var(--error); display: flex; align-items: center; justify-content: center; gap: 8px; font: 500 15px var(--font); width: calc(100% - 32px); }
+.C .delbtn svg { width: 18px; height: 18px; }
+</style>
+<div class="wrap">
+  <h1>Android editing: three visual options</h1>
+  <p class="lede">Today as shipped (Desk list), now editable, at 360 × 740 dp with the app's tokens. On every phone: type in the entry bar and press Enter to add; tap a check to cycle its status (To do → In progress → Done → back); tap a row to open its actions (status, with a note for the waiting statuses and Blocked; priority; delete). Only a delete shows a snackbar, with Undo for 8 s. With completed tasks hidden, a task you tick stays dimmed for 2 s, and a second tap takes it back. Each phone keeps its own tasks.</p>
+  <div class="controls" role="group" aria-label="Prototype controls">
+    <span class="lbl">Try</span>
+    <button id="fail" aria-pressed="false">Next edit fails</button>
+    <button id="reset">Reset tasks</button>
+    <button id="th-system" aria-pressed="true">System</button>
+    <button id="th-light" aria-pressed="false">Light</button>
+    <button id="th-dark" aria-pressed="false">Dark</button>
+    <button id="rm" aria-pressed="false">Reduced motion</button>
+  </div>
+  <div class="log" id="log" aria-live="polite"></div>
+  <div class="options">
+    <section class="option">
+      <h2>A · Docked bar <span>(Material list sheet, dark snackbar)</span></h2>
+      <div class="phone A" id="pA"></div>
+      <div class="notes">
+        <b>What it is:</b> the entry bar is docked flat to the bottom edge, like a chat input: a faint +, the field, and a send arrow that appears when there's text. The sheet is a plain Material list: seven status rows (glyph, name, tick on the current one), then a four-way segmented priority control, and a red Delete row at the end. The delete snackbar is the standard dark Material bar above the entry bar.
+        <ul>
+          <li><b>+</b> The most familiar Android parts, so the least to learn and to build (ModalBottomSheet, ListItem, SnackbarHost). Big 48 dp rows, and each status reads as its glyph plus its word.</li>
+          <li><b>+</b> Delete sits apart at the bottom, so a mis-tap is unlikely.</li>
+          <li><b>−</b> The tallest sheet (about 70 % of the screen), so it covers the row you're editing. The docked bar reads more "app chrome" than the list card.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>B · Floating pill <span>(chip sheet, light floating snackbar)</span></h2>
+      <div class="phone B" id="pB"></div>
+      <div class="notes">
+        <b>What it is:</b> the entry bar is a rounded pill floating above the gesture bar, with the list card's margins and a soft shadow. The sheet is compact: the title with a red trash button at its end, statuses as wrapping chips (glyph plus name), and priority as four dot buttons. The delete snackbar is a matching floating pill just above the entry pill.
+        <ul>
+          <li><b>+</b> The shortest sheet (about 45 %), so the row stays visible above it. Light and calm, close to the Desk list's cards.</li>
+          <li><b>+</b> The priority dots are the same marks as the rows, so you learn them once.</li>
+          <li><b>−</b> The trash button sits next to the title, one thumb move from the chips: easier to hit by accident (Undo covers it). Chips wrap differently in other languages and font sizes.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="option">
+      <h2>C · Card-end entry <span>(live preview sheet, snackbar in the bar)</span></h2>
+      <div class="phone C" id="pC"></div>
+      <div class="notes">
+        <b>What it is:</b> the entry bar is a small card under the list, starting with a dashed check like a row that isn't there yet ("New task"). The sheet starts with a live preview of the row itself, so each choice shows on the real row as you make it. Statuses are a scrolling strip of large tiles, priority is four tiles, and Delete is a full-width soft red button. The delete snackbar takes the entry bar's place for 8 s, with a thin countdown line, and then the bar slides back.
+        <ul>
+          <li><b>+</b> In place: the entry reads as "the next row", and the snackbar never covers the list. The preview makes the sheet's effect obvious.</li>
+          <li><b>+</b> Large tiles are easy thumb targets.</li>
+          <li><b>−</b> While the snackbar shows, you can't add (the bar is busy for up to 8 s). The status strip scrolls sideways, so two of the seven statuses start off screen. It's the most custom UI to build and test.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</div>
+<script>
+(() => {
+  const P = {
+    tick: '<path d="M3.5 7.2 6 9.5l4.5-5"/>',
+    feedback: '<path d="M2.5 3.5h9v6h-5l-2.5 2v-2h-1.5z"/>',
+    review: '<path d="M1.5 7s2-3.5 5.5-3.5S12.5 7 12.5 7 10.5 10.5 7 10.5 1.5 7 1.5 7z"/><circle cx="7" cy="7" r="1.4"/>',
+    followup: '<path d="M5 3.5 2.5 6 5 8.5"/><path d="M2.5 6H9a2.5 2.5 0 0 1 0 5H7"/>',
+    blocked: '<circle cx="7" cy="7" r="4.75"/><path d="M3.65 10.35l6.7-6.7"/>',
+    carried: '<path d="M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5"/>',
+    chevron: '<path d="M5 3.5 8.5 7 5 10.5"/>',
+    plus: '<path d="M7 2.5v9M2.5 7h9"/>',
+    send: '<path d="M7 11.5v-9M3 6.5l4-4 4 4"/>',
+    trash: '<path d="M2.5 4h9M5.5 4V2.8h3V4M3.8 4l.6 7.6h5.2l.6-7.6"/>',
+    sync: '<path d="M2.8 6.2A5.4 5.4 0 0 1 12.6 4.6"/><path d="M12.9 2.2v2.6h-2.6"/><path d="M13.2 9.8A5.4 5.4 0 0 1 3.4 11.4"/><path d="M3.1 13.8v-2.6h2.6"/>',
+  };
+  const svg = (k, vb = 14) => `<svg viewBox="0 0 ${vb} ${vb}" aria-hidden="true">${P[k]}</svg>`;
+  const ST = [
+    ["todo", "To do"], ["doing", "In progress"], ["feedback", "Feedback"], ["review", "Review"],
+    ["followup", "Follow-up"], ["blocked", "Blocked"], ["done", "Done"],
+  ];
+  const NAME = Object.fromEntries(ST);
+  const TAG = { doing: "In progress", feedback: "Feedback", review: "Review", followup: "Follow-up", blocked: "Blocked" };
+  const PRI = ["None", "Low", "Medium", "High"];
+  const WAIT = new Set(["feedback", "review", "followup", "blocked"]);
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const check = (s) => {
+    const inner = s === "done" ? svg("tick") : WAIT.has(s) ? svg(s) : "";
+    return `<span class="check${WAIT.has(s) && s !== "blocked" ? " wait" : ""}" data-s="${s}">${inner}</span>`;
+  };
+  const seed = () => [
+    { id: 1, t: "Send the Q1 budget to Marta", s: "todo", p: 3, carried: true },
+    { id: 2, t: "Write the editing design review", s: "doing", p: 2, kids: [
+      { id: 21, t: "Collect the three options", s: "done", p: 0, reopen: "todo" },
+      { id: 22, t: "Draft the ADR", s: "todo", p: 0 },
+    ] },
+    { id: 3, t: "Pau's pairing PR", s: "review", p: 1, note: "his second pass" },
+    { id: 4, t: "Book the dentist", s: "todo", p: 0 },
+    { id: 5, t: "Water the plants", s: "done", p: 0, reopen: "todo" },
+  ];
+  let nextId = 100;
+  const log = (m) => { document.getElementById("log").textContent = m; };
+  let failNext = false;
+
+  function Phone(key) {
+    const el = document.getElementById("p" + key);
+    const S = { tasks: seed(), show: false, sheet: null, note: null, snack: null, leaving: new Map(), flash: null, entry: "" };
+    const all = () => S.tasks.flatMap((t) => [t, ...(t.kids || [])]);
+    const find = (id) => all().find((t) => t.id === id);
+    const parentOf = (id) => S.tasks.find((t) => (t.kids || []).some((k) => k.id === id));
+    const visible = (t) => S.show || t.s !== "done" || S.leaving.has(t.id);
+    function failed() {
+      if (!failNext) return false;
+      failNext = false; document.getElementById("fail").setAttribute("aria-pressed", "false");
+      showSnack({ kind: "fail", msg: "Couldn't save: the task was deleted elsewhere" });
+      return true;
+    }
+    function setStatus(t, s, note) {
+      if (failed()) { render(); return; }
+      if (s === "done" && t.s !== "done") t.reopen = t.s;
+      t.s = s;
+      if (note !== undefined) t.note = note || undefined;
+      else if (!WAIT.has(s)) t.note = undefined;
+      if (s === "done") (t.kids || []).forEach((k) => { if (k.s !== "done") { k.reopen = k.s; k.s = "done"; } });
+      endSnackOnEdit();
+    }
+    function cycle(id) {
+      const t = find(id);
+      if (S.leaving.has(id)) { clearTimeout(S.leaving.get(id)); S.leaving.delete(id); setStatus(t, t.reopen || "todo"); log(`${key}: reopened "${t.t}" within the grace period`); render(); return; }
+      const next = t.s === "todo" ? "doing" : t.s === "doing" ? "done" : t.s === "done" ? (t.reopen || "todo") : "doing";
+      setStatus(t, next);
+      if (next === "done" && !S.show) S.leaving.set(id, setTimeout(() => { S.leaving.delete(id); render(); }, 2000));
+      log(`${key}: check → ${NAME[next]}`);
+      render();
+    }
+    function showSnack(sn) {
+      if (S.snack && S.snack.timer) clearTimeout(S.snack.timer);
+      sn.timer = setTimeout(() => { S.snack = null; render(); }, sn.kind === "del" ? 8000 : 4000);
+      sn.at = Date.now();
+      S.snack = sn;
+    }
+    function endSnackOnEdit() { if (S.snack && S.snack.kind === "del") { clearTimeout(S.snack.timer); S.snack = null; } }
+    function del(id) {
+      if (failed()) { S.sheet = null; render(); return; }
+      const par = parentOf(id);
+      const arr = par ? par.kids : S.tasks;
+      const i = arr.findIndex((t) => t.id === id);
+      const [t] = arr.splice(i, 1);
+      const n = (t.kids || []).length;
+      S.sheet = null;
+      showSnack({ kind: "del", msg: `Deleted “${t.t}”${n ? ` and ${n} subtask${n > 1 ? "s" : ""}` : ""}`, undo: () => { arr.splice(i, 0, t); S.flash = t.id; log(`${key}: undo restored "${t.t}"`); } });
+      log(`${key}: deleted "${t.t}"`);
+      render();
+    }
+    function add() {
+      const title = S.entry.trim().slice(0, 1000);
+      if (!title) { log(`${key}: blank title, nothing added`); return; }
+      endSnackOnEdit();
+      const t = { id: nextId++, t: title, s: "todo", p: 0 };
+      S.tasks.push(t); S.flash = t.id; S.entry = "";
+      log(`${key}: added "${title}" at the end of today`);
+      render(true);
+      const sc = el.querySelector(".scroll"); sc.scrollTop = sc.scrollHeight;
+    }
+    function rowHtml(t, sub, preview) {
+      const tag = TAG[t.s] ? `<span class="tag ${t.s === "doing" ? "doing" : t.s === "blocked" ? "blocked" : ""}">${TAG[t.s]}</span>` : "";
+      const note = t.note ? `<span class="note">${esc(t.note)}</span>` : "";
+      const kids = t.kids || [];
+      const prog = kids.length ? `<span>${kids.filter((k) => k.s === "done").length}/${kids.length}</span>${svg("chevron")}` : "";
+      const label = t.s === "todo" ? "Start" : t.s === "doing" ? "Complete" : t.s === "done" ? "Reopen" : "Start";
+      return `<div class="row${sub ? " sub" : ""}${t.s === "done" ? " done" : ""}${S.leaving.has(t.id) ? " leaving" : ""}${S.flash === t.id && !preview ? " new" : ""}" data-id="${t.id}" ${preview ? "" : `role="button" aria-label="${esc(t.t)}, ${NAME[t.s]}. Edit task"`}>
+        <button class="hit" data-check="${t.id}" aria-label="${NAME[t.s]}: ${label}" ${preview ? 'tabindex="-1"' : ""}>${check(t.s)}</button>
+        ${sub ? "" : `<span class="pd" data-p="${t.p}"></span>`}
+        <div class="body"><span class="title">${esc(t.t)}</span>${tag || note ? `<span class="meta">${tag}${note}</span>` : ""}</div>
+        <span class="tail">${t.carried ? svg("carried") : ""}${prog}</span>
+      </div>`;
+    }
+    function sheetHtml() {
+      const t = S.sheet && find(S.sheet);
+      if (!t) return "";
+      const sub = !!parentOf(t.id);
+      const noteBox = S.note ? `<div class="notebox"><input id="${key}-note" placeholder="${S.note === "blocked" ? "What is it blocked on?" : "Note"}" value="${esc(t.note || "")}" aria-label="${NAME[S.note]} note (optional)"><button class="set" data-setnote>Set ${NAME[S.note]}</button></div>` : "";
+      if (key === "A") return `<div class="grab"></div><div class="ttl">${esc(t.t)}</div>
+        <div class="sec">Status</div>
+        ${ST.map(([s, n]) => `<button class="opt" role="menuitemradio" aria-checked="${t.s === s}" data-st="${s}">${check(s)}<span class="grow">${n}</span>${t.s === s ? `<span class="tick">${svg("tick")}</span>` : ""}</button>${S.note === s ? noteBox : ""}`).join("")}
+        ${sub ? "" : `<div class="sec">Priority</div><div class="seg" role="radiogroup">${PRI.map((n, i) => `<button role="radio" aria-checked="${t.p === i}" data-pri="${i}"><span class="pd" data-p="${i}"></span>${n}</button>`).join("")}</div>`}
+        <button class="del" data-del>${svg("trash")}Delete${(t.kids || []).length ? ` (and ${(t.kids || []).length} subtasks)` : ""}</button>`;
+      if (key === "B") return `<div class="grab"></div><div class="top"><div class="ttl">${esc(t.t)}</div><button class="trash" data-del aria-label="Delete">${svg("trash")}</button></div>
+        <div class="sec">Status</div><div class="chips" role="radiogroup">${ST.map(([s, n]) => `<button class="chip" role="radio" aria-checked="${t.s === s}" data-st="${s}">${check(s)}${n}</button>`).join("")}</div>${noteBox}
+        ${sub ? "" : `<div class="sec">Priority</div><div class="dots" role="radiogroup">${PRI.map((n, i) => `<button role="radio" aria-checked="${t.p === i}" data-pri="${i}"><span class="ring"><span class="pd" data-p="${i}"></span></span>${n}</button>`).join("")}</div>`}`;
+      return `<div class="grab"></div><div class="preview">${rowHtml(t, sub, true)}</div>
+        <div class="sec">Status</div><div class="tiles" role="radiogroup">${ST.map(([s, n]) => `<button class="tile" role="radio" aria-checked="${t.s === s}" data-st="${s}">${check(s)}${n}</button>`).join("")}</div>${noteBox}
+        ${sub ? "" : `<div class="sec">Priority</div><div class="ptiles" role="radiogroup">${PRI.map((n, i) => `<button class="tile" role="radio" aria-checked="${t.p === i}" data-pri="${i}"><span class="pd" data-p="${i}"></span>${n}</button>`).join("")}</div>`}
+        <button class="delbtn" data-del>${svg("trash")}Delete${(t.kids || []).length ? ` with ${(t.kids || []).length} subtasks` : ""}</button>`;
+    }
+    function snackHtml() {
+      const sn = S.snack;
+      const on = !!sn;
+      const msg = sn ? esc(sn.msg) : "";
+      const undo = sn && sn.undo ? `<button class="undo" data-undo>Undo</button>` : "";
+      const bin = (key !== "A" && sn && sn.kind === "del") ? `<span class="bin">${svg("trash")}</span>` : "";
+      const bar = key === "C" && sn && sn.kind === "del" ? `<span class="bar8" style="width:${Math.max(0, 100 - (Date.now() - sn.at) / 80)}%"></span>` : "";
+      return `<div class="snack${on ? "" : " off"}" role="status" aria-live="polite">${bin}<span class="msg">${msg}</span>${undo}${bar}</div>`;
+    }
+    function entryHtml() {
+      const send = `<button class="sendb" data-send aria-label="Add" aria-disabled="${!S.entry.trim()}">${svg("send")}</button>`;
+      const field = `<input id="${key}-entry" placeholder="New task" aria-label="New task" maxlength="1000" enterkeyhint="done" value="${esc(S.entry)}">`;
+      if (key === "A") return `<div class="entry"><span class="plus">${svg("plus")}</span>${field}${send}</div>`;
+      if (key === "B") return `<div class="entry">${field}${send}</div>`;
+      return `<div class="entry"><span class="plusbox">${svg("plus")}</span>${field}${send}</div>`;
+    }
+    function render(keepFocus) {
+      const active = document.activeElement;
+      const focusEntry = keepFocus || (active && active.id === `${key}-entry`);
+      const caret = focusEntry && active && active.selectionStart;
+      const scroll = el.querySelector(".scroll"); const top = scroll ? scroll.scrollTop : 0;
+      const counts = { open: 0, doing: 0, done: 0 };
+      S.tasks.forEach((t) => { if (t.s === "done") counts.done++; else if (t.s === "doing") counts.doing++; else counts.open++; });
+      const rows = S.tasks.filter(visible).flatMap((t) => [rowHtml(t, false), ...(t.kids || []).filter(visible).map((k) => rowHtml(k, true))]);
+      el.innerHTML = `
+        <div class="status-bar"><span>9:41</span><span>5G ▮▮▮</span></div>
+        <div class="scroll">
+          <div class="head"><div class="date-row"><span class="date">Mon, Dec 21</span><span class="syncg" aria-label="Synced">${svg("sync", 16)}</span></div>
+          <div class="counts"><span>${counts.open} open · ${counts.doing} in progress ·</span><button data-show aria-pressed="${S.show}">${counts.done} done</button></div></div>
+          ${rows.length ? `<div class="list">${rows.join("")}</div>` : `<div class="empty">Nothing planned for today.</div>`}
+        </div>
+        <div class="bottom">${snackHtml()}${entryHtml()}</div>
+        <div class="gesture"></div>
+        <div class="scrim${S.sheet ? " on" : ""}" data-scrim style="pointer-events:${S.sheet ? "auto" : "none"}"></div>
+        <div class="sheet${S.sheet ? " on" : ""}" role="dialog" aria-label="Edit task">${sheetHtml()}</div>`;
+      el.querySelector(".scroll").scrollTop = top;
+      if (focusEntry) { const i = el.querySelector(`#${key}-entry`); i.focus(); if (caret != null) i.setSelectionRange(caret, caret); }
+      if (S.note) { const n = el.querySelector(`#${key}-note`); if (n && document.activeElement !== n) n.focus(); }
+      S.flash = null;
+    }
+    el.addEventListener("click", (e) => {
+      const q = (sel) => e.target.closest(sel);
+      let b;
+      if ((b = q("[data-check]")) && !q(".sheet")) { e.stopPropagation(); cycle(+b.dataset.check); return; }
+      if (q("[data-show]")) { S.show = !S.show; S.leaving.forEach(clearTimeout); S.leaving.clear(); render(); return; }
+      if (q("[data-scrim]")) { S.sheet = null; S.note = null; log(`${key}: sheet dismissed, nothing changed`); render(); return; }
+      if (q("[data-undo]")) { const sn = S.snack; clearTimeout(sn.timer); S.snack = null; sn.undo(); render(); return; }
+      if (q("[data-send]")) { add(); return; }
+      if (q("[data-del]")) { del(S.sheet); return; }
+      if ((b = q("[data-st]"))) {
+        const t = find(S.sheet); const s = b.dataset.st;
+        if (WAIT.has(s)) { S.note = S.note === s ? null : s; render(); return; }
+        setStatus(t, s); S.sheet = null; S.note = null; log(`${key}: status → ${NAME[s]}`); render(); return;
+      }
+      if (q("[data-setnote]")) { const t = find(S.sheet); const v = el.querySelector(`#${key}-note`).value.trim(); const s = S.note; setStatus(t, s, v); S.sheet = null; S.note = null; log(`${key}: status → ${NAME[s]}${v ? ` · "${v}"` : " (no note)"}`); render(); return; }
+      if ((b = q("[data-pri]"))) { const t = find(S.sheet); if (!failed()) { t.p = +b.dataset.pri; endSnackOnEdit(); log(`${key}: priority → ${PRI[t.p]}`); } S.sheet = null; render(); return; }
+      if ((b = q(".row[data-id]")) && !q(".sheet")) { S.sheet = +b.dataset.id; S.note = null; render(); }
+    });
+    el.addEventListener("input", (e) => {
+      if (e.target.id === `${key}-entry`) { S.entry = e.target.value; const s = el.querySelector("[data-send]"); s.setAttribute("aria-disabled", String(!S.entry.trim())); }
+    });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.id === `${key}-entry`) { e.preventDefault(); add(); }
+      if (e.key === "Enter" && e.target.id === `${key}-note`) { e.preventDefault(); el.querySelector("[data-setnote]").click(); }
+      if (e.key === "Escape" && S.sheet) { S.sheet = null; S.note = null; render(); }
+    });
+    setInterval(() => { const b = el.querySelector(".bar8"); if (b && S.snack) b.style.width = Math.max(0, 100 - (Date.now() - S.snack.at) / 80) + "%"; }, 100);
+    return { render, reset() { S.tasks = seed(); S.sheet = null; S.note = null; S.snack = null; render(); } };
+  }
+  const phones = ["A", "B", "C"].map(Phone);
+  phones.forEach((p) => p.render());
+  document.getElementById("reset").onclick = () => phones.forEach((p) => p.reset());
+  document.getElementById("fail").onclick = (e) => { failNext = !failNext; e.target.setAttribute("aria-pressed", String(failNext)); log(failNext ? "the next edit on any phone fails and reverts" : ""); };
+  const themes = { "th-system": null, "th-light": "light", "th-dark": "dark" };
+  Object.keys(themes).forEach((id) => document.getElementById(id).onclick = () => {
+    Object.keys(themes).forEach((o) => document.getElementById(o).setAttribute("aria-pressed", String(o === id)));
+    if (themes[id]) document.documentElement.dataset.theme = themes[id]; else delete document.documentElement.dataset.theme;
+  });
+  document.getElementById("rm").onclick = (e) => { const on = document.documentElement.classList.toggle("reduced"); e.target.setAttribute("aria-pressed", String(on)); };
+})();
+</script>
