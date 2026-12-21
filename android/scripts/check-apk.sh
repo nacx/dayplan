@@ -41,7 +41,7 @@ contains() { # contains <what> <text> <needle>
 # AC-20: identity and ABI.
 expect "applicationId" "$("$analyzer" manifest application-id "$apk")" "dev.nacx.dayplan.debug"
 expect "minSdk" "$("$analyzer" manifest min-sdk "$apk")" "26"
-expect "label" "$("$analyzer" resources value --config default --name app_name --type string "$apk")" "dayplan"
+expect "label" "$("$analyzer" resources value --config default --name app_name --type string "$apk")" "Dayplan"
 contains "the launcher icon" "$("$analyzer" resources xml --file res/mipmap-anydpi-v26/ic_launcher.xml "$apk")" "<adaptive-icon"
 abis="$(unzip -l "$apk" | awk '$4 ~ /^lib\// { split($4, p, "/"); print p[2] }' | sort -u | tr '\n' ' ')"
 expect "native ABIs" "$abis" "arm64-v8a "
