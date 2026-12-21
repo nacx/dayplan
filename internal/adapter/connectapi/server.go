@@ -284,7 +284,16 @@ func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.
 
 // Undo implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) Undo(ctx context.Context, req *connect.Request[dayplanv1.UndoRequest]) (*connect.Response[dayplanv1.UndoResponse], error) {
-	ev, err := s.planner.Undo(ctx, core.ClientID(req.Msg.GetClientId()))
+	client := core.ClientID(req.Msg.GetClientId())
+	var (
+		ev  core.ChangeEvent
+		err error
+	)
+	if req.Msg.StepRevision != nil {
+		ev, err = s.planner.UndoAt(ctx, client, req.Msg.GetStepRevision())
+	} else {
+		ev, err = s.planner.Undo(ctx, client)
+	}
 	if err != nil {
 		return nil, toConnectError(err)
 	}

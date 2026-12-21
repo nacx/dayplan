@@ -17,6 +17,7 @@ package dev.nacx.dayplan.today
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.getOrThrow
 import dev.nacx.dayplan.core.CoreHolder
@@ -25,14 +26,28 @@ import dev.nacx.dayplan.core.LogcatSink
 import dev.nacx.dayplan.core.keptStream
 import dev.nacx.dayplan.core.minutes
 import dev.nacx.dayplan.prefs.LocalPrefs
+import dev.nacx.dayplan.proto.dayplan.v1.AddTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.CompleteTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.DayTask
+import dev.nacx.dayplan.proto.dayplan.v1.DeleteTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.SetCollapsedRequest
+import dev.nacx.dayplan.proto.dayplan.v1.SetPhaseRequest
+import dev.nacx.dayplan.proto.dayplan.v1.SetPriorityRequest
+import dev.nacx.dayplan.proto.dayplan.v1.StartTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.Task
+import dev.nacx.dayplan.proto.dayplan.v1.UncompleteTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.UndoRequest
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayRequest
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,18 +62,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
-import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * A collapse shown before the core confirms it: [collapsed] until a view at [revision] or later
- * arrives (null while the answer is pending). [token] tells a newer tap's override from this one.
- */
-private data class Override(val collapsed: Boolean, val token: Long, val revision: Long? = null)
-
-/**
- * Follows the core's day view (WatchDay) and the local preferences into the Today screen's state.
- * The view is the core's: this only hides completed tasks (a display preference), applies a
- * pending collapse and formats (ADR 0028).
+ * Follows the core's day view (WatchDay) and the local preferences into the Today screen's state,
+ * and makes the screen's edits. The view is the core's: this only predicts pending edits on it
+ * (ADR 0039, 0041), hides completed tasks (a display preference) and formats (ADR 0028). Edits go
+ * through the process's [EditWriter], in order.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(
@@ -67,13 +78,27 @@ class TodayViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val calls: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
-    private val overrides = MutableStateFlow<Map<String, Override>>(emptyMap())
-    private val tokens = AtomicLong()
+    private val pending = Pending()
 
-    /** The revision of the last view received, to settle a collapse answered after it. */
-    private val lastRevision = AtomicLong(-1)
+    /** Rows of the last state, reused for entries a prediction didn't change (used only by the state's flow). */
+    private val rowCache = RowCache()
 
-    /** The last view received, to know what a tap toggles. */
+    /** The snackbar's notice (null for none). */
+    private val notice = MutableStateFlow<Notice?>(null)
+
+    /** Tasks completed by a check tap while completed tasks are hidden: shown for [GRACE_MS]. */
+    private val grace = MutableStateFlow<Set<String>>(emptySet())
+    private val graceJobs = ConcurrentHashMap<String, Job>()
+    @Volatile private var noticeJob: Job? = null
+
+    /** The latest delete while its Undo is offered; [revision] is set once the core answered it. */
+    private class DeleteUndo(val id: String, val snapshot: DayTask, val index: Int) {
+        @Volatile var revision: Long? = null
+    }
+
+    @Volatile private var offer: DeleteUndo? = null
+
+    /** The last view received (the core's, without predictions). */
     @Volatile private var lastView: WatchDayResponse? = null
 
     @Volatile private var showCompleted = false
@@ -94,44 +119,264 @@ class TodayViewModel(
         holder.state,
         views,
         prefs.showCompleted.onEach { showCompleted = it },
-        overrides,
+        combine(pending.edits, grace, notice, ::Triple),
         minutes(clock),
-    ) { core, view, shown, pending, now ->
+    ) { core, view, shown, (edits, keep, said), now ->
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
             view == null -> TodayUiState.Starting(LocalDate.now(clock))
-            else -> TodayUiState.Ready(
-                day = view.day.toLocalDate(),
-                counts = Counts(view.counts.open, view.counts.inProgress, view.counts.done),
-                showCompleted = shown,
-                rows = rows(view, shown, pending.mapValues { it.value.collapsed }, now, clock.zone),
-                omitted = view.omitted,
-            )
+            else -> {
+                rowCache.reset(view, now, clock.zone)
+                TodayUiState.Ready(
+                    day = view.day.toLocalDate(),
+                    counts = Counts(view.counts.open, view.counts.inProgress, view.counts.done),
+                    showCompleted = shown,
+                    rows = rows(predict(view, edits), shown, keep, now, clock.zone, rowCache),
+                    omitted = view.omitted,
+                    notice = said,
+                )
+            }
         }
     }.flowOn(calls).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState.Starting(LocalDate.now(clock)))
 
-    /** Collapses or expands parent [id]'s subtasks at once, and stores it through the core. */
+    /**
+     * Collapses or expands parent [id]'s subtasks at once, and stores it through the core. A view
+     * preference (ADR 0039): a failure reverts silently, and it ends no delete's Undo.
+     */
     fun toggleCollapsed(id: String) {
-        val stored = lastView?.tasksList?.firstOrNull { it.task.id == id }?.task?.collapsed ?: return
-        val token = tokens.incrementAndGet()
-        var collapsed = false
-        overrides.update { o ->
-            collapsed = !(o[id]?.collapsed ?: stored)
-            o + (id to Override(collapsed, token))
-        }
-        val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return drop(id, token)
-        viewModelScope.launch(calls) {
-            try {
-                val answer = planner.setCollapsed(
+        val shown = shownTask(id) ?: return
+        val collapsed = !shown.collapsed
+        val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
+        val token = pending.add(Edit.Collapse(id, collapsed))
+        holder.writer.submit(
+            send = {
+                planner.setCollapsed(
                     SetCollapsedRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setCollapsed(collapsed).build(),
-                ).getOrThrow()
-                settle(id, token, answer.revision)
-            } catch (e: ConnectException) {
-                Log.w(LogcatSink.TAG, "collapse failed: task $id: ${e.code}")
-                drop(id, token)
+                ).getOrThrow().revision
+            },
+            onDone = { r ->
+                r.onSuccess { pending.settle(token, it) }.onFailure { e ->
+                    Log.w(LogcatSink.TAG, "collapse failed: task $id: ${(e as? ConnectException)?.code ?: e}")
+                    pending.drop(token)
+                }
+            },
+        )
+    }
+
+    /**
+     * Makes intent edit [e]: shown at once, sent in order by the writer ([send] returns the
+     * answer's revision), dropped with a "Couldn't save" notice when it fails (ADR 0039, 0041).
+     */
+    private fun edit(e: Edit, onFail: () -> Unit = {}, send: suspend (PlannerServiceClientInterface) -> Long): Long? {
+        val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return null
+        endOffer() // another edit ends the delete's Undo (spec)
+        val token = pending.add(e)
+        holder.writer.submit(
+            send = { send(planner) },
+            onDone = { r ->
+                r.onSuccess { pending.settle(token, it) }.onFailure { err ->
+                    Log.w(LogcatSink.TAG, "edit failed: ${e::class.simpleName} ${e.id}: ${(err as? ConnectException)?.code ?: err}")
+                    pending.drop(token)
+                    endGrace(e.id)
+                    onFail()
+                    say(Notice.Failed(reason(err)), FAILED_MS)
+                }
+            },
+        )
+        return token
+    }
+
+    /**
+     * How long a notice meant for [ms] really shows: the shell sets it from the accessibility
+     * settings (until dismissed while TalkBack is on; the user's longer timeout otherwise).
+     */
+    @Volatile var noticeTimeout: (Long) -> Long = { it }
+
+    /** Shows notice [n] for [ms] (the newest notice replaces the one showing). */
+    private fun say(n: Notice, ms: Long) {
+        noticeJob?.cancel()
+        notice.value = n
+        val shown = noticeTimeout(ms)
+        noticeJob = viewModelScope.launch {
+            delay(shown)
+            if (notice.compareAndSet(n, null) && n is Notice.Deleted) offer = null
+        }
+    }
+
+    private fun startGrace(id: String) {
+        grace.update { it + id }
+        graceJobs.put(id, viewModelScope.launch { delay(GRACE_MS); endGrace(id) })?.cancel()
+    }
+
+    private fun endGrace(id: String) {
+        graceJobs.remove(id)?.cancel()
+        grace.update { it - id }
+    }
+
+    /** Task [id]'s entry in [view] and its index (top-level, or among its parent's subtasks). */
+    private fun locate(view: WatchDayResponse, id: String): Pair<DayTask, Int>? {
+        for ((i, t) in view.tasksList.withIndex()) {
+            if (t.task.id == id) return t to i
+            val j = t.subtasksList.indexOfFirst { it.task.id == id }
+            if (j >= 0) return t.getSubtasks(j) to j
+        }
+        return null
+    }
+
+    /** Task [id] as the screen shows it (pending edits predicted), top-level or subtask. */
+    private fun shownTask(id: String): Task? = lastView?.let { predictTask(it, pending.edits.value, id) }
+
+    /**
+     * Adds a top-level task titled [title] (trimmed, at most 1,000 characters) at the end of
+     * today. False when [title] is blank: nothing is added and the entry keeps its text.
+     */
+    fun add(title: String): Boolean {
+        val clean = singleLine(title).take(MAX_TITLE).trim()
+        if (clean.isEmpty()) return false
+        val id = UUID.randomUUID().toString() // client-made, so the pending row is the confirmed one (ADR 0014)
+        val day = LocalDate.now(clock)
+        val date = com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth).build()
+        return edit(Edit.Add(id, clean, day), onFail = { restore.tryEmit(clean) }) { p ->
+            p.addTask(AddTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setTitle(clean).setDay(date).build())
+                .getOrThrow().revision
+        } != null
+    }
+
+    /**
+     * A tap on task [id]'s status check, as a desktop click: To do, a waiting status or Blocked →
+     * start; In progress → complete (kept in place for [GRACE_MS] while completed tasks are
+     * hidden); Done → reopen to the status it was completed from. A tap in the grace period
+     * reopens the task.
+     */
+    fun tapCheck(id: String) {
+        val t = shownTask(id) ?: return
+        val from = t.phase.toStatus()
+        when (from) {
+            Status.DONE -> {
+                endGrace(id)
+                val to = if (t.reopenPhase == Phase.PHASE_UNSPECIFIED) Status.TODO else t.reopenPhase.toStatus()
+                edit(Edit.SetStatus(id, to, predictedNote(from, to, t.statusNote, reopen = true))) { p ->
+                    p.uncompleteTask(UncompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+                }
+            }
+            Status.DOING -> {
+                if (!showCompleted) startGrace(id)
+                edit(Edit.SetStatus(id, Status.DONE, predictedNote(from, Status.DONE, t.statusNote))) { p ->
+                    p.completeTask(CompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+                }
+            }
+            else -> edit(Edit.SetStatus(id, Status.DOING, predictedNote(from, Status.DOING, t.statusNote))) { p ->
+                p.startTask(StartTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
             }
         }
     }
+
+    /** Sets task [id]'s [status] from the sheet; [note] is the sheet's note for a waiting status or Blocked. */
+    fun setStatus(id: String, status: Status, note: String? = null) {
+        val t = shownTask(id) ?: return
+        val from = t.phase.toStatus()
+        if (status == Status.DONE) {
+            edit(Edit.SetStatus(id, Status.DONE, predictedNote(from, Status.DONE, t.statusNote))) { p ->
+                p.completeTask(CompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+            }
+            return
+        }
+        // A waiting status or Blocked carries the sheet's note ("" for none); To do and In
+        // progress send none, so the core applies ADR 0025's default (a change clears it).
+        val explicit = if (status in NOTED) note.orEmpty() else null
+        edit(Edit.SetStatus(id, status, predictedNote(from, status, t.statusNote, explicit))) { p ->
+            val req = SetPhaseRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setPhase(status.toPhase())
+            if (explicit != null) req.setNote(explicit)
+            p.setPhase(req.build()).getOrThrow().revision
+        }
+    }
+
+    /** Sets task [id]'s [priority]. */
+    fun setPriority(id: String, priority: Priority) {
+        shownTask(id) ?: return
+        edit(Edit.SetPriority(id, priority)) { p ->
+            p.setPriority(
+                SetPriorityRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setPriority(priority.toProto()).build(),
+            ).getOrThrow().revision
+        }
+    }
+
+    /** Deletes task [id] (and its subtasks) at once, offering Undo on the snackbar for [DELETE_MS]. */
+    fun delete(id: String) {
+        val view = lastView?.let { predict(it, pending.edits.value) } ?: return
+        val (snapshot, index) = locate(view, id) ?: return
+        val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
+        val u = DeleteUndo(id, snapshot, index)
+        endOffer()
+        offer = u
+        say(Notice.Deleted(snapshot.task.title, snapshot.subtasksCount), DELETE_MS)
+        val token = pending.add(Edit.Delete(id, snapshot, index))
+        holder.writer.submit(
+            send = { planner.deleteTask(DeleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision },
+            onDone = { r ->
+                r.onSuccess {
+                    u.revision = it
+                    pending.settle(token, it)
+                }.onFailure { err ->
+                    Log.w(LogcatSink.TAG, "delete failed: task $id: ${(err as? ConnectException)?.code ?: err}")
+                    pending.drop(token)
+                    if (offer === u) offer = null
+                    say(Notice.Failed(reason(err)), FAILED_MS)
+                }
+            },
+        )
+    }
+
+    /**
+     * Undoes the delete the snackbar offers, and only that one: the task comes back at once, and
+     * the core's Undo names the delete's step (step_revision, ADR 0041). If that step is gone (a
+     * synced change touched the task, or any other failure), nothing changes and the snackbar
+     * says so.
+     */
+    fun undoDelete() {
+        val u = offer ?: return
+        val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
+        endOffer()
+        val token = pending.add(Edit.Restore(u.id, u.snapshot, u.index))
+        holder.writer.submit(
+            send = {
+                // The writer is ordered: the delete has been answered before this runs.
+                val step = u.revision ?: error("the delete was not saved")
+                planner.undo(UndoRequest.newBuilder().setClientId(CLIENT_ID).setStepRevision(step).build()).getOrThrow().revision
+            },
+            onDone = { r ->
+                r.onSuccess { pending.settle(token, it) }.onFailure { err ->
+                    Log.w(LogcatSink.TAG, "undo of delete failed: task ${u.id}: ${(err as? ConnectException)?.code ?: err}")
+                    pending.drop(token)
+                    say(Notice.CantUndo, FAILED_MS)
+                }
+            },
+        )
+    }
+
+    /** The delete's Undo is no longer offered (another edit, a newer delete, background, timeout). */
+    private fun endOffer() {
+        offer = null
+        if (notice.value is Notice.Deleted) {
+            noticeJob?.cancel()
+            notice.value = null
+        }
+    }
+
+    /** The snackbar was swiped away: its Undo is no longer offered. */
+    fun dismissNotice() {
+        noticeJob?.cancel()
+        offer = null
+        notice.value = null
+    }
+
+    /** The app left the foreground: the delete's Undo is no longer offered. */
+    fun onBackground() = endOffer()
+
+    private val restore = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** Titles of failed adds, to put back in an empty entry bar. */
+    val restoreTitle: Flow<String> get() = restore
 
     /** Shows or hides completed tasks, and stores the choice. */
     fun toggleShowCompleted() {
@@ -139,28 +384,10 @@ class TodayViewModel(
         viewModelScope.launch(calls) { prefs.setShowCompleted(next) }
     }
 
-    /** Clears the overrides a view at [v]'s revision confirms. */
+    /** Drops the pending edits a view at [v]'s revision confirms. */
     private fun received(v: WatchDayResponse) {
         lastView = v
-        lastRevision.set(v.revision)
-        overrides.update { o -> o.filterValues { it.revision == null || v.revision < it.revision } }
-    }
-
-    /** The core answered tap [token] at [revision]: keep it until a view reflects it. */
-    private fun settle(id: String, token: Long, revision: Long) {
-        overrides.update { o ->
-            val cur = o[id]
-            when {
-                cur == null || cur.token != token -> o
-                lastRevision.get() >= revision -> o - id
-                else -> o + (id to cur.copy(revision = revision))
-            }
-        }
-    }
-
-    /** Drops tap [token]'s override: the row shows the core's state. */
-    private fun drop(id: String, token: Long) {
-        overrides.update { o -> if (o[id]?.token == token) o - id else o }
+        pending.received(v.revision)
     }
 
     /**
@@ -170,8 +397,30 @@ class TodayViewModel(
     private fun dayViews(planner: PlannerServiceClientInterface): Flow<WatchDayResponse?> =
         keptStream("today", WatchDayRequest.getDefaultInstance()) { planner.watchDay() }
 
-    private companion object {
+    companion object {
         /** The planner client ID of this screen's commands. */
-        const val CLIENT_ID = "android-today"
+        private const val CLIENT_ID = "android-today"
+
+        /** How long a task completed by a check tap stays while completed tasks are hidden (spec). */
+        const val GRACE_MS = 2_000L
+
+        /** Statuses the sheet sets with a note. */
+        private val NOTED = setOf(Status.FEEDBACK, Status.REVIEW, Status.FOLLOW_UP, Status.BLOCKED)
+
+        /** How long a delete's Undo is offered (spec). */
+        const val DELETE_MS = 8_000L
+
+        /** How long a "Couldn't save" notice shows. */
+        const val FAILED_MS = 4_000L
+
+        /** A short reason for a failed edit, for "Couldn't save: <reason>". */
+        internal fun reason(e: Throwable): String = when ((e as? ConnectException)?.code) {
+            Code.NOT_FOUND -> "the task was deleted elsewhere"
+            Code.FAILED_PRECONDITION -> "it no longer fits the plan"
+            Code.ALREADY_EXISTS -> "it already exists"
+            Code.INVALID_ARGUMENT -> "the planner refused it"
+            null -> "the planner couldn't be reached"
+            else -> "the planner couldn't save it"
+        }
     }
 }

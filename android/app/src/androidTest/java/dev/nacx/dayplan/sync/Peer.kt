@@ -48,6 +48,13 @@ object Peer {
     /** The titles of the peer replica's collapsed tasks for today. */
     fun collapsed(): List<String> = request("GET", "/collapsed").lines().filter { it.isNotBlank() }
 
+    /** The peer replica's tasks for today: title to (phase, priority), as the proto enum names. */
+    fun states(): Map<String, Pair<String, String>> =
+        request("GET", "/states").lines().filter { it.isNotBlank() }.associate { line ->
+            val (title, phase, priority) = line.split('\t')
+            title to (phase to priority)
+        }
+
     /** Adds a task titled [title] for today on the peer; it reaches the worker by the peer's sync. */
     fun add(title: String): String = request("POST", "/add?title=" + URLEncoder.encode(title, "UTF-8"))
 

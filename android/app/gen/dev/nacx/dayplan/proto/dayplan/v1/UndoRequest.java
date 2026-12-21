@@ -21,6 +21,7 @@ public  final class UndoRequest extends
   private UndoRequest() {
     clientId_ = "";
   }
+  private int bitField0_;
   public static final int CLIENT_ID_FIELD_NUMBER = 1;
   private java.lang.String clientId_;
   /**
@@ -86,6 +87,80 @@ public  final class UndoRequest extends
     checkByteStringIsUtf8(value);
     clientId_ = value.toStringUtf8();
 
+  }
+
+  public static final int STEP_REVISION_FIELD_NUMBER = 2;
+  private long stepRevision_;
+  /**
+   * <pre>
+   * Revision of the step to undo: the revision returned by the command that recorded it, by the
+   * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+   * that restored it. When set, only that step is undone: if the client's most recent step has
+   * another revision (a later command, or the step was dropped because a synced change touched
+   * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+   * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+   * delete) without reverting anything else.
+   * </pre>
+   *
+   * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+   * @return Whether the stepRevision field is set.
+   */
+  @java.lang.Override
+  public boolean hasStepRevision() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * Revision of the step to undo: the revision returned by the command that recorded it, by the
+   * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+   * that restored it. When set, only that step is undone: if the client's most recent step has
+   * another revision (a later command, or the step was dropped because a synced change touched
+   * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+   * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+   * delete) without reverting anything else.
+   * </pre>
+   *
+   * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+   * @return The stepRevision.
+   */
+  @java.lang.Override
+  public long getStepRevision() {
+    return stepRevision_;
+  }
+  /**
+   * <pre>
+   * Revision of the step to undo: the revision returned by the command that recorded it, by the
+   * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+   * that restored it. When set, only that step is undone: if the client's most recent step has
+   * another revision (a later command, or the step was dropped because a synced change touched
+   * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+   * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+   * delete) without reverting anything else.
+   * </pre>
+   *
+   * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+   * @param value The stepRevision to set.
+   */
+  private void setStepRevision(long value) {
+    bitField0_ |= 0x00000001;
+    stepRevision_ = value;
+  }
+  /**
+   * <pre>
+   * Revision of the step to undo: the revision returned by the command that recorded it, by the
+   * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+   * that restored it. When set, only that step is undone: if the client's most recent step has
+   * another revision (a later command, or the step was dropped because a synced change touched
+   * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+   * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+   * delete) without reverting anything else.
+   * </pre>
+   *
+   * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+   */
+  private void clearStepRevision() {
+    bitField0_ = (bitField0_ & ~0x00000001);
+    stepRevision_ = 0L;
   }
 
   public static dev.nacx.dayplan.proto.dayplan.v1.UndoRequest parseFrom(
@@ -258,6 +333,82 @@ public  final class UndoRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Revision of the step to undo: the revision returned by the command that recorded it, by the
+     * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+     * that restored it. When set, only that step is undone: if the client's most recent step has
+     * another revision (a later command, or the step was dropped because a synced change touched
+     * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+     * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+     * delete) without reverting anything else.
+     * </pre>
+     *
+     * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+     * @return Whether the stepRevision field is set.
+     */
+    @java.lang.Override
+    public boolean hasStepRevision() {
+      return instance.hasStepRevision();
+    }
+    /**
+     * <pre>
+     * Revision of the step to undo: the revision returned by the command that recorded it, by the
+     * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+     * that restored it. When set, only that step is undone: if the client's most recent step has
+     * another revision (a later command, or the step was dropped because a synced change touched
+     * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+     * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+     * delete) without reverting anything else.
+     * </pre>
+     *
+     * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+     * @return The stepRevision.
+     */
+    @java.lang.Override
+    public long getStepRevision() {
+      return instance.getStepRevision();
+    }
+    /**
+     * <pre>
+     * Revision of the step to undo: the revision returned by the command that recorded it, by the
+     * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+     * that restored it. When set, only that step is undone: if the client's most recent step has
+     * another revision (a later command, or the step was dropped because a synced change touched
+     * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+     * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+     * delete) without reverting anything else.
+     * </pre>
+     *
+     * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+     * @param value The stepRevision to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStepRevision(long value) {
+      copyOnWrite();
+      instance.setStepRevision(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Revision of the step to undo: the revision returned by the command that recorded it, by the
+     * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+     * that restored it. When set, only that step is undone: if the client's most recent step has
+     * another revision (a later command, or the step was dropped because a synced change touched
+     * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+     * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+     * delete) without reverting anything else.
+     * </pre>
+     *
+     * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearStepRevision() {
+      copyOnWrite();
+      instance.clearStepRevision();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:dayplan.v1.UndoRequest)
   }
   @java.lang.Override
@@ -274,10 +425,13 @@ public  final class UndoRequest extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "clientId_",
+            "stepRevision_",
           };
           java.lang.String info =
-              "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0000\u0000\u0001\u0208";
+              "\u0000\u0002\u0000\u0001\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u0208\u0002\u1003" +
+              "\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

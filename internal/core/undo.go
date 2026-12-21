@@ -56,6 +56,9 @@ type step struct {
 	session string    // edit or move session of an update or move; "" for every other intent
 	kind    stepKind  // the intent, for coalescing
 	taskID  domain.ID // the task the step changes, for coalescing
+	// revision is the commit revision of the step's command (or of the latest command merged into
+	// it, or of the Redo that restored it), for UndoAt; stamped by apply and Redo.
+	revision uint64
 }
 
 // change returns the step of one task going from before to after (nil = absent).

@@ -86,4 +86,30 @@
     <string name="sync_scan_point">Point at the QR code on your Mac</string>
     <string name="sync_camera_denied">The camera isn\'t available. Paste the link shown under the QR code instead.</string>
     <string name="sync_camera_settings">Open settings</string>
+    <string name="check_start">Start</string>
+    <string name="check_complete">Complete</string>
+    <string name="check_reopen">Reopen</string>
+    <string name="deleted">Deleted “%s”</string>
+    <plurals name="deleted_with_subtasks">
+        <item quantity="one">Deleted “%1$s” and %2$d subtask</item>
+        <item quantity="other">Deleted “%1$s” and %2$d subtasks</item>
+    </plurals>
+    <string name="undo">Undo</string>
+    <string name="cant_undo">Can\'t undo: changed on another device</string>
+    <string name="couldnt_save">Couldn\'t save: %s</string>
+    <string name="edit_task">Edit task</string>
+    <string name="sheet_status">Status</string>
+    <string name="sheet_priority">Priority</string>
+    <string name="sheet_priority_none">None</string>
+    <string name="sheet_priority_low">Low</string>
+    <string name="sheet_priority_medium">Medium</string>
+    <string name="sheet_priority_high">High</string>
+    <string name="sheet_delete">Delete</string>
+    <string name="note_blocked">What is it blocked on?</string>
+    <string name="note_other">Note</string>
+    <string name="note_set">Set %s</string>
+    <string name="new_task">New task</string>
+    <string name="add_task">Add</string>
+    <string name="added">Added %s</string>
+    <string name="dismiss">Dismiss</string>
 </resources>

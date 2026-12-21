@@ -285,3 +285,26 @@ In the list, `Alt+↑` / `Alt+↓` keeps a subtask within its parent: it moves a
 stops (with a nudge) at the first and last. A parent moves as one block with its subtasks.
 
 Moving a task to another day is a drag for now: the keyboard path comes with scheduling.
+
+## Android Today editing
+
+The phone's Today screen (android-today's "Desk list") is edited in place (ADR 0041), with
+Material's stock parts so it reads as an Android app:
+
+- **New task.** A "New task" bar is docked at the bottom, above the keyboard: a faint plus, the
+  field, and a send arrow while it has text. Done adds a top-level task at the end of today and
+  keeps the keyboard up for the next one. Titles are capped at 1,000 characters.
+- **Status check.** A tap on a row's check (a 48 dp target) cycles it as a desktop click does:
+  To do → In progress → Done, Done → the status it was completed from, a waiting status or
+  Blocked → In progress. With completed tasks hidden, a task just ticked stays for 2 s, and a
+  second tap takes it back.
+- **Action sheet.** A tap or a long-press elsewhere on a row opens a bottom sheet: the title, the
+  seven statuses (glyph, name, a tick on the current one; a waiting status or Blocked first shows
+  an optional note line, pre-filled), a segmented None / Low / Medium / High priority for top-level
+  tasks, and a red Delete row at the end. A choice closes it; back, a tap outside or a swipe down
+  closes it with nothing changed.
+- **Snackbar.** Material's dark bar, above the entry bar, for deletes only ("Deleted “X” and 2
+  subtasks", Undo, 8 s, ended by the next edit or leaving the app) and for failures ("Couldn't
+  save: …", "Can't undo: changed on another device"). With TalkBack on, a notice stays until it is
+  dismissed.
+

@@ -24,7 +24,9 @@ import dev.nacx.dayplan.proto.dayplan.v1.Task
 import dev.nacx.dayplan.proto.dayplan.v1.TaskLink
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -54,15 +56,15 @@ class TodayRowsTest {
     @Test
     fun completedTasksAreHiddenUnlessShown() {
         val v = view(day(task("a")), day(task("d", Phase.PHASE_DONE)), parent)
-        assertEquals(listOf("a", "p", "s2", "s3"), rows(v, false, emptyMap(), now, zone).map { it.id })
-        assertEquals(listOf("a", "d", "p", "s1", "s2", "s3"), rows(v, true, emptyMap(), now, zone).map { it.id })
+        assertEquals(listOf("a", "p", "s2", "s3"), rows(v, false, emptySet(), now, zone).map { it.id })
+        assertEquals(listOf("a", "d", "p", "s1", "s2", "s3"), rows(v, true, emptySet(), now, zone).map { it.id })
     }
 
     @Test
     fun progressCountsEverySubtaskWhateverIsShown() {
-        val p = rows(view(parent), false, emptyMap(), now, zone).first()
+        val p = rows(view(parent), false, emptySet(), now, zone).first()
         assertEquals(Progress(done = 1, total = 3, expanded = true), p.progress)
-        val sub = rows(view(parent), false, emptyMap(), now, zone)[1]
+        val sub = rows(view(parent), false, emptySet(), now, zone)[1]
         assertEquals(1, sub.depth)
         assertNull(sub.progress)
     }
@@ -70,10 +72,10 @@ class TodayRowsTest {
     @Test
     fun collapseFollowsTheStoredStateUnlessOverridden() {
         val collapsed = view(day(task("p") { collapsed = true }, task("s")))
-        assertEquals(listOf("p"), rows(collapsed, false, emptyMap(), now, zone).map { it.id })
-        assertEquals(false, rows(collapsed, false, emptyMap(), now, zone)[0].progress?.expanded)
-        assertEquals(listOf("p", "s"), rows(collapsed, false, mapOf("p" to false), now, zone).map { it.id })
-        assertEquals(listOf("p"), rows(view(parent), false, mapOf("p" to true), now, zone).map { it.id })
+        assertEquals(listOf("p"), rows(collapsed, false, emptySet(), now, zone).map { it.id })
+        assertEquals(false, rows(collapsed, false, emptySet(), now, zone)[0].progress?.expanded)
+        assertEquals(listOf("p", "s"), rows(predict(collapsed, listOf(Edit.Collapse("p", false))), false, emptySet(), now, zone).map { it.id })
+        assertEquals(listOf("p"), rows(predict(view(parent), listOf(Edit.Collapse("p", true))), false, emptySet(), now, zone).map { it.id })
     }
 
     @Test
@@ -85,7 +87,7 @@ class TodayRowsTest {
             day(task("l") { addLinks(link) }) { hasNotes = true },
             day(task("u", Phase.PHASE_UNSPECIFIED)),
         )
-        val r = rows(v, false, emptyMap(), now, zone)
+        val r = rows(v, false, emptySet(), now, zone)
         assertEquals(listOf(Status.REVIEW, Status.TODO, Status.TODO, Status.TODO), r.map { it.status })
         assertEquals(Priority.HIGH, r[0].priority)
         assertEquals(Priority.NONE, r[1].priority)
@@ -104,7 +106,7 @@ class TodayRowsTest {
             day(task("o") { seriesId = "s1" }, task("c") { seriesId = "s1" }),
             day(task("stopped") { seriesId = "gone" }),
         ) { addSeries(Series.newBuilder().setId("s1").setRecurrence(daily)) }
-        val r = rows(v, false, emptyMap(), now, zone)
+        val r = rows(v, false, emptySet(), now, zone)
         assertEquals(listOf("daily", null, null), r.map { it.cadence })
     }
 
@@ -118,9 +120,25 @@ class TodayRowsTest {
             day(task("tomorrow") { setRemindAt(ts(9, 0, d = 2)) }),
             day(task("none")),
         )
-        val r = rows(v, false, emptyMap(), now, zone)
+        val r = rows(v, false, emptySet(), now, zone)
         assertEquals(listOf(true, false, false), r.take(3).map { it.reminder?.soon })
         assertEquals("14:50", r[0].reminder?.label)
         assertNull(r[3].reminder)
+    }
+
+    @Test
+    fun theCacheRebuildsOnlyEditedRows() {
+        val v = view(day(task("a")), day(task("b")))
+        val cache = RowCache()
+        cache.reset(v, now, zone)
+        val first = rows(v, false, emptySet(), now, zone, cache)
+        val edited = predict(v, listOf(Edit.SetPriority("b", Priority.HIGH)))
+        val second = rows(edited, false, emptySet(), now, zone, cache)
+        assertSame(first[0], second[0]) // "a" untouched: the same row
+        assertEquals(Priority.HIGH, second[1].priority)
+        // Another minute (or a new core view) starts over.
+        val later = now.plusSeconds(60)
+        cache.reset(v, later, zone)
+        assertNotSame(first[0], rows(v, false, emptySet(), later, zone, cache)[0])
     }
 }

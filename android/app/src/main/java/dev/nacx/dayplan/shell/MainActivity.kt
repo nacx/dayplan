@@ -20,12 +20,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,14 +41,15 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.nacx.dayplan.DayplanApp
 import dev.nacx.dayplan.sync.CameraDenied
 import dev.nacx.dayplan.sync.Pairing
-import dev.nacx.dayplan.sync.QrScanner
 import dev.nacx.dayplan.sync.PasteLink
+import dev.nacx.dayplan.sync.QrScanner
 import dev.nacx.dayplan.sync.SyncActions
 import dev.nacx.dayplan.sync.SyncEntry
 import dev.nacx.dayplan.sync.SyncScreen
 import dev.nacx.dayplan.sync.SyncViewModel
 import dev.nacx.dayplan.sync.hasLanAccess
 import dev.nacx.dayplan.sync.needsLanRequest
+import dev.nacx.dayplan.today.EditActions
 import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
 import dev.nacx.dayplan.ui.theme.DayplanTheme
@@ -64,6 +66,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The Today screen's edit intents. */
+    private val edits by lazy {
+        EditActions(
+            tapCheck = today::tapCheck,
+            add = today::add,
+            setStatus = today::setStatus,
+            setPriority = today::setPriority,
+            delete = today::delete,
+            undoDelete = today::undoDelete,
+            dismissNotice = today::dismissNotice,
+            background = today::onBackground,
+            restoreTitle = today.restoreTitle,
+        )
+    }
+
     private val sync: SyncViewModel by viewModels {
         viewModelFactory {
             initializer { SyncViewModel((application as DayplanApp).core) }
@@ -77,6 +94,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) take(intent)
         enableEdgeToEdge()
+        // Notices stay until dismissed while TalkBack is on, and honour a longer timeout the user
+        // chose (spec: Accessibility).
+        today.noticeTimeout = { ms ->
+            val am = getSystemService(AccessibilityManager::class.java)
+            when {
+                am == null -> ms
+                am.isTouchExplorationEnabled -> Long.MAX_VALUE
+                // getRecommendedTimeoutMillis exists from Android 10; before it, the notice's own time.
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> ms
+                else -> am.getRecommendedTimeoutMillis(
+                    ms.toInt(),
+                    AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS,
+                ).toLong()
+            }
+        }
         // Retries a failed open: a cached process doesn't run Application.onCreate again.
         (application as DayplanApp).core.ensureOpen()
         setContent {
@@ -103,6 +135,7 @@ class MainActivity : ComponentActivity() {
                             today::toggleCollapsed,
                             today::toggleShowCompleted,
                             syncEntry = entry?.let { e -> { SyncEntry(e, onClick = { screen = Screen.SYNC }) } },
+                            actions = edits,
                         )
                     }
                     Screen.SYNC -> {

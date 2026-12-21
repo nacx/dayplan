@@ -794,3 +794,23 @@ func (w *DayWatcher) Next(t testing.TB) *dayplanv1.WatchDayResponse {
 	}
 	return w.stream.Msg()
 }
+
+// UndoAtErr calls Undo for client with step_revision set to revision (undo only the step committed
+// at that revision), returning the error as is.
+func UndoAtErr(c dayplanv1connect.PlannerServiceClient, client string, revision uint64) (*dayplanv1.UndoResponse, error) {
+	res, err := c.Undo(context.Background(), connect.NewRequest(&dayplanv1.UndoRequest{ClientId: client, StepRevision: proto.Uint64(revision)}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg, nil
+}
+
+// UndoAt calls Undo for client with step_revision set to revision, failing the test on an error.
+func UndoAt(t testing.TB, c dayplanv1connect.PlannerServiceClient, client string, revision uint64) *dayplanv1.UndoResponse {
+	t.Helper()
+	res, err := UndoAtErr(c, client, revision)
+	if err != nil {
+		t.Fatalf("Undo(%s, step_revision %d): %v", client, revision, err)
+	}
+	return res
+}

@@ -93,6 +93,9 @@ func TestPeer(t *testing.T) {
 	if got := get(t, http.MethodGet, ctl.URL+"/tasks"); got != "From the peer" {
 		t.Errorf("/tasks = %q", got)
 	}
+	if got := get(t, http.MethodGet, ctl.URL+"/states"); got != "From the peer\tPHASE_TODO\tPRIORITY_UNSPECIFIED" {
+		t.Errorf("/states = %q", got)
+	}
 
 	if n := get(t, http.MethodPost, ctl.URL+"/clear"); n != "1" {
 		t.Errorf("/clear deleted %s tasks, want 1", n)

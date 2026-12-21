@@ -17,6 +17,7 @@ package dev.nacx.dayplan.today
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,17 +37,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,10 +65,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -67,8 +78,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -79,11 +94,42 @@ object TodayTags {
     const val REASON = "failure-reason"
     const val RETRY = "failure-retry"
     const val LIST = "today-list"
+    const val ENTRY = "entry"
+    const val SEND = "entry-send"
+    const val SHEET = "sheet"
+    const val SHEET_DELETE = "sheet-delete"
+    const val NOTE_FIELD = "sheet-note"
+    const val NOTE_SET = "sheet-note-set"
+    const val SNACKBAR = "snackbar"
+    const val UNDO = "snackbar-undo"
+
+    /** A row's status check. */
+    fun check(id: String) = "check-$id"
+
+    /** The sheet's row for [status]. */
+    fun sheetStatus(status: Status) = "sheet-status-${status.name}"
+
+    /** The sheet's button for [priority]. */
+    fun sheetPriority(priority: Priority) = "sheet-priority-${priority.name}"
 }
+
+/** What the Today screen's edit controls do: the view model's intents (android-editing). */
+class EditActions(
+    val tapCheck: (String) -> Unit = {},
+    val add: (String) -> Boolean = { false },
+    val setStatus: (String, Status, String?) -> Unit = { _, _, _ -> },
+    val setPriority: (String, Priority) -> Unit = { _, _ -> },
+    val delete: (String) -> Unit = {},
+    val undoDelete: () -> Unit = {},
+    val dismissNotice: () -> Unit = {},
+    val background: () -> Unit = {},
+    val restoreTitle: Flow<String> = emptyFlow(),
+)
 
 /**
  * The Today screen (design option A, "Desk list"): the date and the counts, then one card with a
- * row per task as on the desktop. Read-only but for the subtask chevron and the done toggle.
+ * row per task as on the desktop. A tap on a status check cycles the status; the snackbar shows
+ * notices (editing option A, "Docked bar").
  */
 @Composable
 fun TodayScreen(
@@ -91,9 +137,33 @@ fun TodayScreen(
     onToggleCollapsed: (String) -> Unit,
     onToggleShowCompleted: () -> Unit,
     syncEntry: (@Composable () -> Unit)? = null,
+    actions: EditActions = EditActions(),
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
+    // The entry bar's text; a failed add puts its title back when the bar is empty.
+    var entry by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(actions.restoreTitle) { actions.restoreTitle.collect { if (entry.isEmpty()) entry = it } }
+    // The last task added, for TalkBack's announcement.
+    var added by remember { mutableStateOf("") }
+    // Set by an add: the next list change scrolls the new row into view.
+    var reveal by remember { mutableStateOf(false) }
+    // Leaving the foreground ends the delete's Undo (spec).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { actions.background() }
+    // The task whose action sheet is open; it closes when the task leaves the list.
+    var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val sheetRow = (state as? TodayUiState.Ready)?.rows?.firstOrNull { it.id == sheetFor }
+    val gone = sheetFor != null && state is TodayUiState.Ready && sheetRow == null
+    LaunchedEffect(gone) { if (gone) sheetFor = null }
+    if (sheetRow != null) {
+        TaskSheet(
+            row = sheetRow,
+            onStatus = { s, note -> sheetFor = null; actions.setStatus(sheetRow.id, s, note) },
+            onPriority = { p -> sheetFor = null; actions.setPriority(sheetRow.id, p) },
+            onDelete = { sheetFor = null; actions.delete(sheetRow.id) },
+            onDismiss = { sheetFor = null },
+        )
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
             when (state) {
@@ -103,19 +173,73 @@ fun TodayScreen(
                 is TodayUiState.Starting -> Header(state.day, null, false, onToggleShowCompleted, null)
                 is TodayUiState.Ready -> {
                     Header(state.day, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry)
-                    if (state.rows.isEmpty() && state.omitted == 0) {
-                        Text(
-                            text = stringResource(R.string.nothing_today),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
-                        )
-                    } else {
-                        TaskList(state.rows, state.omitted, listState, onToggleCollapsed)
+                    // The list fills the room above the entry bar; the snackbar floats over its
+                    // bottom, just above the bar (editing option A).
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (state.rows.isEmpty() && state.omitted == 0) {
+                            Text(
+                                text = stringResource(R.string.nothing_today),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                            )
+                        } else {
+                            TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it })
+                        }
+                        state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
+                    }
+                    EntryBar(entry, { entry = it }, onSubmit = {
+                        val title = entry.trim()
+                        if (actions.add(entry)) {
+                            entry = ""
+                            reveal = true
+                            added = title
+                        }
+                    })
+                    // TalkBack hears "Added <title>" (a polite live region; announceForAccessibility
+                    // is deprecated).
+                    val addedText = if (added.isEmpty()) "" else stringResource(R.string.added, added)
+                    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = addedText })
+                    LaunchedEffect(state.rows.size) {
+                        if (reveal && state.rows.isNotEmpty()) listState.animateScrollToItem(state.rows.lastIndex)
+                        reveal = false
                     }
                 }
             }
         }
+    }
+}
+
+/** The snackbar (editing option A: Material's dark bar): a notice, with Undo after a delete. */
+@Composable
+private fun NoticeBar(notice: Notice, actions: EditActions, modifier: Modifier = Modifier) {
+    val dismissLabel = stringResource(R.string.dismiss)
+    val text = when (notice) {
+        is Notice.Deleted -> if (notice.subtasks > 0) {
+            pluralStringResource(R.plurals.deleted_with_subtasks, notice.subtasks, notice.title, notice.subtasks)
+        } else {
+            stringResource(R.string.deleted, notice.title)
+        }
+        Notice.CantUndo -> stringResource(R.string.cant_undo)
+        is Notice.Failed -> stringResource(R.string.couldnt_save, notice.reason)
+    }
+    Snackbar(
+        modifier = modifier.padding(12.dp).testTag(TodayTags.SNACKBAR).semantics {
+            liveRegion = LiveRegionMode.Polite
+            // Reachable with TalkBack, where the snackbar stays until dismissed.
+            customActions = listOf(CustomAccessibilityAction(dismissLabel) { actions.dismissNotice(); true })
+        },
+        action = if (notice is Notice.Deleted) {
+            {
+                TextButton(onClick = actions.undoDelete, modifier = Modifier.testTag(TodayTags.UNDO)) {
+                    Text(stringResource(R.string.undo))
+                }
+            }
+        } else {
+            null
+        },
+    ) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -192,10 +316,18 @@ private fun Header(
 }
 
 @Composable
-private fun TaskList(rows: List<RowUi>, omitted: Int, listState: LazyListState, onToggleCollapsed: (String) -> Unit) {
+private fun TaskList(
+    rows: List<RowUi>,
+    omitted: Int,
+    listState: LazyListState,
+    onToggleCollapsed: (String) -> Unit,
+    actions: EditActions,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     LazyColumn(
         state = listState,
-        modifier = Modifier
+        modifier = modifier
             .testTag(TodayTags.LIST)
             .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
             .clip(RoundedCornerShape(14.dp))
@@ -203,7 +335,7 @@ private fun TaskList(rows: List<RowUi>, omitted: Int, listState: LazyListState, 
     ) {
         itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-            TaskRow(row, onToggleCollapsed)
+            TaskRow(row, onToggleCollapsed, actions, onOpen)
         }
         if (omitted > 0) {
             item(key = "omitted") {
@@ -220,23 +352,30 @@ private fun TaskList(rows: List<RowUi>, omitted: Int, listState: LazyListState, 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit) {
+private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: EditActions, onOpen: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val extras = MaterialTheme.extras
     val done = row.status == Status.DONE
     val description = rowDescription(row)
+    val editLabel = stringResource(R.string.edit_task)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             // One TalkBack item per row: its texts (title, tag, note, cadence, reminder) and this
             // description of what the glyphs show. The chevron stays its own control.
             .semantics(mergeDescendants = true) { contentDescription = description }
+            // A tap or a long-press opens the task's action sheet (android-editing).
+            .combinedClickable(
+                onClickLabel = editLabel,
+                onLongClickLabel = editLabel,
+                onLongClick = { onOpen(row.id) },
+                onClick = { onOpen(row.id) },
+            )
             .defaultMinSize(minHeight = 52.dp)
-            .padding(start = if (row.depth == 0) 14.dp else 46.dp, end = 4.dp),
+            .padding(start = if (row.depth == 0) 0.dp else 32.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusCheck(row.status)
-        Spacer(Modifier.width(12.dp))
+        CheckButton(row) { actions.tapCheck(row.id) }
         if (row.depth == 0) {
             PriorityDot(row.priority)
             Spacer(Modifier.width(12.dp))
@@ -324,8 +463,32 @@ private fun Chevron(progress: Progress, onClick: () -> Unit) {
     }
 }
 
+/** The status check as a 48 dp control: a tap cycles the status (start, complete, reopen). */
 @Composable
-private fun StatusCheck(status: Status) {
+private fun CheckButton(row: RowUi, onClick: () -> Unit) {
+    val name = stringResource(statusName(row.status))
+    val label = stringResource(
+        when (row.status) {
+            Status.DOING -> R.string.check_complete
+            Status.DONE -> R.string.check_reopen
+            else -> R.string.check_start
+        },
+    )
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = label, role = Role.Checkbox, onClick = onClick)
+            .semantics { stateDescription = name }
+            .testTag(TodayTags.check(row.id)),
+        contentAlignment = Alignment.Center,
+    ) {
+        StatusCheck(row.status)
+    }
+}
+
+@Composable
+internal fun StatusCheck(status: Status) {
     val colors = MaterialTheme.colorScheme
     val extras = MaterialTheme.extras
     val shape = RoundedCornerShape(6.dp)
@@ -356,7 +519,7 @@ private fun StatusCheck(status: Status) {
 }
 
 @Composable
-private fun PriorityDot(priority: Priority) {
+internal fun PriorityDot(priority: Priority) {
     val extras = MaterialTheme.extras
     val dot = Modifier.size(9.dp)
     when (priority) {

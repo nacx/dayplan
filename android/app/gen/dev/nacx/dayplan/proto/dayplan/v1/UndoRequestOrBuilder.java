@@ -29,4 +29,35 @@ public interface UndoRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getClientIdBytes();
+
+  /**
+   * <pre>
+   * Revision of the step to undo: the revision returned by the command that recorded it, by the
+   * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+   * that restored it. When set, only that step is undone: if the client's most recent step has
+   * another revision (a later command, or the step was dropped because a synced change touched
+   * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+   * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+   * delete) without reverting anything else.
+   * </pre>
+   *
+   * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+   * @return Whether the stepRevision field is set.
+   */
+  boolean hasStepRevision();
+  /**
+   * <pre>
+   * Revision of the step to undo: the revision returned by the command that recorded it, by the
+   * latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+   * that restored it. When set, only that step is undone: if the client's most recent step has
+   * another revision (a later command, or the step was dropped because a synced change touched
+   * the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+   * most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+   * delete) without reverting anything else.
+   * </pre>
+   *
+   * <code>optional uint64 step_revision = 2 [json_name = "stepRevision", (.buf.validate.field) = { ... }</code>
+   * @return The stepRevision.
+   */
+  long getStepRevision();
 }

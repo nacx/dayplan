@@ -277,8 +277,12 @@ class TodayTest {
         showToday {
             compose.waitForRow("Alpha")
             compose.tapDone()
+            // The entry bar leaves less room: the last rows may be below the fold (settled at
+            // android-editing's build), so each row is scrolled into view before it is read.
+            compose.scrollToRow("Golf")
             compose.waitForRow("Golf")
             for ((title, phase) in rows) {
+                compose.scrollToRow(title)
                 val facts = facts(title, rows.keys)
                 val own = words.getValue(phase)
                 assertTrue("\"$title\" doesn't say its status \"$own\": $facts", mentions(facts.replace("follow up", "follow-up"), own))
@@ -287,6 +291,7 @@ class TodayTest {
                 val shownTags = compose.rowTexts(title, rows.keys).filter { it in tags.values }
                 assertEquals("\"$title\"'s tag", listOfNotNull(tags[phase]), shownTags)
             }
+            compose.scrollToRow("Charlie")
             assertEquals("the status note's lines", 1, compose.layoutOf(note.take(40)).lineCount)
         }
     }

@@ -819,12 +819,26 @@ func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, 
 // Undo implements Planner. It reverts the newest step of client's undo stack and moves it
 // onto the redo stack, sealing the history so the next step never coalesces into an older one.
 func (s *Service) Undo(ctx context.Context, client ClientID) (ChangeEvent, error) {
+	return s.undo(ctx, client, nil)
+}
+
+// UndoAt implements Planner: Undo, guarded by the newest step's commit revision.
+func (s *Service) UndoAt(ctx context.Context, client ClientID, revision uint64) (ChangeEvent, error) {
+	return s.undo(ctx, client, &revision)
+}
+
+// undo reverts client's newest step; with a guard, only when that step's revision is *guard
+// (ErrPrecondition otherwise, with nothing changed). See docs/adr/0041-android-editing-and-targeted-undo.md.
+func (s *Service) undo(ctx context.Context, client ClientID, guard *uint64) (ChangeEvent, error) {
 	if err := validClient(client); err != nil {
 		return ChangeEvent{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := s.history.get(client)
+	if guard != nil && (h == nil || len(h.undo) == 0 || h.undo[len(h.undo)-1].revision != *guard) {
+		return ChangeEvent{}, fmt.Errorf("%w: undo: no step at revision %d", ErrPrecondition, *guard)
+	}
 	if h == nil || len(h.undo) == 0 {
 		return ChangeEvent{Revision: s.revision}, nil
 	}
@@ -857,6 +871,7 @@ func (s *Service) Redo(ctx context.Context, client ClientID) (ChangeEvent, error
 		return ChangeEvent{}, fmt.Errorf("redo: %w", err)
 	}
 	h.redo = h.redo[:len(h.redo)-1]
+	st.revision = ev.Revision // UndoAt names a redone step by the redo's revision
 	h.undo = append(h.undo, st)
 	h.seal()
 	return ev, nil
@@ -1066,10 +1081,17 @@ func (s *Service) apply(ctx context.Context, client ClientID, st step, record bo
 	}
 	s.kickReminders()
 	s.notifyNext()
+	var h *history
 	if record {
-		s.history.getOrCreate(client).push(st)
+		h = s.history.getOrCreate(client)
+		h.push(st)
 	}
-	return s.announce(client, touched, rel0, m.Remove, changed, removed), nil
+	ev := s.announce(client, touched, rel0, m.Remove, changed, removed)
+	if h != nil {
+		// The step's commit revision, for UndoAt: a step merged into the top takes the newest.
+		h.undo[len(h.undo)-1].revision = ev.Revision
+	}
+	return ev, nil
 }
 
 // keys returns the keys of m as a set.

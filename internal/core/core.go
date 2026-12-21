@@ -109,6 +109,13 @@ type Planner interface {
 	// made a subtask, a series brought back while one of its tasks is a subtask, or a series
 	// whose open occurrence is deleted or a subtask) is ErrPrecondition and keeps the step.
 	Undo(ctx context.Context, client ClientID) (ChangeEvent, error)
+	// UndoAt reverts client's most recent undoable command like Undo, but only when that step
+	// was committed at revision: the Revision returned by the command that recorded it, by the
+	// latest command merged into it, or by the Redo that restored it. When client has no step, or
+	// its newest step has another revision (a later command, or the step was dropped by a remote
+	// change, ADR 0013 as amended by 0029), it returns ErrPrecondition and changes nothing. See
+	// docs/adr/0041-android-editing-and-targeted-undo.md.
+	UndoAt(ctx context.Context, client ClientID, revision uint64) (ChangeEvent, error)
 	// Redo re-applies the most recently undone command of client. With nothing to redo it
 	// returns ChangeEvent{Revision: <current>} and publishes nothing. It fails like Undo when the
 	// step no longer fits.

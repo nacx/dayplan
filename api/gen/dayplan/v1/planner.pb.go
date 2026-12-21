@@ -2529,7 +2529,15 @@ func (x *DeleteTaskResponse) GetSeries() []*Series {
 type UndoRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Client whose most recent command is undone.
-	ClientId      string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// Revision of the step to undo: the revision returned by the command that recorded it, by the
+	// latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+	// that restored it. When set, only that step is undone: if the client's most recent step has
+	// another revision (a later command, or the step was dropped because a synced change touched
+	// the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+	// most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+	// delete) without reverting anything else.
+	StepRevision  *uint64 `protobuf:"varint,2,opt,name=step_revision,json=stepRevision,proto3,oneof" json:"step_revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2569,6 +2577,13 @@ func (x *UndoRequest) GetClientId() string {
 		return x.ClientId
 	}
 	return ""
+}
+
+func (x *UndoRequest) GetStepRevision() uint64 {
+	if x != nil && x.StepRevision != nil {
+		return *x.StepRevision
+	}
+	return 0
 }
 
 // UndoResponse is the change applied by Undo.
@@ -5425,9 +5440,11 @@ const file_dayplan_v1_planner_proto_rawDesc = "" +
 	"\vremoved_ids\x18\x02 \x03(\tR\n" +
 	"removedIds\x12,\n" +
 	"\bupserted\x18\x03 \x03(\v2\x10.dayplan.v1.TaskR\bupserted\x12*\n" +
-	"\x06series\x18\x04 \x03(\v2\x12.dayplan.v1.SeriesR\x06series\"5\n" +
+	"\x06series\x18\x04 \x03(\v2\x12.dayplan.v1.SeriesR\x06series\"z\n" +
 	"\vUndoRequest\x12&\n" +
-	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\"\xd3\x01\n" +
+	"\tclient_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\bclientId\x121\n" +
+	"\rstep_revision\x18\x02 \x01(\x04B\a\xbaH\x042\x02 \x00H\x00R\fstepRevision\x88\x01\x01B\x10\n" +
+	"\x0e_step_revision\"\xd3\x01\n" +
 	"\fUndoResponse\x12,\n" +
 	"\bupserted\x18\x01 \x03(\v2\x10.dayplan.v1.TaskR\bupserted\x12\x1f\n" +
 	"\vremoved_ids\x18\x02 \x03(\tR\n" +
@@ -5931,6 +5948,7 @@ func file_dayplan_v1_planner_proto_init() {
 	file_dayplan_v1_planner_proto_msgTypes[20].OneofWrappers = []any{}
 	file_dayplan_v1_planner_proto_msgTypes[22].OneofWrappers = []any{}
 	file_dayplan_v1_planner_proto_msgTypes[24].OneofWrappers = []any{}
+	file_dayplan_v1_planner_proto_msgTypes[28].OneofWrappers = []any{}
 	file_dayplan_v1_planner_proto_msgTypes[53].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
