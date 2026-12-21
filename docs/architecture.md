@@ -110,7 +110,10 @@ Each seam has one implementation today; the interface exists because a second is
   the same path as any command. Deletes are soft (`deleted_at`), so undoing one is an upsert.
   Consecutive steps of one kind on one task coalesce (an edit session, a run of priority changes)
   until another step, an undo or a redo ends the run. Reminder steps record the reminder of each
-  task they touched (ADR 0024); only `SetReminder` and `ClearReminder` make them.
+  task they touched (ADR 0024); only `SetReminder` and `ClearReminder` make them. Each step also records
+  the revision it was committed at, so `UndoAt` (`UndoRequest.step_revision`) reverts only a named
+  step and fails with FAILED_PRECONDITION otherwise: the phone's delete snackbar undoes exactly
+  that delete (ADR 0041).
 - **Reminders** (ADR 0024). While something watches `WatchReminders` (the `notify` adapter,
   started with the app), the core sleeps until the next active reminder, capped at 30 s and woken
   by any change, then consumes every due one in a single unrecorded `apply` and streams it, marked
