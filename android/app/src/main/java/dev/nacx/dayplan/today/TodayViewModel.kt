@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -132,6 +133,36 @@ class TodayViewModel(
             }
         }
     }
+
+    /**
+     * Adds a top-level task titled [title] (trimmed, at most 1,000 characters) at the end of
+     * today. False when [title] is blank: nothing is added and the entry keeps its text.
+     */
+    fun add(title: String): Boolean = false
+
+    /** A tap on task [id]'s status check: To do or waiting → start, In progress → complete, Done → reopen. */
+    fun tapCheck(id: String) {}
+
+    /** Sets task [id]'s [status] from the sheet; [note] is the sheet's note for a waiting status or Blocked. */
+    fun setStatus(id: String, status: Status, note: String? = null) {}
+
+    /** Sets task [id]'s [priority]. */
+    fun setPriority(id: String, priority: Priority) {}
+
+    /** Deletes task [id] (and its subtasks), offering Undo. */
+    fun delete(id: String) {}
+
+    /** Undoes the delete the snackbar offers, and only that delete. */
+    fun undoDelete() {}
+
+    /** The snackbar went away (timeout or swipe): its Undo is no longer offered. */
+    fun dismissNotice() {}
+
+    /** The app left the foreground: the delete's Undo is no longer offered. */
+    fun onBackground() {}
+
+    /** Titles of failed adds, to put back in an empty entry bar. */
+    val restoreTitle: Flow<String> = emptyFlow()
 
     /** Shows or hides completed tasks, and stores the choice. */
     fun toggleShowCompleted() {

@@ -816,6 +816,11 @@ func (s *Service) DeleteTask(ctx context.Context, cmd DeleteTask) (ChangeEvent, 
 	return ev, nil
 }
 
+// UndoAt implements Planner.
+func (s *Service) UndoAt(_ context.Context, _ ClientID, _ uint64) (ChangeEvent, error) {
+	return ChangeEvent{}, fmt.Errorf("%w: undo at a revision is not implemented", ErrPrecondition)
+}
+
 // Undo implements Planner. It reverts the newest step of client's undo stack and moves it
 // onto the redo stack, sealing the history so the next step never coalesces into an older one.
 func (s *Service) Undo(ctx context.Context, client ClientID) (ChangeEvent, error) {

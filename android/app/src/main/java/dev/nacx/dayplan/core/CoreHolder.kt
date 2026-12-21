@@ -50,6 +50,9 @@ class CoreHolder(
     private var started = false
     private var openCount = 0
 
+    /** The process's edit writer: every screen's edits go through it, in order (ADR 0041). */
+    val writer: EditWriter = EditWriter(scope)
+
     /** The core's state; starts as [CoreState.Starting]. */
     val state: StateFlow<CoreState> get() = mutableState
 

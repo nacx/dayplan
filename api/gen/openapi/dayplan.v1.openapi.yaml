@@ -44,13 +44,16 @@ paths:
       summary: Undo
       description: |-
         Undo reverts the most recent undoable command of client_id. With nothing to undo it
-         succeeds, changes nothing and returns the unchanged revision.
-         Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-         reverted against the current state; FAILED_PRECONDITION when reverting it would create a
-         cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
-         parent since), when the series' open occurrence is no longer a live top-level task, or when
-         it would make a task of a repeating series a subtask (e.g. undoing a stop after another
-         client deleted the open occurrence). A failed undo keeps the step.
+         succeeds, changes nothing and returns the unchanged revision, unless step_revision is set:
+         then it undoes only the step that revision names, and fails otherwise.
+         Errors: INVALID_ARGUMENT; FAILED_PRECONDITION when step_revision is set and the client's
+         newest step doesn't have that revision (none, a later command, or dropped because a synced
+         change touched it), when reverting it would create a cycle of BLOCKED_BY links or break the
+         subtask rules (e.g. another client changed the parent since), when the series' open
+         occurrence is no longer a live top-level task, or when it would make a task of a repeating
+         series a subtask (e.g. undoing a stop after another client deleted the open occurrence);
+         ALREADY_EXISTS or NOT_FOUND when the step can no longer be reverted against the current
+         state. A failed undo keeps the step.
       operationId: dayplan.v1.PlannerService.Undo
       requestBody:
         content:
@@ -3731,6 +3734,21 @@ components:
           maxLength: 64
           minLength: 1
           description: Client whose most recent command is undone.
+        stepRevision:
+          type:
+            - string
+            - "null"
+          title: step_revision
+          format: int64
+          description: |
+            Revision of the step to undo: the revision returned by the command that recorded it, by the
+             latest command merged into that step (e.g. a run of SetPriority on one task), or by the Redo
+             that restored it. When set, only that step is undone: if the client's most recent step has
+             another revision (a later command, or the step was dropped because a synced change touched
+             the same task), nothing changes and the call fails with FAILED_PRECONDITION. Unset: undo the
+             most recent step, whatever it is. Lets a client offer "undo this" (e.g. a snackbar after a
+             delete) without reverting anything else.
+            uint64.gt = 0
       title: UndoRequest
       additionalProperties: false
       description: UndoRequest reverts the most recent undoable command of a client.

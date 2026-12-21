@@ -29,10 +29,24 @@ sealed interface TodayUiState {
         val showCompleted: Boolean,
         val rows: List<RowUi>,
         val omitted: Int,
+        /** The snackbar's notice: a delete with Undo, a failed undo or a failed edit; null for none. */
+        val notice: Notice? = null,
     ) : TodayUiState
 
     /** The core couldn't open. */
     data class Failed(val reason: String) : TodayUiState
+}
+
+/** What the snackbar says (spec: Delete and its Undo; Pending edits and failures). */
+sealed interface Notice {
+    /** A delete of [title] (with [subtasks] subtasks), with Undo. */
+    data class Deleted(val title: String, val subtasks: Int) : Notice
+
+    /** Undo found the delete changed elsewhere (or otherwise no longer undoable). */
+    data object CantUndo : Notice
+
+    /** An edit the core rejected or that couldn't reach it, with a short [reason]. */
+    data class Failed(val reason: String) : Notice
 }
 
 /** The header counts over today's top-level tasks. */
@@ -60,6 +74,10 @@ data class RowUi(
     val reminder: ReminderUi?,
     /** Subtask progress and collapse; top-level parents only. */
     val progress: Progress?,
+    /** The parent of a subtask; null for a top-level task. */
+    val parentId: String? = null,
+    /** The status a check tap reopens a done task to; null unless done. */
+    val reopenStatus: Status? = null,
 )
 
 /** A parent's subtask progress over every subtask, and whether its subtasks are shown. */

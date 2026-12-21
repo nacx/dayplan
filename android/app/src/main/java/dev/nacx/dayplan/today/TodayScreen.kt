@@ -79,6 +79,23 @@ object TodayTags {
     const val REASON = "failure-reason"
     const val RETRY = "failure-retry"
     const val LIST = "today-list"
+    const val ENTRY = "entry"
+    const val SEND = "entry-send"
+    const val SHEET = "sheet"
+    const val SHEET_DELETE = "sheet-delete"
+    const val NOTE_FIELD = "sheet-note"
+    const val NOTE_SET = "sheet-note-set"
+    const val SNACKBAR = "snackbar"
+    const val UNDO = "snackbar-undo"
+
+    /** A row's status check. */
+    fun check(id: String) = "check-$id"
+
+    /** The sheet's row for [status]. */
+    fun sheetStatus(status: Status) = "sheet-status-${status.name}"
+
+    /** The sheet's button for [priority]. */
+    fun sheetPriority(priority: Priority) = "sheet-priority-${priority.name}"
 }
 
 /**

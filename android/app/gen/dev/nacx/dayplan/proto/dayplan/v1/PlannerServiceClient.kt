@@ -307,13 +307,16 @@ public class PlannerServiceClient(
 
   /**
    *  Undo reverts the most recent undoable command of client_id. With nothing to undo it
-   *  succeeds, changes nothing and returns the unchanged revision.
-   *  Errors: INVALID_ARGUMENT; ALREADY_EXISTS or NOT_FOUND when the step can no longer be
-   *  reverted against the current state; FAILED_PRECONDITION when reverting it would create a
-   *  cycle of BLOCKED_BY links or break the subtask rules (e.g. another client changed the
-   *  parent since), when the series' open occurrence is no longer a live top-level task, or when
-   *  it would make a task of a repeating series a subtask (e.g. undoing a stop after another
-   *  client deleted the open occurrence). A failed undo keeps the step.
+   *  succeeds, changes nothing and returns the unchanged revision, unless step_revision is set:
+   *  then it undoes only the step that revision names, and fails otherwise.
+   *  Errors: INVALID_ARGUMENT; FAILED_PRECONDITION when step_revision is set and the client's
+   *  newest step doesn't have that revision (none, a later command, or dropped because a synced
+   *  change touched it), when reverting it would create a cycle of BLOCKED_BY links or break the
+   *  subtask rules (e.g. another client changed the parent since), when the series' open
+   *  occurrence is no longer a live top-level task, or when it would make a task of a repeating
+   *  series a subtask (e.g. undoing a stop after another client deleted the open occurrence);
+   *  ALREADY_EXISTS or NOT_FOUND when the step can no longer be reverted against the current
+   *  state. A failed undo keeps the step.
    */
   override suspend fun undo(request: UndoRequest, headers: Headers): ResponseMessage<UndoResponse> = client.unary(
     request,
