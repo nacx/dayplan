@@ -185,13 +185,12 @@ fun TodayScreen(
         }
     }
     // Leaving the foreground ends the delete's Undo (spec).
-    // It also drops the entry bar's focus, so coming back never opens the keyboard by itself
-    // (android-alarms AC-15): it opens only when the user taps the field.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { actions.background() }
+    // Leaving the screen drops the entry bar's focus, so coming back never opens the keyboard by
+    // itself (android-alarms AC-15): it opens only when the user taps the field. On pause, not stop:
+    // the app switcher pauses the activity without always stopping it.
     val focus = LocalFocusManager.current
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        actions.background()
-        focus.clearFocus(force = true)
-    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { focus.clearFocus(force = true) }
     // The task whose action sheet is open; it closes when the task leaves the list.
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
     val sheetRow = (state as? TodayUiState.Ready)?.rows?.firstOrNull { it.id == sheetFor }
