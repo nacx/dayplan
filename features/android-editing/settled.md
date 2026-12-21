@@ -1,0 +1,10 @@
+- [spec] Size medium → lean spec format; mode lean; target `mobile`.
+- [spec] Row interactions: tapping the status check cycles To do → In progress → Done → back (desktop click parity); tapping (or long-pressing) the row opens an action sheet with all 7 statuses, priority, delete — user choice
+- [spec] Reorder deferred to feature 14 (drag) — user choice
+- [spec] No undo in this feature (user: "NO undo for now"); undo/redo on the phone deferred — user choice
+- [spec] Adding: a "New task" entry bar pinned at the bottom; Enter adds to the end of today and keeps the field open — user choice
+- [spec] Undo only for delete: a delete shows a snackbar with Undo; no snackbar or undo for any other edit (too noisy) — user choice (refines "no undo")
+- [spec] Rename deferred to feature 16 — user choice
+- [spec] Picking Blocked, Feedback, Review or Follow-up in the sheet offers an optional status note field (empty = none) — user choice
+- [spec] Entry bar adds top-level tasks with title only (no priority, no subtasks) — user choice
+- [spec] Approved with defaults: 2 s completion grace, 8 s delete snackbar, Undo targets only that delete (design may add API for it)
