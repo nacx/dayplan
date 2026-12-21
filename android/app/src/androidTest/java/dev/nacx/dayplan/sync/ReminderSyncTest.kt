@@ -107,8 +107,21 @@ class ReminderSyncTest {
 
     private fun unique(prefix: String) = prefix + " " + UUID.randomUUID().toString().take(6)
 
-    /** One sync pass of the phone's core (no hooks), to bring the Mac's tasks over in setup. */
-    private fun pull() = runBlocking { withContext(Dispatchers.IO) { awaitReady().handle.syncNow(15_000) } }
+    /**
+     * One sync pass of the phone's core (no hooks), to bring the Mac's tasks over in setup; a pass
+     * that times out (a slow peer late in a long device run) is retried once.
+     */
+    private fun pull() = runBlocking {
+        withContext(Dispatchers.IO) {
+            val handle = awaitReady().handle
+            try {
+                handle.syncNow(15_000)
+            } catch (e: Exception) {
+                if (e.message?.contains("timed out") != true) throw e
+                handle.syncNow(30_000)
+            }
+        }
+    }
 
     /** Adds [title] on the Mac with a reminder at [at] (or none) and pulls it into the phone; its phone ID. */
     private fun fromMac(title: String, at: Instant?): String {

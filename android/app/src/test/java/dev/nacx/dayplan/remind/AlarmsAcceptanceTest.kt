@@ -791,6 +791,27 @@ class AlarmsAcceptanceTest {
 
     // ---- AC-16: logs carry IDs and instants, never titles ----
 
+    // AC-16: a re-arm on boot, app update or exact-alarm access change writes a line naming its trigger, and no title.
+    @Test
+    fun ac16_theSystemReArmIsLogged() = runBlocking<Unit> {
+        LogLines.clear()
+        val secret = "Quarterly secret plan"
+        val later = minute().plus(3, ChronoUnit.HOURS)
+        val core = FakeCore(next = later)
+        val wakeUps = FakeWakeUps()
+        val notes = FakeNotifications()
+        val planner = ready(core).planner
+        for ((action, trigger) in listOf(
+            "android.intent.action.BOOT_COMPLETED" to "boot",
+            "android.intent.action.MY_PACKAGE_REPLACED" to "app updated",
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" to "exact-alarm access changed",
+        )) {
+            assertEquals(Arm.At(later, exact = true), rearmFor(action, Rearm(wakeUps, notes, clock), planner))
+            assertTrue("no line names the $trigger re-arm: ${LogLines.lines}", LogLines.lines.any { it.contains("re-arm: $trigger") })
+        }
+        assertTrue(LogLines.lines.none { it.contains(secret) })
+    }
+
     // AC-16: a wake-up that posts, a re-arm and a withdrawal write debug lines with the task ID and the armed instant, and no line contains a title.
     @Test
     fun ac16_logsWithoutTitles() = runBlocking<Unit> {
