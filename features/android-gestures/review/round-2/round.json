@@ -1,0 +1,35 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-gestures",
+  "range": "04cc4a10ef13a8316098cfcc890c2ae46d78af29..8470449bfa0800c3301a2a15ee95a441b32c700d",
+  "full_range": "72283e5021079127e4b32356bed095528949aacb..8470449bfa0800c3301a2a15ee95a441b32c700d",
+  "head": "8470449bfa0800c3301a2a15ee95a441b32c700d",
+  "stats": {
+    "files": 15,
+    "added": 99,
+    "deleted": 19,
+    "tier": "medium"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-gestures/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-gestures/review/round-2/diff.patch"
+}

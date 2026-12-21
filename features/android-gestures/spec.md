@@ -179,7 +179,7 @@ only today can be seen. The Mac does all of this with drag and drop, keys and tr
 - **AC-30** Speed
   Measured in-app on the benchmark build (AVD dayplan-spike, 10k tasks / ~500 rows today): Next/Previous day
   shows the new day's first rows ≤ 100 ms after the tap; a drop and a committed swipe show their result in
-  the next frame (≤ 16 ms from release to composed); a drag through ~500 rows with autoscroll ≤ 3% janky
+  the next frame (≤ 16.7 ms, one 60 Hz frame, from release to composed; amended at build); a drag through ~500 rows with autoscroll ≤ 3% janky
   frames. The same drag ≤ 1% on the Nord 4 is a human check at review.
 
 ## Edge cases & errors

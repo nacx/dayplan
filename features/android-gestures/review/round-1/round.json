@@ -1,0 +1,51 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-gestures",
+  "range": "72283e5021079127e4b32356bed095528949aacb..04cc4a10ef13a8316098cfcc890c2ae46d78af29",
+  "full_range": "72283e5021079127e4b32356bed095528949aacb..04cc4a10ef13a8316098cfcc890c2ae46d78af29",
+  "head": "04cc4a10ef13a8316098cfcc890c2ae46d78af29",
+  "stats": {
+    "files": 68,
+    "added": 11078,
+    "deleted": 250,
+    "tier": "large"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    ],
+    "security": [
+      "added code uses filepath.join"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "added code uses filepath.join"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-gestures/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-gestures/review/round-1/diff.patch"
+}

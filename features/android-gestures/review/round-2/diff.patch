@@ -1,0 +1,355 @@
+diff --git a/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/PlannerServiceClient.kt b/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/PlannerServiceClient.kt
+index 89cc26c..b66ac30 100644
+--- a/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/PlannerServiceClient.kt
++++ b/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/PlannerServiceClient.kt
+@@ -438,7 +438,8 @@ public class PlannerServiceClient(
+    *  landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+    *  next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+    *  task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+-   *  among rows of its own other day keeps that day; a completed task never changes day; hidden
++   *  among rows of its own other day keeps that day; at the top level a completed task never
++   *  changes day (under a parent a task takes the parent's day); hidden
+    *  tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+    *  it lands right after above_task_id, else right before below_task_id, else last (no row named:
+    *  the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+diff --git a/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/PlannerServiceClientInterface.kt b/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/PlannerServiceClientInterface.kt
+index 08f029d..aeb7cb7 100644
+--- a/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/PlannerServiceClientInterface.kt
++++ b/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/PlannerServiceClientInterface.kt
+@@ -253,7 +253,8 @@ public interface PlannerServiceClientInterface {
+    *  landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+    *  next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+    *  task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+-   *  among rows of its own other day keeps that day; a completed task never changes day; hidden
++   *  among rows of its own other day keeps that day; at the top level a completed task never
++   *  changes day (under a parent a task takes the parent's day); hidden
+    *  tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+    *  it lands right after above_task_id, else right before below_task_id, else last (no row named:
+    *  the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/GesturesTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/GesturesTest.kt
+index e0a4c80..f9405f8 100644
+--- a/android/app/src/androidTest/java/dev/nacx/dayplan/today/GesturesTest.kt
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/GesturesTest.kt
+@@ -20,6 +20,8 @@ package dev.nacx.dayplan.today
+ import androidx.compose.ui.geometry.Offset
+ import androidx.compose.ui.test.hasTestTag
+ import androidx.compose.ui.test.junit4.createEmptyComposeRule
++import androidx.compose.ui.test.performSemanticsAction
++import androidx.compose.ui.semantics.SemanticsActions
+ import androidx.compose.ui.test.onRoot
+ import androidx.compose.ui.test.performTouchInput
+ import androidx.compose.ui.test.swipe
+@@ -38,6 +40,7 @@ import dev.nacx.dayplan.proto.dayplan.v1.Phase
+ import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
+ import dev.nacx.dayplan.remind.ReminderNote
+ import dev.nacx.dayplan.remind.SystemUi
++import dev.nacx.dayplan.sync.SyncTags
+ import dev.nacx.dayplan.remind.clearNotifications
+ import dev.nacx.dayplan.remind.finishActivities
+ import dev.nacx.dayplan.remind.grantNotifications
+@@ -283,6 +286,27 @@ class GesturesTest {
+         }
+     }
+ 
++    // AC-9 (review r1 PRAC-1): only a return to the foreground shows today; coming back from the
++    // Sync screen and a rotation (the activity recreated) keep the day shown.
++    @Test
++    fun ac9_syncAndRotationKeepTheDay() {
++        runBlocking { planner.addOn("Tomorrow one", 1); planner.add("Today one") }
++        showToday { scenario ->
++            compose.waitForRow("Today one")
++            compose.onNodeWithTagUnmerged(TodayTags.NEXT_DAY).performSemanticsAction(SemanticsActions.OnClick)
++            compose.waitForDay("tomorrow")
++            compose.waitUntil(10_000) { compose.hasTag(SyncTags.ENTRY) }
++            compose.onNodeWithTagUnmerged(SyncTags.ENTRY).performSemanticsAction(SemanticsActions.OnClick)
++            compose.waitUntil(10_000) { compose.hasTag(SyncTags.PAGE) }
++            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
++            compose.waitForDay("tomorrow")
++            compose.waitForRow("Tomorrow one")
++            scenario.recreate()
++            compose.waitForDay("tomorrow")
++            compose.waitForRow("Tomorrow one")
++        }
++    }
++
+     // AC-9: with tomorrow shown, a tap on a reminder notification of a task far down today shows
+     // today, scrolled to the task (as in android-alarms).
+     @Test
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt b/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
+index c810901..d567842 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
+@@ -109,6 +109,12 @@ class MainActivity : ComponentActivity() {
+     /** A tapped reminder's task, to scroll Today to (a hint: an unknown ID scrolls nowhere). */
+     private val revealTask = MutableStateFlow<String?>(null)
+ 
++    override fun onStop() {
++        super.onStop()
++        // A real trip to the background, not a rotation: Today goes back to today when it returns.
++        if (!isChangingConfigurations) today.onStopped()
++    }
++
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         if (savedInstanceState == null) take(intent)
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/Labels.kt b/android/app/src/main/java/dev/nacx/dayplan/today/Labels.kt
+index 233a0e1..15746f1 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/Labels.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/Labels.kt
+@@ -61,10 +61,10 @@ fun cadenceText(r: Recurrence): String? = when (r.cadenceCase) {
+ }
+ 
+ /**
+- * A reminder chip's label seen on [today]: "15:00" today, "Tue 09:00" in the next six days,
+- * "Dec 8, 09:00" otherwise (later, or a past day).
++ * The day header's label: "Today", "Yesterday", "Tomorrow", else the locale's short weekday and date
++ * ("Mon 22 Dec"). The header reads the three near days from string resources; these English words
++ * are their JVM-testable stand-ins.
+  */
+-/** The day header's label: "Today", "Yesterday", "Tomorrow", else the locale's short weekday and date ("Mon 22 Dec"). */
+ fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String = when (day) {
+     today -> "Today"
+     today.minusDays(1) -> "Yesterday"
+@@ -72,6 +72,10 @@ fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefaul
+     else -> "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} ${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.SHORT, locale)}"
+ }
+ 
++/**
++ * A reminder chip's label seen on [today]: "15:00" today, "Tue 09:00" in the next six days,
++ * "Dec 8, 09:00" otherwise (later, or a past day).
++ */
+ fun reminderLabel(at: Instant, today: LocalDate, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
+     val time = shortTime(at, zone)
+     val day = at.atZone(zone).toLocalDate()
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+index b56535a..9bb19c5 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+@@ -272,7 +272,7 @@ fun TodayScreen(
+                 // Core failed: only why, nothing else (the date would suggest a usable day).
+                 is TodayUiState.Failed -> Failed(state.reason)
+                 // Starting: the date alone, no spinner (tenet: never wait).
+-                is TodayUiState.Starting -> Header(state.day, LocalDate.now(), null, false, onToggleShowCompleted, null, actions)
++                is TodayUiState.Starting -> Header(state.day, state.today, null, false, onToggleShowCompleted, null, actions)
+                 is TodayUiState.Ready -> {
+                     Header(state.day, state.today, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
+                     state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
+@@ -415,7 +415,12 @@ private fun Header(
+             },
+         ) {
+             Text(
+-                text = dayLabel(day, today),
++                text = when (day) {
++                    today -> stringResource(R.string.today)
++                    today.minusDays(1) -> stringResource(R.string.yesterday)
++                    today.plusDays(1) -> stringResource(R.string.tomorrow)
++                    else -> dayLabel(day, today)
++                },
+                 fontSize = 26.sp,
+                 fontWeight = FontWeight.Medium,
+                 color = MaterialTheme.colorScheme.onBackground,
+@@ -813,7 +818,9 @@ private class SwipeState {
+ @Composable
+ private fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
+     val right = swipe.dx > 0
+-    val color = if (right) MaterialTheme.extras.syncOk else MaterialTheme.colorScheme.error
++    // On-colours from the theme: ≥ 4.5:1 in both themes (white on these fills isn't).
++    val color = if (right) MaterialTheme.extras.swipeDone else MaterialTheme.colorScheme.error
++    val onColor = if (right) MaterialTheme.extras.onSwipeDone else MaterialTheme.colorScheme.onError
+     val scale by animateFloatAsState(if (swipe.armed) 1.25f else 1f, label = "swipe-icon")
+     val label = stringResource(if (!right) R.string.delete_task else if (done) R.string.swipe_not_done else R.string.swipe_done)
+     val icon = if (!right) Glyphs.Trash else if (done) Glyphs.Reopen else Glyphs.Tick
+@@ -826,10 +833,10 @@ private fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier
+         verticalAlignment = Alignment.CenterVertically,
+     ) {
+         val content = @Composable {
+-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale })
++            Icon(icon, contentDescription = null, tint = onColor, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+         }
+         if (right) content()
+-        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp))
++        Text(label, color = onColor, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp))
+         if (!right) content()
+     }
+ }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayUiState.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayUiState.kt
+index f605f27..9fc0553 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayUiState.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayUiState.kt
+@@ -21,7 +21,7 @@ import java.time.LocalDate
+ /** What the Today screen shows. */
+ sealed interface TodayUiState {
+     /** The core is opening: the header date only, no list and no spinner. */
+-    data class Starting(val day: LocalDate) : TodayUiState
++    data class Starting(val day: LocalDate, val today: LocalDate = day) : TodayUiState
+ 
+     /** Today's view. [rows] empty reads "Nothing planned for today."; [omitted] > 0 ends the list with a line. */
+     data class Ready(
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+index 173f1a6..0511026 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+@@ -162,7 +162,7 @@ class TodayViewModel(
+     ) { core, view, shown, (edits, keep, said, reminderNote), now ->
+         when {
+             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
+-            view == null -> TodayUiState.Starting(shownDay.value ?: LocalDate.now(clock))
++            view == null -> LocalDate.now(clock).let { today -> TodayUiState.Starting(shownDay.value ?: today, today) }
+             else -> {
+                 rowCache.reset(view, now, clock.zone)
+                 TodayUiState.Ready(
+@@ -358,8 +358,23 @@ class TodayViewModel(
+         shownDay.value = null
+     }
+ 
+-    /** The app came back to the foreground: shows today (spec). */
+-    fun onForeground() = goToday()
++    /** The activity really stopped (not a configuration change): the next start is a return to the foreground. */
++    @Volatile private var stopped = false
++
++    /** The app left the foreground for real (the shell calls it from onStop unless the activity is changing configuration). */
++    fun onStopped() {
++        stopped = true
++    }
++
++    /**
++     * The Today screen started. Only a return to the foreground after a real stop shows today
++     * (spec); a rotation or coming back from the Sync screen replays the start and keeps the day.
++     */
++    fun onForeground() {
++        if (!stopped) return
++        stopped = false
++        goToday()
++    }
+ 
+     /**
+      * For a tapped reminder: shows today, waits for today's view, then gives the row index to
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/ui/theme/Color.kt b/android/app/src/main/java/dev/nacx/dayplan/ui/theme/Color.kt
+index 219b03b..26b308d 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/ui/theme/Color.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/ui/theme/Color.kt
+@@ -76,6 +76,9 @@ data class DayplanColors(
+     val syncOk: Color,
+     /** The in-place confirm's background (--error-bg). */
+     val errorBg: Color,
++    /** A row swiped right for Done: its layer, and the icon and label on it (phone only; ≥ 4.5:1 in both themes). */
++    val swipeDone: Color = syncOk,
++    val onSwipeDone: Color = Color.White,
+ )
+ 
+ /** The light extra colors (tokens.css `:root`). */
+@@ -90,6 +93,9 @@ val LightExtras = DayplanColors(
+     faint = Color(0xFFA1A1AA),
+     syncOk = Color(0xFF3F8F5A),
+     errorBg = Color(0x14C4322B),
++    // --sync-ok darkened so white text reads at 5.05:1 (white on --sync-ok is 3.97:1).
++    swipeDone = Color(0xFF2E7D4F),
++    onSwipeDone = Color(0xFFFFFFFF),
+ )
+ 
+ /** The dark extra colors (tokens.css `[data-theme="dark"]`). */
+@@ -104,4 +110,7 @@ val DarkExtras = DayplanColors(
+     faint = Color(0xFF55555C),
+     syncOk = Color(0xFF6CC08B),
+     errorBg = Color(0x1FFF6B61),
++    // Dark text on --sync-ok: 8.37:1.
++    swipeDone = Color(0xFF6CC08B),
++    onSwipeDone = Color(0xFF141416),
+ )
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index 67b74fa..cc4fbf5 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -24,6 +24,8 @@
+     <string name="nothing_today">Nothing planned for today.</string>
+     <string name="nothing_planned">Nothing planned.</string>
+     <string name="today">Today</string>
++    <string name="yesterday">Yesterday</string>
++    <string name="tomorrow">Tomorrow</string>
+     <string name="previous_day">Previous day</string>
+     <string name="next_day">Next day</string>
+     <string name="subtask_of">Subtask of %s</string>
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/today/GesturesAcceptanceTest.kt b/android/app/src/test/java/dev/nacx/dayplan/today/GesturesAcceptanceTest.kt
+index c0656b3..3650403 100644
+--- a/android/app/src/test/java/dev/nacx/dayplan/today/GesturesAcceptanceTest.kt
++++ b/android/app/src/test/java/dev/nacx/dayplan/today/GesturesAcceptanceTest.kt
+@@ -499,7 +499,13 @@ class GesturesAcceptanceTest {
+         onMain { vm.go(-1) }
+         vm.await("yesterday shown") { it.day == nov30 && it.ids() == listOf("Y") }
+ 
++        // A start without a real stop first (a rotation, back from Sync) keeps the day (review r1 PRAC-1).
+         onMain { vm.onForeground() }
++        kotlinx.coroutines.delay(300)
++        assertTrue("a replayed start left yesterday", (vm.state.value as? TodayUiState.Ready)?.day == nov30)
++
++        // The app went to the background (onStop, not a configuration change) and came back.
++        onMain { vm.onStopped(); vm.onForeground() }
+         val today = vm.await("today after the foreground") { it.day == dec1 && it.ids() == listOf("A") }
+         assertFalse("away after the foreground", today.away)
+     }
+diff --git a/api/dayplan/v1/planner.proto b/api/dayplan/v1/planner.proto
+index 040a455..370b704 100644
+--- a/api/dayplan/v1/planner.proto
++++ b/api/dayplan/v1/planner.proto
+@@ -297,7 +297,8 @@ service PlannerService {
+   // landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+   // next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+   // task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+-  // among rows of its own other day keeps that day; a completed task never changes day; hidden
++  // among rows of its own other day keeps that day; at the top level a completed task never
++  // changes day (under a parent a task takes the parent's day); hidden
+   // tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+   // it lands right after above_task_id, else right before below_task_id, else last (no row named:
+   // the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+diff --git a/api/gen/dayplan/v1/dayplanv1connect/planner.connect.go b/api/gen/dayplan/v1/dayplanv1connect/planner.connect.go
+index 108f7b3..3cc54da 100644
+--- a/api/gen/dayplan/v1/dayplanv1connect/planner.connect.go
++++ b/api/gen/dayplan/v1/dayplanv1connect/planner.connect.go
+@@ -294,7 +294,8 @@ type PlannerServiceClient interface {
+ 	// landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+ 	// next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+ 	// task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+-	// among rows of its own other day keeps that day; a completed task never changes day; hidden
++	// among rows of its own other day keeps that day; at the top level a completed task never
++	// changes day (under a parent a task takes the parent's day); hidden
+ 	// tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+ 	// it lands right after above_task_id, else right before below_task_id, else last (no row named:
+ 	// the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+@@ -955,7 +956,8 @@ type PlannerServiceHandler interface {
+ 	// landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+ 	// next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+ 	// task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+-	// among rows of its own other day keeps that day; a completed task never changes day; hidden
++	// among rows of its own other day keeps that day; at the top level a completed task never
++	// changes day (under a parent a task takes the parent's day); hidden
+ 	// tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+ 	// it lands right after above_task_id, else right before below_task_id, else last (no row named:
+ 	// the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+diff --git a/api/gen/openapi/dayplan.v1.openapi.yaml b/api/gen/openapi/dayplan.v1.openapi.yaml
+index 4bfd684..7daf479 100644
+--- a/api/gen/openapi/dayplan.v1.openapi.yaml
++++ b/api/gen/openapi/dayplan.v1.openapi.yaml
+@@ -882,7 +882,8 @@ paths:
+          landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+          next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+          task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+-         among rows of its own other day keeps that day; a completed task never changes day; hidden
++         among rows of its own other day keeps that day; at the top level a completed task never
++         changes day (under a parent a task takes the parent's day); hidden
+          tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+          it lands right after above_task_id, else right before below_task_id, else last (no row named:
+          the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+diff --git a/ui/src/gen/dayplan/v1/planner_pb.ts b/ui/src/gen/dayplan/v1/planner_pb.ts
+index ceae7b0..127922f 100644
+--- a/ui/src/gen/dayplan/v1/planner_pb.ts
++++ b/ui/src/gen/dayplan/v1/planner_pb.ts
+@@ -3437,7 +3437,8 @@ export const PlannerService: GenService<{
+    * landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+    * next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+    * task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+-   * among rows of its own other day keeps that day; a completed task never changes day; hidden
++   * among rows of its own other day keeps that day; at the top level a completed task never
++   * changes day (under a parent a task takes the parent's day); hidden
+    * tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+    * it lands right after above_task_id, else right before below_task_id, else last (no row named:
+    * the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in

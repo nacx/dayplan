@@ -213,7 +213,7 @@ The `order.test.ts` cases that already exist move into the file unchanged.
 | AC-2 | 3 |
 | AC-3 | 3 |
 | AC-4 | 3 |
-| AC-5 | 3 |
+| AC-5 | 3 (fixtures fixed, settled) |
 | AC-6 | 1 |
 | AC-7 | 1 |
 | AC-8 | 3 |
@@ -235,7 +235,10 @@ The `order.test.ts` cases that already exist move into the file unchanged.
 | AC-24 | 6 |
 | AC-25 | 6 |
 | AC-26 | 6 |
-| AC-27 | 4 (moves), 6 (status, delete) |
+| AC-27 | 4 (moves), 6 (status, delete; device green at 6) |
 | AC-28 | 7 |
 | AC-29 | 7 |
-| AC-30 | 7 (reported; Nord 4 human check) |
+| AC-30 | 7 (in-app ≤ 16.7 ms amended; drop guard 150 ms; Nord 4 human check) |
+
+
+All slices built: 0 786c6d5, tests 3b83133, 1 1b9e8aa, 2 49617c6, 3 5d7ec68, 4 15c8d01, 5 74e63d4, 6 595b08f, 7 92282f6, 8 04cc4a1. rowTargetAt landed in slice 4 (JVM tests needed it).
