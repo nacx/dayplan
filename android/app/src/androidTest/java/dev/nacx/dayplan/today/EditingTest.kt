@@ -456,6 +456,7 @@ class EditingTest {
             compose.waitForRow("Xray")
             compose.openSheet("Tango", known)
             compose.pickDelete()
+            compose.waitForSheetClosed() // a tap while its window animates out goes to the sheet
             compose.waitFor("the snackbar") { compose.snackbarShown() }
             val shownAt = System.nanoTime()
             Thread.sleep(6_000)
@@ -476,12 +477,14 @@ class EditingTest {
             compose.waitForRow("Xray")
             compose.openSheet("Tango", known)
             compose.pickDelete()
+            compose.waitForSheetClosed() // a tap while its window animates out goes to the sheet
             compose.waitFor("the snackbar") { compose.snackbarShown() }
             compose.tapCheck(x)
             compose.waitFor("the snackbar gone after another edit", timeoutMs = 2_000) { !compose.snackbarShown() }
 
             compose.openSheet("Uniform", known)
             compose.pickDelete()
+            compose.waitForSheetClosed() // a tap while its window animates out goes to the sheet
             compose.waitFor("the second snackbar") { compose.snackbarShown() }
             scenario.moveToState(Lifecycle.State.CREATED)
             Thread.sleep(1_000)
@@ -501,9 +504,11 @@ class EditingTest {
             compose.waitForRow("Xray")
             compose.openSheet("Tango", known)
             compose.pickDelete()
+            compose.waitForSheetClosed() // a tap while its window animates out goes to the sheet
             compose.waitFor("Tango's snackbar") { compose.snackbarText()?.contains("deleted \"tango\"") == true }
             compose.openSheet("Uniform", known)
             compose.pickDelete()
+            compose.waitForSheetClosed() // a tap while its window animates out goes to the sheet
             compose.waitFor("Uniform's snackbar") { compose.snackbarText()?.contains("deleted \"uniform\"") == true }
             assertFalse("Tango's snackbar still shows", compose.snackbarText().orEmpty().contains("tango"))
 
@@ -607,6 +612,7 @@ class EditingTest {
             compose.waitForSheetClosed()
             compose.openSheet("Charlie", known)
             compose.pickDelete()
+            compose.waitForSheetClosed() // a tap while its window animates out goes to the sheet
             compose.waitFor("the snackbar") { compose.snackbarShown() }
             compose.tapUndo()
             compose.waitForRow("Charlie")

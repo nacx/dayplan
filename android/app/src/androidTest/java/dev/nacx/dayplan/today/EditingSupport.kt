@@ -15,6 +15,7 @@
 package dev.nacx.dayplan.today
 
 import android.view.KeyEvent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -171,7 +173,11 @@ fun ComposeTestRule.snackbarText(): String? {
 fun ComposeTestRule.snackbarShown(): Boolean = hasTag(TodayTags.SNACKBAR)
 
 /** Taps the snackbar's Undo. */
-fun ComposeTestRule.tapUndo() = onNodeWithTagUnmerged(TodayTags.UNDO).performClick()
+/**
+ * Taps the snackbar's Undo through its click action: a touch can miss while the bar still moves
+ * with a closing keyboard (adjustResize).
+ */
+fun ComposeTestRule.tapUndo() = onNodeWithTagUnmerged(TodayTags.UNDO).performSemanticsAction(SemanticsActions.OnClick)
 
 /** The ID of the stored task titled [title], failing when there is none. */
 suspend fun PlannerServiceClientInterface.idOf(title: String): String =
