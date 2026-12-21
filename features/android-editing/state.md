@@ -6,7 +6,7 @@ size: medium
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: android-editing
 target: mobile
 base: 7b52c38bdc83b32c789a15dbcabe51ae68c9b007
@@ -22,3 +22,4 @@ updated: 2026-12-21
 - 2026-12-21 spec: gate approved → design
 - 2026-12-21 design: design.md written; option A chosen; arch critique (3 major, 5 minor) and API critique (1 blocking, 1 minor) all fixed
 - 2026-12-21 design: gate approved → plan
+- 2026-12-21 plan: gate approved (lean, 9 slices)
