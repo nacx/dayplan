@@ -200,6 +200,7 @@ class WakeRun(
     private fun post(r: DueReminder) {
         val day = if (r.hasDay()) LocalDate.of(r.day.year, r.day.month, r.day.day) else null
         notifications.post(ReminderNote(r.taskId, r.title, day, r.remindAt.toInstant(), r.late), clock.instant())
+        Log.d(LogcatSink.TAG, "reminder notification posted: ${r.taskId} at ${r.remindAt.toInstant()}${if (r.late) " (late)" else ""}")
     }
 
     private suspend fun rearmSafely(ready: CoreState.Ready, afterWake: Boolean): Arm = try {

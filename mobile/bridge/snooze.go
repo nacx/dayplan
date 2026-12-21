@@ -14,13 +14,35 @@
 
 package bridge
 
-import "errors"
+import (
+	"fmt"
+	"time"
+
+	"github.com/nacx/dayplan/internal/domain"
+)
+
+// snoozeChoices are the snooze actions' choices, as the phone's notification names them.
+var snoozeChoices = map[string]domain.Snooze{
+	"10m":      domain.SnoozeTenMinutes,
+	"1h":       domain.SnoozeOneHour,
+	"tomorrow": domain.SnoozeTomorrow,
+}
 
 // SnoozeAt returns the instant, in Unix milliseconds, that a reminder notification's snooze action
 // sets: domain.SnoozeAt from nowMillis, read in zone (an IANA name; empty or unknown falls back to
 // the process's local zone). choice is "10m", "1h" or "tomorrow"; anything else is an error. The
 // phone uses Go's rule rather than a copy because the instant is stored and synced
 // (docs/adr/0042-android-reminder-delivery.md).
-func SnoozeAt(_ string, _ int64, _ string) (int64, error) {
-	return 0, errors.New("not implemented")
+func SnoozeAt(choice string, nowMillis int64, zone string) (int64, error) {
+	s, ok := snoozeChoices[choice]
+	if !ok {
+		return 0, fmt.Errorf("unknown snooze choice %q", choice)
+	}
+	loc := time.Local
+	if zone != "" {
+		if l, err := time.LoadLocation(zone); err == nil {
+			loc = l
+		}
+	}
+	return domain.SnoozeAt(time.UnixMilli(nowMillis).In(loc), s).UnixMilli(), nil
 }

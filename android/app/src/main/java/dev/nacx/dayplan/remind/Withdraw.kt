@@ -21,6 +21,7 @@ import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.WatchChangesRequest
 import dev.nacx.dayplan.proto.dayplan.v1.WatchChangesResponse
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -44,7 +45,8 @@ fun withdrawFinished(change: WatchChangesResponse, notes: ReminderNotifications)
  */
 suspend fun <T> withdrawDuring(planner: PlannerServiceClientInterface, notes: ReminderNotifications, block: suspend () -> T): T = coroutineScope {
     val live = CompletableDeferred<Unit>()
-    val watch = launch {
+    // On its own dispatcher: a block that blocks its thread (a sync pass) must not starve it.
+    val watch = launch(Dispatchers.Default) {
         val stream = planner.watchChanges()
         try {
             stream.sendAndClose(WatchChangesRequest.getDefaultInstance())

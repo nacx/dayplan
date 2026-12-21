@@ -18,6 +18,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -75,10 +76,10 @@ class SystemNotifications(
             .setPublicVersion(public)
             .setContentIntent(openTask(note.taskId, note.day))
             .setAutoCancel(true)
+        for (s in Snooze.entries) n.addAction(0, context.getString(s.label()), snoozeIntent(note.taskId, s))
         if (text.isNotEmpty()) n.setContentText(text)
         try {
             manager.notify(note.taskId, ID, n.build())
-            Log.d(LogcatSink.TAG, "reminder notification posted: ${note.taskId}${if (note.late) " (late)" else ""}")
         } catch (e: SecurityException) {
             // The permission was revoked since enabled() was read.
             Log.w(LogcatSink.TAG, "reminder notification refused: ${note.taskId}: ${e.message}")
@@ -87,6 +88,20 @@ class SystemNotifications(
 
     override fun withdraw(taskId: String) {
         manager.cancel(taskId, ID)
+    }
+
+    /** A snooze action: an immutable broadcast to [SnoozeReceiver], one per task × choice. */
+    private fun snoozeIntent(taskId: String, s: Snooze): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        (taskId + s.action).hashCode(),
+        Intent(context, SnoozeReceiver::class.java).setAction(s.action).putExtra(SnoozeReceiver.EXTRA_TASK, taskId),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun Snooze.label(): Int = when (this) {
+        Snooze.TEN_MINUTES -> R.string.snooze_10m
+        Snooze.ONE_HOUR -> R.string.snooze_1h
+        Snooze.TOMORROW -> R.string.snooze_tomorrow
     }
 
     /** Creates the Reminders channel (a no-op once it exists; the user's changes to it are kept). */
