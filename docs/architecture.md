@@ -41,7 +41,7 @@ follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
 | `internal/synclink` | The pairing link (the QR code's content) and a hub's address list, shared by the app, `cmd/dayplan-sync` and the Android core | stdlib only |
 | `internal/adapter/mdns` | Advertises and finds workers through the system's mDNS responder (`dns_sd`, cgo, darwin only) and reads the Mac's names; `main` adapts it to the hub's and the sync control's ports | stdlib only |
 | `cmd/dayplan-sync` | The standalone sync worker: serves `internal/syncworker` over TLS, prints a setup link while no device is paired, and manages its devices from the command line | `syncworker`, `synclink` |
-| `mobile/bridge` | The Android composition root ([ADR 0028](adr/0028-android-shell.md), [0038](adr/0038-android-composition-and-build.md)), bound with gomobile into the app's AAR: sets the process time zone from the device's ([ADR 0039](adr/0039-android-day-views-and-zone.md)), wires the store, the core, the planner handler, the sync client (with `UseSyncer`) and the sync control with phone ports, and serves them through `Call`/`StartStream`; `StartSync`/`StopSync`/`SyncOnce`/`SyncNow` (one pass under a deadline, [ADR 0040](adr/0040-android-sync-triggers-and-discovery.md)), `ParseLink`, `Close`, and the Kotlin-implemented `LogSink` and `NsdDiscoverer` (the sync client's discovery) | everything `main.go` may import except Wails, `mdns`, `dockbadge`, `notify`, `apphttp`, `synchub` and `syncworker` |
+| `mobile/bridge` | The Android composition root ([ADR 0028](adr/0028-android-shell.md), [0038](adr/0038-android-composition-and-build.md)), bound with gomobile into the app's AAR: sets the process time zone from the device's ([ADR 0039](adr/0039-android-day-views-and-zone.md)), wires the store, the core, the planner handler, the sync client (with `UseSyncer`) and the sync control with phone ports, and serves them through `Call`/`StartStream`; `StartSync`/`StopSync`/`SyncOnce`/`SyncNow` (one pass under a deadline, [ADR 0040](adr/0040-android-sync-triggers-and-discovery.md)), `ParseLink`, `SnoozeAt` (Go's snooze rule for the phone's notification actions, [ADR 0042](adr/0042-android-reminder-delivery.md)), `Close`, and the Kotlin-implemented `LogSink` and `NsdDiscoverer` (the sync client's discovery) | everything `main.go` may import except Wails, `mdns`, `dockbadge`, `notify`, `apphttp`, `synchub` and `syncworker` |
 | `main.go` | Composition root of the desktop app: with `mobile/bridge`, the only place that wires implementations, and the only importer of Wails. Platform code beyond Wails' API lives beside it in package main (`bundle_darwin.go`; `appearance_darwin.go` sets the window's `NSAppearance`, [ADR 0027](adr/0027-theme-choice.md)); the only other cgo is the darwin-only `internal/adapter/mdns` ([ADR 0036](adr/0036-hub-mode-and-sync-control.md)) | everything |
 | `ui/` | Svelte 5 UI. Reaches the core only through `ui/src/lib/api/client.ts`, and sync only through `ui/src/lib/api/sync.ts` | generated TS in `ui/src/gen` |
 
@@ -83,7 +83,7 @@ Each seam has one implementation today; the interface exists because a second is
 | Core → consumers (derived value) | `Planner.WatchPendingCount` → latest pending count | streamed by `WatchPendingCount`; read by `dockbadge` | same |
 | Core → consumers (screen view) | `Planner.WatchDay` → the local day's view ([ADR 0039](adr/0039-android-day-views-and-zone.md)) | streamed by `WatchDay`; read by the Android Today screen | same |
 | Core → consumers (due reminders) | `Planner.WatchReminders` → `DueReminder` | streamed by `WatchReminders`; read by `notify` | same |
-| Core → consumers (derived value) | `Planner.WatchNextReminder` → the earliest active reminder | streamed by `WatchNextReminder` | Android's exact alarm (ADR 0031) |
+| Core → consumers (derived value) | `Planner.WatchNextReminder` → the earliest active reminder | streamed by `WatchNextReminder` | Android's one wake-up ([ADR 0042](adr/0042-android-reminder-delivery.md)) |
 | Core → sync client (late-reminder hold) | `core.Syncer` (`Paired`, `Attempt`), bound with `Service.UseSyncer` | `syncclient.Client` ([ADR 0037](adr/0037-late-reminder-hold.md)) | fakes in tests |
 | App → OS icon badge | `dockbadge.Badge` | Wails' dock service, in `main.go` | a Linux implementation, fakes in tests |
 | App → OS notifications | `notify.Notifier` | Wails' notifications service, in `main.go` (degrades to off without a bundle ID) | a Linux implementation, fakes in tests |
@@ -123,7 +123,11 @@ Each seam has one implementation today; the interface exists because a second is
   that started after it finishes, at most 10 s, then delivered, or dropped if the sync shows it
   was consumed, cleared, finished or moved elsewhere ([ADR 0037](adr/0037-late-reminder-hold.md)). The shell sends one notification per due reminder and withdraws it when
   the task is completed or deleted; a click shows the window and reveals the task; Snooze sets
-  the reminder again.
+  the reminder again. On Android ([ADR 0042](adr/0042-android-reminder-delivery.md)) no process
+  watches between reminders: one OS wake-up at `WatchNextReminder`'s instant runs a short receiver
+  that watches `WatchReminders` until nothing due remains, starts sync passes to release a hold,
+  posts the notifications, pushes the consumption and re-arms; snoozes go through the bridge's
+  `SnoozeAt` and `SetReminder`.
 - **Series beside tasks** (ADR 0022). A task carries only its `series_id`; the API sends each
   active series once as `series[]` beside the tasks of every snapshot page, response, undo/redo
   and change event, and a stop as `removed_series_ids[]`. A task repeats while its series is

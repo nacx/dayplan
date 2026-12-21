@@ -17,7 +17,9 @@
 
 **Status:** accepted (2026-12-19); refines [0031](0031-reminders-across-devices.md) (when a late
 reminder stops waiting), amends [0035](0035-sync-client.md) (the client's loop gains an attempt
-input) and [0016](0016-pending-count-and-background-lifetime.md) (a second latest-value stream)
+input) and [0016](0016-pending-count-and-background-lifetime.md) (a second latest-value stream); refined by
+[0042](0042-android-reminder-delivery.md): a phone without a running loop releases a hold with its own
+bounded sync passes
 
 **Context.** ADR 0031 holds a late reminder on a paired device "until the device has tried to sync
 once, for at most 10 seconds". The scheduler lives in the core, which may not import the sync
