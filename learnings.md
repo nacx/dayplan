@@ -316,3 +316,11 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Why: android-sync's spec asked for the permission "after pairing" (amended at design); review r1 UX-1 (Allow missing after a failed scan); slice 4 found CorePerfTest uncompiled; AC-27 flaked on an in-flight Watch; SEC-1; `make android-peer` first collided with the user's hub on 7443.
 - Applies to: spec, design, build, review
 - Source: features/android-sync (2026-12-20)
+
+## Wire perf helpers; check minSdk; cheap predictors cover structure; specs name how perf is measured <!-- confirmed: android-editing learn 2026-12-21 (branch: android-editing → mobile) -->
+- **Build/review:** a perf slice's done check greps that production calls its new helpers (caches, cheap predictors): their unit tests prove nothing about the hot path. Platform calls above `minSdk` 26 need an `SDK_INT` guard, and `make lint` doesn't run Android lint (NewApi): check each new platform call or run `:app:lintDebug`.
+- **Design/review:** a cheap single-entity predictor (`predictTask`) covers its container's structural edits (a parent's Restore or Delete brings back or hides its children), or falls back to the full prediction.
+- **Spec/design:** a perf AC names how it is measured (the Compose test API floors end-to-end timings at ~50 ms; frame budgets are timed in-app). A design that narrows a spec AC (priority shown for top-level tasks only) says so at the gate, not silently.
+- Why: android-editing r1 PRAC-1 (RowCache/predictTask committed unwired), r1 PRAC-2 (`getRecommendedTimeoutMillis`, API 29, would crash Android 8–9), r2 PRAC-1 (deferred), AC-22 re-negotiated at build (16 ms test vs ~50 ms floor), AC-8 subtask priority caught by the test writer.
+- Applies to: spec, design, build, review
+- Source: features/android-editing (2026-12-21)

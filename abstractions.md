@@ -137,6 +137,18 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 | `syncctl.WatchStatus` | `internal/adapter/syncctl` | Recomputes status every `DefaultStatusPoll` (1 s): long-lived subscribers pay a 1 s DB read while watching — subscribe only while visible/foreground |
 | `test/androidpeer` (`make android-peer`) / `Peer` | `test/androidpeer/main.go`, `android/.../androidTest/.../sync/Peer.kt` | Host test peer for instrumented sync tests: a worker at 10.0.2.2:7543 and a control API on :7544, **loopback only** (the user's dayplan hub owns 7443): `/link`, `/tasks`, `/collapsed`, `/add`, `/clear`, `/revoke`, `/hang`, `/resume`; `Peer.grantLocalNetwork()` on API 37 |
 
+## Android editing (Kotlin) <!-- confirmed: android-editing learn 2026-12-21 (branch: android-editing → mobile) -->
+
+| Name | Location | Use for |
+|------|----------|---------|
+| `Pending` / `Edit` | `android/.../today/Pending.kt` | Any screen's optimistic writes (ADR 0039, 0041): `add` → token, `settle(token, revision)`, `received(viewRevision)`, `drop(token)`; never one coroutine per tap |
+| `predict` / `predictTask` / `predictedNote` / `Status.toPhase` / `Priority.toProto` | `today/Predict.kt` | The Kotlin prediction mirror of the core's per-task rules; `predictTask` for a tap (it misses a subtask brought back by a pending parent Restore: fall back to `predict` when that matters) |
+| `RowCache` | `today/TodayRows.kt` | Reuse rows by `DayTask` identity between predictions; `reset(coreView, now, zone)` per state |
+| `EditWriter` | `android/.../core/EditWriter.kt`, `CoreHolder.writer` | The serial, process-scoped send queue for every edit |
+| `singleLine` / `MAX_TITLE` | `today/EntryBar.kt` | Clean title and note input with the core's `domain.LineBreaks`; truncate, then trim |
+| `UndoAt` / `harness.UndoAt`, `UndoAtErr` | `internal/core/planner.go`, `test/acceptance/harness/helpers.go` | Undo one named step (ADR 0041) |
+| Peer `GET /states`, `Peer.states()`; `today/EditingSupport.kt` | `test/androidpeer`, androidTest | Title/phase/priority per hub task; device helpers for the entry bar, checks, sheet and snackbar by `TodayTags` |
+
 ## Test helpers & fixtures
 
 | Name | Location | Use for |

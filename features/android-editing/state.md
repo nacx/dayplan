@@ -5,7 +5,7 @@ source: mobile roadmap feature 12; android-today non-goals
 size: medium
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-editing
 target: mobile
@@ -30,3 +30,4 @@ updated: 2026-12-21
 - 2026-12-21 build: e2e green; → review
 - 2026-12-21 review: r1 FIX (2 major: unwired perf helpers, API-29 call on minSdk 26; 1 minor fix; 6 deferred)
 - 2026-12-21 review: r2 DONE → learn
+- 2026-12-21 learn: promoted architecture/abstractions/conventions (overlay, undo guard, Compose/test rules, guard fields), project learnings (perf wiring, minSdk, predictors, perf AC measurement), global (no checkout for debug) → done
