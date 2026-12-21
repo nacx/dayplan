@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	"github.com/nacx/dayplan/internal/domain"
+	"github.com/nacx/dayplan/internal/testutil"
 )
 
 // dropFixtures are the shared drop cases (test/fixtures/drops.json, ADR 0043), read by the Mac's
@@ -162,4 +163,38 @@ func treeOrder(s *Service, names map[domain.ID]string) []string {
 		}
 	}
 	return out
+}
+
+// BenchmarkDropTask lands a drop among today's ~450 own tasks of 10k (the phone's perf data):
+// the landing rule reads the view's order and the day's full order on every drop.
+func BenchmarkDropTask(b *testing.B) {
+	ts := make([]domain.Task, 0, 10_000)
+	for i := range 10_000 {
+		t := domain.Task{ID: benchID(i), Rank: fmt.Sprintf("V%04dV", i)}
+		switch {
+		case i < 50:
+			t.Day = today.AddDays(-1 - i%10)
+		case i < 500:
+			t.Day = today
+		default:
+			t.Day = today.AddDays(1 + i%190)
+		}
+		ts = append(ts, t)
+	}
+	s, err := New(context.Background(), newMemStore(ts...), testutil.Fixed(now))
+	if err != nil {
+		b.Fatal(err)
+	}
+	ctx := context.Background()
+	b.ResetTimer()
+	for i := 0; b.Loop(); i++ {
+		// Alternate two tasks between the first two own rows, so every drop moves one.
+		a, c := benchID(100), benchID(101)
+		if i%2 == 1 {
+			a, c = c, a
+		}
+		if _, err := s.DropTask(ctx, DropTask{Client: "c1", ID: c, Day: today, Below: a}); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

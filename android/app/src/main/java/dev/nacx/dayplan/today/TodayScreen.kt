@@ -17,6 +17,8 @@ package dev.nacx.dayplan.today
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.SideEffect
+import android.animation.ValueAnimator
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -230,6 +232,8 @@ fun TodayScreen(
         lastDay = shownDay
         if (shownDay == null || from == null || shownDay == from) return@LaunchedEffect
         listState.scrollToItem(0)
+        // Animations off (Remove animations): no slide at all, not even its first frame (AC-29).
+        if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
         slide.snapTo(with(density) { (if (shownDay > from) SLIDE_DP else -SLIDE_DP).dp.toPx() })
         slide.animateTo(0f, tween(SLIDE_MS))
     }
@@ -528,7 +532,10 @@ private fun TaskList(
                     id == null || cancelled -> Unit
                     // A long-press released without moving opens the sheet, as before (AC-10).
                     !moved -> currentOpen(id)
-                    point != null -> currentActions.drop(id, point)
+                    point != null -> {
+                        EditTiming.released()
+                        currentActions.drop(id, point)
+                    }
                 }
             },
             onSwipe = { id, dx ->
@@ -543,6 +550,7 @@ private fun TaskList(
             onSwipeEnd = { id, dx, cancelled ->
                 // A committed swipe acts at once (its result shows the next frame); the row slides back.
                 if (!cancelled && abs(dx) > swipe.threshold) {
+                    EditTiming.released()
                     if (dx > 0) currentActions.toggleDone(id) else currentActions.delete(id)
                 }
                 scope.launch {
@@ -552,6 +560,14 @@ private fun TaskList(
                 }
             },
         )
+    }
+    // AC-30's in-app timing: a release's result is composed once the rows change (tests only).
+    val seenRows = remember { arrayOfNulls<List<RowUi>>(1) }
+    SideEffect {
+        if (seenRows[0] !== rows) {
+            seenRows[0] = rows
+            EditTiming.composed()
+        }
     }
     val lifted = drag.lifted
     // Autoscroll while the finger is near the list's top or bottom edge.

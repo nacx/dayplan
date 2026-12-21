@@ -438,14 +438,16 @@ class TodayViewModel(
 
     /** Deletes task [id] (and its subtasks) at once, offering Undo on the snackbar for [DELETE_MS]. */
     fun delete(id: String) {
-        val view = lastView?.let { predict(it, pending.edits.value) } ?: return
+        // The row as shown, for Undo: the view itself when nothing is pending (a swipe's next frame).
+        val view = lastView?.let { v -> pending.edits.value.let { if (it.isEmpty()) v else predict(v, it) } } ?: return
         val (snapshot, index) = locate(view, id) ?: return
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
         val u = DeleteUndo(id, snapshot, index, view.day.toLocalDate())
         endOffer()
         offer = u
-        say(Notice.Deleted(snapshot.task.title, snapshot.subtasksCount), DELETE_MS)
+        // The row goes first, then the snackbar: one recomputation of the rows carries the delete.
         val token = pending.add(Edit.Delete(id, snapshot, index, view.day.toLocalDate()))
+        say(Notice.Deleted(snapshot.task.title, snapshot.subtasksCount), DELETE_MS)
         holder.writer.submit(
             send = { planner.deleteTask(DeleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision },
             onDone = { r ->
