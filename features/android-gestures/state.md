@@ -12,7 +12,7 @@ target: mobile
 base: 72283e5021079127e4b32356bed095528949aacb
 slice: 8
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/79
 created: 2026-12-21
 updated: 2026-12-21
 ---
@@ -38,3 +38,4 @@ updated: 2026-12-21
 - 2026-12-21 review: round 2 DONE (FX-1..5 verified; UX-1 r2 rejected as the spec's rule; 4 deferrals)
 - 2026-12-21 review: done → learn
 - 2026-12-21 learn: promoted architecture (WatchDay day, Drops ADR 0043, Predict order), abstractions (gestures table + LocalDate→Date duplicate), conventions (lifecycle/gesture/colour rules), project.md (gesture prototype play buttons), project learnings (perf entry extended; porting + device-test traps), global (Compose lessons) → done
+- 2026-12-21 pr: opened https://github.com/nacx/dayplan/pull/79 (base mobile)
