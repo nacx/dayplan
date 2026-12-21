@@ -15,6 +15,11 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.mutableFloatStateOf
@@ -31,7 +36,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -493,39 +497,95 @@ private fun TaskList(
     // The row facts the drop ports read, and titles for the TalkBack actions, once per list.
     val dropRows = remember(rows, day) { rows.map { it.dropRow(day) } }
     val titles = remember(rows) { rows.associate { it.id to it.title } }
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .testTag(TodayTags.LIST)
-            .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface),
-    ) {
-        itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
-            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-            TaskRow(row, onToggleCollapsed, actions, onOpen, flash = row.id == flashing, moves = { rowMoves(dropRows, row.id, day) }, titleOf = { id -> titles[id] })
-        }
-        if (omitted > 0) {
-            item(key = "omitted") {
-                Text(
-                    text = pluralStringResource(R.plurals.more_tasks, omitted, omitted),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                )
+    // The drag (option B): one detector over the list lifts a row on a long-press; the rows stay
+    // still while the drag layer draws the line and the floating copy (AC-10..AC-20).
+    val drag = remember(listState) { DragState(listState) }
+    val density = LocalDensity.current
+    drag.inset = with(density) { LIST_INSET.toPx() }
+    val haptics = LocalHapticFeedback.current
+    val current by rememberUpdatedState(rows)
+    val currentDrop by rememberUpdatedState(dropRows)
+    val currentActions by rememberUpdatedState(actions)
+    val currentOpen by rememberUpdatedState(onOpen)
+    val callbacks = remember(drag) {
+        ListGestureCallbacks(
+            rowAt = { at -> drag.rowAt(at) },
+            onLift = { id, at ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                drag.lift(id, at, current)
+            },
+            onDrag = { at -> drag.move(at, current, currentDrop) },
+            onRelease = { moved, cancelled ->
+                val id = drag.lifted?.taskId
+                val point = drag.release()
+                when {
+                    id == null || cancelled -> Unit
+                    // A long-press released without moving opens the sheet, as before (AC-10).
+                    !moved -> currentOpen(id)
+                    point != null -> currentActions.drop(id, point)
+                }
+            },
+        )
+    }
+    val lifted = drag.lifted
+    // Autoscroll while the finger is near the list's top or bottom edge.
+    LaunchedEffect(lifted?.taskId) {
+        if (lifted == null) return@LaunchedEffect
+        val edge = with(density) { AUTOSCROLL_EDGE.toPx() }
+        val max = with(density) { AUTOSCROLL_MAX.toPx() }
+        while (true) {
+            withFrameNanos { }
+            val v = drag.scrollSpeed(edge, max)
+            if (v != 0f) {
+                listState.scrollBy(v)
+                drag.lifted?.let { drag.retarget(it, current, currentDrop) }
             }
         }
+    }
+    Box(modifier.fillMaxSize().listGestures(enabled = true) { callbacks }) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .testTag(TodayTags.LIST)
+                .padding(start = LIST_INSET, end = LIST_INSET, bottom = 16.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surface),
+        ) {
+            itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                TaskRow(
+                    row, onToggleCollapsed, actions, onOpen,
+                    flash = row.id == flashing,
+                    dimmed = lifted != null && row.id in lifted.block,
+                    moves = { rowMoves(dropRows, row.id, day) },
+                    titleOf = { id -> titles[id] },
+                )
+            }
+            if (omitted > 0) {
+                item(key = "omitted") {
+                    Text(
+                        text = pluralStringResource(R.plurals.more_tasks, omitted, omitted),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                    )
+                }
+            }
+        }
+        DragLayer(drag, rows, listState, Modifier.matchParentSize())
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskRow(
+internal fun TaskRow(
     row: RowUi,
     onToggleCollapsed: (String) -> Unit,
     actions: EditActions,
     onOpen: (String) -> Unit,
     flash: Boolean = false,
+    /** The row is part of a lifted block: the drag layer floats its copy, the row itself dims. */
+    dimmed: Boolean = false,
     /** The TalkBack moves that apply to the row (computed only when the semantics are read). */
     moves: () -> RowMoves = { RowMoves(null, null, null, false) },
     titleOf: (String) -> String? = { null },
@@ -555,13 +615,10 @@ private fun TaskRow(
                 // TalkBack's alternatives to drag (AC-27), offered only where they apply.
                 customActions = moveActions(row, moves(), titleOf, res, actions)
             }
-            // A tap or a long-press opens the task's action sheet (android-editing).
-            .combinedClickable(
-                onClickLabel = editLabel,
-                onLongClickLabel = editLabel,
-                onLongClick = { onOpen(row.id) },
-                onClick = { onOpen(row.id) },
-            )
+            // A tap opens the task's action sheet (android-editing); a long-press lifts the row
+            // for a drag, and opens the sheet when released without moving (the list's gestures).
+            .clickable(onClickLabel = editLabel, onClick = { onOpen(row.id) })
+            .alpha(if (dimmed) DIMMED_ALPHA else 1f)
             .background(colors.primary.copy(alpha = tint.value))
             .defaultMinSize(minHeight = 52.dp)
             .padding(start = if (row.depth == 0) 0.dp else 32.dp, end = 4.dp),
@@ -822,6 +879,16 @@ private fun rowDescription(row: RowUi): String {
 
 /** How long the reveal's flash lasts. */
 private const val FLASH_MS = 1_200L
+
+/** The list card's side margin (Desk list): the list's viewport starts this far into the gesture area. */
+private val LIST_INSET = 12.dp
+
+/** How close to the list's top or bottom edge a dragged row scrolls it, and its fastest scroll per frame. */
+private val AUTOSCROLL_EDGE = 48.dp
+private val AUTOSCROLL_MAX = 14.dp
+
+/** A lifted block's rows in the list (option B: the source dims while its copy floats). */
+private const val DIMMED_ALPHA = 0.35f
 
 /** A day change slides the list this far (dp) and back (option A). */
 private const val SLIDE_DP = 48
