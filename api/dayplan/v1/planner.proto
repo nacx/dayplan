@@ -279,14 +279,46 @@ service PlannerService {
   // wants updates resubscribes.
   rpc WatchPendingCount(WatchPendingCountRequest) returns (stream WatchPendingCountResponse);
 
-  // WatchDay streams the local day's view, the content of the Today screen: the current view
+  // WatchDay streams the view of a day, the content of the Today screen: the view of day, or of
+  // the local today when day is unset (following the local day rollover). The current view comes
   // first, then the latest whenever any client's change (or a sync merge) or the local day
-  // rollover changes it; a change that doesn't alter the view sends nothing. A slow reader gets
-  // the latest view: the stream is never aborted for falling behind. "Today" is the local day of
+  // rollover changes it (the rollover decides what carries over, so a fixed day's view is
+  // rebuilt too); a change that doesn't alter the view sends nothing. A slow reader gets the
+  // latest view: the stream is never aborted for falling behind. "Today" is the local day of
   // the device running the core. It ends when the client cancels or the connection closes; a
   // client that still wants updates resubscribes.
-  // Errors: INTERNAL on an unexpected core failure.
+  // Errors: INVALID_ARGUMENT for an impossible day (e.g. February 30); INTERNAL on an
+  // unexpected core failure.
   rpc WatchDay(WatchDayRequest) returns (stream WatchDayResponse);
+
+  // DropTask places a task where a person dropped it in the view of day: at the drop point
+  // between the visible rows above_task_id and below_task_id (either empty at a list end), in the
+  // subtask list of parent_task_id (empty: the top level). The core reads the drop with the
+  // landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
+  // next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
+  // task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
+  // among rows of its own other day keeps that day; a completed task never changes day; hidden
+  // tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
+  // it lands right after above_task_id, else right before below_task_id, else last (no row named:
+  // the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
+  // one undo step; like MoveTask it doesn't change the parent's collapsed flag. Dropping a task
+  // where it already is changes nothing: no undo step, unchanged revision.
+  // Errors: INVALID_ARGUMENT for a malformed request (bad UUID, client id or date, a row or
+  // parent equal to the task, a row equal to the parent, equal above and below rows, no row and
+  // no parent); NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when the drop no
+  // longer fits the stored state: the task is not in the view of day; a named row or the parent
+  // is unknown, deleted or not in the view of day; a named row isn't in the drop's list (a
+  // top-level row of the view at the top level, a subtask of the parent under a parent); the
+  // parent is a subtask, done (unless the task is already its subtask) or the task's own
+  // subtask; the task has subtasks or repeats and would go under a parent; or the neighbour
+  // ranks are equal (a tie, which a refresh does not fix until ranks are rebalanced). Otherwise a
+  // client seeing FAILED_PRECONDITION should show the latest view.
+  rpc DropTask(DropTaskRequest) returns (DropTaskResponse) {
+    option (google.api.http) = {
+      post: "/v1/tasks/{task_id}:drop"
+      body: "*"
+    };
+  }
 
   // LinkTasks links a task to another task it waits on: hard (BLOCKED_BY, the task is blocked while
   // the other is unfinished) or soft (DEPENDS_ON, informational). At most one link exists between
@@ -1203,19 +1235,103 @@ message WatchPendingCountResponse {
   int32 count = 1;
 }
 
-// WatchDayRequest opens a day-view stream. It has no fields: the view is for the local today.
-message WatchDayRequest {}
+// WatchDayRequest opens a day-view stream.
+message WatchDayRequest {
+  // Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+  // when it becomes today or yesterday. An impossible date (e.g. February 30) is
+  // INVALID_ARGUMENT.
+  google.type.Date day = 1 [(buf.validate.field).cel = {
+    id: "watch_day.day.valid"
+    message: "day must have year 1..9999, month 1..12 and day 1..31"
+    expression: "this.year >= 1 && this.year <= 9999 && this.month >= 1 && this.month <= 12 && this.day >= 1 && this.day <= 31"
+  }];
+}
+
+// DropTaskRequest places a task at a drop point of a day view.
+message DropTaskRequest {
+  option (buf.validate.message).cel = {
+    id: "drop_task.rows_not_self"
+    message: "above_task_id, below_task_id and parent_task_id must differ from task_id"
+    expression: "this.above_task_id != this.task_id && this.below_task_id != this.task_id && this.parent_task_id != this.task_id"
+  };
+  option (buf.validate.message).cel = {
+    id: "drop_task.rows_distinct"
+    message: "above_task_id and below_task_id must differ"
+    expression: "this.above_task_id == '' || this.above_task_id != this.below_task_id"
+  };
+  option (buf.validate.message).cel = {
+    id: "drop_task.row_not_parent"
+    message: "above_task_id and below_task_id must differ from parent_task_id"
+    expression: "this.parent_task_id == '' || (this.above_task_id != this.parent_task_id && this.below_task_id != this.parent_task_id)"
+  };
+  option (buf.validate.message).cel = {
+    id: "drop_task.point"
+    message: "a drop names a row above or below it, or a parent"
+    expression: "this.above_task_id != '' || this.below_task_id != '' || this.parent_task_id != ''"
+  };
+  // Client issuing the command; scopes its undo history.
+  string client_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Task to place (UUID): a top-level task or a subtask shown in the view of day.
+  string task_id = 2 [(buf.validate.field).string.uuid = true];
+  // Day of the view the drop happened in; decides carry-over and the day an open task takes.
+  // An impossible date (e.g. February 30) is INVALID_ARGUMENT.
+  google.type.Date day = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).cel = {
+      id: "drop_task.day.valid"
+      message: "day must have year 1..9999, month 1..12 and day 1..31"
+      expression: "this.year >= 1 && this.year <= 9999 && this.month >= 1 && this.month <= 12 && this.day >= 1 && this.day <= 31"
+    }
+  ];
+  // Optional visible row (UUID) right above the drop point; empty at the start of the list (or
+  // of the parent's subtasks).
+  string above_task_id = 4 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // Optional visible row (UUID) right below the drop point; empty at the end of the list (or of
+  // the parent's subtasks).
+  string below_task_id = 5 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+  // Parent (UUID) whose subtask list the drop point is in; empty: the top level.
+  string parent_task_id = 6 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
+}
+
+// DropTaskResponse is the result of DropTask.
+message DropTaskResponse {
+  // The task after the command.
+  Task task = 1;
+  // Revision after the command; unchanged when the task was already there (no undo step).
+  uint64 revision = 2;
+  // Tasks the command changed: the task and every subtask or parent it changed with it, in
+  // their new state, with their links and blocked state. It may also include tasks whose links
+  // or blocked state changed as a consequence, which WatchChanges delivers too. Empty when
+  // nothing changed.
+  repeated Task upserted = 3;
+  // Repeating series of the tasks in this message (and the series the command created or
+  // changed), each once.
+  repeated Series series = 4;
+}
 
 // WatchDayResponse is one day view. Not paged: at most 2000 tasks (top-level and subtasks
 // together), with task notes left out; tasks beyond the cap are counted in omitted.
 message WatchDayResponse {
-  // The local day the view is for.
+  // The day the view is for: the requested day, or the local today when none was requested.
   google.type.Date day = 1;
   // Revision of the latest change the view includes; compare with a mutation response's
   // revision to know whether the view reflects it.
   uint64 revision = 2;
-  // The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-  // over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+  // The day's top-level tasks: those planned for day and those completed on day; when day is the
+  // local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+  // order. Empty when nothing is planned.
   repeated DayTask tasks = 3;
   // Splits every top-level task of the day by phase (omitted ones included).
   DayCounts counts = 4;
@@ -1231,7 +1347,8 @@ message DayTask {
   // The task, with links, blocked, collapsed, remind_at and status_note. notes is always empty
   // here (see has_notes; GetTask reads it).
   Task task = 1;
-  // Planned for a day before the view's day; the same as its parent's on a subtask.
+  // Planned for a day before the view's day, in today's view (always false in the view of any
+  // other day); the same as its parent's on a subtask.
   bool carried_over = 2;
   // A BLOCKED_BY prerequisite is unfinished, whatever the task's own phase.
   bool blocked_by_prerequisite = 3;

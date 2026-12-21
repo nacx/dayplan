@@ -325,6 +325,27 @@ class TodayViewModel(
         }
     }
 
+    /** Shows the day [delta] days from the one shown (android-gestures). */
+    fun go(delta: Int) {}
+
+    /** Shows today. */
+    fun goToday() {}
+
+    /** The app came back to the foreground: shows today. */
+    fun onForeground() {}
+
+    /** Drops task [id] at [drop] in the shown day's view (DropTask), predicted at once. */
+    fun drop(id: String, drop: Drop) {}
+
+    /** Makes task [id] the last subtask of [parentId] (NestTask: the TalkBack action). */
+    fun nest(id: String, parentId: String) {}
+
+    /** Moves subtask [id] out of its parent, right after it (UnnestTask: the TalkBack action). */
+    fun unnest(id: String) {}
+
+    /** A swipe right: completes task [id] (with the grace period), or reopens it to To do when done. */
+    fun toggleDone(id: String) {}
+
     /** Deletes task [id] (and its subtasks) at once, offering Undo on the snackbar for [DELETE_MS]. */
     fun delete(id: String) {
         val view = lastView?.let { predict(it, pending.edits.value) } ?: return

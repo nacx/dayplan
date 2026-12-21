@@ -7,7 +7,7 @@ package dev.nacx.dayplan.proto.dayplan.v1;
 
 /**
  * <pre>
- * WatchDayRequest opens a day-view stream. It has no fields: the view is for the local today.
+ * WatchDayRequest opens a day-view stream.
  * </pre>
  *
  * Protobuf type {@code dayplan.v1.WatchDayRequest}
@@ -20,6 +20,84 @@ public  final class WatchDayRequest extends
     WatchDayRequestOrBuilder {
   private WatchDayRequest() {
   }
+  private int bitField0_;
+  public static final int DAY_FIELD_NUMBER = 1;
+  private com.google.type.Date day_;
+  /**
+   * <pre>
+   * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+   * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+   * INVALID_ARGUMENT.
+   * </pre>
+   *
+   * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+   */
+  @java.lang.Override
+  public boolean hasDay() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+   * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+   * INVALID_ARGUMENT.
+   * </pre>
+   *
+   * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+   */
+  @java.lang.Override
+  public com.google.type.Date getDay() {
+    return day_ == null ? com.google.type.Date.getDefaultInstance() : day_;
+  }
+  /**
+   * <pre>
+   * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+   * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+   * INVALID_ARGUMENT.
+   * </pre>
+   *
+   * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+   */
+  private void setDay(com.google.type.Date value) {
+    java.util.Objects.requireNonNull(value);
+    day_ = value;
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+   * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+   * INVALID_ARGUMENT.
+   * </pre>
+   *
+   * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeDay(com.google.type.Date value) {
+    java.util.Objects.requireNonNull(value);
+    if (day_ != null &&
+        day_ != com.google.type.Date.getDefaultInstance()) {
+      day_ =
+        com.google.type.Date.newBuilder(day_).mergeFrom(value).buildPartial();
+    } else {
+      day_ = value;
+    }
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+   * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+   * INVALID_ARGUMENT.
+   * </pre>
+   *
+   * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+   */
+  private void clearDay() {
+    day_ = null;
+    bitField0_ = (bitField0_ & ~0x00000001);
+  }
+
   public static dev.nacx.dayplan.proto.dayplan.v1.WatchDayRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -105,7 +183,7 @@ public  final class WatchDayRequest extends
 
   /**
    * <pre>
-   * WatchDayRequest opens a day-view stream. It has no fields: the view is for the local today.
+   * WatchDayRequest opens a day-view stream.
    * </pre>
    *
    * Protobuf type {@code dayplan.v1.WatchDayRequest}
@@ -120,6 +198,89 @@ public  final class WatchDayRequest extends
       super(DEFAULT_INSTANCE);
     }
 
+
+    /**
+     * <pre>
+     * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+     * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+     * INVALID_ARGUMENT.
+     * </pre>
+     *
+     * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+     */
+    @java.lang.Override
+    public boolean hasDay() {
+      return instance.hasDay();
+    }
+    /**
+     * <pre>
+     * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+     * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+     * INVALID_ARGUMENT.
+     * </pre>
+     *
+     * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+     */
+    @java.lang.Override
+    public com.google.type.Date getDay() {
+      return instance.getDay();
+    }
+    /**
+     * <pre>
+     * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+     * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+     * INVALID_ARGUMENT.
+     * </pre>
+     *
+     * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+     */
+    public Builder setDay(com.google.type.Date value) {
+      copyOnWrite();
+      instance.setDay(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+     * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+     * INVALID_ARGUMENT.
+     * </pre>
+     *
+     * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+     */
+    public Builder setDay(
+        com.google.type.Date.Builder builderForValue) {
+      copyOnWrite();
+      instance.setDay(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+     * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+     * INVALID_ARGUMENT.
+     * </pre>
+     *
+     * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+     */
+    public Builder mergeDay(com.google.type.Date value) {
+      copyOnWrite();
+      instance.mergeDay(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Day to view. Unset: the local today, following the local day rollover. Set: that day, even
+     * when it becomes today or yesterday. An impossible date (e.g. February 30) is
+     * INVALID_ARGUMENT.
+     * </pre>
+     *
+     * <code>.google.type.Date day = 1 [json_name = "day", (.buf.validate.field) = { ... }</code>
+     */
+    public Builder clearDay() {  copyOnWrite();
+      instance.clearDay();
+      return this;
+    }
 
     // @@protoc_insertion_point(builder_scope:dayplan.v1.WatchDayRequest)
   }
@@ -136,9 +297,12 @@ public  final class WatchDayRequest extends
         return new Builder();
       }
       case BUILD_MESSAGE_INFO: {
-          java.lang.Object[] objects = null;
+          java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
+            "day_",
+          };
           java.lang.String info =
-              "\u0000\u0000";
+              "\u0000\u0001\u0000\u0001\u0001\u0001\u0001\u0000\u0000\u0000\u0001\u1009\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

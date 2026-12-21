@@ -32,11 +32,17 @@ sealed interface Edit {
     /** A priority change. */
     data class SetPriority(override val id: String, val priority: Priority) : Edit
 
-    /** A delete of the task (and its subtasks); [snapshot] and [index] let an undo put it back. */
-    data class Delete(override val id: String, val snapshot: DayTask, val index: Int) : Edit
+    /**
+     * A delete of the task (and its subtasks); [snapshot] and [index] let an undo put it back. [day]
+     * is the view day it was deleted from (null: any view).
+     */
+    data class Delete(override val id: String, val snapshot: DayTask, val index: Int, val day: LocalDate? = null) : Edit
 
-    /** An undone delete: [snapshot] back at top-level [index] (or under its parent) until confirmed. */
-    data class Restore(override val id: String, val snapshot: DayTask, val index: Int) : Edit
+    /** An undone delete: [snapshot] back at top-level [index] (or under its parent) in the view of [day] (null: any). */
+    data class Restore(override val id: String, val snapshot: DayTask, val index: Int, val day: LocalDate? = null) : Edit
+
+    /** A drop of the task (and its subtasks) at [drop] in the view of [day] (DropTask, NestTask or UnnestTask). */
+    data class Move(override val id: String, val drop: Drop, val day: LocalDate) : Edit
 
     /** A collapse or expand of a parent's subtasks (a view preference: it fails silently). */
     data class Collapse(override val id: String, val collapsed: Boolean) : Edit

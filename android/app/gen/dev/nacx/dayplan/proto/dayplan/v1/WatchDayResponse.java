@@ -28,7 +28,7 @@ public  final class WatchDayResponse extends
   private com.google.type.Date day_;
   /**
    * <pre>
-   * The local day the view is for.
+   * The day the view is for: the requested day, or the local today when none was requested.
    * </pre>
    *
    * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -39,7 +39,7 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The local day the view is for.
+   * The day the view is for: the requested day, or the local today when none was requested.
    * </pre>
    *
    * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -50,7 +50,7 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The local day the view is for.
+   * The day the view is for: the requested day, or the local today when none was requested.
    * </pre>
    *
    * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -62,7 +62,7 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The local day the view is for.
+   * The day the view is for: the requested day, or the local today when none was requested.
    * </pre>
    *
    * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -81,7 +81,7 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The local day the view is for.
+   * The day the view is for: the requested day, or the local today when none was requested.
    * </pre>
    *
    * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -136,8 +136,9 @@ public  final class WatchDayResponse extends
   private com.google.protobuf.Internal.ProtobufList<dev.nacx.dayplan.proto.dayplan.v1.DayTask> tasks_;
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -148,8 +149,9 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -160,8 +162,9 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -172,8 +175,9 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -184,8 +188,9 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -204,8 +209,9 @@ public  final class WatchDayResponse extends
 
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -218,8 +224,9 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -231,8 +238,9 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -245,8 +253,9 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -259,8 +268,9 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -270,8 +280,9 @@ public  final class WatchDayResponse extends
   }
   /**
    * <pre>
-   * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-   * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+   * The day's top-level tasks: those planned for day and those completed on day; when day is the
+   * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+   * order. Empty when nothing is planned.
    * </pre>
    *
    * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -631,7 +642,7 @@ public  final class WatchDayResponse extends
 
     /**
      * <pre>
-     * The local day the view is for.
+     * The day the view is for: the requested day, or the local today when none was requested.
      * </pre>
      *
      * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -642,7 +653,7 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The local day the view is for.
+     * The day the view is for: the requested day, or the local today when none was requested.
      * </pre>
      *
      * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -653,7 +664,7 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The local day the view is for.
+     * The day the view is for: the requested day, or the local today when none was requested.
      * </pre>
      *
      * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -665,7 +676,7 @@ public  final class WatchDayResponse extends
       }
     /**
      * <pre>
-     * The local day the view is for.
+     * The day the view is for: the requested day, or the local today when none was requested.
      * </pre>
      *
      * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -678,7 +689,7 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The local day the view is for.
+     * The day the view is for: the requested day, or the local today when none was requested.
      * </pre>
      *
      * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -690,7 +701,7 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The local day the view is for.
+     * The day the view is for: the requested day, or the local today when none was requested.
      * </pre>
      *
      * <code>.google.type.Date day = 1 [json_name = "day"];</code>
@@ -745,8 +756,9 @@ public  final class WatchDayResponse extends
 
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -758,8 +770,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -769,8 +782,9 @@ public  final class WatchDayResponse extends
       return instance.getTasksCount();
     }/**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -781,8 +795,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -795,8 +810,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -810,8 +826,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -823,8 +840,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -837,8 +855,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -851,8 +870,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -866,8 +886,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -880,8 +901,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>
@@ -893,8 +915,9 @@ public  final class WatchDayResponse extends
     }
     /**
      * <pre>
-     * The day's top-level tasks: those planned for day, unfinished ones from earlier days (carried
-     * over) and ones completed on day, in (day, rank, id) order. Empty when nothing is planned.
+     * The day's top-level tasks: those planned for day and those completed on day; when day is the
+     * local today, also unfinished ones from earlier days (carried over). In (day, rank, id)
+     * order. Empty when nothing is planned.
      * </pre>
      *
      * <code>repeated .dayplan.v1.DayTask tasks = 3 [json_name = "tasks"];</code>

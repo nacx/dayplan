@@ -95,6 +95,7 @@
         <item quantity="other">Deleted “%1$s” and %2$d subtasks</item>
     </plurals>
     <string name="undo">Undo</string>
+    <string name="move_refused">Couldn\'t move the task — the list changed</string>
     <string name="cant_undo">Can\'t undo: changed on another device</string>
     <string name="couldnt_save">Couldn\'t save: %s</string>
     <string name="edit_task">Edit task</string>

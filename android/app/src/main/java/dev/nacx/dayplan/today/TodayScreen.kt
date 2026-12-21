@@ -110,6 +110,15 @@ object TodayTags {
     const val REMINDER_NOTE = "reminder-note"
     const val NOTE_ACTION = "reminder-note-action"
     const val NOTE_DISMISS = "reminder-note-dismiss"
+    const val PREV_DAY = "day-prev"
+    const val NEXT_DAY = "day-next"
+    const val TODAY_PILL = "day-today"
+    const val DAY_ROW = "day-row"
+    const val DROP_LINE = "drop-line"
+    const val DROP_CHIP = "drop-chip"
+    const val DRAG_FLOAT = "drag-float"
+    const val SWIPE_DONE = "swipe-done"
+    const val SWIPE_DELETE = "swipe-delete"
 
     /** A row's status check. */
     fun check(id: String) = "check-$id"
@@ -132,6 +141,16 @@ class EditActions(
     val dismissNotice: () -> Unit = {},
     val background: () -> Unit = {},
     val restoreTitle: Flow<String> = emptyFlow(),
+    /** Day navigation (android-gestures): one day back or forward, today, and the return to the foreground. */
+    val go: (Int) -> Unit = {},
+    val goToday: () -> Unit = {},
+    val foreground: () -> Unit = {},
+    /** A drag or TalkBack drop of a task (DropTask), a nest (NestTask) and an unnest (UnnestTask). */
+    val drop: (String, Drop) -> Unit = { _, _ -> },
+    val nest: (String, String) -> Unit = { _, _ -> },
+    val unnest: (String) -> Unit = {},
+    /** A swipe right: Done (with the grace), or back to To do when done. */
+    val toggleDone: (String) -> Unit = {},
 )
 
 /**
@@ -263,6 +282,7 @@ private fun NoticeBar(notice: Notice, actions: EditActions, modifier: Modifier =
             stringResource(R.string.deleted, notice.title)
         }
         Notice.CantUndo -> stringResource(R.string.cant_undo)
+        Notice.MoveRefused -> stringResource(R.string.move_refused)
         is Notice.Failed -> stringResource(R.string.couldnt_save, notice.reason)
     }
     Snackbar(

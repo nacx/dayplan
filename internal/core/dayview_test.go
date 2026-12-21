@@ -32,7 +32,7 @@ func firstView(t *testing.T, s *Service) DayView {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	select {
-	case v := <-s.WatchDay(ctx):
+	case v := <-s.WatchDay(ctx, domain.Day{}):
 		return v
 	case <-time.After(5 * time.Second):
 		t.Fatal("WatchDay sent no view")
@@ -236,7 +236,7 @@ func watchDays(t *testing.T, s *Service) <-chan DayView {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	return s.WatchDay(ctx)
+	return s.WatchDay(ctx, domain.Day{})
 }
 
 // nextView returns the next view on views.
@@ -375,7 +375,7 @@ func TestDayWatcherServesBothStreams(t *testing.T) {
 	pctx, pcancel := context.WithCancel(context.Background())
 	dctx, dcancel := context.WithCancel(context.Background())
 	counts := s.WatchPendingCount(pctx)
-	views := s.WatchDay(dctx)
+	views := s.WatchDay(dctx, domain.Day{})
 	s.mu.Lock()
 	done := s.dayDone
 	s.mu.Unlock()

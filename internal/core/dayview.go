@@ -80,7 +80,7 @@ type dayWatcher struct {
 // WatchDay implements Planner. Each watcher's own goroutine builds the view when a commit or the
 // day watcher marks it dirty and sends it only when it changed apart from Revision, replacing an
 // unread one: a slow reader gets the latest view, and a write never pays for building views.
-func (s *Service) WatchDay(ctx context.Context) <-chan DayView {
+func (s *Service) WatchDay(ctx context.Context, _ domain.Day) <-chan DayView {
 	w := &dayWatcher{dirty: make(chan struct{}, 1), out: make(chan DayView, 1)}
 	s.mu.Lock()
 	today := domain.DayOf(s.clock.Now())

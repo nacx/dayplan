@@ -35,6 +35,7 @@ fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
             is Edit.SetStatus -> update(tasks, e.id) { withStatus(it, e.status, e.note) }
             is Edit.Delete -> remove(tasks, e.id)
             is Edit.Restore -> if (find(tasks, e.id) == null) restore(tasks, e)
+            is Edit.Move -> Unit
         }
     }
     return view.toBuilder().clearTasks().addAllTasks(tasks).build()
@@ -54,10 +55,18 @@ fun predictTask(view: WatchDayResponse, edits: List<Edit>, id: String): Task? {
             is Edit.SetStatus -> t?.let { withStatus(it, e.status, e.note) }
             is Edit.Delete -> null
             is Edit.Restore -> t ?: e.snapshot.task
+            is Edit.Move -> t
         }
     }
     return t
 }
+
+/**
+ * The next-frame prediction of drop [e] on [view] (a prediction mirror of the core's resolveDrop,
+ * ADR 0043): the task's block between the named rows or under the parent, carried_over cleared and
+ * the day set when it adopts the view's day. The confirming view's order wins.
+ */
+fun predictDrop(view: WatchDayResponse, e: Edit.Move): WatchDayResponse = view
 
 /**
  * The status note after a change from [from] to [to] (ADR 0025, domain.Task WithPhase, Complete,

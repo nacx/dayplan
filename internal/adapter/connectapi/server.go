@@ -265,6 +265,31 @@ func (s *Server) MoveTask(ctx context.Context, req *connect.Request[dayplanv1.Mo
 	}), nil
 }
 
+// DropTask implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) DropTask(ctx context.Context, req *connect.Request[dayplanv1.DropTaskRequest]) (*connect.Response[dayplanv1.DropTaskResponse], error) {
+	day, err := dayFromProtoStrict(req.Msg.GetDay())
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	res, err := s.planner.DropTask(ctx, core.DropTask{
+		Client: core.ClientID(req.Msg.GetClientId()),
+		ID:     domain.ID(req.Msg.GetTaskId()),
+		Day:    day,
+		Above:  domain.ID(req.Msg.GetAboveTaskId()),
+		Below:  domain.ID(req.Msg.GetBelowTaskId()),
+		Parent: domain.ID(req.Msg.GetParentTaskId()),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&dayplanv1.DropTaskResponse{
+		Task:     taskToProto(res.Task, res.Relations),
+		Revision: res.Revision,
+		Upserted: tasksToProto(res.Change.Upserted, res.Change.Relations),
+		Series:   seriesToProto(res.Series),
+	}), nil
+}
+
 // DeleteTask implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) DeleteTask(ctx context.Context, req *connect.Request[dayplanv1.DeleteTaskRequest]) (*connect.Response[dayplanv1.DeleteTaskResponse], error) {
 	ev, err := s.planner.DeleteTask(ctx, core.DeleteTask{
@@ -429,8 +454,13 @@ func (s *Server) WatchPendingCount(ctx context.Context, _ *connect.Request[daypl
 
 // WatchDay implements dayplanv1connect.PlannerServiceHandler.
 // It forwards each view until the client cancels or the planner closes the channel.
-func (s *Server) WatchDay(ctx context.Context, _ *connect.Request[dayplanv1.WatchDayRequest], stream *connect.ServerStream[dayplanv1.WatchDayResponse]) error {
-	views := s.planner.WatchDay(ctx)
+// An impossible day is InvalidArgument; an unset day is the local today, following the rollover.
+func (s *Server) WatchDay(ctx context.Context, req *connect.Request[dayplanv1.WatchDayRequest], stream *connect.ServerStream[dayplanv1.WatchDayResponse]) error {
+	day, err := dayFromProtoStrict(req.Msg.GetDay())
+	if err != nil {
+		return toConnectError(err)
+	}
+	views := s.planner.WatchDay(ctx, day)
 	for {
 		select {
 		case <-ctx.Done():

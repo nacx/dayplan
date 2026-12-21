@@ -34,7 +34,12 @@ sealed interface TodayUiState {
         val notice: Notice? = null,
         /** The quiet reminder note above the list (android-alarms); null for none. */
         val reminderNote: ReminderNoteKind? = null,
-    ) : TodayUiState
+        /** The local date; [day] differs from it when another day is shown. */
+        val today: LocalDate = day,
+    ) : TodayUiState {
+        /** Another day than today is shown. */
+        val away: Boolean get() = day != today
+    }
 
     /** The core couldn't open. */
     data class Failed(val reason: String) : TodayUiState
@@ -50,6 +55,9 @@ sealed interface Notice {
 
     /** An edit the core rejected or that couldn't reach it, with a short [reason]. */
     data class Failed(val reason: String) : Notice
+
+    /** A drop the core refused because the list changed meanwhile (or ranks tie). */
+    data object MoveRefused : Notice
 }
 
 /** The header counts over today's top-level tasks. */
@@ -81,7 +89,15 @@ data class RowUi(
     val parentId: String? = null,
     /** The status a check tap reopens a done task to; null unless done. */
     val reopenStatus: Status? = null,
+    /** The task's own day (the parent's for a subtask): the drop ports group rows by it. */
+    val day: LocalDate? = null,
+    /** The task has subtasks (hidden ones count) or repeats: it must stay top-level. */
+    val pinned: Boolean = false,
 )
+
+/** The row facts the drop ports read (Drops.kt); [fallback] is the view day for a row without [RowUi.day]. */
+fun RowUi.dropRow(fallback: LocalDate): DropRow =
+    DropRow(id, depth, parentId, day ?: fallback, status == Status.DONE, pinned)
 
 /** A parent's subtask progress over every subtask, and whether its subtasks are shown. */
 data class Progress(val done: Int, val total: Int, val expanded: Boolean)

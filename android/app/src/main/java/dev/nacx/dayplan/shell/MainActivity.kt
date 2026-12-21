@@ -87,6 +87,13 @@ class MainActivity : ComponentActivity() {
             dismissNotice = today::dismissNotice,
             background = today::onBackground,
             restoreTitle = today.restoreTitle,
+            go = today::go,
+            goToday = today::goToday,
+            foreground = today::onForeground,
+            drop = today::drop,
+            nest = today::nest,
+            unnest = today::unnest,
+            toggleDone = today::toggleDone,
         )
     }
 

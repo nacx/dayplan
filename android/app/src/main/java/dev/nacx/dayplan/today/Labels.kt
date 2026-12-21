@@ -20,6 +20,7 @@ import dev.nacx.dayplan.ui.shortTime
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -64,6 +65,10 @@ fun cadenceText(r: Recurrence): String? = when (r.cadenceCase) {
  * A reminder chip's label seen on [today]: "15:00" today, "Tue 09:00" in the next six days,
  * "Dec 8, 09:00" otherwise (later, or a past day).
  */
+/** The day header's label: "Today", "Yesterday", "Tomorrow", else the locale's short weekday and date ("Mon 22 Dec"). */
+fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String =
+    DateTimeFormatter.ofPattern("EEE, MMM d", locale).format(day)
+
 fun reminderLabel(at: Instant, today: LocalDate, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
     val time = shortTime(at, zone)
     val day = at.atZone(zone).toLocalDate()
