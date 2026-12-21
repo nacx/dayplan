@@ -5,7 +5,7 @@ source: mobile roadmap feature 14; android-today and android-editing deferrals
 size: medium
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-gestures
 target: mobile
@@ -37,3 +37,4 @@ updated: 2026-12-21
 - 2026-12-21 review: round 1 fixes 8470449 (FX-1..5)
 - 2026-12-21 review: round 2 DONE (FX-1..5 verified; UX-1 r2 rejected as the spec's rule; 4 deferrals)
 - 2026-12-21 review: done → learn
+- 2026-12-21 learn: promoted architecture (WatchDay day, Drops ADR 0043, Predict order), abstractions (gestures table + LocalDate→Date duplicate), conventions (lifecycle/gesture/colour rules), project.md (gesture prototype play buttons), project learnings (perf entry extended; porting + device-test traps), global (Compose lessons) → done

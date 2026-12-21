@@ -165,6 +165,22 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 | `LogLines` + `android/util/Log.java` shadow | `android/app/src/test/java/` | Assert what is logged on the JVM |
 | `RemindSupport` (`SystemUi`, `armed()`, `fireNow()`, `phoneOff()`, `shown()`), Peer `/remind` `/clear-reminder` `/complete` `/reminder` | androidTest `remind/`, `test/androidpeer` | Device tests of alarms, the shade and Mac-side reminders |
 
+## Android gestures (Kotlin + core) <!-- confirmed: android-gestures learn 2026-12-21 (branch: android-gestures → mobile) -->
+
+| Name | Location | Use for |
+|------|----------|---------|
+| `DropTask` / `resolveDrop` / `moveLocked` | `internal/core/drop.go`, `planner.go` | Land a drop point (`above`, `below`, `parent`) in the view of a day with the Mac's rule; any new move entry point reuses `moveLocked` (MoveTask after `get`) |
+| `domain.Task.ShownOn(day, today)` | `internal/domain/task.go` | Which top-level tasks a day's view lists (carry-over only into today); `dayView(day, today)` checks `day == today` once (the hot path) |
+| `test/fixtures/drops.json` | repo root | Shared `planMove` / `keyboardDrop` / `dragDrop` cases for `order.test.ts`, `drop_test.go`, `DropsTest.kt`; add new cases here, not in one suite (`coreOnly` for what the Mac's `mayNest` blocks first) |
+| `DropRow`, `Drop`, `dragDrop`, `keyboardDrop`, `mayNest`, `rowMoves` | `today/Drops.kt` | The phone's row reading (UI policy) and TalkBack moves; `RowUi.dropRow(viewDay)` builds the facts (groups by the task's own day) |
+| `rowTargetAt`, `ItemSpan(nestZone)` | `today/DropTarget.kt` | Finger → row edge over `LazyListState.layoutInfo` |
+| `Modifier.listGestures`, `ListGestureCallbacks` | `today/RowGestures.kt` | The list's one detector (long-press drag, horizontal swipe); one per list so a drag survives autoscroll; waits for the down on the Main pass (`clickable` consumes it) |
+| `DragState`, `DragLayer` | `today/DragLayer.kt` | Lifted block, finger, target; the overlay reads finger/target, the list only `lifted` |
+| `Edit.Move`, `predictDrop` | `today/Pending.kt`, `today/Predict.kt` | A pending drop and its next-frame order; `Edit.Add/Restore/Move` carry their view day and apply only to it |
+| `EditTiming` | `today/EditTiming.kt` | In-app release → composed timing for @Perf tests (off unless a test enables it) |
+| `extras.swipeDone` / `onSwipeDone`, `colorScheme.error` / `onError` | `ui/theme/Color.kt` | Fills with text on them (≥ 4.5:1 both themes) |
+| `GesturesSupport.kt` (`drag`, `swipeRow`, `grabPoint`, `gapAbove`, `rightPartOf`, `waitForDay`, `watchDayOf`), `GesturesAcceptanceTest.DayCore` | androidTest / JVM test | Device drags and swipes on the test clock; a JVM `Transport` that answers each WatchDay with its requested day (`FakeTransport.stream` drops request bodies) |
+
 ## Test helpers & fixtures
 
 | Name | Location | Use for |
@@ -239,3 +255,4 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 - **Glyphs:** the priority dot SVG in `TaskRow.svelte:682` and `PriorityCounter.svelte:73`.
 - **Naming collisions:** `Reveal` (progressive rendering) vs `ViewState.reveal`/`revealOf` (show a task); `Rect` in `popover.ts` and `windowfit.ts`; `longDay` in `ui/day.ts` and `test/e2e/calendar.ts`.
 - Acceptance and e2e helper copies are listed under "Do NOT imitate" in `conventions.md`.
+- `LocalDate` → `google.type.Date` is built inline in `TodayViewModel` (3×) and `Predict.kt`; the inverse is `Date.toLocalDate()` in `TodayRows.kt`. Add `LocalDate.toProtoDate()` beside it when next touched (android-gestures review r1 CONS-2, deferred).
