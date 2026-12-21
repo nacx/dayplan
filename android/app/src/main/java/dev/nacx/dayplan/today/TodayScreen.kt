@@ -22,7 +22,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import android.content.res.Resources
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import androidx.compose.animation.core.tween
@@ -280,7 +282,7 @@ fun TodayScreen(
                                     alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
                                 },
                             ) {
-                                TaskList(state.rows, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
+                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
                             }
                         }
                         state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
@@ -479,6 +481,7 @@ private fun DayButton(glyph: ImageVector, label: String, tag: String, onClick: (
 @Composable
 private fun TaskList(
     rows: List<RowUi>,
+    day: LocalDate,
     omitted: Int,
     listState: LazyListState,
     onToggleCollapsed: (String) -> Unit,
@@ -487,6 +490,9 @@ private fun TaskList(
     flashing: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    // The row facts the drop ports read, and titles for the TalkBack actions, once per list.
+    val dropRows = remember(rows, day) { rows.map { it.dropRow(day) } }
+    val titles = remember(rows) { rows.associate { it.id to it.title } }
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -497,7 +503,7 @@ private fun TaskList(
     ) {
         itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-            TaskRow(row, onToggleCollapsed, actions, onOpen, flash = row.id == flashing)
+            TaskRow(row, onToggleCollapsed, actions, onOpen, flash = row.id == flashing, moves = { rowMoves(dropRows, row.id, day) }, titleOf = { id -> titles[id] })
         }
         if (omitted > 0) {
             item(key = "omitted") {
@@ -514,7 +520,16 @@ private fun TaskList(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: EditActions, onOpen: (String) -> Unit, flash: Boolean = false) {
+private fun TaskRow(
+    row: RowUi,
+    onToggleCollapsed: (String) -> Unit,
+    actions: EditActions,
+    onOpen: (String) -> Unit,
+    flash: Boolean = false,
+    /** The TalkBack moves that apply to the row (computed only when the semantics are read). */
+    moves: () -> RowMoves = { RowMoves(null, null, null, false) },
+    titleOf: (String) -> String? = { null },
+) {
     val colors = MaterialTheme.colorScheme
     // The reveal's flash (option B, the desktop's add highlight): the accent tint fading out once.
     // Compose scales it with the system's animation setting, so reduced motion shows none.
@@ -529,12 +544,17 @@ private fun TaskRow(row: RowUi, onToggleCollapsed: (String) -> Unit, actions: Ed
     val done = row.status == Status.DONE
     val description = rowDescription(row)
     val editLabel = stringResource(R.string.edit_task)
+    val res = LocalContext.current.resources
     Row(
         modifier = Modifier
             .fillMaxWidth()
             // One TalkBack item per row: its texts (title, tag, note, cadence, reminder) and this
             // description of what the glyphs show. The chevron stays its own control.
-            .semantics(mergeDescendants = true) { contentDescription = description }
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                // TalkBack's alternatives to drag (AC-27), offered only where they apply.
+                customActions = moveActions(row, moves(), titleOf, res, actions)
+            }
             // A tap or a long-press opens the task's action sheet (android-editing).
             .combinedClickable(
                 onClickLabel = editLabel,
@@ -634,6 +654,20 @@ private fun Chevron(progress: Progress, onClick: () -> Unit) {
         )
     }
 }
+
+/** The TalkBack moves of [row]: Move up/down (DropTask), Make subtask of the row above (NestTask), Move out of its parent (UnnestTask). */
+private fun moveActions(row: RowUi, moves: RowMoves, titleOf: (String) -> String?, res: Resources, actions: EditActions): List<CustomAccessibilityAction> =
+    buildList {
+        moves.up?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_up)) { actions.drop(row.id, d); true }) }
+        moves.down?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_down)) { actions.drop(row.id, d); true }) }
+        moves.nestUnder?.let { p ->
+            add(CustomAccessibilityAction(res.getString(R.string.make_subtask_of, titleOf(p).orEmpty())) { actions.nest(row.id, p); true })
+        }
+        if (moves.unnest) {
+            val parent = row.parentId?.let(titleOf).orEmpty()
+            add(CustomAccessibilityAction(res.getString(R.string.move_out_of, parent)) { actions.unnest(row.id); true })
+        }
+    }
 
 /** The status check as a 48 dp control: a tap cycles the status (start, complete, reopen). */
 @Composable

@@ -33,6 +33,9 @@ import dev.nacx.dayplan.proto.dayplan.v1.AddTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.CompleteTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.DayTask
 import dev.nacx.dayplan.proto.dayplan.v1.DeleteTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.DropTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.NestTaskRequest
+import dev.nacx.dayplan.proto.dayplan.v1.UnnestTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.SetCollapsedRequest
@@ -204,7 +207,12 @@ class TodayViewModel(
      * Makes intent edit [e]: shown at once, sent in order by the writer ([send] returns the
      * answer's revision), dropped with a "Couldn't save" notice when it fails (ADR 0039, 0041).
      */
-    private fun edit(e: Edit, onFail: () -> Unit = {}, send: suspend (PlannerServiceClientInterface) -> Long): Long? {
+    private fun edit(
+        e: Edit,
+        onFail: () -> Unit = {},
+        failure: (Throwable) -> Notice? = { Notice.Failed(reason(it)) },
+        send: suspend (PlannerServiceClientInterface) -> Long,
+    ): Long? {
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return null
         endOffer() // another edit ends the delete's Undo (spec)
         val token = pending.add(e)
@@ -216,7 +224,7 @@ class TodayViewModel(
                     pending.drop(token)
                     endGrace(e.id)
                     onFail()
-                    say(Notice.Failed(reason(err)), FAILED_MS)
+                    failure(err)?.let { say(it, FAILED_MS) }
                 }
             },
         )
@@ -365,14 +373,47 @@ class TodayViewModel(
         return revealIndex(taskId)
     }
 
-    /** Drops task [id] at [drop] in the shown day's view (DropTask), predicted at once. */
-    fun drop(id: String, drop: Drop) {}
+    /**
+     * Drops task [id] at [drop] in the shown day's view (DropTask, ADR 0043): shown at once, landed
+     * by the core. A refusal (the list changed, a tie, a nest the core refuses) shows the core's
+     * order and "Couldn't move the task — the list changed"; a task deleted meanwhile ends silently.
+     */
+    fun drop(id: String, drop: Drop) {
+        val day = shownDay.value ?: LocalDate.now(clock)
+        val date = com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth).build()
+        edit(Edit.Move(id, drop, day), failure = ::moveFailure) { p ->
+            val req = DropTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setDay(date)
+            drop.above?.let { req.setAboveTaskId(it) }
+            drop.below?.let { req.setBelowTaskId(it) }
+            drop.parent?.let { req.setParentTaskId(it) }
+            p.dropTask(req.build()).getOrThrow().revision
+        }
+    }
 
-    /** Makes task [id] the last subtask of [parentId] (NestTask: the TalkBack action). */
-    fun nest(id: String, parentId: String) {}
+    /** Makes task [id] the last subtask of [parentId] (NestTask, as the Mac's Tab: the TalkBack action). */
+    fun nest(id: String, parentId: String) {
+        val day = shownDay.value ?: LocalDate.now(clock)
+        edit(Edit.Move(id, Drop(parent = parentId), day), failure = ::moveFailure) { p ->
+            p.nestTask(NestTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setParentTaskId(parentId).build()).getOrThrow().revision
+        }
+    }
 
-    /** Moves subtask [id] out of its parent, right after it (UnnestTask: the TalkBack action). */
-    fun unnest(id: String) {}
+    /** Moves subtask [id] out of its parent, right after it (UnnestTask, as the Mac's Shift+Tab: the TalkBack action). */
+    fun unnest(id: String) {
+        val parent = shownTask(id)?.parentId?.takeIf { it.isNotEmpty() } ?: return
+        val day = shownDay.value ?: LocalDate.now(clock)
+        val next = lastView?.let { v -> v.tasksList.getOrNull(v.tasksList.indexOfFirst { it.task.id == parent } + 1)?.task?.id }
+        edit(Edit.Move(id, Drop(above = parent, below = next, parent = ""), day), failure = ::moveFailure) { p ->
+            p.unnestTask(UnnestTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+        }
+    }
+
+    /** The notice of a failed move: the list changed (refused), none when the task is gone, else "Couldn't save". */
+    private fun moveFailure(e: Throwable): Notice? = when ((e as? ConnectException)?.code) {
+        Code.FAILED_PRECONDITION -> Notice.MoveRefused
+        Code.NOT_FOUND -> null
+        else -> Notice.Failed(reason(e))
+    }
 
     /** A swipe right: completes task [id] (with the grace period), or reopens it to To do when done. */
     fun toggleDone(id: String) {}

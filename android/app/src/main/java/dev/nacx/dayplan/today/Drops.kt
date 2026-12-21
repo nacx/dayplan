@@ -55,6 +55,10 @@ data class RowMoves(val up: Drop?, val down: Drop?, val nestUnder: String?, val 
 /**
  * order.ts dragDrop: reads row [rowId]'s [edge] into a drop point for dragged task [id] and where its
  * line goes; null for a row that isn't shown or a nest [nestable] doesn't allow (no line, nothing sent).
+ * A top-level row's CHILD edge is its last subtask; a subtask row's edges are gaps between its
+ * parent's subtasks; a top-level row's edges are top-level gaps, except the bottom edge of a parent
+ * whose subtasks show, which is the gap before its first subtask when the task may nest there, and
+ * otherwise the end of its block.
  */
 fun dragDrop(
     visible: List<DropRow>,
@@ -62,18 +66,114 @@ fun dragDrop(
     rowId: String,
     edge: Edge,
     nestable: (parentId: String) -> Boolean,
-): Pair<Drop, DropLine>? = null
+): Pair<Drop, DropLine>? {
+    val shown = visible.filter { it.id != id }
+    val i = shown.indexOfFirst { it.id == rowId }
+    if (i < 0) return null
+    val row = shown[i]
+    if (edge == Edge.CHILD) {
+        if (row.depth == 1 || !nestable(row.id)) return null
+        return Drop(parent = row.id) to DropLine(row.id, LineEdge.CHILD)
+    }
+    val top = edge == Edge.TOP
+    val line = DropLine(rowId, if (top) LineEdge.TOP else LineEdge.BOTTOM)
+    if (row.depth == 1) {
+        val parent = row.parentId ?: return null
+        if (!nestable(parent)) return null
+        val siblings = shown.filter { it.depth == 1 && it.parentId == parent }
+        val j = siblings.indexOf(row)
+        val drop = if (top) {
+            Drop(above = siblings.getOrNull(j - 1)?.id, below = row.id, parent = parent)
+        } else {
+            Drop(above = row.id, below = siblings.getOrNull(j + 1)?.id, parent = parent)
+        }
+        return drop to line
+    }
+    val tops = shown.filter { it.depth == 0 }
+    val j = tops.indexOf(row)
+    if (top) return Drop(above = tops.getOrNull(j - 1)?.id, below = row.id, parent = "") to line
+    val first = shown.getOrNull(i + 1)?.takeIf { it.depth == 1 }
+    if (first != null && nestable(row.id)) {
+        return Drop(below = first.id, parent = row.id) to DropLine(first.id, LineEdge.TOP)
+    }
+    val drop = Drop(above = row.id, below = tops.getOrNull(j + 1)?.id, parent = "")
+    if (first == null) return drop to line
+    var end = i + 1
+    while (shown.getOrNull(end + 1)?.depth == 1) end++
+    return drop to DropLine(shown[end].id, LineEdge.AFTER)
+}
 
-/** order.ts keyboardDrop / siblingDrop: the drop point of a one-row move of [id]; null where nothing moves. */
-fun keyboardDrop(visible: List<DropRow>, id: String, up: Boolean, viewDay: LocalDate): Drop? = null
+/**
+ * order.ts keyboardDrop: the drop point of a one-row move of [id] over the visible rows; null where
+ * nothing moves. A subtask passes the next visible sibling and stops at the first and last one (it
+ * never leaves its parent). A top-level task steps over whole blocks and passes the next top-level
+ * row; when that row belongs to another day's group, the drop names only the row crossed into (the
+ * core then adopts the viewed day or keeps the near end of the task's group).
+ */
+fun keyboardDrop(visible: List<DropRow>, id: String, up: Boolean, viewDay: LocalDate): Drop? {
+    val row = visible.firstOrNull { it.id == id } ?: return null
+    if (row.depth == 1) return siblingDrop(visible, row, up)
+    val top = visible.filter { it.depth == 0 }
+    val i = top.indexOf(row)
+    if (!up) {
+        val next = top.getOrNull(i + 1) ?: return null
+        if (next.day != row.day) return Drop(below = next.id)
+        return Drop(above = next.id, below = top.getOrNull(i + 2)?.id)
+    }
+    val prev = top.getOrNull(i - 1) ?: return null
+    if (prev.day != row.day) return Drop(above = prev.id)
+    return Drop(above = top.getOrNull(i - 2)?.id, below = prev.id)
+}
+
+/** order.ts siblingDrop: a subtask one visible sibling up or down; null at the first/last sibling. */
+private fun siblingDrop(visible: List<DropRow>, row: DropRow, up: Boolean): Drop? {
+    val parent = row.parentId
+    val siblings = visible.filter { it.depth == 1 && it.parentId == parent }
+    val i = siblings.indexOf(row)
+    fun sib(j: Int) = siblings.getOrNull(j)?.id
+    if (!up) {
+        if (sib(i + 1) == null) return null
+        return Drop(above = sib(i + 1), below = sib(i + 2), parent = parent)
+    }
+    if (i == 0) return null
+    return Drop(above = sib(i - 2), below = sib(i - 1), parent = parent)
+}
 
 /**
  * tree.ts mayNest (a presentation mirror of the core's checkParent/checkSeries): [task] may go under
  * [parent] when it already is its subtask, or the parent is a top-level task that is not done and
  * not [task] itself and [task] isn't pinned.
  */
-fun mayNest(task: DropRow, parent: DropRow?): Boolean = false
+fun mayNest(task: DropRow, parent: DropRow?): Boolean {
+    if (parent == null || parent.id == task.id || parent.depth != 0) return false
+    if (task.parentId == parent.id) return true
+    return !parent.done && !task.pinned
+}
 
-/** The TalkBack moves for row [id] in the view of [viewDay]. */
-fun rowMoves(visible: List<DropRow>, id: String, viewDay: LocalDate): RowMoves =
-    RowMoves(up = null, down = null, nestUnder = null, unnest = false)
+/**
+ * The TalkBack moves for row [id] in the view of [viewDay]: Move up/down as keyboardDrop; Make
+ * subtask of the top-level row above when mayNest; Move out of parent on a subtask. A presentation
+ * heuristic (ADR 0043): a top-level row whose previous top-level row is in another group gets no
+ * Move up, since the core keeps it at the near end of its own section, where it already is.
+ */
+fun rowMoves(visible: List<DropRow>, id: String, viewDay: LocalDate): RowMoves {
+    val row = visible.firstOrNull { it.id == id } ?: return RowMoves(null, null, null, false)
+    if (row.depth == 1) {
+        return RowMoves(
+            up = keyboardDrop(visible, id, up = true, viewDay = viewDay),
+            down = keyboardDrop(visible, id, up = false, viewDay = viewDay),
+            nestUnder = null,
+            unnest = true,
+        )
+    }
+    val top = visible.filter { it.depth == 0 }
+    val i = top.indexOf(row)
+    val prev = top.getOrNull(i - 1)
+    val up = if (prev != null && prev.day != row.day) null else keyboardDrop(visible, id, up = true, viewDay = viewDay)
+    return RowMoves(
+        up = up,
+        down = keyboardDrop(visible, id, up = false, viewDay = viewDay),
+        nestUnder = prev?.takeIf { mayNest(row, it) }?.id,
+        unnest = false,
+    )
+}

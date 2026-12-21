@@ -21,7 +21,8 @@ import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
 import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
 
 // The phone's prediction mirror of the core's per-task rules (ADR 0025, 0041): what an edit does to
-// the edited task only. Cascades, ordering and counts come from the confirming view (ADR 0028).
+// the edited task only. Cascades and counts come from the confirming view (ADR 0028); a pending
+// drop also predicts its order, for the next frame (ADR 0043).
 
 /** The view day an edit belongs to, for the edits that add or move rows (null: any view). */
 private val Edit.day: java.time.LocalDate?
@@ -47,7 +48,7 @@ fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
             is Edit.SetStatus -> update(tasks, e.id) { withStatus(it, e.status, e.note) }
             is Edit.Delete -> remove(tasks, e.id)
             is Edit.Restore -> if (find(tasks, e.id) == null) restore(tasks, e)
-            is Edit.Move -> Unit
+            is Edit.Move -> drop(tasks, e, view.day)
         }
     }
     return view.toBuilder().clearTasks().addAllTasks(tasks).build()
@@ -67,7 +68,7 @@ fun predictTask(view: WatchDayResponse, edits: List<Edit>, id: String): Task? {
             is Edit.SetStatus -> t?.let { withStatus(it, e.status, e.note) }
             is Edit.Delete -> null
             is Edit.Restore -> t ?: e.snapshot.task
-            is Edit.Move -> t
+            is Edit.Move -> t // the order and the parent come from predict; the task itself is unchanged
         }
     }
     return t
@@ -78,7 +79,64 @@ fun predictTask(view: WatchDayResponse, edits: List<Edit>, id: String): Task? {
  * ADR 0043): the task's block between the named rows or under the parent, carried_over cleared and
  * the day set when it adopts the view's day. The confirming view's order wins.
  */
-fun predictDrop(view: WatchDayResponse, e: Edit.Move): WatchDayResponse = view
+fun predictDrop(view: WatchDayResponse, e: Edit.Move): WatchDayResponse {
+    val tasks = view.tasksList.toMutableList()
+    drop(tasks, e, view.day)
+    return view.toBuilder().clearTasks().addAllTasks(tasks).build()
+}
+
+/** Moves [e]'s task in [tasks] (a view of [viewDay]) as predictDrop says; nothing when a row is missing. */
+private fun drop(tasks: MutableList<DayTask>, e: Edit.Move, viewDay: Date) {
+    val (i, j) = find(tasks, e.id) ?: return
+    val moving = if (j < 0) tasks[i] else tasks[i].getSubtasks(j)
+    val parent = e.drop.parent.orEmpty()
+    if (parent.isNotEmpty()) {
+        val p = tasks.firstOrNull { it.task.id == parent } ?: return
+        if (j < 0 && moving.subtasksCount > 0) return // a parent never nests (the core refuses it)
+        remove(tasks, e.id)
+        val pi = tasks.indexOfFirst { it.task.id == parent }
+        val pt = tasks[pi]
+        val subs = pt.subtasksList.toMutableList()
+        val at = when {
+            e.drop.above != null -> subs.indexOfFirst { it.task.id == e.drop.above } + 1
+            e.drop.below != null -> subs.indexOfFirst { it.task.id == e.drop.below }.takeIf { it >= 0 } ?: subs.size
+            else -> subs.size
+        }.coerceIn(0, subs.size)
+        val sub = moving.toBuilder().clearSubtasks().setCarriedOver(pt.carriedOver)
+            .setTask(moving.task.toBuilder().setParentId(parent).setDay(pt.task.day))
+            .build()
+        subs.add(at, sub)
+        tasks[pi] = pt.toBuilder().clearSubtasks().addAllSubtasks(subs).build()
+        return
+    }
+    remove(tasks, e.id)
+    val above = e.drop.above?.let { a -> tasks.firstOrNull { it.task.id == a } }
+    val below = e.drop.below?.let { b -> tasks.firstOrNull { it.task.id == b } }
+    val own = { t: DayTask? -> t != null && t.task.day == viewDay }
+    val done = moving.task.phase == Phase.PHASE_DONE
+    val home = moving.task.day
+    // The core's landing rule (resolveDrop): an open task, or one of the day, next to a row of the
+    // day's own section takes the day; a task of the day dropped among other days' rows goes first
+    // among the day's own; anything else keeps its day, between the rows.
+    val adopts = (home == viewDay || !done) && (own(above) || own(below))
+    var entry = moving
+    if (moving.task.parentId.isNotEmpty()) {
+        entry = entry.toBuilder().setTask(entry.task.toBuilder().setParentId("")).build()
+    }
+    val at = when {
+        adopts -> {
+            entry = entry.toBuilder().setCarriedOver(false).setTask(entry.task.toBuilder().setDay(viewDay))
+                .also { b -> b.clearSubtasks().addAllSubtasks(entry.subtasksList.map { it.toBuilder().setCarriedOver(false).setTask(it.task.toBuilder().setDay(viewDay)).build() }) }
+                .build()
+            if (own(above)) tasks.indexOf(above) + 1 else tasks.indexOf(below)
+        }
+        home == viewDay -> tasks.indexOfFirst { own(it) }.takeIf { it >= 0 } ?: tasks.size
+        above != null -> tasks.indexOf(above) + 1
+        below != null -> tasks.indexOf(below)
+        else -> tasks.size
+    }
+    tasks.add(at.coerceIn(0, tasks.size), entry)
+}
 
 /**
  * The status note after a change from [from] to [to] (ADR 0025, domain.Task WithPhase, Complete,
