@@ -20,6 +20,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -93,6 +94,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) take(intent)
         enableEdgeToEdge()
+        // Notices stay until dismissed while TalkBack is on, and honour a longer timeout the user
+        // chose (spec: Accessibility).
+        today.noticeTimeout = { ms ->
+            val am = getSystemService(AccessibilityManager::class.java)
+            when {
+                am == null -> ms
+                am.isTouchExplorationEnabled -> Long.MAX_VALUE
+                else -> am.getRecommendedTimeoutMillis(
+                    ms.toInt(),
+                    AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS,
+                ).toLong()
+            }
+        }
         // Retries a failed open: a cached process doesn't run Application.onCreate again.
         (application as DayplanApp).core.ensureOpen()
         setContent {

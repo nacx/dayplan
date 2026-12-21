@@ -110,4 +110,6 @@
     <string name="note_set">Set %s</string>
     <string name="new_task">New task</string>
     <string name="add_task">Add</string>
+    <string name="added">Added %s</string>
+    <string name="dismiss">Dismiss</string>
 </resources>

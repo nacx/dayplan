@@ -180,12 +180,19 @@ class TodayViewModel(
         return token
     }
 
+    /**
+     * How long a notice meant for [ms] really shows: the shell sets it from the accessibility
+     * settings (until dismissed while TalkBack is on; the user's longer timeout otherwise).
+     */
+    @Volatile var noticeTimeout: (Long) -> Long = { it }
+
     /** Shows notice [n] for [ms] (the newest notice replaces the one showing). */
     private fun say(n: Notice, ms: Long) {
         noticeJob?.cancel()
         notice.value = n
+        val shown = noticeTimeout(ms)
         noticeJob = viewModelScope.launch {
-            delay(ms)
+            delay(shown)
             if (notice.compareAndSet(n, null) && n is Notice.Deleted) offer = null
         }
     }

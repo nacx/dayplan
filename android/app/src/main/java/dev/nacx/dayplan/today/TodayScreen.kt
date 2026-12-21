@@ -65,9 +65,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -142,6 +144,8 @@ fun TodayScreen(
     // The entry bar's text; a failed add puts its title back when the bar is empty.
     var entry by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(actions.restoreTitle) { actions.restoreTitle.collect { if (entry.isEmpty()) entry = it } }
+    // The last task added, for TalkBack's announcement.
+    var added by remember { mutableStateOf("") }
     // Set by an add: the next list change scrolls the new row into view.
     var reveal by remember { mutableStateOf(false) }
     // Leaving the foreground ends the delete's Undo (spec).
@@ -181,7 +185,18 @@ fun TodayScreen(
                     }
                     Spacer(Modifier.weight(1f))
                     state.notice?.let { NoticeBar(it, actions) }
-                    EntryBar(entry, { entry = it }, onSubmit = { if (actions.add(entry)) { entry = ""; reveal = true } })
+                    EntryBar(entry, { entry = it }, onSubmit = {
+                        val title = entry.trim()
+                        if (actions.add(entry)) {
+                            entry = ""
+                            reveal = true
+                            added = title
+                        }
+                    })
+                    // TalkBack hears "Added <title>" (a polite live region; announceForAccessibility
+                    // is deprecated).
+                    val addedText = if (added.isEmpty()) "" else stringResource(R.string.added, added)
+                    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = addedText })
                     LaunchedEffect(state.rows.size) {
                         if (reveal && state.rows.isNotEmpty()) listState.animateScrollToItem(state.rows.lastIndex)
                         reveal = false
@@ -195,6 +210,7 @@ fun TodayScreen(
 /** The snackbar (editing option A: Material's dark bar): a notice, with Undo after a delete. */
 @Composable
 private fun NoticeBar(notice: Notice, actions: EditActions) {
+    val dismissLabel = stringResource(R.string.dismiss)
     val text = when (notice) {
         is Notice.Deleted -> if (notice.subtasks > 0) {
             pluralStringResource(R.plurals.deleted_with_subtasks, notice.subtasks, notice.title, notice.subtasks)
@@ -205,7 +221,11 @@ private fun NoticeBar(notice: Notice, actions: EditActions) {
         is Notice.Failed -> stringResource(R.string.couldnt_save, notice.reason)
     }
     Snackbar(
-        modifier = Modifier.padding(12.dp).testTag(TodayTags.SNACKBAR).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.padding(12.dp).testTag(TodayTags.SNACKBAR).semantics {
+            liveRegion = LiveRegionMode.Polite
+            // Reachable with TalkBack, where the snackbar stays until dismissed.
+            customActions = listOf(CustomAccessibilityAction(dismissLabel) { actions.dismissNotice(); true })
+        },
         action = if (notice is Notice.Deleted) {
             {
                 TextButton(onClick = actions.undoDelete, modifier = Modifier.testTag(TodayTags.UNDO)) {
