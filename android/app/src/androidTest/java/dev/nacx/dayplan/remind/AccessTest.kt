@@ -42,7 +42,6 @@ import dev.nacx.dayplan.today.freshStart
 import dev.nacx.dayplan.today.hasTag
 import dev.nacx.dayplan.today.norm
 import dev.nacx.dayplan.today.onNodeWithTagUnmerged
-import dev.nacx.dayplan.today.pressBack
 import dev.nacx.dayplan.today.waitFor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -108,6 +107,21 @@ class AccessTest {
     private fun waitForToday() =
         compose.waitFor("Today") { compose.onAllNodes(hasTestTag(TodayTags.ENTRY), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
 
+    /**
+     * Waits for Today, denying the notification prompt if it shows (fresh prefs mean "never asked",
+     * so the app asks when a reminder is active; the system dialog covers Today until answered).
+     */
+    private fun waitForTodayDenyingThePrompt() {
+        val deadline = System.currentTimeMillis() + 15_000
+        while (true) {
+            if (SystemUi.permissionDialogShown()) SystemUi.denyPermission()
+            val shown = runCatching { compose.onAllNodes(hasTestTag(TodayTags.ENTRY), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+            if (shown && !SystemUi.permissionDialogShown()) return
+            if (System.currentTimeMillis() > deadline) throw AssertionError("Today didn't show within 15 s (prompt showing: ${SystemUi.permissionDialogShown()})")
+            Thread.sleep(200)
+        }
+    }
+
     /** Fails unless notifications are not granted (see the class comment). */
     private fun wantNotGranted() {
         assertFalse(
@@ -116,10 +130,25 @@ class AccessTest {
         )
     }
 
-    /** No permission prompt shows for [ms]. */
+    /**
+     * Polls [ok] every 100 ms while letting Compose run (the empty rule's frame clock only moves when
+     * the test syncs with it, so the app's effects, like the prompt, wouldn't run in a sleep loop).
+     */
+    private fun uiWaitUntil(what: String, timeoutMs: Long, ok: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            compose.waitForIdle()
+            if (ok()) return
+            if (System.currentTimeMillis() > deadline) throw AssertionError("$what (waited $timeoutMs ms)")
+            Thread.sleep(100)
+        }
+    }
+
+    /** No permission prompt shows for [ms], with Compose running meanwhile. */
     private fun noPromptFor(what: String, ms: Long = 3_000) {
         val deadline = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < deadline) {
+            compose.waitForIdle()
             assertFalse("$what: the notification prompt showed", SystemUi.permissionDialogShown())
             Thread.sleep(200)
         }
@@ -162,9 +191,9 @@ class AccessTest {
             noPromptFor("no active reminder")
 
             runBlocking { planner.setReminder(id, t) }
-            waitUntil("the notification prompt when a reminder appears", 10_000) { SystemUi.permissionDialogShown() }
+            uiWaitUntil("the notification prompt when a reminder appears", 10_000) { SystemUi.permissionDialogShown() }
             SystemUi.denyPermission()
-            waitUntil("the prompt gone after the denial", 5_000) { !SystemUi.permissionDialogShown() }
+            uiWaitUntil("the prompt gone after the denial", 5_000) { !SystemUi.permissionDialogShown() }
             assertTrue("the app didn't record that it asked", runBlocking { app().prefs.notificationsAsked.first() })
 
             val other = runBlocking { planner.add(unique("Another")).id }
@@ -190,16 +219,20 @@ class AccessTest {
         val id = runBlocking { planner.add(unique("Muted")).id.also { planner.setReminder(it, t) } }
 
         showToday {
-            waitForToday()
-            if (SystemUi.permissionDialogShown()) SystemUi.denyPermission()
+            waitForTodayDenyingThePrompt()
             compose.waitFor("the \"won't notify\" note") { noteText()?.contains("reminders won't notify here") == true }
             assertTrue("the note's action reads Settings: ${noteText()}", noteText()!!.contains("settings"))
             waitArmed("nothing armed with notifications off") { it == null }
 
             compose.onNodeWithTagUnmerged(TodayTags.NOTE_ACTION).performSemanticsAction(SemanticsActions.OnClick)
             waitUntil("the app's notification settings open", 10_000) { topResumedPackage()?.contains("settings") == true }
-            pressBack()
-            waitUntil("back in the app", 10_000) { topResumedPackage() == context.packageName }
+            // Back from another app's window: the instrumentation can't inject into it, the shell can.
+            val deadline = System.currentTimeMillis() + 10_000
+            while (topResumedPackage() != context.packageName) {
+                if (System.currentTimeMillis() > deadline) throw AssertionError("back in the app: ${topResumedPackage()} is on top")
+                shell("input keyevent KEYCODE_BACK")
+                Thread.sleep(1_000)
+            }
 
             compose.waitFor("the note after Settings") { compose.hasTag(TodayTags.REMINDER_NOTE) }
             compose.onNodeWithTagUnmerged(TodayTags.NOTE_DISMISS).performSemanticsAction(SemanticsActions.OnClick)

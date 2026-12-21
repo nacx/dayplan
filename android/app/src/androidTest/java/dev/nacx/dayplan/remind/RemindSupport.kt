@@ -292,10 +292,10 @@ object SystemUi {
         return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
     }
 
-    private val denyIds = arrayOf(
-        "com.android.permissioncontroller:id/permission_deny_button",
-        "com.google.android.permissioncontroller:id/permission_deny_button",
-    )
+    /** The deny button: the first prompt's, and the "don't ask again" one a later prompt shows. */
+    private val denyIds = listOf("com.android.permissioncontroller", "com.google.android.permissioncontroller")
+        .flatMap { listOf("$it:id/permission_deny_button", "$it:id/permission_deny_and_dont_ask_again_button") }
+        .toTypedArray()
 
     /** Whether the system's runtime-permission dialog shows. */
     fun permissionDialogShown(): Boolean =
@@ -303,7 +303,15 @@ object SystemUi {
 
     /** Taps the permission dialog's deny button ("Don't allow"). */
     fun denyPermission() {
-        val deny = byId(*denyIds) ?: throw AssertionError("no permission dialog deny button on screen")
+        var deny: AccessibilityNodeInfo? = null
+        val deadline = System.currentTimeMillis() + 5_000
+        while (deny == null) {
+            deny = byId(*denyIds) ?: byText("Don\u2019t allow") ?: byText("Don't allow")
+            if (deny == null) {
+                if (System.currentTimeMillis() > deadline) throw AssertionError("no permission dialog deny button on screen; it holds:\n${dump()}")
+                Thread.sleep(200)
+            }
+        }
         if (!click(deny)) throw AssertionError("couldn't tap the permission dialog's deny button")
     }
 
