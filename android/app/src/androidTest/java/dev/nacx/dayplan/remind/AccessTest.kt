@@ -231,7 +231,9 @@ class AccessTest {
             while (topResumedPackage() != context.packageName) {
                 if (System.currentTimeMillis() > deadline) throw AssertionError("back in the app: ${topResumedPackage()} is on top")
                 shell("input keyevent KEYCODE_BACK")
-                Thread.sleep(1_000)
+                // One Back at a time: wait for it to land before sending another, which would leave the app.
+                val landed = System.currentTimeMillis() + 3_000
+                while (topResumedPackage()?.contains("settings") == true && System.currentTimeMillis() < landed) Thread.sleep(200)
             }
 
             compose.waitFor("the note after Settings") { compose.hasTag(TodayTags.REMINDER_NOTE) }
