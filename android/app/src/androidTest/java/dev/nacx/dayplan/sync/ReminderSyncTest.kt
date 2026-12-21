@@ -28,6 +28,7 @@ import dev.nacx.dayplan.context
 import dev.nacx.dayplan.proto.dayplan.v1.JoinWorkerRequest
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.ResetSyncRequest
+import dev.nacx.dayplan.remind.FIRE_AHEAD_MS
 import dev.nacx.dayplan.remind.ReminderNote
 import dev.nacx.dayplan.remind.action
 import dev.nacx.dayplan.remind.clearNotifications
@@ -149,9 +150,8 @@ class ReminderSyncTest {
         Peer.clearReminder(cleared)
         Peer.complete(finished)
         Peer.remind(moving, moved)
-        val fired = System.currentTimeMillis()
-        fireNow()
-        val n = waitShown("the untouched late reminder", ids.getValue(kept), 12_000)
+        val fired = fireNow().toEpochMilli()
+        val n = waitShown("the untouched late reminder", ids.getValue(kept), FIRE_AHEAD_MS + 12_000)
         val after = System.currentTimeMillis() - fired
         assertTrue("shown $after ms after the wake-up, want ≤ 10 s", after <= 11_000)
         assertEquals("Was due ${hhmm(t)}", n.text())
@@ -182,9 +182,8 @@ class ReminderSyncTest {
         phoneOff()
         sleepUntil(t.plusSeconds(65))
         Peer.hang()
-        val fired = System.currentTimeMillis()
-        fireNow()
-        val n = waitShown("the late reminder with the hub hanging", id, 15_000)
+        val fired = fireNow().toEpochMilli()
+        val n = waitShown("the late reminder with the hub hanging", id, FIRE_AHEAD_MS + 15_000)
         val after = System.currentTimeMillis() - fired
         assertTrue("shown $after ms after the wake-up, want ≤ 10 s (+1 s for the alarm)", after <= 11_000)
         assertEquals("Was due ${hhmm(t)}", n.text())

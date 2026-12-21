@@ -177,8 +177,16 @@ fun sleepUntil(at: Instant) {
 /** The phone was off over the reminder: no wake-up armed (as after a power-off past it). */
 fun phoneOff() = app().wakeUps.cancel()
 
-/** The wake-up fires now (as it does when the phone comes back on, or a delayed alarm lands). */
-fun fireNow() = app().wakeUps.arm(Instant.now(), exact = true)
+/**
+ * The wake-up fires (as when the phone comes back on, or a delayed alarm lands), as soon as
+ * AlarmManager allows: it holds an app's alarm at least ~5 s after it is set (its minimum
+ * futurity), so the alarm is armed [FIRE_AHEAD_MS] ahead. Returns the instant it fires, which is
+ * what "after the wake-up" is measured from.
+ */
+fun fireNow(): Instant = Instant.now().plusMillis(FIRE_AHEAD_MS).also { app().wakeUps.arm(it, exact = true) }
+
+/** How far ahead [fireNow] arms: beyond AlarmManager's minimum futurity for app alarms (5 s). */
+const val FIRE_AHEAD_MS = 6_000L
 
 /** "HH:MM" (24 h) of [at] in the phone's zone, as the late text shows it. */
 fun hhmm(at: Instant): String {

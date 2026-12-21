@@ -215,9 +215,8 @@ class AlarmsTest {
         sleepUntil(t.plusSeconds(65))
         assertNull("shown with no wake-up", shown(id))
 
-        val fired = System.currentTimeMillis()
-        fireNow()
-        val n = waitShown("the late reminder", id, 10_000)
+        val fired = fireNow().toEpochMilli()
+        val n = waitShown("the late reminder", id, FIRE_AHEAD_MS + 10_000)
         val after = System.currentTimeMillis() - fired
         assertTrue("shown $after ms after the wake-up, want at once (≤ 5 s)", after <= 5_000)
         assertEquals("Was due ${hhmm(t)}", n.text())
