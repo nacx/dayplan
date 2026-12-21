@@ -112,4 +112,13 @@
     <string name="add_task">Add</string>
     <string name="added">Added %s</string>
     <string name="dismiss">Dismiss</string>
+    <!-- Reminders (android-alarms option B) -->
+    <string name="reminders_channel">Reminders</string>
+    <string name="reminders_channel_description">A task\'s reminder, at its time</string>
+    <string name="reminder_untitled">Untitled task</string>
+    <string name="reminder_public">Reminder</string>
+    <string name="reminder_subtext">Reminder · %s</string>
+    <string name="snooze_10m">10 minutes</string>
+    <string name="snooze_1h">1 hour</string>
+    <string name="snooze_tomorrow">Until tomorrow</string>
 </resources>

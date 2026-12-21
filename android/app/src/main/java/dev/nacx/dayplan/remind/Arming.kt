@@ -13,7 +13,14 @@
 // limitations under the License.
 package dev.nacx.dayplan.remind
 
+import android.util.Log
+import dev.nacx.dayplan.core.LogcatSink
+import dev.nacx.dayplan.core.firstOf
+import dev.nacx.dayplan.core.toInstant
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
+import dev.nacx.dayplan.proto.dayplan.v1.WatchNextReminderRequest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Clock
 import java.time.Instant
 import kotlin.time.Duration
@@ -23,12 +30,14 @@ import kotlin.time.Duration
  * phone consumes nothing, so the other devices still show every reminder. A past [next] arms at
  * once, except right after a wake-up that didn't settle ([afterWake]): then [RETRY_MS] from now.
  */
-@Suppress("UNUSED_PARAMETER")
-fun arm(next: Instant?, now: Instant, notificationsOn: Boolean, canExact: Boolean, afterWake: Boolean): Arm = Arm.None
+fun arm(next: Instant?, now: Instant, notificationsOn: Boolean, canExact: Boolean, afterWake: Boolean): Arm = when {
+    next == null || !notificationsOn -> Arm.None
+    afterWake && !next.isAfter(now) -> Arm.At(now.plusMillis(RETRY_MS), canExact)
+    else -> Arm.At(next, canExact)
+}
 
 /** A wake-up run is settled when nothing due or held remains: no next reminder, or one beyond [END_MARGIN_MS]. */
-@Suppress("UNUSED_PARAMETER")
-fun settled(next: Instant?, now: Instant): Boolean = false
+fun settled(next: Instant?, now: Instant): Boolean = next == null || next.isAfter(now.plusMillis(END_MARGIN_MS))
 
 /** How a hold's sync pass ended, when it says whether a later pass can help. */
 enum class SyncPassError { NOT_PAIRED, UNAUTHORIZED, OTHER }
@@ -43,11 +52,29 @@ class Rearm(
     private val notifications: ReminderNotifications,
     private val clock: Clock = Clock.systemUTC(),
 ) {
+    private val lock = Mutex()
+
     /** Reads WatchNextReminder's current value from [planner] and applies it. */
-    @Suppress("UNUSED_PARAMETER")
-    suspend operator fun invoke(planner: PlannerServiceClientInterface, afterWake: Boolean = false): Arm = Arm.None
+    suspend operator fun invoke(planner: PlannerServiceClientInterface, afterWake: Boolean = false): Arm = lock.withLock {
+        val res = firstOf(WatchNextReminderRequest.getDefaultInstance()) { planner.watchNextReminder() }
+        set(if (res.hasRemindAt()) res.remindAt.toInstant() else null, afterWake)
+    }
 
     /** Applies a next reminder the caller already has. */
-    @Suppress("UNUSED_PARAMETER")
-    suspend fun apply(next: Instant?, afterWake: Boolean = false): Arm = Arm.None
+    suspend fun apply(next: Instant?, afterWake: Boolean = false): Arm = lock.withLock { set(next, afterWake) }
+
+    private fun set(next: Instant?, afterWake: Boolean): Arm {
+        val a = arm(next, clock.instant(), notifications.enabled(), wakeUps.canExact(), afterWake)
+        when (a) {
+            Arm.None -> {
+                wakeUps.cancel()
+                Log.d(LogcatSink.TAG, "reminder wake-up cancelled: ${if (next == null) "no reminder" else "notifications off"}")
+            }
+            is Arm.At -> {
+                wakeUps.arm(a.at, a.exact)
+                Log.d(LogcatSink.TAG, "reminder wake-up armed at ${a.at} (${if (a.exact) "exact" else "inexact"})")
+            }
+        }
+        return a
+    }
 }

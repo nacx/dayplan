@@ -14,7 +14,7 @@
 
 package dev.nacx.dayplan.today
 
-import com.google.protobuf.Timestamp
+import dev.nacx.dayplan.core.toInstant
 import dev.nacx.dayplan.proto.dayplan.v1.DayTask
 import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
@@ -131,7 +131,6 @@ private fun row(
     )
 }
 
-private fun Timestamp.toInstant(): Instant = Instant.ofEpochSecond(seconds, nanos.toLong())
 
 /** The status a phase shows; an unknown phase shows as To do. */
 fun Phase.toStatus(): Status = when (this) {

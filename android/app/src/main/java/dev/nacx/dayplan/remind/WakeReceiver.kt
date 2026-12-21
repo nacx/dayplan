@@ -19,5 +19,7 @@ import android.content.Intent
 
 /** The reminder wake-up: runs [WakeRun] on the open core. */
 class WakeReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {}
+    override fun onReceive(context: Context, intent: Intent) = onCore(context, "reminder wake-up") { app, core ->
+        WakeRun(app.notifications, app.rearm).run(core)
+    }
 }

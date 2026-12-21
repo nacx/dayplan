@@ -13,24 +13,94 @@
 // limitations under the License.
 package dev.nacx.dayplan.remind
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import dev.nacx.dayplan.R
+import dev.nacx.dayplan.core.LogcatSink
+import dev.nacx.dayplan.ui.lateText
+import dev.nacx.dayplan.ui.shortTime
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 /**
- * [ReminderNotifications] on NotificationManager: the Reminders channel, one notification per task
- * (tagged with its ID), opening the task through [openTask] (composed by the app, so this package
- * never names the activity).
+ * [ReminderNotifications] on NotificationManager (android-alarms option B): the Reminders channel
+ * (heads-up, sound), one notification per task tagged with its ID, the dayplan check tinted with
+ * the accent, "Reminder · HH:mm" as the sub-text, and the late text. A tap opens the task through
+ * [openTask], which the app composes, so this package never names the activity.
  */
-@Suppress("UnusedPrivateProperty")
 class SystemNotifications(
     private val context: Context,
     private val openTask: (taskId: String, day: LocalDate?) -> PendingIntent,
+    private val zone: () -> ZoneId = { ZoneId.systemDefault() },
 ) : ReminderNotifications {
-    override fun enabled(): Boolean = false
+    private val manager: NotificationManagerCompat get() = NotificationManagerCompat.from(context)
 
-    override fun post(note: ReminderNote, now: Instant) {}
+    override fun enabled(): Boolean {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val channel = manager.getNotificationChannel(CHANNEL)
+        return granted && manager.areNotificationsEnabled() && (channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE)
+    }
 
-    override fun withdraw(taskId: String) {}
+    override fun post(note: ReminderNote, now: Instant) {
+        channel()
+        val z = zone()
+        val title = note.title.ifBlank { context.getString(R.string.reminder_untitled) }
+        val text = lateText(note.remindAt, note.late, now, z)
+        val public = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notify_check)
+            .setColor(ContextCompat.getColor(context, R.color.reminder_accent))
+            .setContentTitle(context.getString(R.string.reminder_public))
+            .build()
+        val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notify_check)
+            .setColor(ContextCompat.getColor(context, R.color.reminder_accent))
+            .setContentTitle(title)
+            .setSubText(context.getString(R.string.reminder_subtext, shortTime(note.remindAt, z)))
+            .setWhen(note.remindAt.toEpochMilli())
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
+            .setContentIntent(openTask(note.taskId, note.day))
+            .setAutoCancel(true)
+        if (text.isNotEmpty()) n.setContentText(text)
+        try {
+            manager.notify(note.taskId, ID, n.build())
+            Log.d(LogcatSink.TAG, "reminder notification posted: ${note.taskId}${if (note.late) " (late)" else ""}")
+        } catch (e: SecurityException) {
+            // The permission was revoked since enabled() was read.
+            Log.w(LogcatSink.TAG, "reminder notification refused: ${note.taskId}: ${e.message}")
+        }
+    }
+
+    override fun withdraw(taskId: String) {
+        manager.cancel(taskId, ID)
+    }
+
+    /** Creates the Reminders channel (a no-op once it exists; the user's changes to it are kept). */
+    private fun channel() {
+        val ch = NotificationChannel(CHANNEL, context.getString(R.string.reminders_channel), NotificationManager.IMPORTANCE_HIGH)
+        ch.description = context.getString(R.string.reminders_channel_description)
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+    }
+
+    companion object {
+        /** The Reminders channel's ID. */
+        const val CHANNEL = "reminders"
+
+        /** The notification ID; the tag (the task ID) tells them apart. */
+        const val ID = 1
+    }
 }

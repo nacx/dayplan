@@ -15,6 +15,7 @@ package dev.nacx.dayplan.ui
 
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.TextStyle
 import java.util.Locale
 
 // Times shared by the screens and the reminder notifications (presentation only, ADR 0028).
@@ -30,5 +31,13 @@ fun shortTime(at: Instant, zone: ZoneId): String {
  * when on time; when [late], "Was due 15:04" if [remindAt] is on [now]'s local day, otherwise
  * "Was due Mon 15:04" (the [locale]'s short weekday name). Times are 24-hour, like the rest of the app.
  */
-@Suppress("UNUSED_PARAMETER")
-fun lateText(remindAt: Instant, late: Boolean, now: Instant, zone: ZoneId, locale: Locale = Locale.getDefault()): String = ""
+fun lateText(remindAt: Instant, late: Boolean, now: Instant, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
+    if (!late) return ""
+    val at = remindAt.atZone(zone)
+    val time = shortTime(remindAt, zone)
+    return if (at.toLocalDate() == now.atZone(zone).toLocalDate()) {
+        "Was due $time"
+    } else {
+        "Was due ${at.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} $time"
+    }
+}

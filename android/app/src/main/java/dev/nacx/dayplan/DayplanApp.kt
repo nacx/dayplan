@@ -123,7 +123,7 @@ class DayplanApp : Application(), Configuration.Provider {
         SyncDriver(core, foreground, syncJobs, scope).start()
         // Reminders (docs/adr/0042-android-reminder-delivery.md): a tap opens Today at the task.
         wakeUps = AlarmWakeUps(this)
-        notifications = SystemNotifications(this) { taskId, _ -> openTask(taskId) }
+        notifications = SystemNotifications(this, openTask = { taskId, _ -> openTask(taskId) })
         rearm = Rearm(wakeUps, notifications)
         reminderStatus = ReminderFollower(core, foreground, rearm, wakeUps, notifications, scope)
     }
