@@ -12,7 +12,7 @@ target: mobile
 base: d046b2fef8189c0859e19e6003cc42ff3da405aa
 slice: 8
 review_round: 3
-pr:
+pr: https://github.com/nacx/dayplan/pull/83
 created: 2026-12-22
 updated: 2026-12-22
 ---
@@ -38,3 +38,4 @@ updated: 2026-12-22
 - 2026-12-22 review: r2 FIX (FX-3: explain EditingTest.ac8 run-1 failure)
 - 2026-12-22 review: r3 DONE → learn
 - 2026-12-22 learn: promoted to conventions (drag landing/layout, frame-by-frame device tests), abstractions (Android polish), project (variant picker), learnings (known flakes, per-failure checks gate) → done
+- 2026-12-22 pr: https://github.com/nacx/dayplan/pull/83
