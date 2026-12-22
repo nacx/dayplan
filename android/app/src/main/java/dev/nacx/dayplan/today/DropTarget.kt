@@ -74,4 +74,58 @@ sealed interface SnapRead {
  * counts as part of the next item. Returns the candidates in preference order (empty: no target); the
  * caller keeps the first one dragDrop/weekDrop accepts whose indicator ends at or above the probe.
  */
-fun snapTargetAt(items: List<SnapItem>, lifted: Set<String>, probeY: Float, x: Float, width: Float): List<SnapRead> = emptyList()
+fun snapTargetAt(items: List<SnapItem>, lifted: Set<String>, probeY: Float, x: Float, width: Float): List<SnapRead> {
+    if (x < 0f || x > width) return emptyList()
+    val rem = items.filter { it.key !in lifted }
+    if (rem.isEmpty()) return emptyList()
+    val e = rem.indexOfLast { it.top + it.size <= probeY }
+    val right = x > width * CHILD_X
+    if (e < 0) {
+        // Nothing above the probe: the first gap (AC-9), never a heading under the probe.
+        val n = rem.first()
+        return if (n.kind == SnapKind.ROW) listOf(SnapRead.RowEdge(n.key, Edge.TOP)) else emptyList()
+    }
+    val eItem = rem[e]
+    val n = rem.getOrNull(e + 1)
+    // How far the probe is into the next item; the lifted block's space counts as its top (0).
+    val band = n?.size ?: liftedBand(items, lifted, eItem)
+    val nTop = n?.top ?: (eItem.top + eItem.size)
+    val frac = ((probeY - nTop) / band.coerceAtLeast(1)).coerceAtLeast(0f)
+    return when (eItem.kind) {
+        SnapKind.ROW -> {
+            val nest = frac < CHILD_SNAP && right && eItem.nestZone
+            val half = when {
+                n == null || n.kind != SnapKind.ROW -> listOf(SnapRead.RowEdge(eItem.key, Edge.BOTTOM))
+                frac < 0.5f -> listOf(SnapRead.RowEdge(eItem.key, Edge.BOTTOM), SnapRead.RowEdge(n.key, Edge.TOP))
+                else -> listOf(SnapRead.RowEdge(n.key, Edge.TOP))
+            }
+            if (nest) listOf(SnapRead.RowEdge(eItem.key, Edge.CHILD)) + half else half
+        }
+        SnapKind.HEADING -> {
+            val day = eItem.day ?: return emptyList()
+            if (n == null || n.kind != SnapKind.ROW || n.day != day || frac < CHILD_SNAP) listOf(SnapRead.EndOf(day))
+            else listOf(SnapRead.RowEdge(n.key, Edge.TOP))
+        }
+        SnapKind.ADD -> {
+            val day = eItem.day ?: return emptyList()
+            val last = rem.subList(0, e).lastOrNull { it.kind == SnapKind.ROW && it.day == day }
+            val anyRow = items.any { it.kind == SnapKind.ROW && it.day == day }
+            when {
+                last != null -> listOf(SnapRead.RowEdge(last.key, Edge.BOTTOM))
+                // Its rows are scrolled off: the line couldn't be shown.
+                eItem.hasRows && !anyRow -> emptyList()
+                // An empty day, or one whose rows are all lifted.
+                else -> listOf(SnapRead.EndOf(day))
+            }
+        }
+    }
+}
+
+/** The height of the lifted block's space right after [e] (the probe is in it when nothing follows), or [e]'s own height. */
+private fun liftedBand(items: List<SnapItem>, lifted: Set<String>, e: SnapItem): Int {
+    val after = items.filter { it.key in lifted && it.top >= e.top + e.size }
+    return if (after.isEmpty()) e.size else after.maxOf { it.top + it.size } - (e.top + e.size)
+}
+
+/** The snap rule's make-child zone: the top 60 % of the item below the row (android-polish). */
+private const val CHILD_SNAP = 0.6f

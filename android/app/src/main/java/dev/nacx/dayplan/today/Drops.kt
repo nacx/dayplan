@@ -202,4 +202,28 @@ fun rowMoves(visible: List<DropRow>, id: String, viewDay: LocalDate): RowMoves {
  * among its day's top-level rows. False whenever it can't tell (carried rows of different groups), so
  * a real move never loses its indicator.
  */
-fun dropInPlace(visible: List<DropRow>, id: String, drop: Drop): Boolean = false
+fun dropInPlace(visible: List<DropRow>, id: String, drop: Drop): Boolean {
+    val i = visible.indexOfFirst { it.id == id }
+    if (i < 0) return false
+    val row = visible[i]
+    val block = if (row.depth == 0) 1 + visible.drop(i + 1).takeWhile { it.depth == 1 }.size else 1
+    val rest = visible.filterIndexed { k, _ -> k < i || k >= i + block }
+    val parent = drop.parent?.takeIf { it.isNotEmpty() }
+    if (row.depth == 1) {
+        if (parent != row.parentId) return false
+        val siblings = rest.filter { it.depth == 1 && it.parentId == row.parentId }
+        val before = visible.subList(0, i).filter { it.depth == 1 && it.parentId == row.parentId }
+        val above = before.lastOrNull()?.id
+        val below = siblings.getOrNull(before.size)?.id
+        return drop.above == above && drop.below == below
+    }
+    val tops = rest.filter { it.depth == 0 }
+    val before = visible.subList(0, i).filter { it.depth == 0 }
+    val above = before.lastOrNull()
+    val below = tops.getOrNull(before.size)
+    // Carried rows of another group around it: the core decides where the task lands (ADR 0043).
+    if (above != null && above.day != row.day || below != null && below.day != row.day) return false
+    if (drop.above == null && drop.below == null && drop.parent == null) return below == null
+    if (parent != null) return false
+    return drop.above == above?.id && drop.below == below?.id
+}
