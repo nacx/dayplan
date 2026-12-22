@@ -104,6 +104,20 @@ fun dragDrop(
 }
 
 /**
+ * In Week (android-calendar): the drop point over the section of [day] ([rows]: its rows) for
+ * [task], lifted from the section of [liftedDay]: over row [rowId]'s [edge], read as [dragDrop]
+ * reads it; over the section's heading or add row ([rowId] null), the end of [day] (a drop naming
+ * no row). A completed task has no target outside [liftedDay]: it never changes day. The line's row
+ * is the agenda item to draw it against (weekRowKey, or the add row's key).
+ */
+fun weekDrop(rows: List<DropRow>, day: LocalDate, liftedDay: LocalDate, task: DropRow, rowId: String?, edge: Edge?): Pair<Drop, DropLine>? {
+    if (task.done && day != liftedDay) return null
+    if (rowId == null || edge == null) return Drop() to DropLine("a:$day", LineEdge.TOP)
+    return dragDrop(rows, task.id, rowId, edge) { p -> mayNest(task, rows.firstOrNull { it.id == p }) }
+        ?.let { (drop, line) -> drop to line.copy(rowId = weekRowKey(day, line.rowId)) }
+}
+
+/**
  * order.ts keyboardDrop: the drop point of a one-row move of [id] over the visible rows; null where
  * nothing moves. A subtask passes the next visible sibling and stops at the first and last one (it
  * never leaves its parent). A top-level task steps over whole blocks and passes the next top-level

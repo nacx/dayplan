@@ -432,24 +432,69 @@ public class PlannerServiceClient(
 
 
   /**
+   *  WatchDays streams the views of count consecutive days from from (a week agenda): each day
+   *  exactly as WatchDay gives it for that date (carry-over only into the local today), all in one
+   *  message, so a move between two of the days is never seen half applied. The current views come
+   *  first, then the latest whenever any client's change (or a sync merge) or the local day
+   *  rollover changes one of them; a change that alters none sends nothing. A slow reader gets the
+   *  latest views: the stream is never aborted for falling behind. It ends when the client cancels
+   *  or the connection closes.
+   *  Errors: INVALID_ARGUMENT for an impossible from, a count outside 1..7, or a last day after
+   *  9999-12-31; INTERNAL on an unexpected core failure.
+   */
+  override suspend fun watchDays(headers: Headers): ServerOnlyStreamInterface<WatchDaysRequest, WatchDaysResponse> = client.serverStream(
+    headers,
+    MethodSpec(
+    "dayplan.v1.PlannerService/WatchDays",
+      dev.nacx.dayplan.proto.dayplan.v1.WatchDaysRequest::class,
+      dev.nacx.dayplan.proto.dayplan.v1.WatchDaysResponse::class,
+      StreamType.SERVER,
+    ),
+  )
+
+
+  /**
+   *  WatchDayCounts streams the counts of count consecutive days from from (a month grid's
+   *  badges): each equal to the counts WatchDay gives for that day. Same stream semantics as
+   *  WatchDays.
+   *  Errors: INVALID_ARGUMENT for an impossible from, a count outside 1..42, or a last day after
+   *  9999-12-31; INTERNAL on an unexpected core failure.
+   */
+  override suspend fun watchDayCounts(headers: Headers): ServerOnlyStreamInterface<WatchDayCountsRequest, WatchDayCountsResponse> = client.serverStream(
+    headers,
+    MethodSpec(
+    "dayplan.v1.PlannerService/WatchDayCounts",
+      dev.nacx.dayplan.proto.dayplan.v1.WatchDayCountsRequest::class,
+      dev.nacx.dayplan.proto.dayplan.v1.WatchDayCountsResponse::class,
+      StreamType.SERVER,
+    ),
+  )
+
+
+  /**
    *  DropTask places a task where a person dropped it in the view of day: at the drop point
    *  between the visible rows above_task_id and below_task_id (either empty at a list end), in the
-   *  subtask list of parent_task_id (empty: the top level). The core reads the drop with the
-   *  landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
-   *  next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
-   *  task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
-   *  among rows of its own other day keeps that day; at the top level a completed task never
-   *  changes day (under a parent a task takes the parent's day); hidden
-   *  tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
-   *  it lands right after above_task_id, else right before below_task_id, else last (no row named:
-   *  the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
-   *  one undo step; like MoveTask it doesn't change the parent's collapsed flag. Dropping a task
-   *  where it already is changes nothing: no undo step, unchanged revision.
+   *  subtask list of parent_task_id (empty: the top level); with no row and no parent, at the end
+   *  of day (last among day's own top-level tasks; a subtask leaves its parent). The core reads
+   *  the drop with the landing rules of that view, as the Mac's list does: an open task (or a
+   *  task of day) dropped next to a row of day's own tasks takes day (a carried-over task stops
+   *  being carried over); a task of day dropped among carried-over tasks lands at the near end of
+   *  day's own tasks; a task among rows of its own other day keeps that day; at the top level a
+   *  completed task never changes day (under a parent a task takes the parent's day); hidden
+   *  tasks (e.g. completed ones a client doesn't show) keep their relative order. A task that is
+   *  not in the view of day (dragged from another day's view, as the Mac's calendar cells do) is
+   *  read with the cell rule: an open one takes day, between the rows when they are day's own
+   *  tasks, else at the near end of day's own tasks. Under a parent it lands right after
+   *  above_task_id, else right before below_task_id, else last (no row named: the parent's last
+   *  subtask). It then moves the task as MoveTask does, its subtasks with it, in one undo step;
+   *  like MoveTask it doesn't change the parent's collapsed flag. Dropping a task where it already
+   *  is changes nothing: no undo step, unchanged revision.
    *  Errors: INVALID_ARGUMENT for a malformed request (bad UUID, client id or date, a row or
-   *  parent equal to the task, a row equal to the parent, equal above and below rows, no row and
-   *  no parent); NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when the drop no
-   *  longer fits the stored state: the task is not in the view of day; a named row or the parent
-   *  is unknown, deleted or not in the view of day; a named row isn't in the drop's list (a
+   *  parent equal to the task, a row equal to the parent, equal above and below rows); NOT_FOUND
+   *  for an unknown or deleted task; FAILED_PRECONDITION when the drop no longer fits the stored
+   *  state: a completed task that is not in the view of day, or dropped with no row and no
+   *  parent on a day other than its own; a named row or the parent is unknown, deleted or not in
+   *  the view of day; a named row isn't in the drop's list (a
    *  top-level row of the view at the top level, a subtask of the parent under a parent); the
    *  parent is a subtask, done (unless the task is already its subtask) or the task's own
    *  subtask; the task has subtasks or repeats and would go under a parent; or the neighbour

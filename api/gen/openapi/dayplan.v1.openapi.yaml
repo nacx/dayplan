@@ -878,22 +878,27 @@ paths:
       description: |-
         DropTask places a task where a person dropped it in the view of day: at the drop point
          between the visible rows above_task_id and below_task_id (either empty at a list end), in the
-         subtask list of parent_task_id (empty: the top level). The core reads the drop with the
-         landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
-         next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
-         task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
-         among rows of its own other day keeps that day; at the top level a completed task never
-         changes day (under a parent a task takes the parent's day); hidden
-         tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
-         it lands right after above_task_id, else right before below_task_id, else last (no row named:
-         the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
-         one undo step; like MoveTask it doesn't change the parent's collapsed flag. Dropping a task
-         where it already is changes nothing: no undo step, unchanged revision.
+         subtask list of parent_task_id (empty: the top level); with no row and no parent, at the end
+         of day (last among day's own top-level tasks; a subtask leaves its parent). The core reads
+         the drop with the landing rules of that view, as the Mac's list does: an open task (or a
+         task of day) dropped next to a row of day's own tasks takes day (a carried-over task stops
+         being carried over); a task of day dropped among carried-over tasks lands at the near end of
+         day's own tasks; a task among rows of its own other day keeps that day; at the top level a
+         completed task never changes day (under a parent a task takes the parent's day); hidden
+         tasks (e.g. completed ones a client doesn't show) keep their relative order. A task that is
+         not in the view of day (dragged from another day's view, as the Mac's calendar cells do) is
+         read with the cell rule: an open one takes day, between the rows when they are day's own
+         tasks, else at the near end of day's own tasks. Under a parent it lands right after
+         above_task_id, else right before below_task_id, else last (no row named: the parent's last
+         subtask). It then moves the task as MoveTask does, its subtasks with it, in one undo step;
+         like MoveTask it doesn't change the parent's collapsed flag. Dropping a task where it already
+         is changes nothing: no undo step, unchanged revision.
          Errors: INVALID_ARGUMENT for a malformed request (bad UUID, client id or date, a row or
-         parent equal to the task, a row equal to the parent, equal above and below rows, no row and
-         no parent); NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when the drop no
-         longer fits the stored state: the task is not in the view of day; a named row or the parent
-         is unknown, deleted or not in the view of day; a named row isn't in the drop's list (a
+         parent equal to the task, a row equal to the parent, equal above and below rows); NOT_FOUND
+         for an unknown or deleted task; FAILED_PRECONDITION when the drop no longer fits the stored
+         state: a completed task that is not in the view of day, or dropped with no row and no
+         parent on a day other than its own; a named row or the parent is unknown, deleted or not in
+         the view of day; a named row isn't in the drop's list (a
          top-level row of the view at the top level, a subtask of the parent under a parent); the
          parent is a subtask, done (unless the task is already its subtask) or the task's own
          subtask; the task has subtasks or repeats and would go under a parent; or the neighbour
@@ -903,7 +908,9 @@ paths:
       parameters:
         - name: taskId
           in: path
-          description: 'Task to place (UUID): a top-level task or a subtask shown in the view of day.'
+          description: |-
+            Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
+             open task dragged from another day's view.
           required: true
           schema:
             type: string
@@ -953,7 +960,6 @@ paths:
               additionalProperties: false
               description: |
                 DropTaskRequest places a task at a drop point of a day view.
-                drop_task.point // a drop names a row above or below it, or a parent
                 drop_task.row_not_parent // above_task_id and below_task_id must differ from parent_task_id
                 drop_task.rows_distinct // above_task_id and below_task_id must differ
                 drop_task.rows_not_self // above_task_id, below_task_id and parent_task_id must differ from task_id
@@ -2236,7 +2242,9 @@ components:
           type: string
           title: task_id
           format: uuid
-          description: 'Task to place (UUID): a top-level task or a subtask shown in the view of day.'
+          description: |-
+            Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
+             open task dragged from another day's view.
         day:
           title: day
           description: |
@@ -2269,7 +2277,6 @@ components:
       additionalProperties: false
       description: |
         DropTaskRequest places a task at a drop point of a day view.
-        drop_task.point // a drop names a row above or below it, or a parent
         drop_task.row_not_parent // above_task_id and below_task_id must differ from parent_task_id
         drop_task.rows_distinct // above_task_id and below_task_id must differ
         drop_task.rows_not_self // above_task_id, below_task_id and parent_task_id must differ from task_id
@@ -4184,6 +4191,50 @@ components:
       title: WatchChangesResponse
       additionalProperties: false
       description: WatchChangesResponse is one change, or the baseline message that opens the stream.
+    dayplan.v1.WatchDayCountsRequest:
+      type: object
+      properties:
+        from:
+          title: from
+          description: |
+            First day (required). An impossible date (e.g. February 30) is INVALID_ARGUMENT.
+            watch_day_counts.from.valid // from must have year 1..9999, month 1..12 and day 1..31
+          $ref: '#/components/schemas/google.type.Date'
+        count:
+          type: integer
+          title: count
+          maximum: 42
+          minimum: 1
+          format: int32
+          description: Number of days, 1..42 (a six-week month grid).
+      title: WatchDayCountsRequest
+      required:
+        - from
+      additionalProperties: false
+      description: WatchDayCountsRequest opens a stream of the counts of consecutive days.
+    dayplan.v1.WatchDayCountsResponse:
+      type: object
+      properties:
+        from:
+          title: from
+          description: 'First day: the request''s from.'
+          $ref: '#/components/schemas/google.type.Date'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision of the latest change the counts include.
+        counts:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.DayCounts'
+          title: counts
+          description: |-
+            Exactly count entries (at most 42), in day order: counts[i] is the counts of the day from+i,
+             equal to WatchDay's counts for it.
+      title: WatchDayCountsResponse
+      additionalProperties: false
+      description: WatchDayCountsResponse is the latest counts of the requested days.
     dayplan.v1.WatchDayRequest:
       type: object
       properties:
@@ -4243,6 +4294,57 @@ components:
       description: |-
         WatchDayResponse is one day view. Not paged: at most 2000 tasks (top-level and subtasks
          together), with task notes left out; tasks beyond the cap are counted in omitted.
+    dayplan.v1.WatchDaysRequest:
+      type: object
+      properties:
+        from:
+          title: from
+          description: |
+            First day (required). An impossible date (e.g. February 30) is INVALID_ARGUMENT.
+            watch_days.from.valid // from must have year 1..9999, month 1..12 and day 1..31
+          $ref: '#/components/schemas/google.type.Date'
+        count:
+          type: integer
+          title: count
+          maximum: 7
+          minimum: 1
+          format: int32
+          description: Number of days, 1..7.
+      title: WatchDaysRequest
+      required:
+        - from
+      additionalProperties: false
+      description: WatchDaysRequest opens a stream of the views of consecutive days.
+    dayplan.v1.WatchDaysResponse:
+      type: object
+      properties:
+        from:
+          title: from
+          description: 'First day: the request''s from.'
+          $ref: '#/components/schemas/google.type.Date'
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: Revision of the latest change the views include; every day's revision equals it.
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.WatchDayResponse'
+          title: days
+          description: |-
+            Exactly count views (at most 7), in day order: days[i] is the view of from+i, as WatchDay's
+             response for that day (its own day, tasks, counts, series and omitted; its revision equals
+             revision).
+        counts:
+          title: counts
+          description: |-
+            The period's counts: every top-level task shown on any of the days counted once (a task
+             carried into today is not counted again for its own day).
+          $ref: '#/components/schemas/dayplan.v1.DayCounts'
+      title: WatchDaysResponse
+      additionalProperties: false
+      description: WatchDaysResponse is the latest view of the requested days.
     dayplan.v1.WatchDiscoveredWorkersRequest:
       type: object
       title: WatchDiscoveredWorkersRequest

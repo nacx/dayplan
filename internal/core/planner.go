@@ -71,8 +71,8 @@ type Service struct {
 	pendingSubs map[chan int]struct{}
 	pending     int
 	pendingDay  domain.Day
-	// Day view watchers (see dayview.go).
-	daySubs map[*dayWatcher]struct{}
+	// View-stream watchers (see watch.go): day views, period views and period counts.
+	viewSubs map[viewWatcher]struct{}
 	// watchedDay is the day the day watcher last saw; kept while it runs.
 	watchedDay domain.Day
 	// dayCheck caps the wait between day checks while the pending count or a day view is watched.
@@ -155,7 +155,7 @@ func New(ctx context.Context, store Store, clock Clock, opts ...Option) (*Servic
 		reminders: make(map[domain.ID]domain.Reminder, len(reminders)),
 
 		pendingSubs: make(map[chan int]struct{}),
-		daySubs:     make(map[*dayWatcher]struct{}),
+		viewSubs:    make(map[viewWatcher]struct{}),
 		dayCheck:    DefaultDayCheck,
 
 		reminderSubs:  make(map[chan DueReminder]struct{}),

@@ -39,8 +39,13 @@ fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
     val tasks = view.tasksList.toMutableList()
     val day = if (view.hasDay()) view.day.toLocalDate() else null
     for (e in edits) {
-        // An add, an undone delete or a drop shows only in its own day's view (ADR 0043).
-        if (day != null && e.day?.let { it != day } == true) continue
+        // An add, an undone delete or a drop shows only in its own day's view (ADR 0043); a move
+        // to the end of another day (a month cell, "Move to day…", android-calendar) takes the task
+        // out of this one.
+        if (day != null && e.day?.let { it != day } == true) {
+            if (e is Edit.Move && e.drop == Drop()) remove(tasks, e.id)
+            continue
+        }
         when (e) {
             is Edit.Add -> if (find(tasks, e.id) == null) tasks += newTask(e)
             is Edit.Collapse -> update(tasks, e.id) { it.toBuilder().setCollapsed(e.collapsed).build() }
@@ -52,6 +57,96 @@ fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
         }
     }
     return view.toBuilder().clearTasks().addAllTasks(tasks).build()
+}
+
+/**
+ * The week agenda's [days] (android-calendar) with every edit in [edits] applied, in order: each
+ * day as [predict] predicts it (an add or a drop shows only in its own day's section), and a drop
+ * moves its task between sections. A drop from another day lands as the core's cell rule lands it
+ * (ADR 0044: between the rows when they are the day's own, else at the near end of its own tasks;
+ * no row: last), and the task then leaves every section it no longer shows in: a prediction mirror
+ * of domain.Task.ShownOn (its own day; today too while it is open and planned before [today]).
+ */
+fun predictWeek(days: List<WatchDayResponse>, edits: List<Edit>, today: java.time.LocalDate): List<WatchDayResponse> {
+    if (edits.isEmpty()) return days
+    var out = days
+    for (e in edits) {
+        out = if (e is Edit.Move) moveInWeek(out, e, today) else out.map { predict(it, listOf(e)) }
+    }
+    return out
+}
+
+/** [days] after drop [e] (see [predictWeek]). */
+private fun moveInWeek(days: List<WatchDayResponse>, e: Edit.Move, today: java.time.LocalDate): List<WatchDayResponse> {
+    val t = days.indexOfFirst { it.day.toLocalDate() == e.day }
+    if (t < 0) return days
+    val target = days[t]
+    val landed = if (find(target.tasksList, e.id) != null) {
+        predict(target, listOf(e))
+    } else {
+        val moving = days.firstNotNullOfOrNull { v -> find(v.tasksList, e.id)?.let { (i, j) -> if (j < 0) v.tasksList[i] else v.tasksList[i].getSubtasks(j) } }
+            ?: return days
+        val tasks = target.tasksList.toMutableList()
+        cellDrop(tasks, moving, e, target.day)
+        target.toBuilder().clearTasks().addAllTasks(tasks).build()
+    }
+    // Where the task now is: its (or its new parent's) day, and whether it is open.
+    val (i, j) = find(landed.tasksList, e.id) ?: return days.mapIndexed { k, v -> if (k == t) landed else v }
+    val top = landed.tasksList[i]
+    val day = top.task.day.toLocalDate()
+    val open = (if (j < 0) top else top.getSubtasks(j)).task.phase != Phase.PHASE_DONE
+    return days.mapIndexed { k, v ->
+        when {
+            k == t -> landed
+            find(v.tasksList, e.id) == null -> v
+            else -> {
+                val d = v.day.toLocalDate()
+                val shows = d == day || (d == today && open && day.isBefore(today))
+                if (shows) v else v.toBuilder().clearTasks().addAllTasks(v.tasksList.toMutableList().also { remove(it, e.id) }).build()
+            }
+        }
+    }
+}
+
+/**
+ * Lands [moving] (a task of another day) in [tasks], the view of [viewDay], as the core's cellDrop
+ * and appendDrop do: under [Edit.Move.drop]'s parent when it names one; with no row, last; between
+ * the rows when either is one of the day's own; else at the near end of the day's own tasks. It
+ * takes the day (its subtasks with it) and is no longer carried over.
+ */
+private fun cellDrop(tasks: MutableList<DayTask>, moving: DayTask, e: Edit.Move, viewDay: Date) {
+    fun onDay(t: DayTask) = t.toBuilder().setCarriedOver(false).setTask(t.task.toBuilder().setDay(viewDay))
+        .also { b -> b.clearSubtasks().addAllSubtasks(t.subtasksList.map { s -> s.toBuilder().setCarriedOver(false).setTask(s.task.toBuilder().setDay(viewDay)).build() }) }
+        .build()
+    val parent = e.drop.parent.orEmpty()
+    if (parent.isNotEmpty()) {
+        val pi = tasks.indexOfFirst { it.task.id == parent }.takeIf { it >= 0 } ?: return
+        val pt = tasks[pi]
+        val subs = pt.subtasksList.toMutableList()
+        val at = when {
+            e.drop.above != null -> subs.indexOfFirst { it.task.id == e.drop.above } + 1
+            e.drop.below != null -> subs.indexOfFirst { it.task.id == e.drop.below }.takeIf { it >= 0 } ?: subs.size
+            else -> subs.size
+        }.coerceIn(0, subs.size)
+        subs.add(at, onDay(moving).toBuilder().clearSubtasks().setCarriedOver(pt.carriedOver).setTask(moving.task.toBuilder().setParentId(parent).setDay(pt.task.day)).build())
+        tasks[pi] = pt.toBuilder().clearSubtasks().addAllSubtasks(subs).build()
+        return
+    }
+    val entry = onDay(moving).let { it.toBuilder().setTask(it.task.toBuilder().setParentId("")).build() }
+    val own = { t: DayTask? -> t != null && t.task.day == viewDay }
+    val firstOwn = tasks.indexOfFirst { own(it) }
+    val lastOwn = tasks.indexOfLast { own(it) }
+    val above = e.drop.above?.let { a -> tasks.firstOrNull { it.task.id == a } }
+    val below = e.drop.below?.let { b -> tasks.firstOrNull { it.task.id == b } }
+    val point = above ?: below
+    val at = when {
+        point == null -> if (lastOwn >= 0) lastOwn + 1 else tasks.size
+        own(above) -> tasks.indexOf(above) + 1
+        own(below) -> tasks.indexOf(below)
+        point.task.day.toLocalDate().isBefore(viewDay.toLocalDate()) -> if (firstOwn >= 0) firstOwn else tasks.size
+        else -> if (lastOwn >= 0) lastOwn + 1 else tasks.size
+    }
+    tasks.add(at.coerceIn(0, tasks.size), entry)
 }
 
 /** Task [id] as [edits] predict it on [view] (null when absent or deleted): the edited task alone, cheap on a tap. */
@@ -110,6 +205,13 @@ private fun drop(tasks: MutableList<DayTask>, e: Edit.Move, viewDay: Date) {
         return
     }
     remove(tasks, e.id)
+    if (e.drop.above == null && e.drop.below == null) {
+        // No row (android-calendar): the end of the day, as the core's appendDrop: last among the
+        // day's own tasks, at the top level, taking the day (a completed task of another day never
+        // gets here: the drag layer offers it no target and the core refuses it).
+        cellDrop(tasks, moving, e, viewDay)
+        return
+    }
     val above = e.drop.above?.let { a -> tasks.firstOrNull { it.task.id == a } }
     val below = e.drop.below?.let { b -> tasks.firstOrNull { it.task.id == b } }
     val own = { t: DayTask? -> t != null && t.task.day == viewDay }
@@ -186,7 +288,7 @@ private fun newTask(e: Edit.Add): DayTask = DayTask.newBuilder()
         Task.newBuilder()
             .setId(e.id)
             .setTitle(e.title)
-            .setDay(Date.newBuilder().setYear(e.day.year).setMonth(e.day.monthValue).setDay(e.day.dayOfMonth))
+            .setDay(e.day.toProtoDate())
             .setPhase(Phase.PHASE_TODO),
     )
     .build()

@@ -172,28 +172,26 @@ class GesturesTest {
         }
     }
 
-    // AC-4: a long fast left swipe on the header's date row shows exactly the next day; a right
-    // swipe then shows today again.
+    // AC-4 (retired by android-calendar AC-19, ADR 0044): the header no longer pages days by
+    // swipe; a long fast swipe on the header's date row, either way, leaves today shown.
     @Test
-    fun ac4_aHeaderSwipePagesOneDay() {
+    fun ac4_aHeaderSwipeNoLongerPages() {
         runBlocking {
             planner.add("Today one")
             planner.add("Tomorrow one", day(1))
-            planner.add("In two days", day(2))
+            planner.add("Yesterday one", day(-1))
         }
         showToday {
             compose.waitForRow("Today one")
             val row = compose.onNodeWithTagUnmerged(TodayTags.DAY_ROW)
             row.performTouchInput { swipe(Offset(width * 0.6f, centerY), Offset(width * 0.02f, centerY), 80) }
-            compose.waitForDay("tomorrow")
-            compose.waitForRow("Tomorrow one")
             Thread.sleep(500)
-            assertTrue("the header left tomorrow: \"${compose.headerDay()}\"", mentions(compose.headerDay(), "tomorrow"))
-            assertFalse("two days ahead shown", compose.shows("In two days"))
-
-            row.performTouchInput { swipe(Offset(width * 0.02f, centerY), Offset(width * 0.6f, centerY), 200) }
-            compose.waitForDay("today")
-            compose.waitForRow("Today one")
+            assertTrue("the header left today: \"${compose.headerDay()}\"", mentions(compose.headerDay(), "today"))
+            assertFalse("tomorrow shown", compose.shows("Tomorrow one"))
+            row.performTouchInput { swipe(Offset(width * 0.02f, centerY), Offset(width * 0.6f, centerY), 80) }
+            Thread.sleep(500)
+            assertTrue("the header left today: \"${compose.headerDay()}\"", mentions(compose.headerDay(), "today"))
+            assertTrue("today's task gone", compose.shows("Today one"))
         }
     }
 

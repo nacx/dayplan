@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -45,6 +44,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -80,6 +80,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -104,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.nacx.dayplan.prefs.ViewMode
 import dev.nacx.dayplan.core.ReminderNoteKind
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
@@ -111,6 +119,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.time.LocalDate
+import java.time.YearMonth
+import androidx.compose.ui.layout.Layout
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.platform.LocalConfiguration
+import java.time.format.TextStyle
 
 /** Test tags of the Today screen's fixed texts. */
 object TodayTags {
@@ -134,6 +153,10 @@ object TodayTags {
     const val NEXT_DAY = "day-next"
     const val TODAY_PILL = "day-today"
     const val DAY_ROW = "day-row"
+    const val CONTEXT = "day-context"
+    const val DATE_BUTTON = "date-button"
+    const val VIEW_DAY = "view-day"
+    const val VIEW_WEEK = "view-week"
     const val DROP_LINE = "drop-line"
     const val DROP_CHIP = "drop-chip"
     const val DRAG_FLOAT = "drag-float"
@@ -171,6 +194,22 @@ class EditActions(
     val unnest: (String) -> Unit = {},
     /** A swipe right: Done (with the grace), or back to To do when done. */
     val toggleDone: (String) -> Unit = {},
+    /** The view (android-calendar): Day or Week; [go] then steps a day or a week. */
+    val showMode: (ViewMode) -> Unit = {},
+    /** Adds a task titled by the first argument at the end of a day (a Week section's add line). */
+    val addTo: (String, LocalDate) -> Boolean = { _, _ -> false },
+    /** The month grid: unfold or fold it, page it by months, pick a day. */
+    val toggleMonth: () -> Unit = {},
+    val pageMonth: (Int) -> Unit = {},
+    val pick: (LocalDate) -> Unit = {},
+    /** A drop in a Week section of a day, and a move to the end of a day (a month cell, "Move to day…"). */
+    val dropIn: (String, LocalDate, Drop) -> Unit = { _, _, _ -> },
+    /** TalkBack's nest and unnest of a Week section's row, in that section's day. */
+    val nestIn: (String, String, LocalDate) -> Unit = { _, _, _ -> },
+    val unnestIn: (String, LocalDate) -> Unit = { _, _ -> },
+    val moveToDay: (String, LocalDate) -> Unit = { _, _ -> },
+    /** The "Move to day…" grid's month (null: closed). */
+    val pickerMonth: (YearMonth?) -> Unit = {},
 )
 
 /**
@@ -252,18 +291,36 @@ fun TodayScreen(
     // the app switcher pauses the activity without always stopping it.
     val focus = LocalFocusManager.current
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { focus.clearFocus(force = true) }
+    // The header grid's cells, for drops of rows onto a day (android-calendar AC-17); the last
+    // month shown, so the grid keeps its content while it folds.
+    val monthTargets = remember { MonthTargets() }
+    val lastMonth = remember { arrayOfNulls<MonthUi>(1) }
     // The task whose action sheet is open; it closes when the task leaves the list.
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
-    val sheetRow = (state as? TodayUiState.Ready)?.rows?.firstOrNull { it.id == sheetFor }
+    val sheetRow = (state as? TodayUiState.Ready)?.let { r -> r.week?.firstNotNullOfOrNull { s -> s.rows.firstOrNull { it.id == sheetFor } } ?: r.rows.firstOrNull { it.id == sheetFor } }
     val gone = sheetFor != null && state is TodayUiState.Ready && sheetRow == null
-    LaunchedEffect(gone) { if (gone) sheetFor = null }
+    LaunchedEffect(gone) {
+        if (gone) {
+            sheetFor = null
+            actions.pickerMonth(null) // its "Move to day…" grid (and counts stream) closes with it
+        }
+    }
     if (sheetRow != null) {
+        val ready = state as? TodayUiState.Ready
+        val close = { sheetFor = null; actions.pickerMonth(null) }
         TaskSheet(
             row = sheetRow,
-            onStatus = { s, note -> sheetFor = null; actions.setStatus(sheetRow.id, s, note) },
-            onPriority = { p -> sheetFor = null; actions.setPriority(sheetRow.id, p) },
-            onDelete = { sheetFor = null; actions.delete(sheetRow.id) },
-            onDismiss = { sheetFor = null },
+            onStatus = { s, note -> close(); actions.setStatus(sheetRow.id, s, note) },
+            onPriority = { p -> close(); actions.setPriority(sheetRow.id, p) },
+            onDelete = { close(); actions.delete(sheetRow.id) },
+            onDismiss = close,
+            // "Move to day…" (android-calendar): any task that isn't completed; the grid opens on its day's month.
+            onMoveToDay = if (sheetRow.status == Status.DONE) null else {
+                { actions.pickerMonth(YearMonth.from(sheetRow.day ?: ready?.day ?: LocalDate.now())) }
+            },
+            picker = ready?.picker,
+            onPick = { d -> close(); actions.moveToDay(sheetRow.id, d) },
+            onPage = { delta -> ready?.picker?.month?.let { actions.pickerMonth(it.plusMonths(delta.toLong())) } },
         )
     }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -272,14 +329,33 @@ fun TodayScreen(
                 // Core failed: only why, nothing else (the date would suggest a usable day).
                 is TodayUiState.Failed -> Failed(state.reason)
                 // Starting: the date alone, no spinner (tenet: never wait).
-                is TodayUiState.Starting -> Header(state.day, state.today, null, false, onToggleShowCompleted, null, actions)
+                is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions)
                 is TodayUiState.Ready -> {
-                    Header(state.day, state.today, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
+                    Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
+                    // The month grid unfolded under the header (android-calendar), pushing the list down.
+                    // With "Remove animations" on it unfolds and folds at once (AC-23).
+                    val motion = ValueAnimator.areAnimatorsEnabled()
+                    AnimatedVisibility(
+                        visible = state.month != null,
+                        enter = if (motion) expandVertically() else EnterTransition.None,
+                        exit = if (motion) shrinkVertically() else ExitTransition.None,
+                    ) {
+                        val shownMonth = state.month ?: lastMonth[0]
+                        if (shownMonth != null) {
+                            lastMonth[0] = shownMonth
+                            MonthGrid(shownMonth, onPick = actions.pick, onPage = actions.pageMonth, targets = monthTargets, modifier = Modifier.padding(bottom = 8.dp))
+                        }
+                    }
+                    if (state.month == null) LaunchedEffect(Unit) { monthTargets.cells.clear() }
                     state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
                     // The list fills the room above the entry bar; the snackbar floats over its
                     // bottom, just above the bar (editing option A).
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        if (state.rows.isEmpty() && state.omitted == 0) {
+                        val week = state.week
+                        if (state.mode == ViewMode.WEEK && week != null) {
+                            // The week agenda (android-calendar): a card per day.
+                            WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null })
+                        } else if (state.rows.isEmpty() && state.omitted == 0) {
                             Text(
                                 text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
                                 style = MaterialTheme.typography.bodyLarge,
@@ -293,7 +369,7 @@ fun TodayScreen(
                                     alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
                                 },
                             ) {
-                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
+                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null })
                             }
                         }
                         state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
@@ -311,7 +387,7 @@ fun TodayScreen(
                     val addedText = if (added.isEmpty()) "" else stringResource(R.string.added, added)
                     Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = addedText })
                     LaunchedEffect(state.rows.size) {
-                        if (revealAdded && state.rows.isNotEmpty()) listState.animateScrollToItem(state.rows.lastIndex)
+                        if (revealAdded && state.rows.isNotEmpty() && state.mode == ViewMode.DAY) listState.animateScrollToItem(state.rows.lastIndex)
                         revealAdded = false
                     }
                 }
@@ -380,102 +456,226 @@ private fun Failed(reason: String) {
 }
 
 
+/**
+ * What the header shows (android-calendar): the shown [day] in [mode], and the month grid's
+ * [month] when it is unfolded.
+ */
+private data class HeaderUi(
+    val day: LocalDate,
+    val today: LocalDate,
+    val mode: ViewMode = ViewMode.DAY,
+    val month: YearMonth? = null,
+)
+
+/**
+ * The header (android-calendar, option C's two lines and option B's tabs): a small context line
+ * ("Today · Tuesday", "This week") with the sync entry at its end; the big date or week range, the
+ * button that unfolds the month grid, with the Today control and ‹ › after it, on its own row
+ * below when they don't fit beside it (the label is never cut or covered); then the Day · Week tabs
+ * and the counts. Days change by taps only: the header has no swipe.
+ */
 @Composable
 private fun Header(
-    day: LocalDate,
-    today: LocalDate,
+    ui: HeaderUi,
     counts: Counts?,
     showCompleted: Boolean,
     onToggleShowCompleted: () -> Unit,
     syncEntry: (@Composable () -> Unit)?,
     actions: EditActions,
 ) {
-    val go by rememberUpdatedState(actions.go)
-    // The date row follows a horizontal swipe and pages exactly one day per gesture, however long
-    // or fast (option A); vertical moves are left alone. It snaps back below the threshold.
-    var drag by remember { mutableFloatStateOf(0f) }
-    val follow by animateFloatAsState(drag * DAY_FOLLOW, label = "day-follow")
-    val threshold = with(LocalDensity.current) { DAY_SWIPE_DP.dp.toPx() }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)) {
-        // The sync entry sits at the end of the date row (sync design option A), only once ready.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.testTag(TodayTags.DAY_ROW).pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        val d = drag
-                        drag = 0f
-                        if (abs(d) > threshold) go(if (d < 0) 1 else -1)
-                    },
-                    onDragCancel = { drag = 0f },
-                ) { change, amount ->
-                    change.consume()
-                    drag += amount
-                }
-            },
-        ) {
-            Text(
-                text = when (day) {
-                    today -> stringResource(R.string.today)
-                    today.minusDays(1) -> stringResource(R.string.yesterday)
-                    today.plusDays(1) -> stringResource(R.string.tomorrow)
-                    else -> dayLabel(day, today)
-                },
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .graphicsLayer { translationX = follow }
-                    .testTag(TodayTags.DATE)
-                    // TalkBack hears the new day when it changes (AC-28).
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            if (day != today) {
-                Text(
-                    text = stringResource(R.string.today),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(end = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                        .clickable(role = Role.Button, onClick = actions.goToday)
-                        .defaultMinSize(minHeight = 32.dp)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag(TodayTags.TODAY_PILL),
-                )
-            }
-            DayButton(Glyphs.Back, stringResource(R.string.previous_day), TodayTags.PREV_DAY) { actions.go(-1) }
-            DayButton(Glyphs.Forward, stringResource(R.string.next_day), TodayTags.NEXT_DAY) { actions.go(1) }
-            if (syncEntry != null) Box(Modifier.offset(x = 10.dp)) { syncEntry() }
+    val (day, today, mode, month) = ui
+    val locale = LocalConfiguration.current.locales[0]
+    val week = mode == ViewMode.WEEK
+    val start = day.weekStart()
+    val context = if (week) {
+        val place = when (weekPlace(start, today)) {
+            WeekPlace.THIS -> stringResource(R.string.this_week)
+            WeekPlace.NEXT -> stringResource(R.string.next_week)
+            WeekPlace.LAST -> stringResource(R.string.last_week)
+            WeekPlace.OTHER -> stringResource(R.string.week_number, weekNumber(start))
         }
-        if (counts != null) {
-            // A polite live region: TalkBack announces a change in the counts. The done toggle is
-            // its own control inside it.
-            Row(
-                modifier = Modifier.defaultMinSize(minHeight = 32.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                Text(stringResource(R.string.counts_open, counts.open, counts.inProgress), fontSize = 14.sp, color = muted)
-                Spacer(Modifier.width(4.dp))
-                // The done count is the show-completed toggle, as on the desktop.
+        val years = weekYears(start, today)
+        if (years.isEmpty()) place else stringResource(R.string.context_years, place, years)
+    } else {
+        val weekday = day.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+        when (day) {
+            today -> stringResource(R.string.context_day, stringResource(R.string.today), weekday)
+            today.minusDays(1) -> stringResource(R.string.context_day, stringResource(R.string.yesterday), weekday)
+            today.plusDays(1) -> stringResource(R.string.context_day, stringResource(R.string.tomorrow), weekday)
+            else -> weekday
+        }
+    }
+    val label = if (week) weekLabel(start, locale) else dayDate(day, today, locale)
+    val open = month != null
+    // The Today control shows whenever today isn't in view, or the open grid is on another month.
+    val away = if (week) start != today.weekStart() else day != today
+    val showToday = away || (open && month != YearMonth.from(today))
+    val (prev, next) = when {
+        open -> R.string.previous_month to R.string.next_month
+        week -> R.string.previous_week to R.string.next_week
+        else -> R.string.previous_day to R.string.next_day
+    }
+    val step = { delta: Int -> if (open) actions.pageMonth(delta) else actions.go(delta) }
+    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)) {
+        Column(Modifier.testTag(TodayTags.DAY_ROW)) {
+            // The context line, with the sync entry at its end (laid out, never drawn over the date).
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp)) {
                 Text(
-                    text = stringResource(R.string.counts_done, counts.done),
-                    fontSize = 14.sp,
-                    color = if (showCompleted) MaterialTheme.colorScheme.primary else muted,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier
-                        .toggleable(value = showCompleted, role = Role.Switch, onValueChange = { onToggleShowCompleted() })
-                        .padding(vertical = 8.dp),
+                    text = context,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).testTag(TodayTags.CONTEXT),
                 )
+                if (syncEntry != null) syncEntry()
+            }
+            DateRow(
+                date = {
+                    val toggle = stringResource(if (open) R.string.hide_month else R.string.show_month)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClickLabel = toggle, onClick = actions.toggleMonth)
+                            .semantics(mergeDescendants = true) {
+                                // TalkBack hears the new day or week (with its context: "Tomorrow ·
+                                // Wednesday, 23 December") when it changes, and what a tap does.
+                                liveRegion = LiveRegionMode.Polite
+                                contentDescription = "$context, $label"
+                                stateDescription = toggle
+                            }
+                            .testTag(TodayTags.DATE_BUTTON),
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            // Laid out at its own width (the row's when it wraps), so its box is its text.
+                            modifier = Modifier.width(IntrinsicSize.Max).testTag(TodayTags.DATE),
+                        )
+                        Icon(
+                            Glyphs.Caret,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp).size(16.dp).graphicsLayer { rotationZ = if (open) 180f else 0f },
+                        )
+                    }
+                },
+                controls = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showToday) {
+                            Text(
+                                text = stringResource(R.string.today),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                                    .clickable(role = Role.Button, onClick = actions.goToday)
+                                    .defaultMinSize(minHeight = 32.dp)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag(TodayTags.TODAY_PILL),
+                            )
+                        }
+                        DayButton(Glyphs.Back, stringResource(prev), TodayTags.PREV_DAY) { step(-1) }
+                        DayButton(Glyphs.Forward, stringResource(next), TodayTags.NEXT_DAY) { step(1) }
+                    }
+                },
+            )
+        }
+        // The Day · Week tabs, with the counts at the end; the counts wrap below at large text.
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.selectableGroup()) {
+                ViewTab(stringResource(R.string.view_day), stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) {
+                    actions.showMode(ViewMode.DAY)
+                }
+                Text(" · ", fontSize = 15.sp, color = MaterialTheme.colorScheme.outline)
+                ViewTab(stringResource(R.string.view_week), stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) {
+                    actions.showMode(ViewMode.WEEK)
+                }
+            }
+            if (counts != null) {
+                // A polite live region: TalkBack announces a change in the counts. The done toggle is
+                // its own control inside it.
+                Row(
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(stringResource(R.string.counts_open, counts.open, counts.inProgress), fontSize = 14.sp, color = muted)
+                    Spacer(Modifier.width(4.dp))
+                    // The done count is the show-completed toggle, as on the desktop.
+                    Text(
+                        text = stringResource(R.string.counts_done, counts.done),
+                        fontSize = 14.sp,
+                        color = if (showCompleted) MaterialTheme.colorScheme.primary else muted,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier
+                            .toggleable(value = showCompleted, role = Role.Switch, onValueChange = { onToggleShowCompleted() })
+                            .padding(vertical = 8.dp),
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * The date and its controls: side by side when both fit the width, else the controls on their own
+ * row below, at the end. The date always gets the whole width it needs (up to the row's), so it is
+ * never cut or covered; it wraps only when it alone is wider than the row.
+ */
+@Composable
+private fun DateRow(date: @Composable () -> Unit, controls: @Composable () -> Unit) {
+    Layout(contents = listOf(date, controls)) { (d, c), constraints ->
+        val free = constraints.copy(minWidth = 0, minHeight = 0)
+        val dp = d.first().measure(free)
+        val cp = c.first().measure(free)
+        val width = constraints.maxWidth
+        val inline = dp.width + cp.width <= width
+        val height = if (inline) maxOf(dp.height, cp.height) else dp.height + cp.height
+        layout(width, height) {
+            if (inline) {
+                dp.placeRelative(0, (height - dp.height) / 2)
+                cp.placeRelative(width - cp.width, (height - cp.height) / 2)
+            } else {
+                dp.placeRelative(0, 0)
+                cp.placeRelative(width - cp.width, dp.height)
+            }
+        }
+    }
+}
+
+/** One of the Day · Week tabs (option B): the selected one underlined in accent. */
+@Composable
+private fun ViewTab(text: String, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Text(
+        text = text,
+        fontSize = 15.sp,
+        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+        color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = label }
+            .drawBehind {
+                if (selected) {
+                    val h = 2.dp.toPx()
+                    drawRect(accent, topLeft = Offset(0f, size.height - h - 6.dp.toPx()), size = Size(size.width, h))
+                }
+            }
+            .wrapContentHeight(Alignment.CenterVertically)
+            .testTag(tag),
+        textAlign = TextAlign.Center,
+    )
 }
 
 /** A 48 dp day-navigation button (‹ or ›) labelled for TalkBack. */
@@ -505,6 +705,8 @@ private fun TaskList(
     onOpen: (String) -> Unit,
     flashing: String? = null,
     modifier: Modifier = Modifier,
+    /** The open month grid's cells (android-calendar): a row dropped on one moves to that day. */
+    monthTargets: MonthTargets? = null,
 ) {
     // The row facts the drop ports read, and titles for the TalkBack actions, once per list.
     val dropRows = remember(rows, day) { rows.map { it.dropRow(day) } }
@@ -519,6 +721,10 @@ private fun TaskList(
     val currentDrop by rememberUpdatedState(dropRows)
     val currentActions by rememberUpdatedState(actions)
     val currentOpen by rememberUpdatedState(onOpen)
+    val currentTargets by rememberUpdatedState(monthTargets)
+
+    // Where the gesture area is on screen (read only by the callbacks, so not snapshot state).
+    val originBox = remember { arrayOf(Offset.Zero) }
     // A row swipe (option A): right toggles Done, left deletes; past a third of the row's width.
     val swipe = remember { SwipeState() }
     val scope = rememberCoroutineScope()
@@ -529,14 +735,26 @@ private fun TaskList(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 drag.lift(id, at, current)
             },
-            onDrag = { at -> drag.move(at, current, currentDrop) },
+            onDrag = { at ->
+                drag.move(at, current, currentDrop)
+                // Over a month cell: the end of that day (none on the shown day's cell, nor for a completed task).
+                val done = current.firstOrNull { it.id == drag.lifted?.taskId }?.status == Status.DONE
+                currentTargets?.hover = currentTargets?.dayAt(originBox[0] + at)?.takeIf { it != day && !done }
+            },
             onRelease = { moved, cancelled ->
                 val id = drag.lifted?.taskId
                 val point = drag.release()
+                val cell = currentTargets?.hover
+                currentTargets?.hover = null
                 when {
                     id == null || cancelled -> Unit
                     // A long-press released without moving opens the sheet, as before (AC-10).
                     !moved -> currentOpen(id)
+                    // Over a month cell (android-calendar AC-17): the end of that day.
+                    cell != null -> {
+                        EditTiming.released()
+                        currentActions.moveToDay(id, cell)
+                    }
                     point != null -> {
                         EditTiming.released()
                         currentActions.drop(id, point)
@@ -580,16 +798,9 @@ private fun TaskList(
         if (lifted == null) return@LaunchedEffect
         val edge = with(density) { AUTOSCROLL_EDGE.toPx() }
         val max = with(density) { AUTOSCROLL_MAX.toPx() }
-        while (true) {
-            withFrameNanos { }
-            val v = drag.scrollSpeed(edge, max)
-            if (v != 0f) {
-                listState.scrollBy(v)
-                drag.lifted?.let { drag.retarget(it, current, currentDrop) }
-            }
-        }
+        drag.autoscroll(listState, edge, max) { drag.lifted?.let { drag.retarget(it, current, currentDrop) } }
     }
-    Box(modifier.fillMaxSize().listGestures(enabled = true) { callbacks }) {
+    Box(modifier.fillMaxSize().onGloballyPositioned { originBox[0] = it.positionInRoot() }.listGestures(enabled = true) { callbacks }) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -642,6 +853,8 @@ internal fun TaskRow(
     moves: () -> RowMoves = { RowMoves(null, null, null, false) },
     titleOf: (String) -> String? = { null },
     modifier: Modifier = Modifier,
+    /** In Week (android-calendar): the day of the row's section, where its TalkBack moves land. */
+    moveDay: LocalDate? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     // The reveal's flash (option B, the desktop's add highlight): the accent tint fading out once.
@@ -668,7 +881,7 @@ internal fun TaskRow(
             .semantics(mergeDescendants = true) {
                 contentDescription = description
                 // TalkBack's alternatives to drag (AC-27), offered only where they apply.
-                customActions = moveActions(row, moves(), titleOf, res, actions) + statusActions(row, res, actions)
+                customActions = moveActions(row, moves(), titleOf, res, actions, moveDay) + statusActions(row, res, actions) + moveToDayAction(row, res, actions, onOpen)
             }
             // A tap opens the task's action sheet (android-editing); a long-press lifts the row
             // for a drag, and opens the sheet when released without moving (the list's gestures).
@@ -768,16 +981,24 @@ private fun Chevron(progress: Progress, onClick: () -> Unit) {
 }
 
 /** The TalkBack moves of [row]: Move up/down (DropTask), Make subtask of the row above (NestTask), Move out of its parent (UnnestTask). */
-private fun moveActions(row: RowUi, moves: RowMoves, titleOf: (String) -> String?, res: Resources, actions: EditActions): List<CustomAccessibilityAction> =
+private fun moveActions(row: RowUi, moves: RowMoves, titleOf: (String) -> String?, res: Resources, actions: EditActions, day: LocalDate?): List<CustomAccessibilityAction> =
     buildList {
-        moves.up?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_up)) { actions.drop(row.id, d); true }) }
-        moves.down?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_down)) { actions.drop(row.id, d); true }) }
+        // In Week the moves land in the row's own section's day, not the shown day's.
+        val drop = { d: Drop -> if (day != null) actions.dropIn(row.id, day, d) else actions.drop(row.id, d) }
+        moves.up?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_up)) { drop(d); true }) }
+        moves.down?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_down)) { drop(d); true }) }
         moves.nestUnder?.let { p ->
-            add(CustomAccessibilityAction(res.getString(R.string.make_subtask_of, titleOf(p).orEmpty())) { actions.nest(row.id, p); true })
+            add(CustomAccessibilityAction(res.getString(R.string.make_subtask_of, titleOf(p).orEmpty())) {
+                if (day != null) actions.nestIn(row.id, p, day) else actions.nest(row.id, p)
+                true
+            })
         }
         if (moves.unnest) {
             val parent = row.parentId?.let(titleOf).orEmpty()
-            add(CustomAccessibilityAction(res.getString(R.string.move_out_of, parent)) { actions.unnest(row.id); true })
+            add(CustomAccessibilityAction(res.getString(R.string.move_out_of, parent)) {
+                if (day != null) actions.unnestIn(row.id, day) else actions.unnest(row.id)
+                true
+            })
         }
     }
 
@@ -787,9 +1008,26 @@ private fun statusActions(row: RowUi, res: Resources, actions: EditActions): Lis
     CustomAccessibilityAction(res.getString(R.string.delete_task)) { actions.delete(row.id); true },
 )
 
+/**
+ * TalkBack's "Move to day…" (android-calendar AC-22) on an open row: the sheet, on its month grid.
+ * None on a completed row (it never changes day).
+ */
+private fun moveToDayAction(row: RowUi, res: Resources, actions: EditActions, onOpen: (String) -> Unit): List<CustomAccessibilityAction> =
+    if (row.status == Status.DONE) {
+        emptyList()
+    } else {
+        listOf(
+            CustomAccessibilityAction(res.getString(R.string.move_to_day)) {
+                onOpen(row.id)
+                actions.pickerMonth(YearMonth.from(row.day ?: LocalDate.now()))
+                true
+            },
+        )
+    }
+
 /** A row swipe in progress: which row, how far, and whether it is past the threshold. */
 @Stable
-private class SwipeState {
+internal class SwipeState {
     var rowId by mutableStateOf<String?>(null)
         private set
     var dx by mutableFloatStateOf(0f)
@@ -816,7 +1054,7 @@ private class SwipeState {
  * threshold.
  */
 @Composable
-private fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
+internal fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
     val right = swipe.dx > 0
     // On-colours from the theme: ≥ 4.5:1 in both themes (white on these fills isn't).
     val color = if (right) MaterialTheme.extras.swipeDone else MaterialTheme.colorScheme.error
@@ -996,29 +1234,23 @@ private fun rowDescription(row: RowUi): String {
 private const val FLASH_MS = 1_200L
 
 /** The list card's side margin (Desk list): the list's viewport starts this far into the gesture area. */
-private val LIST_INSET = 12.dp
+internal val LIST_INSET = 12.dp
 
 /** How close to the list's top or bottom edge a dragged row scrolls it, and its fastest scroll per frame. */
-private val AUTOSCROLL_EDGE = 48.dp
-private val AUTOSCROLL_MAX = 14.dp
+internal val AUTOSCROLL_EDGE = 48.dp
+internal val AUTOSCROLL_MAX = 14.dp
 
 /** A lifted block's rows in the list (option B: the source dims while its copy floats). */
 private const val DIMMED_ALPHA = 0.35f
 
 /** How long a released row slides back into place. */
-private const val SWIPE_BACK_MS = 160
+internal const val SWIPE_BACK_MS = 160
 
 /** A day change slides the list this far (dp) and back (option A). */
 private const val SLIDE_DP = 48
 
 /** How long the day change's slide lasts. */
 private const val SLIDE_MS = 220
-
-/** How far the date row's swipe goes (dp) before it pages a day. */
-private const val DAY_SWIPE_DP = 56
-
-/** How much of the finger's travel the date follows while swiping. */
-private const val DAY_FOLLOW = 0.6f
 
 /** The flash's starting accent alpha (the desktop's 18 % highlight). */
 private const val FLASH_ALPHA = 0.18f

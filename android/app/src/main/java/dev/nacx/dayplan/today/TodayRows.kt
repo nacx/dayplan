@@ -94,6 +94,10 @@ class RowCache {
 /** The local date of a proto date. */
 fun com.google.type.Date.toLocalDate(): LocalDate = LocalDate.of(year, month, day)
 
+/** This day as the API's date. */
+fun LocalDate.toProtoDate(): com.google.type.Date =
+    com.google.type.Date.newBuilder().setYear(year).setMonth(monthValue).setDay(dayOfMonth).build()
+
 private fun DayTask.isDone() = task.phase == Phase.PHASE_DONE
 
 private fun row(

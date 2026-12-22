@@ -24,8 +24,9 @@ import (
 )
 
 // AC-20/AC-21 (API contract): a malformed drop is INVALID_ARGUMENT (a row or the parent equal to
-// the task, a row equal to the parent, equal rows, no row and no parent, no or an impossible day,
-// a bad ID); and nothing changes.
+// the task, a row equal to the parent, equal rows, no or an impossible day, a bad ID); and nothing
+// changes. A drop naming no row and no parent is the end of the day since android-calendar (ADR
+// 0044, test/acceptance/android-calendar).
 func TestAC21_MalformedDropsAreInvalid(t *testing.T) {
 	c := harness.NewClient(t)
 	a := add(t, c, "A", nil)
@@ -42,7 +43,6 @@ func TestAC21_MalformedDropsAreInvalid(t *testing.T) {
 		{"above is the parent (row_not_parent)", dropReq{id: cc, day: harness.Today, above: a, parent: a}},
 		{"below is the parent (row_not_parent)", dropReq{id: cc, day: harness.Today, below: a, parent: a}},
 		{"equal rows", dropReq{id: cc, day: harness.Today, above: a, below: a}},
-		{"no row and no parent", dropReq{id: cc, day: harness.Today}},
 		{"no day", dropReq{id: cc, above: a, below: b}},
 		{"February 30", dropReq{id: cc, day: feb30, above: a, below: b}},
 		{"a task ID that isn't a UUID", dropReq{id: "C", day: harness.Today, above: a}},
@@ -53,9 +53,11 @@ func TestAC21_MalformedDropsAreInvalid(t *testing.T) {
 }
 
 // AC-21 (API contract): a drop that doesn't fit the view of its day is FAILED_PRECONDITION and
-// changes nothing: the task isn't in the view of the day (tomorrow's task dropped in today's
-// view), a named row isn't (tomorrow's), a subtask named as a top-level row, a top-level row named
-// under a parent, a parent that is a subtask, and a task going under its own subtask.
+// changes nothing: a completed task outside the view of the day (done today, dropped in
+// tomorrow's view), a named row isn't in the view (tomorrow's), a subtask named as a top-level
+// row, a top-level row named under a parent, a parent that is a subtask, and a task going under
+// its own subtask. An open task dragged from another day's view lands since android-calendar (ADR
+// 0044, test/acceptance/android-calendar).
 func TestAC21_DropsOutsideTheViewArePreconditionFailures(t *testing.T) {
 	c := harness.NewClient(t)
 	a := add(t, c, "A", nil)
@@ -63,22 +65,23 @@ func TestAC21_DropsOutsideTheViewArePreconditionFailures(t *testing.T) {
 	b := add(t, c, "B", nil)
 	cc := add(t, c, "C", nil)
 	t1 := add(t, c, "Tomorrow", harness.DayOffset(1))
+	d := add(t, c, "Done", nil)
+	harness.Complete(t, c, "test", d)
 	for _, tc := range []struct {
 		name string
 		req  dropReq
 	}{
-		{"a task not in the view of the day", dropReq{id: t1, day: harness.Today, above: a, below: b}},
+		{"a completed task in another day's view", dropReq{id: d, day: harness.DayOffset(1), above: t1}},
 		{"a row of another day", dropReq{id: cc, day: harness.Today, above: t1}},
 		{"a subtask as a top-level row", dropReq{id: cc, day: harness.Today, above: a1, below: b}},
 		{"a top-level row under a parent", dropReq{id: cc, day: harness.Today, above: b, parent: a}},
 		{"a subtask as the parent", dropReq{id: cc, day: harness.Today, parent: a1}},
 		{"a parent under its own subtask", dropReq{id: a, day: harness.Today, parent: a1}},
-		{"today's task dropped in tomorrow's view", dropReq{id: cc, day: harness.DayOffset(1), above: t1}},
 	} {
 		wantRefused(t, c, tc.name, tc.req, connect.CodeFailedPrecondition)
 	}
 
 	// The control: a drop that fits the view lands, so the refusals above are the view checks'.
 	drop(t, c, dropReq{id: cc, day: harness.Today, below: a})
-	wantTitles(t, "the control drop", view(t, c, harness.Today), "C", "A", "B")
+	wantTitles(t, "the control drop", view(t, c, harness.Today), "C", "A", "B", "Done")
 }

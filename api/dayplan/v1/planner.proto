@@ -291,24 +291,47 @@ service PlannerService {
   // unexpected core failure.
   rpc WatchDay(WatchDayRequest) returns (stream WatchDayResponse);
 
+  // WatchDays streams the views of count consecutive days from from (a week agenda): each day
+  // exactly as WatchDay gives it for that date (carry-over only into the local today), all in one
+  // message, so a move between two of the days is never seen half applied. The current views come
+  // first, then the latest whenever any client's change (or a sync merge) or the local day
+  // rollover changes one of them; a change that alters none sends nothing. A slow reader gets the
+  // latest views: the stream is never aborted for falling behind. It ends when the client cancels
+  // or the connection closes.
+  // Errors: INVALID_ARGUMENT for an impossible from, a count outside 1..7, or a last day after
+  // 9999-12-31; INTERNAL on an unexpected core failure.
+  rpc WatchDays(WatchDaysRequest) returns (stream WatchDaysResponse);
+
+  // WatchDayCounts streams the counts of count consecutive days from from (a month grid's
+  // badges): each equal to the counts WatchDay gives for that day. Same stream semantics as
+  // WatchDays.
+  // Errors: INVALID_ARGUMENT for an impossible from, a count outside 1..42, or a last day after
+  // 9999-12-31; INTERNAL on an unexpected core failure.
+  rpc WatchDayCounts(WatchDayCountsRequest) returns (stream WatchDayCountsResponse);
+
   // DropTask places a task where a person dropped it in the view of day: at the drop point
   // between the visible rows above_task_id and below_task_id (either empty at a list end), in the
-  // subtask list of parent_task_id (empty: the top level). The core reads the drop with the
-  // landing rules of that view, as the Mac's list does: an open task (or a task of day) dropped
-  // next to a row of day's own tasks takes day (a carried-over task stops being carried over); a
-  // task of day dropped among carried-over tasks lands at the near end of day's own tasks; a task
-  // among rows of its own other day keeps that day; at the top level a completed task never
-  // changes day (under a parent a task takes the parent's day); hidden
-  // tasks (e.g. completed ones a client doesn't show) keep their relative order. Under a parent
-  // it lands right after above_task_id, else right before below_task_id, else last (no row named:
-  // the parent's last subtask). It then moves the task as MoveTask does, its subtasks with it, in
-  // one undo step; like MoveTask it doesn't change the parent's collapsed flag. Dropping a task
-  // where it already is changes nothing: no undo step, unchanged revision.
+  // subtask list of parent_task_id (empty: the top level); with no row and no parent, at the end
+  // of day (last among day's own top-level tasks; a subtask leaves its parent). The core reads
+  // the drop with the landing rules of that view, as the Mac's list does: an open task (or a
+  // task of day) dropped next to a row of day's own tasks takes day (a carried-over task stops
+  // being carried over); a task of day dropped among carried-over tasks lands at the near end of
+  // day's own tasks; a task among rows of its own other day keeps that day; at the top level a
+  // completed task never changes day (under a parent a task takes the parent's day); hidden
+  // tasks (e.g. completed ones a client doesn't show) keep their relative order. A task that is
+  // not in the view of day (dragged from another day's view, as the Mac's calendar cells do) is
+  // read with the cell rule: an open one takes day, between the rows when they are day's own
+  // tasks, else at the near end of day's own tasks. Under a parent it lands right after
+  // above_task_id, else right before below_task_id, else last (no row named: the parent's last
+  // subtask). It then moves the task as MoveTask does, its subtasks with it, in one undo step;
+  // like MoveTask it doesn't change the parent's collapsed flag. Dropping a task where it already
+  // is changes nothing: no undo step, unchanged revision.
   // Errors: INVALID_ARGUMENT for a malformed request (bad UUID, client id or date, a row or
-  // parent equal to the task, a row equal to the parent, equal above and below rows, no row and
-  // no parent); NOT_FOUND for an unknown or deleted task; FAILED_PRECONDITION when the drop no
-  // longer fits the stored state: the task is not in the view of day; a named row or the parent
-  // is unknown, deleted or not in the view of day; a named row isn't in the drop's list (a
+  // parent equal to the task, a row equal to the parent, equal above and below rows); NOT_FOUND
+  // for an unknown or deleted task; FAILED_PRECONDITION when the drop no longer fits the stored
+  // state: a completed task that is not in the view of day, or dropped with no row and no
+  // parent on a day other than its own; a named row or the parent is unknown, deleted or not in
+  // the view of day; a named row isn't in the drop's list (a
   // top-level row of the view at the top level, a subtask of the parent under a parent); the
   // parent is a subtask, done (unless the task is already its subtask) or the task's own
   // subtask; the task has subtasks or repeats and would go under a parent; or the neighbour
@@ -1236,6 +1259,68 @@ message WatchPendingCountResponse {
   int32 count = 1;
 }
 
+// WatchDaysRequest opens a stream of the views of consecutive days.
+message WatchDaysRequest {
+  // First day (required). An impossible date (e.g. February 30) is INVALID_ARGUMENT.
+  google.type.Date from = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).cel = {
+      id: "watch_days.from.valid"
+      message: "from must have year 1..9999, month 1..12 and day 1..31"
+      expression: "this.year >= 1 && this.year <= 9999 && this.month >= 1 && this.month <= 12 && this.day >= 1 && this.day <= 31"
+    }
+  ];
+  // Number of days, 1..7.
+  int32 count = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 7
+  }];
+}
+
+// WatchDaysResponse is the latest view of the requested days.
+message WatchDaysResponse {
+  // First day: the request's from.
+  google.type.Date from = 1;
+  // Revision of the latest change the views include; every day's revision equals it.
+  uint64 revision = 2;
+  // Exactly count views (at most 7), in day order: days[i] is the view of from+i, as WatchDay's
+  // response for that day (its own day, tasks, counts, series and omitted; its revision equals
+  // revision).
+  repeated WatchDayResponse days = 3;
+  // The period's counts: every top-level task shown on any of the days counted once (a task
+  // carried into today is not counted again for its own day).
+  DayCounts counts = 4;
+}
+
+// WatchDayCountsRequest opens a stream of the counts of consecutive days.
+message WatchDayCountsRequest {
+  // First day (required). An impossible date (e.g. February 30) is INVALID_ARGUMENT.
+  google.type.Date from = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).cel = {
+      id: "watch_day_counts.from.valid"
+      message: "from must have year 1..9999, month 1..12 and day 1..31"
+      expression: "this.year >= 1 && this.year <= 9999 && this.month >= 1 && this.month <= 12 && this.day >= 1 && this.day <= 31"
+    }
+  ];
+  // Number of days, 1..42 (a six-week month grid).
+  int32 count = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 42
+  }];
+}
+
+// WatchDayCountsResponse is the latest counts of the requested days.
+message WatchDayCountsResponse {
+  // First day: the request's from.
+  google.type.Date from = 1;
+  // Revision of the latest change the counts include.
+  uint64 revision = 2;
+  // Exactly count entries (at most 42), in day order: counts[i] is the counts of the day from+i,
+  // equal to WatchDay's counts for it.
+  repeated DayCounts counts = 3;
+}
+
 // WatchDayRequest opens a day-view stream.
 message WatchDayRequest {
   // Day to view. Unset: the local today, following the local day rollover. Set: that day, even
@@ -1265,17 +1350,13 @@ message DropTaskRequest {
     message: "above_task_id and below_task_id must differ from parent_task_id"
     expression: "this.parent_task_id == '' || (this.above_task_id != this.parent_task_id && this.below_task_id != this.parent_task_id)"
   };
-  option (buf.validate.message).cel = {
-    id: "drop_task.point"
-    message: "a drop names a row above or below it, or a parent"
-    expression: "this.above_task_id != '' || this.below_task_id != '' || this.parent_task_id != ''"
-  };
   // Client issuing the command; scopes its undo history.
   string client_id = 1 [(buf.validate.field).string = {
     min_len: 1
     max_len: 64
   }];
-  // Task to place (UUID): a top-level task or a subtask shown in the view of day.
+  // Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
+  // open task dragged from another day's view.
   string task_id = 2 [(buf.validate.field).string.uuid = true];
   // Day of the view the drop happened in; decides carry-over and the day an open task takes.
   // An impossible date (e.g. February 30) is INVALID_ARGUMENT.

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -91,6 +92,12 @@ fun TaskSheet(
     onPriority: (Priority) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    /** "Move to day…" (android-calendar): opens the grid, or null when it doesn't apply (a completed task). */
+    onMoveToDay: (() -> Unit)? = null,
+    /** The sheet's month grid while "Move to day…" is open: the body shows it instead of the actions. */
+    picker: MonthUi? = null,
+    onPick: (java.time.LocalDate) -> Unit = {},
+    onPage: (Int) -> Unit = {},
 ) {
     // The status waiting for its note (null: none chosen yet). Dismissing then sets nothing.
     var noting by rememberSaveable(row.id) { mutableStateOf<Status?>(null) }
@@ -111,31 +118,57 @@ fun TaskSheet(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).semantics { heading() },
             )
-            Section(stringResource(R.string.sheet_status))
-            Column(Modifier.selectableGroup()) {
-                for (s in ORDER) {
-                    StatusOption(s, selected = row.status == s) {
-                        if (s in NOTED) noting = if (noting == s) null else s else onStatus(s, null)
+            if (picker != null) {
+                // "Move to day…": the month grid in place of the actions; a picked day moves the task.
+                Section(stringResource(R.string.move_to_day))
+                MonthGrid(picker, onPick = onPick, onPage = onPage, arrows = true, modifier = Modifier.padding(bottom = 8.dp))
+            } else {
+                Section(stringResource(R.string.sheet_status))
+                Column(Modifier.selectableGroup()) {
+                    for (s in ORDER) {
+                        StatusOption(s, selected = row.status == s) {
+                            if (s in NOTED) noting = if (noting == s) null else s else onStatus(s, null)
+                        }
+                        if (noting == s) NoteField(s, row.statusNote.orEmpty()) { note -> onStatus(s, note) }
                     }
-                    if (noting == s) NoteField(s, row.statusNote.orEmpty()) { note -> onStatus(s, note) }
                 }
-            }
-            // Subtasks too (settled at build): their rows show no priority, but it is stored.
-            Section(stringResource(R.string.sheet_priority))
-            PriorityChoice(row.priority, onPriority)
-            HorizontalDivider(Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .clickable(role = Role.Button, onClick = onDelete)
-                    .testTag(TodayTags.SHEET_DELETE)
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Glyphs.Trash, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(14.dp))
-                Text(stringResource(R.string.sheet_delete), fontSize = 15.5.sp, color = MaterialTheme.colorScheme.error)
+                // Subtasks too (settled at build): their rows show no priority, but it is stored.
+                Section(stringResource(R.string.sheet_priority))
+                PriorityChoice(row.priority, onPriority)
+                HorizontalDivider(Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                if (onMoveToDay != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Glyphs.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(14.dp))
+                        // The label is the control: it fills the rest of the row.
+                        Text(
+                            stringResource(R.string.move_to_day),
+                            fontSize = 15.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(role = Role.Button, onClick = onMoveToDay)
+                                .defaultMinSize(minHeight = 52.dp)
+                                .wrapContentHeight(Alignment.CenterVertically),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .clickable(role = Role.Button, onClick = onDelete)
+                        .testTag(TodayTags.SHEET_DELETE)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Glyphs.Trash, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Text(stringResource(R.string.sheet_delete), fontSize = 15.5.sp, color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

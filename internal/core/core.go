@@ -144,6 +144,16 @@ type Planner interface {
 	// fixed day's view too, since today decides what carries over. A slow reader is never
 	// dropped: it gets the latest view. The channel is closed when ctx is done.
 	WatchDay(ctx context.Context, day domain.Day) <-chan DayView
+	// WatchDays streams the views of n consecutive days from from (see DaysView), 1 ≤ n ≤
+	// MaxDaysViewDays, with WatchDay's semantics: the current views first, then the latest
+	// whenever a commit or the local day rollover changes any of them (apart from revisions), in
+	// one value so a move between two of the days is never seen half applied. ErrInvalid for a
+	// zero from, n out of range, or a last day after 9999-12-31. The channel is closed when ctx
+	// is done.
+	WatchDays(ctx context.Context, from domain.Day, n int) (<-chan DaysView, error)
+	// WatchDayCounts streams the counts of n consecutive days from from (see DayCountsView), 1 ≤
+	// n ≤ MaxDayCountsDays, with the same semantics and errors as WatchDays.
+	WatchDayCounts(ctx context.Context, from domain.Day, n int) (<-chan DayCountsView, error)
 	// LinkTasks links cmd.Dependent to cmd.Prereq with cmd.Kind, replacing any link between
 	// the two. The same link again changes nothing: no undo step, and the revision stays the
 	// same. A Blocks link that would create a cycle is ErrPrecondition.
@@ -382,15 +392,19 @@ type SetStatusNote struct {
 	Note   string
 }
 
-// DropTask is the command to place a task at a drop point of the view of Day (ADR 0043): between
-// the visible rows Above and Below (either empty at an end of the list), in the subtask list of
-// Parent ("" is the top level), as the Mac's order.ts Drop. Stateless checks are ErrInvalid: a
-// zero Day, a non-canonical UUID, a row or Parent equal to ID, a row equal to Parent, Above ==
-// Below (both set), or no row and no Parent. Checks against stored state are ErrPrecondition: the
-// task not in the view of Day; a row or Parent unknown, deleted, not in that view or not in the
-// drop's list (top-level rows at the top level, Parent's subtasks under Parent); Parent a subtask,
-// done (unless ID is already its subtask) or ID's own subtask; ID with subtasks or in an active
-// series going under a parent; equal neighbour ranks. An unknown or deleted ID is ErrNotFound.
+// DropTask is the command to place a task at a drop point of the view of Day (ADRs 0043, 0044):
+// between the visible rows Above and Below (either empty at an end of the list), in the subtask
+// list of Parent ("" is the top level), as the Mac's order.ts Drop; with no row and no Parent, at
+// the end of Day (order.ts planAppend; a subtask leaves its parent). A task the view of Day shows
+// lands with order.ts planMove; one it doesn't show (dragged from another day's view) with
+// planCellDrop: an open task takes Day. Stateless checks are ErrInvalid: a zero Day, a
+// non-canonical UUID, a row or Parent equal to ID, a row equal to Parent, or Above == Below (both
+// set). Checks against stored state are ErrPrecondition: a completed task not in the view of Day,
+// or appended to a day other than its own; a row or Parent unknown, deleted, not in that view or
+// not in the drop's list (top-level rows at the top level, Parent's subtasks under Parent); Parent
+// a subtask, done (unless ID is already its subtask) or ID's own subtask; ID with subtasks or in an
+// active series going under a parent; equal neighbour ranks. An unknown or deleted ID is
+// ErrNotFound.
 type DropTask struct {
 	Client ClientID
 	ID     domain.ID

@@ -838,3 +838,78 @@ func (w *DayWatcher) Err() error {
 	}
 	return w.stream.Err()
 }
+
+// DaysWatcher reads a WatchDays stream.
+type DaysWatcher struct {
+	stream *connect.ServerStreamForClient[dayplanv1.WatchDaysResponse]
+}
+
+// WatchDays opens a WatchDays stream for count days from from, bounded by a timeout like
+// WatchDay. The first Next is the current views; an error the server returns for the request
+// shows on the first Next's Err.
+func WatchDays(t testing.TB, c dayplanv1connect.PlannerServiceClient, from *date.Date, count int32) *DaysWatcher {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	stream, err := c.WatchDays(ctx, connect.NewRequest(&dayplanv1.WatchDaysRequest{From: from, Count: count}))
+	if err != nil {
+		t.Fatalf("WatchDays(%s, %d): %v", DayKey(from), count, err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	return &DaysWatcher{stream: stream}
+}
+
+// Next returns the next views.
+func (w *DaysWatcher) Next(t testing.TB) *dayplanv1.WatchDaysResponse {
+	t.Helper()
+	if !w.stream.Receive() {
+		t.Fatalf("WatchDays: no views: %v", w.stream.Err())
+	}
+	return w.stream.Msg()
+}
+
+// Err receives the next views and returns the stream's error instead of failing the test: nil
+// when views arrived.
+func (w *DaysWatcher) Err() error {
+	if w.stream.Receive() {
+		return nil
+	}
+	return w.stream.Err()
+}
+
+// DayCountsWatcher reads a WatchDayCounts stream.
+type DayCountsWatcher struct {
+	stream *connect.ServerStreamForClient[dayplanv1.WatchDayCountsResponse]
+}
+
+// WatchDayCounts opens a WatchDayCounts stream for count days from from, bounded by a timeout
+// like WatchDay. The first Next is the current counts.
+func WatchDayCounts(t testing.TB, c dayplanv1connect.PlannerServiceClient, from *date.Date, count int32) *DayCountsWatcher {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	stream, err := c.WatchDayCounts(ctx, connect.NewRequest(&dayplanv1.WatchDayCountsRequest{From: from, Count: count}))
+	if err != nil {
+		t.Fatalf("WatchDayCounts(%s, %d): %v", DayKey(from), count, err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	return &DayCountsWatcher{stream: stream}
+}
+
+// Next returns the next counts.
+func (w *DayCountsWatcher) Next(t testing.TB) *dayplanv1.WatchDayCountsResponse {
+	t.Helper()
+	if !w.stream.Receive() {
+		t.Fatalf("WatchDayCounts: no counts: %v", w.stream.Err())
+	}
+	return w.stream.Msg()
+}
+
+// Err receives the next counts and returns the stream's error instead of failing the test: nil
+// when counts arrived.
+func (w *DayCountsWatcher) Err() error {
+	if w.stream.Receive() {
+		return nil
+	}
+	return w.stream.Err()
+}

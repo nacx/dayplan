@@ -66,8 +66,6 @@ func validDrop(cmd DropTask) error {
 		}
 	}
 	switch {
-	case cmd.Above == "" && cmd.Below == "" && cmd.Parent == "":
-		return fmt.Errorf("%w: a drop names a row above or below it, or a parent", ErrInvalid)
 	case cmd.Above != "" && cmd.Above == cmd.Below:
 		return fmt.Errorf("%w: the rows above and below must differ", ErrInvalid)
 	case cmd.Parent != "" && (cmd.Above == cmd.Parent || cmd.Below == cmd.Parent):
@@ -86,11 +84,13 @@ const (
 )
 
 // resolveDrop reads drop cmd of task old in the view of cmd.Day, when the local date is today,
-// into the MoveTask that lands it. It is a literal port of order.ts planMove, land and underParent
-// over the core's orders: the view's top-level order (ShownOn), each day's full top-level order and
-// each parent's subtasks. ok is false when the task is already there. Every other case the port
-// can't place is ErrPrecondition: the task outside the view, a row or parent that isn't in the
-// drop's list. Must be called with mu held.
+// into the MoveTask that lands it (ADRs 0043, 0044). It dispatches, in order: a parent → order.ts
+// underParent; no row and no parent → appendDrop (planAppend); a task the view shows → a literal
+// port of order.ts planMove and land over the core's orders (the view's top-level order
+// (ShownOn), each day's full top-level order and each parent's subtasks); any other task (dragged
+// from another day's view) → cellDrop (planCellDrop). ok is false when the task is already there.
+// Every other case the ports can't place is ErrPrecondition: a completed task outside the view, a
+// row or parent that isn't in the drop's list. Must be called with mu held.
 func (s *Service) resolveDrop(old domain.Task, cmd DropTask, today domain.Day) (mv MoveTask, ok bool, err error) {
 	top := old
 	if old.ParentID != "" {
@@ -98,8 +98,10 @@ func (s *Service) resolveDrop(old domain.Task, cmd DropTask, today domain.Day) (
 			return MoveTask{}, false, err
 		}
 	}
-	if !top.ShownOn(cmd.Day, today) {
-		return MoveTask{}, false, fmt.Errorf("%w: task %q is not in the view of %s", ErrPrecondition, old.ID, cmd.Day)
+	shown := top.ShownOn(cmd.Day, today)
+	if !shown && old.Done() && (cmd.Parent != "" || cmd.Above != "" || cmd.Below != "") {
+		// A completed task never changes day by a drop (ADR 0020): order.ts planCellDrop's null.
+		return MoveTask{}, false, fmt.Errorf("%w: completed task %q is not in the view of %s", ErrPrecondition, old.ID, cmd.Day)
 	}
 	var order []domain.Task // the view's top-level order
 	for _, t := range s.tasks {
@@ -115,12 +117,15 @@ func (s *Service) resolveDrop(old domain.Task, cmd DropTask, today domain.Day) (
 		}
 		return order[i], true
 	}
-	if cmd.Parent != "" {
+	switch {
+	case cmd.Parent != "":
 		p, found := inOrder(cmd.Parent)
 		if !found {
 			return MoveTask{}, false, fmt.Errorf("%w: parent %q is not a top-level task of the view of %s", ErrPrecondition, cmd.Parent, cmd.Day)
 		}
 		return s.underParent(old, cmd, p)
+	case cmd.Above == "" && cmd.Below == "":
+		return s.appendDrop(old, cmd.Day)
 	}
 	var above, below *domain.Task
 	for _, r := range []struct {
@@ -140,8 +145,11 @@ func (s *Service) resolveDrop(old domain.Task, cmd DropTask, today domain.Day) (
 	if point == nil {
 		point = below
 	}
-	if point == nil { // validDrop and the lookups leave none: a guard, as planMove's
+	if point == nil { // the lookups leave none: a guard, as planMove's
 		return MoveTask{}, false, fmt.Errorf("%w: no row around the drop", ErrPrecondition)
+	}
+	if !shown {
+		return s.cellDrop(old, cmd.Day, above, below, point)
 	}
 	own, home := cmd.Day, old.Day
 	in := func(t *domain.Task, d domain.Day) bool { return t != nil && t.Day == d }
@@ -164,6 +172,31 @@ func (s *Service) resolveDrop(old domain.Task, cmd DropTask, today domain.Day) (
 		day, where = home, nearestEnd(point.Day, home)
 	}
 	return s.land(old, day, where, above, below)
+}
+
+// cellDrop is order.ts planCellDrop for an open task old that the view of own doesn't show
+// (dragged from another day's view; resolveDrop refused a completed one): it lands on own, between
+// above and below when either is one of own's own tasks, else at the end of own's tasks nearest
+// to point's group (today's carried-over block, the block of tasks completed on own). At the top
+// level: a subtask leaves its parent, and a parent takes its subtasks along (the move path). Must
+// be called with mu held.
+func (s *Service) cellDrop(old domain.Task, own domain.Day, above, below, point *domain.Task) (MoveTask, bool, error) {
+	where := atBetween
+	if (above == nil || above.Day != own) && (below == nil || below.Day != own) {
+		where = nearestEnd(point.Day, own)
+	}
+	return s.land(old, own, where, above, below)
+}
+
+// appendDrop is order.ts planAppend: old last among day's top-level tasks, at the top level (a
+// subtask leaves its parent); ok is false when it is already there. It adds the guard the Mac
+// keeps in its drag layer (dnd.ts, ADR 0020): a completed task is never appended to a day other
+// than its own (ErrPrecondition). Must be called with mu held.
+func (s *Service) appendDrop(old domain.Task, day domain.Day) (MoveTask, bool, error) {
+	if old.Done() && day != old.Day {
+		return MoveTask{}, false, fmt.Errorf("%w: completed task %q can't move to %s", ErrPrecondition, old.ID, day)
+	}
+	return s.land(old, day, atLast, nil, nil)
 }
 
 // nearestEnd is the end of group g nearest to a row of day d: first when d is earlier.

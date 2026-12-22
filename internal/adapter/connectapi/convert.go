@@ -383,14 +383,37 @@ func dayViewToProto(v core.DayView) *dayplanv1.WatchDayResponse {
 		Day:      dayToProto(v.Day),
 		Revision: v.Revision,
 		Tasks:    tasks,
-		Counts: &dayplanv1.DayCounts{
-			Open:       int32(v.Counts.Open),       //nolint:gosec // a day's tasks fit in int32
-			InProgress: int32(v.Counts.InProgress), //nolint:gosec // a day's tasks fit in int32
-			Done:       int32(v.Counts.Done),       //nolint:gosec // a day's tasks fit in int32
-		},
-		Series:  seriesToProto(v.Series),
-		Omitted: int32(v.Omitted), //nolint:gosec // a day's tasks fit in int32
+		Counts:   dayCountsToProto(v.Counts),
+		Series:   seriesToProto(v.Series),
+		Omitted:  int32(v.Omitted), //nolint:gosec // a day's tasks fit in int32
 	}
+}
+
+// dayCountsToProto converts the counts of a day or a period.
+func dayCountsToProto(c core.DayCounts) *dayplanv1.DayCounts {
+	return &dayplanv1.DayCounts{
+		Open:       int32(c.Open),       //nolint:gosec // the planner's tasks fit in int32
+		InProgress: int32(c.InProgress), //nolint:gosec // the planner's tasks fit in int32
+		Done:       int32(c.Done),       //nolint:gosec // the planner's tasks fit in int32
+	}
+}
+
+// daysViewToProto converts the views of a period (ADR 0044), each day as dayViewToProto.
+func daysViewToProto(v core.DaysView) *dayplanv1.WatchDaysResponse {
+	days := make([]*dayplanv1.WatchDayResponse, len(v.Days))
+	for i, d := range v.Days {
+		days[i] = dayViewToProto(d)
+	}
+	return &dayplanv1.WatchDaysResponse{From: dayToProto(v.From), Revision: v.Revision, Days: days, Counts: dayCountsToProto(v.Counts)}
+}
+
+// dayCountsViewToProto converts the counts of a period.
+func dayCountsViewToProto(v core.DayCountsView) *dayplanv1.WatchDayCountsResponse {
+	counts := make([]*dayplanv1.DayCounts, len(v.Counts))
+	for i, c := range v.Counts {
+		counts[i] = dayCountsToProto(c)
+	}
+	return &dayplanv1.WatchDayCountsResponse{From: dayToProto(v.From), Revision: v.Revision, Counts: counts}
 }
 
 // dayTaskToProto converts a task of a day view, without its notes body.

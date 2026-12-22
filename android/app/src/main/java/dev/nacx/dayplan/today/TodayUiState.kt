@@ -15,8 +15,10 @@
 package dev.nacx.dayplan.today
 
 import dev.nacx.dayplan.core.ReminderNoteKind
+import dev.nacx.dayplan.prefs.ViewMode
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** What the Today screen shows. */
 sealed interface TodayUiState {
@@ -36,6 +38,14 @@ sealed interface TodayUiState {
         val reminderNote: ReminderNoteKind? = null,
         /** The local date; [day] differs from it when another day is shown. */
         val today: LocalDate = day,
+        /** The view (android-calendar): [rows] in Day, [week] in Week ([counts] then covers the week). */
+        val mode: ViewMode = ViewMode.DAY,
+        /** The week agenda's days, Monday first; null in Day. */
+        val week: List<DaySection>? = null,
+        /** The month grid unfolded under the header; null when folded. */
+        val month: MonthUi? = null,
+        /** The month grid of the "Move to day…" sheet; null when it isn't open. */
+        val picker: MonthUi? = null,
     ) : TodayUiState {
         /** Another day than today is shown. */
         val away: Boolean get() = day != today
@@ -104,3 +114,18 @@ data class Progress(val done: Int, val total: Int, val expanded: Boolean)
 
 /** A reminder chip: its [label], and [soon] when due within the hour. */
 data class ReminderUi(val label: String, val soon: Boolean, val at: Instant)
+
+/**
+ * One day of the week agenda (android-calendar): its heading [label] (weekday and date), whether it
+ * is [today], its unfinished count [open] (open + in progress) and its [rows], as Day shows them.
+ */
+data class DaySection(val day: LocalDate, val label: String, val today: Boolean, val open: Int, val rows: List<RowUi>)
+
+/**
+ * One cell of a month grid: [inMonth] false for the neighbouring months' days, [selected] on the
+ * shown day, [open] the day's unfinished tasks (open + in progress).
+ */
+data class MonthCell(val day: LocalDate, val inMonth: Boolean, val today: Boolean, val selected: Boolean, val open: Int)
+
+/** A month grid: [month], its [label] ("December 2026") and its Monday-first [cells] (28–42). */
+data class MonthUi(val month: YearMonth, val label: String, val cells: List<MonthCell>)
