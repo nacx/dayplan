@@ -17,7 +17,7 @@
 
 # 43. Android gestures: the core lands drops; day views take a day
 
-**Status:** accepted (2026-12-21); amends [0017](0017-explicit-neighbour-moves.md) (view clients let
+**Status:** accepted (2026-12-21); amended by [0044](0044-android-calendar-period-views.md): `DropTask` lands drops from another day's view (`planCellDrop`) and at the end of a day (`planAppend`); amends [0017](0017-explicit-neighbour-moves.md) (view clients let
 the core land a drop), [0039](0039-android-day-views-and-zone.md) (`WatchDay` takes a day; carry-over
 only into today) and [0041](0041-android-editing-and-targeted-undo.md) (the overlay predicts the order of
 a pending drop, and pending edits apply only to their own day's view)

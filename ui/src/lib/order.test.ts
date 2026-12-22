@@ -988,6 +988,8 @@ function fixtureRows(fs: RowFixture[]) {
 interface DropCase {
   name: string;
   coreOnly?: boolean;
+  /** The viewed day's offset (default 0). */
+  day?: number;
   tasks: {
     id: string;
     rank: string;
@@ -1004,12 +1006,75 @@ interface DropCase {
 describe("shared drop fixtures (the core's DropTask reads them too)", () => {
   const {
     planMove: cases,
+    planCellDrop: cellCases,
+    planAppend: appendCases,
     keyboardDrop: steps,
     dragDrop: drags,
   } = JSON.parse(
     // Vitest runs from ui/.
     readFileSync(resolve(process.cwd(), "../test/fixtures/drops.json"), "utf8"),
-  ) as { planMove: DropCase[]; keyboardDrop: StepCase[]; dragDrop: DragCase[] };
+  ) as {
+    planMove: DropCase[];
+    planCellDrop: DropCase[];
+    planAppend: DropCase[];
+    keyboardDrop: StepCase[];
+    dragDrop: DragCase[];
+  };
+
+  /** A case's tasks, and the view of its day (offset 0 is today: carry-over shows only there). */
+  const setup = (c: DropCase) => {
+    const all = c.tasks.map((f) =>
+      f.parent
+        ? sub(f.id, f.rank, f.parent, f.day ?? 0, f.done)
+        : task(f.id, f.rank, f.day ?? 0, f.done),
+    );
+    const v = c.day ?? 0;
+    const shown = c.tasks.filter((f) => {
+      if (f.parent) return false;
+      const day = f.day ?? 0;
+      const completed = f.done ? (f.completed ?? day) : undefined;
+      if (v === 0) return f.done ? day === 0 || completed === 0 : day <= 0;
+      return day === v || completed === v;
+    });
+    const view = sorted(all.filter((t) => shown.some((f) => f.id === t.id)));
+    return { all, view, cellDay: on(v) };
+  };
+  /** The tree after target moves c.move (its subtasks follow its day), or null for none. */
+  const applied = (c: DropCase, all: Task[], target: MoveTarget | null) => {
+    if (c.want === "noop" || c.want === "refused") {
+      expect(target === null || target.rank === "").toBe(true);
+      return;
+    }
+    expect(target).not.toBeNull();
+    const { rank, day, parent } = target!;
+    expect(rank).not.toBe("");
+    const moved = all.map((t) =>
+      t.id === c.move ? create(TaskSchema, { ...t, day, rank, parentId: parent }) : t,
+    );
+    const carried = moved.map((t) =>
+      t.parentId === c.move ? create(TaskSchema, { ...t, day }) : t,
+    );
+    expect(tree(carried)).toEqual(c.want);
+  };
+
+  it.each(cellCases.filter((c) => !c.coreOnly).map((c) => [c.name, c] as const))(
+    "planCellDrop: %s",
+    (_, c) => {
+      const { all, view, cellDay } = setup(c);
+      const source = all.find((t) => t.id === c.move)!;
+      const top = source.parentId ? all.find((t) => t.id === source.parentId)! : source;
+      expect(view.map((t) => t.id)).not.toContain(top.id); // a cell drop: the view doesn't show it
+      applied(c, all, planCellDrop(source, c.drop, cellDay, view, byDay(all)));
+    },
+  );
+
+  it.each(appendCases.filter((c) => !c.coreOnly).map((c) => [c.name, c] as const))(
+    "planAppend: %s",
+    (_, c) => {
+      const { all, cellDay } = setup(c);
+      applied(c, all, planAppend(c.move, cellDay, byDay(all)));
+    },
+  );
 
   it.each(cases.filter((c) => !c.coreOnly).map((c) => [c.name, c] as const))("%s", (_, c) => {
     const all = c.tasks.map((f) =>

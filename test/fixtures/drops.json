@@ -1,10 +1,11 @@
 {
  "about": [
-  "Shared drop cases (ADR 0043): the Mac's landing rule (ui/src/lib/order.ts planMove, land, underParent) and its Go port (internal/core/drop.go resolveDrop) read the same cases.",
-  "The viewed day is offset 0 (today). A task: id, rank, day (offset, default 0), done (default false), completed (the completion day offset, default its own day), parent (an id, default none).",
+  "Shared drop cases (ADRs 0043, 0044): the Mac's landing rules (ui/src/lib/order.ts planMove, land, underParent, planCellDrop, planAppend) and their Go port (internal/core/drop.go resolveDrop) read the planMove, planCellDrop and planAppend sections; keyboardDrop and dragDrop are read by order.test.ts and the phone's DropsTest.kt; sectionDrop by DropsTest.kt only.",
+  "Offset 0 is today. A case's day is the viewed day's offset (default 0). A task: id, rank, day (offset, default 0), done (default false), completed (the completion day offset, default its own day), parent (an id, default none).",
+  "planCellDrop: a task the viewed day doesn't show (dragged from another day's view) dropped among its rows; the readers check that the moved task isn't shown. planAppend: a drop that names no row and no parent: the end of the viewed day.",
   "drop: the visible rows around the drop point (above, below) and the subtask list it lands in (parent; absent = the top level).",
   "want: every task after the move, top-level ones by (day, rank, id), each followed by its subtasks prefixed with '>'; '@n' suffixes a day other than 0.",
-  "coreOnly: the Mac's drag never sends it (tree.ts mayNest refuses it first), so only the core's checks are tested.",
+  "coreOnly: the Mac never sends it (tree.ts mayNest refuses it first, or the drag layer dnd.ts refuses a completed task on another day), so only the core's checks are tested.",
   "'noop': the task is already there (the core answers with no step). 'refused': the drop can't land (the core answers FAILED_PRECONDITION; order.ts returns null, or an empty rank for a tie).",
   "keyboardDrop and dragDrop: the visible rows (id, day, parent, done, pinned = has subtasks or repeats) read into a drop point by order.ts keyboardDrop / dragDrop and the phone's Drops.kt ports. want: the Drop ({above, below, parent}; a missing key is none, parent \"\" is the top level) or, for dragDrop, {drop, line}; null where nothing moves or lands."
  ],
@@ -1519,6 +1520,506 @@
     "below": "T2",
     "parent": "P"
    },
+   "want": "refused"
+  }
+ ],
+ "planCellDrop": [
+  {
+   "name": "an open task of a later day lands between two of the day's own tasks",
+   "tasks": [
+    {
+     "id": "A",
+     "rank": "1"
+    },
+    {
+     "id": "B",
+     "rank": "2"
+    },
+    {
+     "id": "S",
+     "rank": "3",
+     "day": 2
+    }
+   ],
+   "move": "S",
+   "drop": {
+    "above": "A",
+    "below": "B"
+   },
+   "want": [
+    "A",
+    "S",
+    "B"
+   ]
+  },
+  {
+   "name": "an open task of a later day dropped among today's carried-over rows lands first among today's own tasks",
+   "tasks": [
+    {
+     "id": "X",
+     "rank": "1",
+     "day": -1
+    },
+    {
+     "id": "Y",
+     "rank": "5",
+     "day": -1
+    },
+    {
+     "id": "A",
+     "rank": "2"
+    },
+    {
+     "id": "B",
+     "rank": "4"
+    },
+    {
+     "id": "S",
+     "rank": "3",
+     "day": 2
+    }
+   ],
+   "move": "S",
+   "drop": {
+    "above": "X",
+    "below": "Y"
+   },
+   "want": [
+    "X@-1",
+    "Y@-1",
+    "S",
+    "A",
+    "B"
+   ]
+  },
+  {
+   "name": "a carried-over task dropped in another day's view takes that day",
+   "day": 2,
+   "tasks": [
+    {
+     "id": "C",
+     "rank": "1",
+     "day": 2
+    },
+    {
+     "id": "D",
+     "rank": "3",
+     "day": 2
+    },
+    {
+     "id": "M",
+     "rank": "2",
+     "day": -1
+    }
+   ],
+   "move": "M",
+   "drop": {
+    "above": "C",
+    "below": "D"
+   },
+   "want": [
+    "C@2",
+    "M@2",
+    "D@2"
+   ]
+  },
+  {
+   "name": "among a past day's tasks completed on it, an open task lands first among that day's own tasks",
+   "day": -2,
+   "tasks": [
+    {
+     "id": "K1",
+     "rank": "1",
+     "day": -3,
+     "done": true,
+     "completed": -2
+    },
+    {
+     "id": "K2",
+     "rank": "2",
+     "day": -3,
+     "done": true,
+     "completed": -2
+    },
+    {
+     "id": "E",
+     "rank": "2",
+     "day": -2
+    },
+    {
+     "id": "S",
+     "rank": "3",
+     "day": 1
+    }
+   ],
+   "move": "S",
+   "drop": {
+    "above": "K1",
+    "below": "K2"
+   },
+   "want": [
+    "K1@-3",
+    "K2@-3",
+    "S@-2",
+    "E@-2"
+   ]
+  },
+  {
+   "name": "a subtask of another day's parent leaves its parent",
+   "tasks": [
+    {
+     "id": "P",
+     "rank": "1",
+     "day": 1
+    },
+    {
+     "id": "Q",
+     "rank": "1",
+     "day": 1,
+     "parent": "P"
+    },
+    {
+     "id": "A",
+     "rank": "1"
+    },
+    {
+     "id": "B",
+     "rank": "2"
+    }
+   ],
+   "move": "Q",
+   "drop": {
+    "above": "A",
+    "below": "B"
+   },
+   "want": [
+    "A",
+    "Q",
+    "B",
+    "P@1"
+   ]
+  },
+  {
+   "name": "a parent of another day takes its subtasks along",
+   "tasks": [
+    {
+     "id": "A",
+     "rank": "1"
+    },
+    {
+     "id": "B",
+     "rank": "5"
+    },
+    {
+     "id": "P",
+     "rank": "3",
+     "day": 2
+    },
+    {
+     "id": "S1",
+     "rank": "1",
+     "day": 2,
+     "parent": "P"
+    }
+   ],
+   "move": "P",
+   "drop": {
+    "above": "A",
+    "below": "B"
+   },
+   "want": [
+    "A",
+    "P",
+    ">S1",
+    "B"
+   ]
+  },
+  {
+   "name": "a completed task of another day is refused",
+   "tasks": [
+    {
+     "id": "A",
+     "rank": "1"
+    },
+    {
+     "id": "D",
+     "rank": "2",
+     "day": -1,
+     "done": true
+    }
+   ],
+   "move": "D",
+   "drop": {
+    "above": "A"
+   },
+   "want": "refused"
+  },
+  {
+   "name": "an unknown row is refused",
+   "tasks": [
+    {
+     "id": "A",
+     "rank": "1"
+    },
+    {
+     "id": "S",
+     "rank": "2",
+     "day": 1
+    }
+   ],
+   "move": "S",
+   "drop": {
+    "above": "Z"
+   },
+   "want": "refused"
+  },
+  {
+   "name": "an open task of another day nested under one of the day's tasks takes the parent's day",
+   "coreOnly": true,
+   "tasks": [
+    {
+     "id": "P",
+     "rank": "1"
+    },
+    {
+     "id": "S",
+     "rank": "2",
+     "day": 2
+    }
+   ],
+   "move": "S",
+   "drop": {
+    "parent": "P"
+   },
+   "want": [
+    "P",
+    ">S"
+   ]
+  },
+  {
+   "name": "a completed task of another day can't nest",
+   "coreOnly": true,
+   "tasks": [
+    {
+     "id": "P",
+     "rank": "1"
+    },
+    {
+     "id": "D",
+     "rank": "2",
+     "day": -1,
+     "done": true
+    }
+   ],
+   "move": "D",
+   "drop": {
+    "parent": "P"
+   },
+   "want": "refused"
+  }
+ ],
+ "planAppend": [
+  {
+   "name": "appends to an empty day",
+   "day": 3,
+   "tasks": [
+    {
+     "id": "S",
+     "rank": "1"
+    }
+   ],
+   "move": "S",
+   "drop": {},
+   "want": [
+    "S@3"
+   ]
+  },
+  {
+   "name": "appends after the day's last task",
+   "tasks": [
+    {
+     "id": "A",
+     "rank": "1"
+    },
+    {
+     "id": "B",
+     "rank": "2"
+    },
+    {
+     "id": "S",
+     "rank": "1",
+     "day": 1
+    }
+   ],
+   "move": "S",
+   "drop": {},
+   "want": [
+    "A",
+    "B",
+    "S"
+   ]
+  },
+  {
+   "name": "the day's last task is already there",
+   "tasks": [
+    {
+     "id": "A",
+     "rank": "1"
+    },
+    {
+     "id": "B",
+     "rank": "2"
+    }
+   ],
+   "move": "B",
+   "drop": {},
+   "want": "noop"
+  },
+  {
+   "name": "a task of the day moves to its end",
+   "tasks": [
+    {
+     "id": "A",
+     "rank": "1"
+    },
+    {
+     "id": "B",
+     "rank": "2"
+    },
+    {
+     "id": "C",
+     "rank": "3"
+    }
+   ],
+   "move": "A",
+   "drop": {},
+   "want": [
+    "B",
+    "C",
+    "A"
+   ]
+  },
+  {
+   "name": "a carried-over task appended to today takes today",
+   "tasks": [
+    {
+     "id": "X",
+     "rank": "1",
+     "day": -1
+    },
+    {
+     "id": "A",
+     "rank": "1"
+    }
+   ],
+   "move": "X",
+   "drop": {},
+   "want": [
+    "A",
+    "X"
+   ]
+  },
+  {
+   "name": "a subtask leaves its parent at the end of another day",
+   "day": 2,
+   "tasks": [
+    {
+     "id": "P",
+     "rank": "1"
+    },
+    {
+     "id": "Q",
+     "rank": "1",
+     "parent": "P"
+    }
+   ],
+   "move": "Q",
+   "drop": {},
+   "want": [
+    "P",
+    "Q@2"
+   ]
+  },
+  {
+   "name": "a parent takes its subtasks to the end of another day",
+   "day": 1,
+   "tasks": [
+    {
+     "id": "P",
+     "rank": "1"
+    },
+    {
+     "id": "S1",
+     "rank": "1",
+     "parent": "P"
+    },
+    {
+     "id": "E",
+     "rank": "1",
+     "day": 1
+    }
+   ],
+   "move": "P",
+   "drop": {},
+   "want": [
+    "E@1",
+    "P@1",
+    ">S1@1"
+   ]
+  },
+  {
+   "name": "a completed task moves to the end of its own day",
+   "tasks": [
+    {
+     "id": "D",
+     "rank": "1",
+     "done": true
+    },
+    {
+     "id": "A",
+     "rank": "2"
+    }
+   ],
+   "move": "D",
+   "drop": {},
+   "want": [
+    "A",
+    "D"
+   ]
+  },
+  {
+   "name": "a completed task is refused on another day",
+   "coreOnly": true,
+   "day": 1,
+   "tasks": [
+    {
+     "id": "D",
+     "rank": "1",
+     "done": true
+    }
+   ],
+   "move": "D",
+   "drop": {},
+   "want": "refused"
+  },
+  {
+   "name": "a completed task is refused on the day it was completed on",
+   "coreOnly": true,
+   "tasks": [
+    {
+     "id": "D",
+     "rank": "1",
+     "day": -2,
+     "done": true,
+     "completed": 0
+    },
+    {
+     "id": "A",
+     "rank": "1"
+    }
+   ],
+   "move": "D",
+   "drop": {},
    "want": "refused"
   }
  ],
