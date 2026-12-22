@@ -16,6 +16,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"reflect"
 
 	"github.com/nacx/dayplan/internal/domain"
@@ -41,6 +42,39 @@ type DayView struct {
 	Counts DayCounts
 	// Series are the live series of the top-level tasks in Tasks, each once.
 	Series []domain.Series
+}
+
+// MaxDaysViewDays bounds WatchDays (a week); MaxDayCountsDays bounds WatchDayCounts (a six-week
+// month grid).
+const (
+	MaxDaysViewDays  = 7
+	MaxDayCountsDays = 42
+)
+
+// DaysView is the view of consecutive days from From, as of Revision (ADR 0044): Days[i] is
+// exactly the DayView WatchDay gives for From+i (carry-over only into today), each with its own
+// cap, and its Revision equals Revision.
+type DaysView struct {
+	// From is the first day.
+	From domain.Day
+	// Revision is the revision of the latest change the views include.
+	Revision uint64
+	// Days are the views of From, From+1, …, in order.
+	Days []DayView
+	// Counts counts every top-level task shown on any of the days once: a task carried into
+	// today isn't counted again for its own day.
+	Counts DayCounts
+}
+
+// DayCountsView is the counts of consecutive days from From, as of Revision: Counts[i] equals the
+// Counts of the view of From+i.
+type DayCountsView struct {
+	// From is the first day.
+	From domain.Day
+	// Revision is the revision of the latest change the counts include.
+	Revision uint64
+	// Counts are the counts of From, From+1, …, in order.
+	Counts []DayCounts
 }
 
 // DayTask is one task of a day view with what the screen shows about it.
@@ -207,4 +241,17 @@ func (c *DayCounts) add(p domain.Phase) {
 	default:
 		c.Open++
 	}
+}
+
+// errUnimplemented marks a contract whose behaviour a later slice adds.
+var errUnimplemented = errors.New("not implemented")
+
+// WatchDays implements Planner.
+func (s *Service) WatchDays(_ context.Context, _ domain.Day, _ int) (<-chan DaysView, error) {
+	return nil, errUnimplemented
+}
+
+// WatchDayCounts implements Planner.
+func (s *Service) WatchDayCounts(_ context.Context, _ domain.Day, _ int) (<-chan DayCountsView, error) {
+	return nil, errUnimplemented
 }

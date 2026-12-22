@@ -16,11 +16,18 @@ package dev.nacx.dayplan.today
 
 import dev.nacx.dayplan.core.ReminderNoteKind
 import dev.nacx.dayplan.prefs.LocalPrefs
+import dev.nacx.dayplan.prefs.ViewMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** [LocalPrefs] in memory. */
-class FakePrefs(showCompleted: Boolean = false) : LocalPrefs {
+class FakePrefs(showCompleted: Boolean = false, view: ViewMode = ViewMode.DAY) : LocalPrefs {
+    val storedView = MutableStateFlow(view)
+    override val view: Flow<ViewMode> get() = storedView
+    override suspend fun setView(mode: ViewMode) {
+        storedView.value = mode
+    }
+
     val stored = MutableStateFlow(showCompleted)
 
     override val showCompleted: Flow<Boolean> get() = stored

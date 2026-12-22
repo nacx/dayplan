@@ -34,6 +34,10 @@ class SharedLocalPrefs(private val context: Context, private val io: CoroutineDi
     private suspend fun prefs(): SharedPreferences =
         withContext(io) { context.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { it.all } }
 
+    override val view: Flow<ViewMode> = watch(VIEW) { p ->
+        ViewMode.entries.firstOrNull { it.name == p.getString(VIEW, null) } ?: ViewMode.DAY
+    }
+
     override val showCompleted: Flow<Boolean> = watch(SHOW_COMPLETED) { it.getBoolean(SHOW_COMPLETED, false) }
 
     override val notificationsAsked: Flow<Boolean> = watch(NOTIFICATIONS_ASKED) { it.getBoolean(NOTIFICATIONS_ASKED, false) }
@@ -52,6 +56,11 @@ class SharedLocalPrefs(private val context: Context, private val io: CoroutineDi
         send(read(prefs))
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }.distinctUntilChanged()
+
+    override suspend fun setView(mode: ViewMode) {
+        val prefs = prefs()
+        withContext(io) { prefs.edit().putString(VIEW, mode.name).apply() }
+    }
 
     override suspend fun setShowCompleted(value: Boolean) {
         val prefs = prefs()
@@ -75,6 +84,7 @@ class SharedLocalPrefs(private val context: Context, private val io: CoroutineDi
     private companion object {
         const val FILE = "dayplan"
         const val SHOW_COMPLETED = "showCompleted"
+        const val VIEW = "view"
         const val NOTIFICATIONS_ASKED = "notificationsAsked"
         const val DISMISSED_NOTES = "dismissedNotes"
     }

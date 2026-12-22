@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.nacx.dayplan.prefs.ViewMode
 import dev.nacx.dayplan.core.ReminderNoteKind
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
@@ -111,6 +112,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** Test tags of the Today screen's fixed texts. */
 object TodayTags {
@@ -171,6 +173,19 @@ class EditActions(
     val unnest: (String) -> Unit = {},
     /** A swipe right: Done (with the grace), or back to To do when done. */
     val toggleDone: (String) -> Unit = {},
+    /** The view (android-calendar): Day or Week; [go] then steps a day or a week. */
+    val showMode: (ViewMode) -> Unit = {},
+    /** Adds a task titled by the first argument at the end of a day (a Week section's add line). */
+    val addTo: (String, LocalDate) -> Boolean = { _, _ -> false },
+    /** The month grid: unfold or fold it, page it by months, pick a day. */
+    val toggleMonth: () -> Unit = {},
+    val pageMonth: (Int) -> Unit = {},
+    val pick: (LocalDate) -> Unit = {},
+    /** A drop in a Week section of a day, and a move to the end of a day (a month cell, "Move to day…"). */
+    val dropIn: (String, LocalDate, Drop) -> Unit = { _, _, _ -> },
+    val moveToDay: (String, LocalDate) -> Unit = { _, _ -> },
+    /** The "Move to day…" grid's month (null: closed). */
+    val pickerMonth: (YearMonth?) -> Unit = {},
 )
 
 /**

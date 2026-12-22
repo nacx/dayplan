@@ -17,8 +17,17 @@ package dev.nacx.dayplan.prefs
 import dev.nacx.dayplan.core.ReminderNoteKind
 import kotlinx.coroutines.flow.Flow
 
+/** The Today screen's view: one day's list, or the week agenda (android-calendar). */
+enum class ViewMode { DAY, WEEK }
+
 /** The phone's local display preferences (not synced, not backed up). */
 interface LocalPrefs {
+    /** The last view used, Day or Week; emits the stored value first (default [ViewMode.DAY]). */
+    val view: Flow<ViewMode>
+
+    /** Stores the view used. */
+    suspend fun setView(mode: ViewMode)
+
     /** Whether completed tasks are shown; emits the stored value first (default false). */
     val showCompleted: Flow<Boolean>
 

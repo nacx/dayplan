@@ -94,6 +94,14 @@ class MainActivity : ComponentActivity() {
             nest = today::nest,
             unnest = today::unnest,
             toggleDone = today::toggleDone,
+            showMode = today::showMode,
+            addTo = today::add,
+            toggleMonth = today::toggleMonth,
+            pageMonth = today::pageMonth,
+            pick = today::pick,
+            dropIn = today::dropIn,
+            moveToDay = today::moveToDay,
+            pickerMonth = today::pickerMonth,
         )
     }
 

@@ -29,6 +29,7 @@ import dev.nacx.dayplan.core.ReminderStatus
 import dev.nacx.dayplan.core.keptStream
 import dev.nacx.dayplan.core.minutes
 import dev.nacx.dayplan.prefs.LocalPrefs
+import dev.nacx.dayplan.prefs.ViewMode
 import dev.nacx.dayplan.proto.dayplan.v1.AddTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.CompleteTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.DayTask
@@ -70,6 +71,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -356,6 +358,44 @@ class TodayViewModel(
     /** Shows today (and follows it across midnight). */
     fun goToday() {
         shownDay.value = null
+    }
+
+    /** Shows [mode] (android-calendar), keeping the shown day; remembered across launches. */
+    fun showMode(mode: ViewMode) {
+        // Slice 4.
+    }
+
+    /** Adds a top-level task titled [title] at the end of [day] (a Week section's add line). */
+    fun add(title: String, day: LocalDate): Boolean = false // Slice 4.
+
+    /** Unfolds or folds the month grid under the header. */
+    fun toggleMonth() {
+        // Slice 6.
+    }
+
+    /** Pages the open month grid by [delta] months. */
+    fun pageMonth(delta: Int) {
+        // Slice 6.
+    }
+
+    /** Picks [day] in the month grid: folds it and shows that day (its week in Week). */
+    fun pick(day: LocalDate) {
+        // Slice 6.
+    }
+
+    /** A drop of task [id] at [drop] in the Week section of [day] (a drop naming no row: the end of [day]). */
+    fun dropIn(id: String, day: LocalDate, drop: Drop) {
+        // Slice 5.
+    }
+
+    /** Moves task [id] to the end of [day] (a month cell drop, "Move to day…"); nothing for its own day. */
+    fun moveToDay(id: String, day: LocalDate) {
+        // Slice 6.
+    }
+
+    /** Shows the "Move to day…" grid on [month] (null closes it and its counts stream). */
+    fun pickerMonth(month: YearMonth?) {
+        // Slice 6.
     }
 
     /** The activity really stopped (not a configuration change): the next start is a return to the foreground. */

@@ -476,6 +476,16 @@ func (s *Server) WatchDay(ctx context.Context, req *connect.Request[dayplanv1.Wa
 	}
 }
 
+// WatchDays implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) WatchDays(_ context.Context, _ *connect.Request[dayplanv1.WatchDaysRequest], _ *connect.ServerStream[dayplanv1.WatchDaysResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchDays is not implemented yet"))
+}
+
+// WatchDayCounts implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) WatchDayCounts(_ context.Context, _ *connect.Request[dayplanv1.WatchDayCountsRequest], _ *connect.ServerStream[dayplanv1.WatchDayCountsResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchDayCounts is not implemented yet"))
+}
+
 // WatchNextReminder implements dayplanv1connect.PlannerServiceHandler.
 // It forwards each value until the client cancels or the planner closes the channel; the zero
 // time (no active reminder) leaves remind_at unset.
