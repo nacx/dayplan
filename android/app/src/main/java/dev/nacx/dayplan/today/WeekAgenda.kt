@@ -49,7 +49,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -127,37 +133,60 @@ internal fun WeekAgenda(
         listState.scrollToItem(i)
     }
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val currentActions by rememberUpdatedState(actions)
     val currentOpen by rememberUpdatedState(onOpen)
+    val currentSections by rememberUpdatedState(sections)
     val swipe = remember { SwipeState() }
     val scope = rememberCoroutineScope()
-    // A long-press lifts nothing yet in Week (drags across days come with their slice): released,
-    // it opens the sheet, as on Day.
-    var held by remember { mutableStateOf<String?>(null) }
+    // The drag (gestures option B, across days, android-calendar): a long-press lifts a row from its
+    // day's section; a drop between rows of any day lands there, a drop on a heading or an add row
+    // at the end of that day. Released without moving, it opens the sheet as on Day.
+    val drag = remember(listState) { DragState(listState) }
+    drag.inset = with(density) { LIST_INSET.toPx() }
+    /** Whether the lifted task is completed: it never changes day, so other days offer no target. */
+    fun liftedDone(): Boolean {
+        val l = drag.lifted ?: return false
+        return currentSections.firstOrNull { it.day == drag.liftedDay }?.rows?.firstOrNull { it.id == l.taskId }?.status == Status.DONE
+    }
     val callbacks = remember(listState) {
         ListGestureCallbacks(
             rowAt = { at ->
-                listState.layoutInfo.visibleItemsInfo.firstOrNull { at.y >= it.offset && at.y < it.offset + it.size }?.let { weekRowId(it.key) }
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { at.y >= it.offset && at.y < it.offset + it.size }
+                    ?.key?.let { k -> (k as? String)?.takeIf { weekRowId(it) != null } }
             },
-            onLift = { id, _ ->
+            onLift = { key, at ->
+                val id = weekRowId(key) ?: return@ListGestureCallbacks
+                val day = weekItemDay(key) ?: return@ListGestureCallbacks
+                val rows = currentSections.firstOrNull { it.day == day }?.rows ?: return@ListGestureCallbacks
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                held = id
+                drag.lift(id, at, rows, key = key, day = day)
             },
+            onDrag = { at -> drag.moveInWeek(at, currentSections, liftedDone()) },
             onRelease = { moved, cancelled ->
-                val id = held
-                held = null
-                if (id != null && !moved && !cancelled) currentOpen(id)
+                val id = drag.lifted?.taskId
+                val day = drag.targetDay
+                val point = drag.release()
+                when {
+                    id == null || cancelled -> Unit
+                    !moved -> currentOpen(id)
+                    point != null && day != null -> {
+                        EditTiming.released()
+                        currentActions.dropIn(id, day, point)
+                    }
+                }
             },
-            onSwipe = { id, dx ->
+            onSwipe = { key, dx ->
                 swipe.threshold = listState.layoutInfo.viewportSize.width / 3f
-                if (swipe.rowId != id) swipe.start(id)
+                if (swipe.rowId != key) swipe.start(key)
                 swipe.dx = dx
                 val armed = abs(dx) > swipe.threshold
                 if (armed && !swipe.armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                 swipe.armed = armed
             },
-            onSwipeEnd = { id, dx, cancelled ->
-                if (!cancelled && abs(dx) > swipe.threshold) {
+            onSwipeEnd = { key, dx, cancelled ->
+                val id = weekRowId(key)
+                if (id != null && !cancelled && abs(dx) > swipe.threshold) {
                     EditTiming.released()
                     if (dx > 0) currentActions.toggleDone(id) else currentActions.delete(id)
                 }
@@ -168,6 +197,31 @@ internal fun WeekAgenda(
                 }
             },
         )
+    }
+    // AC-24's in-app timing: a release's result is composed once the sections change (tests only).
+    val seen = remember { arrayOfNulls<List<DaySection>>(1) }
+    SideEffect {
+        if (seen[0] !== sections) {
+            seen[0] = sections
+            EditTiming.composed()
+        }
+    }
+    val lifted = drag.lifted
+    // Autoscroll while the finger is near the list's top or bottom edge: any day of the week can be reached.
+    LaunchedEffect(lifted?.taskId) {
+        if (lifted == null) return@LaunchedEffect
+        val edge = with(density) { AUTOSCROLL_EDGE.toPx() }
+        val max = with(density) { AUTOSCROLL_MAX.toPx() }
+        while (true) {
+            // Frames only while the finger is near an edge: elsewhere the drag stays idle.
+            snapshotFlow { drag.scrollSpeed(edge, max) != 0f }.first { it }
+            withFrameNanos { }
+            val v = drag.scrollSpeed(edge, max)
+            if (v != 0f) {
+                listState.scrollBy(v)
+                drag.lifted?.let { drag.retargetWeek(it, currentSections, liftedDone()) }
+            }
+        }
     }
     var adding by rememberSaveable { mutableStateOf<String?>(null) } // the day whose add line is open
     val locale = LocalConfiguration.current.locales[0]
@@ -183,7 +237,7 @@ internal fun WeekAgenda(
                 item(key = "h:${s.day}", contentType = WeekItem.HEADING) { DayHeading(s, locale) }
                 s.rows.forEachIndexed { i, row ->
                     item(key = weekRowKey(s.day, row.id), contentType = row.depth) {
-                        val swiping = swipe.rowId == row.id
+                        val swiping = swipe.rowId == weekRowKey(s.day, row.id)
                         Box(Modifier.cardPart(top = i == 0, bottom = false)) {
                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                             Box(Modifier.padding(top = if (i > 0) 1.dp else 0.dp)) {
@@ -191,6 +245,7 @@ internal fun WeekAgenda(
                                 TaskRow(
                                     row, onToggleCollapsed, actions, onOpen,
                                     flash = row.id == flashing && s.today,
+                                    dimmed = lifted != null && row.id in lifted.block && drag.liftedDay == s.day,
                                     modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
                                 )
                             }
@@ -210,6 +265,11 @@ internal fun WeekAgenda(
                 }
             }
         }
+        val liftedRows = sections.firstOrNull { it.day == drag.liftedDay }?.rows.orEmpty()
+        DragLayer(
+            drag, liftedRows, listState, Modifier.matchParentSize(),
+            titleOf = { key -> weekRowId(key)?.let { id -> sections.firstNotNullOfOrNull { sec -> sec.rows.firstOrNull { it.id == id }?.title } } },
+        )
     }
 }
 
@@ -285,14 +345,23 @@ private fun AddRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
-                .then(if (open) Modifier else Modifier.clickable(onClickLabel = label, onClick = onOpen))
-                .padding(start = 14.dp, end = 12.dp)
+                .padding(start = 14.dp)
                 .testTag("add-$day"),
         ) {
             Icon(Glyphs.Plus, null, tint = MaterialTheme.extras.faint, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(12.dp))
             if (!open) {
-                Text(label, fontSize = 15.sp, color = MaterialTheme.extras.faint)
+                // The label is the control: it fills the rest of the row.
+                Text(
+                    label,
+                    fontSize = 15.sp,
+                    color = MaterialTheme.extras.faint,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(role = Role.Button, onClick = onOpen)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .wrapContentHeight(Alignment.CenterVertically),
+                )
             } else {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { focus.requestFocus() }
@@ -314,6 +383,7 @@ private fun AddRow(
                     modifier = Modifier
                         .weight(1f)
                         .padding(vertical = 12.dp)
+                        .padding(end = 12.dp)
                         .focusRequester(focus)
                         .onFocusChanged { f ->
                             if (focused && !f.isFocused && text.isBlank()) onClose()

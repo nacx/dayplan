@@ -226,7 +226,7 @@ class TodayViewModel(
                 val w = (view as Shown.Week).week
                 val today = now.atZone(clock.zone).toLocalDate()
                 val locale = java.util.Locale.getDefault()
-                val sections = predictWeek(w.daysList, edits).mapIndexed { i, d ->
+                val sections = predictWeek(w.daysList, edits, today).mapIndexed { i, d ->
                     val cache = weekCaches.getOrElse(i) { RowCache() }
                     cache.reset(w.daysList[i], now, clock.zone)
                     val day = d.day.toLocalDate()
@@ -465,11 +465,6 @@ class TodayViewModel(
         // Slice 6.
     }
 
-    /** A drop of task [id] at [drop] in the Week section of [day] (a drop naming no row: the end of [day]). */
-    fun dropIn(id: String, day: LocalDate, drop: Drop) {
-        // Slice 5.
-    }
-
     /** Moves task [id] to the end of [day] (a month cell drop, "Move to day…"); nothing for its own day. */
     fun moveToDay(id: String, day: LocalDate) {
         // Slice 6.
@@ -515,8 +510,13 @@ class TodayViewModel(
      * by the core. A refusal (the list changed, a tie, a nest the core refuses) shows the core's
      * order and "Couldn't move the task — the list changed"; a task deleted meanwhile ends silently.
      */
-    fun drop(id: String, drop: Drop) {
-        val day = shownDay.value ?: LocalDate.now(clock)
+    fun drop(id: String, drop: Drop) = dropIn(id, shownDay.value ?: LocalDate.now(clock), drop)
+
+    /**
+     * Drops task [id] at [drop] in the view of [day] (a Week section, android-calendar): the same
+     * DropTask, with the section's day; a drop naming no row and no parent is the end of [day].
+     */
+    fun dropIn(id: String, day: LocalDate, drop: Drop) {
         val date = day.toProtoDate()
         edit(Edit.Move(id, drop, day), failure = ::moveFailure) { p ->
             val req = DropTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setDay(date)

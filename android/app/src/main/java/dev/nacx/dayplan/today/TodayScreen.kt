@@ -738,6 +738,8 @@ private fun TaskList(
         val edge = with(density) { AUTOSCROLL_EDGE.toPx() }
         val max = with(density) { AUTOSCROLL_MAX.toPx() }
         while (true) {
+            // Frames only while the finger is near an edge: elsewhere the drag stays idle.
+            snapshotFlow { drag.scrollSpeed(edge, max) != 0f }.first { it }
             withFrameNanos { }
             val v = drag.scrollSpeed(edge, max)
             if (v != 0f) {
@@ -1156,8 +1158,8 @@ private const val FLASH_MS = 1_200L
 internal val LIST_INSET = 12.dp
 
 /** How close to the list's top or bottom edge a dragged row scrolls it, and its fastest scroll per frame. */
-private val AUTOSCROLL_EDGE = 48.dp
-private val AUTOSCROLL_MAX = 14.dp
+internal val AUTOSCROLL_EDGE = 48.dp
+internal val AUTOSCROLL_MAX = 14.dp
 
 /** A lifted block's rows in the list (option B: the source dims while its copy floats). */
 private const val DIMMED_ALPHA = 0.35f
