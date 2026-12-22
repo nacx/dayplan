@@ -124,8 +124,10 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.platform.LocalConfiguration
@@ -530,6 +532,8 @@ private fun Header(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).testTag(TodayTags.CONTEXT),
                 )
+                // The Day/Week switch (android-polish): calendar-page glyphs beside the sync entry.
+                ViewSwitch(week = week, onShow = actions.showMode)
                 if (syncEntry != null) syncEntry()
             }
             DateRow(
@@ -567,44 +571,16 @@ private fun Header(
                 },
                 controls = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (showToday) {
-                            Text(
-                                text = stringResource(R.string.today),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                                    .clickable(role = Role.Button, onClick = actions.goToday)
-                                    .defaultMinSize(minHeight = 32.dp)
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    .testTag(TodayTags.TODAY_PILL),
-                            )
-                        }
+                        // ◉ ‹ › (android-polish H-B): the Today control is an icon just left of ‹.
+                        if (showToday) TodayButton(onClick = actions.goToday)
                         DayButton(Glyphs.Back, stringResource(prev), TodayTags.PREV_DAY) { step(-1) }
                         DayButton(Glyphs.Forward, stringResource(next), TodayTags.NEXT_DAY) { step(1) }
                     }
                 },
             )
         }
-        // The Day · Week tabs, with the counts at the end; the counts wrap below at large text.
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.selectableGroup()) {
-                ViewTab(stringResource(R.string.view_day), stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) {
-                    actions.showMode(ViewMode.DAY)
-                }
-                Text(" · ", fontSize = 15.sp, color = MaterialTheme.colorScheme.outline)
-                ViewTab(stringResource(R.string.view_week), stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) {
-                    actions.showMode(ViewMode.WEEK)
-                }
-            }
+        // The counts line (android-polish: the view switch moved to the context line).
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (counts != null) {
                 // A polite live region: TalkBack announces a change in the counts. The done toggle is
                 // its own control inside it.
@@ -623,7 +599,8 @@ private fun Header(
                         textDecoration = TextDecoration.Underline,
                         modifier = Modifier
                             .toggleable(value = showCompleted, role = Role.Switch, onValueChange = { onToggleShowCompleted() })
-                            .padding(vertical = 8.dp),
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .wrapContentHeight(Alignment.CenterVertically),
                     )
                 }
             }
@@ -657,29 +634,77 @@ private fun DateRow(date: @Composable () -> Unit, controls: @Composable () -> Un
     }
 }
 
-/** One of the Day · Week tabs (option B): the selected one underlined in accent. */
+/**
+ * The Day/Week switch (android-polish): two 48 dp segments with calendar-page glyphs (one filled
+ * cell, a filled week row) in a hairline box; the selected one ringed in accent with an accent glyph.
+ * Two selectable tabs for TalkBack ("Day view" / "Week view"); no animation, so nothing to snap.
+ */
 @Composable
-private fun ViewTab(text: String, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    Text(
-        text = text,
-        fontSize = 15.sp,
-        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-        color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+private fun ViewSwitch(week: Boolean, onShow: (ViewMode) -> Unit) {
+    val box = MaterialTheme.colorScheme.outlineVariant
+    Row(
         modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .semantics { contentDescription = label }
+            .selectableGroup()
+            .drawBehind {
+                val inset = Offset(2.dp.toPx(), 7.dp.toPx())
+                drawRoundRect(
+                    color = box,
+                    topLeft = inset,
+                    size = Size(size.width - 2 * inset.x, size.height - 2 * inset.y),
+                    cornerRadius = CornerRadius(10.dp.toPx()),
+                    style = Stroke(1.dp.toPx()),
+                )
+            },
+    ) {
+        ViewSegment(Glyphs.DayView, stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) { onShow(ViewMode.DAY) }
+        ViewSegment(Glyphs.WeekView, stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) { onShow(ViewMode.WEEK) }
+    }
+}
+
+/** One segment of [ViewSwitch]. */
+@Composable
+private fun ViewSegment(glyph: ImageVector, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
             .drawBehind {
                 if (selected) {
-                    val h = 2.dp.toPx()
-                    drawRect(accent, topLeft = Offset(0f, size.height - h - 6.dp.toPx()), size = Size(size.width, h))
+                    val inset = Offset(2.dp.toPx(), 7.dp.toPx())
+                    drawRoundRect(
+                        color = accent,
+                        topLeft = inset,
+                        size = Size(size.width - 2 * inset.x, size.height - 2 * inset.y),
+                        cornerRadius = CornerRadius(10.dp.toPx()),
+                        style = Stroke(1.5.dp.toPx()),
+                    )
                 }
             }
-            .wrapContentHeight(Alignment.CenterVertically)
+            .clip(RoundedCornerShape(10.dp))
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = label }
             .testTag(tag),
-        textAlign = TextAlign.Center,
-    )
+    ) {
+        Icon(glyph, contentDescription = null, tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+    }
+}
+
+/** The Today control (android-polish H-B): a 48 dp calendar-with-dot button, "Go to today". */
+@Composable
+private fun TodayButton(onClick: () -> Unit) {
+    val label = stringResource(R.string.go_to_today)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag(TodayTags.TODAY_PILL),
+    ) {
+        Icon(Glyphs.Today, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+    }
 }
 
 /** A 48 dp day-navigation button (‹ or ›) labelled for TalkBack. */
