@@ -30,5 +30,26 @@ data class DateForm(val text: String, val context: String? = null, val scale: Fl
  * (another year) the year moved to the context line → 92 % → 85 %; Week: range → unspaced → 92 % →
  * 85 % → numeric → numeric 85 % → numeric unspaced 85 %. [context] is the context line's text.
  */
-fun dateForms(day: LocalDate, mode: ViewMode, today: LocalDate, context: String, locale: Locale): List<DateForm> =
-    listOf(DateForm(if (mode == ViewMode.WEEK) weekLabel(day.weekStart(), locale) else dayDate(day, today, locale)))
+fun dateForms(day: LocalDate, mode: ViewMode, today: LocalDate, context: String, locale: Locale): List<DateForm> {
+    val forms = mutableListOf<DateForm>()
+    if (mode == ViewMode.WEEK) {
+        val start = day.weekStart()
+        val range = weekLabel(start, locale)
+        forms += DateForm(range)
+        if (range.contains(" – ")) forms += DateForm(range.replace(" – ", "–"))
+    } else {
+        forms += DateForm(dayDate(day, today, locale))
+        forms += DateForm(shortDayDate(day, today, locale))
+        if (day.year != today.year) forms += DateForm(shortDayDate(day, day, locale), context = "$context · ${day.year}")
+    }
+    val last = forms.last()
+    forms += last.copy(scale = 0.92f)
+    forms += last.copy(scale = 0.85f)
+    if (mode == ViewMode.WEEK) {
+        val start = day.weekStart()
+        forms += DateForm(numericWeek(start, locale))
+        forms += DateForm(numericWeek(start, locale), scale = 0.85f)
+        forms += DateForm(numericWeek(start, locale, spaced = false), scale = 0.85f)
+    }
+    return forms.distinct()
+}

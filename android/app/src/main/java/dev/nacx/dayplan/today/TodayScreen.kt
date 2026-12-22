@@ -33,6 +33,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.TextStyle as ComposeTextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import android.content.res.Resources
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
@@ -522,12 +525,24 @@ private fun Header(
         else -> R.string.previous_day to R.string.next_day
     }
     val step = { delta: Int -> if (open) actions.pageMonth(delta) else actions.go(delta) }
-    Column(modifier = Modifier.testTag(TodayTags.HEADER).padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)) {
+    // The date ladder (android-polish AC-1): the first form that fits beside ◉ ‹ › on one line, picked
+    // here in composition (a form can move the year onto the context line, a sibling row).
+    BoxWithConstraints(Modifier.testTag(TodayTags.HEADER)) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val forms = remember(day, mode, today, context, locale) { dateForms(day, mode, today, context, locale) }
+    val free = with(density) { maxWidth.toPx() - (HEADER_PAD * 2 + DATE_CARET + 48.dp * (if (showToday) 3 else 2)).toPx() }
+    val form = remember(forms, free, density.fontScale, density.density) {
+        forms.firstOrNull { f ->
+            measurer.measure(f.text, ComposeTextStyle(fontSize = DATE_SIZE * f.scale, fontWeight = FontWeight.Medium), maxLines = 1, softWrap = false).size.width <= free
+        } ?: forms.last()
+    }
+    Column(modifier = Modifier.padding(start = HEADER_PAD, end = HEADER_PAD, top = 6.dp, bottom = 4.dp)) {
         Column(Modifier.testTag(TodayTags.DAY_ROW)) {
             // The context line, with the sync entry at its end (laid out, never drawn over the date).
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp)) {
                 Text(
-                    text = context,
+                    text = form.context ?: context,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).testTag(TodayTags.CONTEXT),
@@ -554,8 +569,8 @@ private fun Header(
                             .testTag(TodayTags.DATE_BUTTON),
                     ) {
                         Text(
-                            text = label,
-                            fontSize = 26.sp,
+                            text = form.text,
+                            fontSize = DATE_SIZE * form.scale,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onBackground,
                             // Laid out at its own width (the row's when it wraps), so its box is its text.
@@ -606,30 +621,30 @@ private fun Header(
             }
         }
     }
+    }
 }
 
+/** The header's side padding, the date's size and its caret's width (with its gap): the ladder's arithmetic. */
+private val HEADER_PAD = 20.dp
+private val DATE_SIZE = 26.sp
+private val DATE_CARET = 20.dp
+
 /**
- * The date and its controls: side by side when both fit the width, else the controls on their own
- * row below, at the end. The date always gets the whole width it needs (up to the row's), so it is
- * never cut or covered; it wraps only when it alone is wider than the row.
+ * The date and its controls, always side by side (android-polish AC-1): the controls at the end, the
+ * date in the rest of the width. The ladder picks a label that fits; past it (beyond 1.5 at 360 dp)
+ * the label wraps at a space, never cut or covered.
  */
 @Composable
 private fun DateRow(date: @Composable () -> Unit, controls: @Composable () -> Unit) {
     Layout(contents = listOf(date, controls)) { (d, c), constraints ->
         val free = constraints.copy(minWidth = 0, minHeight = 0)
-        val dp = d.first().measure(free)
         val cp = c.first().measure(free)
         val width = constraints.maxWidth
-        val inline = dp.width + cp.width <= width
-        val height = if (inline) maxOf(dp.height, cp.height) else dp.height + cp.height
+        val dp = d.first().measure(free.copy(maxWidth = (width - cp.width).coerceAtLeast(0)))
+        val height = maxOf(dp.height, cp.height)
         layout(width, height) {
-            if (inline) {
-                dp.placeRelative(0, (height - dp.height) / 2)
-                cp.placeRelative(width - cp.width, (height - cp.height) / 2)
-            } else {
-                dp.placeRelative(0, 0)
-                cp.placeRelative(width - cp.width, dp.height)
-            }
+            dp.placeRelative(0, (height - dp.height) / 2)
+            cp.placeRelative(width - cp.width, (height - cp.height) / 2)
         }
     }
 }
