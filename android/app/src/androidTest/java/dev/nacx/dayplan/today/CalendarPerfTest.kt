@@ -22,6 +22,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performSemanticsAction
@@ -201,7 +202,7 @@ class CalendarPerfTest {
                 val title = "Perf move $i"
                 compose.scrollToHeading(monday)
                 compose.waitForRow(title)
-                compose.drag(compose.grabPoint(title), compose.heading(monday)!!.boundsInRoot.center)
+                compose.drag(compose.grabPoint(title), compose.heading(monday)!!.boundsInRoot.let { Offset(it.center.x, it.bottom + compose.px(12.dp)) })
                 compose.waitInSection(title, monday)
             }
             val drops = EditTiming.samples.toList()

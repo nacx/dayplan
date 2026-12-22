@@ -26,7 +26,7 @@ and where it is tested:
 - **JVM**: `android/app/src/test/java/dev/nacx/dayplan/today/GesturesAcceptanceTest.kt`: the view model's
   public API (`go`, `goToday`, `onForeground`, `add`, `drop`, `nest`, `unnest`, `toggleDone`) over the
   real generated client and a fake core that answers `WatchDay` per requested day; and the row reading of a
-  drag and of the TalkBack moves (`rowTargetAt`, `dragDrop`, `mayNest`, `rowMoves`, `keyboardDrop`)
+  drag and of the TalkBack moves (`snapTargetAt` since android-polish, `dragDrop`, `mayNest`, `rowMoves`, `keyboardDrop`)
   (`make android-test`).
 - **Instrumented**: `android/app/src/androidTest/java/dev/nacx/dayplan/today/` `GesturesTest`,
   `GesturesA11yTest` and `@Perf` `GesturesPerfTest` (helpers in `GesturesSupport.kt`), against the app's

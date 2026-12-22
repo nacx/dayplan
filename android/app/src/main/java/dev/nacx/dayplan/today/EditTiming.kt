@@ -14,6 +14,7 @@
 package dev.nacx.dayplan.today
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * In-app timing of a drop or a committed swipe, from the finger's release to the first composition
@@ -28,9 +29,17 @@ object EditTiming {
     /** Release-to-composed durations, in ms, oldest first. */
     val samples = CopyOnWriteArrayList<Double>()
 
+    /**
+     * Drops and committed swipes sent while [enabled]: a test asserts "nothing was sent" after the
+     * gesture settles instead of sleeping (android-polish, after #82's no-sleeps rule).
+     */
+    val releases = AtomicInteger()
+
     /** A drop or a committed swipe was released. */
     fun released() {
-        if (enabled) started = System.nanoTime()
+        if (!enabled) return
+        started = System.nanoTime()
+        releases.incrementAndGet()
     }
 
     /** The list composed new rows: ends the timing started by the last release, if any. */

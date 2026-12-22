@@ -97,7 +97,7 @@ import java.util.concurrent.atomic.AtomicLong
  *   client and a fake core ([DayCore]) that answers WatchDay with the view of the day each stream
  *   asks for, records every unary call and answers it at a fresh revision (or holds it behind a
  *   gate, or fails it). "At once" means before the core answers or before a view confirms.
- * - The row reading of a drag and of the TalkBack moves (rowTargetAt, dragDrop, mayNest,
+ * - The row reading of a drag and of the TalkBack moves (snapTargetAt since android-polish, dragDrop, mayNest,
  *   rowMoves): the finger's place over the still list read into the Drop the phone sends; where the
  *   drop lands is the core's (Go acceptance tests in the same folder).
  */
@@ -727,37 +727,47 @@ class GesturesAcceptanceTest {
     private fun r(id: String, day: LocalDate = dec1, parent: String? = null, done: Boolean = false, pinned: Boolean = false) =
         DropRow(id, if (parent == null) 0 else 1, parent, day, done, pinned)
 
-    /** Rows laid out one under the other, [h] px each, from the list's top. */
-    private fun spans(vararg ids: String, h: Int = 100) = ids.mapIndexed { i, id -> ItemSpan(id, i * h, h) }
+    /** Rows laid out one under the other, [h] px each, from the list's top (subtask rows have no nest zone). */
+    private fun spans(vararg ids: String, h: Int = 100) = ids.mapIndexed { i, id -> SnapItem(id, i * h, h, nestZone = !id.matches(Regex(".*\\d"))) }
 
     private val width = 1000f
 
-    /** Reads the finger at ([x], [y]) over [items] while [id]'s [lifted] block is dragged, as the drag layer does. */
-    private fun read(visible: List<DropRow>, items: List<ItemSpan>, id: String, lifted: Set<String>, x: Float, y: Float): Pair<Drop, DropLine>? {
-        val (rowId, edge) = rowTargetAt(items, lifted, y, x, width) ?: return null
+    /**
+     * Reads the probe at ([x], [y]) over [items] while [id]'s [lifted] block is dragged, as the drag
+     * layer does since android-polish (the snap rule, superseding "the row under the finger"): the
+     * first candidate dragDrop accepts whose line ends at or above the probe and that moves the task.
+     */
+    private fun read(visible: List<DropRow>, items: List<SnapItem>, id: String, lifted: Set<String>, x: Float, y: Float): Pair<Drop, DropLine>? {
         val task = visible.first { it.id == id }
-        return dragDrop(visible, id, rowId, edge) { p -> mayNest(task, visible.firstOrNull { it.id == p }) }
+        return snapTargetAt(items, lifted, y, x, width).asSequence()
+            .filterIsInstance<SnapRead.RowEdge>()
+            .mapNotNull { dragDrop(visible, id, it.rowId, it.edge) { p -> mayNest(task, visible.firstOrNull { it.id == p }) } }
+            .firstOrNull { (drop, line) ->
+                val item = items.first { it.key == line.rowId }
+                (if (line.edge == LineEdge.TOP) item.top else item.top + item.size) <= y && !dropInPlace(visible, id, drop)
+            }
     }
 
-    // AC-11: the finger on the top part of B (left side) while C is lifted reads the gap between A
-    // and B: Drop(above A, below B, top level), the line on B's top edge.
+    // AC-11 (reading superseded by android-polish's snap rule): the probe on the top part of B (left
+    // side) while C is lifted reads the gap between A and B: Drop(above A, below B, top level), the
+    // line on A's bottom edge (the same place as B's top).
     @Test
     fun ac11_aFingerBetweenTwoRowsReadsTheirGap() {
         val visible = listOf(r("A"), r("B"), r("C"))
-        assertEquals("the row under the finger", "B" to Edge.TOP, rowTargetAt(spans("A", "B", "C"), setOf("C"), 115f, 100f, width))
+        assertEquals("the item above the probe", SnapRead.RowEdge("A", Edge.BOTTOM), snapTargetAt(spans("A", "B", "C"), setOf("C"), 115f, 100f, width).first())
         val read = read(visible, spans("A", "B", "C"), "C", setOf("C"), x = 100f, y = 115f)
         assertNotNull("C over B's top read as nothing", read)
         assertEquals("the drop", Drop(above = "A", below = "B"), read!!.first.n())
-        assertEquals("the line", DropLine("B", LineEdge.TOP), read.second)
+        assertEquals("the line", DropLine("A", LineEdge.BOTTOM), read.second)
     }
 
-    // AC-12: the finger on the right part of A's middle while B is lifted reads a nest: Drop(parent
-    // A), shown as A's child.
+    // AC-12 (reading superseded by android-polish): the probe on the right part just under A, in B's
+    // lifted space, reads a nest: Drop(parent A), shown as A's child.
     @Test
     fun ac12_theRightPartOfARowReadsANest() {
         val visible = listOf(r("A"), r("B"))
-        assertEquals("the row under the finger", "A" to Edge.CHILD, rowTargetAt(spans("A", "B"), setOf("B"), 50f, 800f, width))
-        val read = read(visible, spans("A", "B"), "B", setOf("B"), x = 800f, y = 50f)
+        assertEquals("the item above the probe", SnapRead.RowEdge("A", Edge.CHILD), snapTargetAt(spans("A", "B"), setOf("B"), 130f, 800f, width).first())
+        val read = read(visible, spans("A", "B"), "B", setOf("B"), x = 800f, y = 130f)
         assertEquals("the drop", Drop(parent = "A"), read?.first.n())
         assertEquals("the line", DropLine("A", LineEdge.CHILD), read?.second)
     }
@@ -773,13 +783,13 @@ class GesturesAcceptanceTest {
         for ((what, id, target) in listOf(Triple("a task with subtasks", "P", "A"), Triple("a repeating task", "R", "A"), Triple("a task over a Done row", "X", "D"))) {
             assertFalse("mayNest: $what", mayNest(byId.getValue(id), byId.getValue(target)))
             val lifted = if (id == "P") setOf("P", "P1") else setOf(id)
-            val y = items.first { it.id == target }.let { it.top + it.size / 2f }
+            val y = items.first { it.key == target }.let { it.top + it.size + 30f } // just under the target (android-polish)
             val read = read(visible, items, id, lifted, x = 800f, y = y)
             assertTrue("$what over $target's right part reads a nest: $read", read == null || read.first.n()?.parent == null)
         }
         assertTrue("mayNest: a plain task under an open row", mayNest(byId.getValue("X"), byId.getValue("A")))
         assertTrue("mayNest: a subtask under its own parent", mayNest(byId.getValue("P1"), byId.getValue("P")))
-        assertEquals("the control: X over A's right part", Drop(parent = "A"), read(visible, items, "X", setOf("X"), x = 800f, y = 50f)?.first.n())
+        assertEquals("the control: X just under A's right part", Drop(parent = "A"), read(visible, items, "X", setOf("X"), x = 800f, y = 130f)?.first.n())
     }
 
     // AC-14: subtask A1 lifted over B's top (left side) reads the top-level gap after A's block:
@@ -787,7 +797,8 @@ class GesturesAcceptanceTest {
     @Test
     fun ac14_aSubtaskOverTheNextTopLevelRowReadsATopLevelGap() {
         val visible = listOf(r("A"), r("A1", parent = "A"), r("B"))
-        val read = read(visible, spans("A", "A1", "B"), "A1", setOf("A1"), x = 100f, y = 210f)
+        // The probe in B's lower half (android-polish: the upper half is the subtask gap after A's block).
+        val read = read(visible, spans("A", "A1", "B"), "A1", setOf("A1"), x = 100f, y = 270f)
         assertEquals("the drop", Drop(above = "A", below = "B"), read?.first.n())
     }
 
@@ -797,7 +808,7 @@ class GesturesAcceptanceTest {
         val visible = listOf(r("A"), r("A1", parent = "A"), r("A2", parent = "A"), r("A3", parent = "A"))
         val read = read(visible, spans("A", "A1", "A2", "A3"), "A3", setOf("A3"), x = 100f, y = 210f)
         assertEquals("the drop", Drop(above = "A1", below = "A2", parent = "A"), read?.first.n())
-        assertEquals("the line", DropLine("A2", LineEdge.TOP), read?.second)
+        assertEquals("the line (android-polish: on A1's bottom, A2's top)", DropLine("A1", LineEdge.BOTTOM), read?.second)
     }
 
     // AC-16: parent A lifted with its block (A, A1, A2) over B's bottom half reads the end of the
@@ -807,10 +818,11 @@ class GesturesAcceptanceTest {
         val visible = listOf(r("A"), r("A1", parent = "A"), r("A2", parent = "A"), r("B"))
         val items = spans("A", "A1", "A2", "B")
         val lifted = setOf("A", "A1", "A2")
-        assertEquals("the row under the finger", "B" to Edge.BOTTOM, rowTargetAt(items, lifted, 385f, 100f, width))
-        assertEquals("the drop", Drop(above = "B"), read(visible, items, "A", lifted, x = 100f, y = 385f)?.first.n())
-        val overOwn = rowTargetAt(items, lifted, 150f, 100f, width)
-        assertTrue("a lifted row read as the target: $overOwn", overOwn == null || overOwn.first !in lifted)
+        // android-polish: the probe below B (the last gap) reads B's bottom.
+        assertEquals("the item above the probe", listOf(SnapRead.RowEdge("B", Edge.BOTTOM)), snapTargetAt(items, lifted, 430f, 100f, width))
+        assertEquals("the drop", Drop(above = "B"), read(visible, items, "A", lifted, x = 100f, y = 430f)?.first.n())
+        val overOwn = snapTargetAt(items, lifted, 150f, 100f, width)
+        assertTrue("a lifted row read as the target: $overOwn", overOwn.none { it is SnapRead.RowEdge && it.rowId in lifted })
     }
 
     // AC-17: carried-over X (yesterday) lifted over today's B's top reads the gap between A and B;
@@ -835,8 +847,8 @@ class GesturesAcceptanceTest {
     // over a row reads one (the control).
     @Test
     fun ac20_outsideTheListReadsNothing() {
-        assertNull("above the list", rowTargetAt(spans("A", "B", "C"), setOf("C"), -40f, 100f, width))
-        assertNotNull("the control: over B", rowTargetAt(spans("A", "B", "C"), setOf("C"), 150f, 100f, width))
+        assertTrue("above the list", snapTargetAt(spans("A", "B", "C"), setOf("C"), -40f, 100f, width).isEmpty())
+        assertTrue("the control: over B", snapTargetAt(spans("A", "B", "C"), setOf("C"), 150f, 100f, width).isNotEmpty())
     }
 
     // AC-27: each row's TalkBack moves are offered only when they apply. Over carried X (yesterday),

@@ -117,6 +117,12 @@ class CalendarHeaderTest {
         }
     }
 
+    /** Waits until the date button's spoken label names the week from [monday]. */
+    private fun waitForWeek(monday: java.time.LocalDate) {
+        val range = norm(weekRange(monday))
+        compose.waitFor("the date says $range") { runCatching { compose.onNode(dateButton).fetchSemanticsNode().said() }.getOrDefault("").contains(range) }
+    }
+
     // AC-20: at 360 dp and font scale 1.5, the label is fully readable and covered by nothing in
     // Day on today, Day on a weekday away from today, Week on another week, and with the grid open
     // (in Day and in Week).
@@ -144,10 +150,12 @@ class CalendarHeaderTest {
             compose.waitFor("the grid folded") { !compose.anyGrid() }
 
             compose.showMode(ViewMode.WEEK)
-            compose.waitForLabel(weekRange(mondayOf(away)))
+            // The visible label may take a shorter ladder form (android-polish); the date's spoken
+            // label always names the full range.
+            waitForWeek(mondayOf(away))
             if (mondayOf(away) == mondayOf(today())) {
                 compose.tapNextDay()
-                compose.waitForLabel(weekRange(mondayOf(away).plusWeeks(1)))
+                waitForWeek(mondayOf(away).plusWeeks(1))
             }
             compose.waitFor("the Today control in Week") { compose.todayPillShown() }
             checkLabel("Week on another week")

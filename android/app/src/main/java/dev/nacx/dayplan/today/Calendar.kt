@@ -16,6 +16,9 @@ package dev.nacx.dayplan.today
 
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.chrono.IsoChronology
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -86,3 +89,20 @@ fun weekYears(start: LocalDate, today: LocalDate): String {
 
 /** The ISO week number of the week from [start] (the context line of a week far from today's). */
 fun weekNumber(start: LocalDate): Int = start.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+
+/** The short header label of [day] (android-polish ladder): "30 Dec", with the year when it isn't [today]'s ("5 Feb 2027"). */
+fun shortDayDate(day: LocalDate, today: LocalDate, locale: Locale): String {
+    val base = "${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.SHORT, locale)}"
+    return if (day.year == today.year) base else "$base ${day.year}"
+}
+
+/**
+ * The week from [start] as a numeric range, the ladder's last step (android-polish): "28/12 – 3/1",
+ * day and month in the [locale]'s order; [spaced] false gives "28/12–3/1".
+ */
+fun numericWeek(start: LocalDate, locale: Locale, spaced: Boolean = true): String {
+    val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.SHORT, null, IsoChronology.INSTANCE, locale)
+    val monthFirst = pattern.indexOf('M').let { m -> m >= 0 && m < pattern.indexOf('d') }
+    val num = { d: LocalDate -> if (monthFirst) "${d.monthValue}/${d.dayOfMonth}" else "${d.dayOfMonth}/${d.monthValue}" }
+    return num(start) + (if (spaced) " – " else "–") + num(start.plusDays(6))
+}

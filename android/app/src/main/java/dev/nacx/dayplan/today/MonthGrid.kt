@@ -92,8 +92,23 @@ class MonthTargets {
         cells.keys.retainAll(days)
     }
 
-    /** The day of the shown grid whose cell holds [root] (root coordinates), or null. */
-    fun dayAt(root: Offset): LocalDate? = cells.entries.firstOrNull { it.key in shown && it.value.contains(root) }?.key
+    /** The grid's bounds in root coordinates (android-polish): read only by drags, so a plain field. */
+    @Volatile var gridBounds: Rect? = null
+
+    /**
+     * The shown day under the drag's probe at [root] (root coordinates), android-polish: only while
+     * [root] is inside [gridBounds] or at most [slack] px below it (that slack reaches into the list's
+     * top). The cell whose bottom is the nearest at or above [root].y, in the column at [root].x. Null
+     * elsewhere; a non-null result clears the list's target, so a cell and a line never show together.
+     */
+    fun cellAbove(root: Offset, slack: Float): LocalDate? {
+        val grid = gridBounds ?: return null
+        if (root.x < grid.left || root.x >= grid.right || root.y < grid.top || root.y > grid.bottom + slack) return null
+        return cells.entries
+            .filter { (day, r) -> day in shown && r.bottom <= root.y && root.x >= r.left && root.x < r.right }
+            .maxByOrNull { it.value.bottom }
+            ?.key
+    }
 }
 
 /** The dots of a day with [open] unfinished tasks: 0, then 1, 2 for 2–3, 3 for 4 or more. */
@@ -148,6 +163,7 @@ fun MonthGrid(
                     drag += amount
                 }
             }
+            .then(if (targets != null) Modifier.onGloballyPositioned { targets.gridBounds = it.boundsInRoot() } else Modifier)
             .testTag("month-grid"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(40.dp)) {

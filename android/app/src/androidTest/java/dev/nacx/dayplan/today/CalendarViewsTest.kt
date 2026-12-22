@@ -18,6 +18,7 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasAnyAncestor
@@ -133,7 +134,9 @@ class CalendarViewsTest {
     /** The middle of the Week heading of [day] (scrolled into view). */
     private fun headingPoint(day: LocalDate): Offset {
         compose.scrollToHeading(day)
-        return (compose.heading(day) ?: throw AssertionError("no heading of $day")).boundsInRoot.center
+        // Read just under the heading (android-polish snap rule: the end of a day is read below its heading).
+        val b = (compose.heading(day) ?: throw AssertionError("no heading of $day")).boundsInRoot
+        return Offset(b.center.x, b.bottom + compose.px(12.dp))
     }
 
     // ---- Views and switching ----
@@ -428,7 +431,10 @@ class CalendarViewsTest {
             val grab = grabIn(title, from) ?: continue
             val list = compose.listBounds()
             val target = week.filter { it != from && it !in exclude }.firstNotNullOfOrNull { d ->
-                compose.heading(d)?.boundsInRoot?.takeIf { it.top >= list.top && it.bottom <= list.bottom }?.let { d to it.center }
+                // Read just under the heading (android-polish snap rule), with the finger still in the list.
+                compose.heading(d)?.boundsInRoot
+                    ?.takeIf { it.top >= list.top && it.bottom + compose.px(12.dp) + compose.px(READ_GAP) <= list.bottom - compose.px(AUTOSCROLL_EDGE) }
+                    ?.let { d to Offset(it.center.x, it.bottom + compose.px(12.dp)) }
             } ?: continue
             return grab to target
         }
@@ -661,13 +667,13 @@ class CalendarViewsTest {
             compose.waitForGrid(YearMonth.now())
             assertTrue("the target's cell doesn't count Zulu: \"${compose.cellSays(target)}\"", compose.cellSays(target).contains("1 unfinished"))
 
-            compose.drag(compose.grabPoint("Alpha"), compose.cell(target).boundsInRoot.center)
+            compose.drag(compose.grabPoint("Alpha"), compose.cellRead(target))
             compose.waitForRow("Alpha", shown = false)
             waitOrder(target, "Zulu", "Alpha")
             compose.waitFor("the target's cell counts 2") { compose.cellSays(target).contains("2 unfinished") }
 
-            compose.drag(compose.grabPoint("Bravo"), compose.cell(today).boundsInRoot.center)
-            compose.drag(compose.grabPoint("Kilo"), compose.cell(target).boundsInRoot.center)
+            compose.drag(compose.grabPoint("Bravo"), compose.cellRead(today))
+            compose.drag(compose.grabPoint("Kilo"), compose.cellRead(target))
             Thread.sleep(800)
             assertEquals("Bravo and Kilo after drops on today's cell and of a completed task", before, runBlocking { listOf(b, k).map { planner.storedState(it) } })
             waitOrder(target, "Zulu", "Alpha")
@@ -777,8 +783,9 @@ class CalendarViewsTest {
         val list = compose.onNodeWithTagUnmerged(TodayTags.LIST)
         val origin = compose.listBounds().topLeft
         val from = compose.grabPoint("Bravo")
-        val zone = compose.rightPartOf("Alpha", known)
-        val gap = compose.gapAbove("Alpha", known)
+        // Where the finger goes for the target to be read at the zone and the gap (android-polish: READ_GAP above it).
+        val zone = compose.fingerFor(compose.rightPartOf("Alpha", known))
+        val gap = compose.fingerFor(compose.gapAbove("Alpha", known))
         list.performTouchInput {
             down(from - origin)
             advanceEventTime(700)
