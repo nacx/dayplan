@@ -92,9 +92,6 @@ class MonthTargets {
         cells.keys.retainAll(days)
     }
 
-    /** The day of the shown grid whose cell holds [root] (root coordinates), or null. */
-    fun dayAt(root: Offset): LocalDate? = cells.entries.firstOrNull { it.key in shown && it.value.contains(root) }?.key
-
     /** The grid's bounds in root coordinates (android-polish): read only by drags, so a plain field. */
     @Volatile var gridBounds: Rect? = null
 
@@ -166,6 +163,7 @@ fun MonthGrid(
                     drag += amount
                 }
             }
+            .then(if (targets != null) Modifier.onGloballyPositioned { targets.gridBounds = it.boundsInRoot() } else Modifier)
             .testTag("month-grid"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(40.dp)) {

@@ -82,6 +82,16 @@ class DragState(private val listState: LazyListState) {
     /** Where the target is read: [readGap] above the finger. */
     val probe: Offset get() = finger - Offset(0f, readGap)
 
+    /** How far an insertion line's dot reaches below the line (px), for the "ends above the probe" check. */
+    var lineExtent = 0f
+
+    /** A month cell is hovered (android-polish): the list shows no target meanwhile. */
+    fun clearTarget() {
+        target = null
+        targetDay = null
+        endOfDay = false
+    }
+
     /** In Week (android-polish): the target is the end of [targetDay], shown on its heading. */
     var endOfDay by mutableStateOf(false)
         private set
@@ -117,6 +127,7 @@ class DragState(private val listState: LazyListState) {
         finger = at
         target = null
         targetDay = null
+        endOfDay = false
     }
 
     /**
@@ -131,37 +142,58 @@ class DragState(private val listState: LazyListState) {
         retargetWeek(l, sections, done)
     }
 
-    /** Reads the finger again over the agenda (after an autoscroll). */
+    /**
+     * Reads the probe again over the agenda (after an autoscroll), with the snap rule (android-polish):
+     * headings and add rows are items too, and the end of a day shows on its heading.
+     */
     fun retargetWeek(l: Lifted, sections: List<DaySection>, done: Boolean) {
         val info = listState.layoutInfo
-        val y = finger.y.roundToInt()
-        val item = info.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
-        val day = item?.let { weekItemDay(it.key) }
-        val section = day?.let { d -> sections.firstOrNull { it.day == d } }
         val from = liftedDay
         val task = from?.let { d -> sections.firstOrNull { it.day == d }?.rows?.firstOrNull { it.id == l.taskId }?.dropRow(d) }
-        if (item == null || day == null || section == null || from == null || task == null) {
-            target = null
-            targetDay = null
+        if (from == null || task == null) {
+            clearTarget()
             return
         }
-        val rows = section.rows.map { it.dropRow(day) }
-        val read = if (weekRowId(item.key) == null) {
-            // A heading or the add row (an empty day is only that): the end of the day.
-            weekDrop(rows, day, from, task.copy(done = done || task.done), null, null)
-        } else {
-            val depth = section.rows.associate { it.id to it.depth }
-            val items = info.visibleItemsInfo.mapNotNull { i ->
-                if (weekItemDay(i.key) != day) return@mapNotNull null
-                val id = weekRowId(i.key) ?: return@mapNotNull null
-                ItemSpan(id, i.offset, i.size, nestZone = depth[id] == 0)
+        val byDay = sections.associateBy { it.day }
+        val items = info.visibleItemsInfo.mapNotNull { i ->
+            val key = i.key as? String ?: return@mapNotNull null
+            val day = weekItemDay(key) ?: return@mapNotNull null
+            val section = byDay[day] ?: return@mapNotNull null
+            when {
+                key.startsWith(WeekItem.HEADING.prefix) -> SnapItem(key, i.offset, i.size, SnapKind.HEADING, day, hasRows = section.rows.isNotEmpty())
+                key.startsWith(WeekItem.ADD.prefix) -> SnapItem(key, i.offset, i.size, SnapKind.ADD, day, hasRows = section.rows.isNotEmpty())
+                else -> {
+                    val id = weekRowId(key) ?: return@mapNotNull null
+                    SnapItem(key, i.offset, i.size, SnapKind.ROW, day, nestZone = section.rows.firstOrNull { it.id == id }?.depth == 0)
+                }
             }
-            val block = if (day == from) l.block else emptySet()
-            rowTargetAt(items, block, finger.y, finger.x - inset, info.viewportSize.width.toFloat())
-                ?.let { (rowId, edge) -> weekDrop(rows, day, from, task.copy(done = done || task.done), rowId, edge) }
         }
-        target = read
-        targetDay = read?.let { day }
+        val lifted = l.block.map { weekRowKey(from, it) }.toSet()
+        val p = probe
+        val moved = task.copy(done = done || task.done)
+        for (read in snapTargetAt(items, lifted, p.y, p.x - inset, info.viewportSize.width.toFloat())) {
+            val day = when (read) {
+                is SnapRead.EndOf -> read.day
+                is SnapRead.RowEdge -> weekItemDay(read.rowId)
+            } ?: continue
+            val rows = byDay[day]?.rows?.map { it.dropRow(day) } ?: continue
+            val end = read is SnapRead.EndOf
+            val got = if (read is SnapRead.RowEdge) {
+                weekDrop(rows, day, from, moved, weekRowId(read.rowId), read.edge)
+            } else {
+                weekDrop(rows, day, from, moved, null, null)
+            } ?: continue
+            val (drop, line) = got
+            // The end of a day shows on its heading; any other line must end above the probe.
+            val shown = if (end) fits("h:$day", LineEdge.BOTTOM, p.y, 0f) else fits(line.rowId, line.edge, p.y, lineExtent)
+            if (!shown) continue
+            if (day == from && dropInPlace(rows, task.id, drop)) continue
+            target = got
+            targetDay = day
+            endOfDay = end
+            return
+        }
+        clearTarget()
     }
 
     /** The finger moved to [at]: reads the row edge under it into a drop point (null: nothing lands there). */
@@ -171,21 +203,41 @@ class DragState(private val listState: LazyListState) {
         retarget(l, rows, dropRows)
     }
 
-    /** Reads the finger again (after an autoscroll moved the rows under it). */
+    /**
+     * Reads the probe again (after an autoscroll moved the rows under it), with the snap rule
+     * (android-polish): the first candidate dragDrop accepts whose indicator ends above the probe and
+     * that would move the task.
+     */
     fun retarget(l: Lifted, rows: List<RowUi>, dropRows: List<DropRow>) {
         val info = listState.layoutInfo
         val depth = rows.associate { it.id to it.depth }
         val items = info.visibleItemsInfo.mapNotNull { item ->
             val id = item.key as? String ?: return@mapNotNull null
             val d = depth[id] ?: return@mapNotNull null
-            ItemSpan(id, item.offset, item.size, nestZone = d == 0)
-        }
-        val (rowId, edge) = rowTargetAt(items, l.block, finger.y, finger.x - inset, info.viewportSize.width.toFloat()) ?: run {
-            target = null
-            return
+            SnapItem(id, item.offset, item.size, nestZone = d == 0)
         }
         val task = dropRows.firstOrNull { it.id == l.taskId }
-        target = dragDrop(dropRows, l.taskId, rowId, edge) { p -> task != null && mayNest(task, dropRows.firstOrNull { it.id == p }) }
+        val p = probe
+        for (read in snapTargetAt(items, l.block, p.y, p.x - inset, info.viewportSize.width.toFloat())) {
+            if (read !is SnapRead.RowEdge) continue
+            val got = dragDrop(dropRows, l.taskId, read.rowId, read.edge) { parent -> task != null && mayNest(task, dropRows.firstOrNull { it.id == parent }) } ?: continue
+            if (!fits(got.second.rowId, got.second.edge, p.y, lineExtent)) continue
+            if (dropInPlace(dropRows, l.taskId, got.first)) continue
+            target = got
+            return
+        }
+        target = null
+    }
+
+    /**
+     * Whether the indicator drawn for [rowId]'s [edge] shows in the viewport and ends at or above
+     * [probeY] ([extent]: how far the line's dot reaches below it): the snap rule's guard against a
+     * drop line dragDrop moves elsewhere (AFTER a block, a first subtask's TOP).
+     */
+    private fun fits(rowId: String, edge: LineEdge, probeY: Float, extent: Float): Boolean {
+        val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == rowId } ?: return false
+        val y = if (edge == LineEdge.TOP) item.offset else item.offset + item.size
+        return y >= 0 && y + extent <= probeY
     }
 
     /** Ends the drag: the drop point to send, or null for no change. */
@@ -194,6 +246,8 @@ class DragState(private val listState: LazyListState) {
         lifted = null
         target = null
         liftedDay = null
+        targetDay = null
+        endOfDay = false
         return drop
     }
 

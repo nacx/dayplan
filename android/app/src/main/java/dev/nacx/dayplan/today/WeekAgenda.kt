@@ -152,6 +152,9 @@ internal fun WeekAgenda(
     // at the end of that day. Released without moving, it opens the sheet as on Day.
     val drag = remember(listState) { DragState(listState) }
     drag.inset = with(density) { LIST_INSET.toPx() }
+    drag.readGap = with(density) { READ_GAP.toPx() }
+    drag.lineExtent = with(density) { LINE_DOT_REACH.toPx() }
+    val gridSlack = with(density) { GRID_SLACK.toPx() }
     /** Whether the lifted task is completed: it never changes day, so other days offer no target. */
     fun liftedDone(): Boolean {
         val l = drag.lifted ?: return false
@@ -172,8 +175,11 @@ internal fun WeekAgenda(
             },
             onDrag = { at ->
                 drag.moveInWeek(at, currentSections, liftedDone())
-                // Over a month cell: the end of that day (none on the shown day's cell, nor for a completed task).
-                currentTargets?.hover = currentTargets?.dayAt(originBox[0] + at)?.takeIf { it != shownDay && !liftedDone() }
+                // Over a month cell (read at the probe, android-polish): the end of that day (none on the
+                // shown day's cell, nor for a completed task); the list shows no target meanwhile.
+                val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != shownDay && !liftedDone() }
+                currentTargets?.hover = cell
+                if (cell != null) drag.clearTarget()
             },
             onRelease = { moved, cancelled ->
                 val id = drag.lifted?.taskId

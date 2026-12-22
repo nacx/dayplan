@@ -18,6 +18,7 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -345,3 +346,6 @@ fun ComposeTestRule.meanColor(area: Rect): FloatArray {
 
 /** The largest per-channel difference of two mean colours (0–255). */
 fun colorDistance(a: FloatArray, b: FloatArray): Float = a.indices.maxOf { kotlin.math.abs(a[it] - b[it]) }
+
+/** Where to read [day]'s month cell (android-polish snap rule: the cell just above the probe): just under it. */
+fun ComposeTestRule.cellRead(day: LocalDate): Offset = cell(day).boundsInRoot.let { Offset(it.center.x, it.bottom + px(3.dp)) }

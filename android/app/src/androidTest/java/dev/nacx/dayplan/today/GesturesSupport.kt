@@ -99,15 +99,22 @@ fun ComposeTestRule.grabPoint(title: String): Offset =
 /** The top-level gap above the row of [title]: its top part, on the left. */
 fun ComposeTestRule.gapAbove(title: String, known: Collection<String>): Offset = pointIn(title, known, 0.3f, 0.12f)
 
-/** The nest zone of the row of [title]: the middle of its height, on its right part. */
-fun ComposeTestRule.rightPartOf(title: String, known: Collection<String>): Offset = pointIn(title, known, 0.85f, 0.5f)
+/**
+ * Where to read a nest under the row of [title] (android-polish snap rule): just under it, in the
+ * top part of the next item (or the lifted space), on the right part.
+ */
+fun ComposeTestRule.rightPartOf(title: String, known: Collection<String>): Offset {
+    val r = rowBounds(title, known)
+    return Offset(r.left + r.width * 0.85f, r.bottom + r.height * 0.25f)
+}
 
 /** Long-presses [from] (root coordinates), moves to [to] and releases: a drag on the list on the Compose test clock. */
 fun ComposeTestRule.drag(from: Offset, to: Offset, holdMs: Long = 700) = drag(from, listOf(to), holdMs)
 
 /**
- * Long-presses [from] (root coordinates) for [holdMs], moves to each point of [path] in [steps]
- * steps each, and releases: a drag on the list on the Compose test clock.
+ * Long-presses [from] (root coordinates) for [holdMs], moves so the target is read at each point of
+ * [path] (the finger READ_GAP below it) in [steps] steps each, and releases: a drag on the list on
+ * the Compose test clock.
  */
 fun ComposeTestRule.drag(from: Offset, path: List<Offset>, holdMs: Long = 700, steps: Int = 12) {
     val list = onNodeWithTagUnmerged(TodayTags.LIST)
@@ -116,7 +123,9 @@ fun ComposeTestRule.drag(from: Offset, path: List<Offset>, holdMs: Long = 700, s
         down(from - origin)
         advanceEventTime(holdMs)
         var at = from
-        for (to in path) {
+        for (point in path) {
+            // The path's points are where the target is read (android-polish): the finger goes READ_GAP below.
+            val to = fingerFor(point)
             for (i in 1..steps) moveTo(lerp(at, to, i / steps.toFloat()) - origin, delayMillis = 16)
             at = to
         }

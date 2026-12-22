@@ -772,6 +772,9 @@ private fun TaskList(
     val drag = remember(listState) { DragState(listState) }
     val density = LocalDensity.current
     drag.inset = with(density) { LIST_INSET.toPx() }
+    drag.readGap = with(density) { READ_GAP.toPx() }
+    drag.lineExtent = with(density) { LINE_DOT_REACH.toPx() }
+    val gridSlack = with(density) { GRID_SLACK.toPx() }
     val haptics = LocalHapticFeedback.current
     val current by rememberUpdatedState(rows)
     val currentDrop by rememberUpdatedState(dropRows)
@@ -793,9 +796,12 @@ private fun TaskList(
             },
             onDrag = { at ->
                 drag.move(at, current, currentDrop)
-                // Over a month cell: the end of that day (none on the shown day's cell, nor for a completed task).
+                // Over a month cell (read at the probe, android-polish): the end of that day (none on the
+                // shown day's cell, nor for a completed task); the list shows no target meanwhile.
                 val done = current.firstOrNull { it.id == drag.lifted?.taskId }?.status == Status.DONE
-                currentTargets?.hover = currentTargets?.dayAt(originBox[0] + at)?.takeIf { it != day && !done }
+                val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != day && !done }
+                currentTargets?.hover = cell
+                if (cell != null) drag.clearTarget()
             },
             onRelease = { moved, cancelled ->
                 val id = drag.lifted?.taskId
@@ -1314,6 +1320,9 @@ internal const val CARD_GLIDE_MS = 140
 
 /** How far below the month grid the probe still reads a cell. */
 internal val GRID_SLACK = 24.dp
+
+/** How far the insertion line's dot reaches below the line (its 8 dp dot is centred on it). */
+internal val LINE_DOT_REACH = 4.dp
 
 /** A lifted block's rows in the list (option B: the source dims while its copy floats). */
 private const val DIMMED_ALPHA = 0.35f

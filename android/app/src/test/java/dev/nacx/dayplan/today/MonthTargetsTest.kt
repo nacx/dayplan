@@ -30,6 +30,7 @@ class MonthTargetsTest {
         val days = monthGrid(month)
         t.show(days.toSet())
         days.forEachIndexed { i, d -> t.cells[d] = Rect((i % 7) * 10f, (i / 7) * 10f, (i % 7) * 10f + 10f, (i / 7) * 10f + 10f) }
+        t.gridBounds = Rect(0f, 0f, 70f, days.size / 7 * 10f)
     }
 
     @Test
@@ -42,15 +43,17 @@ class MonthTargetsTest {
         t.show(jan.toSet())
         for ((d, r) in dec) if (d !in jan) t.cells[d] = r // a stale write racing the page
         jan.forEachIndexed { i, d -> t.cells[d] = Rect((i % 7) * 10f, (i / 7) * 10f, (i % 7) * 10f + 10f, (i / 7) * 10f + 10f) }
-        // The slot of 7 January (Thursday of the 2nd row: index 10).
-        assertEquals(LocalDate.of(2027, 1, 7), t.dayAt(Offset(35f, 15f)))
-        for (i in jan.indices) assertEquals(jan[i], t.dayAt(Offset((i % 7) * 10f + 5f, (i / 7) * 10f + 5f)))
+        // The slot of 7 January (Thursday of the 2nd row: index 10), read just below it (the probe reads the cell above it).
+        assertEquals(LocalDate.of(2027, 1, 7), t.cellAbove(Offset(35f, 22f), 24f))
+        for (i in jan.indices) assertEquals(jan[i], t.cellAbove(Offset((i % 7) * 10f + 5f, (i / 7) * 10f + 12f), 24f))
     }
 
     @Test
     fun noCellOutsideTheGrid() {
         val t = MonthTargets()
         place(t, YearMonth.of(2026, 12))
-        assertNull(t.dayAt(Offset(500f, 500f)))
+        assertNull(t.cellAbove(Offset(500f, 500f), 24f))
+        // A probe in the list, past the slack below the grid, hovers no cell (android-polish).
+        assertNull(t.cellAbove(Offset(35f, 60f + 30f), 24f))
     }
 }

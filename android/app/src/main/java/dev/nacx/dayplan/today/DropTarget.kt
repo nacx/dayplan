@@ -15,32 +15,6 @@ package dev.nacx.dayplan.today
 
 import java.time.LocalDate
 
-/**
- * A laid-out list item: row [id] at [top] (px, in the list's viewport) with height [size]; [nestZone]
- * is false for a subtask row, which has no make-child zone.
- */
-data class ItemSpan(val id: String, val top: Int, val size: Int, val nestZone: Boolean = true)
-
-/**
- * The row and edge under the finger at ([x], [y]) over the still list (design option B): CHILD over
- * the middle 60 % of a row's height and its right 45 % of [width]; otherwise the nearer edge (TOP or
- * BOTTOM) of the row under the finger. Rows in [lifted] (the dragged block) are skipped. Null when
- * the finger is outside the list. dragDrop then reads the edge into a drop point.
- */
-fun rowTargetAt(items: List<ItemSpan>, lifted: Set<String>, y: Float, x: Float, width: Float): Pair<String, Edge>? {
-    if (x < 0f || x > width) return null
-    val item = items.firstOrNull { y >= it.top && y < it.top + it.size } ?: return null
-    if (item.id in lifted) return null
-    val inMiddle = y >= item.top + item.size * CHILD_FROM && y <= item.top + item.size * CHILD_TO
-    if (item.nestZone && inMiddle && x > width * CHILD_X) return item.id to Edge.CHILD
-    return item.id to if (y < item.top + item.size / 2f) Edge.TOP else Edge.BOTTOM
-}
-
-/** The make-child zone: the middle of a row's height (from, to) on its right part (from [CHILD_X] of the width). */
-private const val CHILD_FROM = 0.2f
-private const val CHILD_TO = 0.8f
-private const val CHILD_X = 0.55f
-
 /** What a laid-out item is, for the snap rule (android-polish): a task row, or Week's day heading or add row. */
 enum class SnapKind { ROW, HEADING, ADD }
 
@@ -131,3 +105,6 @@ private fun liftedBand(items: List<SnapItem>, lifted: Set<String>, e: SnapItem):
 
 /** The snap rule's make-child zone: the top 60 % of the item below the row (android-polish). */
 private const val CHILD_SNAP = 0.6f
+
+/** The make-child zone starts this far across the list's width (its right part). */
+private const val CHILD_X = 0.55f
