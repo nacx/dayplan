@@ -13,3 +13,4 @@
 - [design] Month cells and week day headings count unfinished tasks: Open + In progress (spec AC-14 and "open count" amended) — user choice
 - [design] Combined prototype https://claude.ai/artifact/XMHGfJQhyHry8dNQ4yjLfk approved with two changes: the nesting hint is option A's (an accent tab "→ Subtask of X" hanging from the lifted row's lower-right edge, outside the row, flipping above near the bottom), and week headings say "N open" (counting open + in progress), not "left" — user
 - [design] Design approved with the updated combined prototype (v2) — user
+- [plan] Plan approved in lean mode (11 slices) despite the public API trigger (WatchDays, WatchDayCounts, DropTask widening) — user standing choice for mobile features; API reviewer joins review rounds
