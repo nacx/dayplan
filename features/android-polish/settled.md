@@ -8,3 +8,10 @@
 - [spec] Naming the landing spot in words during a drag is a design choice, not required — user choice
 - [spec] "Covering" includes the thumb: the landing indicator stays clear of the lifted card and of a ~48 dp area around the touch point — user choice
 - [spec] Spec approved as written
+- [design] Prototype options https://claude.ai/artifact/1q3QNS9vduTWvocJjXXkjq. Picks so far: header H-A (small borderless Today chip between ‹ ›), drag D-A (offset full card 40 dp above the finger, line between card and thumb, subtasks fold to "+N subtasks"), pinned landing label ON (words replace the counts line during a drag); switch: S-B in general (icons beside sync on the context line) but the user wants more S-B variants (glyphs/styles) before choosing — user
+- [design] Header changed from H-A to H-B: an icon-only Today button (calendar-with-dot glyph, "Go to today") between ‹ ›. H-A and H-B both failed AC-1 for the cross-year week at font 1.5 / 360 dp; with H-B, that case falls back to a numeric range ("28/12 – 3/1") as the last step of the date ladder, the full range still spoken — user choice
+- [design] H-B's date ladder ends with the numeric week range, spaced then unspaced at 85 % ("28/12–3/1"), so the cross-year week fits at font 1.5 / 360 dp; TalkBack reads the full range — conductor, from the prototype measurement (the spaced form alone didn't fit)
+- [design] Day/Week switch: S-B2's glyphs (Day = one wide column, Week = seven thin vertical bars) with S-B1's decoration and colour (hairline box around both, the selected segment ringed 1.5 dp in accent with an accent glyph), on the context line beside sync, 48 dp segments, two selectable nodes "Day view"/"Week view" — user choice
+- [design] Combined prototype review: the Today icon goes just left of ‹ (◉ ‹ ›), not between the arrows — user
+- [design] Day/Week switch glyphs: calendar pages (Day = one filled cell, Week = a filled week row), replacing S-B2's columns; S-B1 ring style kept — user choice from the combined prototype's glyph picker
+- [design] Design approved with the combined prototype v3 — user

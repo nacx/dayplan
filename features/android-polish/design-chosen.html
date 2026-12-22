@@ -1,0 +1,1079 @@
+<title>Today Screen Picks</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600&family=Roboto+Mono:wght@400&display=swap">
+<style>
+/* Layout: one combined design (H-B header, S-B2 glyphs in S-B1's ring, D-A offset card, pinned landing label) shown on three
+   phones side by side: header states, scripted drags, and a free "Try it" phone. 1 CSS px = 1 dp. Tokens from android-calendar. */
+:root {
+  --font: Roboto, system-ui, -apple-system, sans-serif;
+  --mono: "Roboto Mono", ui-monospace, monospace;
+  --page: #e9e9ec; --page-text: #27272a;
+  --bg: #f4f4f5; --surface: #ffffff; --chip: rgb(0 0 0 / 5%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: rgb(0 0 0 / 8%);
+  --accent: #f2541b; --on-accent: #ffffff; --done-check: #c55e3c;
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --error: #c4322b; --sync-ok: #3f8f5a; --on-state: #ffffff;
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 5%);
+  --float-shadow: 0 0 0 1px rgb(0 0 0 / 6%), 0 4px 14px rgb(0 0 0 / 12%);
+  --frame: #1c1c1f; --dbg-card: #2563eb; --dbg-ind: #16a34a;
+  --motion: 220ms; --pw: 360px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0c0c0e; --page-text: #d4d4d8;
+    --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+    --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --error: #ff6b61; --sync-ok: #6cc08b; --on-state: #141416;
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+    --float-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 16px rgb(0 0 0 / 50%);
+    --frame: #3a3a40; --dbg-card: #60a5fa; --dbg-ind: #4ade80;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0c0c0e; --page-text: #d4d4d8;
+  --bg: #141416; --surface: #202024; --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: rgb(255 255 255 / 8%);
+  --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --error: #ff6b61; --sync-ok: #6cc08b; --on-state: #141416;
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+  --float-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 16px rgb(0 0 0 / 50%);
+  --frame: #3a3a40; --dbg-card: #60a5fa; --dbg-ind: #4ade80;
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
+:root.reduced { --motion: 0ms; }
+:root.wide { --pw: 411px; }
+body { background: var(--page); color: var(--page-text); font-family: var(--font); margin: 0; }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; max-width: 1320px; margin: 0 auto; box-sizing: border-box; }
+h1 { font-size: 21px; font-weight: 600; margin: 0 0 4px; text-wrap: balance; }
+.lede { margin: 0 0 12px; color: var(--text-muted); max-width: 92ch; line-height: 1.5; font-size: 14px; }
+.mix { margin: 0 0 16px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 10px 18px; max-width: 1240px; }
+.mix li { font-size: 13px; line-height: 1.5; min-width: 0; padding-left: 10px; border-left: 2px solid var(--separator); }
+.mix b { font-weight: 600; display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.bar .lbl { font: 500 12px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin-right: 2px; }
+.bar .gap { margin-left: 10px; }
+.bar button { font: 500 13px var(--font); border: 1px solid var(--separator); background: var(--surface); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.bar button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.bar button:disabled { opacity: .45; cursor: default; }
+.bar.small { gap: 6px; margin: 0; }
+.bar.small button { font-size: 12.5px; padding: 6px 10px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.log { font: 12px/1.45 var(--mono); color: var(--text-muted); min-height: 2.9em; margin: 0; overflow-wrap: anywhere; }
+.options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--pw) + 24px)), 1fr)); gap: 28px 22px; align-items: start; }
+.option { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.option h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.option h2 span { color: var(--text-muted); font-weight: 400; }
+.desc { font-size: 13px; line-height: 1.5; margin: 0; }
+.phonebox { overflow-x: auto; display: flex; justify-content: center; padding: 2px 0 4px; }
+.meas { font: 12px/1.5 var(--mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.chipr { display: inline-block; font: 600 11px var(--font); letter-spacing: .04em; padding: 2px 7px; border-radius: 6px; color: var(--on-state); vertical-align: 1px; }
+.chipr.ok { background: var(--sync-ok); } .chipr.bad { background: var(--error); }
+.mx { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font: 11.5px/1.45 var(--mono); }
+.mx span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx .ok::before { content: "✓ "; color: var(--sync-ok); } .mx .bad::before { content: "✗ "; color: var(--error); }
+.mx .bad { color: var(--error); }
+.statepick button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.res { width: 100%; border-collapse: collapse; font: 12px/1.4 var(--mono); }
+.res caption { text-align: left; font: 500 12px var(--font); color: var(--text-muted); padding-bottom: 6px; caption-side: top; }
+.res th, .res td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--separator); white-space: nowrap; }
+.res th { font: 500 11px var(--font); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+.res td.ok { color: var(--sync-ok); } .res td.bad { color: var(--error); } .res td.ref { color: var(--text-muted); }
+.tbl { overflow-x: auto; }
+.try { font-size: 13px; line-height: 1.5; margin: 0; padding-left: 18px; }
+.finger { position: fixed; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 35%, transparent); border: 2px solid var(--accent); pointer-events: none; z-index: 50; box-sizing: border-box; }
+.finger.down { transform: scale(.85); background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.offm { position: absolute; left: -9999px; top: 0; visibility: hidden; }
+
+/* ---------- The phone (from android-calendar) ---------- */
+.phone {
+  --k: 1;
+  --f11: calc(11px * var(--k)); --f12: calc(12px * var(--k)); --f125: calc(12.5px * var(--k)); --f13: calc(13px * var(--k));
+  --f14: calc(14px * var(--k)); --f15: calc(15px * var(--k)); --f16: calc(16px * var(--k)); --f26: calc(26px * var(--k));
+  width: var(--pw); height: 740px; border: 10px solid var(--frame); border-radius: 36px; background: var(--bg); color: var(--text);
+  overflow: hidden; display: flex; flex-direction: column; font-size: var(--f16); position: relative; box-sizing: content-box; flex: none;
+  user-select: none; -webkit-user-select: none;
+}
+:root.large .phone { --k: 1.5; }
+.phone [hidden] { display: none !important; }
+.status-bar { height: 28px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font: 500 12px var(--font); }
+.scroll { flex: 1; overflow-anchor: none; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; min-height: 0; position: relative; }
+.phone :where(button) { all: unset; cursor: pointer; box-sizing: border-box; }
+.phone :where(input) { all: unset; box-sizing: border-box; }
+.phone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.gesture { height: 18px; flex: none; display: grid; place-items: center; }
+.gesture::after { content: ""; width: 110px; height: 4px; border-radius: 2px; background: var(--text-faint); opacity: .6; }
+
+/* Header (shipped sizes: padding 6/20/4, context 13sp in a 40 dp line, sync 48 dp, date 26sp, ‹ › 48 dp) */
+.head { padding: 6px 20px 4px; flex: none; --fit: 1; }
+.r0 { display: flex; align-items: center; min-height: 40px; }
+.r0 .ctx { flex: 1; min-width: 0; font-size: var(--f13); color: var(--text-muted); font-weight: 500; }
+.syncg { width: 48px; height: 48px; display: grid; place-items: center; color: var(--sync-ok); margin-right: -12px; flex: none; border-radius: 24px; }
+.syncg svg { width: 20px; height: 20px; }
+.r1 { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
+.dateb { display: flex; align-items: center; gap: 4px; min-height: 48px; border-radius: 10px; flex: none; margin-right: auto; }
+.dateb .lbl { font-size: calc(var(--f26) * var(--fit)); font-weight: 500; letter-spacing: -.01em; line-height: 1.2; white-space: nowrap; }
+.dateb .car { color: var(--text-muted); display: grid; transition: transform var(--motion); }
+.dateb[aria-expanded="true"] .car { transform: rotate(180deg); }
+.dateb:active, .navb:active, .syncg:active, .ticon:active { background: var(--chip); }
+.navg { display: flex; align-items: center; margin-left: auto; margin-right: -12px; flex: none; }
+.navb { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 24px; color: var(--text-muted); flex: none; }
+.navb svg { width: 18px; height: 18px; stroke-width: 1.7; }
+.navb.l svg { transform: scaleX(-1); }
+/* Now (reference only): the shipped Today pill and text tabs */
+.tpill { font: 500 var(--f13) var(--font); color: var(--accent); padding: 6px 12px; min-height: 32px; display: inline-flex; align-items: center; border-radius: 16px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); margin-right: 4px; white-space: nowrap; }
+.vtabs { display: flex; align-items: center; flex: none; }
+.vtabs .sep { color: var(--text-faint); font-size: var(--f15); }
+.vtabs button { font: var(--f15) var(--font); color: var(--text-muted); min-height: 40px; min-width: 48px; display: inline-flex; align-items: center; justify-content: center; position: relative; }
+.vtabs button[aria-selected="true"] { color: var(--text); font-weight: 500; }
+.vtabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 6px; height: 2px; background: var(--accent); border-radius: 1px; }
+/* H-B: icon-only Today between ‹ › */
+.ticon { width: 48px; height: 48px; display: grid; place-items: center; color: var(--accent); border-radius: 24px; flex: none; }
+.ticon svg { width: 19px; height: 19px; }
+.r2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 12px; }
+.counts { font-size: var(--f14); color: var(--text-muted); display: flex; gap: 4px; align-items: center; min-height: 40px; flex-wrap: wrap; }
+.counts .dn { text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 3px; padding: 8px 0; }
+.counts.landing { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
+.counts .land { color: var(--accent); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.t48 .counts .dn { min-height: 48px; min-width: 48px; display: inline-flex; align-items: center; padding: 0; }
+/* Day/Week switch: S-B2's glyphs (one wide column, seven thin bars) in S-B1's ring. Two 48 × 48 dp segments on the context line */
+.sv { position: relative; display: inline-flex; flex: none; margin-right: 2px; }
+.sv::before { content: ""; position: absolute; inset: 7px 2px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--separator); }
+.sv button { position: relative; width: 48px; min-height: 48px; display: grid; place-items: center; color: var(--text-muted); border-radius: 24px; transition: color var(--motion); }
+.sv button::before { content: ""; position: absolute; inset: 7px 2px; border-radius: 10px; transition: box-shadow var(--motion); }
+.sv button[aria-selected="true"] { color: var(--accent); }
+.sv button[aria-selected="true"]::before { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.sv button svg { position: relative; width: 17px; height: 17px; }
+
+/* List, rows (shipped) */
+.list { background: var(--surface); margin: 0 12px 16px; border-radius: 14px; box-shadow: var(--card-shadow); overflow: clip; position: relative; touch-action: pan-y; }
+.rows { position: relative; }
+.rw { position: relative; overflow: hidden; border-top: 1px solid var(--separator); touch-action: pan-y; }
+.rows > .rw:first-child { border-top: 0; }
+.row { display: flex; align-items: center; gap: 12px; padding: 0 4px 0 14px; min-height: 52px; cursor: pointer; position: relative; background: var(--surface); transition: background var(--motion), opacity var(--motion); }
+.row.sub { padding-left: 46px; }
+.row .body { flex: 1; min-width: 0; padding-block: 9px; display: grid; gap: 3px; }
+.row .title { line-height: 1.35; }
+.row.done .title { color: var(--text-muted); text-decoration: line-through; }
+.row .tail { display: flex; align-items: center; gap: 8px; color: var(--text-faint); padding-right: 6px; font-size: var(--f125); }
+.rw.dim .row { opacity: .35; }
+.tag { font: 500 var(--f12) var(--font); padding: 2px 7px; border-radius: 99px; background: var(--chip); color: var(--text-muted); justify-self: start; }
+.tag.doing { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.hit { width: 44px; height: 48px; margin: 0 -12px; display: grid; place-items: center; flex: none; }
+.check { width: 20px; height: 20px; box-sizing: border-box; border-radius: 6px; display: grid; place-items: center; }
+.check[data-s="todo"] { border: 1.5px solid var(--text-faint); }
+.check[data-s="doing"] { border: 2px solid var(--accent); }
+.check[data-s="doing"]::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.check[data-s="done"] { background: var(--done-check); color: var(--surface); }
+.check[data-s="done"] svg { width: 14px; height: 14px; stroke-width: 2; }
+.pd { width: 9px; height: 9px; border-radius: 50%; flex: none; box-sizing: border-box; }
+.pd[data-p="0"] { border: 1.5px solid var(--text-faint); opacity: .55; }
+.pd[data-p="1"] { background: var(--priority-low); } .pd[data-p="2"] { background: var(--priority-med); } .pd[data-p="3"] { background: var(--priority-high); }
+.prog { font-size: var(--f125); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.pane { transition: opacity var(--motion); }
+/* Week cards */
+.wsec { margin: 0 12px 12px; }
+.wsec .list { margin: 0; }
+.dh { display: flex; align-items: baseline; gap: 8px; padding: 8px 6px 6px; font-size: var(--f15); font-weight: 600; border-radius: 8px; }
+.dh .dd { font-weight: 400; color: var(--text-muted); }
+.dh .tmark { font: 500 var(--f12) var(--font); color: var(--on-accent); background: var(--accent); padding: 1px 8px; border-radius: 9px; align-self: center; }
+.dh .cnt { margin-left: auto; font-size: var(--f125); color: var(--text-muted); font-weight: 400; }
+.dh.drop { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+.addrow { display: flex; align-items: center; gap: 12px; padding: 0 14px; min-height: 44px; color: var(--text-faint); font-size: var(--f14); border-top: 1px solid var(--separator); }
+.rows:empty + .addrow { border-top: 0; min-height: 52px; }
+.addrow.drop { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
+.wkpad { flex: none; }
+/* Month grid with dots */
+.monthp { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--motion) cubic-bezier(.2,0,0,1); flex: none; }
+.monthp.on { grid-template-rows: 1fr; }
+.monthp > .mpi { overflow: hidden; min-height: 0; }
+.mpc { margin: 2px 12px 10px; background: var(--surface); border-radius: 14px; box-shadow: var(--card-shadow); padding: 4px 6px 6px; }
+.mg-title { font-size: var(--f15); font-weight: 500; padding: 6px 8px 4px; }
+.mg { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 1px; }
+.wi { text-align: center; font-size: var(--f11); color: var(--text-faint); padding: 2px 0 3px; font-weight: 500; }
+.mc { display: flex; flex-direction: column; align-items: center; min-height: 38px; padding-top: 2px; border-radius: 10px; position: relative; }
+.mc .n { min-width: 26px; height: calc(26px * var(--k)); display: grid; place-items: center; border-radius: 99px; font-size: var(--f14); font-variant-numeric: tabular-nums; padding: 0 2px; box-sizing: border-box; }
+.mc.out { opacity: .42; }
+.mc.today .n { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
+.mc.sel .n { box-shadow: inset 0 0 0 1.5px var(--text); }
+.mc.drop { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 2px var(--accent); }
+.mc .c { display: flex; gap: 2px; height: 5px; margin-top: 3px; }
+.mc .c i { width: 4px; height: 4px; border-radius: 2px; background: var(--accent); }
+/* Bottom */
+.entry { display: flex; align-items: center; gap: 12px; background: var(--surface); border-top: 1px solid var(--separator); padding: 4px 8px 4px 18px; min-height: 56px; box-sizing: border-box; flex: none; }
+.entry .plus { color: var(--text-faint); display: grid; } .entry .plus svg { width: 18px; height: 18px; }
+.entry input { flex: 1; min-width: 0; font: var(--f16) var(--font); color: var(--text); padding: 12px 0; }
+.entry input::placeholder { color: var(--text-faint); }
+
+/* ---------- Drag (D-A; "full" is the shipped card, used only by the Now reference) ---------- */
+.float { position: absolute; z-index: 7; pointer-events: none; background: var(--surface); border-radius: 10px; box-shadow: var(--float-shadow); opacity: .92; overflow: hidden; box-sizing: border-box; }
+.float .rw { border-top: 0; }
+.float.card .row { padding-right: 10px; }
+.float .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.float .more { font: 500 var(--f12) var(--font); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 2px 8px; border-radius: 99px; flex: none; white-space: nowrap; }
+.line { position: absolute; left: 10px; right: 10px; height: 2px; background: var(--accent); border-radius: 1px; z-index: 3; pointer-events: none; }
+.line::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 4px; background: var(--accent); }
+.line.sub { left: 52px; }
+.rw.target .row { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.nhint { position: absolute; z-index: 8; pointer-events: none; display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; background: var(--accent); color: var(--on-accent); font: 500 var(--f12) var(--font); padding: 4px 10px 5px; }
+.nhint.on { display: block; }
+.nhint.tab { border-radius: 0 0 9px 9px; box-shadow: 0 3px 8px rgb(0 0 0 / 16%); }
+.nhint.inrow { border-radius: 9px; }
+.ov { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
+.ov div { position: absolute; box-sizing: border-box; }
+.ov .th { width: 48px; height: 48px; border-radius: 50%; border: 1.5px dashed var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
+.ov .cb { border: 1.5px dashed var(--dbg-card); }
+.ov .ib { border: 1.5px solid var(--dbg-ind); }
+.badge { position: absolute; z-index: 31; top: 4px; left: 50%; transform: translateX(-50%); font: 600 11px var(--mono); padding: 2px 8px; border-radius: 6px; color: var(--on-state); background: var(--sync-ok); pointer-events: none; }
+.badge.bad { background: var(--error); }
+:root.dbg .head .lbl, :root.dbg .head button { outline: 1px dashed var(--dbg-card); outline-offset: -1px; }
+:root.dbg .head .lbl { outline-color: var(--dbg-ind); }
+:root.dbg .head { box-shadow: inset 0 0 0 1px var(--error); }
+@media (max-width: 440px) { .phone { border-width: 6px; border-radius: 28px; } }
+</style>
+
+<div class="wrap">
+  <h1>Android polish: the combined design</h1>
+  <p class="lede">Your picks on one phone design. Today is <b>Tuesday 22 December 2026</b>. Each phone is 360 dp wide (1 CSS px = 1 dp), and every check under a phone is measured live in this page.</p>
+  <ul class="mix">
+    <li><b>Header · H-B</b>◉ ‹ ›: an icon-only Today button (calendar with a dot, accent, “Go to today”) just left of the ‹ arrow. The date ladder steps down to the numeric week range (“28/12 – 3/1”, then 85 %, then “28/12–3/1” at 85 %). Every target is 48 dp.</li>
+    <li><b>Day/Week switch</b>Calendar-page glyphs (Day: one filled cell; Week: a filled week row; chosen from the “Switch glyphs” bar below), in S-B1’s ring: a hairline box round both, the selected segment ringed 1.5 dp in accent with an accent glyph. It sits on the context line beside sync, as two 48 dp tabs, “Day view” and “Week view”. The counts line holds only the counts.</li>
+    <li><b>Drag · D-A</b>The full card glides up to 40 dp above the finger. The target is read on a line 32 dp above the finger, and the whole indicator, the line’s dot included, ends at or above it. The card rises when the indicator needs room, flips below near the header, and sits below the finger over the month grid. Below an expanded parent’s last subtask, the upper half of the next row nests among the subtasks and the lower half is top-level. Subtasks fold to “+N subtasks”, and the nest hint is a pill inside the tinted row.</li>
+    <li><b>Pinned landing label · on</b>During a drag the counts line names the landing spot: “→ Thu 24 Dec · after P · Wrap the presents”, “→ Subtask of A · Buy milk”, “→ 30 December” or “Release: no change”.</li>
+  </ul>
+  <div class="bar" role="group" aria-label="Display">
+    <span class="lbl">Theme</span>
+    <button data-theme-set="system" aria-pressed="true">System</button><button data-theme-set="light" aria-pressed="false">Light</button><button data-theme-set="dark" aria-pressed="false">Dark</button>
+    <span class="lbl gap">Font</span>
+    <button id="f10" aria-pressed="true">1.0</button><button id="f15" aria-pressed="false">1.5</button>
+    <span class="lbl gap">Width</span>
+    <button id="w360" aria-pressed="true">360 dp</button><button id="w411" aria-pressed="false">411 dp</button>
+    <span class="lbl gap">Check</span>
+    <button id="motion" aria-pressed="false">Remove animations</button>
+    <button id="debug" aria-pressed="false">Debug overlay</button>
+  </div>
+  <div class="bar" role="group" aria-label="Day/Week switch glyphs" id="glyphs"><span class="lbl">Switch glyphs</span></div>
+
+  <div class="options">
+    <!-- 1. Header states -->
+    <section class="option" aria-labelledby="h-head">
+      <h2 id="h-head">Header states <span>AC-1, AC-2, AC-13</span></h2>
+      <p class="desc">Pick a state. The header must be no taller than on Day for today, the date whole and uncovered, every control at least 48 × 48 dp, and the switch on screen. The grid below checks all eight states at the current font and width.</p>
+      <div class="bar small statepick" id="hstates" role="group" aria-label="Header state"></div>
+      <div class="phonebox"><div class="phone" id="p-head"></div></div>
+      <div class="meas" id="m-head"></div>
+      <div class="mx" id="x-head"></div>
+      <div class="meas" id="c-head"></div>
+    </section>
+
+    <!-- 2. Drag -->
+    <section class="option" aria-labelledby="h-drag">
+      <h2 id="h-drag">Drag <span>AC-5 to AC-11</span></h2>
+      <p class="desc">On every frame, the landing indicator must stay clear of the lifted card and of the thumb zone (a 48 dp circle on the touch point), and the drop must land where it showed. The orange dot is the finger. <b>Debug overlay</b> draws the thumb zone, the card box and the indicator boxes.</p>
+      <div class="bar small" id="plays" role="group" aria-label="Drag plays">
+        <span class="lbl">Load</span><button data-load="day">Day</button><button data-load="week">Week</button><button data-load="grid">Day + month</button><button data-load="edge">40 tasks</button>
+        <span class="lbl gap">Play</span><button data-play="reorder">▶ Reorder</button><button data-play="nest">▶ Make subtask</button><button data-play="week">▶ Another day</button><button data-play="month">▶ Month cell</button><button data-play="edge">▶ Edge + autoscroll</button><button data-play="after">▶ After subtasks</button><button data-play="subs">▶ Task with subtasks</button><button data-play="all">▶ Run all</button>
+        <button id="pinlabel" aria-pressed="true">Pinned landing label</button>
+      </div>
+      <p class="log" id="dlog" aria-live="polite">Ready. Press a play button, or press and hold a row to drag it yourself.</p>
+      <div class="phonebox"><div class="phone" id="p-drag"></div></div>
+      <div class="meas" id="s-drag"></div>
+      <div class="tbl"><table class="res" id="dres"><caption>Overlapping frames / frames with an indicator, then whether the drop landed where it showed. “Now” is the shipped drag, run off screen for reference.</caption><thead><tr><th>Play</th><th>Combined</th><th>Now</th></tr></thead><tbody><tr><td colspan="3" style="color:var(--text-muted)">Press ▶ Run all.</td></tr></tbody></table></div>
+    </section>
+
+    <!-- 3. Try it -->
+    <section class="option" aria-labelledby="h-try">
+      <h2 id="h-try">Try it <span>everything together</span></h2>
+      <p class="desc">A full week of example tasks. Everything works here at once:</p>
+      <ul class="try">
+        <li>Tap the column or bars glyph by sync to switch Day and Week.</li>
+        <li>‹ › move a day or a week. ◉ goes back to today.</li>
+        <li>Tap the date to open the month grid. ‹ › then page months, and a day cell opens that day.</li>
+        <li>Press and hold a row (400 ms) and drag it: reorder, nest, onto another day in Week, or onto a month cell.</li>
+      </ul>
+      <div class="phonebox"><div class="phone" id="p-try"></div></div>
+      <div class="meas" id="s-try"></div>
+      <p class="log" id="tlog" aria-live="polite"></p>
+    </section>
+  </div>
+  <div class="offm" aria-hidden="true" inert><div class="phone" id="p-now"></div></div>
+</div>
+
+<script>
+window.__errs = [];
+window.onerror = (m, s, l, c) => { window.__errs.push(`${m} @${l}:${c}`); };
+(() => {
+  /* ---------- glyphs (14 × 14 stroke, currentColor) ---------- */
+  const P = {
+    tick: '<path d="M3.5 7.2 6 9.5l4.5-5"/>',
+    chev: '<path d="M5 3.5 8.5 7 5 10.5"/>',
+    caret: '<path d="M4 5.5 7 8.5l3-3"/>',
+    plus: '<path d="M7 2.5v9M2.5 7h9"/>',
+    sync: '<path d="M2.8 6.2A5.4 5.4 0 0 1 12.6 4.6"/><path d="M12.9 2.2v2.6h-2.6"/><path d="M13.2 9.8A5.4 5.4 0 0 1 3.4 11.4"/><path d="M3.1 13.8v-2.6h2.6"/>',
+    today: '<path d="M3 3.2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM2 6h10M5 1.8v2.4M9 1.8v2.4"/><circle cx="7" cy="9.2" r="1.4" fill="currentColor" stroke="none"/>',
+    col1: '<rect x="3.75" y="2" width="6.5" height="10" rx="1.4"/>',
+    col7: '<path stroke-width="1.15" d="M1.6 3.2v7.6M3.4 3.2v7.6M5.2 3.2v7.6M7 3.2v7.6M8.8 3.2v7.6M10.6 3.2v7.6M12.4 3.2v7.6"/>',
+    /* more Day/Week glyph pairs (user asked for options) */
+    cal1: '<path d="M3 3.2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM2 6h10M5 1.8v2.4M9 1.8v2.4"/><rect x="5.6" y="7.6" width="2.8" height="2.8" rx=".6" fill="currentColor" stroke="none"/>',
+    cal7: '<path d="M3 3.2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM2 6h10M5 1.8v2.4M9 1.8v2.4"/><rect x="3.3" y="8" width="7.4" height="2.2" rx=".7" fill="currentColor" stroke="none"/>',
+    strip1: '<rect x="1.4" y="4.1" width="11.2" height="5.8" rx="1.5"/><rect x="5.85" y="5.85" width="2.3" height="2.3" rx=".5" fill="currentColor" stroke="none"/>',
+    strip7: '<rect x="1.4" y="4.1" width="11.2" height="5.8" rx="1.5"/><rect x="3.1" y="5.85" width="7.8" height="2.3" rx=".5" fill="currentColor" stroke="none"/>',
+    dot1: '<circle cx="7" cy="7" r="2.3" fill="currentColor" stroke="none"/>',
+    dot7: '<g fill="currentColor" stroke="none"><circle cx="1.6" cy="7" r=".85"/><circle cx="3.4" cy="7" r=".85"/><circle cx="5.2" cy="7" r=".85"/><circle cx="7" cy="7" r=".85"/><circle cx="8.8" cy="7" r=".85"/><circle cx="10.6" cy="7" r=".85"/><circle cx="12.4" cy="7" r=".85"/></g>',
+    tbl1: '<rect x="2" y="2.5" width="10" height="9" rx="1.5"/><path d="M2 5.5h10"/>',
+    tbl7: '<rect x="1.5" y="2.5" width="11" height="9" rx="1.5"/><path d="M1.5 5.5h11"/><path stroke-width=".9" d="M3.07 5.5v6M4.64 5.5v6M6.21 5.5v6M7.79 5.5v6M9.36 5.5v6M10.93 5.5v6"/>',
+    list1: '<path d="M5.8 3.5h6M5.8 7h6M5.8 10.5h6"/><circle cx="2.9" cy="3.5" r="1" fill="currentColor" stroke="none"/><circle cx="2.9" cy="7" r="1" fill="currentColor" stroke="none"/><circle cx="2.9" cy="10.5" r="1" fill="currentColor" stroke="none"/>',
+    stack7: '<rect x="2" y="1.7" width="10" height="2.7" rx=".9"/><rect x="2" y="5.65" width="10" height="2.7" rx=".9"/><rect x="2" y="9.6" width="10" height="2.7" rx=".9"/>',
+    page1: '<path d="M4.5 1.8h5a1 1 0 0 1 1 1v8.4a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V2.8a1 1 0 0 1 1-1z"/>',
+    page7: '<path d="M1.5 3.5h2.2v7H1.5zM5.9 3.5h2.2v7H5.9zM10.3 3.5h2.2v7h-2.2z" /><path stroke-width="1.1" d="M4.8 4.5v5M9.2 4.5v5"/>',
+  };
+  /* Day/Week glyph pairs, all in S-B1's ring style */
+  const GLY = {
+    cols: { d: "col1", w: "col7", name: "Columns" },
+    cal: { d: "cal1", w: "cal7", name: "Calendar page" },
+    strip: { d: "strip1", w: "strip7", name: "Week strip" },
+    dots: { d: "dot1", w: "dot7", name: "Dots" },
+    table: { d: "tbl1", w: "tbl7", name: "Table" },
+    list: { d: "list1", w: "stack7", name: "List / cards" },
+    pages: { d: "page1", w: "page7", name: "Page / pages" },
+  };
+  const svg = (k, vb = 14) => `<svg viewBox="0 0 ${vb} ${vb}" aria-hidden="true">${P[k]}</svg>`;
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const check = (s) => `<span class="check" data-s="${s}">${s === "done" ? svg("tick") : ""}</span>`;
+
+  /* ---------- dates: offsets from today, Tue 22 Dec 2026 ---------- */
+  const DAY = 864e5, BASE = Date.UTC(2026, 11, 22);
+  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], DOWL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MONL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const dt = (o) => new Date(BASE + o * DAY);
+  const offOf = (y, m, d) => Math.round((Date.UTC(y, m, d) - BASE) / DAY);
+  const monday = (o) => o - ((dt(o).getUTCDay() + 6) % 7);
+  const monthOf = (o) => ({ y: dt(o).getUTCFullYear(), m: dt(o).getUTCMonth() });
+  const yr = (o) => { const y = dt(o).getUTCFullYear(); return y !== 2026 ? ` ${y}` : ""; };
+  const short = (o) => { const d = dt(o); return `${DOW[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+  const full = (o) => { const d = dt(o); return `${DOWL[d.getUTCDay()]} ${d.getUTCDate()} ${MONL[d.getUTCMonth()]}${yr(o)}`; };
+  const rel = (o) => (o === 0 ? "Today" : o === -1 ? "Yesterday" : o === 1 ? "Tomorrow" : null);
+  const dayName = (o) => (rel(o) ? rel(o).toLowerCase() : short(o));
+  const weekRange = (o) => { const s = dt(monday(o)), e = dt(monday(o) + 6); return s.getUTCMonth() === e.getUTCMonth() ? `${s.getUTCDate()} – ${e.getUTCDate()} ${MON[e.getUTCMonth()]}` : `${s.getUTCDate()} ${MON[s.getUTCMonth()]} – ${e.getUTCDate()} ${MON[e.getUTCMonth()]}`; };
+  const isoWeek = (o) => { const th = monday(o) + 3, y = dt(th).getUTCFullYear(); return 1 + Math.round((monday(th) - monday(offOf(y, 0, 4))) / 7); };
+
+  const root = document.documentElement;
+  const reduced = () => root.classList.contains("reduced") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const LONG_MS = 400, THUMB_R = 24, READ_GAP = 32, LINE_EXT = 4;
+  const G = { debug: false, label: true, glyph: "cal" };
+
+  /* ---------- seeds ---------- */
+  const mk = (id, title, day, x = {}) => ({ id, title, day, s: "todo", p: 0, ...x });
+  const POOL = ["Reply to the landlord", "Renew passport photos", "Back up the laptop", "Order printer ink", "Fix the bike light", "Sort the receipts", "Email the school", "Book the car service", "Pick up dry cleaning", "Return the parcel", "Plan the weekend", "Read chapter 4", "Clean the fridge", "Update the budget", "Text Pau about Sunday", "Buy batteries", "Check the boiler", "Water the balcony", "Charge the camera", "Archive old photos"];
+  const SEED = {
+    day: () => [mk("A", "A · Buy milk", 0, { p: 2 }), mk("B", "B · Call mum", 0, { p: 1 }), mk("C", "C · Pay the electricity bill", 0), mk("D", "D · Water the plants", 0),
+      mk("T", "Call the dentist about the appointment", 0, { p: 3 }), mk("T1", "Find the insurance card", 0, { parent: "T" }), mk("T2", "Check the calendar", 0, { parent: "T" }), mk("E", "Book the haircut", 0, { s: "done" })],
+    week: () => [mk("M", "M · Return the library books", -1, { p: 1 }), mk("R", "Review the calendar spec", 0, { s: "doing", p: 3 }), mk("P", "P · Wrap the presents", 2, { p: 2 }), mk("Q", "Q · Pick up the turkey", 2, { p: 1 }), mk("F", "Christmas lunch at grandma's", 3), mk("S", "Long walk on the beach", 4)],
+    edge: () => Array.from({ length: 40 }, (_, i) => mk("n" + (i + 1), `${i + 1}. ${POOL[i % POOL.length]}`, 0)),
+    all: () => [...SEED.day(), mk("G1", "Wrap the last gifts", 0, { s: "doing" }), mk("G2", "Sweep the terrace", 0, { s: "done" }), mk("G3", "Charge the camera", 0, { s: "done" }),
+      ...Array.from({ length: 8 }, (_, i) => mk("x" + i, POOL[i], 0)), ...SEED.week().filter((t) => t.id !== "R"), mk("Z", "Year review notes", 8, { p: 2 }), mk("Y", "Dentist check-up", offOf(2027, 1, 5))],
+  };
+
+  /* ---------- configs: the combined design, and the shipped one as reference ---------- */
+  const HCFG = {
+    now: { today: "pill", sw: "tabs", ladder: false, t48: false },
+    C: { today: "icon", sw: "sv", ladder: true, t48: true, num: true },
+  };
+  const DCFG = {
+    now: { read: "finger", card: "full", hint: "tab" },
+    C: { read: "snap", clear: READ_GAP, card: "card", hint: "inrow", glide: true, above: 40, label: true },
+  };
+  const STATES = [
+    ["dayToday", "Day · today", { view: "day", shown: 0 }],
+    ["dayAway", "Day · Wed 30 Dec", { view: "day", shown: 8 }],
+    ["dayYear", "Day · 5 Feb 2027", { view: "day", shown: offOf(2027, 1, 5) }],
+    ["weekThis", "Week · this week", { view: "week", shown: 0 }],
+    ["weekCross", "Week · 28 Dec – 3 Jan", { view: "week", shown: 7 }],
+    ["gridDec", "Grid open · Dec", { view: "day", shown: 0, open: true, gm: { y: 2026, m: 11 } }],
+    ["gridFeb", "Grid paged · Feb 2027", { view: "day", shown: 0, open: true, gm: { y: 2027, m: 1 } }],
+    ["weekGridFeb", "Week + grid · Feb 2027", { view: "week", shown: 0, open: true, gm: { y: 2027, m: 1 } }],
+  ];
+
+  /* ---------- geometry ---------- */
+  const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  const isect = (a, b) => { const l = Math.max(a.left, b.left), t = Math.max(a.top, b.top), r = Math.min(a.right, b.right), bo = Math.min(a.bottom, b.bottom); return r - l > 0.5 && bo - t > 0.5 ? { left: l, top: t, right: r, bottom: bo, width: r - l, height: bo - t } : null; };
+  const circleHit = (cx, cy, rad, r) => { const nx = Math.max(r.left, Math.min(cx, r.right)), ny = Math.max(r.top, Math.min(cy, r.bottom)); return (nx - cx) ** 2 + (ny - cy) ** 2 < rad * rad - 0.5; };
+
+  class Phone {
+    constructor(el, cfg, seed, o = {}) {
+      this.el = el; this.key = cfg; this.h = HCFG[cfg]; this.dc = DCFG[cfg]; this.statsEl = o.stats || null; this.logEl = o.log || null;
+      this.stats = { frames: 0, ind: 0, viol: 0, hidden: 0, below: 0 };
+      this.load(seed, o.m); this.build(); this.render();
+    }
+    load(seed, m) { this.seed = seed; this.tasks = SEED[seed](); this.m = { view: "day", shown: 0, open: false, gm: { y: 2026, m: 11 }, ...(m || {}) }; this.drag = null; this.g = null; }
+    by(id) { return this.tasks.find((t) => t.id === id); }
+    kids(id) { return this.tasks.filter((t) => t.parent === id); }
+    rowsFor(D) { const out = []; for (const t of this.tasks.filter((t) => !t.parent && t.day === D)) { out.push({ t, depth: 0 }); for (const c of this.kids(t.id)) out.push({ t: c, depth: 1 }); } return out; }
+    remFor(D) { return this.rowsFor(D).filter((r) => !this.drag.block.includes(r.t.id)); }
+    openCount(D) { return this.rowsFor(D).filter((r) => r.t.s !== "done").length; }
+    weekDays() { const s = monday(this.m.shown); return [0, 1, 2, 3, 4, 5, 6].map((k) => s + k); }
+    log(msg) { if (this.logEl) this.logEl.textContent = msg; }
+
+    /* ---- build ---- */
+    build() {
+      const h = this.h, nav = (d) => `<button class="navb ${d}" aria-label="${d === "l" ? "Previous day" : "Next day"}">${svg("chev")}</button>`;
+      const today = h.today === "icon" ? `<button class="go0 ticon" aria-label="Go to today">${svg("today")}</button>` : '<button class="go0 tpill">Today</button>';
+      const tabs = '<div class="vtabs" role="tablist" aria-label="View"><button role="tab" data-v="day" aria-label="Day view">Day</button><span class="sep" aria-hidden="true">·</span><button role="tab" data-v="week" aria-label="Week view">Week</button></div>';
+      const g = GLY[G.glyph];
+      const sw = `<div class="sv" role="tablist" aria-label="View"><button role="tab" data-v="day" aria-label="Day view">${svg(g.d)}</button><button role="tab" data-v="week" aria-label="Week view">${svg(g.w)}</button></div>`;
+      /* Today sits just left of ‹ (user, prototype review): ◉ ‹ › */
+      const navg = today + nav("l") + nav("r");
+      this.el.classList.toggle("t48", h.t48);
+      this.el.innerHTML = `
+        <div class="status-bar"><span>9:41</span><span>5G ▮▮▮</span></div>
+        <div class="head"><div class="r0"><span class="ctx"></span>${h.sw === "sv" ? sw : ""}<button class="syncg" aria-label="Synced. Sync settings">${svg("sync", 16)}</button></div>
+          <div class="r1"><button class="dateb" aria-expanded="false"><span class="lbl"></span><span class="car">${svg("caret")}</span></button><div class="navg">${navg}</div></div>
+          <div class="r2">${h.sw === "tabs" ? tabs : ""}<div class="counts"></div></div></div>
+        <div class="monthp"><div class="mpi"><div class="mpc"><div class="mgw"></div></div></div></div>
+        <div class="scroll"><div class="pane"></div></div>
+        <div class="entry"><span class="plus">${svg("plus")}</span><input placeholder="New task" aria-label="New task" id="new-${this.el.id}"></div>
+        <div class="gesture"></div><div class="nhint ${this.dc.hint === "tab" ? "tab" : "inrow"}"></div><div class="ov"></div><div class="badge" hidden></div>`;
+      const $ = (s) => this.el.querySelector(s);
+      this.head = $(".head"); this.pane = $(".pane"); this.scroll = $(".scroll"); this.mp = $(".monthp"); this.mpc = $(".mpc"); this.hintEl = $(".nhint"); this.ov = $(".ov"); this.badgeEl = $(".badge");
+      if (this.dc.label) $(".counts").setAttribute("aria-live", "polite");
+      this.el.addEventListener("click", (e) => this.onClick(e));
+      this.gestures();
+    }
+    onClick(e) {
+      if (this.drag) return;
+      const q = (s) => e.target.closest(s); let b;
+      if ((b = q("[data-v]"))) this.setView(b.dataset.v);
+      else if (q(".dateb")) { this.m.open = !this.m.open; if (this.m.open) this.m.gm = monthOf(this.m.shown); this.render(); this.log(`Month grid ${this.m.open ? "open" : "closed"}. TalkBack on the date: “${this.el.querySelector(".dateb").getAttribute("aria-label")}”.`); }
+      else if ((b = q(".navb"))) { this.go(b.classList.contains("l") ? -1 : 1); this.log(`${b.getAttribute("aria-label")}. Date: “${this.el.querySelector(".dateb").getAttribute("aria-label")}”.`); }
+      else if (q(".go0")) { this.m.shown = 0; this.m.gm = monthOf(0); this.render(); this.log("TalkBack: “Go to today, button”. Back to today; the Today button is gone."); }
+      else if ((b = q(".mc"))) { this.m.shown = +b.dataset.day; this.m.open = false; this.render(); }
+      else return;
+      if (this.onChange) this.onChange();
+    }
+    setView(v) {
+      if (v === this.m.view) return;
+      this.m.view = v; this.render(); this.scroll.scrollTop = 0;
+      if (!reduced()) this.pane.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+      this.log(`${v === "week" ? "Week" : "Day"} view. TalkBack: “${v === "week" ? "Week view" : "Day view"}, selected, tab”.`);
+    }
+    go(dir) {
+      const m = this.m;
+      if (m.open) { let mo = m.gm.m + dir, y = m.gm.y; if (mo < 0) { mo = 11; y--; } if (mo > 11) { mo = 0; y++; } m.gm = { y, m: mo }; }
+      else m.shown += m.view === "week" ? 7 * dir : dir;
+      this.render();
+    }
+
+    /* ---- render ---- */
+    render() {
+      const m = this.m;
+      this.renderHead();
+      this.mp.classList.toggle("on", m.open);
+      this.mp.querySelector(".mgw").innerHTML = `<div class="mg-title">${MONL[m.gm.m]} ${m.gm.y}</div>` + this.gridHTML(m.gm.y, m.gm.m, m.shown);
+      this.pane.innerHTML = this.paneHTML();
+      this.el.querySelector(".entry input").placeholder = m.view === "day" && m.shown === 0 ? "New task" : `New task · ${short(m.shown).replace(/ \w+$/, "")}`;
+      if (m.view === "week") { const pad = this.pane.querySelector(".wkpad"), secs = this.pane.querySelectorAll(".sec"); if (pad) pad.style.height = Math.max(0, (this.scroll.clientHeight || 400) - secs[secs.length - 1].offsetHeight - 24) + "px"; }
+    }
+    renderHead() {
+      const m = this.m, h = this.h, wk = m.view === "week", D = m.shown, d = dt(D), el = this.el;
+      let ctx, forms, spoken;
+      if (wk) {
+        const mo = monday(D), y0 = dt(mo).getUTCFullYear(), y1 = dt(mo + 6).getUTCFullYear();
+        const place = mo === monday(0) ? "This week" : mo === monday(0) + 7 ? "Next week" : mo === monday(0) - 7 ? "Last week" : `Week ${isoWeek(D)}`;
+        const years = y0 === 2026 && y1 === 2026 ? "" : y0 === y1 ? `${y1}` : `${y0}–${String(y1).slice(2)}`;
+        ctx = place + (years ? ` · ${years}` : "");
+        const lab = weekRange(D); forms = [{ l: lab }]; spoken = `${ctx}, ${full(mo)} to ${full(mo + 6)}`;
+        if (h.ladder && lab.includes(" – ")) forms.push({ l: lab.replace(" – ", "–") });
+      } else {
+        const wd = DOWL[d.getUTCDay()], y = d.getUTCFullYear(), dd = d.getUTCDate(), mi = d.getUTCMonth(), ys = y !== 2026 ? ` ${y}` : "";
+        ctx = rel(D) ? `${rel(D)} · ${wd}` : wd; spoken = `${ctx}, ${full(D)}`;
+        forms = [{ l: `${dd} ${MONL[mi]}${ys}` }];
+        if (h.ladder) { forms.push({ l: `${dd} ${MON[mi]}${ys}` }); if (ys) forms.push({ l: `${dd} ${MON[mi]}`, c: `${ctx} · ${y}` }); }
+      }
+      if (h.ladder) { const last = forms[forms.length - 1]; forms.push({ ...last, f: 0.92 }, { ...last, f: 0.85 }); }
+      /* H-B's last step for weeks: a numeric range ("28/12 – 3/1"), full size, then 85 %, then unspaced at 85 %; TalkBack still hears the full range */
+      if (h.num && wk) { const a = dt(monday(D)), b = dt(monday(D) + 6), nr = `${a.getUTCDate()}/${a.getUTCMonth() + 1} – ${b.getUTCDate()}/${b.getUTCMonth() + 1}`; forms.push({ l: nr }, { l: nr, f: 0.85 }, { l: nr.replace(" – ", "–"), f: 0.85 }); }
+      const away = wk ? monday(D) !== monday(0) : D !== 0, gAway = m.open && (m.gm.y !== 2026 || m.gm.m !== 11);
+      const go0 = el.querySelector(".go0"), was = go0.hidden;
+      go0.hidden = !(away || gAway);
+      if (was && !go0.hidden && !reduced()) go0.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+      const db = el.querySelector(".dateb"), lbl = db.querySelector(".lbl"), ctxEl = el.querySelector(".ctx");
+      db.setAttribute("aria-expanded", String(m.open)); db.setAttribute("aria-label", `${spoken}. ${m.open ? "Hide month" : "Show month"}`);
+      const unit = m.open ? "month" : wk ? "week" : "day";
+      el.querySelectorAll(".head .navb.l").forEach((b) => b.setAttribute("aria-label", `Previous ${unit}`));
+      el.querySelectorAll(".head .navb.r").forEach((b) => b.setAttribute("aria-label", `Next ${unit}`));
+      el.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.v === m.view)));
+      const c = el.querySelector(".counts"); c.classList.remove("landing"); c.innerHTML = this.countsHTML();
+      this.form = 0;
+      for (let i = 0; i < forms.length; i++) {
+        const f = forms[i]; ctxEl.textContent = f.c || ctx; lbl.textContent = f.l; this.head.style.setProperty("--fit", f.f || 1); this.form = i;
+        if (!h.ladder || this.fits()) break;
+      }
+      if (this.drag) this.pinLabel();
+    }
+    fits() {
+      const r1 = this.el.querySelector(".r1"), db = this.el.querySelector(".dateb"), ng = this.el.querySelector(".r1 .navg"), r0 = this.el.querySelector(".r0");
+      if (!r1.offsetWidth) return true;
+      if (ng.offsetWidth > 0 && ng.offsetTop > db.offsetTop + 4) return false;
+      if (db.getBoundingClientRect().right > r1.getBoundingClientRect().right + 0.5) return false;
+      return r0.offsetHeight <= 49;
+    }
+    countsHTML() {
+      const days = this.m.view === "week" ? this.weekDays() : [this.m.shown], all = days.flatMap((D) => this.rowsFor(D).map((r) => r.t)), n = (s) => all.filter((t) => t.s === s).length;
+      return `<span>${n("todo")} open · ${n("doing")} in progress ·</span><button class="dn" aria-pressed="true" aria-label="Show completed tasks">${n("done")} done</button>`;
+    }
+    rowHTML(r, D) {
+      const t = r.t, ks = this.kids(t.id);
+      const prog = r.depth === 0 && ks.length ? `<span class="prog">${ks.filter((k) => k.s === "done").length}/${ks.length}</span>` : "";
+      const tag = t.s === "doing" ? '<span class="tag doing">In progress</span>' : "";
+      return `<div class="rw" data-id="${t.id}" data-day="${D}"><div class="row${r.depth ? " sub" : ""}${t.s === "done" ? " done" : ""}"><span class="hit">${check(t.s)}</span>${r.depth ? "" : `<span class="pd" data-p="${t.p}"></span>`}<div class="body"><span class="title">${esc(t.title)}</span>${tag}</div><div class="tail">${prog}</div></div></div>`;
+    }
+    paneHTML() {
+      const m = this.m;
+      if (m.view === "day") { const D = m.shown, rows = this.rowsFor(D).map((r) => this.rowHTML(r, D)).join(""); return `<div class="list"><div class="sec" data-day="${D}"><div class="rows">${rows}</div></div></div>`; }
+      return this.weekDays().map((D) => {
+        const d = dt(D), n = this.openCount(D);
+        return `<div class="sec wsec" data-day="${D}"><div class="dh" role="heading" aria-level="3" aria-label="${full(D)}${D === 0 ? ", today" : ""}, ${n} unfinished"><span>${DOWL[d.getUTCDay()]}</span><span class="dd">${d.getUTCDate()} ${MON[d.getUTCMonth()]}</span>${D === 0 ? '<span class="tmark">Today</span>' : ""}<span class="cnt">${n ? n + " open" : ""}</span></div><div class="list"><div class="rows">${this.rowsFor(D).map((r) => this.rowHTML(r, D)).join("")}</div><div class="addrow" aria-label="Add a task to ${full(D)}">${svg("plus")}Add to ${DOW[d.getUTCDay()]}</div></div></div>`;
+      }).join("") + '<div class="wkpad"></div>';
+    }
+    gridHTML(y, mo, sel) {
+      const first = offOf(y, mo, 1), last = offOf(y, mo + 1, 0);
+      let h = '<div class="mg">' + ["M", "T", "W", "T", "F", "S", "S"].map((c) => `<span class="wi" aria-hidden="true">${c}</span>`).join("");
+      for (let D = monday(first); D <= monday(last) + 6; D++) {
+        const d = dt(D), n = this.openCount(D), k = n === 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : 3;
+        h += `<button class="mc${d.getUTCMonth() !== mo ? " out" : ""}${D === 0 ? " today" : ""}${D === sel ? " sel" : ""}" data-day="${D}" aria-label="${full(D)}${n ? `, ${n} unfinished` : ""}"><span class="n">${d.getUTCDate()}</span><span class="c">${"<i></i>".repeat(k)}</span></button>`;
+      }
+      return h + "</div>";
+    }
+
+    /* ---- header measurement (AC-1/2/13) ---- */
+    measure() {
+      const head = this.head, lbl = head.querySelector(".lbl"), L = lbl.getBoundingClientRect(), r1 = head.querySelector(".r1").getBoundingClientRect(), hr = head.getBoundingClientRect();
+      const ctrls = [...head.querySelectorAll("button")].filter((b) => !b.hidden && b.offsetWidth > 0);
+      const name = (b) => b.getAttribute("aria-label") || b.textContent.trim();
+      const issues = [];
+      if (L.right > r1.right + 0.5 || lbl.scrollWidth > lbl.clientWidth + 1) issues.push("date clipped");
+      const over = ctrls.filter((b) => !b.classList.contains("dateb") && isect(b.getBoundingClientRect(), L)).map(name);
+      if (over.length) issues.push("overlaps " + over.join(", "));
+      const small = ctrls.filter((b) => { const r = b.getBoundingClientRect(); return r.width < 47.5 || r.height < 47.5; }).map((b) => name(b).replace(/\..*/, ""));
+      if (small.length) issues.push("< 48 dp: " + [...new Set(small)].join(", "));
+      const sw = head.querySelector(".sv, .vtabs"); if (sw) { const s = sw.getBoundingClientRect(); if (s.width < 40 || s.right > hr.right + 0.5) issues.push("switch cut"); }
+      const cx = head.querySelector(".ctx"); if (cx.offsetHeight > 30 * (root.classList.contains("large") ? 1.5 : 1) || cx.scrollWidth > cx.clientWidth + 1) issues.push("context wraps");
+      return { h: Math.round(hr.height * 10) / 10, issues, label: lbl.textContent, ctx: cx.textContent, fit: +getComputedStyle(head).getPropertyValue("--fit") || 1 };
+    }
+    measureAt(st) { const save = this.m; this.m = { view: "day", shown: 0, open: false, gm: { y: 2026, m: 11 }, ...st }; this.renderHead(); const r = this.measure(); this.m = save; return r; }
+
+    /* ---- drag: gestures ---- */
+    gestures() {
+      const L = this.pane;
+      L.addEventListener("contextmenu", (e) => e.preventDefault());
+      L.addEventListener("touchmove", (e) => { if (this.drag) e.preventDefault(); }, { passive: false });
+      L.addEventListener("pointerdown", (e) => {
+        const rw = e.target.closest(".rw"); if (!rw || this.g || this.drag) return;
+        this.g = { id: rw.dataset.id, day: +rw.dataset.day, rw, x: e.clientX, y: e.clientY, pid: e.pointerId, moved: false };
+        try { L.setPointerCapture(e.pointerId); } catch {}
+        this.g.timer = setTimeout(() => this.lift(e), LONG_MS);
+      });
+      L.addEventListener("pointermove", (e) => {
+        const g = this.g; if (!g || e.pointerId !== g.pid) return;
+        if (this.drag) { this.drag.x = e.clientX; this.drag.y = e.clientY; this.update(); return; }
+        if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 8) { g.moved = true; clearTimeout(g.timer); }
+      });
+      const up = (e, cancel) => { const g = this.g; if (!g || e.pointerId !== g.pid) return; clearTimeout(g.timer); if (this.drag) this.drop(cancel); this.g = null; };
+      L.addEventListener("pointerup", (e) => up(e, false));
+      L.addEventListener("pointercancel", (e) => up(e, true));
+    }
+    origin() { const r = this.el.getBoundingClientRect(); return { x: r.left + this.el.clientLeft, y: r.top + this.el.clientTop, w: this.el.clientWidth, h: this.el.clientHeight }; }
+    canNest(t, p) { if (!p || p.id === t.id || p.parent) return false; if (t.parent === p.id) return true; return this.kids(t.id).length === 0 && p.s !== "done"; }
+    lift(e) {
+      const g = this.g; if (!g || g.moved) return;
+      const D = g.day, rows = this.rowsFor(D), i0 = rows.findIndex((r) => r.t.id === g.id); if (i0 < 0) return;
+      const r0 = rows[i0], block = [r0.t.id];
+      if (r0.depth === 0) for (let k = i0 + 1; k < rows.length && rows[k].depth === 1; k++) block.push(rows[k].t.id);
+      const dc = this.dc, t = r0.t, n = block.length - 1, rr = g.rw.getBoundingClientRect(), o = this.origin();
+      const fl = document.createElement("div");
+      if (dc.card === "full") { fl.className = "float full"; fl.innerHTML = rows.slice(i0, i0 + block.length).map((r) => this.rowHTML(r, D)).join(""); fl.style.width = rr.width + "px"; }
+      else { fl.className = "float card"; fl.style.width = rr.width - 16 + "px"; fl.innerHTML = `<div class="row"><span class="hit">${check(t.s)}</span><span class="pd" data-p="${t.p}"></span><div class="body"><span class="title one">${esc(t.title)}</span></div>${n ? `<span class="more">+${n} subtask${n > 1 ? "s" : ""}</span>` : ""}</div>`; }
+      this.el.appendChild(fl);
+      this.pane.querySelectorAll(".rw").forEach((x) => { if (block.includes(x.dataset.id)) x.classList.add("dim"); });
+      const fr = fl.getBoundingClientRect();
+      this.drag = { id: g.id, block, from: D, x: e.clientX, y: g.y, grabDy: g.y - rr.top, fl, t0: performance.now(), start: { x: rr.left - o.x + (dc.card === "card" ? (rr.width - fr.width) / 2 : 0), y: rr.top - o.y }, listLeft: rr.left - o.x, target: null, key: "null", marks: [], ready: !dc.glide || reduced(), sawMore: n && dc.card !== "full" ? false : null };
+      if (!reduced() && dc.card === "full") fl.animate([{ transform: "scale(1)" }, { transform: "scale(1.02)" }, { transform: "scale(1)" }], { duration: 180 });
+      if (!G.inPlay) this.stats = { frames: 0, ind: 0, viol: 0, hidden: 0, below: 0 };
+      this.badgeEl.hidden = !G.debug;
+      const r2 = this.el.querySelector(".r2"); r2.style.minHeight = r2.offsetHeight + "px";
+      this.update(); this.pinLabel(); this.loop();
+    }
+    update() { if (!this.drag) return; this.hit(); this.place(); }
+    loop() {
+      const d = this.drag; if (!d) return;
+      const sr = this.scroll.getBoundingClientRect(); let v = 0;
+      if (d.y < sr.top + 44 && d.y >= sr.top - 6) v = -Math.ceil((sr.top + 44 - d.y) / 6);
+      else if (d.y > sr.bottom - 44 && d.y < sr.bottom + 70) v = Math.ceil(Math.min(d.y - sr.bottom + 44, 80) / 6);
+      if (v) this.scroll.scrollTop += v;
+      this.hit();
+      this.place(); this.check(); this.overlay();
+      d.raf = requestAnimationFrame(() => this.loop());
+    }
+    slots() {
+      const out = [], R = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+      for (const sec of this.pane.querySelectorAll(".sec")) {
+        const D = +sec.dataset.day, hd = sec.querySelector(".dh"), rowsEl = sec.querySelector(".rows"), add = sec.querySelector(".addrow");
+        if (hd) out.push({ type: "head", day: D, ...R(hd) });
+        this.remFor(D).forEach((r, idx) => { const el = rowsEl.querySelector(`.rw[data-id="${r.t.id}"]`); if (el) out.push({ type: "row", day: D, r, idx, depth: r.depth, ...R(el) }); });
+        if (add) out.push({ type: "add", day: D, ...R(add) });
+      }
+      return out;
+    }
+    /* half: D-A's rule for the gap after an expanded parent's last subtask (upper half of the next slot nests, lower half is top-level);
+       undefined keeps the shipped x > 56 dp rule (Now reference) */
+    gapAt(D, i, cx, skip, half) {
+      const rem = this.remFor(D), t = this.by(this.drag.id), prev = rem[i - 1], next = rem[i];
+      let tg;
+      if (next && next.depth === 1) {
+        if (this.canNest(t, this.by(next.t.parent))) tg = { depth: 1, parent: next.t.parent };
+        else if (skip) { while (i < rem.length && rem[i].depth === 1) i++; tg = { depth: 0, parent: null }; }
+        else return null;
+      } else if (prev && prev.depth === 1 && (half === undefined ? cx > 56 : half) && this.canNest(t, this.by(prev.t.parent))) tg = { depth: 1, parent: prev.t.parent };
+      else tg = { depth: 0, parent: null };
+      return { kind: "gap", day: D, i, ...tg, after: rem[i - 1] ? rem[i - 1].t.id : null, before: rem[i] ? rem[i].t.id : null };
+    }
+    /* Shipped rules (Now reference): the target is read under the finger */
+    hitPoint(x, y, sr) {
+      if (this.m.open) {
+        const box = this.mpc.getBoundingClientRect();
+        if (inside(box, x, y)) { const c = [...this.mpc.querySelectorAll(".mc")].find((c) => inside(c.getBoundingClientRect(), x, y)); return c ? { kind: "cell", day: +c.dataset.day } : null; }
+      }
+      if (y < sr.top - 6 || y > sr.bottom + 70) return null;
+      const S = this.slots(); if (!S.length) return null;
+      let D = null, best = 1e9;
+      for (const dd of new Set(S.map((s) => s.day))) { const ss = S.filter((s) => s.day === dd), top = Math.min(...ss.map((s) => s.top)), bot = Math.max(...ss.map((s) => s.bottom)); const dist = y < top ? top - y : y > bot ? y - bot : 0; if (dist < best) { best = dist; D = dd; } }
+      const ss = S.filter((s) => s.day === D);
+      if (ss.some((s) => s.type !== "row" && s.top <= y && y <= s.bottom)) return { kind: "end", day: D };
+      const rows = ss.filter((s) => s.type === "row"); if (!rows.length) return { kind: "end", day: D };
+      const t = this.by(this.drag.id);
+      for (const s of rows) { const h = s.bottom - s.top; if (s.depth === 0 && y > s.top + h * 0.2 && y < s.top + h * 0.8 && x - s.left > (s.right - s.left) * 0.55 && this.canNest(t, s.r.t)) return { kind: "child", day: D, parent: s.r.t.id }; }
+      let i = 0; while (i < rows.length && rows[i].top + (rows[i].bottom - rows[i].top) / 2 < y) i++;
+      return this.gapAt(D, i, x - rows[0].left, true);
+    }
+    /* D-A snap rules: the target is whatever sits directly above the reading line v (just above the thumb), so it is never below it */
+    hitSnap(x, v, sr) {
+      /* month cells: only while the reading line is inside the grid card, or within 24 dp below it */
+      if (this.m.open && this.overGrid(x, v)) {
+        const above = [...this.mpc.querySelectorAll(".mc")].map((c) => ({ c, r: c.getBoundingClientRect() })).filter((o) => o.r.bottom <= v);
+        if (!above.length) return null;
+        const yb = Math.max(...above.map((o) => o.r.bottom)), hit = above.find((o) => Math.abs(o.r.bottom - yb) < 1 && x >= o.r.left && x < o.r.right);
+        return hit ? { kind: "cell", day: +hit.c.dataset.day } : null;
+      }
+      if (v < sr.top + 2) return null;
+      /* a slot counts as passed only when a line drawn at its bottom (dot included, LINE_EXT) still ends at or above the reading line */
+      const ve = v - LINE_EXT;
+      const S = this.slots().filter((s) => s.bottom > sr.top + 4); if (!S.length) return null;
+      let ei = -1; S.forEach((s, k) => { if (s.bottom <= ve) ei = k; });
+      if (ei < 0) { const f = S[0]; return f.type === "row" && f.top <= ve && f.top >= sr.top - 1 ? this.gapAt(f.day, f.idx, x - f.left, false, false) : null; }
+      const E = S[ei], N = S[ei + 1], t = this.by(this.drag.id);
+      const nTop = N ? N.top : E.bottom, nH = N ? N.bottom - N.top : 52;
+      const frac = Math.max(0, (v - nTop) / nH), on = frac < 0.6 && E.top >= sr.top - 1, upper = frac < 0.5;
+      if (E.type === "row") {
+        if (on && E.depth === 0 && x - E.left > (E.right - E.left) * 0.55 && this.canNest(t, E.r.t)) return { kind: "child", day: E.day, parent: E.r.t.id };
+        return this.gapAt(E.day, E.idx + 1, x - E.left, false, upper);
+      }
+      if (E.type === "head") { if (on || !N || N.type !== "row" || N.day !== E.day) return { kind: "end", day: E.day }; return this.gapAt(E.day, 0, x - N.left, false, false); }
+      const n = this.remFor(E.day).length; if (!n) return { kind: "end", day: E.day };
+      return S.some((s) => s.type === "row" && s.day === E.day && s.idx === n - 1) ? this.gapAt(E.day, n, 0, false, false) : null;
+    }
+    overGrid(x, v) { const b = this.mpc.getBoundingClientRect(); return b.height > 0 && x >= b.left && x <= b.right && v >= b.top && v <= b.bottom + 24; }
+    indBottom(tg) {
+      if (tg.kind === "gap") return this.lineY(tg) + LINE_EXT;
+      if (tg.kind === "cell") return this.mpc.querySelector(`.mc[data-day="${tg.day}"]`).getBoundingClientRect().bottom;
+      const sec = this.pane.querySelector(`.sec[data-day="${tg.day}"]`);
+      return (tg.kind === "child" ? sec.querySelector(`.rw[data-id="${tg.parent}"]`) : sec.querySelector(".dh")).getBoundingClientRect().bottom;
+    }
+    hit() {
+      const d = this.drag, at = (dy) => this.hitAt(d.y + dy);
+      let tg = at(0), key = JSON.stringify(tg);
+      /* 3 dp of one-way hysteresis: a finger holding still on a boundary never flickers; only the higher target is kept */
+      if (key !== d.key && d.key !== "null" && this.dc.read !== "finger" && JSON.stringify(at(-3)) === d.key) return;
+      if (key === d.key) return;
+      d.key = key; d.target = tg; this.draw(); this.pinLabel();
+    }
+    hitAt(y) {
+      const d = this.drag, dc = this.dc, sr = this.scroll.getBoundingClientRect(), pr = this.el.getBoundingClientRect();
+      let tg = null;
+      if (d.x >= pr.left && d.x <= pr.right) tg = dc.read === "snap" ? this.hitSnap(d.x, y - dc.clear, sr) : this.hitPoint(d.x, y, sr);
+      const t = this.by(d.id);
+      if (tg && ((t.s === "done" && tg.day !== d.from) || (tg.kind === "cell" && tg.day === d.from))) tg = null;
+      if (tg && dc.read !== "finger" && !this.indVisible(tg, sr)) tg = null;
+      if (tg && dc.read === "snap" && this.indBottom(tg) > y - dc.clear + 0.5) tg = null;
+      return tg;
+    }
+    /* Only show a target whose indicator is on screen (never under the header or below the fold) */
+    indVisible(tg, sr) {
+      if (tg.kind === "cell") return true;
+      if (tg.kind === "gap") { const y = this.lineY(tg); return y >= sr.top + 2 && y <= sr.bottom - 2; }
+      const sec = this.pane.querySelector(`.sec[data-day="${tg.day}"]`), el = tg.kind === "child" ? sec.querySelector(`.rw[data-id="${tg.parent}"]`) : sec.querySelector(".dh");
+      const r = el.getBoundingClientRect(); return r.bottom > sr.top + 4 && r.top < sr.bottom - 4;
+    }
+    landText(tg) {
+      const d = this.drag; if (!tg || !d.ready) return "Release: no change";
+      if (tg.kind === "cell") { const x = dt(tg.day); return `→ ${x.getUTCDate()} ${MONL[x.getUTCMonth()]}${yr(tg.day)}`; }
+      if (tg.kind === "child") return `→ Subtask of ${this.by(tg.parent).title}`;
+      if (tg.kind === "end") return `→ End of ${short(tg.day)}`;
+      const pre = this.m.view === "week" || tg.day !== d.from ? short(tg.day) + " · " : "";
+      const a = tg.after ? this.by(tg.after) : null, ref = a && !tg.depth && a.parent ? this.by(a.parent) : a; /* a top-level gap after a subtask lands after its parent's block */
+      return `→ ${pre}${ref ? "after " + ref.title : "first"}${tg.depth ? " (subtask)" : ""}`;
+    }
+    pinLabel() {
+      if (!this.drag || !this.dc.label || !G.label) return;
+      const c = this.el.querySelector(".counts"), txt = this.landText(this.drag.target);
+      if (c.dataset.land === txt && c.classList.contains("landing")) return;
+      c.classList.add("landing"); c.dataset.land = txt; c.innerHTML = `<span class="land">${esc(txt)}</span>`;
+    }
+    clearMarks() {
+      this.el.querySelectorAll(".line").forEach((e) => e.remove());
+      this.el.querySelectorAll(".rw.target, .dh.drop, .addrow.drop, .mc.drop").forEach((e) => e.classList.remove("target", "drop"));
+      this.hintEl.classList.remove("on"); if (this.drag) this.drag.marks = [];
+    }
+    draw() {
+      const d = this.drag, dc = this.dc; this.clearMarks();
+      const tg = d.target; if (!tg || !d.ready) return;
+      const mark = (el, o = {}) => d.marks.push({ el, ...o });
+      if (tg.kind === "cell") { const c = this.mpc.querySelector(`.mc[data-day="${tg.day}"]`); if (c) { c.classList.add("drop"); mark(c, { box: this.mpc }); } return; }
+      const sec = this.pane.querySelector(`.sec[data-day="${tg.day}"]`); if (!sec) return;
+      const rowsEl = sec.querySelector(".rows"), rem = this.remFor(tg.day);
+      const rowEl = (r) => rowsEl.querySelector(`.rw[data-id="${r.t.id}"]`);
+      const lineAt = (y, sub) => { y -= rowsEl.getBoundingClientRect().top; const ln = document.createElement("div"); ln.className = "line" + (sub ? " sub" : ""); ln.style.top = y - 1 + "px"; rowsEl.appendChild(ln); mark(ln, { line: true }); };
+      if (tg.kind === "end") {
+        const hd = sec.querySelector(".dh"); if (hd) { hd.classList.add("drop"); mark(hd); }
+        if (dc.card === "full") { const a = sec.querySelector(".addrow"); if (a) { a.classList.add("drop"); mark(a); } if (rem.length) lineAt(rowEl(rem[rem.length - 1]).getBoundingClientRect().bottom, false); }
+        return;
+      }
+      if (tg.kind === "child") {
+        const prw = rowsEl.querySelector(`.rw[data-id="${tg.parent}"]`); prw.classList.add("target"); mark(prw);
+        this.hintEl.textContent = `→ Subtask of ${this.by(tg.parent).title}`; this.hintEl.classList.add("on"); this.placeHint(); mark(this.hintEl, { box: this.el });
+        return;
+      }
+      lineAt(this.lineY(tg), tg.depth === 1);
+    }
+    /* Shipped: the line sits on the next row's top. D-A: on the previous row's bottom (or the day's top), kept inside the visible list */
+    lineY(tg) {
+      const sec = this.pane.querySelector(`.sec[data-day="${tg.day}"]`), rowsEl = sec.querySelector(".rows"), rem = this.remFor(tg.day);
+      const R = (r) => rowsEl.querySelector(`.rw[data-id="${r.t.id}"]`).getBoundingClientRect();
+      if (this.dc.read === "finger") return tg.i < rem.length ? R(rem[tg.i]).top : rem.length ? R(rem[rem.length - 1]).bottom : rowsEl.getBoundingClientRect().top;
+      const first = rowsEl.querySelector(".rw"), base = tg.i > 0 ? R(rem[tg.i - 1]).bottom : first ? first.getBoundingClientRect().top : rowsEl.getBoundingClientRect().top;
+      const max = tg.i < rem.length ? R(rem[tg.i]).top : base, top = this.scroll.getBoundingClientRect().top + 4;
+      return Math.min(Math.max(base, top), Math.max(base, max));
+    }
+    placeHint() {
+      const d = this.drag, h = this.hintEl; if (!d || !h.classList.contains("on")) return;
+      const o = this.origin();
+      if (this.dc.hint === "tab") {
+        const fr = d.fl.getBoundingClientRect(), sr = this.scroll.getBoundingClientRect(); h.style.maxWidth = fr.width - 24 + "px";
+        const w = h.offsetWidth, hh = h.offsetHeight, below = fr.bottom + hh < sr.bottom - 4;
+        h.style.left = fr.right - o.x - w - 12 + "px"; h.style.top = (below ? fr.bottom - o.y : fr.top - o.y - hh) + "px";
+        h.style.borderRadius = below ? "0 0 9px 9px" : "9px 9px 0 0"; return;
+      }
+      const prw = this.pane.querySelector(".rw.target"); if (!prw) return;
+      const r = prw.getBoundingClientRect(); h.style.maxWidth = r.width * 0.5 + "px";
+      h.style.left = r.right - o.x - h.offsetWidth - 10 + "px"; h.style.top = r.top - o.y + (r.height - h.offsetHeight) / 2 + "px";
+    }
+    indTop() { const d = this.drag; let t = null; for (const m of d.marks) { const r = m.el.getBoundingClientRect(); if (r.height > 0) t = t == null ? r.top - (m.line ? 3 : 0) : Math.min(t, r.top - (m.line ? 3 : 0)); } return t; }
+    place() {
+      const d = this.drag, dc = this.dc, o = this.origin(), fl = d.fl;
+      const k = d.ready ? 1 : Math.min(1, (performance.now() - d.t0) / 140);
+      if (!d.ready && k >= 1) { d.ready = true; this.draw(); this.pinLabel(); }
+      const fx = d.x - o.x, fy = d.y - o.y; let L, T;
+      if (dc.card === "full") { L = d.listLeft; T = fy - d.grabDy; }
+      else {
+        /* D-A: card bottom 40 dp above the finger, higher when the indicator needs room; flips below the finger near the header */
+        const it = this.indTop(); let bottom = fy - dc.above; if (it != null) bottom = Math.min(bottom, it - o.y - 6);
+        T = bottom - fl.offsetHeight;
+        if (T < this.head.offsetTop + this.head.offsetHeight || (this.m.open && this.overGrid(d.x, d.y - dc.clear))) T = fy + 30;
+        L = d.listLeft + 8;
+      }
+      if (k < 1) { const e = 1 - Math.pow(1 - k, 3); L = d.start.x + (L - d.start.x) * e; T = d.start.y + (T - d.start.y) * e; }
+      fl.style.left = L + "px"; fl.style.top = T + "px";
+      if (d.sawMore === false && fl.textContent.includes("+2")) d.sawMore = true;
+      this.placeHint();
+    }
+    markRect(m) { const r = m.el.getBoundingClientRect(); return m.line ? { left: r.left - 4, right: r.right, top: r.top - 3, bottom: r.bottom + 3, width: r.width + 4, height: r.height + 6 } : r; }
+    check() {
+      const d = this.drag, st = this.stats; st.frames++;
+      let bad = false, hidden = false, below = false;
+      if (d.ready && d.target && d.marks.length) {
+        st.ind++;
+        const card = d.fl.getBoundingClientRect(), sr = this.scroll.getBoundingClientRect();
+        for (const m of d.marks) {
+          const r = this.markRect(m); if (r.width <= 0.5 || r.height <= 0.5) continue;
+          const c = isect(r, m.box ? m.box.getBoundingClientRect() : sr);
+          if (!c) { hidden = true; continue; }
+          if (isect(c, card) || circleHit(d.x, d.y, THUMB_R, c)) bad = true;
+          if (this.dc.read === "snap" && c.bottom > d.y - this.dc.clear + 0.5) below = true;
+        }
+        if (below) st.below++;
+        if (bad || hidden) st.viol++; if (hidden) st.hidden++;
+      }
+      if (G.debug) { this.badgeEl.hidden = false; this.badgeEl.classList.toggle("bad", bad || hidden); this.badgeEl.textContent = !d.target || !d.ready ? "no indicator" : bad ? "overlap" : hidden ? "hidden" : "clear"; }
+      this.showStats();
+    }
+    overlay() {
+      const d = this.drag; if (!G.debug || !d) { this.ov.innerHTML = ""; return; }
+      const o = this.origin(), box = (r, c) => `<div class="${c}" style="left:${r.left - o.x}px;top:${r.top - o.y}px;width:${r.width}px;height:${r.height}px"></div>`;
+      this.ov.innerHTML = `<div class="th" style="left:${d.x - o.x - 24}px;top:${d.y - o.y - 24}px"></div>` + box(d.fl.getBoundingClientRect(), "cb") + d.marks.map((m) => box(this.markRect(m), "ib")).join("");
+    }
+    showStats() {
+      const s = this.stats, el = this.statsEl; if (!el) return;
+      el.innerHTML = `<span class="chipr ${s.viol ? "bad" : "ok"}">${s.viol ? "OVERLAP" : "CLEAR"}</span> ${s.viol} overlapping of ${s.ind} indicator frames${s.hidden ? ` (${s.hidden} hidden)` : ""}${this.dc.read === "snap" ? ` · ${s.below} below the reading line` : ""} · ${s.frames} frames${this.lastMsg ? "<br>" + esc(this.lastMsg) : ""}`;
+    }
+    drop(cancel) {
+      const d = this.drag; cancelAnimationFrame(d.raf); d.fl.remove(); this.clearMarks();
+      let msg = "No landing spot showed: nothing changed.";
+      if (!cancel && d.ready && d.target) msg = this.apply(d);
+      this.drag = null; const r2 = this.el.querySelector(".r2"); r2.style.minHeight = ""; this.render(); this.ov.innerHTML = ""; this.badgeEl.hidden = true;
+      this.lastMsg = msg; this.lastSawMore = d.sawMore; this.showStats();
+      const rw = this.pane.querySelector(`.rw[data-id="${d.id}"] .row`);
+      if (rw && !reduced()) rw.animate([{ background: "color-mix(in srgb, var(--accent) 16%, var(--surface))" }, { background: "var(--surface)" }], 800);
+      if (this.onChange) this.onChange();
+    }
+    apply(d) {
+      const t = this.by(d.id), tg = d.target, ids = [t.id, ...this.kids(t.id).map((k) => k.id)], rem = tg.day != null ? this.remFor(tg.day) : [];
+      const take = () => { const b = ids.map((id) => this.by(id)); this.tasks = this.tasks.filter((x) => !ids.includes(x.id)); return b; };
+      const lastOf = (p) => { const ks = this.kids(p.id); return ks.length ? ks[ks.length - 1] : p; };
+      const putBefore = (ref) => { const b = take(); this.tasks.splice(this.tasks.indexOf(ref), 0, ...b); };
+      const putAfter = (ref) => { const b = take(); this.tasks.splice(this.tasks.indexOf(ref) + 1, 0, ...b); };
+      const setDay = (day) => ids.forEach((id) => (this.by(id).day = day));
+      const cross = tg.day !== d.from ? ` to ${dayName(tg.day)}` : "";
+      if (tg.kind === "cell" || tg.kind === "end") { t.parent = undefined; setDay(tg.day); const b = take(); this.tasks.push(...b); return `Moved “${t.title}” to the end of ${dayName(tg.day)}.`; }
+      if (tg.kind === "child") { const p = this.by(tg.parent); t.parent = p.id; setDay(p.day); putAfter(lastOf(p)); return `“${t.title}” is now a subtask of “${p.title}”.`; }
+      if (tg.depth === 1) { const p = this.by(tg.parent), next = rem[tg.i]; t.parent = p.id; setDay(p.day); if (next && next.depth === 1 && next.t.parent === p.id) putBefore(next.t); else putAfter(lastOf(p)); return `Moved “${t.title}” among the subtasks of “${p.title}”.`; }
+      t.parent = undefined; setDay(tg.day);
+      let below = null, above = null;
+      for (let k = tg.i; k < rem.length; k++) if (rem[k].depth === 0) { below = rem[k]; break; }
+      for (let k = tg.i - 1; k >= 0; k--) if (rem[k].depth === 0) { above = rem[k]; break; }
+      if (below) putBefore(below.t); else if (above) putAfter(lastOf(above.t)); else { const b = take(); this.tasks.push(...b); }
+      return `Moved “${t.title}”${cross}.`;
+    }
+    order(D = 0) { return this.rowsFor(D).filter((r) => r.depth === 0).map((r) => r.t.id).join(","); }
+  }
+
+  /* ---------- page wiring ---------- */
+  const $id = (s) => document.getElementById(s);
+  const dlog = (m) => { $id("dlog").textContent = m; };
+  const hp = new Phone($id("p-head"), "C", "all");
+  const dp = new Phone($id("p-drag"), "C", "day", { stats: $id("s-drag"), log: $id("dlog") });
+  const tp = new Phone($id("p-try"), "C", "all", { stats: $id("s-try"), log: $id("tlog") });
+  const np = new Phone($id("p-now"), "now", "day");
+  const dph = [dp, np], PH = [hp, dp, tp, np];
+  let hstate = "dayAway";
+
+  /* contrast from the phone's own tokens: parse #hex or rgb(r g b / a%), composite the background stack bottom-up */
+  const rgba = (s) => {
+    s = s.trim(); let m;
+    if ((m = s.match(/^#([0-9a-f]{6})$/i))) { const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255, 1]; }
+    if ((m = s.match(/rgba?\(([^)]+)\)/))) { const p = m[1].split(/[\s,/]+/).filter(Boolean), a = p[3] == null ? 1 : p[3].endsWith("%") ? parseFloat(p[3]) / 100 : +p[3]; return [+p[0], +p[1], +p[2], a]; }
+    return [128, 128, 128, 1];
+  };
+  const over = (top, bot) => [0, 1, 2].map((i) => top[i] * top[3] + bot[i] * (1 - top[3])).concat(1);
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const ratio = (el, fg, bgTok) => {
+    const cs = getComputedStyle(el), bg = over(rgba(cs.getPropertyValue(bgTok)), [255, 255, 255, 1]), a = lum(over(rgba(cs.getPropertyValue(fg)), bg)), b = lum(bg);
+    return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 10) / 10;
+  };
+  const cr = (v, what) => `<span style="color:var(${v >= 3 ? "--sync-ok" : "--error"})">${v >= 3 ? "✓" : "✗"} ${what} ${v}:1</span>`;
+  const isDark = () => getComputedStyle(root).colorScheme.includes("dark");
+
+  const applyState = (ph, key) => { const st = STATES.find((s) => s[0] === key)[2]; ph.m = { view: "day", shown: 0, open: false, gm: { y: 2026, m: 11 }, ...st }; ph.render(); };
+  const cfgName = () => `${root.classList.contains("large") ? "1.5" : "1.0"} · ${root.classList.contains("wide") ? 411 : 360} dp`;
+  function measureHeader() {
+    if (hp.drag) return;
+    const res = STATES.map(([k, name, st]) => ({ k, name, ...hp.measureAt(st) })), base = res[0].h;
+    hp.matrix = res.map((r) => ({ ...r, pass: r.h <= base + 1 && !r.issues.length }));
+    hp.render();
+    const cur = hp.measure(), pass = cur.h <= base + 1 && !cur.issues.length;
+    $id("m-head").innerHTML = `<span class="chipr ${pass ? "ok" : "bad"}">${pass ? "PASS" : "FAIL"}</span> header ${cur.h} dp · Day-today ${base} dp${cur.h > base + 1 ? ` · <b>+${Math.round(cur.h - base)} dp</b>` : ""}<br>“${esc(cur.label)}”${cur.fit < 1 ? ` at ${Math.round(cur.fit * 100)} %` : ""} · context “${esc(cur.ctx)}”${cur.issues.length ? " · " + esc(cur.issues.join("; ")) : ""}`;
+    const all = hp.matrix.every((r) => r.pass);
+    $id("x-head").innerHTML = `<span style="grid-column:1/-1" class="${all ? "ok" : "bad"}">All 8 states at ${cfgName()}: ${all ? "pass" : hp.matrix.filter((r) => !r.pass).length + " fail"}</span>` + hp.matrix.map((r) => `<span class="${r.pass ? "ok" : "bad"}" title="${esc(r.label + (r.issues.length ? " · " + r.issues.join("; ") : ""))}">${esc(r.name)} ${r.h}</span>`).join("");
+    const g = ratio(hp.el, "--accent", "--bg"), un = ratio(hp.el, "--text-muted", "--bg"), hl = ratio(hp.el, "--separator", "--bg");
+    $id("c-head").innerHTML = `Switch, ${isDark() ? "dark" : "light"}: ${cr(g, "selected glyph and ring")} · unselected glyph ${un}:1 · hairline box ${hl}:1 (decoration)<br>TalkBack: “Day view${hp.m.view === "day" ? ", selected" : ""}, tab” · “Week view${hp.m.view === "week" ? ", selected" : ""}, tab” · Today: “Go to today, button”`;
+    window.__header = { config: cfgName(), base, states: hp.matrix.map((r) => ({ state: r.k, h: r.h, pass: r.pass, label: r.label, ctx: r.ctx, fit: r.fit, issues: r.issues })) };
+    window.__contrast = { dark: isDark(), selected: g, unselected: un, hairline: hl };
+    tryHead();
+  }
+  function tryHead() {
+    if (tp.drag || !hp.matrix) return;
+    const base = hp.matrix[0].h, cur = tp.measure(), pass = cur.h <= base + 1 && !cur.issues.length;
+    if (!tp.lastMsg) $id("s-try").innerHTML = `<span class="chipr ${pass ? "ok" : "bad"}">${pass ? "PASS" : "FAIL"}</span> header ${cur.h} dp (Day-today ${base} dp) · “${esc(cur.label)}”${cur.issues.length ? " · " + esc(cur.issues.join("; ")) : ""}`;
+  }
+  const hs = $id("hstates");
+  hs.innerHTML = '<span class="lbl">State</span>';
+  STATES.forEach(([k, name]) => { const b = document.createElement("button"); b.textContent = name; b.dataset.state = k; b.setAttribute("aria-pressed", String(k === hstate)); hs.appendChild(b); });
+  hs.addEventListener("click", (e) => { const b = e.target.closest("[data-state]"); if (!b) return; hstate = b.dataset.state; hs.querySelectorAll("[data-state]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); applyState(hp, hstate); measureHeader(); });
+  applyState(hp, hstate);
+  hp.onChange = () => { hs.querySelectorAll("[data-state]").forEach((x) => x.setAttribute("aria-pressed", "false")); measureHeader(); };
+  tp.onChange = () => { if (!tp._dropped) tp.lastMsg = ""; tp._dropped = false; tryHead(); };
+  const tpDrop = tp.drop.bind(tp); tp.drop = (c) => { tp._dropped = true; tpDrop(c); };
+
+  function rerender() { PH.forEach((p) => { if (!p.drag) p.render(); }); measureHeader(); dph.forEach((p) => p.showStats()); tp.showStats(); tryHead(); }
+
+  /* global controls */
+  const setTheme = (v) => { if (v === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", v); document.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.themeSet === v))); measureHeader(); };
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.themeSet)));
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => measureHeader());
+  const pair = (a, b, cls) => { const A = $id(a), B = $id(b); const set = (on) => { root.classList.toggle(cls, on); A.setAttribute("aria-pressed", String(!on)); B.setAttribute("aria-pressed", String(on)); rerender(); }; A.onclick = () => set(false); B.onclick = () => set(true); return set; };
+  const setLarge = pair("f10", "f15", "large"), setWide = pair("w360", "w411", "wide");
+  const tog = (id, fn) => { const b = $id(id); b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); fn(on); }; return b; };
+  tog("motion", (on) => root.classList.toggle("reduced", on));
+  tog("debug", (on) => { G.debug = on; root.classList.toggle("dbg", on); });
+  tog("pinlabel", (on) => { G.label = on; });
+
+  /* switch glyph picker: rebuilds every phone's switch with the chosen pair */
+  const gb = $id("glyphs");
+  const gsvg = (k) => `<svg viewBox="0 0 14 14" aria-hidden="true" style="width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vertical-align:-4px">${P[k]}</svg>`;
+  Object.entries(GLY).forEach(([k, g]) => { const b = document.createElement("button"); b.dataset.glyph = k; b.setAttribute("aria-pressed", String(k === G.glyph)); b.innerHTML = `${gsvg(g.d)} ${gsvg(g.w)} <span style="margin-left:4px">${g.name}</span>`; gb.appendChild(b); });
+  gb.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-glyph]"); if (!b) return;
+    G.glyph = b.dataset.glyph; gb.querySelectorAll("[data-glyph]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    const g = GLY[G.glyph];
+    PH.forEach((p) => p.el.querySelectorAll(".sv [data-v]").forEach((x) => { x.innerHTML = svg(x.dataset.v === "day" ? g.d : g.w); }));
+  });
+
+  /* ---------- drag player ---------- */
+  const fire = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 77, pointerType: "touch", isPrimary: true }));
+  class Finger {
+    constructor() { this.dot = document.createElement("div"); this.dot.className = "finger"; document.body.appendChild(this.dot); }
+    at(x, y) { this.x = x; this.y = y; this.dot.style.left = x + "px"; this.dot.style.top = y + "px"; }
+    down(el, x, y) { this.at(x, y); this.dot.classList.add("down"); fire(el, "pointerdown", x, y); }
+    async move(x, y, ms, target) { const n = Math.max(1, Math.round(ms / 16)), x0 = this.x, y0 = this.y; for (let i = 1; i <= n; i++) { const k = i / n, e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; this.at(x0 + (x - x0) * e, y0 + (y - y0) * e); fire(target, "pointermove", this.x, this.y); await wait(16); } }
+    jump(x, y, target) { this.at(x, y); fire(target, "pointermove", x, y); }
+    up(target) { fire(target, "pointerup", this.x, this.y); this.dot.remove(); }
+  }
+  const rowOf = (ph, id) => ph.pane.querySelector(`.rw[data-id="${id}"]`);
+  async function sweep(ph, f, X, hi, pred, hold) {
+    while (f.y < hi && !pred()) { f.jump(X(), f.y + 2, ph.pane); await wait(16); }
+    if (!pred()) return false;
+    await wait(hold); return true;
+  }
+  async function seek(ph, f, goal) {
+    const pred = () => !!(ph.drag && ph.drag.ready && goal.pred(ph.drag.target));
+    const lr = () => (ph.pane.querySelector(".list") || ph.pane).getBoundingClientRect(), sr = () => ph.scroll.getBoundingClientRect();
+    const X = goal.xFn || (() => lr().left + lr().width * (goal.x ?? 0.3)), hold = goal.hold ?? 1000;
+    if (goal.edge) {
+      await f.move(X(), sr().bottom - 6, 400, ph.pane);
+      for (let k = 0, last = -1, same = 0; k < 900 && same < 15; k++) { await wait(16); const st = ph.scroll.scrollTop; same = st === last ? same + 1 : 0; last = st; }
+      const s = sr(); f.jump(X(), s.bottom - 70, ph.pane); await wait(16);
+      return sweep(ph, f, X, s.bottom + 66, pred, hold);
+    }
+    for (let k = 0; k < 600; k++) {
+      const el = goal.ref(); if (!el || !ph.scroll.contains(el)) break;
+      const r = el.getBoundingClientRect(), s = sr();
+      if (r.bottom > s.top + s.height * 0.55) { if (f.y < s.bottom - 12) await f.move(X(), s.bottom - 8, 300, ph.pane); else await wait(16); }
+      else if (r.top < s.top + 24) { if (f.y > s.top + 12) await f.move(X(), s.top + 8, 300, ph.pane); else await wait(16); }
+      else { if (f.y > s.bottom - 50 || f.y < s.top + 50) { f.jump(X(), s.top + s.height * 0.5, ph.pane); await wait(16); } break; }
+    }
+    const r = goal.ref().getBoundingClientRect(), s = sr();
+    const lo = Math.max(goal.top != null ? goal.top() : s.top + 46, r.top - 100), hi = Math.min(goal.hi ? goal.hi() : s.bottom - 46, r.bottom + 170);
+    await f.move(X(), lo, 300, ph.pane);
+    return sweep(ph, f, X, hi, pred, hold);
+  }
+  async function dragTask(ph, id, goals) {
+    const el = rowOf(ph, id), s = ph.scroll.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (r.top < s.top + 50 || r.bottom > s.bottom - 50) ph.scroll.scrollTop += r.top - s.top - 120;
+    await wait(80);
+    const f = new Finger(), rr = el.getBoundingClientRect(); f.down(el, rr.left + rr.width * 0.3, rr.top + Math.min(26, rr.height / 2)); await wait(560);
+    let ok = true; const labels = [];
+    for (const g of goals) { const hit = await seek(ph, f, g); ok = hit && ok; if (ph.dc.label && G.label) labels.push(ph.el.querySelector(".counts .land")?.textContent || "(none)"); }
+    f.up(ph.pane); await wait(260); ph.lastLabels = labels; return ok;
+  }
+  const gap = (a, b, day = 0) => (tg) => tg && tg.kind === "gap" && tg.day === day && tg.depth === 0 && tg.after === a && tg.before === b;
+  const top = (ph) => () => ph.el.getBoundingClientRect().top + 60;
+  const PLAYS = {
+    reorder: { name: "Reorder (D → A|B, then A → C|D)", run: async (ph) => {
+      ph.load("day"); ph.render(); await wait(60);
+      const a = await dragTask(ph, "D", [{ ref: () => rowOf(ph, "B"), pred: gap("A", "B") }]); const o1 = ph.order(), l1 = ph.lastLabels;
+      ph.load("day"); ph.render(); await wait(60);
+      const b = await dragTask(ph, "A", [{ ref: () => rowOf(ph, "D"), pred: gap("C", "D") }]); const o2 = ph.order(); ph.lastLabels = [...l1, ...ph.lastLabels];
+      return { ok: a && b && o1.startsWith("A,D,B,C") && o2.startsWith("B,C,A,D"), note: `${o1.slice(0, 7)} / ${o2.slice(0, 7)}` }; } },
+    nest: { name: "Make subtask (B onto A)", run: async (ph) => {
+      ph.load("day"); ph.render(); await wait(60);
+      const a = await dragTask(ph, "B", [{ ref: () => rowOf(ph, "A"), pred: (tg) => tg && tg.kind === "child" && tg.parent === "A", x: 0.8, top: top(ph) }]);
+      return { ok: a && ph.by("B").parent === "A", note: ph.by("B").parent === "A" ? "B under A" : "B top-level" }; } },
+    week: { name: "Another day (M → Thu P|Q → Fri heading)", run: async (ph) => {
+      ph.load("week", { view: "week" }); ph.render(); ph.scroll.scrollTop = 0; await wait(80);
+      const a = await dragTask(ph, "M", [{ ref: () => rowOf(ph, "Q"), pred: gap("P", "Q", 2) }, { ref: () => ph.pane.querySelector('.sec[data-day="3"] .dh'), pred: (tg) => tg && tg.kind === "end" && tg.day === 3, hold: 700 }]);
+      const fri = ph.order(3); return { ok: a && fri === "F,M", note: "Fri: " + fri }; } },
+    month: { name: "Month cell (A → 30th)", run: async (ph) => {
+      ph.load("day", { open: true }); ph.render(); await wait(reduced() ? 40 : 320);
+      const cell = () => ph.mpc.querySelector('.mc[data-day="8"]');
+      const a = await dragTask(ph, "A", [{ ref: cell, xFn: () => { const r = cell().getBoundingClientRect(); return r.left + r.width / 2; }, pred: (tg) => tg && tg.kind === "cell" && tg.day === 8, top: () => ph.mpc.getBoundingClientRect().top + 20, hi: () => ph.scroll.getBoundingClientRect().bottom + 60 }]);
+      return { ok: a && ph.by("A").day === 8, note: ph.by("A").day === 8 ? "A on Wed 30" : "A stayed" }; } },
+    edge: { name: "Edge + autoscroll (3 → last gap)", run: async (ph) => {
+      ph.load("edge"); ph.render(); ph.scroll.scrollTop = 0; await wait(60);
+      const a = await dragTask(ph, "n3", [{ edge: true, pred: (tg) => tg && tg.kind === "gap" && tg.day === 0 && tg.before === null && tg.depth === 0, hold: 600 }]);
+      const o = ph.order().split(","); return { ok: a && o[o.length - 1] === "n3", note: "last: " + o[o.length - 1] }; } },
+    after: { name: "After subtasks (B → T's subtasks, then T|E)", run: async (ph) => {
+      ph.load("day"); ph.render(); await wait(60);
+      const sub = (d) => (tg) => tg && tg.kind === "gap" && tg.day === 0 && tg.after === "T2" && tg.before === "E" && tg.depth === d && (!d || tg.parent === "T");
+      const a = await dragTask(ph, "B", [{ ref: () => rowOf(ph, "E"), pred: sub(1), x: 0.3, hi: () => ph.scroll.getBoundingClientRect().bottom + 50 }]);
+      const o1 = ph.kids("T").map((k) => k.id).join(","), l1 = ph.lastLabels;
+      ph.load("day"); ph.render(); await wait(60);
+      const b = await dragTask(ph, "B", [{ ref: () => rowOf(ph, "E"), pred: sub(0), x: 0.3, hi: () => ph.scroll.getBoundingClientRect().bottom + 50 }]);
+      const o2 = ph.order(); ph.lastLabels = [...l1, ...ph.lastLabels];
+      return { ok: a && b && o1 === "T1,T2,B" && /T,B,E$/.test(o2), note: `T: ${o1} / ${o2.slice(-5)}` }; } },
+    subs: { name: "Task with subtasks (T → A|B)", run: async (ph) => {
+      ph.load("day"); ph.render(); await wait(60);
+      const a = await dragTask(ph, "T", [{ ref: () => rowOf(ph, "B"), pred: gap("A", "B") }]);
+      const o = ph.order(), kidsOk = ph.kids("T").length === 2;
+      return { ok: a && o.startsWith("A,T,B") && kidsOk && ph.lastSawMore !== false, note: `${o.slice(0, 5)} · card ${ph.lastSawMore ? "shows +2 subtasks" : "shows rows"}` }; } },
+  };
+  const results = {};
+  function renderResults() {
+    const tb = document.querySelector("#dres tbody");
+    tb.innerHTML = Object.keys(PLAYS).filter((k) => results[k]).map((k) => {
+      const c = results[k].C, n = results[k].now;
+      return `<tr><td>${esc(PLAYS[k].name)}</td><td class="${c.viol || c.below || !c.ok ? "bad" : "ok"}" title="${esc(c.note + (c.labels.length ? " · label: " + c.labels.join(" | ") : ""))}">${c.viol} / ${c.ind}${c.below ? ` · ${c.below} below line` : ""} · ${c.ok ? "✓" : "✗"} ${esc(c.note)}</td><td class="ref" title="${esc(n.note)}">${n.viol} / ${n.ind} · ${n.ok ? "✓" : "✗"}</td></tr>`;
+    }).join("");
+    window.__results = results;
+  }
+  let playing = false;
+  async function play(name) {
+    if (playing) return; playing = true; G.inPlay = true; window.__playDone = false;
+    const btns = document.querySelectorAll("[data-play], [data-load]"); btns.forEach((b) => (b.disabled = true));
+    try {
+      const names = name === "all" ? Object.keys(PLAYS) : [name];
+      for (const n of names) {
+        dlog(`Playing: ${PLAYS[n].name}…`);
+        dph.forEach((p) => (p.stats = { frames: 0, ind: 0, viol: 0, hidden: 0, below: 0 }));
+        const outs = await Promise.all(dph.map((p) => PLAYS[n].run(p)));
+        results[n] = Object.fromEntries(dph.map((p, i) => [p.key, { ...p.stats, ...outs[i], labels: p.lastLabels || [] }]));
+        renderResults(); await wait(200);
+      }
+      dlog(`Done: ${names.map((n) => PLAYS[n].name).join(", ")}. Results below the phone.`);
+    } catch (e) { dlog("Play error: " + e.message); window.__errs.push(String(e && e.stack)); }
+    finally { btns.forEach((b) => (b.disabled = false)); playing = false; G.inPlay = false; window.__playDone = true; }
+  }
+  $id("plays").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-play]"); if (b) return play(b.dataset.play);
+    const l = e.target.closest("[data-load]"); if (!l) return;
+    const v = l.dataset.load; dph.forEach((p) => { p.load(v === "grid" ? "day" : v, v === "week" ? { view: "week" } : v === "grid" ? { open: true } : {}); p.render(); p.scroll.scrollTop = 0; });
+    dlog(`Loaded ${l.textContent}. Press and hold a row, then drag.`);
+  });
+
+  /* hash tokens joined by "-": autoplay, a play name, large, wide, dark, light, reduced, debug, nolabel, a header state key, week */
+  const tok = location.hash.slice(1).split("-");
+  if (tok.includes("dark")) setTheme("dark"); if (tok.includes("light")) setTheme("light");
+  if (tok.includes("large")) setLarge(true); if (tok.includes("wide")) setWide(true);
+  if (tok.includes("reduced")) $id("motion").click();
+  if (tok.includes("debug")) $id("debug").click();
+  if (tok.includes("nolabel")) $id("pinlabel").click();
+  const st = tok.find((t) => STATES.some((s) => s[0] === t)); if (st) hs.querySelector(`[data-state="${st}"]`).click();
+  if (tok.includes("week")) tp.setView("week");
+  rerender();
+  document.fonts && document.fonts.ready.then(() => rerender());
+  if (tok.includes("autoplay")) setTimeout(() => play(tok.find((t) => PLAYS[t]) || "all"), 400);
+})();
+</script>
