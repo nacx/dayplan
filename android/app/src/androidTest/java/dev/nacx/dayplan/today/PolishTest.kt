@@ -593,6 +593,53 @@ class PolishTest {
         }
     }
 
+    /** The pinned landing label's text, normalized ("" when it isn't shown). */
+    private fun landingLabel(): String =
+        compose.onAllNodes(hasTestTag(TodayTags.LANDING), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { norm(it.text) }
+
+    // AC-8 (review r1 FX-2): with the grid open and the list scrolled, a finger held at the list's top
+    // edge autoscrolls while the probe sits within the grid's slack: on every frame at most one indicator
+    // shows (an insertion line, or a month cell named by the label, never both), and the release does
+    // what the last frame showed.
+    @Test
+    fun ac8_oneIndicatorWhileAutoscrollingUnderTheGrid() {
+        val titles = (1..40).map { "Row %02d".format(it) }
+        val ids = titles.map { add(it) }
+        val moved = "Row 30"
+        launch {
+            compose.waitForRow("Row 01")
+            compose.tapDate()
+            compose.waitForGrid(YearMonth.now())
+            compose.scrollToRow(moved)
+            compose.waitForIdle()
+            val list = compose.listBounds()
+            val x = list.left + list.width * 0.3f
+            val cellLabel = Regex("^→ \\d+ \\p{L}+( \\d{4})?$")
+            var lastLine = false
+            var lastCell = false
+            FrameDrag(compose, { frame, _ ->
+                val line = compose.lineBounds() != null
+                val cell = cellLabel.matches(landingLabel())
+                assertFalse("frame $frame: a line and a month cell both show (label \"${landingLabel()}\")", line && cell)
+                lastLine = line
+                lastCell = cell
+            }).run {
+                lift(compose.grabPoint(moved))
+                // The finger in the autoscroll edge (< 48 dp), the probe (32 dp above) just inside the
+                // list's top, within the grid's 24 dp slack: a cell and a list target both reachable.
+                moveTo(Offset(x, list.top + compose.px(40.dp)), 20)
+                hold(90)
+            }
+            val i = titles.indexOf(moved)
+            when {
+                lastCell -> waitStored("Row 30 moved to the hovered cell's day", ids[i]) { it?.day != dev.nacx.dayplan.day(0) }
+                lastLine -> waitStored("Row 30 stayed today (a reorder)", ids[i]) { it?.day == dev.nacx.dayplan.day(0) }
+                else -> waitStored("Row 30 unchanged", ids[i]) { it?.day == dev.nacx.dayplan.day(0) }
+            }
+        }
+    }
+
     // AC-9: in Day with 40 tasks, a task dragged to the list's bottom edge autoscrolls the list; released
     // in the last gap it is last, and dragged back up (autoscrolling) and released in the first gap it
     // is first; on every frame, scrolling ones included, the indicator is clear of the lifted card and
@@ -797,6 +844,30 @@ class PolishTest {
                 assertLineAt("the tall block to the first gap", compose.rowBounds("Alpha", known8).top)
             }
             waitOrder(today, listOf("Pack for the trip") + subs + "Alpha")
+        }
+        // A collapsed parent (review r1 FX-1): its subtasks aren't rows, yet the card says they move.
+        fresh()
+        add("Alpha")
+        val c = add("Clean the garage")
+        val sweep = sub(c, "Sweep the floor")
+        sub(c, "Sort the tools")
+        val knownC = listOf("Alpha", "Clean the garage", "Sweep the floor", "Sort the tools")
+        launch {
+            compose.waitForRow("Sweep the floor")
+            compose.tapChevron("Clean the garage", knownC)
+            compose.waitForRow("Sweep the floor", shown = false)
+            val ra = compose.rowBounds("Alpha", knownC)
+            FrameDrag(compose, compose.indicatorsClear("the collapsed parent's card", known = knownC)).run {
+                lift(compose.grabPoint("Clean the garage"))
+                hold(10)
+                val texts = cardTexts()
+                assertTrue("the collapsed parent's card says nothing of the 2 subtasks moving: $texts", texts.any { it.contains("2 subtasks") })
+                moveTo(compose.fingerFor(Offset(ra.left + ra.width * 0.3f, ra.top + ra.height * 0.3f)), 16)
+                hold(20)
+                assertLineAt("the collapsed parent to the first gap", compose.rowBounds("Alpha", knownC).top)
+            }
+            waitStored("the subtasks moved with their collapsed parent", sweep) { it?.parentId == c }
+            waitOrder(today, listOf("Clean the garage", "Sweep the floor", "Sort the tools", "Alpha"))
         }
     }
 

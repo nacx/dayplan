@@ -806,6 +806,20 @@ private fun TaskList(
     val currentOpen by rememberUpdatedState(onOpen)
     val currentTargets by rememberUpdatedState(monthTargets)
     val currentLanding by rememberUpdatedState(landing)
+    // Where the gesture area is on screen (read only by the callbacks, so not snapshot state).
+    val originBox = remember { arrayOf(Offset.Zero) }
+    /**
+     * Over a month cell (read at the probe, android-polish): the end of that day (none on the shown
+     * day's cell, nor for a completed task); the list shows no target meanwhile. Called after every
+     * list reading (moves and autoscroll steps), so only one indicator ever shows.
+     */
+    fun readCell() {
+        val done = current.firstOrNull { it.id == drag.lifted?.taskId }?.status == Status.DONE
+        val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != day && !done }
+        currentTargets?.hover = cell
+        if (cell != null) drag.clearTarget()
+    }
+
     /** Publishes the drag's landing for the header (an equal value doesn't recompose it). */
     fun publishLanding() {
         val l = drag.lifted ?: return
@@ -816,8 +830,6 @@ private fun TaskList(
         ) { id -> current.firstOrNull { it.id == id }?.title }
     }
 
-    // Where the gesture area is on screen (read only by the callbacks, so not snapshot state).
-    val originBox = remember { arrayOf(Offset.Zero) }
     // A row swipe (option A): right toggles Done, left deletes; past a third of the row's width.
     val swipe = remember { SwipeState() }
     val scope = rememberCoroutineScope()
@@ -832,12 +844,7 @@ private fun TaskList(
             },
             onDrag = { at ->
                 drag.move(at, current, currentDrop)
-                // Over a month cell (read at the probe, android-polish): the end of that day (none on the
-                // shown day's cell, nor for a completed task); the list shows no target meanwhile.
-                val done = current.firstOrNull { it.id == drag.lifted?.taskId }?.status == Status.DONE
-                val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != day && !done }
-                currentTargets?.hover = cell
-                if (cell != null) drag.clearTarget()
+                readCell()
                 publishLanding()
             },
             onRelease = { moved, cancelled ->
@@ -901,6 +908,7 @@ private fun TaskList(
         val max = with(density) { AUTOSCROLL_MAX.toPx() }
         drag.autoscroll(listState, edge, max) {
             drag.lifted?.let { drag.retarget(it, current, currentDrop) }
+            readCell()
             publishLanding()
         }
     }

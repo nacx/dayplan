@@ -385,7 +385,8 @@ fun DragLayer(
         }
         // The lifted task as a compact card: its title on one line, and how many subtasks move with it.
         val task = rows.firstOrNull { it.id == l.taskId }
-        val subtasks = l.block.size - 1
+        // Every subtask moves with its parent, shown or not (collapsed, completed hidden): count the model's.
+        val subtasks = if (task?.depth == 0) task.progress?.total ?: 0 else 0
         var cardHeight by remember { mutableStateOf(0) }
         val glide = remember(l.taskId) { Animatable(if (ValueAnimator.areAnimatorsEnabled()) 0f else 1f) }
         LaunchedEffect(l.taskId) { glide.animateTo(1f, tween(CARD_GLIDE_MS)) }

@@ -175,6 +175,16 @@ internal fun WeekAgenda(
         val l = drag.lifted ?: return false
         return currentSections.firstOrNull { it.day == drag.liftedDay }?.rows?.firstOrNull { it.id == l.taskId }?.status == Status.DONE
     }
+    /**
+     * Over a month cell (read at the probe, android-polish): the end of that day (none on the shown
+     * day's cell, nor for a completed task); the list shows no target meanwhile. Called after every
+     * agenda reading (moves and autoscroll steps), so only one indicator ever shows.
+     */
+    fun readCell() {
+        val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != shownDay && !liftedDone() }
+        currentTargets?.hover = cell
+        if (cell != null) drag.clearTarget()
+    }
     val callbacks = remember(listState) {
         ListGestureCallbacks(
             rowAt = { at ->
@@ -192,11 +202,7 @@ internal fun WeekAgenda(
             },
             onDrag = { at ->
                 drag.moveInWeek(at, currentSections, liftedDone())
-                // Over a month cell (read at the probe, android-polish): the end of that day (none on the
-                // shown day's cell, nor for a completed task); the list shows no target meanwhile.
-                val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != shownDay && !liftedDone() }
-                currentTargets?.hover = cell
-                if (cell != null) drag.clearTarget()
+                readCell()
                 publishLanding()
             },
             onRelease = { moved, cancelled ->
@@ -258,6 +264,7 @@ internal fun WeekAgenda(
         val max = with(density) { AUTOSCROLL_MAX.toPx() }
         drag.autoscroll(listState, edge, max) {
             drag.lifted?.let { drag.retargetWeek(it, currentSections, liftedDone()) }
+            readCell()
             publishLanding()
         }
     }
