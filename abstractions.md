@@ -196,6 +196,14 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 | `MonthGrid`, `MonthTargets` (`show`, `dayAt`), `dots` | `today/MonthGrid.kt` | The month grid (header and sheet) and its cells' drop targets (only the shown month's) |
 | `CalendarSupport.kt`, `CalendarAcceptanceTest` fake core (`WatchDays`/`WatchDayCounts`) | androidTest / JVM test | Device helpers that find headings, cells and the date button the way TalkBack reads them |
 
+## Android polish (Kotlin) <!-- confirmed: android-polish learn 2026-12-22 (branch: android-polish → mobile) -->
+- `snapTargetAt(items: List<SnapItem>, lifted, probeY, x, width): List<SnapRead>` (`today/DropTarget.kt`): the drag's read rule (replaced `rowTargetAt`); `SnapItem` covers Week headings/add rows; candidates are filtered by `DragState.fits` and `dropInPlace`.
+- `dropInPlace(visible, id, drop)` (`today/Drops.kt`): presentation mirror of `planMove`'s no-op check (false when unsure).
+- `MonthTargets.cellAbove(root, slack)` (`today/MonthGrid.kt`, replaced `dayAt`): the cell above the probe, bounded to `gridBounds` + slack.
+- `dateForms(day, mode, today, context, locale)` (`today/DateLadder.kt`) + `shortDayDate`/`numericWeek` (`Calendar.kt`): the header's label ladder; the header picks the first form that fits.
+- `LandingState` + pure `landingTarget(...)` + composable `landingText(...)` (`today/Landing.kt`): a drag's landing in words for the header.
+- `HapticTrace.perform(haptic, type)` (`today/HapticTrace.kt`): every list vibration, recorded for tests (the `EditTiming` pattern).
+
 ## Test helpers & fixtures
 
 | Name | Location | Use for |

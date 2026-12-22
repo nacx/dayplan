@@ -5,7 +5,7 @@ source: split from android-details (user polish requests after using android-cal
 size: medium
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-polish
 target: mobile
@@ -37,3 +37,4 @@ updated: 2026-12-22
 - 2026-12-22 review: r1 fixes 181058f (FX-1, FX-2 + regression tests, CONS-1); FX-3 device runs in progress
 - 2026-12-22 review: r2 FIX (FX-3: explain EditingTest.ac8 run-1 failure)
 - 2026-12-22 review: r3 DONE → learn
+- 2026-12-22 learn: promoted to conventions (drag landing/layout, frame-by-frame device tests), abstractions (Android polish), project (variant picker), learnings (known flakes, per-failure checks gate) → done
