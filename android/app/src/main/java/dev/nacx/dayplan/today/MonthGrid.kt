@@ -104,7 +104,14 @@ class MonthTargets {
      * top). The cell whose bottom is the nearest at or above [root].y, in the column at [root].x. Null
      * elsewhere; a non-null result clears the list's target, so a cell and a line never show together.
      */
-    fun cellAbove(root: Offset, slack: Float): LocalDate? = null
+    fun cellAbove(root: Offset, slack: Float): LocalDate? {
+        val grid = gridBounds ?: return null
+        if (root.x < grid.left || root.x >= grid.right || root.y < grid.top || root.y > grid.bottom + slack) return null
+        return cells.entries
+            .filter { (day, r) -> day in shown && r.bottom <= root.y && root.x >= r.left && root.x < r.right }
+            .maxByOrNull { it.value.bottom }
+            ?.key
+    }
 }
 
 /** The dots of a day with [open] unfinished tasks: 0, then 1, 2 for 2–3, 3 for 4 or more. */
