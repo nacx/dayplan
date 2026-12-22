@@ -41,6 +41,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     env:
       GOFLAGS: -tags=purego
     steps:
@@ -56,6 +57,7 @@ jobs:
   unit:
     name: unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     env:
       GOFLAGS: -tags=purego
     steps:
@@ -71,6 +73,7 @@ jobs:
   acceptance:
     name: acceptance tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -85,6 +88,7 @@ jobs:
   e2e:
     name: end-to-end tests (WebKit, ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +107,20 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('test/e2e/package-lock.json') }}
       # WebKit needs system libraries on Linux; make test-e2e installs the browser itself.
-      - run: cd test/e2e && npm ci && npx playwright install-deps webkit
+      - run: cd test/e2e && npm ci
+      # WebKit's system libraries come from the runner's apt mirrors, which now and then stall a
+      # download for good (27 min on one run before it went through). Time out stalled transfers
+      # and retry the whole install rather than wait for the job's timeout.
+      - name: Install WebKit's system dependencies
+        working-directory: test/e2e
+        run: |
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' |
+            sudo tee /etc/apt/apt.conf.d/99ci-timeouts >/dev/null
+          for attempt in 1 2 3; do
+            timeout 180 npx playwright install-deps webkit && exit 0
+            echo "::warning::install-deps attempt $attempt failed or timed out"
+          done
+          exit 1
       # Frame-budget specs (@perf) time the machine; shared Linux runners have no GPU and miss
       # frames for reasons unrelated to the app, so they run locally only (test/e2e/README.md).
       - run: make test-e2e E2E_PERF=0 E2E_ARGS='--shard=${{ matrix.shard }}/2'
@@ -121,6 +138,7 @@ jobs:
   check:
     name: generated code, license headers and formatting are committed
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -135,6 +153,7 @@ jobs:
     name: no breaking API changes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     steps:
       - uses: actions/checkout@v4
         with:
@@ -150,6 +169,7 @@ jobs:
     # Linux checks pass.
     needs: [lint, check, unit, acceptance, e2e]
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -166,6 +186,7 @@ jobs:
   # sdkmanager.
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     env:
       ANDROID_NDK_VERSION: 30.0.16248370
     steps:
@@ -199,6 +220,7 @@ jobs:
   # Single job to mark as required in branch protection.
   ci-checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     needs:
       - lint
       - unit
