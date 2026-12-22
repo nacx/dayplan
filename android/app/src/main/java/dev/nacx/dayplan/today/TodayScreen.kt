@@ -80,6 +80,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -281,18 +286,31 @@ fun TodayScreen(
     // the app switcher pauses the activity without always stopping it.
     val focus = LocalFocusManager.current
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { focus.clearFocus(force = true) }
+    // The header grid's cells, for drops of rows onto a day (android-calendar AC-17); the last
+    // month shown, so the grid keeps its content while it folds.
+    val monthTargets = remember { MonthTargets() }
+    val lastMonth = remember { arrayOfNulls<MonthUi>(1) }
     // The task whose action sheet is open; it closes when the task leaves the list.
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
     val sheetRow = (state as? TodayUiState.Ready)?.let { r -> r.week?.firstNotNullOfOrNull { s -> s.rows.firstOrNull { it.id == sheetFor } } ?: r.rows.firstOrNull { it.id == sheetFor } }
     val gone = sheetFor != null && state is TodayUiState.Ready && sheetRow == null
     LaunchedEffect(gone) { if (gone) sheetFor = null }
     if (sheetRow != null) {
+        val ready = state as? TodayUiState.Ready
+        val close = { sheetFor = null; actions.pickerMonth(null) }
         TaskSheet(
             row = sheetRow,
-            onStatus = { s, note -> sheetFor = null; actions.setStatus(sheetRow.id, s, note) },
-            onPriority = { p -> sheetFor = null; actions.setPriority(sheetRow.id, p) },
-            onDelete = { sheetFor = null; actions.delete(sheetRow.id) },
-            onDismiss = { sheetFor = null },
+            onStatus = { s, note -> close(); actions.setStatus(sheetRow.id, s, note) },
+            onPriority = { p -> close(); actions.setPriority(sheetRow.id, p) },
+            onDelete = { close(); actions.delete(sheetRow.id) },
+            onDismiss = close,
+            // "Move to day…" (android-calendar): any task that isn't completed; the grid opens on its day's month.
+            onMoveToDay = if (sheetRow.status == Status.DONE) null else {
+                { actions.pickerMonth(YearMonth.from(sheetRow.day ?: ready?.day ?: LocalDate.now())) }
+            },
+            picker = ready?.picker,
+            onPick = { d -> close(); actions.moveToDay(sheetRow.id, d) },
+            onPage = { delta -> ready?.picker?.month?.let { actions.pickerMonth(it.plusMonths(delta.toLong())) } },
         )
     }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -304,6 +322,15 @@ fun TodayScreen(
                 is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions)
                 is TodayUiState.Ready -> {
                     Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
+                    // The month grid unfolded under the header (android-calendar), pushing the list down.
+                    AnimatedVisibility(visible = state.month != null, enter = expandVertically(), exit = shrinkVertically()) {
+                        val shownMonth = state.month ?: lastMonth[0]
+                        if (shownMonth != null) {
+                            lastMonth[0] = shownMonth
+                            MonthGrid(shownMonth, onPick = actions.pick, onPage = actions.pageMonth, targets = monthTargets, modifier = Modifier.padding(bottom = 8.dp))
+                        }
+                    }
+                    if (state.month == null) LaunchedEffect(Unit) { monthTargets.cells.clear() }
                     state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
                     // The list fills the room above the entry bar; the snackbar floats over its
                     // bottom, just above the bar (editing option A).
@@ -311,7 +338,7 @@ fun TodayScreen(
                         val week = state.week
                         if (state.mode == ViewMode.WEEK && week != null) {
                             // The week agenda (android-calendar): a card per day.
-                            WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
+                            WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null })
                         } else if (state.rows.isEmpty() && state.omitted == 0) {
                             Text(
                                 text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
@@ -326,7 +353,7 @@ fun TodayScreen(
                                     alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
                                 },
                             ) {
-                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
+                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null })
                             }
                         }
                         state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
@@ -662,6 +689,8 @@ private fun TaskList(
     onOpen: (String) -> Unit,
     flashing: String? = null,
     modifier: Modifier = Modifier,
+    /** The open month grid's cells (android-calendar): a row dropped on one moves to that day. */
+    monthTargets: MonthTargets? = null,
 ) {
     // The row facts the drop ports read, and titles for the TalkBack actions, once per list.
     val dropRows = remember(rows, day) { rows.map { it.dropRow(day) } }
@@ -676,6 +705,9 @@ private fun TaskList(
     val currentDrop by rememberUpdatedState(dropRows)
     val currentActions by rememberUpdatedState(actions)
     val currentOpen by rememberUpdatedState(onOpen)
+    val currentTargets by rememberUpdatedState(monthTargets)
+    // Where the gesture area is on screen: month cells are in root coordinates.
+    var origin by remember { mutableStateOf(Offset.Zero) }
     // A row swipe (option A): right toggles Done, left deletes; past a third of the row's width.
     val swipe = remember { SwipeState() }
     val scope = rememberCoroutineScope()
@@ -686,14 +718,26 @@ private fun TaskList(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 drag.lift(id, at, current)
             },
-            onDrag = { at -> drag.move(at, current, currentDrop) },
+            onDrag = { at ->
+                drag.move(at, current, currentDrop)
+                // Over a month cell: the end of that day (none on the shown day's cell, nor for a completed task).
+                val done = current.firstOrNull { it.id == drag.lifted?.taskId }?.status == Status.DONE
+                currentTargets?.hover = currentTargets?.dayAt(origin + at)?.takeIf { it != day && !done }
+            },
             onRelease = { moved, cancelled ->
                 val id = drag.lifted?.taskId
                 val point = drag.release()
+                val cell = currentTargets?.hover
+                currentTargets?.hover = null
                 when {
                     id == null || cancelled -> Unit
                     // A long-press released without moving opens the sheet, as before (AC-10).
                     !moved -> currentOpen(id)
+                    // Over a month cell (android-calendar AC-17): the end of that day.
+                    cell != null -> {
+                        EditTiming.released()
+                        currentActions.moveToDay(id, cell)
+                    }
                     point != null -> {
                         EditTiming.released()
                         currentActions.drop(id, point)
@@ -748,7 +792,7 @@ private fun TaskList(
             }
         }
     }
-    Box(modifier.fillMaxSize().listGestures(enabled = true) { callbacks }) {
+    Box(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }.listGestures(enabled = true) { callbacks }) {
         LazyColumn(
             state = listState,
             modifier = Modifier

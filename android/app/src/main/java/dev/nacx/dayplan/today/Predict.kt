@@ -39,8 +39,13 @@ fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
     val tasks = view.tasksList.toMutableList()
     val day = if (view.hasDay()) view.day.toLocalDate() else null
     for (e in edits) {
-        // An add, an undone delete or a drop shows only in its own day's view (ADR 0043).
-        if (day != null && e.day?.let { it != day } == true) continue
+        // An add, an undone delete or a drop shows only in its own day's view (ADR 0043); a move
+        // to the end of another day (a month cell, "Move to day…", android-calendar) takes the task
+        // out of this one.
+        if (day != null && e.day?.let { it != day } == true) {
+            if (e is Edit.Move && e.drop == Drop()) remove(tasks, e.id)
+            continue
+        }
         when (e) {
             is Edit.Add -> if (find(tasks, e.id) == null) tasks += newTask(e)
             is Edit.Collapse -> update(tasks, e.id) { it.toBuilder().setCollapsed(e.collapsed).build() }

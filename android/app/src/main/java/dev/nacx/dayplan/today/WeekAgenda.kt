@@ -54,6 +54,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
@@ -121,6 +124,8 @@ internal fun WeekAgenda(
     onOpen: (String) -> Unit,
     flashing: String? = null,
     modifier: Modifier = Modifier,
+    /** The open month grid's cells (android-calendar): a row dropped on one moves to that day. */
+    monthTargets: MonthTargets? = null,
 ) {
     // Opening the week, or stepping to another one, starts at the shown day's section (AC-1, AC-3).
     val first = sections.firstOrNull()?.day
@@ -137,6 +142,8 @@ internal fun WeekAgenda(
     val currentActions by rememberUpdatedState(actions)
     val currentOpen by rememberUpdatedState(onOpen)
     val currentSections by rememberUpdatedState(sections)
+    val currentTargets by rememberUpdatedState(monthTargets)
+    var origin by remember { mutableStateOf(Offset.Zero) }
     val swipe = remember { SwipeState() }
     val scope = rememberCoroutineScope()
     // The drag (gestures option B, across days, android-calendar): a long-press lifts a row from its
@@ -162,14 +169,24 @@ internal fun WeekAgenda(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 drag.lift(id, at, rows, key = key, day = day)
             },
-            onDrag = { at -> drag.moveInWeek(at, currentSections, liftedDone()) },
+            onDrag = { at ->
+                drag.moveInWeek(at, currentSections, liftedDone())
+                // Over a month cell: the end of that day (none on the shown day's cell, nor for a completed task).
+                currentTargets?.hover = currentTargets?.dayAt(origin + at)?.takeIf { it != shownDay && !liftedDone() }
+            },
             onRelease = { moved, cancelled ->
                 val id = drag.lifted?.taskId
                 val day = drag.targetDay
                 val point = drag.release()
+                val cell = currentTargets?.hover
+                currentTargets?.hover = null
                 when {
                     id == null || cancelled -> Unit
                     !moved -> currentOpen(id)
+                    cell != null -> {
+                        EditTiming.released()
+                        currentActions.moveToDay(id, cell)
+                    }
                     point != null && day != null -> {
                         EditTiming.released()
                         currentActions.dropIn(id, day, point)
@@ -225,7 +242,7 @@ internal fun WeekAgenda(
     }
     var adding by rememberSaveable { mutableStateOf<String?>(null) } // the day whose add line is open
     val locale = LocalConfiguration.current.locales[0]
-    BoxWithConstraints(modifier.fillMaxSize().listGestures(enabled = true) { callbacks }) {
+    BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }.listGestures(enabled = true) { callbacks }) {
         // Room below Sunday, so any day's section can come to the top (AC-3).
         val tail = maxHeight * 0.75f
         LazyColumn(

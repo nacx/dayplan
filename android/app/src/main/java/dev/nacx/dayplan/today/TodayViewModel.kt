@@ -53,6 +53,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import dev.nacx.dayplan.proto.dayplan.v1.WatchDayCountsRequest
+import dev.nacx.dayplan.proto.dayplan.v1.WatchDayCountsResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -132,6 +134,12 @@ class TodayViewModel(
     /** The view, Day or Week (android-calendar): the stored one, then the user's choice. */
     private val mode = MutableStateFlow<ViewMode?>(null)
 
+    /** The month the header's grid shows, null while it is folded (android-calendar). */
+    private val month = MutableStateFlow<YearMonth?>(null)
+
+    /** The month the "Move to day…" sheet's grid shows, null while it is closed. */
+    private val picker = MutableStateFlow<YearMonth?>(null)
+
     @Volatile private var showCompleted = false
 
     /** The day shown; null follows today (android-gestures). */
@@ -203,8 +211,11 @@ class TodayViewModel(
         views,
         prefs.showCompleted.onEach { showCompleted = it },
         combine(pending.edits, grace, notice, note, ::Overlay),
-        minutes(clock),
-    ) { core, view, shown, (edits, keep, said, reminderNote), now ->
+        combine(minutes(clock), grid(month), grid(picker)) { now, m, p -> Triple(now, m, p) },
+    ) { core, view, shown, (edits, keep, said, reminderNote), (now, monthGrid, pickerGrid) ->
+        val today0 = now.atZone(clock.zone).toLocalDate()
+        val shownOn = shownDay.value ?: today0
+        val gridUi = { g: Pair<YearMonth, WatchDayCountsResponse?>? -> g?.let { (ym, counts) -> monthUi(ym, counts, today0, shownOn) } }
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
             view == null -> LocalDate.now(clock).let { today -> TodayUiState.Starting(shownDay.value ?: today, today) }
@@ -220,6 +231,8 @@ class TodayViewModel(
                     notice = said,
                     reminderNote = reminderNote,
                     today = now.atZone(clock.zone).toLocalDate(),
+                    month = gridUi(monthGrid),
+                    picker = gridUi(pickerGrid),
                 )
             }
             else -> {
@@ -243,6 +256,8 @@ class TodayViewModel(
                     today = today,
                     mode = ViewMode.WEEK,
                     week = sections,
+                    month = gridUi(monthGrid),
+                    picker = gridUi(pickerGrid),
                 )
             }
         }
@@ -437,8 +452,17 @@ class TodayViewModel(
         shownDay.update { d -> (d ?: today).plusDays(days).takeIf { it != today } }
     }
 
-    /** Shows today (and follows it across midnight). */
+    /**
+     * The Today control: with the month grid open on another month, back to today's month (the
+     * shown day stays); otherwise shows today (and follows it across midnight).
+     */
     fun goToday() {
+        val current = YearMonth.now(clock)
+        val m = month.value
+        if (m != null && m != current) {
+            month.value = current
+            return
+        }
         shownDay.value = null
     }
 
@@ -450,29 +474,61 @@ class TodayViewModel(
         viewModelScope.launch(calls) { prefs.setView(mode) }
     }
 
-    /** Unfolds or folds the month grid under the header. */
+    /** Unfolds the month grid under the header on the shown day's month, or folds it (android-calendar). */
     fun toggleMonth() {
-        // Slice 6.
+        month.update { m -> if (m == null) YearMonth.from(shownDay.value ?: LocalDate.now(clock)) else null }
     }
 
-    /** Pages the open month grid by [delta] months. */
+    /** Pages the open month grid by [delta] months; the shown day doesn't change. */
     fun pageMonth(delta: Int) {
-        // Slice 6.
+        month.update { it?.plusMonths(delta.toLong()) }
     }
 
     /** Picks [day] in the month grid: folds it and shows that day (its week in Week). */
     fun pick(day: LocalDate) {
-        // Slice 6.
+        month.value = null
+        shownDay.value = day.takeIf { it != LocalDate.now(clock) }
     }
 
-    /** Moves task [id] to the end of [day] (a month cell drop, "Move to day…"); nothing for its own day. */
+    /**
+     * Moves task [id] to the end of [day] (a month cell drop, "Move to day…"): DropTask naming no
+     * row. Nothing for its own day, or for a completed task (it never changes day).
+     */
     fun moveToDay(id: String, day: LocalDate) {
-        // Slice 6.
+        val t = shownTask(id) ?: return
+        if (t.day.toLocalDate() == day || t.phase == Phase.PHASE_DONE) return
+        dropIn(id, day, Drop())
     }
 
     /** Shows the "Move to day…" grid on [month] (null closes it and its counts stream). */
     fun pickerMonth(month: YearMonth?) {
-        // Slice 6.
+        picker.value = month
+    }
+
+    /** The counts of the Monday-first weeks of the month [months] names (null: no grid, no stream). */
+    private fun grid(months: StateFlow<YearMonth?>): Flow<Pair<YearMonth, WatchDayCountsResponse?>?> =
+        combine(holder.state, months) { s, m -> s to m }.flatMapLatest { (s, m) ->
+            when {
+                m == null -> flowOf(null)
+                s !is CoreState.Ready -> flowOf(m to null)
+                else -> {
+                    val days = monthGrid(m)
+                    val req = WatchDayCountsRequest.newBuilder().setFrom(days.first().toProtoDate()).setCount(days.size).build()
+                    keptStream("month", req) { s.planner.watchDayCounts() }
+                        .map<WatchDayCountsResponse, Pair<YearMonth, WatchDayCountsResponse?>?> { m to it }
+                        .onStart { emit(m to null) }
+                }
+            }
+        }
+
+    /** A month grid of [ym]: its cells with today, the shown day and each day's unfinished count. */
+    private fun monthUi(ym: YearMonth, counts: WatchDayCountsResponse?, today: LocalDate, shown: LocalDate): MonthUi {
+        val from = counts?.from?.toLocalDate()
+        val cells = monthGrid(ym).map { d ->
+            val c = from?.let { counts.countsList.getOrNull(java.time.temporal.ChronoUnit.DAYS.between(it, d).toInt()) }
+            MonthCell(d, YearMonth.from(d) == ym, d == today, d == shown, c?.let { it.open + it.inProgress } ?: 0)
+        }
+        return MonthUi(ym, monthLabel(ym, java.util.Locale.getDefault()), cells)
     }
 
     /** The activity really stopped (not a configuration change): the next start is a return to the foreground. */
@@ -490,7 +546,10 @@ class TodayViewModel(
     fun onForeground() {
         if (!stopped) return
         stopped = false
-        goToday()
+        // Keeps the view (Day or Week), shows today, folds the month grid (android-calendar).
+        month.value = null
+        picker.value = null
+        shownDay.value = null
     }
 
     /**
@@ -498,7 +557,8 @@ class TodayViewModel(
      * scroll to for [taskId] (as revealIndex); null when it isn't on Today.
      */
     suspend fun revealOnToday(taskId: String): Int? {
-        goToday()
+        month.value = null
+        shownDay.value = null
         withTimeoutOrNull(REVEAL_WAIT_MS) {
             state.first { it is TodayUiState.Ready && !it.away && lastView?.day?.toLocalDate() == it.day }
         } ?: return null
