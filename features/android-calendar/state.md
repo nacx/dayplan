@@ -2,11 +2,11 @@
 slug: android-calendar
 title: Android calendar (month view, jump to any date)
 source: mobile roadmap feature 15
-size:
+size: medium
 max_rounds: 5
 mode: lean
-phase: spec
-gates: { spec: pending, design: pending, plan: pending }
+phase: design
+gates: { spec: approved, design: pending, plan: pending }
 branch: android-calendar
 target: mobile
 base: b9c807a4ced413627a7a1e2cbf00d14c3c20d2ae
@@ -18,3 +18,5 @@ updated: 2026-12-22
 ---
 ## Log
 - 2026-12-22: worktree created at origin/mobile b9c807a (target mobile), after android-gestures (#79) and #80 merged.
+- 2026-12-22 spec: explored desktop calendar (list/week/month, DayCell counts, drag between days), Android header (TodayScreen.kt Header), DragLayer chip; size medium, lean format
+- 2026-12-22 spec: gate approved (24 ACs); phase → design

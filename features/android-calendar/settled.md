@@ -1,0 +1,11 @@
+- [spec] Size medium → lean spec format; mode lean; target `mobile`.
+- [spec] Tapping the date label unfolds a month grid inline under the header (pushes the list down); tapping a day shows it and folds the grid — user choice
+- [spec] Month day cell: day number, Today marker, selected-day ring, small open-task count — user choice
+- [spec] A week view is wanted too: the main use case is drag & drop in the week view to move tasks to another day — user
+- [spec] Moving a task to another day: both drag onto a day (cell) and a "Move to day…" action in the row's sheet (also the TalkBack path) — user choice
+- [spec] Remove the header swipe that pages days (android-gestures AC-4): the header is too small for a swipe; days change by tapping ‹ › (and Today) only — user
+- [spec] Week view = week agenda: a vertical list of the 7 days (Mon…Sun), each a section header (name, date, open count) followed by its tasks; drag a row into another day's section at a chosen position — user choice
+- [spec] How to switch Day/Week/Month is a visual choice: design shows options in the prototype, user decides there — user
+- [spec] A task dropped on a month cell or picked with "Move to day…" lands at the end of that day's own tasks, with its subtasks; a carried-over task stops being carried; a completed task keeps its completion day — user choice
+- [spec] Month paging in the unfolded grid: ‹ › step a month, and a horizontal swipe on the grid pages one month — user choice
+- [spec] Spec approved as written (defaults: Monday start, completed tasks can't move day, subtask moved to another day leaves its parent, ‹ › step week/month, 100 ms budgets)
