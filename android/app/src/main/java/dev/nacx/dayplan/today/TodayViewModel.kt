@@ -282,7 +282,7 @@ class TodayViewModel(
         if (clean.isEmpty()) return false
         val id = UUID.randomUUID().toString() // client-made, so the pending row is the confirmed one (ADR 0014)
         val day = shownDay.value ?: LocalDate.now(clock)
-        val date = com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth).build()
+        val date = day.toProtoDate()
         return edit(Edit.Add(id, clean, day), onFail = { restore.tryEmit(clean) }) { p ->
             p.addTask(AddTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setTitle(clean).setDay(date).build())
                 .getOrThrow().revision
@@ -435,7 +435,7 @@ class TodayViewModel(
      */
     fun drop(id: String, drop: Drop) {
         val day = shownDay.value ?: LocalDate.now(clock)
-        val date = com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth).build()
+        val date = day.toProtoDate()
         edit(Edit.Move(id, drop, day), failure = ::moveFailure) { p ->
             val req = DropTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setDay(date)
             drop.above?.let { req.setAboveTaskId(it) }
@@ -613,7 +613,7 @@ class TodayViewModel(
         val request = if (day == null) {
             WatchDayRequest.getDefaultInstance()
         } else {
-            WatchDayRequest.newBuilder().setDay(com.google.type.Date.newBuilder().setYear(day.year).setMonth(day.monthValue).setDay(day.dayOfMonth)).build()
+            WatchDayRequest.newBuilder().setDay(day.toProtoDate()).build()
         }
         return keptStream("today", request) { planner.watchDay() }
     }

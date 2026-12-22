@@ -186,7 +186,7 @@ private fun newTask(e: Edit.Add): DayTask = DayTask.newBuilder()
         Task.newBuilder()
             .setId(e.id)
             .setTitle(e.title)
-            .setDay(Date.newBuilder().setYear(e.day.year).setMonth(e.day.monthValue).setDay(e.day.dayOfMonth))
+            .setDay(e.day.toProtoDate())
             .setPhase(Phase.PHASE_TODO),
     )
     .build()
