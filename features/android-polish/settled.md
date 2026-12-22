@@ -16,3 +16,4 @@
 - [design] Day/Week switch glyphs: calendar pages (Day = one filled cell, Week = a filled week row), replacing S-B2's columns; S-B1 ring style kept — user choice from the combined prototype's glyph picker
 - [design] Design approved with the combined prototype v3 — user
 - [plan] Plan approved in lean mode (10 slices) — user
+- [build] The context line steps down (92 %, 85 %) like the date so it stays one line at 1.5/360 — conductor, from device AC-1 (design said it would wrap)

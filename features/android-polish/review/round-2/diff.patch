@@ -1,0 +1,214 @@
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt
+index 757259b..feca5d0 100644
+--- a/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt
+@@ -593,6 +593,53 @@ class PolishTest {
+         }
+     }
+ 
++    /** The pinned landing label's text, normalized ("" when it isn't shown). */
++    private fun landingLabel(): String =
++        compose.onAllNodes(hasTestTag(TodayTags.LANDING), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
++            ?.config?.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { norm(it.text) }
++
++    // AC-8 (review r1 FX-2): with the grid open and the list scrolled, a finger held at the list's top
++    // edge autoscrolls while the probe sits within the grid's slack: on every frame at most one indicator
++    // shows (an insertion line, or a month cell named by the label, never both), and the release does
++    // what the last frame showed.
++    @Test
++    fun ac8_oneIndicatorWhileAutoscrollingUnderTheGrid() {
++        val titles = (1..40).map { "Row %02d".format(it) }
++        val ids = titles.map { add(it) }
++        val moved = "Row 30"
++        launch {
++            compose.waitForRow("Row 01")
++            compose.tapDate()
++            compose.waitForGrid(YearMonth.now())
++            compose.scrollToRow(moved)
++            compose.waitForIdle()
++            val list = compose.listBounds()
++            val x = list.left + list.width * 0.3f
++            val cellLabel = Regex("^→ \\d+ \\p{L}+( \\d{4})?$")
++            var lastLine = false
++            var lastCell = false
++            FrameDrag(compose, { frame, _ ->
++                val line = compose.lineBounds() != null
++                val cell = cellLabel.matches(landingLabel())
++                assertFalse("frame $frame: a line and a month cell both show (label \"${landingLabel()}\")", line && cell)
++                lastLine = line
++                lastCell = cell
++            }).run {
++                lift(compose.grabPoint(moved))
++                // The finger in the autoscroll edge (< 48 dp), the probe (32 dp above) just inside the
++                // list's top, within the grid's 24 dp slack: a cell and a list target both reachable.
++                moveTo(Offset(x, list.top + compose.px(40.dp)), 20)
++                hold(90)
++            }
++            val i = titles.indexOf(moved)
++            when {
++                lastCell -> waitStored("Row 30 moved to the hovered cell's day", ids[i]) { it?.day != dev.nacx.dayplan.day(0) }
++                lastLine -> waitStored("Row 30 stayed today (a reorder)", ids[i]) { it?.day == dev.nacx.dayplan.day(0) }
++                else -> waitStored("Row 30 unchanged", ids[i]) { it?.day == dev.nacx.dayplan.day(0) }
++            }
++        }
++    }
++
+     // AC-9: in Day with 40 tasks, a task dragged to the list's bottom edge autoscrolls the list; released
+     // in the last gap it is last, and dragged back up (autoscrolling) and released in the first gap it
+     // is first; on every frame, scrolling ones included, the indicator is clear of the lifted card and
+@@ -798,6 +845,30 @@ class PolishTest {
+             }
+             waitOrder(today, listOf("Pack for the trip") + subs + "Alpha")
+         }
++        // A collapsed parent (review r1 FX-1): its subtasks aren't rows, yet the card says they move.
++        fresh()
++        add("Alpha")
++        val c = add("Clean the garage")
++        val sweep = sub(c, "Sweep the floor")
++        sub(c, "Sort the tools")
++        val knownC = listOf("Alpha", "Clean the garage", "Sweep the floor", "Sort the tools")
++        launch {
++            compose.waitForRow("Sweep the floor")
++            compose.tapChevron("Clean the garage", knownC)
++            compose.waitForRow("Sweep the floor", shown = false)
++            val ra = compose.rowBounds("Alpha", knownC)
++            FrameDrag(compose, compose.indicatorsClear("the collapsed parent's card", known = knownC)).run {
++                lift(compose.grabPoint("Clean the garage"))
++                hold(10)
++                val texts = cardTexts()
++                assertTrue("the collapsed parent's card says nothing of the 2 subtasks moving: $texts", texts.any { it.contains("2 subtasks") })
++                moveTo(compose.fingerFor(Offset(ra.left + ra.width * 0.3f, ra.top + ra.height * 0.3f)), 16)
++                hold(20)
++                assertLineAt("the collapsed parent to the first gap", compose.rowBounds("Alpha", knownC).top)
++            }
++            waitStored("the subtasks moved with their collapsed parent", sweep) { it?.parentId == c }
++            waitOrder(today, listOf("Clean the garage", "Sweep the floor", "Sort the tools", "Alpha"))
++        }
+     }
+ 
+     // AC-12: with touch feedback on, a lift vibrates once (LongPress); target changes during the drag
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt b/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt
+index ae69d45..ce0b617 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt
+@@ -385,7 +385,8 @@ fun DragLayer(
+         }
+         // The lifted task as a compact card: its title on one line, and how many subtasks move with it.
+         val task = rows.firstOrNull { it.id == l.taskId }
+-        val subtasks = l.block.size - 1
++        // Every subtask moves with its parent, shown or not (collapsed, completed hidden): count the model's.
++        val subtasks = if (task?.depth == 0) task.progress?.total ?: 0 else 0
+         var cardHeight by remember { mutableStateOf(0) }
+         val glide = remember(l.taskId) { Animatable(if (ValueAnimator.areAnimatorsEnabled()) 0f else 1f) }
+         LaunchedEffect(l.taskId) { glide.animateTo(1f, tween(CARD_GLIDE_MS)) }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+index e2133e1..dabc55f 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+@@ -806,6 +806,20 @@ private fun TaskList(
+     val currentOpen by rememberUpdatedState(onOpen)
+     val currentTargets by rememberUpdatedState(monthTargets)
+     val currentLanding by rememberUpdatedState(landing)
++    // Where the gesture area is on screen (read only by the callbacks, so not snapshot state).
++    val originBox = remember { arrayOf(Offset.Zero) }
++    /**
++     * Over a month cell (read at the probe, android-polish): the end of that day (none on the shown
++     * day's cell, nor for a completed task); the list shows no target meanwhile. Called after every
++     * list reading (moves and autoscroll steps), so only one indicator ever shows.
++     */
++    fun readCell() {
++        val done = current.firstOrNull { it.id == drag.lifted?.taskId }?.status == Status.DONE
++        val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != day && !done }
++        currentTargets?.hover = cell
++        if (cell != null) drag.clearTarget()
++    }
++
+     /** Publishes the drag's landing for the header (an equal value doesn't recompose it). */
+     fun publishLanding() {
+         val l = drag.lifted ?: return
+@@ -816,8 +830,6 @@ private fun TaskList(
+         ) { id -> current.firstOrNull { it.id == id }?.title }
+     }
+ 
+-    // Where the gesture area is on screen (read only by the callbacks, so not snapshot state).
+-    val originBox = remember { arrayOf(Offset.Zero) }
+     // A row swipe (option A): right toggles Done, left deletes; past a third of the row's width.
+     val swipe = remember { SwipeState() }
+     val scope = rememberCoroutineScope()
+@@ -832,12 +844,7 @@ private fun TaskList(
+             },
+             onDrag = { at ->
+                 drag.move(at, current, currentDrop)
+-                // Over a month cell (read at the probe, android-polish): the end of that day (none on the
+-                // shown day's cell, nor for a completed task); the list shows no target meanwhile.
+-                val done = current.firstOrNull { it.id == drag.lifted?.taskId }?.status == Status.DONE
+-                val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != day && !done }
+-                currentTargets?.hover = cell
+-                if (cell != null) drag.clearTarget()
++                readCell()
+                 publishLanding()
+             },
+             onRelease = { moved, cancelled ->
+@@ -901,6 +908,7 @@ private fun TaskList(
+         val max = with(density) { AUTOSCROLL_MAX.toPx() }
+         drag.autoscroll(listState, edge, max) {
+             drag.lifted?.let { drag.retarget(it, current, currentDrop) }
++            readCell()
+             publishLanding()
+         }
+     }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt b/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt
+index 16a299e..fb8bbc3 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt
+@@ -175,6 +175,16 @@ internal fun WeekAgenda(
+         val l = drag.lifted ?: return false
+         return currentSections.firstOrNull { it.day == drag.liftedDay }?.rows?.firstOrNull { it.id == l.taskId }?.status == Status.DONE
+     }
++    /**
++     * Over a month cell (read at the probe, android-polish): the end of that day (none on the shown
++     * day's cell, nor for a completed task); the list shows no target meanwhile. Called after every
++     * agenda reading (moves and autoscroll steps), so only one indicator ever shows.
++     */
++    fun readCell() {
++        val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != shownDay && !liftedDone() }
++        currentTargets?.hover = cell
++        if (cell != null) drag.clearTarget()
++    }
+     val callbacks = remember(listState) {
+         ListGestureCallbacks(
+             rowAt = { at ->
+@@ -192,11 +202,7 @@ internal fun WeekAgenda(
+             },
+             onDrag = { at ->
+                 drag.moveInWeek(at, currentSections, liftedDone())
+-                // Over a month cell (read at the probe, android-polish): the end of that day (none on the
+-                // shown day's cell, nor for a completed task); the list shows no target meanwhile.
+-                val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != shownDay && !liftedDone() }
+-                currentTargets?.hover = cell
+-                if (cell != null) drag.clearTarget()
++                readCell()
+                 publishLanding()
+             },
+             onRelease = { moved, cancelled ->
+@@ -258,6 +264,7 @@ internal fun WeekAgenda(
+         val max = with(density) { AUTOSCROLL_MAX.toPx() }
+         drag.autoscroll(listState, edge, max) {
+             drag.lifted?.let { drag.retargetWeek(it, currentSections, liftedDone()) }
++            readCell()
+             publishLanding()
+         }
+     }
+diff --git a/test/acceptance/android-gestures/README.md b/test/acceptance/android-gestures/README.md
+index 4744041..aa7d72a 100644
+--- a/test/acceptance/android-gestures/README.md
++++ b/test/acceptance/android-gestures/README.md
+@@ -26,7 +26,7 @@ and where it is tested:
+ - **JVM**: `android/app/src/test/java/dev/nacx/dayplan/today/GesturesAcceptanceTest.kt`: the view model's
+   public API (`go`, `goToday`, `onForeground`, `add`, `drop`, `nest`, `unnest`, `toggleDone`) over the
+   real generated client and a fake core that answers `WatchDay` per requested day; and the row reading of a
+-  drag and of the TalkBack moves (`rowTargetAt`, `dragDrop`, `mayNest`, `rowMoves`, `keyboardDrop`)
++  drag and of the TalkBack moves (`snapTargetAt` since android-polish, `dragDrop`, `mayNest`, `rowMoves`, `keyboardDrop`)
+   (`make android-test`).
+ - **Instrumented**: `android/app/src/androidTest/java/dev/nacx/dayplan/today/` `GesturesTest`,
+   `GesturesA11yTest` and `@Perf` `GesturesPerfTest` (helpers in `GesturesSupport.kt`), against the app's

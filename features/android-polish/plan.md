@@ -251,20 +251,20 @@ The test writer writes these after slice 0, against the contracts.
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |---|---|
-| AC-1 header never grows | 2 |
-| AC-2 label whole, 48 dp | 2 (switch/Today targets from 1) |
+| AC-1 header never grows | 2 (+ context-line ladder bbd093b) |
+| AC-2 label whole, 48 dp | 2 |
 | AC-3 Today control | 1 |
 | AC-4 spoken date | 2 |
 | AC-5 reorder line clear | 3 (unit), 5 (device) |
-| AC-6 nesting clear | 3 (unit), 5 (Day), 6 (Week) |
-| AC-7 Week other day | 6 |
-| AC-8 month cell | 6 |
-| AC-9 edges and autoscroll | 3 (unit), 4 (device) |
+| AC-6 nesting clear | 3 (unit), 5 (Day + Week) |
+| AC-7 Week other day | 4 (reading), 5–8 commit 4ee0fe4 (heading) |
+| AC-8 month cell | 4 |
+| AC-9 edges and autoscroll | 4 |
 | AC-10 no indicator, no change | 3 (unit), 4 (device) |
 | AC-11 card says what moves | 5 |
-| AC-12 vibration unchanged | 8 |
+| AC-12 vibration unchanged | 8 (4ee0fe4) |
 | AC-13 one-tap switch | 1 |
 | AC-14 no gesture switches | 1 |
-| AC-15 TalkBack | 1 (switch, Today), 7 (landing live region) |
-| AC-16 reduced motion | 5 (glide), 8 (all) |
-| AC-17 speed | 8 |
+| AC-15 TalkBack | 1, 7 |
+| AC-16 reduced motion | 5, 8 |
+| AC-17 speed | 8 (budgets met on the AVD; week-drag jank is the Nord 4 human check — injected touches don't lift rows on the AVD, as on mobile) |

@@ -1,0 +1,28 @@
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt
+index feca5d0..8afb49b 100644
+--- a/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt
+@@ -618,12 +618,14 @@ class PolishTest {
+             val cellLabel = Regex("^→ \\d+ \\p{L}+( \\d{4})?$")
+             var lastLine = false
+             var lastCell = false
++            var sawCell = false
+             FrameDrag(compose, { frame, _ ->
+                 val line = compose.lineBounds() != null
+                 val cell = cellLabel.matches(landingLabel())
+                 assertFalse("frame $frame: a line and a month cell both show (label \"${landingLabel()}\")", line && cell)
+                 lastLine = line
+                 lastCell = cell
++                sawCell = sawCell || cell
+             }).run {
+                 lift(compose.grabPoint(moved))
+                 // The finger in the autoscroll edge (< 48 dp), the probe (32 dp above) just inside the
+@@ -631,6 +633,8 @@ class PolishTest {
+                 moveTo(Offset(x, list.top + compose.px(40.dp)), 20)
+                 hold(90)
+             }
++            // The setup must reach the case under test: a hovered cell while the list could show a line.
++            assertTrue("no frame hovered a month cell: the probe never reached the grid's slack", sawCell)
+             val i = titles.indexOf(moved)
+             when {
+                 lastCell -> waitStored("Row 30 moved to the hovered cell's day", ids[i]) { it?.day != dev.nacx.dayplan.day(0) }
