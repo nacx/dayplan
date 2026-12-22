@@ -255,6 +255,10 @@ internal fun WeekAgenda(
                                     row, onToggleCollapsed, actions, onOpen,
                                     flash = row.id == flashing && s.today,
                                     dimmed = lifted != null && row.id in lifted.block && drag.liftedDay == s.day,
+                                    // TalkBack's moves within the row's own day (as on Day).
+                                    moves = { rowMoves(s.rows.map { it.dropRow(s.day) }, row.id, s.day) },
+                                    titleOf = { id -> s.rows.firstOrNull { it.id == id }?.title },
+                                    moveDay = s.day,
                                     modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
                                 )
                             }

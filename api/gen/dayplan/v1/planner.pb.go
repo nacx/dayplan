@@ -3401,7 +3401,8 @@ type DropTaskRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Client issuing the command; scopes its undo history.
 	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	// Task to place (UUID): a top-level task or a subtask shown in the view of day.
+	// Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
+	// open task dragged from another day's view.
 	TaskId string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	// Day of the view the drop happened in; decides carry-over and the day an open task takes.
 	// An impossible date (e.g. February 30) is INVALID_ARGUMENT.

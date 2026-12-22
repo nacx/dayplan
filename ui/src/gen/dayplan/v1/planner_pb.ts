@@ -1931,7 +1931,8 @@ export type DropTaskRequest = Message<"dayplan.v1.DropTaskRequest"> & {
   clientId: string;
 
   /**
-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
+   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
+   * open task dragged from another day's view.
    *
    * @generated from field: string task_id = 2;
    */

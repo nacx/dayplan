@@ -201,9 +201,11 @@ class TodayViewModel(
                         .map { v -> v?.let { Shown.Day(it) } }
                     ViewMode.WEEK -> {
                         val from = (day ?: today).weekStart()
+                        // No null while the week's first value comes: the screen keeps what it shows
+                        // (the previous week, or Day) instead of a Starting header in Day's chrome.
                         weekViews(s.planner, from)
-                            .onStart { emit(lastWeek?.takeIf { it.from.toLocalDate() == from }) }
-                            .map { v -> v?.let { Shown.Week(it) } }
+                            .onStart { lastWeek?.takeIf { it.from.toLocalDate() == from }?.let { emit(it) } }
+                            .map<WatchDaysResponse?, Shown?> { v -> v?.let { Shown.Week(it) } }
                     }
                 }
             }
@@ -602,18 +604,23 @@ class TodayViewModel(
     }
 
     /** Makes task [id] the last subtask of [parentId] (NestTask, as the Mac's Tab: the TalkBack action). */
-    fun nest(id: String, parentId: String) {
-        val day = shownDay.value ?: LocalDate.now(clock)
+    fun nest(id: String, parentId: String) = nest(id, parentId, shownDay.value ?: LocalDate.now(clock))
+
+    /** [nest] in the view of [day] (a Week section's row, android-calendar). */
+    fun nest(id: String, parentId: String, day: LocalDate) {
         edit(Edit.Move(id, Drop(parent = parentId), day), failure = ::moveFailure) { p ->
             p.nestTask(NestTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setParentTaskId(parentId).build()).getOrThrow().revision
         }
     }
 
     /** Moves subtask [id] out of its parent, right after it (UnnestTask, as the Mac's Shift+Tab: the TalkBack action). */
-    fun unnest(id: String) {
+    fun unnest(id: String) = unnest(id, shownDay.value ?: LocalDate.now(clock))
+
+    /** [unnest] in the view of [day] (a Week section's row, android-calendar): the row after its parent there. */
+    fun unnest(id: String, day: LocalDate) {
         val parent = shownTask(id)?.parentId?.takeIf { it.isNotEmpty() } ?: return
-        val day = shownDay.value ?: LocalDate.now(clock)
-        val next = lastView?.let { v -> v.tasksList.getOrNull(v.tasksList.indexOfFirst { it.task.id == parent } + 1)?.task?.id }
+        val view = lastWeek?.daysList?.firstOrNull { it.day.toLocalDate() == day } ?: lastView
+        val next = view?.let { v -> v.tasksList.getOrNull(v.tasksList.indexOfFirst { it.task.id == parent } + 1)?.task?.id }
         edit(Edit.Move(id, Drop(above = parent, below = next, parent = ""), day), failure = ::moveFailure) { p ->
             p.unnestTask(UnnestTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
         }
@@ -650,7 +657,9 @@ class TodayViewModel(
     /** Deletes task [id] (and its subtasks) at once, offering Undo on the snackbar for [DELETE_MS]. */
     fun delete(id: String) {
         // The row as shown, for Undo: the view itself when nothing is pending (a swipe's next frame).
-        val view = lastView?.let { v -> pending.edits.value.let { if (it.isEmpty()) v else predict(v, it) } } ?: return
+        // In Week, the view of the task's own section (any day of the week, android-calendar); the
+        // predicted delete removes every copy of it (Edit.Delete applies to every view).
+        val view = viewWith(id)?.let { v -> pending.edits.value.let { if (it.isEmpty()) v else predict(v, it) } } ?: return
         val (snapshot, index) = locate(view, id) ?: return
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
         val u = DeleteUndo(id, snapshot, index, view.day.toLocalDate())

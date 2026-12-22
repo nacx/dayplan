@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,8 +82,18 @@ class MonthTargets {
     val cells = java.util.concurrent.ConcurrentHashMap<LocalDate, Rect>()
     var hover by mutableStateOf<LocalDate?>(null)
 
-    /** The day whose cell holds [root] (root coordinates), or null. */
-    fun dayAt(root: Offset): LocalDate? = cells.entries.firstOrNull { it.value.contains(root) }?.key
+    /** The days of the grid shown now: bounds of any other day (a month paged away) are stale. */
+    @Volatile var shown: Set<LocalDate> = emptySet()
+        private set
+
+    /** The grid now shows [days]: forget every other day's bounds (round 1 PRAC-2). */
+    fun show(days: Set<LocalDate>) {
+        shown = days
+        cells.keys.retainAll(days)
+    }
+
+    /** The day of the shown grid whose cell holds [root] (root coordinates), or null. */
+    fun dayAt(root: Offset): LocalDate? = cells.entries.firstOrNull { it.key in shown && it.value.contains(root) }?.key
 }
 
 /** The dots of a day with [open] unfinished tasks: 0, then 1, 2 for 2–3, 3 for 4 or more. */
@@ -109,6 +120,11 @@ fun MonthGrid(
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val page by rememberUpdatedState(onPage)
+    // Drops land only on this month's cells, whatever bounds a paged-away month left behind.
+    if (targets != null) {
+        val days = remember(ui.month) { ui.cells.map { it.day }.toSet() }
+        SideEffect { if (targets.shown != days) targets.show(days) }
+    }
     val threshold = with(LocalDensity.current) { 56.dp.toPx() }
     var drag by remember { mutableFloatStateOf(0f) }
     Column(

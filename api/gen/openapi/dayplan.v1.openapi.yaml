@@ -908,7 +908,9 @@ paths:
       parameters:
         - name: taskId
           in: path
-          description: 'Task to place (UUID): a top-level task or a subtask shown in the view of day.'
+          description: |-
+            Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
+             open task dragged from another day's view.
           required: true
           schema:
             type: string
@@ -2240,7 +2242,9 @@ components:
           type: string
           title: task_id
           format: uuid
-          description: 'Task to place (UUID): a top-level task or a subtask shown in the view of day.'
+          description: |-
+            Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
+             open task dragged from another day's view.
         day:
           title: day
           description: |

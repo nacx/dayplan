@@ -204,6 +204,9 @@ class EditActions(
     val pick: (LocalDate) -> Unit = {},
     /** A drop in a Week section of a day, and a move to the end of a day (a month cell, "Move to day…"). */
     val dropIn: (String, LocalDate, Drop) -> Unit = { _, _, _ -> },
+    /** TalkBack's nest and unnest of a Week section's row, in that section's day. */
+    val nestIn: (String, String, LocalDate) -> Unit = { _, _, _ -> },
+    val unnestIn: (String, LocalDate) -> Unit = { _, _ -> },
     val moveToDay: (String, LocalDate) -> Unit = { _, _ -> },
     /** The "Move to day…" grid's month (null: closed). */
     val pickerMonth: (YearMonth?) -> Unit = {},
@@ -296,7 +299,12 @@ fun TodayScreen(
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
     val sheetRow = (state as? TodayUiState.Ready)?.let { r -> r.week?.firstNotNullOfOrNull { s -> s.rows.firstOrNull { it.id == sheetFor } } ?: r.rows.firstOrNull { it.id == sheetFor } }
     val gone = sheetFor != null && state is TodayUiState.Ready && sheetRow == null
-    LaunchedEffect(gone) { if (gone) sheetFor = null }
+    LaunchedEffect(gone) {
+        if (gone) {
+            sheetFor = null
+            actions.pickerMonth(null) // its "Move to day…" grid (and counts stream) closes with it
+        }
+    }
     if (sheetRow != null) {
         val ready = state as? TodayUiState.Ready
         val close = { sheetFor = null; actions.pickerMonth(null) }
@@ -845,6 +853,8 @@ internal fun TaskRow(
     moves: () -> RowMoves = { RowMoves(null, null, null, false) },
     titleOf: (String) -> String? = { null },
     modifier: Modifier = Modifier,
+    /** In Week (android-calendar): the day of the row's section, where its TalkBack moves land. */
+    moveDay: LocalDate? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     // The reveal's flash (option B, the desktop's add highlight): the accent tint fading out once.
@@ -871,7 +881,7 @@ internal fun TaskRow(
             .semantics(mergeDescendants = true) {
                 contentDescription = description
                 // TalkBack's alternatives to drag (AC-27), offered only where they apply.
-                customActions = moveActions(row, moves(), titleOf, res, actions) + statusActions(row, res, actions) + moveToDayAction(row, res, actions, onOpen)
+                customActions = moveActions(row, moves(), titleOf, res, actions, moveDay) + statusActions(row, res, actions) + moveToDayAction(row, res, actions, onOpen)
             }
             // A tap opens the task's action sheet (android-editing); a long-press lifts the row
             // for a drag, and opens the sheet when released without moving (the list's gestures).
@@ -971,16 +981,24 @@ private fun Chevron(progress: Progress, onClick: () -> Unit) {
 }
 
 /** The TalkBack moves of [row]: Move up/down (DropTask), Make subtask of the row above (NestTask), Move out of its parent (UnnestTask). */
-private fun moveActions(row: RowUi, moves: RowMoves, titleOf: (String) -> String?, res: Resources, actions: EditActions): List<CustomAccessibilityAction> =
+private fun moveActions(row: RowUi, moves: RowMoves, titleOf: (String) -> String?, res: Resources, actions: EditActions, day: LocalDate?): List<CustomAccessibilityAction> =
     buildList {
-        moves.up?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_up)) { actions.drop(row.id, d); true }) }
-        moves.down?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_down)) { actions.drop(row.id, d); true }) }
+        // In Week the moves land in the row's own section's day, not the shown day's.
+        val drop = { d: Drop -> if (day != null) actions.dropIn(row.id, day, d) else actions.drop(row.id, d) }
+        moves.up?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_up)) { drop(d); true }) }
+        moves.down?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_down)) { drop(d); true }) }
         moves.nestUnder?.let { p ->
-            add(CustomAccessibilityAction(res.getString(R.string.make_subtask_of, titleOf(p).orEmpty())) { actions.nest(row.id, p); true })
+            add(CustomAccessibilityAction(res.getString(R.string.make_subtask_of, titleOf(p).orEmpty())) {
+                if (day != null) actions.nestIn(row.id, p, day) else actions.nest(row.id, p)
+                true
+            })
         }
         if (moves.unnest) {
             val parent = row.parentId?.let(titleOf).orEmpty()
-            add(CustomAccessibilityAction(res.getString(R.string.move_out_of, parent)) { actions.unnest(row.id); true })
+            add(CustomAccessibilityAction(res.getString(R.string.move_out_of, parent)) {
+                if (day != null) actions.unnestIn(row.id, day) else actions.unnest(row.id)
+                true
+            })
         }
     }
 

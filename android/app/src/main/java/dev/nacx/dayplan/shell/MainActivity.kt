@@ -100,6 +100,8 @@ class MainActivity : ComponentActivity() {
             pageMonth = today::pageMonth,
             pick = today::pick,
             dropIn = today::dropIn,
+            nestIn = today::nest,
+            unnestIn = today::unnest,
             moveToDay = today::moveToDay,
             pickerMonth = today::pickerMonth,
         )

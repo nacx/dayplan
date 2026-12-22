@@ -32,7 +32,8 @@ public interface DropTaskRequestOrBuilder extends
 
   /**
    * <pre>
-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
+   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
+   * open task dragged from another day's view.
    * </pre>
    *
    * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
@@ -41,7 +42,8 @@ public interface DropTaskRequestOrBuilder extends
   java.lang.String getTaskId();
   /**
    * <pre>
-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
+   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
+   * open task dragged from another day's view.
    * </pre>
    *
    * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
