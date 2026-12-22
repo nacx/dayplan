@@ -108,17 +108,33 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('test/e2e/package-lock.json') }}
       # WebKit needs system libraries on Linux; make test-e2e installs the browser itself.
       - run: cd test/e2e && npm ci
-      # WebKit's system libraries come from the runner's apt mirrors, which now and then stall a
-      # download for good (27 min on one run before it went through). Time out stalled transfers
-      # and retry the whole install rather than wait for the job's timeout.
+      # The libraries are ~120 packages from the runner's apt mirrors, which are now and then slow
+      # enough to take half an hour. Their .debs are cached per runner image, so apt downloads only
+      # what changed since; a slow attempt is killed with apt itself (it runs as root, so the
+      # timeout signals the whole tree and frees the dpkg lock) and retried, keeping what arrived.
+      - id: image
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/apt-webkit
+          key: apt-webkit-${{ steps.image.outputs.id }}-${{ hashFiles('test/e2e/package-lock.json') }}
+          restore-keys: apt-webkit-${{ steps.image.outputs.id }}-
       - name: Install WebKit's system dependencies
         working-directory: test/e2e
         run: |
-          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' |
-            sudo tee /etc/apt/apt.conf.d/99ci-timeouts >/dev/null
+          cache=~/.cache/apt-webkit
+          mkdir -p "$cache"
+          sudo cp "$cache"/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+          printf '%s\n' 'APT::Keep-Downloaded-Packages "true";' 'Acquire::Retries "3";' \
+            'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' |
+            sudo tee /etc/apt/apt.conf.d/99ci >/dev/null
           for attempt in 1 2 3; do
-            timeout 180 npx playwright install-deps webkit && exit 0
+            if sudo env "PATH=$PATH" timeout -k 10 240 npx playwright install-deps webkit; then
+              cp /var/cache/apt/archives/*.deb "$cache"/
+              exit 0
+            fi
             echo "::warning::install-deps attempt $attempt failed or timed out"
+            sudo dpkg --configure -a || true
           done
           exit 1
       # Frame-budget specs (@perf) time the machine; shared Linux runners have no GPU and miss
@@ -213,6 +229,13 @@ jobs:
             "ndk;$ANDROID_NDK_VERSION" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
       - run: make android-check
+      # Gradle's log names only the failing test and line: the report has the assertion.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-test-reports
+          path: android/app/build/reports/tests/
+          retention-days: 7
       - uses: ./.github/actions/save-go-cache
         with:
           go-cache: android
