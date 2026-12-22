@@ -54,6 +54,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import dev.nacx.dayplan.proto.dayplan.v1.WatchDaysResponse
+import dev.nacx.dayplan.proto.dayplan.v1.WatchDaysRequest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -75,6 +79,13 @@ import java.time.YearMonth
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
+/** What the screen's stream shows: a day's view, or the week's (android-calendar). */
+private sealed interface Shown {
+    data class Day(val view: WatchDayResponse) : Shown
+
+    data class Week(val week: WatchDaysResponse) : Shown
+}
+
 /**
  * Follows the core's day view (WatchDay) and the local preferences into the Today screen's state,
  * and makes the screen's edits. The view is the core's: this only predicts pending edits on it
@@ -94,6 +105,9 @@ class TodayViewModel(
     /** Rows of the last state, reused for entries a prediction didn't change (used only by the state's flow). */
     private val rowCache = RowCache()
 
+    /** The same for each day of the week agenda (android-calendar), Monday first. */
+    private val weekCaches = List(7) { RowCache() }
+
     /** The snackbar's notice (null for none). */
     private val notice = MutableStateFlow<Notice?>(null)
 
@@ -109,8 +123,14 @@ class TodayViewModel(
 
     @Volatile private var offer: DeleteUndo? = null
 
-    /** The last view received (the core's, without predictions). */
+    /** The last day view received (the core's, without predictions); in Week, the shown day's section. */
     @Volatile private var lastView: WatchDayResponse? = null
+
+    /** The last week views received, in Week (android-calendar); null in Day. */
+    @Volatile private var lastWeek: WatchDaysResponse? = null
+
+    /** The view, Day or Week (android-calendar): the stored one, then the user's choice. */
+    private val mode = MutableStateFlow<ViewMode?>(null)
 
     @Volatile private var showCompleted = false
 
@@ -128,6 +148,8 @@ class TodayViewModel(
     }
 
     init {
+        // The stored view first (the screen shows Starting until it is read), then the user's choices.
+        viewModelScope.launch(calls) { mode.compareAndSet(null, prefs.view.first()) }
         refreshAccess()
         // A dismissal ends with its problem, so the note comes back if the problem does.
         viewModelScope.launch(calls) {
@@ -141,15 +163,36 @@ class TodayViewModel(
     // A restarted stream (back from the background) starts from the last view received, so the
     // screen keeps its rows until the new view replaces them; null before the first view of a day.
     // A day change never starts from another day's view.
-    private val views: Flow<WatchDayResponse?> = holder.state.flatMapLatest { s ->
+    // In Week the stream is the week's (WatchDays from its Monday) and Day's is closed: one stream
+    // per view (android-calendar). Following today, the week moves on at the Monday rollover.
+    private val views: Flow<Shown?> = holder.state.flatMapLatest { s ->
         if (s !is CoreState.Ready) {
             flowOf(null)
         } else {
-            shownDay.flatMapLatest { day ->
-                dayViews(s.planner, day).onStart { emit(lastView?.takeIf { it.day.toLocalDate() == (day ?: LocalDate.now(clock)) }) }
+            combine(mode, shownDay, todays()) { m, day, today -> Triple(m, day, today) }.distinctUntilChanged { a, b ->
+                a.first == b.first && a.second == b.second && (a.second != null || a.first != ViewMode.WEEK || a.third.weekStart() == b.third.weekStart())
+            }.flatMapLatest { (m, day, today) ->
+                when (m) {
+                    null -> flowOf(null)
+                    ViewMode.DAY -> dayViews(s.planner, day)
+                        .onStart { emit(lastView?.takeIf { it.day.toLocalDate() == (day ?: today) }) }
+                        .map { v -> v?.let { Shown.Day(it) } }
+                    ViewMode.WEEK -> {
+                        val from = (day ?: today).weekStart()
+                        weekViews(s.planner, from)
+                            .onStart { emit(lastWeek?.takeIf { it.from.toLocalDate() == from }) }
+                            .map { v -> v?.let { Shown.Week(it) } }
+                    }
+                }
             }
         }
-    }.onEach { v -> if (v != null) received(v) }.flowOn(calls)
+    }.onEach { v ->
+        when (v) {
+            is Shown.Day -> received(v.view)
+            is Shown.Week -> received(v.week)
+            null -> Unit
+        }
+    }.flowOn(calls)
 
     /**
      * The screen's state. The stream runs only while it is collected (and 5 s after), so the
@@ -165,17 +208,41 @@ class TodayViewModel(
         when {
             core is CoreState.Failed -> TodayUiState.Failed(core.reason)
             view == null -> LocalDate.now(clock).let { today -> TodayUiState.Starting(shownDay.value ?: today, today) }
-            else -> {
-                rowCache.reset(view, now, clock.zone)
+            view is Shown.Day -> {
+                val v = view.view
+                rowCache.reset(v, now, clock.zone)
                 TodayUiState.Ready(
-                    day = view.day.toLocalDate(),
-                    counts = Counts(view.counts.open, view.counts.inProgress, view.counts.done),
+                    day = v.day.toLocalDate(),
+                    counts = Counts(v.counts.open, v.counts.inProgress, v.counts.done),
                     showCompleted = shown,
-                    rows = rows(predict(view, edits), shown, keep, now, clock.zone, rowCache),
-                    omitted = view.omitted,
+                    rows = rows(predict(v, edits), shown, keep, now, clock.zone, rowCache),
+                    omitted = v.omitted,
                     notice = said,
                     reminderNote = reminderNote,
                     today = now.atZone(clock.zone).toLocalDate(),
+                )
+            }
+            else -> {
+                val w = (view as Shown.Week).week
+                val today = now.atZone(clock.zone).toLocalDate()
+                val locale = java.util.Locale.getDefault()
+                val sections = predictWeek(w.daysList, edits).mapIndexed { i, d ->
+                    val cache = weekCaches.getOrElse(i) { RowCache() }
+                    cache.reset(w.daysList[i], now, clock.zone)
+                    val day = d.day.toLocalDate()
+                    DaySection(day, longDay(day, locale), day == today, d.counts.open + d.counts.inProgress, rows(d, shown, keep, now, clock.zone, cache))
+                }
+                TodayUiState.Ready(
+                    day = shownDay.value?.takeIf { it.weekStart() == w.from.toLocalDate() } ?: w.from.toLocalDate().let { if (today.weekStart() == it) today else it },
+                    counts = Counts(w.counts.open, w.counts.inProgress, w.counts.done),
+                    showCompleted = shown,
+                    rows = emptyList(),
+                    omitted = 0,
+                    notice = said,
+                    reminderNote = reminderNote,
+                    today = today,
+                    mode = ViewMode.WEEK,
+                    week = sections,
                 )
             }
         }
@@ -271,17 +338,28 @@ class TodayViewModel(
     }
 
     /** Task [id] as the screen shows it (pending edits predicted), top-level or subtask. */
-    private fun shownTask(id: String): Task? = lastView?.let { predictTask(it, pending.edits.value, id) }
+    private fun shownTask(id: String): Task? = viewWith(id)?.let { predictTask(it, pending.edits.value, id) }
+
+    /**
+     * The view task [id] is in: Day's view, or in Week the first of the week's days that lists it (a
+     * carried task is in its own day and in today; either gives the same task).
+     */
+    private fun viewWith(id: String): WatchDayResponse? {
+        val week = lastWeek ?: return lastView
+        return week.daysList.firstOrNull { v -> v.tasksList.any { it.task.id == id || it.subtasksList.any { s -> s.task.id == id } } } ?: lastView
+    }
 
     /**
      * Adds a top-level task titled [title] (trimmed, at most 1,000 characters) at the end of
      * today. False when [title] is blank: nothing is added and the entry keeps its text.
      */
-    fun add(title: String): Boolean {
+    fun add(title: String): Boolean = add(title, shownDay.value ?: LocalDate.now(clock))
+
+    /** Adds a top-level task titled [title] at the end of [day] (a Week section's add line, android-calendar). */
+    fun add(title: String, day: LocalDate): Boolean {
         val clean = singleLine(title).take(MAX_TITLE).trim()
         if (clean.isEmpty()) return false
         val id = UUID.randomUUID().toString() // client-made, so the pending row is the confirmed one (ADR 0014)
-        val day = shownDay.value ?: LocalDate.now(clock)
         val date = day.toProtoDate()
         return edit(Edit.Add(id, clean, day), onFail = { restore.tryEmit(clean) }) { p ->
             p.addTask(AddTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setTitle(clean).setDay(date).build())
@@ -348,11 +426,15 @@ class TodayViewModel(
         }
     }
 
-    /** Shows the day [delta] days from the one shown (android-gestures); landing on today follows today again. */
+    /**
+     * Shows the day [delta] days from the one shown (android-gestures), or in Week the week [delta]
+     * weeks away (android-calendar); landing on today follows today again.
+     */
     fun go(delta: Int) {
         if (delta == 0) return
         val today = LocalDate.now(clock)
-        shownDay.update { d -> (d ?: today).plusDays(delta.toLong()).takeIf { it != today } }
+        val days = if (mode.value == ViewMode.WEEK) 7L * delta else delta.toLong()
+        shownDay.update { d -> (d ?: today).plusDays(days).takeIf { it != today } }
     }
 
     /** Shows today (and follows it across midnight). */
@@ -362,11 +444,11 @@ class TodayViewModel(
 
     /** Shows [mode] (android-calendar), keeping the shown day; remembered across launches. */
     fun showMode(mode: ViewMode) {
-        // Slice 4.
+        if (this.mode.value == mode) return
+        this.mode.value = mode
+        if (mode == ViewMode.DAY) lastWeek = null
+        viewModelScope.launch(calls) { prefs.setView(mode) }
     }
-
-    /** Adds a top-level task titled [title] at the end of [day] (a Week section's add line). */
-    fun add(title: String, day: LocalDate): Boolean = false // Slice 4.
 
     /** Unfolds or folds the month grid under the header. */
     fun toggleMonth() {
@@ -575,7 +657,17 @@ class TodayViewModel(
      * else its parent's row (a subtask of a collapsed parent); null when it isn't on Today.
      */
     fun revealIndex(taskId: String): Int? {
-        val rows = (state.value as? TodayUiState.Ready)?.rows ?: return null
+        val ready = state.value as? TodayUiState.Ready ?: return null
+        ready.week?.let { week ->
+            // In Week: the item of its row (or its collapsed parent's) in today's section.
+            val today = week.firstOrNull { it.today } ?: return null
+            val keys = weekKeys(week)
+            val id = today.rows.firstOrNull { it.id == taskId }?.id
+                ?: lastView?.tasksList?.firstOrNull { t -> t.subtasksList.any { it.task.id == taskId } }?.task?.id
+                ?: return null
+            return keys.indexOf(weekRowKey(today.day, id)).takeIf { it >= 0 }
+        }
+        val rows = ready.rows
         rows.indexOfFirst { it.id == taskId }.takeIf { it >= 0 }?.let { return it }
         // A subtask hidden under a collapsed parent: the parent's row (the collapse is kept).
         val parent = lastView?.tasksList?.firstOrNull { t -> t.subtasksList.any { it.task.id == taskId } }?.task?.id ?: return null
@@ -602,8 +694,24 @@ class TodayViewModel(
     /** Drops the pending edits a view at [v]'s revision confirms. */
     private fun received(v: WatchDayResponse) {
         lastView = v
+        lastWeek = null
         pending.received(v.revision)
     }
+
+    /** The same for the week's views; the shown day's section stands for Day's view. */
+    private fun received(w: WatchDaysResponse) {
+        lastWeek = w
+        val day = shownDay.value ?: LocalDate.now(clock)
+        lastView = w.daysList.firstOrNull { it.day.toLocalDate() == day } ?: w.daysList.firstOrNull()
+        pending.received(w.revision)
+    }
+
+    /** The week views from [from] (WatchDays, 7 days), kept like [dayViews]. */
+    private fun weekViews(planner: PlannerServiceClientInterface, from: LocalDate): Flow<WatchDaysResponse?> =
+        keptStream("week", WatchDaysRequest.newBuilder().setFrom(from.toProtoDate()).setCount(7).build()) { planner.watchDays() }
+
+    /** The local date, now and at every minute it changes (a week view following today moves on with it). */
+    private fun todays(): Flow<LocalDate> = minutes(clock).map { it.atZone(clock.zone).toLocalDate() }.distinctUntilChanged()
 
     /**
      * The day views, kept: a stream that ends or fails is reopened after a backoff (keptStream).

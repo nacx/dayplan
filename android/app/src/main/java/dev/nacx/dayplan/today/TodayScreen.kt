@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -282,7 +283,7 @@ fun TodayScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { focus.clearFocus(force = true) }
     // The task whose action sheet is open; it closes when the task leaves the list.
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
-    val sheetRow = (state as? TodayUiState.Ready)?.rows?.firstOrNull { it.id == sheetFor }
+    val sheetRow = (state as? TodayUiState.Ready)?.let { r -> r.week?.firstNotNullOfOrNull { s -> s.rows.firstOrNull { it.id == sheetFor } } ?: r.rows.firstOrNull { it.id == sheetFor } }
     val gone = sheetFor != null && state is TodayUiState.Ready && sheetRow == null
     LaunchedEffect(gone) { if (gone) sheetFor = null }
     if (sheetRow != null) {
@@ -307,7 +308,11 @@ fun TodayScreen(
                     // The list fills the room above the entry bar; the snackbar floats over its
                     // bottom, just above the bar (editing option A).
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        if (state.rows.isEmpty() && state.omitted == 0) {
+                        val week = state.week
+                        if (state.mode == ViewMode.WEEK && week != null) {
+                            // The week agenda (android-calendar): a card per day.
+                            WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing)
+                        } else if (state.rows.isEmpty() && state.omitted == 0) {
                             Text(
                                 text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
                                 style = MaterialTheme.typography.bodyLarge,
@@ -339,7 +344,7 @@ fun TodayScreen(
                     val addedText = if (added.isEmpty()) "" else stringResource(R.string.added, added)
                     Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = addedText })
                     LaunchedEffect(state.rows.size) {
-                        if (revealAdded && state.rows.isNotEmpty()) listState.animateScrollToItem(state.rows.lastIndex)
+                        if (revealAdded && state.rows.isNotEmpty() && state.mode == ViewMode.DAY) listState.animateScrollToItem(state.rows.lastIndex)
                         revealAdded = false
                     }
                 }
@@ -502,7 +507,8 @@ private fun Header(
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.testTag(TodayTags.DATE),
+                            // Laid out at its own width (the row's when it wraps), so its box is its text.
+                            modifier = Modifier.width(IntrinsicSize.Max).testTag(TodayTags.DATE),
                         )
                         Icon(
                             Glyphs.Caret,
@@ -940,7 +946,7 @@ private fun statusActions(row: RowUi, res: Resources, actions: EditActions): Lis
 
 /** A row swipe in progress: which row, how far, and whether it is past the threshold. */
 @Stable
-private class SwipeState {
+internal class SwipeState {
     var rowId by mutableStateOf<String?>(null)
         private set
     var dx by mutableFloatStateOf(0f)
@@ -967,7 +973,7 @@ private class SwipeState {
  * threshold.
  */
 @Composable
-private fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
+internal fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
     val right = swipe.dx > 0
     // On-colours from the theme: ≥ 4.5:1 in both themes (white on these fills isn't).
     val color = if (right) MaterialTheme.extras.swipeDone else MaterialTheme.colorScheme.error
@@ -1147,7 +1153,7 @@ private fun rowDescription(row: RowUi): String {
 private const val FLASH_MS = 1_200L
 
 /** The list card's side margin (Desk list): the list's viewport starts this far into the gesture area. */
-private val LIST_INSET = 12.dp
+internal val LIST_INSET = 12.dp
 
 /** How close to the list's top or bottom edge a dragged row scrolls it, and its fastest scroll per frame. */
 private val AUTOSCROLL_EDGE = 48.dp
@@ -1157,7 +1163,7 @@ private val AUTOSCROLL_MAX = 14.dp
 private const val DIMMED_ALPHA = 0.35f
 
 /** How long a released row slides back into place. */
-private const val SWIPE_BACK_MS = 160
+internal const val SWIPE_BACK_MS = 160
 
 /** A day change slides the list this far (dp) and back (option A). */
 private const val SLIDE_DP = 48

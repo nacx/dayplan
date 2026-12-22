@@ -54,6 +54,13 @@ fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
     return view.toBuilder().clearTasks().addAllTasks(tasks).build()
 }
 
+/**
+ * The week agenda's [days] (android-calendar) with every edit in [edits] applied: each day as
+ * [predict] predicts it (an add or a drop shows only in its own day's section).
+ */
+fun predictWeek(days: List<WatchDayResponse>, edits: List<Edit>): List<WatchDayResponse> =
+    if (edits.isEmpty()) days else days.map { predict(it, edits) }
+
 /** Task [id] as [edits] predict it on [view] (null when absent or deleted): the edited task alone, cheap on a tap. */
 fun predictTask(view: WatchDayResponse, edits: List<Edit>, id: String): Task? {
     var t: Task? = view.tasksList.firstNotNullOfOrNull { d ->
