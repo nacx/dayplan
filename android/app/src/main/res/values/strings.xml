@@ -29,6 +29,20 @@
     <string name="previous_day">Previous day</string>
     <string name="next_day">Next day</string>
     <string name="subtask_of">→ Subtask of %s</string>
+    <!-- android-polish: the Today control, the lifted card and the pinned landing label. -->
+    <string name="go_to_today">Go to today</string>
+    <plurals name="subtasks_moving">
+        <item quantity="one">+%d subtask</item>
+        <item quantity="other">+%d subtasks</item>
+    </plurals>
+    <string name="landing_gap">→ after %1$s · %2$s</string>
+    <string name="landing_gap_day">→ %1$s · after %2$s · %3$s</string>
+    <string name="landing_first">→ first · %s</string>
+    <string name="landing_first_day">→ %1$s · first · %2$s</string>
+    <string name="landing_child">→ Subtask of %1$s · %2$s</string>
+    <string name="landing_end">→ End of %s</string>
+    <string name="landing_cell">→ %s</string>
+    <string name="release_no_change">Release: no change</string>
     <!-- android-calendar: Day · Week, the week agenda and the month grid. -->
     <string name="view_day">Day</string>
     <string name="view_week">Week</string>

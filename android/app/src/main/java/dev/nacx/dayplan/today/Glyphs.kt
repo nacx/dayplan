@@ -62,6 +62,13 @@ object Glyphs {
 
     /** The ▾ after the header's date: it unfolds the month grid (android-calendar). */
     val Caret = glyph("caret", "M4 5.5 7 8.5l3-3")
+
+    // android-polish (design-chosen.html): Today, a calendar with a dot; the Day/Week switch, calendar
+    // pages with one filled cell (Day) or a filled week row (Week).
+    private const val PAGE = "M3 3.2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM2 6h10M5 1.8v2.4M9 1.8v2.4"
+    val Today = glyph("today", PAGE, circle(7f, 9.2f, 0.7f), stroke = 1.5f)
+    val DayView = glyph("day-view", PAGE, "M5.6 7.6h2.8v2.8H5.6z")
+    val WeekView = glyph("week-view", PAGE, "M3.3 8h7.4v2.2H3.3z")
     val BellOff = glyph("bell-off", "M3.6 9.6V6.6a3.4 3.4 0 0 1 5.6-2.6M10.4 6.6v3l1 1.1H4.6", "M5.9 12a1.2 1.2 0 0 0 2.2 0", "M2 2l10 10")
     val Clock = glyph("clock", circle(7f, 7f, 5f), "M7 4.5V7l1.8 1.3")
     val Bell = glyph("bell", "M3.6 9.6V6.6a3.4 3.4 0 0 1 6.8 0v3l1 1.1H2.6z", "M5.9 12a1.2 1.2 0 0 0 2.2 0")

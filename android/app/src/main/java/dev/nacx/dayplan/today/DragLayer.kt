@@ -76,6 +76,16 @@ class DragState(private val listState: LazyListState) {
     /** The left inset of the list's viewport in the gesture area (the card's margin), in px. */
     var inset = 0f
 
+    /** How far above the finger the target is read (android-polish READ_GAP), in px; set by the list like [inset]. */
+    var readGap = 0f
+
+    /** Where the target is read: [readGap] above the finger. */
+    val probe: Offset get() = finger - Offset(0f, readGap)
+
+    /** In Week (android-polish): the target is the end of [targetDay], shown on its heading. */
+    var endOfDay by mutableStateOf(false)
+        private set
+
     /** In Week (android-calendar): the day of the section the block was lifted from; null in Day. */
     var liftedDay by mutableStateOf<LocalDate?>(null)
         private set

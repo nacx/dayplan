@@ -160,6 +160,10 @@ object TodayTags {
     const val DROP_LINE = "drop-line"
     const val DROP_CHIP = "drop-chip"
     const val DRAG_FLOAT = "drag-float"
+    const val HEADER = "header"
+    const val LANDING = "landing"
+    const val DRAG_CARD_MORE = "drag-more"
+    const val DROP_HEAD = "drop-head"
     const val SWIPE_DONE = "swipe-done"
     const val SWIPE_DELETE = "swipe-delete"
 
@@ -516,7 +520,7 @@ private fun Header(
         else -> R.string.previous_day to R.string.next_day
     }
     val step = { delta: Int -> if (open) actions.pageMonth(delta) else actions.go(delta) }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)) {
+    Column(modifier = Modifier.testTag(TodayTags.HEADER).padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)) {
         Column(Modifier.testTag(TodayTags.DAY_ROW)) {
             // The context line, with the sync entry at its end (laid out, never drawn over the date).
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp)) {
@@ -1239,6 +1243,25 @@ internal val LIST_INSET = 12.dp
 /** How close to the list's top or bottom edge a dragged row scrolls it, and its fastest scroll per frame. */
 internal val AUTOSCROLL_EDGE = 48.dp
 internal val AUTOSCROLL_MAX = 14.dp
+
+/**
+ * The drag's landing (android-polish D-A): the target is read this far above the finger, so its
+ * indicator (line and dot included) ends above the 48 dp thumb zone with ≥ 4 dp to spare.
+ */
+internal val READ_GAP = 32.dp
+
+/** The lifted card's bottom sits this far above the finger, and this far above the indicator's top. */
+internal val CARD_ABOVE = 40.dp
+internal val CARD_CLEAR = 6.dp
+
+/** Where the card goes when there's no room above: this far below the finger. */
+internal val CARD_FLIP = 30.dp
+
+/** How long the card glides from the row to its place above the finger. */
+internal const val CARD_GLIDE_MS = 140
+
+/** How far below the month grid the probe still reads a cell. */
+internal val GRID_SLACK = 24.dp
 
 /** A lifted block's rows in the list (option B: the source dims while its copy floats). */
 private const val DIMMED_ALPHA = 0.35f

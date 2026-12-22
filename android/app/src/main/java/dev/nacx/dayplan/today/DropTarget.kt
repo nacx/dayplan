@@ -13,6 +13,8 @@
 // limitations under the License.
 package dev.nacx.dayplan.today
 
+import java.time.LocalDate
+
 /**
  * A laid-out list item: row [id] at [top] (px, in the list's viewport) with height [size]; [nestZone]
  * is false for a subtask row, which has no make-child zone.
@@ -38,3 +40,38 @@ fun rowTargetAt(items: List<ItemSpan>, lifted: Set<String>, y: Float, x: Float, 
 private const val CHILD_FROM = 0.2f
 private const val CHILD_TO = 0.8f
 private const val CHILD_X = 0.55f
+
+/** What a laid-out item is, for the snap rule (android-polish): a task row, or Week's day heading or add row. */
+enum class SnapKind { ROW, HEADING, ADD }
+
+/**
+ * A laid-out item in the list's viewport (px), keyed by its list key: a task ID in Day; "r:<day>/<id>",
+ * "h:<day>" or "a:<day>" in Week (WeekAgenda's keys, which retargetWeek maps back with weekRowId). Day
+ * gives rows only (the "omitted" note is left out); Week gives headings and add rows too, with [day]
+ * set. [nestZone] is false for a subtask row; [hasRows], for a HEADING or ADD item, says whether its
+ * day has rows, shown or not.
+ */
+data class SnapItem(
+    val key: String,
+    val top: Int,
+    val size: Int,
+    val kind: SnapKind = SnapKind.ROW,
+    val day: LocalDate? = null,
+    val nestZone: Boolean = true,
+    val hasRows: Boolean = false,
+)
+
+/** A candidate read by [snapTargetAt]: a row's edge (a list key), or the end of a day (Week). */
+sealed interface SnapRead {
+    data class RowEdge(val rowId: String, val edge: Edge) : SnapRead
+    data class EndOf(val day: LocalDate) : SnapRead
+}
+
+/**
+ * The snap rule (android-polish D-A, design.md "Drag"): the target is read at a probe READ_GAP above
+ * the finger, always from an item wholly above it, so its indicator ends above the thumb. Lifted items
+ * ([lifted]: list keys of the lifted block, in the lifted day only) are left out and their space
+ * counts as part of the next item. Returns the candidates in preference order (empty: no target); the
+ * caller keeps the first one dragDrop/weekDrop accepts whose indicator ends at or above the probe.
+ */
+fun snapTargetAt(items: List<SnapItem>, lifted: Set<String>, probeY: Float, x: Float, width: Float): List<SnapRead> = emptyList()

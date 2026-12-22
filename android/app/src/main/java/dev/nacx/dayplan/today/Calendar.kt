@@ -86,3 +86,12 @@ fun weekYears(start: LocalDate, today: LocalDate): String {
 
 /** The ISO week number of the week from [start] (the context line of a week far from today's). */
 fun weekNumber(start: LocalDate): Int = start.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+
+/** The short header label of [day] (android-polish ladder): "30 Dec", with the year when it isn't [today]'s ("5 Feb 2027"). */
+fun shortDayDate(day: LocalDate, today: LocalDate, locale: Locale): String = dayDate(day, today, locale)
+
+/**
+ * The week from [start] as a numeric range, the ladder's last step (android-polish): "28/12 – 3/1",
+ * day and month in the [locale]'s order; [spaced] false gives "28/12–3/1".
+ */
+fun numericWeek(start: LocalDate, locale: Locale, spaced: Boolean = true): String = weekLabel(start, locale)

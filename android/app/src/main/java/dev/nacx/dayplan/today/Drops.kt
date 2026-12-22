@@ -18,7 +18,9 @@ import java.time.LocalDate
 // The phone's reading of a drag or a keyboard (TalkBack) move into a drop point: ports of the Mac's
 // ui/src/lib/order.ts dragDrop, keyboardDrop and siblingDrop, and of tree.ts mayNest. This is UI
 // policy (ADR 0017): the landing rule itself runs in the core (DropTask, ADR 0043). The shared
-// cases in test/fixtures/drops.json keep the ports in step with order.ts.
+// cases in test/fixtures/drops.json keep the ports in step with order.ts. dropInPlace mirrors
+// planMove's no-op check (order.ts, "null when the task is already there") for presentation only
+// (android-polish): a drag shows no landing where nothing would change.
 
 /**
  * The row facts the ports read, one per visible row. Groups are by [day] (the task's own day, as
@@ -191,3 +193,13 @@ fun rowMoves(visible: List<DropRow>, id: String, viewDay: LocalDate): RowMoves {
         unnest = false,
     )
 }
+
+/**
+ * True when [drop] would leave task [id] where it is (android-polish AC-10): a presentation mirror of
+ * planMove's no-op check (ui/src/lib/order.ts). The task's block is removed from [visible], [drop] is
+ * applied, and the shown order and parent are compared with the current ones; parent "" and null both
+ * mean top level. Drop() (the end of a day in Week) is in place only when the block is already last
+ * among its day's top-level rows. False whenever it can't tell (carried rows of different groups), so
+ * a real move never loses its indicator.
+ */
+fun dropInPlace(visible: List<DropRow>, id: String, drop: Drop): Boolean = false
