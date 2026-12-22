@@ -13,12 +13,17 @@ budgets in [docs/tenets.md](../../docs/tenets.md) (startup, frame-time feedback,
   in-process. This works because the core is headless and the UI only knows the API
   ([adr/0003](../../docs/adr/0003-headless-core-and-seams.md), [adr/0004](../../docs/adr/0004-protobuf-connect-api.md)).
 - [`server`](server) is a test-only Go command that serves the API and the built UI on
-  `127.0.0.1` (never any other interface). Playwright starts it with `go run`.
+  `127.0.0.1` (never any other interface). Playwright starts it with `go run`, with one
+  independent instance (database, core, clock, delay, failures) per worker on consecutive ports
+  from 4791, and the fixtures point each worker at its own, so the specs run in parallel.
 - Each test starts from a fresh temporary database, with the browser and the core clocks at a
   fixed time, in a fixed time zone (`Europe/Madrid`) and locale (`en-US`).
-- Run with `make test-e2e` (builds the UI, installs the pinned Playwright and WebKit, then runs
-  the specs). To iterate on one spec: `make ui-build`, then
-  `cd test/e2e && npx playwright test smoke.spec.ts`.
+- Run with `make test-e2e` (builds the UI, installs the pinned Playwright and WebKit, runs the
+  specs in parallel, then the `@perf` ones alone). Workers default to half the CPUs (at most 8);
+  set `E2E_WORKERS=n` to change it, not Playwright's `--workers`, so the server starts as many
+  instances. To iterate on one spec: `make ui-build`, then
+  `cd test/e2e && npx playwright test smoke.spec.ts`. A server already listening on 4791 is
+  reused: stop it if it was started with fewer instances than the workers you run.
 
 ## Writing a spec
 
@@ -32,6 +37,7 @@ every test and install the browser clock at `NOW` (Tuesday 1 December 2026, 09:0
 | `setDelay(page, ms)`          | Delays every API call by `ms` (e.g. to check the UI never waits)                          |
 | `failNextWrites(page, n)`     | Makes the next `n` database writes fail (e.g. to check rollback)                          |
 | `reset(page, now?)`           | Starts over with an empty database (the fixture already does this)                        |
+| `pauseClock(page)`            | Stops the browser's clock, so only `page.clock.runFor` moves it (timing windows)          |
 | `addTasks(page, ...titles)`   | Adds tasks from the new-task line and waits until the core has saved them                 |
 | `answers(page, rpc)`          | Counts the core's successful answers to `rpc` (e.g. `"MoveTask"`)                         |
 | `settled(page)`               | Waits until the rows' slides have finished, before measuring rows                         |
@@ -40,8 +46,13 @@ every test and install the browser clock at `NOW` (Tuesday 1 December 2026, 09:0
 | `notifications(page)`         | The reminders shown and withdrawn since the reset, as macOS would have shown them         |
 | `respond(page, id, snooze)`   | Answers a task's notification with Snooze `"10m"`, `"1h"` or `"tomorrow"`                 |
 
-Delays and failures last until the next reset, so they never leak into another test. Tests run
-one at a time, since they share one server.
+Delays and failures last until the next reset, so they never leak into another test. Each
+worker has its own server instance, so tests in parallel never see each other's data.
+
+The browser's fake clock keeps flowing with real time, so a spec that checks something is still
+on screen within a window (a grace period) would count the real time its own steps take, which
+grows on a busy machine and with parallel workers. Such a spec calls `pauseClock(page)` first, so
+only `page.clock.runFor` moves the time.
 
 A spec that times real frames opts out of the fake clock with `test.use({ fakeClock: false })`
 (the fake clock drives `requestAnimationFrame` and `performance.now` from its own timers) and
@@ -63,11 +74,11 @@ within 50 ms of the event that crosses the threshold.
 They run without a trace: recording one (`trace: "retain-on-failure"` records every run) snapshots
 the whole DOM before and after each action, in the page and on its main thread, so the snapshots
 land in the measured frames and grow with the DOM (16 ms per pointer move over 200 rows).
-These specs are tagged `@perf` and run locally with the rest (`make test-e2e`). CI skips them
-(`make test-e2e E2E_ARGS='--grep-invert @perf'`): its shared Linux runners render WebKit without a
-GPU and miss frames for reasons unrelated to the app (127 ms gaps where a Mac shows 24-29 ms).
-Run them alone with `make test-e2e E2E_ARGS='--grep @perf'`, and before merging any change to
-dragging, the list or motion.
+These specs are tagged `@perf` and `make test-e2e` runs them after the rest, alone on one worker,
+so nothing else competes for the frames they time. CI skips them (`make test-e2e E2E_PERF=0`):
+its shared Linux runners render WebKit without a GPU and miss frames for reasons unrelated to the
+app (127 ms gaps where a Mac shows 24-29 ms). Run them before merging any change to dragging, the
+list or motion.
 
 ## Control endpoints
 

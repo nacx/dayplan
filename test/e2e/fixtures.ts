@@ -43,6 +43,18 @@ export async function setNow(page: Page, iso: string): Promise<void> {
   await control(page, "clock", { now: iso });
 }
 
+/**
+ * Stops the fake clock, a second on from where it is, so from then on only `page.clock.runFor`
+ * (or `fastForward`) moves it. The fixture's clock otherwise keeps flowing with real time, so a
+ * spec that checks something is still on screen within a window (a grace period) would count
+ * the real time its own steps take, which grows on a busy machine or with parallel workers.
+ */
+export async function pauseClock(page: Page): Promise<void> {
+  // A second ahead, so the target is never in the past by the time the call lands.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 1000);
+}
+
 /** Delays every API call by `ms` milliseconds until the next reset (0 turns it off). */
 export async function setDelay(page: Page, ms: number): Promise<void> {
   await control(page, "delay", { ms });
@@ -551,7 +563,17 @@ export async function respond(
   if (!res.ok()) throw new Error(`/__e2e/respond: ${res.status()} ${await res.text()}`);
 }
 
+/** The first server instance's port; worker i talks to the instance on port + i. */
+const port = Number(process.env.E2E_PORT ?? 4791);
+
 export const test = base.extend<{ fakeClock: boolean; fresh: void; noErrors: void }>({
+  // Each worker has its own server instance (playwright.config.ts), so its tests reset and
+  // seed a database no other worker sees. parallelIndex stays below `workers`, even when a
+  // worker restarts after a failure.
+  // eslint-disable-next-line no-empty-pattern
+  baseURL: async ({}, use, testInfo) => {
+    await use(`http://127.0.0.1:${port + testInfo.parallelIndex}`);
+  },
   // Off with `test.use({ fakeClock: false })` for specs that time real frames: the fake clock
   // drives requestAnimationFrame and performance.now from its own timers. Without it, the
   // browser runs on the wall clock, so such specs reset the core to the real time too.

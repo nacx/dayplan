@@ -24,6 +24,10 @@
 //	GET  /__e2e/notifications        the reminders shown and withdrawn since the last reset
 //	POST /__e2e/respond              snooze a notification ({"taskId", "snooze": "10m"|"1h"|"tomorrow"})
 //
+// With -instances N it serves N independent copies of all that (each with its own database,
+// core, clock, delay and failures) on N consecutive ports from -addr's, one per Playwright
+// worker, so the specs run in parallel without sharing state.
+//
 // See test/e2e/README.md.
 package main
 
@@ -37,6 +41,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -49,12 +54,16 @@ func main() {
 }
 
 func run() error {
-	addr := flag.String("addr", "127.0.0.1:4791", "address to listen on (host must be 127.0.0.1)")
+	addr := flag.String("addr", "127.0.0.1:4791", "address of the first instance (host must be 127.0.0.1)")
+	instances := flag.Int("instances", 1, "independent servers to run, on consecutive ports from -addr's")
 	ui := flag.String("ui", "ui/dist", "directory with the built UI")
 	flag.Parse()
 
 	if err := loopbackOnly(*addr); err != nil {
 		return err
+	}
+	if *instances < 1 || *instances > 64 {
+		return fmt.Errorf("instances %d: want 1 to 64", *instances)
 	}
 	if _, err := os.Stat(*ui); err != nil {
 		return fmt.Errorf("built UI not found (run `make ui-build`): %w", err)
@@ -69,20 +78,37 @@ func run() error {
 	}
 	defer func() { _ = os.RemoveAll(dataDir) }()
 
-	app := newServer(dataDir, os.DirFS(*ui))
-	defer app.close()
-	if err := app.reset(ctx, time.Now()); err != nil {
-		return err
+	// Bind every port before serving any, so once the first instance answers (what Playwright
+	// waits for) every other one accepts connections too.
+	host, first, _ := net.SplitHostPort(*addr)
+	base, _ := strconv.Atoi(first)
+	listeners := make([]net.Listener, 0, *instances)
+	defer func() {
+		for _, l := range listeners {
+			_ = l.Close()
+		}
+	}()
+	for i := range *instances {
+		l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(base+i)))
+		if err != nil {
+			return err
+		}
+		listeners = append(listeners, l)
 	}
 
-	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           app.routes(),
-		ReadHeaderTimeout: 10 * time.Second,
+	errc := make(chan error, *instances)
+	servers := make([]*http.Server, 0, *instances)
+	for i, l := range listeners {
+		app := newServer(filepath.Join(dataDir, strconv.Itoa(i)), os.DirFS(*ui))
+		defer app.close()
+		if err := app.reset(ctx, time.Now()); err != nil {
+			return err
+		}
+		srv := &http.Server{Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second}
+		servers = append(servers, srv)
+		go func() { errc <- srv.Serve(l) }()
+		log.Printf("e2e server on http://%s", l.Addr())
 	}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	log.Printf("e2e server on http://%s", *addr)
 
 	select {
 	case err := <-errc:
@@ -90,8 +116,10 @@ func run() error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-			return err
+		for _, srv := range servers {
+			if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
 		}
 		return nil
 	}

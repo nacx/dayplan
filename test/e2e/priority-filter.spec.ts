@@ -54,6 +54,7 @@ import {
   expect,
   expectTitles,
   type Level,
+  pauseClock,
   pbDate,
   rpc,
   seedComplete,
@@ -269,6 +270,7 @@ test("AC-11: a re-prioritised row stays for the grace period", async ({ page }) 
   await page.keyboard.press("3");
   await expectTitles(listRows(page), HIGH);
   await selectRow(page, t);
+  await pauseClock(page); // the grace counts runFor's time only
 
   await page.keyboard.press("p"); // high → none
   await expect(dot(page, t)).toHaveAccessibleName("Priority: none");
@@ -674,6 +676,7 @@ test("AC-11: a re-prioritised cell row stays for the grace period", async ({ pag
   await expectTitles(cellRows(page, TUE), HIGH);
   await expect(cellRows(page, MON)).toHaveCount(0); // the carried-over low task, in both cells
   await selectRow(page, t);
+  await pauseClock(page); // the grace counts runFor's time only
 
   await page.keyboard.press("p"); // high → none
   await expect(cellDot()).toHaveAccessibleName("Priority: none");
