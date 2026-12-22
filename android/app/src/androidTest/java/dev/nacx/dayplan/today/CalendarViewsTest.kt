@@ -381,7 +381,6 @@ class CalendarViewsTest {
     fun ac9_aCarriedTaskDroppedOnAnotherDayTakesIt() {
         assumeTrue("needs a day before today in this week (today is Monday)", today.dayOfWeek != DayOfWeek.MONDAY)
         val own = monday
-        val target = otherDay(own)
         for (copy in listOf("its own day's", "today's carried")) {
             runBlocking { planner.freshStart() }
             val x = add("Xray", own)
@@ -390,11 +389,11 @@ class CalendarViewsTest {
                 compose.waitForRow("Alpha")
                 showWeek()
                 val from = if (copy == "today's carried") today else own
-                compose.scrollToHeading(from)
-                compose.waitFor("Xray under $from") { runCatching { compose.scrollToRow("Xray") }.isSuccess && compose.shows("Xray") }
-                // Grab the copy drawn in the section of [from]: scroll its heading to view first.
-                val grab = grabIn("Xray", from)
-                compose.drag(grab, headingPoint(target))
+                compose.waitFor("Xray under $own") { runCatching { compose.scrollToHeading(own) }.isSuccess && grabIn("Xray", own) != null }
+                // Both points are read after the last scroll: the copy in [from]'s section and another day's heading.
+                val (grab, drop) = onScreenWith("Xray", from, exclude = setOf(own, today))
+                val (target, to) = drop
+                compose.drag(grab, to)
                 waitStored("Xray stored on $target ($copy copy)", x) { it?.day == dev.nacx.dayplan.day(offsetOf(target)) }
                 compose.waitInSection("Xray", target)
                 compose.waitFor("Xray drawn once ($copy copy)") {
@@ -404,22 +403,44 @@ class CalendarViewsTest {
         }
     }
 
-    /** The grab point of the copy of [title] drawn in [day]'s section. */
-    private fun grabIn(title: String, day: LocalDate): Offset {
-        val nodes = compose.onAllNodes(androidx.compose.ui.test.hasText(title), useUnmergedTree = true).fetchSemanticsNodes()
-        val headingTop = compose.heading(day)?.boundsInRoot?.top ?: throw AssertionError("no heading of $day")
-        val node = nodes.filter { it.boundsInRoot.top > headingTop }.minByOrNull { it.boundsInRoot.top }
-            ?: throw AssertionError("no \"$title\" drawn under $day's heading")
-        return node.boundsInRoot.center
+    /** The grab point of the copy of [title] drawn in [day]'s section, inside the list's visible bounds, or null. */
+    private fun grabIn(title: String, day: LocalDate): Offset? {
+        val list = compose.listBounds()
+        val headingTop = compose.heading(day)?.boundsInRoot?.top ?: return null
+        val nextTop = compose.heading(day.plusDays(1))?.boundsInRoot?.top ?: Float.POSITIVE_INFINITY
+        val node = compose.onAllNodes(androidx.compose.ui.test.hasText(title), useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.top > headingTop && it.boundsInRoot.top < nextTop }.minByOrNull { it.boundsInRoot.top }
+            ?: return null
+        val r = node.boundsInRoot
+        return r.center.takeIf { r.top >= list.top && r.bottom <= list.bottom }
+    }
+
+    /**
+     * Scrolls the list so that the copy of [title] in [from]'s section and the heading of another
+     * day of this week (not in [exclude]) are both on screen, and returns the grab point and that
+     * day with its heading's middle, all read after the last scroll.
+     */
+    private fun onScreenWith(title: String, from: LocalDate, exclude: Set<LocalDate>): Pair<Offset, Pair<LocalDate, Offset>> {
+        val week = (0L..6L).map { monday.plusDays(it) }
+        for (anchor in listOf(from, from.minusDays(1), from.minusDays(2)).filter { it in week }) {
+            compose.scrollToHeading(anchor)
+            compose.waitForIdle()
+            val grab = grabIn(title, from) ?: continue
+            val list = compose.listBounds()
+            val target = week.filter { it != from && it !in exclude }.firstNotNullOfOrNull { d ->
+                compose.heading(d)?.boundsInRoot?.takeIf { it.top >= list.top && it.bottom <= list.bottom }?.let { d to it.center }
+            } ?: continue
+            return grab to target
+        }
+        throw AssertionError("no other day's heading on screen with \"$title\" under $from: \"${compose.screenText()}\"")
     }
 
     // AC-9: a completed task dragged over another day's section shows no drop line, and released
     // there stays on its day.
     @Test
     fun ac9_aCompletedTaskCantBeDroppedOnAnotherDay() {
-        val target = otherDay(today)
         val k = add("Kilo")
-        add("Lima", target)
+        add("Lima", otherDay(today))
         runBlocking { planner.complete(k) }
         launch {
             compose.waitFor("the screen") { runCatching { compose.dateLabel() }.isSuccess }
@@ -428,9 +449,10 @@ class CalendarViewsTest {
             compose.scrollToRow("Kilo")
             compose.waitInSection("Kilo", today)
             val list = compose.onNodeWithTagUnmerged(TodayTags.LIST)
+            // Both points are read after the last scroll.
+            val (from, drop) = onScreenWith("Kilo", today, exclude = setOf(today))
+            val to = drop.second
             val origin = compose.listBounds().topLeft
-            val from = compose.grabPoint("Kilo")
-            val to = headingPoint(target).takeIf { compose.shows("Kilo") } ?: throw AssertionError("Kilo and $target's heading not both on screen")
             list.performTouchInput {
                 down(from - origin)
                 advanceEventTime(700)
