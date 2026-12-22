@@ -88,7 +88,7 @@ func (s *Service) startDayWatcher(today domain.Day) {
 // stopIdleDayWatcher stops the day watcher when nobody watches the pending count or a day view.
 // Must be called with mu held.
 func (s *Service) stopIdleDayWatcher() {
-	if len(s.pendingSubs) > 0 || len(s.daySubs) > 0 || s.stopDay == nil {
+	if len(s.pendingSubs) > 0 || len(s.viewSubs) > 0 || s.stopDay == nil {
 		return
 	}
 	s.stopDay()

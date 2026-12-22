@@ -104,20 +104,11 @@ type DayCounts struct {
 	Done int
 }
 
-// dayWatcher is one WatchDay subscriber: dirty (buffer 1) wakes its builder goroutine, which
-// sends to out (buffer 1) with latest-value semantics.
-type dayWatcher struct {
-	dirty chan struct{}
-	out   chan DayView
-}
-
-// WatchDay implements Planner. Each watcher's own goroutine builds the view when a commit or the
-// day watcher marks it dirty and sends it only when it changed apart from Revision, replacing an
-// unread one: a slow reader gets the latest view, and a write never pays for building views. The
-// zero day follows today; a fixed day stays, and is rebuilt at the rollover too (today decides
-// what carries over).
+// WatchDay implements Planner on watchView: each watcher's own goroutine builds the view when a
+// commit or the day watcher marks it dirty and sends it only when it changed apart from Revision.
+// The zero day follows today; a fixed day stays, and is rebuilt at the rollover too (today
+// decides what carries over).
 func (s *Service) WatchDay(ctx context.Context, day domain.Day) <-chan DayView {
-	w := &dayWatcher{dirty: make(chan struct{}, 1), out: make(chan DayView, 1)}
 	// build returns the view as of now. Must be called with mu held.
 	build := func() DayView {
 		today := domain.DayOf(s.clock.Now())
@@ -126,50 +117,7 @@ func (s *Service) WatchDay(ctx context.Context, day domain.Day) <-chan DayView {
 		}
 		return s.dayView(day, today)
 	}
-	s.mu.Lock()
-	today := domain.DayOf(s.clock.Now())
-	last := build()
-	w.out <- last // primed: the watch is live from here
-	s.daySubs[w] = struct{}{}
-	s.startDayWatcher(today)
-	s.mu.Unlock()
-	go func() {
-		defer close(w.out)
-		for {
-			select {
-			case <-ctx.Done():
-				s.mu.Lock()
-				delete(s.daySubs, w)
-				s.stopIdleDayWatcher()
-				s.mu.Unlock()
-				return
-			case <-w.dirty:
-				s.mu.Lock()
-				v := build()
-				s.mu.Unlock()
-				if sameDayView(v, last) {
-					continue
-				}
-				last = v
-				select {
-				case <-w.out:
-				default:
-				}
-				w.out <- v // can't block: this goroutine is the only sender and the buffer is empty
-			}
-		}
-	}()
-	return w.out
-}
-
-// notifyDay marks every day view watcher dirty, without blocking. Must be called with mu held.
-func (s *Service) notifyDay() {
-	for w := range s.daySubs {
-		select {
-		case w.dirty <- struct{}{}:
-		default: // already dirty
-		}
-	}
+	return watchView(ctx, s, build, sameDayView)
 }
 
 // sameDayView reports whether a and b show the same, whatever their revisions.
