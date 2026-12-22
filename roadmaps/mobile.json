@@ -114,18 +114,12 @@
     },
     {
       "n": 17,
-      "slug": "android-widget",
-      "name": "Home screen widget",
-      "group": "android"
-    },
-    {
-      "n": 18,
       "slug": "e2e-encryption",
       "name": "End-to-end encryption",
       "group": "hardening"
     },
     {
-      "n": 19,
+      "n": 18,
       "slug": "cloud-worker",
       "name": "Cloud deployment",
       "group": "hardening"

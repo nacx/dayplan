@@ -37,6 +37,6 @@ header fix and the nesting hint, and let the user pick before the design gate. S
 - The user's phone is a OnePlus Nord 4 (Android 16); 17+ paths on the AVD.
 
 ## Out of scope
-Detail views — notes, links, subtask editing, series, setting reminders, rename (16), widget (17).
+Detail views — notes, links, subtask editing, series, setting reminders, rename (16). (No widget: dropped from the roadmap by the user.)
 
 First step: Run the spec phase.
