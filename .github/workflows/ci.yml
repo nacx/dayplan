@@ -108,13 +108,15 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('test/e2e/package-lock.json') }}
       # WebKit needs system libraries on Linux; make test-e2e installs the browser itself.
       - run: cd test/e2e && npm ci
-      # The libraries are ~120 packages from the runner's apt mirrors, which are now and then slow
-      # enough to take half an hour. Their .debs are cached per runner image, so apt downloads only
-      # what changed since; a slow attempt is killed with apt itself (it runs as root, so the
-      # timeout signals the whole tree and frees the dpkg lock) and retried, keeping what arrived.
+      # The libraries are ~120 packages (140 MB) from the runner's apt mirrors, which are now and
+      # then throttled to ~0.5 MB/s or stall (27 min on one run). Their .debs are cached per runner
+      # image, so apt downloads only what changed. The download alone is timed out and retried
+      # (killing it is safe and apt resumes the partial files; a retry usually gets a fast
+      # connection); the install then runs from the local files.
       - id: image
         run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - id: apt-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/apt-webkit
           key: apt-webkit-${{ steps.image.outputs.id }}-${{ hashFiles('test/e2e/package-lock.json') }}
@@ -125,18 +127,26 @@ jobs:
           cache=~/.cache/apt-webkit
           mkdir -p "$cache"
           sudo cp "$cache"/*.deb /var/cache/apt/archives/ 2>/dev/null || true
-          printf '%s\n' 'APT::Keep-Downloaded-Packages "true";' 'Acquire::Retries "3";' \
-            'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' |
-            sudo tee /etc/apt/apt.conf.d/99ci >/dev/null
-          for attempt in 1 2 3; do
-            if sudo env "PATH=$PATH" timeout -k 10 240 npx playwright install-deps webkit; then
-              cp /var/cache/apt/archives/*.deb "$cache"/
-              exit 0
-            fi
-            echo "::warning::install-deps attempt $attempt failed or timed out"
-            sudo dpkg --configure -a || true
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' \
+            'Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/99ci >/dev/null
+          sudo apt-get update -qq
+          # The packages WebKit needs that the image lacks (Playwright's own list, resolved).
+          pkgs="$(npx playwright install-deps --dry-run webkit | sed -n 's/^  \([^ ]*\)$/\1/p' || true)"
+          if [ -z "$pkgs" ]; then echo "All system dependencies are installed."; exit 0; fi
+          echo "Installing $(wc -w <<<"$pkgs") packages"
+          for attempt in 1 2 3 4 5; do
+            sudo timeout 150 apt-get install -y -q --download-only --no-install-recommends $pkgs && break
+            echo "::warning::apt download attempt $attempt failed or timed out"
+            [ "$attempt" = 5 ] && exit 1
           done
-          exit 1
+          sudo apt-get install -y -q --no-install-recommends $pkgs
+          cp /var/cache/apt/archives/*.deb "$cache"/
+      # Saved now, not after the job: a failing test mustn't cost the next run the download.
+      - if: steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/apt-webkit
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
       # Frame-budget specs (@perf) time the machine; shared Linux runners have no GPU and miss
       # frames for reasons unrelated to the app, so they run locally only (test/e2e/README.md).
       - run: make test-e2e E2E_PERF=0 E2E_ARGS='--shard=${{ matrix.shard }}/2'

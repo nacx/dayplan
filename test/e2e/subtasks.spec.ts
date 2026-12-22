@@ -239,14 +239,14 @@ test("Tab nests the selected task and Shift+Tab moves it out", async ({ page }) 
   await page.keyboard.press("j");
   await expect(b).toHaveAttribute("aria-selected", "true");
   // The row's content slides in to the indent.
-  const slid = animates(b.locator(".line"), "transform", /translate\(-?\d/);
+  const slid = await animates(b.locator(".line"), "transform", /translate\(-?\d/);
   await page.keyboard.press("Tab");
   await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Buy snacks"]);
   const count = parent.getByRole("button", { name: "0 of 2 subtasks done" });
   await expect(count).toHaveAttribute("aria-expanded", "true");
   await expect(b).toHaveAttribute("aria-selected", "true");
   await expect(b).toBeFocused();
-  expect(await slid).toBe(true);
+  expect(await slid()).toBe(true);
   await settled(page);
   expect(await checkLeft(b)).toBe(await checkLeft(row(page, "Fill the tank")));
   expect(await checkLeft(b)).toBeGreaterThan(await checkLeft(parent));
@@ -321,9 +321,9 @@ test("Tab and Shift+Tab nudge where they can't act, recording no undo step", asy
     const r = row(page, title);
     await r.click();
     await expect(r).toHaveAttribute("aria-selected", "true");
-    const shook = shakes(r);
+    const shook = await shakes(r);
     await page.keyboard.press(key);
-    expect(await shook, `${key} on ${title} nudges`).toBe(true);
+    expect(await shook(), `${key} on ${title} nudges`).toBe(true);
     await expect(rows).toHaveText(order);
     await expect(r).toHaveAttribute("aria-selected", "true");
     await expect(r).toBeFocused();
@@ -399,9 +399,9 @@ test("Tab and Shift+Tab on the new-task line set its level before it is added", 
   expect(await fieldLeft(line(page))).toBeGreaterThan(top);
   // Already a subtask: Tab again nudges the line, and nothing changes.
   const lineRow = rows.nth(1);
-  const shook = shakes(lineRow);
+  const shook = await shakes(lineRow);
   await page.keyboard.press("Tab");
-  expect(await shook).toBe(true);
+  expect(await shook()).toBe(true);
   await expect(line(page)).toBeFocused();
   await expect(line(page)).toHaveValue("Print the tickets");
 
@@ -464,9 +464,9 @@ test("Tab in the title editor nests the row and Enter on a subtask adds a siblin
   expect(await fieldLeft(title)).toBeGreaterThan(top);
   await nested;
   // A subtask: Tab again nudges the row, and the edit goes on.
-  const shook = shakes(snacks);
+  const shook = await shakes(snacks);
   await page.keyboard.press("Tab");
-  expect(await shook).toBe(true);
+  expect(await shook()).toBe(true);
   await expect(title).toBeFocused();
 
   await page.keyboard.press("Shift+Tab");
@@ -603,9 +603,9 @@ test("Alt+arrows keep a subtask in its parent and move a parent with its block",
   const fill = row(page, "Fill the tank");
   await fill.click();
   await expect(fill).toHaveAttribute("aria-selected", "true");
-  let shook = shakes(fill);
+  let shook = await shakes(fill);
   await page.keyboard.press("Alt+ArrowUp"); // the first subtask: nothing moves
-  expect(await shook).toBe(true);
+  expect(await shook()).toBe(true);
   await expect(rows).toHaveText(start);
 
   await page.keyboard.press("Alt+ArrowDown");
@@ -619,9 +619,9 @@ test("Alt+arrows keep a subtask in its parent and move a parent with its block",
   await expect(rows).toHaveText(swapped);
   await expect(fill).toHaveAttribute("aria-selected", "true");
   await expect(fill).toBeFocused();
-  shook = shakes(fill);
+  shook = await shakes(fill);
   await page.keyboard.press("Alt+ArrowDown"); // the last subtask: it doesn't leave its parent
-  expect(await shook).toBe(true);
+  expect(await shook()).toBe(true);
   await expect(rows).toHaveText(swapped);
   await expect.poll(moved).toBe(1);
 
@@ -836,9 +836,9 @@ test("c nudges a task without subtasks", async ({ page }) => {
   const rows = page.getByRole("option");
   const snacks = row(page, "Buy snacks");
   await snacks.click();
-  const shook = shakes(snacks);
+  const shook = await shakes(snacks);
   await page.keyboard.press("c");
-  expect(await shook).toBe(true);
+  expect(await shook()).toBe(true);
   await expect(rows).toHaveText([/Pack the car/, "Fill the tank", "Check the oil", "Buy snacks"]);
 });
 
@@ -864,8 +864,8 @@ test("x completes a subtask, then the parent with its block", async ({ page }) =
   await page.keyboard.press("k");
   await expect(selected).toHaveText(/Pack the car/);
   const oil = row(page, "Check the oil");
-  const parentFades = fades(parent);
-  const oilFades = fades(oil);
+  const parentFades = await fades(parent);
+  const oilFades = await fades(oil);
   const start = Date.now();
   await page.keyboard.press("x");
   await expect(parent.getByRole("checkbox", { name: "Done" })).toBeChecked();
@@ -873,8 +873,8 @@ test("x completes a subtask, then the parent with its block", async ({ page }) =
   await expect(parent.getByRole("button", { name: "2 of 2 subtasks done" })).toBeVisible();
   // The subtask completed earlier stays hidden; the block fades as one.
   await expect(rows).toHaveText([/Pack the car/, "Check the oil", "Buy snacks"]);
-  expect(await parentFades).toBe(true);
-  expect(await oilFades).toBe(true);
+  expect(await parentFades()).toBe(true);
+  expect(await oilFades()).toBe(true);
 
   await expect(rows).toHaveText(["Buy snacks"]);
   expect(Date.now() - start).toBeGreaterThanOrEqual(500);
@@ -993,11 +993,11 @@ test.describe("with reduced motion", () => {
     await page.goto("/");
     const r = row(page, "Book the ferry");
     await r.click();
-    const ring = animates(r, "boxShadow", /inset/);
-    const shook = shakes(r);
+    const ring = await animates(r, "boxShadow", /inset/);
+    const shook = await shakes(r);
     await page.keyboard.press("Tab");
-    expect(await ring).toBe(true);
-    expect(await shook).toBe(false);
+    expect(await ring()).toBe(true);
+    expect(await shook()).toBe(false);
     await expect(page.getByRole("option")).toHaveText(["Book the ferry"]);
   });
 });
