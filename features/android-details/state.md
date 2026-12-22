@@ -6,7 +6,7 @@ size: large
 max_rounds: 5
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: android-details
 target: mobile
 base: c163f38bd6e793ae21182a5a8677b3e6279edd5f
@@ -22,3 +22,4 @@ updated: 2026-12-22
 - 2026-12-22 spec: resumed after android-polish (#83) merged; fast-forwarded d046b2f → c163f38 (origin/mobile, also #82).
 - 2026-12-22 spec: gate approved (26 ACs, full format, size large) → design.
 - 2026-12-22 design: gate approved (option B full page; WatchTask; ADR 0045 to write in build) → plan.
+- 2026-12-22 plan: gate approved in lean mode (13 slices: 0, E1, 1–11).
