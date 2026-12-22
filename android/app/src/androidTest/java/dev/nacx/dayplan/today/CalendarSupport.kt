@@ -33,6 +33,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
+import dev.nacx.dayplan.shell
 import com.connectrpc.getOrThrow
 import dev.nacx.dayplan.ME
 import dev.nacx.dayplan.SOON_MS
@@ -278,3 +281,67 @@ fun ComposeTestRule.sheetOffersMoveToDay(): Boolean =
 
 /** Whether two rectangles overlap (touching edges don't). */
 fun Rect.overlapsStrictly(o: Rect): Boolean = left < o.right - 0.5f && o.left < right - 0.5f && top < o.bottom - 0.5f && o.top < bottom - 0.5f
+
+// ---- android-polish (README: test/acceptance/android-polish): the header's size, the screen it is
+// measured on, what the date button says, and colours read from a capture of the screen ----
+
+/**
+ * Runs [block] on a screen [widthDp] wide at font scale [fontScale] (set through the shell, as
+ * CalendarHeaderTest does), restoring the device's size and font scale after it. Launch the
+ * activity inside [block].
+ */
+fun withScreen(widthDp: Int, fontScale: Float, block: () -> Unit) {
+    val savedFont = shell("settings get system font_scale").trim()
+    try {
+        val dpi = Regex("(\\d+)").findAll(shell("wm density")).map { it.value.toInt() }.last()
+        val height = Regex("(\\d+)x(\\d+)").find(shell("wm size"))!!.groupValues[2].toInt()
+        shell("wm size ${widthDp * dpi / 160}x$height")
+        shell("settings put system font_scale $fontScale")
+        block()
+    } finally {
+        shell("wm size reset")
+        shell(if (savedFont == "null" || savedFont.isEmpty()) "settings put system font_scale 1.0" else "settings put system font_scale $savedFont")
+    }
+}
+
+/** The header's height (TodayTags.HEADER: context line, date row and counts line), in dp. */
+fun ComposeTestRule.headerHeightDp(): Float {
+    val node = onNodeWithTagUnmerged(TodayTags.HEADER).fetchSemanticsNode()
+    return node.boundsInRoot.height / node.layoutInfo.density.density
+}
+
+/** What the header's date button says (its spoken label and Show month / Hide month), normalized. */
+fun ComposeTestRule.dateSays(): String = onNode(dateButton).fetchSemanticsNode().said()
+
+/** Whether the date button's spoken label names [day]: its day of the month and its month's full name. */
+fun ComposeTestRule.dateNames(day: LocalDate): Boolean = runCatching { dateSays() }.getOrNull()?.let { s ->
+    Regex("(^|\\D)${day.dayOfMonth}(\\D|$)").containsMatchIn(s) && s.contains(norm(day.month.getDisplayName(TextStyle.FULL, locale)))
+} == true
+
+/** Waits until the date button names [day] (whatever form the visible label takes). */
+fun ComposeTestRule.waitForDateNamed(day: LocalDate, timeoutMs: Long = SOON_MS) =
+    waitFor("the date button naming $day (it says \"${runCatching { dateSays() }.getOrDefault("?")}\")", timeoutMs) { dateNames(day) }
+
+/** Whether the view switch's option for [mode] is stated selected. */
+fun ComposeTestRule.modeSelected(mode: ViewMode): Boolean? = tabNode(mode).config.getOrNull(SemanticsProperties.Selected)
+
+/** The mean colour (red, green, blue in 0–255) of [area] (root px) in a capture of the screen. */
+fun ComposeTestRule.meanColor(area: Rect): FloatArray {
+    val pixels = onRoot().captureToImage().toPixelMap()
+    val l = area.left.toInt().coerceIn(0, pixels.width - 1)
+    val r = area.right.toInt().coerceIn(l + 1, pixels.width)
+    val t = area.top.toInt().coerceIn(0, pixels.height - 1)
+    val b = area.bottom.toInt().coerceIn(t + 1, pixels.height)
+    val sum = FloatArray(3)
+    for (y in t until b) for (x in l until r) {
+        val c = pixels[x, y]
+        sum[0] += c.red * 255f
+        sum[1] += c.green * 255f
+        sum[2] += c.blue * 255f
+    }
+    val n = ((r - l) * (b - t)).toFloat()
+    return floatArrayOf(sum[0] / n, sum[1] / n, sum[2] / n)
+}
+
+/** The largest per-channel difference of two mean colours (0–255). */
+fun colorDistance(a: FloatArray, b: FloatArray): Float = a.indices.maxOf { kotlin.math.abs(a[it] - b[it]) }
