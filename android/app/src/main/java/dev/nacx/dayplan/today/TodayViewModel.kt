@@ -110,6 +110,20 @@ class TodayViewModel(
     /** The same for each day of the week agenda (android-calendar), Monday first. */
     private val weekCaches = List(7) { RowCache() }
 
+    /**
+     * The last rows (Day) or sections (Week) and what they were built from: a change of the month
+     * grids alone (open, page, counts) reuses them instead of rebuilding every row (AC-24).
+     */
+    private val listMemo = arrayOfNulls<Pair<List<Any?>, Any>>(1)
+
+    /** [build]'s result for [inputs] (compared by identity and equality), reused while they're the same. */
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> memo(inputs: List<Any?>, build: () -> T): T {
+        val last = listMemo[0]
+        if (last != null && last.first.size == inputs.size && last.first.zip(inputs).all { (a, b) -> a === b || a == b }) return last.second as T
+        return build().also { listMemo[0] = inputs to it }
+    }
+
     /** The snackbar's notice (null for none). */
     private val notice = MutableStateFlow<Notice?>(null)
 
@@ -226,7 +240,7 @@ class TodayViewModel(
                     day = v.day.toLocalDate(),
                     counts = Counts(v.counts.open, v.counts.inProgress, v.counts.done),
                     showCompleted = shown,
-                    rows = rows(predict(v, edits), shown, keep, now, clock.zone, rowCache),
+                    rows = memo(listOf(v, edits, shown, keep, now)) { rows(predict(v, edits), shown, keep, now, clock.zone, rowCache) },
                     omitted = v.omitted,
                     notice = said,
                     reminderNote = reminderNote,
@@ -239,12 +253,12 @@ class TodayViewModel(
                 val w = (view as Shown.Week).week
                 val today = now.atZone(clock.zone).toLocalDate()
                 val locale = java.util.Locale.getDefault()
-                val sections = predictWeek(w.daysList, edits, today).mapIndexed { i, d ->
+                val sections = memo(listOf(w, edits, shown, keep, now)) { predictWeek(w.daysList, edits, today).mapIndexed { i, d ->
                     val cache = weekCaches.getOrElse(i) { RowCache() }
                     cache.reset(w.daysList[i], now, clock.zone)
                     val day = d.day.toLocalDate()
                     DaySection(day, longDay(day, locale), day == today, d.counts.open + d.counts.inProgress, rows(d, shown, keep, now, clock.zone, cache))
-                }
+                } }
                 TodayUiState.Ready(
                     day = shownDay.value?.takeIf { it.weekStart() == w.from.toLocalDate() } ?: w.from.toLocalDate().let { if (today.weekStart() == it) today else it },
                     counts = Counts(w.counts.open, w.counts.inProgress, w.counts.done),

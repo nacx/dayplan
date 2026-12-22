@@ -34,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,7 +52,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,7 +77,8 @@ import kotlin.math.abs
  * AC-17): bounds in root coordinates, and the cell under a dragged row ([hover]).
  */
 class MonthTargets {
-    val cells = mutableStateMapOf<LocalDate, Rect>()
+    /** Read only by the drag's callbacks, so a plain map: layout writes it without invalidating anything. */
+    val cells = java.util.concurrent.ConcurrentHashMap<LocalDate, Rect>()
     var hover by mutableStateOf<LocalDate?>(null)
 
     /** The day whose cell holds [root] (root coordinates), or null. */
@@ -140,7 +142,8 @@ fun MonthGrid(
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = if (arrows) TextAlign.Center else TextAlign.Start,
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                // TalkBack hears the month when it pages (AC-22).
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (arrows) PageButton(Glyphs.Forward, stringResource(R.string.next_month)) { onPage(1) }
         }

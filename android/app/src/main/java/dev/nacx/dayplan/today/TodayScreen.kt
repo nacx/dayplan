@@ -80,6 +80,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.shrinkVertically
@@ -323,7 +325,13 @@ fun TodayScreen(
                 is TodayUiState.Ready -> {
                     Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
                     // The month grid unfolded under the header (android-calendar), pushing the list down.
-                    AnimatedVisibility(visible = state.month != null, enter = expandVertically(), exit = shrinkVertically()) {
+                    // With "Remove animations" on it unfolds and folds at once (AC-23).
+                    val motion = ValueAnimator.areAnimatorsEnabled()
+                    AnimatedVisibility(
+                        visible = state.month != null,
+                        enter = if (motion) expandVertically() else EnterTransition.None,
+                        exit = if (motion) shrinkVertically() else ExitTransition.None,
+                    ) {
                         val shownMonth = state.month ?: lastMonth[0]
                         if (shownMonth != null) {
                             lastMonth[0] = shownMonth
@@ -706,8 +714,9 @@ private fun TaskList(
     val currentActions by rememberUpdatedState(actions)
     val currentOpen by rememberUpdatedState(onOpen)
     val currentTargets by rememberUpdatedState(monthTargets)
-    // Where the gesture area is on screen: month cells are in root coordinates.
-    var origin by remember { mutableStateOf(Offset.Zero) }
+
+    // Where the gesture area is on screen (read only by the callbacks, so not snapshot state).
+    val originBox = remember { arrayOf(Offset.Zero) }
     // A row swipe (option A): right toggles Done, left deletes; past a third of the row's width.
     val swipe = remember { SwipeState() }
     val scope = rememberCoroutineScope()
@@ -722,7 +731,7 @@ private fun TaskList(
                 drag.move(at, current, currentDrop)
                 // Over a month cell: the end of that day (none on the shown day's cell, nor for a completed task).
                 val done = current.firstOrNull { it.id == drag.lifted?.taskId }?.status == Status.DONE
-                currentTargets?.hover = currentTargets?.dayAt(origin + at)?.takeIf { it != day && !done }
+                currentTargets?.hover = currentTargets?.dayAt(originBox[0] + at)?.takeIf { it != day && !done }
             },
             onRelease = { moved, cancelled ->
                 val id = drag.lifted?.taskId
@@ -781,18 +790,9 @@ private fun TaskList(
         if (lifted == null) return@LaunchedEffect
         val edge = with(density) { AUTOSCROLL_EDGE.toPx() }
         val max = with(density) { AUTOSCROLL_MAX.toPx() }
-        while (true) {
-            // Frames only while the finger is near an edge: elsewhere the drag stays idle.
-            snapshotFlow { drag.scrollSpeed(edge, max) != 0f }.first { it }
-            withFrameNanos { }
-            val v = drag.scrollSpeed(edge, max)
-            if (v != 0f) {
-                listState.scrollBy(v)
-                drag.lifted?.let { drag.retarget(it, current, currentDrop) }
-            }
-        }
+        drag.autoscroll(listState, edge, max) { drag.lifted?.let { drag.retarget(it, current, currentDrop) } }
     }
-    Box(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }.listGestures(enabled = true) { callbacks }) {
+    Box(modifier.fillMaxSize().onGloballyPositioned { originBox[0] = it.positionInRoot() }.listGestures(enabled = true) { callbacks }) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -871,7 +871,7 @@ internal fun TaskRow(
             .semantics(mergeDescendants = true) {
                 contentDescription = description
                 // TalkBack's alternatives to drag (AC-27), offered only where they apply.
-                customActions = moveActions(row, moves(), titleOf, res, actions) + statusActions(row, res, actions)
+                customActions = moveActions(row, moves(), titleOf, res, actions) + statusActions(row, res, actions) + moveToDayAction(row, res, actions, onOpen)
             }
             // A tap opens the task's action sheet (android-editing); a long-press lifts the row
             // for a drag, and opens the sheet when released without moving (the list's gestures).
@@ -989,6 +989,23 @@ private fun statusActions(row: RowUi, res: Resources, actions: EditActions): Lis
     CustomAccessibilityAction(res.getString(if (row.status == Status.DONE) R.string.mark_not_done else R.string.mark_done)) { actions.toggleDone(row.id); true },
     CustomAccessibilityAction(res.getString(R.string.delete_task)) { actions.delete(row.id); true },
 )
+
+/**
+ * TalkBack's "Move to day…" (android-calendar AC-22) on an open row: the sheet, on its month grid.
+ * None on a completed row (it never changes day).
+ */
+private fun moveToDayAction(row: RowUi, res: Resources, actions: EditActions, onOpen: (String) -> Unit): List<CustomAccessibilityAction> =
+    if (row.status == Status.DONE) {
+        emptyList()
+    } else {
+        listOf(
+            CustomAccessibilityAction(res.getString(R.string.move_to_day)) {
+                onOpen(row.id)
+                actions.pickerMonth(YearMonth.from(row.day ?: LocalDate.now()))
+                true
+            },
+        )
+    }
 
 /** A row swipe in progress: which row, how far, and whether it is past the threshold. */
 @Stable

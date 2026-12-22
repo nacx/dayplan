@@ -143,7 +143,8 @@ internal fun WeekAgenda(
     val currentOpen by rememberUpdatedState(onOpen)
     val currentSections by rememberUpdatedState(sections)
     val currentTargets by rememberUpdatedState(monthTargets)
-    var origin by remember { mutableStateOf(Offset.Zero) }
+    // Where the gesture area is on screen (read only by the callbacks, so not snapshot state).
+    val originBox = remember { arrayOf(Offset.Zero) }
     val swipe = remember { SwipeState() }
     val scope = rememberCoroutineScope()
     // The drag (gestures option B, across days, android-calendar): a long-press lifts a row from its
@@ -172,7 +173,7 @@ internal fun WeekAgenda(
             onDrag = { at ->
                 drag.moveInWeek(at, currentSections, liftedDone())
                 // Over a month cell: the end of that day (none on the shown day's cell, nor for a completed task).
-                currentTargets?.hover = currentTargets?.dayAt(origin + at)?.takeIf { it != shownDay && !liftedDone() }
+                currentTargets?.hover = currentTargets?.dayAt(originBox[0] + at)?.takeIf { it != shownDay && !liftedDone() }
             },
             onRelease = { moved, cancelled ->
                 val id = drag.lifted?.taskId
@@ -229,20 +230,11 @@ internal fun WeekAgenda(
         if (lifted == null) return@LaunchedEffect
         val edge = with(density) { AUTOSCROLL_EDGE.toPx() }
         val max = with(density) { AUTOSCROLL_MAX.toPx() }
-        while (true) {
-            // Frames only while the finger is near an edge: elsewhere the drag stays idle.
-            snapshotFlow { drag.scrollSpeed(edge, max) != 0f }.first { it }
-            withFrameNanos { }
-            val v = drag.scrollSpeed(edge, max)
-            if (v != 0f) {
-                listState.scrollBy(v)
-                drag.lifted?.let { drag.retargetWeek(it, currentSections, liftedDone()) }
-            }
-        }
+        drag.autoscroll(listState, edge, max) { drag.lifted?.let { drag.retargetWeek(it, currentSections, liftedDone()) } }
     }
     var adding by rememberSaveable { mutableStateOf<String?>(null) } // the day whose add line is open
     val locale = LocalConfiguration.current.locales[0]
-    BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }.listGestures(enabled = true) { callbacks }) {
+    BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { originBox[0] = it.positionInRoot() }.listGestures(enabled = true) { callbacks }) {
         // Room below Sunday, so any day's section can come to the top (AC-3).
         val tail = maxHeight * 0.75f
         LazyColumn(

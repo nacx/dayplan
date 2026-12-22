@@ -50,6 +50,10 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
 import java.time.LocalDate
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 /** A lifted block: task [taskId] with its shown subtasks ([block]), grabbed [grabDy] px below its top. */
@@ -197,6 +201,33 @@ class DragState(private val listState: LazyListState) {
         }
     }
 }
+
+/**
+ * Scrolls the list while the finger of the lifted drag is near its top or bottom edge (and the
+ * list can still go that way), calling [retarget] after each step; idle elsewhere, so a held drag
+ * lets the UI settle. The longer the finger stays at the edge, the faster it goes (up to 4× after
+ * about a second at 60 Hz), so a long list (a busy week) is crossed in seconds. Runs until cancelled.
+ */
+suspend fun DragState.autoscroll(listState: LazyListState, edge: Float, max: Float, retarget: () -> Unit) {
+    var held = 0
+    while (true) {
+        if (scrollSpeed(edge, max) == 0f) {
+            held = 0
+            // Frames only while the finger is near an edge: elsewhere the drag stays idle.
+            snapshotFlow { scrollSpeed(edge, max) != 0f }.first { it }
+        }
+        withFrameNanos { }
+        val v = scrollSpeed(edge, max)
+        if (v != 0f) {
+            held++
+            listState.scrollBy(v * (1f + (held / AUTOSCROLL_RAMP_FRAMES).coerceAtMost(3f)))
+            retarget()
+        }
+    }
+}
+
+/** Frames at the edge for each step of the autoscroll's ramp (×2 after one, up to ×4). */
+private const val AUTOSCROLL_RAMP_FRAMES = 20f
 
 /**
  * The drag overlay over the still list (design option B): the floating copy of the lifted block,
