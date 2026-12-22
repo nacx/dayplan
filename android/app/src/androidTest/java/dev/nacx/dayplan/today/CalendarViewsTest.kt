@@ -431,7 +431,10 @@ class CalendarViewsTest {
             val grab = grabIn(title, from) ?: continue
             val list = compose.listBounds()
             val target = week.filter { it != from && it !in exclude }.firstNotNullOfOrNull { d ->
-                compose.heading(d)?.boundsInRoot?.takeIf { it.top >= list.top && it.bottom <= list.bottom }?.let { d to it.center }
+                // Read just under the heading (android-polish snap rule), with the finger still in the list.
+                compose.heading(d)?.boundsInRoot
+                    ?.takeIf { it.top >= list.top && it.bottom + compose.px(12.dp) + compose.px(READ_GAP) <= list.bottom - compose.px(AUTOSCROLL_EDGE) }
+                    ?.let { d to Offset(it.center.x, it.bottom + compose.px(12.dp)) }
             } ?: continue
             return grab to target
         }
@@ -780,8 +783,9 @@ class CalendarViewsTest {
         val list = compose.onNodeWithTagUnmerged(TodayTags.LIST)
         val origin = compose.listBounds().topLeft
         val from = compose.grabPoint("Bravo")
-        val zone = compose.rightPartOf("Alpha", known)
-        val gap = compose.gapAbove("Alpha", known)
+        // Where the finger goes for the target to be read at the zone and the gap (android-polish: READ_GAP above it).
+        val zone = compose.fingerFor(compose.rightPartOf("Alpha", known))
+        val gap = compose.fingerFor(compose.gapAbove("Alpha", known))
         list.performTouchInput {
             down(from - origin)
             advanceEventTime(700)

@@ -117,10 +117,13 @@ fun ComposeTestRule.tapDate() = onNode(dateButton).performSemanticsAction(Semant
 fun ComposeTestRule.dateLabel(): String =
     norm(onNodeWithTagUnmerged(TodayTags.DATE).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text })
 
-/** Waits until the header's date label reads [label] (both normalized). */
+/**
+ * Waits until the header's date label reads [label] (both normalized): on screen, or in the date
+ * button's spoken label when the header shows a shorter ladder form (android-polish).
+ */
 fun ComposeTestRule.waitForLabel(label: String, timeoutMs: Long = SOON_MS) =
     waitFor("the header label reads \"$label\" (it reads \"${runCatching { dateLabel() }.getOrDefault("?")}\")", timeoutMs) {
-        runCatching { dateLabel() }.getOrNull() == norm(label)
+        runCatching { dateLabel() }.getOrNull() == norm(label) || runCatching { dateSays() }.getOrDefault("").contains(norm(label))
     }
 
 /** The week's range in the header for the week from [monday]. */
