@@ -29,9 +29,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Each check is its own job so it can be re-run independently. Only `build` needs
-  # macOS (the desktop app is macOS only, docs/adr/0001); everything else runs on
-  # Linux, where runners are cheaper and rarely queue.
+  # Each check is its own job so it can be re-run independently. All run on Linux, where runners
+  # are cheaper and rarely queue; the macOS build of the desktop app (docs/adr/0001) is
+  # macos.yml, which runs on the main branches and on PRs that touch macOS-only code.
   #
   # On Linux, the `purego` build tag excludes all of Wails' cgo GUI code (GTK/WebKit),
   # so jobs that compile the main package need no extra system packages.
@@ -190,22 +190,6 @@ jobs:
           node: "false"
       - run: make breaking BREAKING_BASE=origin/${{ github.base_ref }}
 
-  build:
-    # macOS runners are expensive and queue for long: only build once the cheap
-    # Linux checks pass.
-    needs: [lint, check, unit, acceptance, e2e]
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          go-cache: build
-      - run: make build
-      - uses: ./.github/actions/save-go-cache
-        with:
-          go-cache: build
-
   # The Android app (docs/adr/0028, 0038): the Go core as an AAR, the APK, the Android unit tests
   # and the APK checks (the bridge's Go tests run in `unit`). Instrumented tests need an emulator
   # and run locally only (make android-test-device). The runner's preinstalled SDK provides
@@ -253,7 +237,7 @@ jobs:
   # Single job to mark as required in branch protection.
   ci-checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
+    timeout-minutes: 5
     needs:
       - lint
       - unit
@@ -261,32 +245,12 @@ jobs:
       - e2e
       - check
       - breaking
-      - build
       - android
-    # Run always to force-fail (and not skip) if any needed job has failed.
-    # Otherwise, a skipped job would not fail the workflow. Skipped jobs
-    # (e.g. `breaking` on push) are fine.
+    # Run always to force-fail (and not skip) if any needed job has failed or was cancelled.
+    # Otherwise, a skipped job would not fail the workflow. Skipped jobs (e.g. `breaking` on
+    # push) are fine.
     if: always()
-    permissions:
-      actions: read # to tell a `build` that never got a runner from one that failed
     steps:
-      # A `build` that never ran is tolerated: hosted macOS runners are scarce, and GitHub
-      # cancels a job that gets no runner after 15 minutes ("not acquired by Runner of type
-      # hosted"), which says nothing about the code. The jobs that need it then see it as
-      # failed, not cancelled, so ask the API whether it ran any step. The Linux jobs already
-      # compile the main package (purego). A `build` that runs and fails still fails CI.
-      - env:
-          NEEDS: ${{ toJSON(needs) }}
-          GH_TOKEN: ${{ github.token }}
-          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
-        run: |
-          failed=0
-          for job in $(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' <<<"$NEEDS"); do
-            if [ "$job" = build ] && [ "$(gh api "$JOBS" --jq '[.jobs[] | select(.name == "build") | .steps | length] | first')" = 0 ]; then
-              echo "::warning title=macOS build did not run::The build job got no macOS runner. Run 'make build' locally or re-run the job."
-              continue
-            fi
-            echo "::error title=$job::The $job job did not pass."
-            failed=1
-          done
-          exit "$failed"
+      - run: |
+          echo "CI checks completed"
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" == "false" ] || exit 1

@@ -1,0 +1,57 @@
+# Copyright 2026 Ignasi Barrera
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The desktop app's macOS build (docs/adr/0001): the .app bundle and the macOS-only code and
+# tests (cgo, mDNS, appearance) that the Linux jobs in ci.yml can't compile. Hosted macOS
+# runners are scarce and often never arrive, so this isn't part of ci-checks: it runs on the
+# main branches, on PRs that touch macOS-only code (as a non-required check), and on demand.
+name: macOS
+
+on:
+  push:
+    branches: [main, mobile]
+  pull_request:
+    paths:
+      - "**/*_darwin*.go"
+      - main.go
+      - build/darwin/**
+      - Makefile
+      - go.mod
+      - go.sum
+      - .github/workflows/macos.yml
+      - .github/actions/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go-cache: build
+      - run: make build
+      # The tests only macOS runs (the Bonjour adapter over dns_sd).
+      - run: go test ./internal/adapter/mdns/...
+      - uses: ./.github/actions/save-go-cache
+        with:
+          go-cache: build
