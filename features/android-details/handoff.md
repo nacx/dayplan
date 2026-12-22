@@ -1,5 +1,11 @@
 # Handoff: android-details
 
+**PAUSED (2026-12-22):** split at spec. The three polish items moved to `android-polish`, which ships first.
+Resume this feature after android-polish merges into `mobile`: sync the base first (`factory.py sync android-details --ff`;
+nothing is committed here yet), re-read android-polish's merged changes (header, drag layer), then continue the spec.
+Four interview answers are in `settled.md` (tap opens the detail incl. the sheet's actions; notes and repeat at desktop parity).
+The "Polish to include" section below is now android-polish's scope, not this feature's.
+
 **Mode:** lean (user: all mobile features run lean). **Target branch:** `mobile` (PR targets `mobile`).
 
 ## Source

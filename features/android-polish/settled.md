@@ -1,0 +1,3 @@
+- [spec] Split out of android-details: this feature carries only the three polish items and ships first; the task detail stays in android-details — user choice
+- [spec] Header: at 360 dp / font scale 1.5 the header never takes more lines than on today's Day view, in any state (Day, Week, another day/week with the Today control, grid open); the date may use a shorter form (e.g. "Wed 30 Dec"), never cut mid-word — user choice
+- [spec] View switch stays two-way (Day / Week); the month grid still opens by tapping the date — user choice

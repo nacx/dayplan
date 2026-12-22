@@ -1,0 +1,5 @@
+- [spec] Size large → full spec format; mode lean; target `mobile`.
+- [spec] Split: the polish items (Today button size/header wrap, drag landing visibility, Day/Week switch) move to a new feature `android-polish`, which ships first; this feature keeps only the task detail and resumes after android-polish merges — user choice
+- [spec] Detail is reached by tapping the row: the detail also holds what the action sheet has today (statuses + optional status note, priority, Move to day…, Delete), so no second tap; a long-press released without moving opens it too. Its visual form (sheet, inline, full screen) is a prototype choice — user choice
+- [spec] Notes: desktop parity — rendered Markdown, tap edits raw text, autosave as you type, web links open in the browser, task-list checkboxes toggle their line — user choice
+- [spec] Repeat: desktop parity — 6 cadences (Daily, Weekdays, Weekly on…, Every N days, Every N weeks, Monthly on day…) + Stop repeating; top-level, not-completed tasks only; a cadence change applies to the series (no "this occurrence only") — user choice
