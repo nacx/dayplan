@@ -141,7 +141,8 @@ class PolishPerfTest {
                 compose.waitForRow(moved)
                 compose.waitForRow(target)
                 val r = compose.rowBounds(target, own)
-                compose.drag(compose.grabPoint(moved), compose.fingerFor(Offset(r.left + r.width * 0.3f, r.top + r.height * 0.8f)))
+                // drag() puts the finger READ_GAP below each reading point.
+                compose.drag(compose.grabPoint(moved), Offset(r.left + r.width * 0.3f, r.top + r.height * 0.8f))
                 compose.waitFor("\"$moved\" above \"$target\"") { compose.shows(moved) && compose.topOf(moved) < compose.topOf(target) }
             }
             val drops = EditTiming.samples.toList()

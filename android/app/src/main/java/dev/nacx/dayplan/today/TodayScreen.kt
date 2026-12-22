@@ -33,7 +33,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle as ComposeTextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import android.content.res.Resources
@@ -531,7 +531,10 @@ private fun Header(
     val step = { delta: Int -> if (open) actions.pageMonth(delta) else actions.go(delta) }
     // The date ladder (android-polish AC-1): the first form that fits beside ◉ ‹ › on one line, picked
     // here in composition (a form can move the year onto the context line, a sibling row).
-    BoxWithConstraints(Modifier.testTag(TodayTags.HEADER)) {
+    // The header spans the window: its width comes from the window, not from a SubcomposeLayout
+    // (composing during measure widened a race with tests polling semantics, android-polish build).
+    val maxWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    Box(Modifier.testTag(TodayTags.HEADER)) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     // Measured as Text lays them out: the theme's text style (letter spacing included).
