@@ -12,7 +12,7 @@ target: mobile
 base: b9c807a4ced413627a7a1e2cbf00d14c3c20d2ae
 slice:
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/81
 created: 2026-12-22
 updated: 2026-12-22
 ---
@@ -35,3 +35,4 @@ updated: 2026-12-22
 - 2026-12-22 review r1: FIX (FX-1 delete in any Week section, FX-2 stale month-cell targets, FX-3 Week rows' TalkBack moves)
 - 2026-12-22 review: r2 DONE (2 rounds); phase → learn
 - 2026-12-22 learn: promoted to project.md (combined prototype gate), conventions.md (API period views/validation; Compose layout state + idle frame loops), architecture.md (period views, DropTask dispatch), abstractions.md (Android calendar table), learnings.md (Mac-rule ports, multi-day screens, known flakes); phase → done
+- 2026-12-22 pr: https://github.com/nacx/dayplan/pull/81 (into mobile)
