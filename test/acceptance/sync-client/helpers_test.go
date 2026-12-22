@@ -364,6 +364,12 @@ func tableHolds(t testing.TB, db *sql.DB, table, secret string) bool {
 // tick is how often waits check their condition.
 const tick = 20 * time.Millisecond
 
+// quiet is how long a negative check watches a client for requests it must not send. The spec's
+// windows (10 s, 30 s) are for the default timings; the test clients poll every 50 ms and retry
+// within 500 ms at most (harness desktopDefaults), so 2 s covers 40 polls and 4 of the longest
+// retries: a client that kept syncing would show in it many times over.
+const quiet = 2 * time.Second
+
 // eventually waits until ok holds, failing the test with what after within. It returns how long
 // it took.
 func eventually(t testing.TB, within time.Duration, what string, ok func() bool) time.Duration {

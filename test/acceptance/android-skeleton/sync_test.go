@@ -37,6 +37,7 @@ const quiet = syncclient.DefaultPoll + 2*syncclient.DefaultBackoffFloor
 // observed on a replica that was paired with a worker and then unpaired (ResetSync): it still
 // sends that worker nothing.
 func TestAC9_SyncIsIdleWhileUnpaired(t *testing.T) {
+	t.Parallel()
 	t.Run("fresh replica", func(t *testing.T) {
 		c := open(t, dbPath(t))
 		if s := syncStatus(t, c); s.GetState() != dayplanv1.SyncState_SYNC_STATE_UNPAIRED {
@@ -83,6 +84,7 @@ func TestAC9_SyncIsIdleWhileUnpaired(t *testing.T) {
 // to the worker within 5 s, receives within 5 s a task a second replica pushed, and reports a
 // syncing state with a last success.
 func TestAC10_PairAndSyncThroughTheBridge(t *testing.T) {
+	t.Parallel()
 	st := harness.NewSyncStack(t)
 	desktop := harness.NewDesktop(t, harness.Now)
 	code, err := st.Worker().SetupCode(context.Background())
@@ -126,6 +128,7 @@ func TestAC10_PairAndSyncThroughTheBridge(t *testing.T) {
 // once that attempt fails it is delivered, marked late (the ADR 0037 hold, released by the
 // attempt rather than by its 10 s cap).
 func TestAC11_TheLateReminderHoldIsBound(t *testing.T) {
+	t.Parallel()
 	st := harness.NewSyncStack(t)
 	path := dbPath(t)
 	c, err := bridge.Open(path, deviceName, "", nil, nil)
@@ -190,6 +193,7 @@ func TestAC11_TheLateReminderHoldIsBound(t *testing.T) {
 // and stops the loop (the worker sees no request after Close returns); a Call after Close fails
 // without a panic; Open on the same path succeeds again.
 func TestAC12_CloseEndsEverythingCleanly(t *testing.T) {
+	t.Parallel()
 	st := harness.NewSyncStack(t)
 	path := dbPath(t)
 	c, err := bridge.Open(path, deviceName, "", nil, nil)

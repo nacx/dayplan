@@ -61,6 +61,7 @@ const (
 // between Steps (SyncOnce), so the history's checks never race a running client. A failure
 // prints its seed.
 func TestAC26_RandomHistoriesConvergeOverTheNetwork(t *testing.T) {
+	t.Parallel() // CPU-heavy, no timing bounds
 	base, n := harness.PropConfig(t, propDefaultN)
 	for i := range n {
 		seed := base + uint64(i) //nolint:gosec // i < n, a small positive count

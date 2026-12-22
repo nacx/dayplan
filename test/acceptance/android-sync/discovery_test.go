@@ -30,6 +30,7 @@ import (
 // address no longer answer) finds it through NSD by the hub's fingerprint at the new address,
 // syncs, and the next attempt uses that address first, without browsing.
 func TestAC12_DiscoveryFindsAMovedHub(t *testing.T) {
+	t.Parallel()
 	if bridge.NsdServiceType != synchub.ServiceType || bridge.NsdTXTFingerprint != synchub.TXTFingerprint {
 		t.Errorf("the bridge browses %q for TXT %q, the hub advertises %q with %q",
 			bridge.NsdServiceType, bridge.NsdTXTFingerprint, synchub.ServiceType, synchub.TXTFingerprint)
@@ -73,6 +74,7 @@ func TestAC12_DiscoveryFindsAMovedHub(t *testing.T) {
 // fingerprint, the same service type and instance name) is advertised, sends B no request, even
 // when the browser hands it B's address, and goes offline.
 func TestAC13_DiscoveryIgnoresOtherWorkers(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		lie  bool // the browser answers B's address whatever the fingerprint
@@ -128,7 +130,9 @@ func TestAC13_DiscoveryIgnoresOtherWorkers(t *testing.T) {
 // call is given at most that and an overrunning browser doesn't hold the attempt), stopping at
 // the first match; never while unpaired, while the worker answers, or after the loop stopped.
 func TestAC14_DiscoveryIsBoundedAndOnDemand(t *testing.T) {
+	t.Parallel()
 	t.Run("unpaired", func(t *testing.T) {
+		t.Parallel()
 		nsd := &fakeNSD{}
 		c := openWith(t, dbPath(t), nsd)
 		c.StartSync()
@@ -142,6 +146,7 @@ func TestAC14_DiscoveryIsBoundedAndOnDemand(t *testing.T) {
 	})
 
 	t.Run("idle while the worker answers", func(t *testing.T) {
+		t.Parallel()
 		st := harness.NewSyncStack(t)
 		nsd := &fakeNSD{}
 		c := openWith(t, dbPath(t), nsd)
@@ -156,6 +161,7 @@ func TestAC14_DiscoveryIsBoundedAndOnDemand(t *testing.T) {
 	})
 
 	t.Run("bounded by the window", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
 			name    string
 			overrun bool
@@ -164,6 +170,7 @@ func TestAC14_DiscoveryIsBoundedAndOnDemand(t *testing.T) {
 			{"browser overruns the timeout", true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				st := harness.NewSyncStack(t)
 				nsd := &fakeNSD{hang: 4 * window, overrun: tc.overrun}
 				c := openWith(t, dbPath(t), nsd)
@@ -195,6 +202,7 @@ func TestAC14_DiscoveryIsBoundedAndOnDemand(t *testing.T) {
 	})
 
 	t.Run("stops at the first match", func(t *testing.T) {
+		t.Parallel()
 		st := harness.NewSyncStack(t)
 		nsd := &fakeNSD{}
 		c := openWith(t, dbPath(t), nsd)
@@ -210,6 +218,7 @@ func TestAC14_DiscoveryIsBoundedAndOnDemand(t *testing.T) {
 	})
 
 	t.Run("none after the loop stopped", func(t *testing.T) {
+		t.Parallel()
 		st := harness.NewSyncStack(t)
 		nsd := &fakeNSD{}
 		c := openWith(t, dbPath(t), nsd)
@@ -231,6 +240,7 @@ func TestAC14_DiscoveryIsBoundedAndOnDemand(t *testing.T) {
 // that stops answering, by the NSD address; when NSD finds nothing, by the link's addresses in
 // their order.
 func TestAC15_AddressOrder(t *testing.T) {
+	t.Parallel()
 	st := harness.NewSyncStack(t)
 	worker := hostPort(t, st.DirectURL())
 	tr := &trace{}
