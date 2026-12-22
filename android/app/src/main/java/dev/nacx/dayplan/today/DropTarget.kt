@@ -83,7 +83,7 @@ fun snapTargetAt(items: List<SnapItem>, lifted: Set<String>, probeY: Float, x: F
     if (e < 0) {
         // Nothing above the probe: the first gap (AC-9), never a heading under the probe.
         val n = rem.first()
-        return if (n.kind == SnapKind.ROW) listOf(SnapRead.RowEdge(n.key, Edge.TOP)) else emptyList()
+        return if (n.kind == SnapKind.ROW && n.top <= probeY) listOf(SnapRead.RowEdge(n.key, Edge.TOP)) else emptyList()
     }
     val eItem = rem[e]
     val n = rem.getOrNull(e + 1)
@@ -94,16 +94,18 @@ fun snapTargetAt(items: List<SnapItem>, lifted: Set<String>, probeY: Float, x: F
     return when (eItem.kind) {
         SnapKind.ROW -> {
             val nest = frac < CHILD_SNAP && right && eItem.nestZone
+            // N's top is a candidate only when the probe is in N itself, not in the lifted space above it.
+            val nTopOk = n != null && n.kind == SnapKind.ROW && n.top <= probeY
             val half = when {
-                n == null || n.kind != SnapKind.ROW -> listOf(SnapRead.RowEdge(eItem.key, Edge.BOTTOM))
-                frac < 0.5f -> listOf(SnapRead.RowEdge(eItem.key, Edge.BOTTOM), SnapRead.RowEdge(n.key, Edge.TOP))
-                else -> listOf(SnapRead.RowEdge(n.key, Edge.TOP))
+                !nTopOk -> listOf(SnapRead.RowEdge(eItem.key, Edge.BOTTOM))
+                frac < 0.5f -> listOf(SnapRead.RowEdge(eItem.key, Edge.BOTTOM), SnapRead.RowEdge(n!!.key, Edge.TOP))
+                else -> listOf(SnapRead.RowEdge(n!!.key, Edge.TOP))
             }
             if (nest) listOf(SnapRead.RowEdge(eItem.key, Edge.CHILD)) + half else half
         }
         SnapKind.HEADING -> {
             val day = eItem.day ?: return emptyList()
-            if (n == null || n.kind != SnapKind.ROW || n.day != day || frac < CHILD_SNAP) listOf(SnapRead.EndOf(day))
+            if (n == null || n.kind != SnapKind.ROW || n.day != day || frac < CHILD_SNAP || n.top > probeY) listOf(SnapRead.EndOf(day))
             else listOf(SnapRead.RowEdge(n.key, Edge.TOP))
         }
         SnapKind.ADD -> {

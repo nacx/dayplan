@@ -215,6 +215,8 @@ fun dropInPlace(visible: List<DropRow>, id: String, drop: Drop): Boolean {
         val before = visible.subList(0, i).filter { it.depth == 1 && it.parentId == row.parentId }
         val above = before.lastOrNull()?.id
         val below = siblings.getOrNull(before.size)?.id
+        // Drop(parent = P) alone (dragDrop's CHILD of P) is the end of P's subtasks.
+        if (drop.above == null && drop.below == null) return below == null
         return drop.above == above && drop.below == below
     }
     val tops = rest.filter { it.depth == 0 }

@@ -52,8 +52,8 @@ class SnapTargetTest {
     fun nestingUnderTheRowJustAboveTheLiftedBlock() {
         // B lifted, the probe in B's own slot on the right: CHILD of A (the lifted space is C's top).
         assertEquals(RowEdge("A", Edge.CHILD), read(day, setOf("B"), 130f, x = 800f).first())
-        // On the left, the gap below A (dragDrop + dropInPlace make it "no target" for B).
-        assertEquals(listOf(RowEdge("A", Edge.BOTTOM), RowEdge("C", Edge.TOP)), read(day, setOf("B"), 130f))
+        // On the left, the gap below A only (dropInPlace makes it "no target" for B); C's top is below the probe.
+        assertEquals(listOf(RowEdge("A", Edge.BOTTOM)), read(day, setOf("B"), 130f))
     }
 
     @Test
