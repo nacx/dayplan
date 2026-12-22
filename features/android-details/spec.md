@@ -134,7 +134,8 @@ reminder.
   - A switch picks the kind: **Blocked by** (default) or **Depends on**.
   - A search field filters by title across days, closest days first, at most 20 results. With an empty
     query it lists the shown day's tasks.
-  - The task itself never appears. Candidates that would create a cycle show disabled, with a reason
+  - The task itself never appears, and neither do subtasks or completed tasks (amended at design: the
+    core's and the Mac's candidate set; existing links to them still show in the groups). Candidates that would create a cycle show disabled, with a reason
     ("would create a loop").
   - Picking a candidate links it with the chosen kind, and the picker stays open for more. Picking one that
     is already linked unlinks it (Mac parity), and its entry shows whether it is linked. Picking an existing
@@ -188,7 +189,7 @@ reminder.
 ### Saving, sync and conflicts
 - Every edit in the detail appears on the next frame (optimistic), before the core confirms, as for the
   phone's existing edits. If the core refuses an edit, the detail and the list show the core's state and the
-  existing quiet notice "Couldn't save the change".
+  existing quiet notice "Couldn't save: <reason>" (amended at design: the existing notice).
 - While the detail is open, changes from sync (or from another part of the app) to the same task show live
   in every section **except a field being edited**. A title or notes field with the caret in it keeps the
   user's text. Their next save writes it, and the last write wins, as the core's sync does.
@@ -316,7 +317,8 @@ reminder.
   Reminder become read-only.
 - **AC-21** Refused edit
   Given T's detail, When an edit is refused by the core (e.g. a link that became a cycle meanwhile, or a
-  reminder whose minute passed), Then the detail shows the core's state and "Couldn't save the change".
+  reminder whose minute passed), Then the detail shows the core's state and the existing "Couldn't save: <reason>" notice (amended at
+  design).
 - **AC-22** Foreground and notification tap
   Given T's detail open, When the app goes to the background and returns, Then T's detail is still open.
   Given T's detail open, When a reminder notification for another task S is tapped, Then the detail closes,
