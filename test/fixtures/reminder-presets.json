@@ -1,0 +1,9 @@
+{
+ "about": [
+  "Shared quick reminder choice cases (ADR 0045): ui/src/lib/time.ts quickChoices and its Go home internal/domain/reminder.go Presets read the cases. now and each want are local wall times in zone (an IANA name); a missing want key means the choice isn't offered."
+ ],
+ "cases": [
+  {"name": "Tuesday morning", "zone": "Europe/Madrid", "now": "2026-12-22T10:20:37",
+   "want": {"hour": "2026-12-22T11:20", "later": "2026-12-22T18:00", "tomorrow": "2026-12-23T09:00", "week": "2026-12-28T09:00"}}
+ ]
+}

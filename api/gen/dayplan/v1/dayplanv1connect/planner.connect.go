@@ -100,6 +100,9 @@ const (
 	// PlannerServiceWatchDayCountsProcedure is the fully-qualified name of the PlannerService's
 	// WatchDayCounts RPC.
 	PlannerServiceWatchDayCountsProcedure = "/dayplan.v1.PlannerService/WatchDayCounts"
+	// PlannerServiceWatchTaskProcedure is the fully-qualified name of the PlannerService's WatchTask
+	// RPC.
+	PlannerServiceWatchTaskProcedure = "/dayplan.v1.PlannerService/WatchTask"
 	// PlannerServiceDropTaskProcedure is the fully-qualified name of the PlannerService's DropTask RPC.
 	PlannerServiceDropTaskProcedure = "/dayplan.v1.PlannerService/DropTask"
 	// PlannerServiceLinkTasksProcedure is the fully-qualified name of the PlannerService's LinkTasks
@@ -310,6 +313,15 @@ type PlannerServiceClient interface {
 	// Errors: INVALID_ARGUMENT for an impossible from, a count outside 1..42, or a last day after
 	// 9999-12-31; INTERNAL on an unexpected core failure.
 	WatchDayCounts(context.Context, *connect.Request[v1.WatchDayCountsRequest]) (*connect.ServerStreamForClient[v1.WatchDayCountsResponse], error)
+	// WatchTask streams the view of one task for a detail screen: the task with its notes, its live
+	// subtasks, the tasks at the other end of its links, and the series of all of them. The current
+	// view comes first, then the latest whenever any client's change (or a sync merge) changes it; a
+	// change that doesn't alter the view sends nothing. A slow reader gets the latest view: the stream
+	// is never aborted for falling behind. A task that doesn't exist or is deleted is sent as deleted,
+	// from the first message on; the stream keeps running, and an undo or a sync merge that brings the
+	// task back sends it again. It ends when the client cancels or the connection closes.
+	// Errors: INVALID_ARGUMENT for a malformed task_id; INTERNAL on an unexpected core failure.
+	WatchTask(context.Context, *connect.Request[v1.WatchTaskRequest]) (*connect.ServerStreamForClient[v1.WatchTaskResponse], error)
 	// DropTask places a task where a person dropped it in the view of day: at the drop point
 	// between the visible rows above_task_id and below_task_id (either empty at a list end), in the
 	// subtask list of parent_task_id (empty: the top level); with no row and no parent, at the end
@@ -562,6 +574,12 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(plannerServiceMethods.ByName("WatchDayCounts")),
 			connect.WithClientOptions(opts...),
 		),
+		watchTask: connect.NewClient[v1.WatchTaskRequest, v1.WatchTaskResponse](
+			httpClient,
+			baseURL+PlannerServiceWatchTaskProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("WatchTask")),
+			connect.WithClientOptions(opts...),
+		),
 		dropTask: connect.NewClient[v1.DropTaskRequest, v1.DropTaskResponse](
 			httpClient,
 			baseURL+PlannerServiceDropTaskProcedure,
@@ -666,6 +684,7 @@ type plannerServiceClient struct {
 	watchDay             *connect.Client[v1.WatchDayRequest, v1.WatchDayResponse]
 	watchDays            *connect.Client[v1.WatchDaysRequest, v1.WatchDaysResponse]
 	watchDayCounts       *connect.Client[v1.WatchDayCountsRequest, v1.WatchDayCountsResponse]
+	watchTask            *connect.Client[v1.WatchTaskRequest, v1.WatchTaskResponse]
 	dropTask             *connect.Client[v1.DropTaskRequest, v1.DropTaskResponse]
 	linkTasks            *connect.Client[v1.LinkTasksRequest, v1.LinkTasksResponse]
 	unlinkTasks          *connect.Client[v1.UnlinkTasksRequest, v1.UnlinkTasksResponse]
@@ -779,6 +798,11 @@ func (c *plannerServiceClient) WatchDays(ctx context.Context, req *connect.Reque
 // WatchDayCounts calls dayplan.v1.PlannerService.WatchDayCounts.
 func (c *plannerServiceClient) WatchDayCounts(ctx context.Context, req *connect.Request[v1.WatchDayCountsRequest]) (*connect.ServerStreamForClient[v1.WatchDayCountsResponse], error) {
 	return c.watchDayCounts.CallServerStream(ctx, req)
+}
+
+// WatchTask calls dayplan.v1.PlannerService.WatchTask.
+func (c *plannerServiceClient) WatchTask(ctx context.Context, req *connect.Request[v1.WatchTaskRequest]) (*connect.ServerStreamForClient[v1.WatchTaskResponse], error) {
+	return c.watchTask.CallServerStream(ctx, req)
 }
 
 // DropTask calls dayplan.v1.PlannerService.DropTask.
@@ -1017,6 +1041,15 @@ type PlannerServiceHandler interface {
 	// Errors: INVALID_ARGUMENT for an impossible from, a count outside 1..42, or a last day after
 	// 9999-12-31; INTERNAL on an unexpected core failure.
 	WatchDayCounts(context.Context, *connect.Request[v1.WatchDayCountsRequest], *connect.ServerStream[v1.WatchDayCountsResponse]) error
+	// WatchTask streams the view of one task for a detail screen: the task with its notes, its live
+	// subtasks, the tasks at the other end of its links, and the series of all of them. The current
+	// view comes first, then the latest whenever any client's change (or a sync merge) changes it; a
+	// change that doesn't alter the view sends nothing. A slow reader gets the latest view: the stream
+	// is never aborted for falling behind. A task that doesn't exist or is deleted is sent as deleted,
+	// from the first message on; the stream keeps running, and an undo or a sync merge that brings the
+	// task back sends it again. It ends when the client cancels or the connection closes.
+	// Errors: INVALID_ARGUMENT for a malformed task_id; INTERNAL on an unexpected core failure.
+	WatchTask(context.Context, *connect.Request[v1.WatchTaskRequest], *connect.ServerStream[v1.WatchTaskResponse]) error
 	// DropTask places a task where a person dropped it in the view of day: at the drop point
 	// between the visible rows above_task_id and below_task_id (either empty at a list end), in the
 	// subtask list of parent_task_id (empty: the top level); with no row and no parent, at the end
@@ -1265,6 +1298,12 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithSchema(plannerServiceMethods.ByName("WatchDayCounts")),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceWatchTaskHandler := connect.NewServerStreamHandler(
+		PlannerServiceWatchTaskProcedure,
+		svc.WatchTask,
+		connect.WithSchema(plannerServiceMethods.ByName("WatchTask")),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceDropTaskHandler := connect.NewUnaryHandler(
 		PlannerServiceDropTaskProcedure,
 		svc.DropTask,
@@ -1386,6 +1425,8 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceWatchDaysHandler.ServeHTTP(w, r)
 		case PlannerServiceWatchDayCountsProcedure:
 			plannerServiceWatchDayCountsHandler.ServeHTTP(w, r)
+		case PlannerServiceWatchTaskProcedure:
+			plannerServiceWatchTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceDropTaskProcedure:
 			plannerServiceDropTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceLinkTasksProcedure:
@@ -1499,6 +1540,10 @@ func (UnimplementedPlannerServiceHandler) WatchDays(context.Context, *connect.Re
 
 func (UnimplementedPlannerServiceHandler) WatchDayCounts(context.Context, *connect.Request[v1.WatchDayCountsRequest], *connect.ServerStream[v1.WatchDayCountsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchDayCounts is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) WatchTask(context.Context, *connect.Request[v1.WatchTaskRequest], *connect.ServerStream[v1.WatchTaskResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.WatchTask is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) DropTask(context.Context, *connect.Request[v1.DropTaskRequest]) (*connect.Response[v1.DropTaskResponse], error) {

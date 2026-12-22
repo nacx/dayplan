@@ -92,3 +92,9 @@ fun isSoon(at: Instant, now: Instant): Boolean {
     val ms = at.toEpochMilli() - now.toEpochMilli()
     return ms > 0 && ms <= SOON_MINUTES * 60_000
 }
+
+/** A reminder's full date and time, "Tue, 8 Dec at 09:00" (24 h, the locale's names; time.ts reminderWhen). */
+fun reminderWhen(at: java.time.Instant, zone: java.time.ZoneId, locale: java.util.Locale = java.util.Locale.getDefault()): String = TODO()
+
+/** The first [n] code points of this string (never splitting a surrogate pair). */
+fun String.takeCodePoints(n: Int): String = TODO()

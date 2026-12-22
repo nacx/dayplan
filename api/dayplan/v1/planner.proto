@@ -309,6 +309,16 @@ service PlannerService {
   // 9999-12-31; INTERNAL on an unexpected core failure.
   rpc WatchDayCounts(WatchDayCountsRequest) returns (stream WatchDayCountsResponse);
 
+  // WatchTask streams the view of one task for a detail screen: the task with its notes, its live
+  // subtasks, the tasks at the other end of its links, and the series of all of them. The current
+  // view comes first, then the latest whenever any client's change (or a sync merge) changes it; a
+  // change that doesn't alter the view sends nothing. A slow reader gets the latest view: the stream
+  // is never aborted for falling behind. A task that doesn't exist or is deleted is sent as deleted,
+  // from the first message on; the stream keeps running, and an undo or a sync merge that brings the
+  // task back sends it again. It ends when the client cancels or the connection closes.
+  // Errors: INVALID_ARGUMENT for a malformed task_id; INTERNAL on an unexpected core failure.
+  rpc WatchTask(WatchTaskRequest) returns (stream WatchTaskResponse);
+
   // DropTask places a task where a person dropped it in the view of day: at the drop point
   // between the visible rows above_task_id and below_task_id (either empty at a list end), in the
   // subtask list of parent_task_id (empty: the top level); with no row and no parent, at the end
@@ -1321,6 +1331,36 @@ message WatchDayCountsResponse {
   repeated DayCounts counts = 3;
 }
 
+// WatchTaskRequest opens a task-view stream.
+message WatchTaskRequest {
+  // ID of the task to watch.
+  string task_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// WatchTaskResponse is the latest view of one task. Not paged and not capped: one task with its
+// notes (at most 100000 characters), its subtasks and the other ends of its links (no fixed bound,
+// as Task.links).
+message WatchTaskResponse {
+  // Revision of the latest change the view includes: compare with a mutation response's revision.
+  uint64 revision = 1;
+  // The task doesn't exist or has been deleted; every field except revision is then unset.
+  bool deleted = 2;
+  // The task, notes included, with its links, blocked, collapsed, remind_at, status_note and
+  // series_id.
+  Task task = 3;
+  // A BLOCKED_BY prerequisite is unfinished, whatever the task's own phase.
+  bool blocked_by_prerequisite = 4;
+  // Every live subtask, completed ones included, by (rank, id), as in WatchDay: notes empty,
+  // has_notes set (empty on a subtask).
+  repeated DayTask subtasks = 5;
+  // Live tasks at the other end of task.links, any day, notes empty, one entry per distinct task,
+  // in task.links order.
+  repeated Task related = 6;
+  // Live repeating series of the task and the related tasks, each once: a task repeats while its
+  // series is listed.
+  repeated Series series = 7;
+}
+
 // WatchDayRequest opens a day-view stream.
 message WatchDayRequest {
   // Day to view. Unset: the local today, following the local day rollover. Set: that day, even
@@ -1427,7 +1467,7 @@ message WatchDayResponse {
 // DayTask is a task of a day view.
 message DayTask {
   // The task, with links, blocked, collapsed, remind_at and status_note. notes is always empty
-  // here (see has_notes; GetTask reads it).
+  // here (see has_notes; WatchTask reads it).
   Task task = 1;
   // Planned for a day before the view's day, in today's view (always false in the view of any
   // other day); the same as its parent's on a subtask.
@@ -1540,7 +1580,7 @@ message SearchLinkCandidatesRequest {
 // LinkCandidate is a task that can be linked to.
 message LinkCandidate {
   // The candidate task, with its links and blocked state. Its notes are always empty here, to
-  // keep each keystroke's response small; read the task itself for its notes.
+  // keep each keystroke's response small; WatchTask reads a task's notes.
   Task task = 1;
   // Whether linking the requesting task as blocked by this one would create a cycle, computed
   // as if any existing link between the two tasks were replaced first. Such a BLOCKED_BY link is

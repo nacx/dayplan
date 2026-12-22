@@ -504,6 +504,11 @@ func (s *Server) WatchDayCounts(ctx context.Context, req *connect.Request[daypla
 	return forward(ctx, counts, stream, dayCountsViewToProto)
 }
 
+// WatchTask implements dayplanv1connect.PlannerServiceHandler: the view of one task (ADR 0045).
+func (s *Server) WatchTask(_ context.Context, _ *connect.Request[dayplanv1.WatchTaskRequest], _ *connect.ServerStream[dayplanv1.WatchTaskResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchTask is not implemented yet"))
+}
+
 // forward sends each value of values, converted by conv, until the client cancels or the planner
 // closes the channel.
 func forward[V any, M any](ctx context.Context, values <-chan V, stream *connect.ServerStream[M], conv func(V) *M) error {

@@ -183,6 +183,68 @@ object TodayTags {
     fun sheetPriority(priority: Priority) = "sheet-priority-${priority.name}"
 }
 
+/** Test tags of the task detail page (ADR 0045, option B). */
+object DetailTags {
+    const val PAGE = "detail"
+    const val BACK = "detail-back"
+    const val DAY = "detail-day"
+    const val TITLE = "detail-title"
+    const val STATUS_CHIP = "detail-status"
+    const val NOTES = "detail-notes"
+    const val NOTES_FIELD = "detail-notes-field"
+    const val SAVED = "detail-saved"
+    const val SUBTASKS = "detail-subtasks"
+    const val ADD_SUBTASK = "detail-add-subtask"
+    const val LINKS = "detail-links"
+    const val ADD_LINK = "detail-add-link"
+    const val LINK_SEARCH = "detail-link-search"
+    const val LINK_KIND_BLOCKED = "detail-link-kind-blocked"
+    const val LINK_KIND_DEPENDS = "detail-link-kind-depends"
+    const val REPEAT = "detail-repeat"
+    const val REPEAT_STOP = "detail-repeat-stop"
+    const val REPEAT_SET = "detail-repeat-set"
+    const val REPEAT_N = "detail-repeat-n"
+    const val REMINDER = "detail-reminder"
+    const val REMINDER_SET = "detail-reminder-set"
+    const val REMINDER_REMOVE = "detail-reminder-remove"
+    const val REMINDER_TIME = "detail-reminder-time"
+    const val REMINDER_EARLIER = "detail-reminder-earlier"
+    const val REMINDER_LATER = "detail-reminder-later"
+    const val REMINDER_PAST = "detail-reminder-past"
+    const val MOVE = "detail-move"
+    const val DELETE = "detail-delete"
+
+    /** A subtask row. */
+    fun subtask(id: String) = "detail-subtask-$id"
+
+    /** A subtask's check. */
+    fun subtaskCheck(id: String) = "detail-subtask-check-$id"
+
+    /** A subtask's rename control. */
+    fun subtaskRename(id: String) = "detail-subtask-rename-$id"
+
+    /** A link to task [id]. */
+    fun link(id: String) = "detail-link-$id"
+
+    /** A link's unlink control. */
+    fun unlink(id: String) = "detail-unlink-$id"
+
+    /** A link picker candidate. */
+    fun candidate(id: String) = "detail-candidate-$id"
+
+    /** A repeat kind in the editor (its LinkGroup-like name: DAILY, WEEKDAYS, WEEKLY, DAYS, WEEKS, MONTHLY). */
+    fun repeatKind(kind: String) = "detail-repeat-$kind"
+
+    /** A weekday toggle in the Weekly editor (1 = Monday … 7 = Sunday). */
+    fun weekday(day: Int) = "detail-weekday-$day"
+
+    /** A reminder preset (HOUR, LATER, TOMORROW, WEEK). */
+    fun preset(kind: String) = "detail-preset-$kind"
+
+    /** A checkbox of the rendered notes, on source [line]. */
+    fun checkbox(line: Int) = "detail-checkbox-$line"
+}
+
 /** What the Today screen's edit controls do: the view model's intents (android-editing). */
 class EditActions(
     val tapCheck: (String) -> Unit = {},
@@ -420,6 +482,7 @@ private fun NoticeBar(notice: Notice, actions: EditActions, modifier: Modifier =
         }
         Notice.CantUndo -> stringResource(R.string.cant_undo)
         Notice.MoveRefused -> stringResource(R.string.move_refused)
+        Notice.TaskDeleted -> stringResource(R.string.task_deleted_elsewhere)
         is Notice.Failed -> stringResource(R.string.couldnt_save, notice.reason)
     }
     Snackbar(

@@ -26,7 +26,7 @@ public  final class LinkCandidate extends
   /**
    * <pre>
    * The candidate task, with its links and blocked state. Its notes are always empty here, to
-   * keep each keystroke's response small; read the task itself for its notes.
+   * keep each keystroke's response small; WatchTask reads a task's notes.
    * </pre>
    *
    * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -38,7 +38,7 @@ public  final class LinkCandidate extends
   /**
    * <pre>
    * The candidate task, with its links and blocked state. Its notes are always empty here, to
-   * keep each keystroke's response small; read the task itself for its notes.
+   * keep each keystroke's response small; WatchTask reads a task's notes.
    * </pre>
    *
    * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -50,7 +50,7 @@ public  final class LinkCandidate extends
   /**
    * <pre>
    * The candidate task, with its links and blocked state. Its notes are always empty here, to
-   * keep each keystroke's response small; read the task itself for its notes.
+   * keep each keystroke's response small; WatchTask reads a task's notes.
    * </pre>
    *
    * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -63,7 +63,7 @@ public  final class LinkCandidate extends
   /**
    * <pre>
    * The candidate task, with its links and blocked state. Its notes are always empty here, to
-   * keep each keystroke's response small; read the task itself for its notes.
+   * keep each keystroke's response small; WatchTask reads a task's notes.
    * </pre>
    *
    * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -83,7 +83,7 @@ public  final class LinkCandidate extends
   /**
    * <pre>
    * The candidate task, with its links and blocked state. Its notes are always empty here, to
-   * keep each keystroke's response small; read the task itself for its notes.
+   * keep each keystroke's response small; WatchTask reads a task's notes.
    * </pre>
    *
    * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -241,7 +241,7 @@ public  final class LinkCandidate extends
     /**
      * <pre>
      * The candidate task, with its links and blocked state. Its notes are always empty here, to
-     * keep each keystroke's response small; read the task itself for its notes.
+     * keep each keystroke's response small; WatchTask reads a task's notes.
      * </pre>
      *
      * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -253,7 +253,7 @@ public  final class LinkCandidate extends
     /**
      * <pre>
      * The candidate task, with its links and blocked state. Its notes are always empty here, to
-     * keep each keystroke's response small; read the task itself for its notes.
+     * keep each keystroke's response small; WatchTask reads a task's notes.
      * </pre>
      *
      * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -265,7 +265,7 @@ public  final class LinkCandidate extends
     /**
      * <pre>
      * The candidate task, with its links and blocked state. Its notes are always empty here, to
-     * keep each keystroke's response small; read the task itself for its notes.
+     * keep each keystroke's response small; WatchTask reads a task's notes.
      * </pre>
      *
      * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -278,7 +278,7 @@ public  final class LinkCandidate extends
     /**
      * <pre>
      * The candidate task, with its links and blocked state. Its notes are always empty here, to
-     * keep each keystroke's response small; read the task itself for its notes.
+     * keep each keystroke's response small; WatchTask reads a task's notes.
      * </pre>
      *
      * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -292,7 +292,7 @@ public  final class LinkCandidate extends
     /**
      * <pre>
      * The candidate task, with its links and blocked state. Its notes are always empty here, to
-     * keep each keystroke's response small; read the task itself for its notes.
+     * keep each keystroke's response small; WatchTask reads a task's notes.
      * </pre>
      *
      * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -305,7 +305,7 @@ public  final class LinkCandidate extends
     /**
      * <pre>
      * The candidate task, with its links and blocked state. Its notes are always empty here, to
-     * keep each keystroke's response small; read the task itself for its notes.
+     * keep each keystroke's response small; WatchTask reads a task's notes.
      * </pre>
      *
      * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>

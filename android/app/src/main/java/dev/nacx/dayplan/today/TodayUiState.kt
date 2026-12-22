@@ -68,6 +68,9 @@ sealed interface Notice {
 
     /** A drop the core refused because the list changed meanwhile (or ranks tie). */
     data object MoveRefused : Notice
+
+    /** The shown detail's task was deleted elsewhere (ADR 0045). */
+    data object TaskDeleted : Notice
 }
 
 /** The header counts over today's top-level tasks. */

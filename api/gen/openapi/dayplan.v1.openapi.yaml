@@ -2137,7 +2137,7 @@ components:
           title: task
           description: |-
             The task, with links, blocked, collapsed, remind_at and status_note. notes is always empty
-             here (see has_notes; GetTask reads it).
+             here (see has_notes; WatchTask reads it).
           $ref: '#/components/schemas/dayplan.v1.Task'
         carriedOver:
           type: boolean
@@ -2513,7 +2513,7 @@ components:
           title: task
           description: |-
             The candidate task, with its links and blocked state. Its notes are always empty here, to
-             keep each keystroke's response small; read the task itself for its notes.
+             keep each keystroke's response small; WatchTask reads a task's notes.
           $ref: '#/components/schemas/dayplan.v1.Task'
         createsCycle:
           type: boolean
@@ -4429,6 +4429,69 @@ components:
       title: WatchSyncStatusResponse
       additionalProperties: false
       description: WatchSyncStatusResponse carries one status.
+    dayplan.v1.WatchTaskRequest:
+      type: object
+      properties:
+        taskId:
+          type: string
+          title: task_id
+          format: uuid
+          description: ID of the task to watch.
+      title: WatchTaskRequest
+      additionalProperties: false
+      description: WatchTaskRequest opens a task-view stream.
+    dayplan.v1.WatchTaskResponse:
+      type: object
+      properties:
+        revision:
+          type: string
+          title: revision
+          format: int64
+          description: 'Revision of the latest change the view includes: compare with a mutation response''s revision.'
+        deleted:
+          type: boolean
+          title: deleted
+          description: The task doesn't exist or has been deleted; every field except revision is then unset.
+        task:
+          title: task
+          description: |-
+            The task, notes included, with its links, blocked, collapsed, remind_at, status_note and
+             series_id.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        blockedByPrerequisite:
+          type: boolean
+          title: blocked_by_prerequisite
+          description: A BLOCKED_BY prerequisite is unfinished, whatever the task's own phase.
+        subtasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.DayTask'
+          title: subtasks
+          description: |-
+            Every live subtask, completed ones included, by (rank, id), as in WatchDay: notes empty,
+             has_notes set (empty on a subtask).
+        related:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Task'
+          title: related
+          description: |-
+            Live tasks at the other end of task.links, any day, notes empty, one entry per distinct task,
+             in task.links order.
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.Series'
+          title: series
+          description: |-
+            Live repeating series of the task and the related tasks, each once: a task repeats while its
+             series is listed.
+      title: WatchTaskResponse
+      additionalProperties: false
+      description: |-
+        WatchTaskResponse is the latest view of one task. Not paged and not capped: one task with its
+         notes (at most 100000 characters), its subtasks and the other ends of its links (no fixed bound,
+         as Task.links).
     google.protobuf.Any:
       type: object
       properties:

@@ -13,7 +13,7 @@ public interface DayTaskOrBuilder extends
   /**
    * <pre>
    * The task, with links, blocked, collapsed, remind_at and status_note. notes is always empty
-   * here (see has_notes; GetTask reads it).
+   * here (see has_notes; WatchTask reads it).
    * </pre>
    *
    * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>
@@ -23,7 +23,7 @@ public interface DayTaskOrBuilder extends
   /**
    * <pre>
    * The task, with links, blocked, collapsed, remind_at and status_note. notes is always empty
-   * here (see has_notes; GetTask reads it).
+   * here (see has_notes; WatchTask reads it).
    * </pre>
    *
    * <code>.dayplan.v1.Task task = 1 [json_name = "task"];</code>

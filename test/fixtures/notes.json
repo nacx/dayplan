@@ -1,0 +1,8 @@
+{
+ "about": [
+  "Shared task-list toggle cases (ADR 0045): ui/src/lib/markdown.ts toggleTask and its Go port internal/domain/notes.go ToggleTaskLine read the toggle section; the phone's renderer (android today/Notes.kt) checks its checkbox-to-line map against the same cases. line is the 0-based source line (\\r\\n, \\r and \\n each end one); want is the notes after the toggle (unchanged when the line isn't a task item)."
+ ],
+ "toggle": [
+  {"name": "unchecked dash item", "md": "- [ ] call", "line": 0, "want": "- [x] call"}
+ ]
+}

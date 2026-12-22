@@ -14,6 +14,8 @@
 package dev.nacx.dayplan.today
 
 import dev.nacx.dayplan.proto.dayplan.v1.DayTask
+import dev.nacx.dayplan.proto.dayplan.v1.LinkKind
+import dev.nacx.dayplan.proto.dayplan.v1.Recurrence
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.time.LocalDate
@@ -46,6 +48,42 @@ sealed interface Edit {
 
     /** A collapse or expand of a parent's subtasks (a view preference: it fails silently). */
     data class Collapse(override val id: String, val collapsed: Boolean) : Edit
+
+    /** A new title (UpdateTask title). */
+    data class Rename(override val id: String, val title: String) : Edit
+
+    /**
+     * New notes (UpdateTask notes) typed in edit [session]: a later Notes of the same task and
+     * session replaces this one while it is pending (one per autosave run, ADR 0045).
+     */
+    data class Notes(override val id: String, val notes: String, val session: String) : Edit
+
+    /** A new subtask [title] with client-made [id] at the end of [parent]'s subtasks. */
+    data class AddSub(override val id: String, val parent: String, val title: String) : Edit
+
+    /** A link from the task to [other] as [kind], replacing any link between the two (LinkTasks). */
+    data class Link(override val id: String, val other: String, val kind: LinkKind) : Edit
+
+    /** The link between the task and [other] removed (UnlinkTasks). */
+    data class Unlink(override val id: String, val other: String) : Edit
+
+    /**
+     * A cadence set (SetRecurrence) with the client-made [seriesId] for a series it creates, or
+     * stopped (StopRecurrence) when [rule] is null.
+     */
+    data class Repeat(override val id: String, val rule: Recurrence?, val seriesId: String?) : Edit
+
+    /** A reminder set at [atMs] (Unix ms, SetReminder), or cleared (ClearReminder) when null. */
+    data class Remind(override val id: String, val atMs: Long?) : Edit
+}
+
+/** A view that settles pending edits: the day or week list, or one task's detail (ADR 0045). */
+sealed interface ViewKey {
+    /** The list's view (Day's WatchDay or Week's WatchDays). */
+    data object List : ViewKey
+
+    /** The detail's view of task [id] (WatchTask). */
+    data class Task(val id: String) : ViewKey
 }
 
 /**
@@ -91,6 +129,19 @@ class Pending {
         lastRevision = viewRevision
         publish(entries.filter { it.revision == null || viewRevision < it.revision })
     }
+
+    /** The views now live: an answered edit is dropped once each of them reached its revision. */
+    fun live(views: Set<ViewKey>): Unit = synchronized(this) {
+        // Contract (slice 0): per-view settling comes in slice 3.
+    }
+
+    /** A view of [view] at [viewRevision] arrived (per-view settling, slice 3). */
+    fun received(view: ViewKey, viewRevision: Long) {
+        if (view == ViewKey.List) received(viewRevision)
+    }
+
+    /** The edits [view] at [viewRevision] still has to predict (slice 3: those it hasn't confirmed). */
+    fun pendingFor(view: ViewKey, viewRevision: Long): List<Edit> = edits.value
 
     /** Drops edit [token] (it failed, or it is no longer wanted). */
     fun drop(token: Long): Unit = synchronized(this) {

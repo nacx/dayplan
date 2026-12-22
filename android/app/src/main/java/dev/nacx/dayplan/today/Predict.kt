@@ -18,6 +18,7 @@ import dev.nacx.dayplan.proto.dayplan.v1.DayTask
 import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.Task
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
+import dev.nacx.dayplan.proto.dayplan.v1.WatchTaskResponse
 import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
 
 // The phone's prediction mirror of the core's per-task rules (ADR 0025, 0041): what an edit does to
@@ -54,6 +55,8 @@ fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
             is Edit.Delete -> remove(tasks, e.id)
             is Edit.Restore -> if (find(tasks, e.id) == null) restore(tasks, e)
             is Edit.Move -> drop(tasks, e, view.day)
+            // Detail edits (ADR 0045): predicted in slice 3.
+            is Edit.Rename, is Edit.Notes, is Edit.AddSub, is Edit.Link, is Edit.Unlink, is Edit.Repeat, is Edit.Remind -> Unit
         }
     }
     return view.toBuilder().clearTasks().addAllTasks(tasks).build()
@@ -164,6 +167,8 @@ fun predictTask(view: WatchDayResponse, edits: List<Edit>, id: String): Task? {
             is Edit.Delete -> null
             is Edit.Restore -> t ?: e.snapshot.task
             is Edit.Move -> t // the order and the parent come from predict; the task itself is unchanged
+            // Detail edits (ADR 0045): predicted in slice 3.
+            is Edit.Rename, is Edit.Notes, is Edit.AddSub, is Edit.Link, is Edit.Unlink, is Edit.Repeat, is Edit.Remind -> t
         }
     }
     return t
@@ -331,3 +336,6 @@ private fun restore(tasks: MutableList<DayTask>, e: Edit.Restore) {
     val p = tasks[i]
     tasks[i] = p.toBuilder().addSubtasks(e.index.coerceIn(0, p.subtasksCount), e.snapshot).build()
 }
+
+/** [view] (a task's detail) with every edit in [edits] applied, in order (ADR 0045; slice 3). */
+fun predictDetail(view: WatchTaskResponse, edits: List<Edit>): WatchTaskResponse = view

@@ -94,6 +94,10 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.6.2")
     implementation("androidx.camera:camera-view:1.6.2")
     implementation("com.google.zxing:core:3.5.3")
+    // Notes Markdown, rendered to Compose text (ADR 0045): CommonMark with GFM task lists and autolinks.
+    implementation("org.commonmark:commonmark:0.33.0")
+    implementation("org.commonmark:commonmark-ext-task-list-items:0.33.0")
+    implementation("org.commonmark:commonmark-ext-autolink:0.33.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")

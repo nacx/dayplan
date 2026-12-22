@@ -60,3 +60,38 @@ func SnoozeAt(now time.Time, s Snooze) time.Time {
 		return time.Time{}
 	}
 }
+
+// PresetKind is a quick reminder choice offered when setting a reminder.
+type PresetKind int
+
+// Preset kinds, in the order they are offered.
+const (
+	// PresetHour is "In 1 hour": now plus an hour, to the minute (as SnoozeOneHour).
+	PresetHour PresetKind = iota
+	// PresetLaterToday is "Later today" at LaterTodayHour, offered only before LaterTodayUntil.
+	PresetLaterToday
+	// PresetTomorrow is "Tomorrow" at TomorrowMorning.
+	PresetTomorrow
+	// PresetNextWeek is "Next week": next Monday at TomorrowMorning (seven days on a Monday).
+	PresetNextWeek
+)
+
+// LaterTodayHour is the hour "Later today" sets; LaterTodayUntil is the hour from which it is no
+// longer offered (shared with the UI's quick choices).
+const (
+	LaterTodayHour  = 18
+	LaterTodayUntil = 17
+)
+
+// ReminderPreset is one quick reminder choice and the instant it sets.
+type ReminderPreset struct {
+	Kind PresetKind
+	At   time.Time
+}
+
+// Presets are the quick reminder choices at now, in now's location, in PresetKind order; Later
+// today is left out from LaterTodayUntil on. It mirrors ui/src/lib/time.ts quickChoices: both read
+// test/fixtures/reminder-presets.json.
+func Presets(_ time.Time) []ReminderPreset {
+	return nil // contract stub (slice 2)
+}

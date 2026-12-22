@@ -913,3 +913,41 @@ func (w *DayCountsWatcher) Err() error {
 	}
 	return w.stream.Err()
 }
+
+// TaskWatcher reads a WatchTask stream.
+type TaskWatcher struct {
+	stream *connect.ServerStreamForClient[dayplanv1.WatchTaskResponse]
+}
+
+// WatchTask opens a WatchTask stream for the task id, bounded by a timeout like WatchDay. The first
+// Next is the current view; an error the server returns for the request shows on the first Next's
+// Err.
+func WatchTask(t testing.TB, c dayplanv1connect.PlannerServiceClient, id string) *TaskWatcher {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	stream, err := c.WatchTask(ctx, connect.NewRequest(&dayplanv1.WatchTaskRequest{TaskId: id}))
+	if err != nil {
+		t.Fatalf("WatchTask(%s): %v", id, err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	return &TaskWatcher{stream: stream}
+}
+
+// Next returns the next view.
+func (w *TaskWatcher) Next(t testing.TB) *dayplanv1.WatchTaskResponse {
+	t.Helper()
+	if !w.stream.Receive() {
+		t.Fatalf("WatchTask: no view: %v", w.stream.Err())
+	}
+	return w.stream.Msg()
+}
+
+// Err receives the next view and returns the stream's error instead of failing the test: nil when
+// a view arrived.
+func (w *TaskWatcher) Err() error {
+	if w.stream.Receive() {
+		return nil
+	}
+	return w.stream.Err()
+}

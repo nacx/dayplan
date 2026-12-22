@@ -154,6 +154,12 @@ type Planner interface {
 	// WatchDayCounts streams the counts of n consecutive days from from (see DayCountsView), 1 ≤
 	// n ≤ MaxDayCountsDays, with the same semantics and errors as WatchDays.
 	WatchDayCounts(ctx context.Context, from domain.Day, n int) (<-chan DayCountsView, error)
+	// WatchTask streams the view of task id (see TaskView) with WatchDay's semantics: the current
+	// view first, then the latest whenever a commit changes it (apart from Revision). A slow reader
+	// is never dropped: it gets the latest view. A task that doesn't exist or is deleted is the
+	// Deleted view, from the first value on, and a revive (undo, sync merge) sends it again.
+	// ErrInvalid for a malformed id. The channel is closed when ctx is done.
+	WatchTask(ctx context.Context, id string) (<-chan TaskView, error)
 	// LinkTasks links cmd.Dependent to cmd.Prereq with cmd.Kind, replacing any link between
 	// the two. The same link again changes nothing: no undo step, and the revision stays the
 	// same. A Blocks link that would create a cycle is ErrPrecondition.
