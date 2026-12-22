@@ -23,8 +23,16 @@ BIN      := bin
 UI       := ui
 API      := api
 E2E      := test/e2e
-# Extra Playwright arguments for test-e2e, e.g. E2E_ARGS='--grep-invert @perf' (CI).
+# Extra Playwright arguments for test-e2e, e.g. E2E_ARGS=reorder.spec.ts.
 E2E_ARGS ?=
+# Parallel e2e workers, each with its own server (default: half the CPUs, at most 8). Set this,
+# not Playwright's --workers, so the server starts one instance per worker.
+E2E_WORKERS ?=
+# Whether test-e2e also runs the frame-budget specs (@perf), alone on one worker. CI sets it to 0:
+# its shared runners have no GPU and miss frames for reasons unrelated to the app.
+E2E_PERF ?= 1
+# The race detector for Go tests; `make test RACE=` runs them without it (about 3x faster).
+RACE ?= -race
 BUNDLE_ID   := dev.nacx.dayplan
 INSTALL_DIR ?= $(HOME)/Applications
 LSREGISTER  := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -149,8 +157,11 @@ android-apk: android-aar ## Assemble the debug APK
 	$(GRADLE) :app:assembleDebug
 
 .PHONY: android-test
-android-test: android-apk ## Run the bridge's Go tests, the Android unit tests and the APK checks
-	go test -race ./mobile/...
+android-test: android-check ## Run the bridge's Go tests, the Android unit tests and the APK checks
+	go test $(RACE) ./mobile/...
+
+.PHONY: android-check
+android-check: android-apk ## Run the Android unit tests and the APK checks (not the Go tests: test-unit runs them)
 	$(GRADLE) :app:testDebugUnitTest
 	@if [ -x $(ANDROID)/scripts/check-apk.sh ]; then $(ANDROID)/scripts/check-apk.sh $(APK); fi
 
@@ -182,20 +193,22 @@ check: gen license format ## Regenerate, add license headers and format; fail if
 test: test-unit test-acceptance ## Run unit and acceptance tests
 
 .PHONY: test-unit
-test-unit: ui-deps ui-dist ## Run unit tests (Go packages and UI)
-	go test -race ./internal/... ./cmd/... ./mobile/... .
+test-unit: ui-deps ui-dist ## Run unit tests (Go packages, the e2e server and the UI)
+	go test $(RACE) ./internal/... ./cmd/... ./mobile/... ./$(E2E)/... .
 	cd $(API) && go test ./...
 	cd $(UI) && npm test
 
 .PHONY: test-acceptance
 test-acceptance: ## Run acceptance tests (real stack through the API, test/acceptance)
-	go test -race ./test/acceptance/...
+	go test $(RACE) ./test/acceptance/...
 
 .PHONY: test-e2e
-test-e2e: ui-build e2e-deps ## Run end-to-end tests (real UI and core in WebKit, test/e2e)
-	go test -race ./$(E2E)/...
+test-e2e: ui-build e2e-deps ## Run end-to-end tests (real UI and core in WebKit, test/e2e) in parallel, then the @perf specs alone
 	cd $(E2E) && npx playwright install webkit
-	cd $(E2E) && npx playwright test $(E2E_ARGS)
+	cd $(E2E) && $(if $(E2E_WORKERS),E2E_WORKERS=$(E2E_WORKERS) )npx playwright test --grep-invert @perf $(E2E_ARGS)
+ifneq ($(E2E_PERF),0)
+	cd $(E2E) && E2E_WORKERS=1 npx playwright test --grep @perf --pass-with-no-tests $(E2E_ARGS)
+endif
 
 .PHONY: bench
 bench: ## Run Go benchmarks (performance budgets, see docs/tenets.md)

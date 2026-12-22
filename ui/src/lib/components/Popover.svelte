@@ -80,13 +80,35 @@
    * the focus): the anchor moves with them, so the popover follows it frame by frame until they
    * end. A transition elsewhere (a hover, the popover's own items) doesn't move the anchor.
    */
-  let moving = 0;
+  const moving = new Map<EventTarget, Set<string>>(); // element → its running properties
   let frame = 0;
   const moves = (e: TransitionEvent) => e.target instanceof Node && e.target.contains(anchor);
 
+  function start(target: EventTarget, property: string) {
+    const props = moving.get(target) ?? new Set<string>();
+    props.add(property);
+    moving.set(target, props);
+    if (!frame) frame = requestAnimationFrame(follow);
+  }
+
   function follow() {
     place();
-    frame = moving > 0 ? requestAnimationFrame(follow) : 0;
+    frame = moving.size > 0 ? requestAnimationFrame(follow) : 0;
+  }
+
+  /**
+   * The anchor-moving transitions already running when the popover mounts: the gesture that
+   * opened it may also have started them (a right-click focusing another week column), and their
+   * transitionrun can come before the popover listens, most often on a busy machine.
+   */
+  function running() {
+    if (typeof CSSTransition === "undefined" || !document.getAnimations) return;
+    for (const a of document.getAnimations()) {
+      const target = (a.effect as KeyframeEffect | null)?.target;
+      if (a instanceof CSSTransition && a.playState === "running" && target?.contains(anchor)) {
+        start(target, a.transitionProperty);
+      }
+    }
   }
 
   /**
@@ -104,13 +126,14 @@
   }
 
   function transitionrun(e: TransitionEvent) {
-    if (!moves(e)) return;
-    moving++;
-    if (!frame) frame = requestAnimationFrame(follow);
+    if (moves(e) && e.target) start(e.target, e.propertyName);
   }
 
   function transitionend(e: TransitionEvent) {
-    if (moves(e)) moving = Math.max(0, moving - 1);
+    if (!moves(e) || !e.target) return;
+    const props = moving.get(e.target);
+    props?.delete(e.propertyName);
+    if (props?.size === 0) moving.delete(e.target);
   }
 
   function keydown(e: KeyboardEvent) {
@@ -127,6 +150,7 @@
 
   onMount(() => {
     place();
+    running();
     // The content may change size (a list narrowing as the user types): place it again.
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);
     observer?.observe(el);

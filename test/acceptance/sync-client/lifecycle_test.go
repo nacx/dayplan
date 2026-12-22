@@ -17,6 +17,7 @@ package syncclient_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,10 +30,18 @@ import (
 // AC-19: with the worker unreachable for 30 s, a client on the default backoff tries at most 8
 // times, each gap at least the previous one (give or take the ±20 % jitter) starting from about
 // 1 s, and records the last error once.
+//
+// The schedule only depends on the ratio of the window to the backoff, so the client runs the
+// default backoff sped up backoffScale times over a window as much shorter: the same attempts,
+// in a quarter of the time. The default floor and ceiling themselves are unit-tested
+// (syncclient's TestBackoffDefaultSchedule).
 func TestAC19_BackoffWhileOffline(t *testing.T) {
-	t.Parallel() // a 30 s window
+	t.Parallel() // a 7.5 s window
+	const backoffScale = 4
+	floor := syncclient.DefaultBackoffFloor / backoffScale
+	window := 30 * time.Second / backoffScale
 	st := harness.NewSyncStack(t)
-	d := harness.NewDesktop(t, harness.Now, syncclient.WithBackoff(syncclient.DefaultBackoffFloor, syncclient.DefaultBackoffCeiling))
+	d := harness.NewDesktop(t, harness.Now, syncclient.WithBackoff(floor, syncclient.DefaultBackoffCeiling/backoffScale))
 	d.Pair(t, st, setupCode(t, st))
 	st.Proxy().Cut()
 
@@ -43,8 +52,10 @@ func TestAC19_BackoffWhileOffline(t *testing.T) {
 		seen     int
 		errorMs  = map[int64]bool{}
 	)
-	const burst = 200 * time.Millisecond // connections this close together are one attempt
-	for time.Since(start) < 30*time.Second {
+	const jitter = 0.2
+	// Connections this close together are one attempt: half the shortest gap between two.
+	burst := time.Duration(float64(floor) * (1 - jitter) / 2)
+	for time.Since(start) < window {
 		d.Clock.Set(harness.Now.Add(time.Since(start))) // status times move, so a re-recorded error shows
 		if n := st.Proxy().Attempts(); n > seen {
 			now := time.Now()
@@ -62,17 +73,16 @@ func TestAC19_BackoffWhileOffline(t *testing.T) {
 
 	t.Logf("attempts at %v after the start", offsets(start, attempts))
 	if len(attempts) > 8 {
-		t.Errorf("%d attempts in 30 s, want at most 8", len(attempts))
+		t.Errorf("%d attempts in %s, want at most 8", len(attempts), window)
 	}
 	if len(attempts) < 3 {
-		t.Fatalf("%d attempts in 30 s, want retries (1 s, 2 s, 4 s … apart)", len(attempts))
+		t.Fatalf("%d attempts in %s, want retries (%s, %s, %s … apart)", len(attempts), window, floor, 2*floor, 4*floor)
 	}
-	const jitter = 0.2
 	for i := 1; i < len(attempts); i++ {
 		gap := attempts[i].Sub(attempts[i-1])
 		if i == 1 {
-			if floor := time.Duration(float64(syncclient.DefaultBackoffFloor) * (1 - jitter) * 0.9); gap < floor {
-				t.Errorf("the first retry came %s after the first attempt, want about 1 s (at least %s)", gap, floor)
+			if least := time.Duration(float64(floor) * (1 - jitter) * 0.9); gap < least {
+				t.Errorf("the first retry came %s after the first attempt, want about %s (at least %s)", gap, floor, least)
 			}
 			continue
 		}
@@ -98,9 +108,10 @@ func offsets(start time.Time, ts []time.Time) []time.Duration {
 // AC-20: when a running desktop's device is revoked, within 35 s status reports not authorized,
 // the client sends no further requests over the next 30 s, local edits still succeed and stay
 // pending, and the pairing stays; after `dayplan sync pair` with a new code the pending edits
-// reach the other desktop.
+// reach the other desktop. The test client retries and polls far faster than the default one, so
+// it watches for requests over the quiet window instead of 30 s (see quiet).
 func TestAC20_RevokedDeviceStops(t *testing.T) {
-	t.Parallel() // a 30 s window
+	t.Parallel()
 	st := harness.NewSyncStack(t, syncworker.WithHeartbeat(50*time.Millisecond))
 	a, b := harness.NewDesktop(t, harness.Now), harness.NewDesktop(t, harness.Now)
 	before := harness.Add(t, a.Stack.Client(), me, "before the revocation", nil).GetId()
@@ -120,9 +131,9 @@ func TestAC20_RevokedDeviceStops(t *testing.T) {
 	requests := calls(st)
 	pending := harness.Add(t, a.Stack.Client(), me, "while revoked", nil).GetId()
 
-	time.Sleep(30 * time.Second)
+	time.Sleep(quiet)
 	if n := calls(st); n != requests {
-		t.Errorf("A sent %d requests in the 30 s after it was not authorized, want none", n-requests)
+		t.Errorf("A sent %d requests in the %s after it was not authorized, want none", n-requests, quiet)
 	}
 	if s := a.Status(); s.State != syncclient.StateUnauthorized || s.Pending == 0 {
 		t.Errorf("A's status: state %v with %d pending, want not authorized with the edit pending", s.State, s.Pending)
@@ -159,6 +170,7 @@ func pendingFor(t testing.TB, d *harness.Desktop, id string) bool {
 // process makes it sync within 5 s (the worker has its tasks); `dayplan sync unpair` then makes it
 // stop sending requests within 5 s, even when it has local edits and the worker new records.
 func TestAC21_LivePairingPickup(t *testing.T) {
+	t.Parallel()
 	st := harness.NewSyncStack(t)
 	d := harness.NewDesktop(t, harness.Now)
 	ids := []string{
@@ -179,13 +191,15 @@ func TestAC21_LivePairingPickup(t *testing.T) {
 	if r := harness.RunSync(t, d.Path(), "", "unpair"); r.Code != 0 {
 		t.Fatalf("dayplan sync unpair: exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
-	time.Sleep(5 * time.Second)
+	eventually(t, 5*time.Second, "the app stops syncing", func() bool {
+		return strings.Contains(d.Logs(), "sync stopped: unpaired")
+	})
 	harness.SyncPush(t, rawClient(t, st), taskRecord(newReplicaID(), domain.GroupTitle, newReplicaID(), 0, titleValue(t, "from elsewhere")))
 	requests := calls(st)
 	harness.Add(t, d.Stack.Client(), me, "after unpairing", nil)
-	time.Sleep(2 * time.Second)
+	time.Sleep(quiet)
 	if n := calls(st); n != requests {
-		t.Errorf("the app sent %d requests after it was unpaired, want none", n-requests)
+		t.Errorf("the app sent %d requests in the %s after it was unpaired, want none", n-requests, quiet)
 	}
 	if s := d.Status(); s.State != syncclient.StateUnpaired {
 		t.Errorf("status state %v after unpairing, want unpaired", s.State)

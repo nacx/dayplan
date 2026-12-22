@@ -43,6 +43,18 @@ export async function setNow(page: Page, iso: string): Promise<void> {
   await control(page, "clock", { now: iso });
 }
 
+/**
+ * Stops the fake clock, a second on from where it is, so from then on only `page.clock.runFor`
+ * (or `fastForward`) moves it. The fixture's clock otherwise keeps flowing with real time, so a
+ * spec that checks something is still on screen within a window (a grace period) would count
+ * the real time its own steps take, which grows on a busy machine or with parallel workers.
+ */
+export async function pauseClock(page: Page): Promise<void> {
+  // A second ahead, so the target is never in the past by the time the call lands.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 1000);
+}
+
 /** Delays every API call by `ms` milliseconds until the next reset (0 turns it off). */
 export async function setDelay(page: Page, ms: number): Promise<void> {
   await control(page, "delay", { ms });
@@ -86,38 +98,54 @@ export function requests(page: Page, method: string): () => number {
 }
 
 /**
- * Resolves to whether `el` (a row, or a part of it) runs, within the next second, a Web Animation
- * whose keyframes set `prop` to a value matching `value`. Start it before the key press: a nudge
- * lasts 220 ms, so it is looked for on every frame.
+ * Watches `el` (a row, or a part of it) for a Web Animation whose keyframes set `prop` to a value
+ * matching `value`, and returns a function that resolves to whether one ran within 5 s (expect's
+ * timeout) of the watch starting. Await it before the key press: the watch is then in place
+ * when the key arrives. Animations started with `el.animate` (a nudge, a slide) are recorded as
+ * they start, since a busy machine can fit a 220 ms nudge between two frames; others (CSS
+ * animations) are looked for on every frame.
  */
-export function animates(
+export async function animates(
   el: Locator,
   prop: "transform" | "boxShadow" | "opacity",
   value: RegExp,
-): Promise<boolean> {
-  return el.evaluate(
-    (e, [prop, source]) =>
-      new Promise<boolean>((resolve) => {
-        const re = new RegExp(source);
-        const until = performance.now() + 1000;
-        const look = () => {
-          const hit = e
-            .getAnimations()
-            .some((a) =>
-              (a.effect as KeyframeEffect)
-                .getKeyframes()
-                .some((k) => re.test(String(k[prop] ?? ""))),
-            );
-          if (hit || performance.now() > until) resolve(hit);
-          else requestAnimationFrame(look);
-        };
-        look();
-      }),
+): Promise<() => Promise<boolean>> {
+  const watch = await el.evaluateHandle(
+    (e, [prop, source]) => {
+      const re = new RegExp(source);
+      const matches = (frames: Keyframe[]) => frames.some((k) => re.test(String(k[prop] ?? "")));
+      let started = false;
+      const animate = e.animate;
+      const record = function (this: Element, ...args: Parameters<Element["animate"]>) {
+        const a = animate.apply(this, args);
+        if (a.effect instanceof KeyframeEffect && matches(a.effect.getKeyframes())) started = true;
+        return a;
+      };
+      e.animate = record;
+      const until = performance.now() + 5000;
+      // An object, not the promise itself, so evaluateHandle returns without waiting for it.
+      return {
+        ran: new Promise<boolean>((resolve) => {
+          const look = () => {
+            const hit =
+              started ||
+              e.getAnimations().some((a) => matches((a.effect as KeyframeEffect).getKeyframes()));
+            if (hit || performance.now() > until) {
+              // Unhook unless another watch on `e` hooked in after this one (it calls through).
+              if (e.animate === record) e.animate = animate;
+              resolve(hit);
+            } else requestAnimationFrame(look);
+          };
+          look();
+        }),
+      };
+    },
     [prop, value.source] as const,
   );
+  return () => watch.evaluate((w) => w.ran);
 }
 
-/** Resolves to whether `r` shakes sideways (a nudge) within the next second. */
+/** Watches whether `r` shakes sideways (a nudge): see animates. */
 export const shakes = (r: Locator) => animates(r, "transform", /translateX\(-4px\)/);
 
 /**
@@ -551,7 +579,17 @@ export async function respond(
   if (!res.ok()) throw new Error(`/__e2e/respond: ${res.status()} ${await res.text()}`);
 }
 
+/** The first server instance's port; worker i talks to the instance on port + i. */
+const port = Number(process.env.E2E_PORT ?? 4791);
+
 export const test = base.extend<{ fakeClock: boolean; fresh: void; noErrors: void }>({
+  // Each worker has its own server instance (playwright.config.ts), so its tests reset and
+  // seed a database no other worker sees. parallelIndex stays below `workers`, even when a
+  // worker restarts after a failure.
+  // eslint-disable-next-line no-empty-pattern
+  baseURL: async ({}, use, testInfo) => {
+    await use(`http://127.0.0.1:${port + testInfo.parallelIndex}`);
+  },
   // Off with `test.use({ fakeClock: false })` for specs that time real frames: the fake clock
   // drives requestAnimationFrame and performance.now from its own timers. Without it, the
   // browser runs on the wall clock, so such specs reset the core to the real time too.

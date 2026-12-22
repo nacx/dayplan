@@ -34,6 +34,7 @@ import (
 // AC-3: a phone with local tasks (one collapsed) that pairs with a worker holding other tasks
 // pushes its tasks to a second replica and receives that replica's, within 10 s.
 func TestAC3_PairingPushesThePhonesData(t *testing.T) {
+	t.Parallel()
 	st := harness.NewSyncStack(t)
 	desktop := harness.NewDesktop(t, harness.Now)
 	desktop.Pair(t, st, setupCode(t, st))
@@ -65,6 +66,7 @@ func TestAC3_PairingPushesThePhonesData(t *testing.T) {
 // ignored) by its kind and the addresses the client will try, in the link's order, without its
 // code or sync key; anything else, or a link over 4096 bytes, is not a dayplan link.
 func TestAC8_ParseLinkShowsTheLinksAddresses(t *testing.T) {
+	t.Parallel()
 	key := []byte(strings.Repeat("k", synclink.KeyLen))
 	fp := strings.Repeat("ab", 32)
 	codeOf := func(b byte) string {
@@ -139,6 +141,7 @@ func TestAC8_ParseLinkShowsTheLinksAddresses(t *testing.T) {
 // local tasks pairs it as the worker's first device, holding a sync key, and the tasks reach the
 // worker within 10 s.
 func TestAC10_SetupLinkMakesThePhoneTheFirstDevice(t *testing.T) {
+	t.Parallel()
 	st := harness.NewSyncStack(t)
 	if ds, err := st.Worker().Devices(t.Context()); err != nil || len(ds) != 0 {
 		t.Fatalf("fixture: the worker has devices %v (%v), want none", ds, err)
@@ -175,6 +178,7 @@ func TestAC10_SetupLinkMakesThePhoneTheFirstDevice(t *testing.T) {
 // answer and (d) a link whose fingerprint doesn't match the worker with UNAVAILABLE; the phone
 // stays unpaired after each.
 func TestAC11_JoinFailuresCarryTheirCodes(t *testing.T) {
+	t.Parallel()
 	st := harness.NewSyncStack(t)
 	desktop := harness.NewDesktop(t, harness.Now)
 	desktop.Pair(t, st, setupCode(t, st))

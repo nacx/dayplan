@@ -13,24 +13,37 @@
 # limitations under the License.
 
 name: Set up toolchain
-description: Install Go and, optionally, Node with dependency caches.
+description: >-
+  Install Go and, optionally, Node with dependency caches. The Go build cache is restored from
+  the newest one of the same job; ./.github/actions/save-go-cache saves it after the job.
 
 inputs:
   node:
     description: Whether to install Node for the UI.
     default: "true"
+  go-cache:
+    description: >-
+      The job's Go cache name. Jobs build different things (race, purego, android/arm64,
+      linters), so each keeps its own cache.
+    required: true
 
 runs:
   using: composite
   steps:
+    # setup-go's own cache is keyed by go.sum alone: once saved, it is never saved again, so it
+    # goes stale with every commit that changes code but not dependencies.
     - uses: actions/setup-go@v5
       with:
         go-version-file: tools/go.mod # the highest go directive across the modules
-        cache-dependency-path: |
-          go.sum
-          api/go.sum
-          tools/go.sum
-          tools/protoc/go.sum
+        cache: false
+    - id: go
+      shell: bash
+      run: ${{ github.action_path }}/../go-cache-key.sh "${{ inputs.go-cache }}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.go.outputs.paths }}
+        key: ${{ steps.go.outputs.key }}
+        restore-keys: ${{ steps.go.outputs.restore-keys }}
     # buf's module cache (the BSR dependencies in api/buf.lock), so `make gen` fetches less.
     - uses: actions/cache@v4
       with:

@@ -16,6 +16,7 @@
 
 // End-to-end tests: the built UI in WebKit (the engine behind the macOS webview) against the
 // real core, served over HTTP by test/e2e/server. See README.md.
+import os from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
@@ -23,13 +24,19 @@ const port = Number(process.env.E2E_PORT ?? 4791);
 const baseURL = `http://127.0.0.1:${port}`;
 // The browser and the core must agree on the day, so both run in the same fixed time zone.
 const timezone = "Europe/Madrid";
+// One server instance per worker, on consecutive ports from `port`: the fixtures point each
+// worker at its own (fixtures.ts), so tests never share a database. Frame-budget specs (@perf)
+// time the machine, so `make test-e2e` runs them on their own with E2E_WORKERS=1.
+const workers = Number(
+  process.env.E2E_WORKERS ?? Math.max(1, Math.min(8, Math.floor(os.cpus().length / 2))),
+);
 
 export default defineConfig({
   testDir: ".",
   testMatch: "**/*.spec.ts",
-  // Every test resets the one shared server, so tests run one at a time.
-  fullyParallel: false,
-  workers: 1,
+  // Every test resets its worker's server, so tests in different workers never interfere.
+  fullyParallel: true,
+  workers,
   forbidOnly: !!process.env.CI,
   reporter: "list",
   use: {
@@ -41,7 +48,7 @@ export default defineConfig({
   },
   projects: [{ name: "webkit", use: { browserName: "webkit" } }],
   webServer: {
-    command: `go run ./test/e2e/server -ui ui/dist -addr 127.0.0.1:${port}`,
+    command: `go run ./test/e2e/server -ui ui/dist -addr 127.0.0.1:${port} -instances ${workers}`,
     cwd: path.resolve(import.meta.dirname, "../.."),
     env: { TZ: timezone },
     url: `${baseURL}/`,

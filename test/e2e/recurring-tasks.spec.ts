@@ -327,9 +327,9 @@ test("Tab on a repeating task nudges it and sends no nest", async ({ page }) => 
   await plants.click();
   await expect(plants).toHaveAttribute("aria-selected", "true");
 
-  const shook = shakes(plants);
+  const shook = await shakes(plants);
   await page.keyboard.press("Tab");
-  expect(await shook, "Tab on the repeating task nudges it").toBe(true);
+  expect(await shook(), "Tab on the repeating task nudges it").toBe(true);
   await expect(rows(page)).toHaveText([/Book the ferry/, /Water plants/]);
   await expect(label(plants, "daily")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /./ })).toHaveCount(0);

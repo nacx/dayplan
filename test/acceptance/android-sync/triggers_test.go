@@ -66,6 +66,7 @@ func push(t *testing.T, desktop *harness.Desktop, title string) *dayplanv1.Task 
 // Watch stream stays open and no sync request is made: a change pushed by another replica isn't
 // pulled until the next trigger.
 func TestAC18_StopSyncEndsTheLiveConnection(t *testing.T) {
+	t.Parallel()
 	p := pairedPhone(t)
 	p.StartSync()
 	eventually(t, soon, "the loop syncs", func() bool { return synced(syncStatus(t, p.Core)) })
@@ -101,6 +102,7 @@ func TestAC18_StopSyncEndsTheLiveConnection(t *testing.T) {
 // 1 s) with ErrSyncTimeoutMessage, and against one that doesn't answer ends early with an
 // error; the sync status records the failure either way.
 func TestAC21_SyncNowIsBoundedWhenOffline(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*bridge.Core, *relay) {
 		t.Helper()
 		st := harness.NewSyncStack(t)
@@ -161,6 +163,7 @@ func TestAC21_SyncNowIsBoundedWhenOffline(t *testing.T) {
 // AC-22 (Go part): an unpaired phone (fresh, or unpaired after pairing) whose loop is started,
 // left running and stopped makes no sync request and no NSD browse; SyncNow says not paired.
 func TestAC22_UnpairedMeansNoNetwork(t *testing.T) {
+	t.Parallel()
 	t.Run("fresh", func(t *testing.T) {
 		nsd := &fakeNSD{}
 		c := openWith(t, dbPath(t), nsd)
@@ -200,6 +203,7 @@ func TestAC22_UnpairedMeansNoNetwork(t *testing.T) {
 // StartSync) makes another request, its tasks remain, and Pair again (ResetSync) returns it to
 // unpaired with the tasks kept.
 func TestAC25_RemovedFromSync(t *testing.T) {
+	t.Parallel()
 	p := pairedPhone(t)
 	st, c := p.st, p.Core
 	task := add(t, c, "Kept after removal", nil)
@@ -242,6 +246,7 @@ func TestAC25_RemovedFromSync(t *testing.T) {
 // other replica pushed on the phone; without the loop it runs a pass that pulls the change and
 // updates the last success; two presses at once both end without error.
 func TestAC26_SyncNow(t *testing.T) {
+	t.Parallel()
 	p := pairedPhone(t)
 	desktop, c := p.desktop, p.Core
 
@@ -296,6 +301,7 @@ func TestAC26_SyncNow(t *testing.T) {
 // without a key, keeps every task, makes no further request on any trigger, and forgets the
 // pairing, token and key (the database holds none); syncing again needs a new link.
 func TestAC27_UnpairKeepsTasks(t *testing.T) {
+	t.Parallel()
 	p := pairedPhone(t)
 	st, desktop, c, path := p.st, p.desktop, p.Core, p.path
 	remote := push(t, desktop, "Synced from the desktop")

@@ -31,8 +31,10 @@ import (
 
 // AC-14: two converged desktops left alone for 10 s both report 0 pending writes and neither
 // sends a Push (no echo of pulled records); an edit afterwards still reaches the other desktop.
+// The test clients poll far faster than the default ones, so they are left alone for the quiet
+// window instead of 10 s (see quiet).
 func TestAC14_OutboxDrainsAndStaysQuiet(t *testing.T) {
-	t.Parallel() // a 10 s quiet window
+	t.Parallel()
 	st := harness.NewSyncStack(t)
 	a, b := harness.NewDesktop(t, harness.Now), harness.NewDesktop(t, harness.Now)
 	harness.Add(t, a.Stack.Client(), me, "from A", nil)
@@ -49,9 +51,9 @@ func TestAC14_OutboxDrainsAndStaysQuiet(t *testing.T) {
 		t.Fatal("fixture: no Push reached the worker")
 	}
 
-	time.Sleep(10 * time.Second)
+	time.Sleep(quiet)
 	if n := st.Calls("Push"); n != pushes {
-		t.Errorf("%d Pushes in 10 s with nobody editing, want none", n-pushes)
+		t.Errorf("%d Pushes in %s with nobody editing, want none", n-pushes, quiet)
 	}
 	if pa, pb := a.Status().Pending, b.Status().Pending; pa != 0 || pb != 0 || !allSent(t, a, b) {
 		t.Errorf("pending writes A %d, B %d after 10 s quiet, want 0", pa, pb)
@@ -81,6 +83,7 @@ func TestAC15_PushFollowsLocalWrites(t *testing.T) {
 // AC-16: a desktop with more than 1000 pending writes totalling more than 4 MiB pushes all of them
 // over several pushes, none refused, and the other desktop converges.
 func TestAC16_LargeBacklogsAreSplit(t *testing.T) {
+	t.Parallel() // CPU-heavy, no timing bounds
 	st := harness.NewSyncStack(t)
 	a, b := harness.NewDesktop(t, harness.Now), harness.NewDesktop(t, harness.Now)
 	backlog(t, a, 80, 80, 60_000) // values under the worker's old 64 KiB limit as well as its current one

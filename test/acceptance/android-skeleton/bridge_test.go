@@ -41,6 +41,7 @@ import (
 // AC-1: Open creates a replica at a new path, which keeps a task added through Call across Close
 // and Open; a path in a missing or unwritable directory fails Open with a reason, without a panic.
 func TestAC1_OpenCreatesAndReopensAReplica(t *testing.T) {
+	t.Parallel()
 	t.Run("create and reopen", func(t *testing.T) {
 		path := dbPath(t)
 		c, err := bridge.Open(path, deviceName, "", nil, nil)
@@ -93,6 +94,7 @@ func TestAC1_OpenCreatesAndReopensAReplica(t *testing.T) {
 // Connect-Protocol-Version: 1, answers 200 with a Content-Type and a body that decodes to the
 // added task.
 func TestAC2_UnaryCallRoundTrip(t *testing.T) {
+	t.Parallel()
 	c := open(t, dbPath(t))
 	for _, tc := range []struct {
 		codec     string
@@ -137,6 +139,7 @@ func TestAC2_UnaryCallRoundTrip(t *testing.T) {
 // AC-3: an AddTask with an empty title answers a Connect invalid_argument error and an unknown
 // path HTTP 404, both as responses: no Go error, no panic.
 func TestAC3_ConnectErrorsCrossAsConnectErrors(t *testing.T) {
+	t.Parallel()
 	c := open(t, dbPath(t))
 
 	r, err := call(c, dayplanv1connect.PlannerServiceAddTaskProcedure, &dayplanv1.AddTaskRequest{ClientId: me, Title: ""})
@@ -165,6 +168,7 @@ func TestAC3_ConnectErrorsCrossAsConnectErrors(t *testing.T) {
 // Content-Type and Connect-Protocol-Version. A line whose value holds ": " is sent among them; no
 // handler header takes such a value, so its integrity is the bridge's unit test (see the report).
 func TestAC4_HeadersCrossAsLines(t *testing.T) {
+	t.Parallel()
 	c := open(t, dbPath(t))
 	var zipped bytes.Buffer
 	zw := gzip.NewWriter(&zipped)
@@ -224,6 +228,7 @@ func TestAC4_HeadersCrossAsLines(t *testing.T) {
 // upserting a task added with Call; after Cancel the listener gets exactly one end and no data
 // after it.
 func TestAC5_ServerStreamLifecycle(t *testing.T) {
+	t.Parallel()
 	c := open(t, dbPath(t))
 	s, r := stream(t, c, dayplanv1connect.PlannerServiceWatchChangesProcedure, &dayplanv1.WatchChangesRequest{})
 
@@ -260,6 +265,7 @@ func TestAC5_ServerStreamLifecycle(t *testing.T) {
 // AC-6: overwriting the request body slice right after StartStream returns doesn't affect the
 // stream: the baseline arrives and the stream doesn't fail decoding the request.
 func TestAC6_CopyWhatYouKeep(t *testing.T) {
+	t.Parallel()
 	c := open(t, dbPath(t))
 	body := envelope(marshal(t, &dayplanv1.WatchChangesRequest{}))
 	r := newRecorder()
@@ -291,6 +297,7 @@ func TestAC6_CopyWhatYouKeep(t *testing.T) {
 // AC-7: 8 goroutines making 100 Calls each while 4 WatchChanges streams are open, then
 // cancelled: every call succeeds and every stream ends exactly once (run under -race).
 func TestAC7_ConcurrentUse(t *testing.T) {
+	t.Parallel()
 	c := open(t, dbPath(t))
 	type watch struct {
 		s *bridge.Stream
@@ -361,6 +368,7 @@ func TestAC7_ConcurrentUse(t *testing.T) {
 // AC-8: a task added with Call leaves outbox writes stamped by the replica's hybrid clock: wall
 // time the system clock's (within 5 s) and the replica's own ID.
 func TestAC8_WritesAreStampedByTheReplicasClock(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	c := open(t, path)
 	before := time.Now()

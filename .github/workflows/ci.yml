@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+
 name: CI
 
 on:
@@ -22,88 +23,187 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request supersedes its running checks; pushes to the main branches all run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  # Each check is its own job so it can be re-run independently. Only `build` needs
-  # macOS (the desktop app is macOS only, docs/adr/0001); everything else runs on
-  # Linux, where runners are cheaper and rarely queue.
+  # Each check is its own job so it can be re-run independently. All run on Linux, where runners
+  # are cheaper and rarely queue; the macOS build of the desktop app (docs/adr/0001) is
+  # macos.yml, which runs on the main branches and on PRs that touch macOS-only code.
   #
   # On Linux, the `purego` build tag excludes all of Wails' cgo GUI code (GTK/WebKit),
   # so jobs that compile the main package need no extra system packages.
+  #
+  # Every job restores its own Go build cache (./.github/actions/setup) and, on pushes to the
+  # main branches, saves it again (./.github/actions/save-go-cache).
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     env:
       GOFLAGS: -tags=purego
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+        with:
+          go-cache: lint
       - run: make lint
+      - uses: ./.github/actions/save-go-cache
+        with:
+          go-cache: lint
 
-  test:
+  unit:
+    name: unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     env:
       GOFLAGS: -tags=purego
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - run: make test
+        with:
+          go-cache: unit
+      - run: make test-unit
+      - uses: ./.github/actions/save-go-cache
+        with:
+          go-cache: unit
+
+  acceptance:
+    name: acceptance tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go-cache: acceptance
+          node: "false"
+      - run: make test-acceptance
+      - uses: ./.github/actions/save-go-cache
+        with:
+          go-cache: acceptance
 
   e2e:
-    name: end-to-end tests (WebKit)
+    name: end-to-end tests (WebKit, ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       GOFLAGS: -tags=purego
+      # One worker (and server instance) per vCPU but one, which the server and Playwright use.
+      E2E_WORKERS: 3
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+        with:
+          go-cache: e2e
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('test/e2e/package-lock.json') }}
       # WebKit needs system libraries on Linux; make test-e2e installs the browser itself.
-      - run: cd test/e2e && npm ci && npx playwright install-deps webkit
+      - run: cd test/e2e && npm ci
+      # The libraries are ~120 packages (140 MB) from the runner's apt mirrors, which are now and
+      # then throttled to ~0.5 MB/s or stall (27 min on one run). Their .debs are cached per runner
+      # image, so apt downloads only what changed. The download alone is timed out and retried
+      # (killing it is safe and apt resumes the partial files; a retry usually gets a fast
+      # connection); the install then runs from the local files.
+      - id: image
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - id: apt-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/apt-webkit
+          key: apt-webkit-${{ steps.image.outputs.id }}-${{ hashFiles('test/e2e/package-lock.json') }}
+          restore-keys: apt-webkit-${{ steps.image.outputs.id }}-
+      - name: Install WebKit's system dependencies
+        working-directory: test/e2e
+        run: |
+          cache=~/.cache/apt-webkit
+          mkdir -p "$cache"
+          sudo cp "$cache"/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' \
+            'Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/99ci >/dev/null
+          sudo apt-get update -qq
+          # The packages WebKit needs that the image lacks (Playwright's own list, resolved).
+          pkgs="$(npx playwright install-deps --dry-run webkit | sed -n 's/^  \([^ ]*\)$/\1/p' || true)"
+          if [ -z "$pkgs" ]; then echo "All system dependencies are installed."; exit 0; fi
+          echo "Installing $(wc -w <<<"$pkgs") packages"
+          for attempt in 1 2 3 4 5; do
+            sudo timeout 150 apt-get install -y -q --download-only --no-install-recommends $pkgs && break
+            echo "::warning::apt download attempt $attempt failed or timed out"
+            [ "$attempt" = 5 ] && exit 1
+          done
+          sudo apt-get install -y -q --no-install-recommends $pkgs
+          cp /var/cache/apt/archives/*.deb "$cache"/
+      # Saved now, not after the job: a failing test mustn't cost the next run the download.
+      - if: steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/apt-webkit
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
       # Frame-budget specs (@perf) time the machine; shared Linux runners have no GPU and miss
       # frames for reasons unrelated to the app, so they run locally only (test/e2e/README.md).
-      - run: make test-e2e E2E_ARGS='--grep-invert @perf'
+      - run: make test-e2e E2E_PERF=0 E2E_ARGS='--shard=${{ matrix.shard }}/2'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: test/e2e/test-results/
+          retention-days: 7
+      - if: matrix.shard == 1 # the shards build the same things
+        uses: ./.github/actions/save-go-cache
+        with:
+          go-cache: e2e
 
   check:
     name: generated code, license headers and formatting are committed
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+        with:
+          go-cache: check
       - run: make check
+      - uses: ./.github/actions/save-go-cache
+        with:
+          go-cache: check
 
   breaking:
     name: no breaking API changes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # `make breaking` compares against the PR's base branch
       - uses: ./.github/actions/setup
         with:
+          go-cache: check # the same tools as check; PRs don't save
           node: "false"
       - run: make breaking BREAKING_BASE=origin/${{ github.base_ref }}
 
-  build:
-    # macOS runners are expensive and queue for long: only build once the cheap
-    # Linux checks pass.
-    needs: [lint, check, test, e2e]
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - run: make build
-
-  # The Android app (docs/adr/0028, 0038): the Go core as an AAR, the APK, the bridge's Go tests,
-  # the Android unit tests and the APK checks. Instrumented tests need an emulator and run
-  # locally only (make android-test-device). The runner's preinstalled SDK provides sdkmanager.
+  # The Android app (docs/adr/0028, 0038): the Go core as an AAR, the APK, the Android unit tests
+  # and the APK checks (the bridge's Go tests run in `unit`). Instrumented tests need an emulator
+  # and run locally only (make android-test-device). The runner's preinstalled SDK provides
+  # sdkmanager.
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     env:
       ANDROID_NDK_VERSION: 30.0.16248370
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
+          go-cache: android
           node: "false"
       - uses: actions/setup-java@v4
         with:
@@ -122,40 +222,35 @@ jobs:
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "ndk;$ANDROID_NDK_VERSION" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
-      - run: make android-test
+      - run: make android-check
+      # Gradle's log names only the failing test and line: the report has the assertion.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-test-reports
+          path: android/app/build/reports/tests/
+          retention-days: 7
+      - uses: ./.github/actions/save-go-cache
+        with:
+          go-cache: android
 
   # Single job to mark as required in branch protection.
   ci-checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs:
       - lint
-      - test
+      - unit
+      - acceptance
       - e2e
       - check
       - breaking
-      - build
       - android
-    # Run always to force-fail (and not skip) if any needed job has failed.
-    # Otherwise, a skipped job would not fail the workflow. Skipped jobs
-    # (e.g. `breaking` on push) are fine.
-    #
-    # A cancelled `build` is tolerated: hosted macOS runners are scarce, and GitHub
-    # cancels a job that gets no runner after 15 minutes ("not acquired by Runner of
-    # type hosted"), which says nothing about the code. The Linux jobs already compile
-    # the main package (purego). A `build` that runs and fails still fails CI.
+    # Run always to force-fail (and not skip) if any needed job has failed or was cancelled.
+    # Otherwise, a skipped job would not fail the workflow. Skipped jobs (e.g. `breaking` on
+    # push) are fine.
     if: always()
     steps:
-      - if: needs.build.result == 'cancelled'
-        run: echo "::warning title=macOS build did not run::The build job was cancelled (usually no macOS runner within 15 minutes). Run 'make build' locally or re-run the job."
       - run: |
           echo "CI checks completed"
-          [ "${{
-              contains(needs.*.result, 'failure') ||
-              contains(needs.*.result, 'abandoned') ||
-              needs.lint.result == 'cancelled' ||
-              needs.test.result == 'cancelled' ||
-              needs.e2e.result == 'cancelled' ||
-              needs.check.result == 'cancelled' ||
-              needs.breaking.result == 'cancelled' ||
-              needs.android.result == 'cancelled'
-            }}" == "false" ] || exit 1
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" == "false" ] || exit 1
