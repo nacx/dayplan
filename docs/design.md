@@ -312,23 +312,38 @@ Material's stock parts so it reads as an Android app:
 
 The phone moves tasks and days with gestures (ADR 0043); every one has a TalkBack action.
 
-- **Days.** The header names the day shown: Today, Yesterday, Tomorrow, else the short weekday and
-  date ("Mon 22 Dec"). ‹ and › step a day, a "Today" pill appears away from today, and a sideways
-  swipe on the date row pages exactly one day (the date follows the finger, the list slides in).
-  The list itself never pages. Coming back to the app, or tapping a reminder, shows today. Other
-  days are live and editable; the New task bar adds to the day shown, and nothing carries over
-  into a day other than today.
-- **Drag.** A long-press lifts a row (a haptic tick); the rows stay still while the lifted block
-  floats under the finger and an accent line with a dot marks where it will land, indented in a
-  subtask list. Over a row's right part the row tints and a "Subtask of …" chip shows a nest. The
-  list scrolls near its edges. The phone sends the Mac's drop point and the core lands it with the
-  Mac's rule; a drop the list no longer fits shows "Couldn't move the task — the list changed".
-  Released without moving, it opens the action sheet; outside the list, nothing happens.
+- **Days.** The header names the day shown: a small context line (Today · Tuesday, Yesterday,
+  Tomorrow, or the weekday) and the date ("22 December"). ‹ and › step a day, and a Today icon
+  (a calendar with a dot, "Go to today") appears just left of ‹ away from today. Days change by
+  tapping, never by swiping the header (ADR 0044). The list itself never pages. Coming back to the
+  app, or tapping a reminder, shows today. Other days are live and editable; the New task bar adds
+  to the day shown, and nothing carries over into a day other than today.
+- **Drag.** A long-press lifts a row (a haptic tick); the rows stay still while the task floats as
+  a compact card (its title, and "+2 subtasks" when its subtasks move with it) 40 dp above the
+  finger. The landing spot is read a little above the finger, so the accent line with a dot (indented
+  in a subtask list), the tinted row with its "→ Subtask of …" pill, a Week day's heading or a month
+  cell always shows clear of the card and the thumb; while dragging, the counts line names it in
+  words ("→ Thu 24 Dec · after Buy milk · Wrap the presents"). The list scrolls near its edges. The
+  phone sends the Mac's drop point and the core lands it with the Mac's rule; a drop the list no
+  longer fits shows "Couldn't move the task — the list changed". Released without moving, it opens
+  the action sheet; where nothing shows, nothing happens.
 - **Swipes.** A row swiped right past a third of its width toggles Done (green, ✓ Done or ↺ Not
   done); swiped left it is deleted with the 8 s Undo (red, Delete). The icon pops at the threshold
   with a haptic tick; a shorter swipe snaps back. A swipe starting at the screen edge is the
   system's back gesture.
 - **TalkBack.** Each row offers Move up, Move down, Make subtask of “…”, Move out of “…”, Mark done
   (or Mark not done) and Delete, only where they apply; the header's buttons are Previous day, Next
-  day and Today, and a day change is announced.
+  day and Go to today, and a day change is announced.
 - **Motion.** With Android's animations off, days, drops and swipes change at once.
+
+## Android calendar header
+
+The phone's header (android-calendar, refined by android-polish) never takes more lines than on Day
+for today, even at 360 dp and font scale 1.5:
+
+- **View switch.** Two calendar-page icons beside the sync glyph switch Day and Week in one tap
+  (one filled cell, one filled week row; the current one ringed in accent). TalkBack reads them as
+  the tabs "Day view" and "Week view". No gesture switches the view; the date opens the month grid.
+- **Date.** When the date and ◉ ‹ › don't fit on one line, the date takes a shorter form ("30 Dec",
+  the year moved up to the context line, then a slightly smaller size; a week ends at "28/12–3/1").
+  It is never cut or covered, and TalkBack always hears the full date.

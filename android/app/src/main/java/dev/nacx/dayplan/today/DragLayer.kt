@@ -39,7 +39,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -55,6 +54,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import android.animation.ValueAnimator
 
 /** A lifted block: task [taskId] with its shown subtasks ([block]), grabbed [grabDy] px below its top. */
 data class Lifted(val taskId: String, val block: Set<String>, val grabDy: Float)
@@ -294,9 +303,12 @@ suspend fun DragState.autoscroll(listState: LazyListState, edge: Float, max: Flo
 private const val AUTOSCROLL_RAMP_FRAMES = 20f
 
 /**
- * The drag overlay over the still list (design option B): the floating copy of the lifted block,
- * the accent insertion line with a dot (indented for a subtask list), and the "Subtask of …" chip
- * and tint on a nest target. Reads the finger and the target, so a move recomposes only this layer.
+ * The drag overlay over the still list (android-polish D-A): the lifted task as a compact card that
+ * floats above the finger, clear of the landing indicator; the accent insertion line with a dot
+ * (indented for a subtask list); on a nest target, its tint and a "→ Subtask of …" pill inside it.
+ * The target is read at the probe above the finger, so the indicator is always above the thumb, and
+ * the card sits above the indicator (or below the finger when there's no room above, or over the
+ * month grid: [belowFinger]). Reads the finger and the target, so a move recomposes only this layer.
  */
 @Composable
 fun DragLayer(
@@ -306,32 +318,52 @@ fun DragLayer(
     modifier: Modifier = Modifier,
     /** The title of the row a line's key names (Week keys aren't task IDs). */
     titleOf: (Any) -> String? = { key -> rows.firstOrNull { it.id == key }?.title },
+    /** A month cell is the target: the card goes below the finger, off the grid. */
+    belowFinger: Boolean = false,
 ) {
     val l = drag.lifted ?: return
     val density = LocalDensity.current
     val accent = MaterialTheme.colorScheme.primary
-    // The nest target's title, for the hint drawn on the lifted block.
-    val hint = drag.target?.second?.takeIf { it.edge == LineEdge.CHILD }?.let { titleOf(it.rowId).orEmpty() }
+    val info = listState.layoutInfo
+    val viewportWidth = info.viewportSize.width
     Box(modifier) {
+        // Where the indicator starts (its top), for the card to stay above it.
+        var indicatorTop: Int? = null
         val target = drag.target
-        if (target != null) {
+        if (target != null && !drag.endOfDay) {
             val (drop, line) = target
-            val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == line.rowId }
+            val item = info.visibleItemsInfo.firstOrNull { it.key == line.rowId }
             if (item != null) {
                 if (line.edge == LineEdge.CHILD) {
-                    // The nest target: tinted, with "Subtask of …" on its right.
+                    indicatorTop = item.offset
+                    // The nest target: tinted, with "→ Subtask of …" inside it, on its right.
                     Box(
                         Modifier
                             .offset { IntOffset(drag.inset.roundToInt(), item.offset) }
-                            .size(with(density) { listState.layoutInfo.viewportSize.width.toDp() }, with(density) { item.size.toDp() })
+                            .size(with(density) { viewportWidth.toDp() }, with(density) { item.size.toDp() })
                             .background(accent.copy(alpha = 0.10f)),
-                    )
-                    // The hint goes on the lifted block (option A), drawn after it below.
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.subtask_of, titleOf(line.rowId).orEmpty()),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .widthIn(max = with(density) { (viewportWidth / 2).toDp() })
+                                .background(accent, RoundedCornerShape(9.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .testTag(TodayTags.DROP_CHIP),
+                        )
+                    }
                 } else {
                     val y = if (line.edge == LineEdge.TOP) item.offset else item.offset + item.size
+                    indicatorTop = y - with(density) { LINE_DOT_REACH.roundToPx() }
                     // Indented for a gap in a subtask list.
                     val indent = with(density) { (if (!drop.parent.isNullOrEmpty()) 42.dp else 10.dp).roundToPx() }
-                    val lineWidth = listState.layoutInfo.viewportSize.width - indent - with(density) { 10.dp.roundToPx() }
+                    val lineWidth = viewportWidth - indent - with(density) { 10.dp.roundToPx() }
                     Box(
                         Modifier
                             .offset { IntOffset(drag.inset.roundToInt() + indent, y - with(density) { 1.dp.roundToPx() }) }
@@ -347,70 +379,64 @@ fun DragLayer(
                     )
                 }
             }
+        } else if (target != null) {
+            // The end of a day (Week): shown on its heading, which the card stays above.
+            indicatorTop = info.visibleItemsInfo.firstOrNull { it.key == "h:${drag.targetDay}" }?.offset
         }
-        // The lifted block floats under the finger.
-        val block = rows.filter { it.id in l.block }
-        var floatHeight by remember { mutableStateOf(0) }
+        // The lifted task as a compact card: its title on one line, and how many subtasks move with it.
+        val task = rows.firstOrNull { it.id == l.taskId }
+        val subtasks = l.block.size - 1
+        var cardHeight by remember { mutableStateOf(0) }
+        val glide = remember(l.taskId) { Animatable(if (ValueAnimator.areAnimatorsEnabled()) 0f else 1f) }
+        LaunchedEffect(l.taskId) { glide.animateTo(1f, tween(CARD_GLIDE_MS)) }
+        val above = with(density) { CARD_ABOVE.toPx() }
+        val clear = with(density) { CARD_CLEAR.toPx() }
+        val flip = with(density) { CARD_FLIP.toPx() }
+        val margin = with(density) { 8.dp.roundToPx() }
         Surface(
             shape = RoundedCornerShape(10.dp),
             shadowElevation = 8.dp,
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
-                .offset { IntOffset(drag.inset.roundToInt(), (drag.finger.y - l.grabDy).roundToInt()) }
-                .width(with(density) { listState.layoutInfo.viewportSize.width.toDp() })
+                .offset {
+                    var bottom = drag.finger.y - above
+                    indicatorTop?.let { bottom = minOf(bottom, it - clear) }
+                    var top = bottom - cardHeight
+                    if (belowFinger || top < 0f) top = drag.finger.y + flip
+                    // From the row it was lifted from to its place, over CARD_GLIDE_MS.
+                    val from = drag.finger.y - l.grabDy
+                    IntOffset(drag.inset.roundToInt() + margin, (from + (top - from) * glide.value).roundToInt())
+                }
+                .width(with(density) { (viewportWidth - 2 * margin).coerceAtLeast(0).toDp() })
                 .alpha(0.92f)
-                .onSizeChanged { floatHeight = it.height }
+                .onSizeChanged { cardHeight = it.height }
                 .testTag(TodayTags.DRAG_FLOAT)
-                // A picture of the rows: TalkBack and tests read the rows themselves.
-                .clearAndSetSemantics {},
+                // A picture of the task: TalkBack reads the rows themselves (tests read its texts).
+                .semantics { invisibleToUser() },
         ) {
-            Column { for (r in block) TaskRow(r, onToggleCollapsed = {}, actions = EditActions(), onOpen = {}) }
-        }
-        // The nest hint (option A, android-calendar AC-21): an accent tab "→ Subtask of …" hanging
-        // from the lifted block's lower-right edge, outside it, so neither the block nor the finger
-        // on it covers it; above the block when there's no room below. Drawn last, over the float.
-        hint?.let { title ->
-            val top = (drag.finger.y - l.grabDy).roundToInt()
-            HintTab(
-                text = stringResource(R.string.subtask_of, title),
-                floatTop = top,
-                floatBottom = top + floatHeight,
-                right = drag.inset.roundToInt() + listState.layoutInfo.viewportSize.width - with(density) { 12.dp.roundToPx() },
-                maxBottom = listState.layoutInfo.viewportSize.height,
-                maxWidth = listState.layoutInfo.viewportSize.width - with(density) { 24.dp.roundToPx() },
-            )
-        }
-    }
-}
-
-/**
- * The nest hint's tab: right-aligned at [right], hanging below [floatBottom] (rounded at the
- * bottom), or above [floatTop] (rounded at the top) when it would end past [maxBottom].
- */
-@Composable
-private fun HintTab(text: String, floatTop: Int, floatBottom: Int, right: Int, maxBottom: Int, maxWidth: Int) {
-    val accent = MaterialTheme.colorScheme.primary
-    val tabHeight = with(LocalDensity.current) { 24.dp.roundToPx() }
-    val below = floatBottom + tabHeight <= maxBottom
-    val shape = if (below) RoundedCornerShape(bottomStart = 9.dp, bottomEnd = 9.dp) else RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp)
-    Layout(
-        content = {
-            Text(
-                text = text,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .background(accent, shape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .testTag(TodayTags.DROP_CHIP),
-            )
-        },
-    ) { measurables, constraints ->
-        val p = measurables.first().measure(Constraints(maxWidth = maxWidth.coerceAtLeast(0)))
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            p.place(right - p.width, if (below) floatBottom else floatTop - p.height)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 52.dp).padding(start = 14.dp, end = 10.dp)) {
+                Text(
+                    text = task?.title.orEmpty(),
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (subtasks > 0) {
+                    Text(
+                        text = pluralStringResource(R.plurals.subtasks_moving, subtasks, subtasks),
+                        fontSize = 12.sp,
+                        color = accent,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .testTag(TodayTags.DRAG_CARD_MORE),
+                    )
+                }
+            }
         }
     }
 }

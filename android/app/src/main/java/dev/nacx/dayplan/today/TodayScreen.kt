@@ -304,6 +304,8 @@ fun TodayScreen(
     // The header grid's cells, for drops of rows onto a day (android-calendar AC-17); the last
     // month shown, so the grid keeps its content while it folds.
     val monthTargets = remember { MonthTargets() }
+    // The drag's landing for the header's pinned label (android-polish): written by the lists.
+    val landing = remember { LandingState() }
     val lastMonth = remember { arrayOfNulls<MonthUi>(1) }
     // The task whose action sheet is open; it closes when the task leaves the list.
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -339,9 +341,9 @@ fun TodayScreen(
                 // Core failed: only why, nothing else (the date would suggest a usable day).
                 is TodayUiState.Failed -> Failed(state.reason)
                 // Starting: the date alone, no spinner (tenet: never wait).
-                is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions)
+                is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions, landing)
                 is TodayUiState.Ready -> {
-                    Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
+                    Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions, landing)
                     // The month grid unfolded under the header (android-calendar), pushing the list down.
                     // With "Remove animations" on it unfolds and folds at once (AC-23).
                     val motion = ValueAnimator.areAnimatorsEnabled()
@@ -364,7 +366,7 @@ fun TodayScreen(
                         val week = state.week
                         if (state.mode == ViewMode.WEEK && week != null) {
                             // The week agenda (android-calendar): a card per day.
-                            WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null })
+                            WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
                         } else if (state.rows.isEmpty() && state.omitted == 0) {
                             Text(
                                 text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
@@ -379,7 +381,7 @@ fun TodayScreen(
                                     alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
                                 },
                             ) {
-                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null })
+                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
                             }
                         }
                         state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
@@ -492,6 +494,7 @@ private fun Header(
     onToggleShowCompleted: () -> Unit,
     syncEntry: (@Composable () -> Unit)?,
     actions: EditActions,
+    landing: LandingState? = null,
 ) {
     val (day, today, mode, month) = ui
     val locale = LocalConfiguration.current.locales[0]
@@ -607,7 +610,23 @@ private fun Header(
         }
         // The counts line (android-polish: the view switch moved to the context line).
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (counts != null) {
+            if (landing != null && landing.dragging) {
+                // The pinned landing label (android-polish): where the dragged task would land, in words.
+                Text(
+                    text = landingText(landing.target, today),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .wrapContentHeight(Alignment.CenterVertically)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag(TodayTags.LANDING),
+                )
+            } else if (counts != null) {
                 // A polite live region: TalkBack announces a change in the counts. The done toggle is
                 // its own control inside it.
                 Row(
@@ -763,6 +782,8 @@ private fun TaskList(
     modifier: Modifier = Modifier,
     /** The open month grid's cells (android-calendar): a row dropped on one moves to that day. */
     monthTargets: MonthTargets? = null,
+    /** Where the drag would land, for the header's pinned label (android-polish). */
+    landing: LandingState? = null,
 ) {
     // The row facts the drop ports read, and titles for the TalkBack actions, once per list.
     val dropRows = remember(rows, day) { rows.map { it.dropRow(day) } }
@@ -781,6 +802,16 @@ private fun TaskList(
     val currentActions by rememberUpdatedState(actions)
     val currentOpen by rememberUpdatedState(onOpen)
     val currentTargets by rememberUpdatedState(monthTargets)
+    val currentLanding by rememberUpdatedState(landing)
+    /** Publishes the drag's landing for the header (an equal value doesn't recompose it). */
+    fun publishLanding() {
+        val l = drag.lifted ?: return
+        val t = drag.target
+        currentLanding?.target = landingTarget(
+            t?.first, t?.second, null, day, false, currentTargets?.hover,
+            current.firstOrNull { it.id == l.taskId }?.title.orEmpty(),
+        ) { id -> current.firstOrNull { it.id == id }?.title }
+    }
 
     // Where the gesture area is on screen (read only by the callbacks, so not snapshot state).
     val originBox = remember { arrayOf(Offset.Zero) }
@@ -791,8 +822,10 @@ private fun TaskList(
         ListGestureCallbacks(
             rowAt = { at -> drag.rowAt(at) },
             onLift = { id, at ->
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                HapticTrace.perform(haptics, HapticFeedbackType.LongPress)
                 drag.lift(id, at, current)
+                landing?.dragging = true
+                landing?.target = null
             },
             onDrag = { at ->
                 drag.move(at, current, currentDrop)
@@ -802,10 +835,13 @@ private fun TaskList(
                 val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != day && !done }
                 currentTargets?.hover = cell
                 if (cell != null) drag.clearTarget()
+                publishLanding()
             },
             onRelease = { moved, cancelled ->
                 val id = drag.lifted?.taskId
                 val point = drag.release()
+                landing?.dragging = false
+                landing?.target = null
                 val cell = currentTargets?.hover
                 currentTargets?.hover = null
                 when {
@@ -829,7 +865,7 @@ private fun TaskList(
                 if (swipe.rowId != id) swipe.start(id)
                 swipe.dx = dx
                 val armed = abs(dx) > swipe.threshold
-                if (armed && !swipe.armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                if (armed && !swipe.armed) HapticTrace.perform(haptics, HapticFeedbackType.GestureThresholdActivate)
                 swipe.armed = armed
             },
             onSwipeEnd = { id, dx, cancelled ->
@@ -860,7 +896,10 @@ private fun TaskList(
         if (lifted == null) return@LaunchedEffect
         val edge = with(density) { AUTOSCROLL_EDGE.toPx() }
         val max = with(density) { AUTOSCROLL_MAX.toPx() }
-        drag.autoscroll(listState, edge, max) { drag.lifted?.let { drag.retarget(it, current, currentDrop) } }
+        drag.autoscroll(listState, edge, max) {
+            drag.lifted?.let { drag.retarget(it, current, currentDrop) }
+            publishLanding()
+        }
     }
     Box(modifier.fillMaxSize().onGloballyPositioned { originBox[0] = it.positionInRoot() }.listGestures(enabled = true) { callbacks }) {
         LazyColumn(
@@ -897,7 +936,7 @@ private fun TaskList(
                 }
             }
         }
-        DragLayer(drag, rows, listState, Modifier.matchParentSize())
+        DragLayer(drag, rows, listState, Modifier.matchParentSize(), belowFinger = monthTargets?.hover != null)
     }
 }
 

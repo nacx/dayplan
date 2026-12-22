@@ -14,6 +14,7 @@
 
 package dev.nacx.dayplan.today
 
+import androidx.compose.foundation.border
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -126,6 +127,8 @@ internal fun WeekAgenda(
     modifier: Modifier = Modifier,
     /** The open month grid's cells (android-calendar): a row dropped on one moves to that day. */
     monthTargets: MonthTargets? = null,
+    /** Where the drag would land, for the header's pinned label (android-polish). */
+    landing: LandingState? = null,
 ) {
     // Opening the week, or stepping to another one, starts at the shown day's section (AC-1, AC-3).
     val first = sections.firstOrNull()?.day
@@ -143,6 +146,7 @@ internal fun WeekAgenda(
     val currentOpen by rememberUpdatedState(onOpen)
     val currentSections by rememberUpdatedState(sections)
     val currentTargets by rememberUpdatedState(monthTargets)
+    val currentLanding by rememberUpdatedState(landing)
     // Where the gesture area is on screen (read only by the callbacks, so not snapshot state).
     val originBox = remember { arrayOf(Offset.Zero) }
     val swipe = remember { SwipeState() }
@@ -155,6 +159,17 @@ internal fun WeekAgenda(
     drag.readGap = with(density) { READ_GAP.toPx() }
     drag.lineExtent = with(density) { LINE_DOT_REACH.toPx() }
     val gridSlack = with(density) { GRID_SLACK.toPx() }
+    /** Publishes the drag's landing for the header (an equal value doesn't recompose it). */
+    fun publishLanding() {
+        val l = drag.lifted ?: return
+        val from = drag.liftedDay ?: return
+        val t = drag.target
+        val rows = currentSections.flatMap { it.rows }
+        currentLanding?.target = landingTarget(
+            t?.first, t?.second, drag.targetDay, from, drag.endOfDay, currentTargets?.hover,
+            rows.firstOrNull { it.id == l.taskId }?.title.orEmpty(),
+        ) { id -> rows.firstOrNull { it.id == (weekRowId(id) ?: id) }?.title }
+    }
     /** Whether the lifted task is completed: it never changes day, so other days offer no target. */
     fun liftedDone(): Boolean {
         val l = drag.lifted ?: return false
@@ -170,8 +185,10 @@ internal fun WeekAgenda(
                 val id = weekRowId(key) ?: return@ListGestureCallbacks
                 val day = weekItemDay(key) ?: return@ListGestureCallbacks
                 val rows = currentSections.firstOrNull { it.day == day }?.rows ?: return@ListGestureCallbacks
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                HapticTrace.perform(haptics, HapticFeedbackType.LongPress)
                 drag.lift(id, at, rows, key = key, day = day)
+                currentLanding?.dragging = true
+                currentLanding?.target = null
             },
             onDrag = { at ->
                 drag.moveInWeek(at, currentSections, liftedDone())
@@ -180,11 +197,14 @@ internal fun WeekAgenda(
                 val cell = currentTargets?.cellAbove(originBox[0] + drag.probe, gridSlack)?.takeIf { it != shownDay && !liftedDone() }
                 currentTargets?.hover = cell
                 if (cell != null) drag.clearTarget()
+                publishLanding()
             },
             onRelease = { moved, cancelled ->
                 val id = drag.lifted?.taskId
                 val day = drag.targetDay
                 val point = drag.release()
+                currentLanding?.dragging = false
+                currentLanding?.target = null
                 val cell = currentTargets?.hover
                 currentTargets?.hover = null
                 when {
@@ -205,7 +225,7 @@ internal fun WeekAgenda(
                 if (swipe.rowId != key) swipe.start(key)
                 swipe.dx = dx
                 val armed = abs(dx) > swipe.threshold
-                if (armed && !swipe.armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                if (armed && !swipe.armed) HapticTrace.perform(haptics, HapticFeedbackType.GestureThresholdActivate)
                 swipe.armed = armed
             },
             onSwipeEnd = { key, dx, cancelled ->
@@ -236,7 +256,10 @@ internal fun WeekAgenda(
         if (lifted == null) return@LaunchedEffect
         val edge = with(density) { AUTOSCROLL_EDGE.toPx() }
         val max = with(density) { AUTOSCROLL_MAX.toPx() }
-        drag.autoscroll(listState, edge, max) { drag.lifted?.let { drag.retargetWeek(it, currentSections, liftedDone()) } }
+        drag.autoscroll(listState, edge, max) {
+            drag.lifted?.let { drag.retargetWeek(it, currentSections, liftedDone()) }
+            publishLanding()
+        }
     }
     var adding by rememberSaveable { mutableStateOf<String?>(null) } // the day whose add line is open
     val locale = LocalConfiguration.current.locales[0]
@@ -249,7 +272,7 @@ internal fun WeekAgenda(
             modifier = Modifier.testTag(TodayTags.LIST).padding(horizontal = LIST_INSET),
         ) {
             for (s in sections) {
-                item(key = "h:${s.day}", contentType = WeekItem.HEADING) { DayHeading(s, locale) }
+                item(key = "h:${s.day}", contentType = WeekItem.HEADING) { DayHeading(s, locale, drop = drag.endOfDay && drag.targetDay == s.day) }
                 s.rows.forEachIndexed { i, row ->
                     item(key = weekRowKey(s.day, row.id), contentType = row.depth) {
                         val swiping = swipe.rowId == weekRowKey(s.day, row.id)
@@ -287,6 +310,7 @@ internal fun WeekAgenda(
         val liftedRows = sections.firstOrNull { it.day == drag.liftedDay }?.rows.orEmpty()
         DragLayer(
             drag, liftedRows, listState, Modifier.matchParentSize(),
+            belowFinger = monthTargets?.hover != null,
             titleOf = { key -> weekRowId(key)?.let { id -> sections.firstNotNullOfOrNull { sec -> sec.rows.firstOrNull { it.id == id }?.title } } },
         )
     }
@@ -301,15 +325,28 @@ private fun Modifier.cardPart(top: Boolean, bottom: Boolean): Modifier = compose
 
 /** A day's heading, above its card: weekday and date, a Today chip, and its unfinished count. */
 @Composable
-private fun DayHeading(s: DaySection, locale: java.util.Locale) {
+private fun DayHeading(s: DaySection, locale: java.util.Locale, drop: Boolean = false) {
     val today = stringResource(R.string.cell_today)
     val open = stringResource(R.string.section_open, s.open)
     val spoken = listOfNotNull(s.label, today.takeIf { s.today }, open.takeIf { s.open > 0 }).joinToString(", ")
+    val accent = MaterialTheme.colorScheme.primary
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 6.dp, end = 6.dp, top = 18.dp, bottom = 8.dp)
+            .padding(top = 10.dp)
+            // A drag landing at the end of this day (android-polish): the heading is the indicator.
+            .then(
+                if (drop) {
+                    Modifier
+                        .background(accent.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                        .border(1.5.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                        .testTag(TodayTags.DROP_HEAD)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
             .semantics(mergeDescendants = true) {
                 heading()
                 contentDescription = spoken

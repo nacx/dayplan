@@ -587,7 +587,8 @@ class PolishTest {
                     assertTrue("$where: the cell isn't highlighted after 1 s", colorDistance(plain, compose.meanColor(inner)) > 4f)
                 }
                 waitStored("$where: Alpha stored on $target", a) { it?.day == dev.nacx.dayplan.day(offsetOf(target)) }
-                compose.waitForRow("Alpha", shown = false)
+                // An unfinished task dropped on a past day carries back into today (android-calendar edge cases).
+                compose.waitForRow("Alpha", shown = target < today)
             }
         }
     }
