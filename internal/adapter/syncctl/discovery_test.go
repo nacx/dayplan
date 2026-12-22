@@ -42,11 +42,15 @@ func TestWatchWorkers(t *testing.T) {
 	if r.browser.calls != 0 {
 		t.Fatal("browsed before anyone watched")
 	}
+	// The first browse waits until the opening message is read: the channel holds only the
+	// latest value, so a reader that came late would otherwise get the found set first.
+	r.browser.gate = make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := r.c.WatchWorkers(ctx)
 	if first := <-ch; len(first.Workers) != 0 || first.Error != "" {
 		t.Fatalf("opening message %+v, want an empty set", first)
 	}
+	close(r.browser.gate)
 	d := next(t, ch, func(d Discovered) bool { return len(d.Workers) > 0 })
 	if len(d.Workers) != 2 || d.Workers[0].Name != "a" || d.Workers[1].Name != "b" {
 		t.Fatalf("workers %+v, want a then b, once each", d.Workers)

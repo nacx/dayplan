@@ -41,6 +41,8 @@ type Client interface {
 	Pair(ctx context.Context, req syncclient.PairRequest) (core.Pairing, error)
 	CreatePairingCode(ctx context.Context) (string, time.Time, error)
 	Kick()
+	// Hold stops every sync request (no pass running or starting) until release.
+	Hold(ctx context.Context) (release func(), err error)
 }
 
 // Hub is the embedded worker; *synchub.Hub satisfies it.

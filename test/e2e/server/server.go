@@ -192,7 +192,10 @@ func (s *server) resetSync(ctx context.Context, dir string, planner *core.Servic
 	network.Set(nil, "dayplan-e2e", "Test Mac")
 	log := slog.Default()
 	syncer := syncclient.New(planner, store, syncclient.WithLogger(log), syncclient.WithClock(s.clock),
-		syncclient.WithDiscovery(bus))
+		syncclient.WithDiscovery(bus),
+		// Retry quickly: specs stop and restart the other hub and expect the device back within
+		// expect's 5 s; the app's 1 s → 5 min backoff can be at its 4 s step by then.
+		syncclient.WithBackoff(100*time.Millisecond, 500*time.Millisecond))
 	hubDir := filepath.Join(dir, "hub")
 	control := syncctl.New(store, syncctl.NewClientPort(syncer, store, syncclient.WithLogger(log)),
 		func(ctx context.Context) (syncctl.Hub, error) {

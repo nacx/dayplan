@@ -16,6 +16,7 @@
 
 package dev.nacx.dayplan.remind
 
+import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -226,15 +227,15 @@ class AccessTest {
 
             compose.onNodeWithTagUnmerged(TodayTags.NOTE_ACTION).performSemanticsAction(SemanticsActions.OnClick)
             waitUntil("the app's notification settings open", 10_000) { topResumedPackage()?.contains("settings") == true }
-            // Back from another app's window: the instrumentation can't inject into it, the shell can.
-            val deadline = System.currentTimeMillis() + 10_000
-            while (topResumedPackage() != context.packageName) {
-                if (System.currentTimeMillis() > deadline) throw AssertionError("back in the app: ${topResumedPackage()} is on top")
-                shell("input keyevent KEYCODE_BACK")
-                // One Back at a time: wait for it to land before sending another, which would leave the app.
-                val landed = System.currentTimeMillis() + 3_000
-                while (topResumedPackage()?.contains("settings") == true && System.currentTimeMillis() < landed) Thread.sleep(200)
-            }
+            // Back to the app: bring its task forward, clearing Settings above it. Back keys raced
+            // the transition (a second Back, sent while the app was resuming, left it for the
+            // launcher); with the manifest's singleTop the same MainActivity gets onNewIntent.
+            context.startActivity(
+                Intent(context, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                ),
+            )
+            waitUntil("back in the app", 10_000) { topResumedPackage() == context.packageName }
 
             compose.waitFor("the note after Settings") { compose.hasTag(TodayTags.REMINDER_NOTE) }
             compose.onNodeWithTagUnmerged(TodayTags.NOTE_DISMISS).performSemanticsAction(SemanticsActions.OnClick)
