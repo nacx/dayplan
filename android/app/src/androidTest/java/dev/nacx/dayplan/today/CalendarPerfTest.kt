@@ -192,7 +192,8 @@ class CalendarPerfTest {
         click(viewTab(ViewMode.WEEK))
         compose.waitFor("the week") { compose.heading(today()) != null }
         compose.onNodeWithTagUnmerged(TodayTags.NEXT_DAY).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitFor("next week") { compose.heading(monday) != null }
+        // Week steps to the shown day's section (next week's), with next Monday above it.
+        compose.waitFor("next week") { compose.heading(today().plusWeeks(1)) != null }
         EditTiming.samples.clear()
         EditTiming.enabled = true
         try {
@@ -219,7 +220,8 @@ class CalendarPerfTest {
         val monday = mondayOf(today())
         val sunday = monday.plusDays(6)
         click(viewTab(ViewMode.WEEK))
-        compose.waitFor("the week") { compose.heading(monday) != null }
+        // Week opens on today's section; each run scrolls to the week's top first.
+        compose.waitFor("the week") { compose.heading(today()) != null }
         val runs = (1..RUNS).map {
             compose.onNodeWithTagUnmerged(TodayTags.LIST).performSemanticsAction(SemanticsActions.ScrollToIndex) { it(0) }
             compose.waitFor("the week's top") { compose.heading(monday) != null }
