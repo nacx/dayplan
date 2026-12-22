@@ -5,7 +5,7 @@ source: mobile roadmap feature 15
 size: medium
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-calendar
 target: mobile
@@ -34,3 +34,4 @@ updated: 2026-12-22
 - 2026-12-22 build: slice 8 5cade95 (docs); full device suite on Medium_Phone_API_37.0: 152/152 (the 19 sync tests with `make android-peer`); real app checked via the accessibility tree (Week, grid, Move to day…); full toolchain green (lint, test, breaking, check clean, android-test); phase → review
 - 2026-12-22 review r1: FIX (FX-1 delete in any Week section, FX-2 stale month-cell targets, FX-3 Week rows' TalkBack moves)
 - 2026-12-22 review: r2 DONE (2 rounds); phase → learn
+- 2026-12-22 learn: promoted to project.md (combined prototype gate), conventions.md (API period views/validation; Compose layout state + idle frame loops), architecture.md (period views, DropTask dispatch), abstractions.md (Android calendar table), learnings.md (Mac-rule ports, multi-day screens, known flakes); phase → done

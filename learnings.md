@@ -339,3 +339,12 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Why: android-gestures design critique r1 ARCH-1/2, API-2, r2 API-1/ARCH-1/2; slice 3 (every day-nav device test failed on the slice-0 AAR; AC-5 fixtures); slice 7 (perf drop fixture); the test writer's control drops.
 - Applies to: design, build, review
 - Source: features/android-gestures (2026-12-21)
+
+## Mac-rule ports, multi-day screens, known device-run flakes <!-- confirmed: android-calendar learn 2026-12-22 (branch: android-calendar → mobile) -->
+- **Design:** a core port of a Mac UI rule (`order.ts`) also ports the guards the Mac keeps in its drag layer (`dnd.ts`: a completed task never changes day), or the core is more permissive than the Mac; a shared fixture section lists its readers, and cases carry the viewed day.
+- **Build/review:** a screen showing several days at once ports **every** VM action that read a single "last view" to the view of the task's own day (delete, nest/unnest, TalkBack moves) and tests each on a day other than the shown one; a position registry keyed by content (cell → bounds) is pruned when the content changes (paging), and lookups filter on the shown set; a view switch that reopens a stream keeps the last state instead of a loading state in the other mode's chrome.
+- **Known flakes (fix at their cause, separate PR on `mobile`):** `SyncViewModelTest` (ac2/ac23) fails ~1 in 3 under load; UiAutomation-injected touches stopped lifting rows on this host's AVDs (`GesturesPerfTest.ac30` fails on origin/mobile too; the week-drag jank budget stays a Nord 4 human check).
+- Why: android-calendar design critique r2 ARCH-1/2/3, review r1 PRAC-1/2/3 + SPEC-1, slice 4/7 runs.
+- Applies to: design, build, review
+- Source: features/android-calendar (2026-12-22)
+

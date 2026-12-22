@@ -181,6 +181,21 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 | `extras.swipeDone` / `onSwipeDone`, `colorScheme.error` / `onError` | `ui/theme/Color.kt` | Fills with text on them (≥ 4.5:1 both themes) |
 | `GesturesSupport.kt` (`drag`, `swipeRow`, `grabPoint`, `gapAbove`, `rightPartOf`, `waitForDay`, `watchDayOf`), `GesturesAcceptanceTest.DayCore` | androidTest / JVM test | Device drags and swipes on the test clock; a JVM `Transport` that answers each WatchDay with its requested day (`FakeTransport.stream` drops request bodies) |
 
+## Android calendar (Kotlin + core) <!-- confirmed: android-calendar learn 2026-12-22 (branch: android-calendar → mobile) -->
+
+| Name | Location | Use for |
+|------|----------|---------|
+| `watchView[V](ctx, s, build, same)`, `viewWatcher` | `internal/core/watch.go` | Any new core view stream: primed under `mu`, rebuilt on commit/rollover, sent when changed (latest value) |
+| `daysView` / `daysCounts` / `shownDays`, `viewOf` | `internal/core/dayview.go` | The views/counts of consecutive days in one pass; `viewOf` builds one day from its top-level tasks |
+| `cellDrop`, `appendDrop` | `internal/core/drop.go` | Drops from another day's view and at the end of a day (ports of `planCellDrop`/`planAppend`) |
+| `weekStart`, `weekDays`, `monthGrid`, `weekLabel`, `monthLabel`, `longDay`, `dayDate`, `weekPlace`/`weekYears`/`weekNumber` | `today/Calendar.kt` | Monday-first date math and header labels (presentation only) |
+| `LocalDate.toProtoDate()` | `today/TodayRows.kt` | The one LocalDate → `google.type.Date` conversion (beside `toLocalDate`) |
+| `predictWeek(days, edits, today)` | `today/Predict.kt` | The week's next-frame prediction; a cross-day `Edit.Move` leaves the sections it no longer shows in (a mirror of `ShownOn`); `Drop()` = end of day |
+| `weekDrop`, `DragState.moveInWeek/retargetWeek`, `DragState.autoscroll` | `today/Drops.kt`, `today/DragLayer.kt` | Drop reading over Week sections; the one autoscroll loop (idle off-edge, ramps to 4×) for Day and Week |
+| `WeekAgenda`, `weekKeys`/`weekRowKey`/`weekRowId`/`weekItemDay` | `today/WeekAgenda.kt` | The agenda's items (`h:`/`r:<day>/<id>`/`a:` keys, unique across days) |
+| `MonthGrid`, `MonthTargets` (`show`, `dayAt`), `dots` | `today/MonthGrid.kt` | The month grid (header and sheet) and its cells' drop targets (only the shown month's) |
+| `CalendarSupport.kt`, `CalendarAcceptanceTest` fake core (`WatchDays`/`WatchDayCounts`) | androidTest / JVM test | Device helpers that find headings, cells and the date button the way TalkBack reads them |
+
 ## Test helpers & fixtures
 
 | Name | Location | Use for |
