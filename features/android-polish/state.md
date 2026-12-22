@@ -39,3 +39,4 @@ updated: 2026-12-22
 - 2026-12-22 review: r3 DONE → learn
 - 2026-12-22 learn: promoted to conventions (drag landing/layout, frame-by-frame device tests), abstractions (Android polish), project (variant picker), learnings (known flakes, per-failure checks gate) → done
 - 2026-12-22 pr: https://github.com/nacx/dayplan/pull/83
+- 2026-12-22 pr: rebased onto origin/mobile b2d9e70 (#82 speedup-e2e); tests follow its no-sleeps rule (cbbe86a); force-pushed PR #83
