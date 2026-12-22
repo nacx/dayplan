@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -113,6 +112,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.time.LocalDate
 import java.time.YearMonth
+import androidx.compose.ui.layout.Layout
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.platform.LocalConfiguration
+import java.time.format.TextStyle
 
 /** Test tags of the Today screen's fixed texts. */
 object TodayTags {
@@ -136,6 +145,10 @@ object TodayTags {
     const val NEXT_DAY = "day-next"
     const val TODAY_PILL = "day-today"
     const val DAY_ROW = "day-row"
+    const val CONTEXT = "day-context"
+    const val DATE_BUTTON = "date-button"
+    const val VIEW_DAY = "view-day"
+    const val VIEW_WEEK = "view-week"
     const val DROP_LINE = "drop-line"
     const val DROP_CHIP = "drop-chip"
     const val DRAG_FLOAT = "drag-float"
@@ -287,9 +300,9 @@ fun TodayScreen(
                 // Core failed: only why, nothing else (the date would suggest a usable day).
                 is TodayUiState.Failed -> Failed(state.reason)
                 // Starting: the date alone, no spinner (tenet: never wait).
-                is TodayUiState.Starting -> Header(state.day, state.today, null, false, onToggleShowCompleted, null, actions)
+                is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions)
                 is TodayUiState.Ready -> {
-                    Header(state.day, state.today, state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
+                    Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions)
                     state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
                     // The list fills the room above the entry bar; the snackbar floats over its
                     // bottom, just above the bar (editing option A).
@@ -395,102 +408,225 @@ private fun Failed(reason: String) {
 }
 
 
+/**
+ * What the header shows (android-calendar): the shown [day] in [mode], and the month grid's
+ * [month] when it is unfolded.
+ */
+private data class HeaderUi(
+    val day: LocalDate,
+    val today: LocalDate,
+    val mode: ViewMode = ViewMode.DAY,
+    val month: YearMonth? = null,
+)
+
+/**
+ * The header (android-calendar, option C's two lines and option B's tabs): a small context line
+ * ("Today · Tuesday", "This week") with the sync entry at its end; the big date or week range, the
+ * button that unfolds the month grid, with the Today control and ‹ › after it, on its own row
+ * below when they don't fit beside it (the label is never cut or covered); then the Day · Week tabs
+ * and the counts. Days change by taps only: the header has no swipe.
+ */
 @Composable
 private fun Header(
-    day: LocalDate,
-    today: LocalDate,
+    ui: HeaderUi,
     counts: Counts?,
     showCompleted: Boolean,
     onToggleShowCompleted: () -> Unit,
     syncEntry: (@Composable () -> Unit)?,
     actions: EditActions,
 ) {
-    val go by rememberUpdatedState(actions.go)
-    // The date row follows a horizontal swipe and pages exactly one day per gesture, however long
-    // or fast (option A); vertical moves are left alone. It snaps back below the threshold.
-    var drag by remember { mutableFloatStateOf(0f) }
-    val follow by animateFloatAsState(drag * DAY_FOLLOW, label = "day-follow")
-    val threshold = with(LocalDensity.current) { DAY_SWIPE_DP.dp.toPx() }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)) {
-        // The sync entry sits at the end of the date row (sync design option A), only once ready.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.testTag(TodayTags.DAY_ROW).pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        val d = drag
-                        drag = 0f
-                        if (abs(d) > threshold) go(if (d < 0) 1 else -1)
-                    },
-                    onDragCancel = { drag = 0f },
-                ) { change, amount ->
-                    change.consume()
-                    drag += amount
-                }
-            },
-        ) {
-            Text(
-                text = when (day) {
-                    today -> stringResource(R.string.today)
-                    today.minusDays(1) -> stringResource(R.string.yesterday)
-                    today.plusDays(1) -> stringResource(R.string.tomorrow)
-                    else -> dayLabel(day, today)
-                },
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .graphicsLayer { translationX = follow }
-                    .testTag(TodayTags.DATE)
-                    // TalkBack hears the new day when it changes (AC-28).
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            if (day != today) {
-                Text(
-                    text = stringResource(R.string.today),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(end = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                        .clickable(role = Role.Button, onClick = actions.goToday)
-                        .defaultMinSize(minHeight = 32.dp)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag(TodayTags.TODAY_PILL),
-                )
-            }
-            DayButton(Glyphs.Back, stringResource(R.string.previous_day), TodayTags.PREV_DAY) { actions.go(-1) }
-            DayButton(Glyphs.Forward, stringResource(R.string.next_day), TodayTags.NEXT_DAY) { actions.go(1) }
-            if (syncEntry != null) Box(Modifier.offset(x = 10.dp)) { syncEntry() }
+    val (day, today, mode, month) = ui
+    val locale = LocalConfiguration.current.locales[0]
+    val week = mode == ViewMode.WEEK
+    val start = day.weekStart()
+    val context = if (week) {
+        val place = when (weekPlace(start, today)) {
+            WeekPlace.THIS -> stringResource(R.string.this_week)
+            WeekPlace.NEXT -> stringResource(R.string.next_week)
+            WeekPlace.LAST -> stringResource(R.string.last_week)
+            WeekPlace.OTHER -> stringResource(R.string.week_number, weekNumber(start))
         }
-        if (counts != null) {
-            // A polite live region: TalkBack announces a change in the counts. The done toggle is
-            // its own control inside it.
-            Row(
-                modifier = Modifier.defaultMinSize(minHeight = 32.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                Text(stringResource(R.string.counts_open, counts.open, counts.inProgress), fontSize = 14.sp, color = muted)
-                Spacer(Modifier.width(4.dp))
-                // The done count is the show-completed toggle, as on the desktop.
+        val years = weekYears(start, today)
+        if (years.isEmpty()) place else stringResource(R.string.context_years, place, years)
+    } else {
+        val weekday = day.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+        when (day) {
+            today -> stringResource(R.string.context_day, stringResource(R.string.today), weekday)
+            today.minusDays(1) -> stringResource(R.string.context_day, stringResource(R.string.yesterday), weekday)
+            today.plusDays(1) -> stringResource(R.string.context_day, stringResource(R.string.tomorrow), weekday)
+            else -> weekday
+        }
+    }
+    val label = if (week) weekLabel(start, locale) else dayDate(day, today, locale)
+    val open = month != null
+    // The Today control shows whenever today isn't in view, or the open grid is on another month.
+    val away = if (week) start != today.weekStart() else day != today
+    val showToday = away || (open && month != YearMonth.from(today))
+    val (prev, next) = when {
+        open -> R.string.previous_month to R.string.next_month
+        week -> R.string.previous_week to R.string.next_week
+        else -> R.string.previous_day to R.string.next_day
+    }
+    val step = { delta: Int -> if (open) actions.pageMonth(delta) else actions.go(delta) }
+    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)) {
+        Column(Modifier.testTag(TodayTags.DAY_ROW)) {
+            // The context line, with the sync entry at its end (laid out, never drawn over the date).
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp)) {
                 Text(
-                    text = stringResource(R.string.counts_done, counts.done),
-                    fontSize = 14.sp,
-                    color = if (showCompleted) MaterialTheme.colorScheme.primary else muted,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier
-                        .toggleable(value = showCompleted, role = Role.Switch, onValueChange = { onToggleShowCompleted() })
-                        .padding(vertical = 8.dp),
+                    text = context,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).testTag(TodayTags.CONTEXT),
                 )
+                if (syncEntry != null) syncEntry()
+            }
+            DateRow(
+                date = {
+                    val toggle = stringResource(if (open) R.string.hide_month else R.string.show_month)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClickLabel = toggle, onClick = actions.toggleMonth)
+                            .semantics(mergeDescendants = true) {
+                                // TalkBack hears the new day or week (with its context: "Tomorrow ·
+                                // Wednesday, 23 December") when it changes, and what a tap does.
+                                liveRegion = LiveRegionMode.Polite
+                                contentDescription = "$context, $label"
+                                stateDescription = toggle
+                            }
+                            .testTag(TodayTags.DATE_BUTTON),
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.testTag(TodayTags.DATE),
+                        )
+                        Icon(
+                            Glyphs.Caret,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp).size(16.dp).graphicsLayer { rotationZ = if (open) 180f else 0f },
+                        )
+                    }
+                },
+                controls = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showToday) {
+                            Text(
+                                text = stringResource(R.string.today),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                                    .clickable(role = Role.Button, onClick = actions.goToday)
+                                    .defaultMinSize(minHeight = 32.dp)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag(TodayTags.TODAY_PILL),
+                            )
+                        }
+                        DayButton(Glyphs.Back, stringResource(prev), TodayTags.PREV_DAY) { step(-1) }
+                        DayButton(Glyphs.Forward, stringResource(next), TodayTags.NEXT_DAY) { step(1) }
+                    }
+                },
+            )
+        }
+        // The Day · Week tabs, with the counts at the end; the counts wrap below at large text.
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.selectableGroup()) {
+                ViewTab(stringResource(R.string.view_day), stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) {
+                    actions.showMode(ViewMode.DAY)
+                }
+                Text(" · ", fontSize = 15.sp, color = MaterialTheme.colorScheme.outline)
+                ViewTab(stringResource(R.string.view_week), stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) {
+                    actions.showMode(ViewMode.WEEK)
+                }
+            }
+            if (counts != null) {
+                // A polite live region: TalkBack announces a change in the counts. The done toggle is
+                // its own control inside it.
+                Row(
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(stringResource(R.string.counts_open, counts.open, counts.inProgress), fontSize = 14.sp, color = muted)
+                    Spacer(Modifier.width(4.dp))
+                    // The done count is the show-completed toggle, as on the desktop.
+                    Text(
+                        text = stringResource(R.string.counts_done, counts.done),
+                        fontSize = 14.sp,
+                        color = if (showCompleted) MaterialTheme.colorScheme.primary else muted,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier
+                            .toggleable(value = showCompleted, role = Role.Switch, onValueChange = { onToggleShowCompleted() })
+                            .padding(vertical = 8.dp),
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * The date and its controls: side by side when both fit the width, else the controls on their own
+ * row below, at the end. The date always gets the whole width it needs (up to the row's), so it is
+ * never cut or covered; it wraps only when it alone is wider than the row.
+ */
+@Composable
+private fun DateRow(date: @Composable () -> Unit, controls: @Composable () -> Unit) {
+    Layout(contents = listOf(date, controls)) { (d, c), constraints ->
+        val free = constraints.copy(minWidth = 0, minHeight = 0)
+        val dp = d.first().measure(free)
+        val cp = c.first().measure(free)
+        val width = constraints.maxWidth
+        val inline = dp.width + cp.width <= width
+        val height = if (inline) maxOf(dp.height, cp.height) else dp.height + cp.height
+        layout(width, height) {
+            if (inline) {
+                dp.placeRelative(0, (height - dp.height) / 2)
+                cp.placeRelative(width - cp.width, (height - cp.height) / 2)
+            } else {
+                dp.placeRelative(0, 0)
+                cp.placeRelative(width - cp.width, dp.height)
+            }
+        }
+    }
+}
+
+/** One of the Day · Week tabs (option B): the selected one underlined in accent. */
+@Composable
+private fun ViewTab(text: String, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Text(
+        text = text,
+        fontSize = 15.sp,
+        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+        color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = label }
+            .drawBehind {
+                if (selected) {
+                    val h = 2.dp.toPx()
+                    drawRect(accent, topLeft = Offset(0f, size.height - h - 6.dp.toPx()), size = Size(size.width, h))
+                }
+            }
+            .wrapContentHeight(Alignment.CenterVertically)
+            .testTag(tag),
+        textAlign = TextAlign.Center,
+    )
 }
 
 /** A 48 dp day-navigation button (‹ or ›) labelled for TalkBack. */
@@ -1028,12 +1164,6 @@ private const val SLIDE_DP = 48
 
 /** How long the day change's slide lasts. */
 private const val SLIDE_MS = 220
-
-/** How far the date row's swipe goes (dp) before it pages a day. */
-private const val DAY_SWIPE_DP = 56
-
-/** How much of the finger's travel the date follows while swiping. */
-private const val DAY_FOLLOW = 0.6f
 
 /** The flash's starting accent alpha (the desktop's 18 % highlight). */
 private const val FLASH_ALPHA = 0.18f

@@ -41,8 +41,10 @@
     <string name="show_month">Show month</string>
     <string name="hide_month">Hide month</string>
     <string name="this_week">This week</string>
+    <string name="week_number">Week %d</string>
     <string name="last_week">Last week</string>
-    <string name="today_weekday">Today · %s</string>
+    <string name="context_day">%1$s · %2$s</string>
+    <string name="context_years">%1$s · %2$s</string>
     <string name="section_open">%d open</string>
     <string name="add_to_day">Add to %s</string>
     <string name="move_to_day">Move to day…</string>
