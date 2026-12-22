@@ -703,72 +703,81 @@ class PolishTest {
         val all = ids + k + o
         val before = storedStates(all)
         val order = titlesOn(today)
+        // Count the drops the app sends (EditTiming.releases) instead of sleeping and hoping none came.
+        EditTiming.enabled = true
+        val sentBefore = EditTiming.releases.get()
         fun unchanged(how: String) {
-            Thread.sleep(800)
+            // The release ran on the main thread: once idle, a drop would have been sent (and counted).
+            compose.waitForIdle()
+            assertEquals("a drop was sent after a release $how", sentBefore, EditTiming.releases.get())
             assertEquals("the stored tasks after a release $how", before, storedStates(all))
             assertEquals("today's order after a release $how", order, titlesOn(today))
             assertFalse("a sheet opened after a release $how", compose.sheetShown())
             assertFalse("a lifted row still floats after a release $how", compose.hasTag(TodayTags.DRAG_FLOAT))
         }
-        launch {
-            compose.waitForRow("Charlie")
-            val list = compose.listBounds()
-            val x = list.left + list.width * 0.3f
+        try {
+            launch {
+                compose.waitForRow("Charlie")
+                val list = compose.listBounds()
+                val x = list.left + list.width * 0.3f
 
-            // Outside the list: over the header.
-            val header = compose.onNodeWithTagUnmerged(TodayTags.DAY_ROW).fetchSemanticsNode().boundsInRoot.center
-            FrameDrag(compose, compose.indicatorsClear("outside the list", known = known)).run {
-                lift(compose.grabPoint("Bravo"))
-                moveTo(header, 16)
-                hold(30)
-                assertNoIndicator("over the header")
-            }
-            unchanged("outside the list")
+                // Outside the list: over the header.
+                val header = compose.onNodeWithTagUnmerged(TodayTags.DAY_ROW).fetchSemanticsNode().boundsInRoot.center
+                FrameDrag(compose, compose.indicatorsClear("outside the list", known = known)).run {
+                    lift(compose.grabPoint("Bravo"))
+                    moveTo(header, 16)
+                    hold(30)
+                    assertNoIndicator("over the header")
+                }
+                unchanged("outside the list")
 
-            // Over its own place: Bravo's own space, after Alpha.
-            val rb = compose.rowBounds("Bravo", known)
-            FrameDrag(compose, compose.indicatorsClear("its own place", known = known)).run {
-                lift(compose.grabPoint("Bravo"))
-                moveTo(compose.grabPoint("Charlie"), 12)
-                moveTo(compose.fingerFor(Offset(x, rb.top + rb.height * 0.3f)), 12)
-                hold(30)
-                assertNoIndicator("over its own place")
-            }
-            unchanged("over its own place")
+                // Over its own place: Bravo's own space, after Alpha.
+                val rb = compose.rowBounds("Bravo", known)
+                FrameDrag(compose, compose.indicatorsClear("its own place", known = known)).run {
+                    lift(compose.grabPoint("Bravo"))
+                    moveTo(compose.grabPoint("Charlie"), 12)
+                    moveTo(compose.fingerFor(Offset(x, rb.top + rb.height * 0.3f)), 12)
+                    hold(30)
+                    assertNoIndicator("over its own place")
+                }
+                unchanged("over its own place")
 
-            // Over today's own month cell.
-            compose.tapDate()
-            compose.waitForGrid(YearMonth.now())
-            val own = compose.cell(today).boundsInRoot
-            FrameDrag(compose, compose.indicatorsClear("today's cell", known = known)).run {
-                lift(compose.grabPoint("Bravo"))
-                moveTo(compose.fingerFor(Offset(own.center.x, own.bottom + compose.px(6.dp))), 20)
-                hold(30)
-                assertNoIndicator("over today's own cell")
-            }
-            unchanged("over today's own cell")
-            compose.tapDate()
-            compose.waitFor("the grid folded") { !gridOpen() }
+                // Over today's own month cell.
+                compose.tapDate()
+                compose.waitForGrid(YearMonth.now())
+                val own = compose.cell(today).boundsInRoot
+                FrameDrag(compose, compose.indicatorsClear("today's cell", known = known)).run {
+                    lift(compose.grabPoint("Bravo"))
+                    moveTo(compose.fingerFor(Offset(own.center.x, own.bottom + compose.px(6.dp))), 20)
+                    hold(30)
+                    assertNoIndicator("over today's own cell")
+                }
+                unchanged("over today's own cell")
+                compose.tapDate()
+                compose.waitFor("the grid folded") { !gridOpen() }
 
-            // A completed task over another day in Week.
-            compose.tapDone()
-            compose.waitForRow("Kilo")
-            showWeekOf(today)
-            compose.scrollToHeading(minOf(other, today))
-            compose.waitForIdle()
-            compose.waitFor("Kilo and Oscar on screen") { compose.shows("Kilo") && compose.shows("Oscar") }
-            val ro = compose.rowBounds("Oscar", known)
-            FrameDrag(compose, compose.indicatorsClear("a completed task over $other", known = known)).run {
-                lift(compose.grabPoint("Kilo"))
-                moveTo(compose.fingerFor(Offset(x, ro.top + ro.height * 0.25f)), 16)
-                hold(20)
-                assertNoIndicator("a completed task over the end of $other")
-                moveTo(compose.fingerFor(Offset(x, ro.top + ro.height * 0.8f)), 8)
-                hold(20)
-                assertNoIndicator("a completed task over a gap of $other")
+                // A completed task over another day in Week.
+                compose.tapDone()
+                compose.waitForRow("Kilo")
+                showWeekOf(today)
+                compose.scrollToHeading(minOf(other, today))
+                compose.waitForIdle()
+                compose.waitFor("Kilo and Oscar on screen") { compose.shows("Kilo") && compose.shows("Oscar") }
+                val ro = compose.rowBounds("Oscar", known)
+                FrameDrag(compose, compose.indicatorsClear("a completed task over $other", known = known)).run {
+                    lift(compose.grabPoint("Kilo"))
+                    moveTo(compose.fingerFor(Offset(x, ro.top + ro.height * 0.25f)), 16)
+                    hold(20)
+                    assertNoIndicator("a completed task over the end of $other")
+                    moveTo(compose.fingerFor(Offset(x, ro.top + ro.height * 0.8f)), 8)
+                    hold(20)
+                    assertNoIndicator("a completed task over a gap of $other")
+                }
+                unchanged("of a completed task over another day")
+                assertEquals("Kilo's phase", Phase.PHASE_DONE, stored(k)?.phase)
             }
-            unchanged("of a completed task over another day")
-            assertEquals("Kilo's phase", Phase.PHASE_DONE, stored(k)?.phase)
+        } finally {
+            EditTiming.enabled = false
         }
     }
 
@@ -945,7 +954,8 @@ class PolishTest {
                 HapticTrace.events.clear()
                 compose.swipeRow("Charlie", known, toEnd = true, fraction = 0.6f)
                 compose.waitFor("the swipe's tick") { HapticTrace.events.isNotEmpty() }
-                Thread.sleep(300)
+                // The swipe's input is all dispatched once idle: no later vibration can come from it.
+                compose.waitForIdle()
                 assertEquals("a swipe's vibrations", listOf(HapticFeedbackType.GestureThresholdActivate), HapticTrace.events.toList())
             }
         } finally {
@@ -995,7 +1005,8 @@ class PolishTest {
             compose.waitForRow("Alpha")
             val before = compose.dateSays()
             fun stillDayOnToday(after: String) {
-                Thread.sleep(800)
+                // Gestures and a view switch are handled on the main thread: once idle, any switch has shown.
+                compose.waitForIdle()
                 assertEquals("the Day option selected after $after", true, compose.modeSelected(ViewMode.DAY))
                 assertNull("a Week heading after $after", compose.heading(today))
                 assertEquals("the date after $after", before, compose.dateSays())

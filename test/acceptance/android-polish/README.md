@@ -21,7 +21,7 @@ and where it is tested. The feature changes only the phone's presentation (no AP
 there is no Go acceptance test here:
 
 - **JVM**: `android/app/src/test/java/dev/nacx/dayplan/today/` (the pure reading and label functions:
-  `snapTargetAt`, `dropInPlace`, `dateForms`, `landingTarget`, `MonthTargets.cellAbove`) (`make android-test`).
+  `snapTargetAt`, `dropInPlace`, `dateForms`, `landingTarget`, `MonthTargets.cellAbove`) (`make android-check`, which CI runs; `make android-test` adds the bridge's Go tests).
 - **Instrumented**: `android/app/src/androidTest/java/dev/nacx/dayplan/today/` against the app's real core
   (`make android-test-device`; `@Perf` with `make android-perf`): `PolishTest`, `PolishA11yTest` and `@Perf`
   `PolishPerfTest`, with helpers appended to `GesturesSupport.kt` (`FrameDrag`, `fingerFor`,
