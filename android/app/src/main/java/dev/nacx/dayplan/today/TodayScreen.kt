@@ -69,6 +69,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -530,20 +531,30 @@ private fun Header(
     BoxWithConstraints(Modifier.testTag(TodayTags.HEADER)) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    // Measured as Text lays them out: the theme's text style (letter spacing included).
+    val baseStyle = LocalTextStyle.current
     val forms = remember(day, mode, today, context, locale) { dateForms(day, mode, today, context, locale) }
     val free = with(density) { maxWidth.toPx() - (HEADER_PAD * 2 + DATE_CARET + 48.dp * (if (showToday) 3 else 2)).toPx() }
-    val form = remember(forms, free, density.fontScale, density.density) {
+    val form = remember(forms, free, density.fontScale, density.density, baseStyle) {
         forms.firstOrNull { f ->
-            measurer.measure(f.text, ComposeTextStyle(fontSize = DATE_SIZE * f.scale, fontWeight = FontWeight.Medium), maxLines = 1, softWrap = false).size.width <= free
+            measurer.measure(f.text, baseStyle.merge(ComposeTextStyle(fontSize = DATE_SIZE * f.scale, fontWeight = FontWeight.Medium)), maxLines = 1, softWrap = false).size.width <= free
         } ?: forms.last()
+    }
+    // The context line steps down too (92 %, 85 %) so it stays one line beside the switch and sync.
+    val contextText = form.context ?: context
+    val contextFree = with(density) { maxWidth.toPx() - (HEADER_PAD * 2 + 48.dp * (if (syncEntry != null) 3 else 2)).toPx() }
+    val contextScale = remember(contextText, contextFree, density.fontScale, density.density, baseStyle) {
+        listOf(1f, 0.92f, 0.85f).firstOrNull { k ->
+            measurer.measure(contextText, baseStyle.merge(ComposeTextStyle(fontSize = CONTEXT_SIZE * k)), maxLines = 1, softWrap = false).size.width <= contextFree
+        } ?: 0.85f
     }
     Column(modifier = Modifier.padding(start = HEADER_PAD, end = HEADER_PAD, top = 6.dp, bottom = 4.dp)) {
         Column(Modifier.testTag(TodayTags.DAY_ROW)) {
             // The context line, with the sync entry at its end (laid out, never drawn over the date).
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp)) {
                 Text(
-                    text = form.context ?: context,
-                    fontSize = 13.sp,
+                    text = contextText,
+                    fontSize = CONTEXT_SIZE * contextScale,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).testTag(TodayTags.CONTEXT),
                 )
@@ -627,6 +638,7 @@ private fun Header(
 /** The header's side padding, the date's size and its caret's width (with its gap): the ladder's arithmetic. */
 private val HEADER_PAD = 20.dp
 private val DATE_SIZE = 26.sp
+private val CONTEXT_SIZE = 13.sp
 private val DATE_CARET = 20.dp
 
 /**

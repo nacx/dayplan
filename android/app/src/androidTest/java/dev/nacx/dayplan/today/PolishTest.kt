@@ -170,8 +170,11 @@ class PolishTest {
      */
     private fun walkHeaderStates(where: String, check: (state: String, mode: ViewMode, todayShown: Boolean) -> Unit) {
         compose.waitFor("$where: the header with the sync entry") {
-            runCatching { compose.dateSays() }.isSuccess && compose.hasTag(SyncTags.ENTRY) && compose.shows("Alpha")
+            runCatching { compose.dateSays() }.isSuccess && compose.hasTag(SyncTags.ENTRY)
         }
+        // The view is remembered across launches: a previous walk may end in Week.
+        if (compose.modeSelected(ViewMode.DAY) != true) showDayOf(today)
+        compose.waitFor("$where: Alpha") { compose.shows("Alpha") }
         check("$where, Day on today", ViewMode.DAY, false)
 
         // Day on a weekday away from today, in the same year (the Today control shows).
