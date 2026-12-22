@@ -15,3 +15,4 @@
 - [design] Combined prototype review: the Today icon goes just left of ‹ (◉ ‹ ›), not between the arrows — user
 - [design] Day/Week switch glyphs: calendar pages (Day = one filled cell, Week = a filled week row), replacing S-B2's columns; S-B1 ring style kept — user choice from the combined prototype's glyph picker
 - [design] Design approved with the combined prototype v3 — user
+- [plan] Plan approved in lean mode (10 slices) — user
