@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/genproto/googleapis/type/date"
 
 	dayplanv1 "github.com/nacx/dayplan/api/gen/dayplan/v1"
 	"github.com/nacx/dayplan/api/gen/dayplan/v1/dayplanv1connect"
@@ -96,5 +97,63 @@ func checkInvalid(t *testing.T, err error, invalid bool) {
 	}
 	if got := ce.Code() == connect.CodeInvalidArgument; got != invalid {
 		t.Errorf("got %v, want INVALID_ARGUMENT %v", ce, invalid)
+	}
+}
+
+// TestPeriodValidation checks WatchDays' and WatchDayCounts' request rules (ADR 0044): from is
+// required and a real date (CEL), count is 1..7 or 1..42, and a period past 9999-12-31 is the
+// core's INVALID_ARGUMENT. A valid request opens the stream and sends the current value.
+func TestPeriodValidation(t *testing.T) {
+	p, err := core.New(context.Background(), nopStore{}, testutil.Fixed(benchNow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, h := connectapi.NewHandler(p)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	client := dayplanv1connect.NewPlannerServiceClient(srv.Client(), srv.URL)
+
+	day := func(y, m, d int32) *date.Date { return &date.Date{Year: y, Month: m, Day: d} }
+	tests := []struct {
+		name    string
+		from    *date.Date
+		days    int32 // WatchDays count
+		counts  int32 // WatchDayCounts count
+		invalid bool
+	}{
+		{"valid", day(2026, 12, 21), 7, 42, false},
+		{"one day", day(2026, 12, 21), 1, 1, false},
+		{"unset from", nil, 7, 42, true},
+		{"month 13", day(2026, 13, 1), 7, 42, true},
+		{"February 30", day(2026, 2, 30), 7, 42, true},
+		{"zero count", day(2026, 12, 21), 0, 0, true},
+		{"count over the cap", day(2026, 12, 21), 8, 43, true},
+		{"past 9999-12-31", day(9999, 12, 30), 7, 42, true},
+		{"ends on 9999-12-31", day(9999, 12, 25), 7, 7, false},
+	}
+	open := func(t *testing.T, err error, recv func() bool, streamErr func() error, invalid bool) {
+		t.Helper()
+		if err == nil && !recv() {
+			err = streamErr()
+		}
+		if invalid {
+			checkInvalid(t, err, true)
+		} else if err != nil {
+			t.Fatalf("got %v, want the current value", err)
+		}
+	}
+	for _, tt := range tests {
+		t.Run("WatchDays/"+tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			s, err := client.WatchDays(ctx, connect.NewRequest(&dayplanv1.WatchDaysRequest{From: tt.from, Count: tt.days}))
+			open(t, err, s.Receive, s.Err, tt.invalid)
+		})
+		t.Run("WatchDayCounts/"+tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			s, err := client.WatchDayCounts(ctx, connect.NewRequest(&dayplanv1.WatchDayCountsRequest{From: tt.from, Count: tt.counts}))
+			open(t, err, s.Receive, s.Err, tt.invalid)
+		})
 	}
 }

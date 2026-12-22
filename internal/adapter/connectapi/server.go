@@ -477,13 +477,49 @@ func (s *Server) WatchDay(ctx context.Context, req *connect.Request[dayplanv1.Wa
 }
 
 // WatchDays implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) WatchDays(_ context.Context, _ *connect.Request[dayplanv1.WatchDaysRequest], _ *connect.ServerStream[dayplanv1.WatchDaysResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchDays is not implemented yet"))
+// It forwards each period's views until the client cancels or the planner closes the channel.
+// An impossible from, a count out of range or a period past 9999-12-31 is InvalidArgument.
+func (s *Server) WatchDays(ctx context.Context, req *connect.Request[dayplanv1.WatchDaysRequest], stream *connect.ServerStream[dayplanv1.WatchDaysResponse]) error {
+	from, err := dayFromProtoStrict(req.Msg.GetFrom())
+	if err != nil {
+		return toConnectError(err)
+	}
+	views, err := s.planner.WatchDays(ctx, from, int(req.Msg.GetCount()))
+	if err != nil {
+		return toConnectError(err)
+	}
+	return forward(ctx, views, stream, daysViewToProto)
 }
 
-// WatchDayCounts implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) WatchDayCounts(_ context.Context, _ *connect.Request[dayplanv1.WatchDayCountsRequest], _ *connect.ServerStream[dayplanv1.WatchDayCountsResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("WatchDayCounts is not implemented yet"))
+// WatchDayCounts implements dayplanv1connect.PlannerServiceHandler, as WatchDays.
+func (s *Server) WatchDayCounts(ctx context.Context, req *connect.Request[dayplanv1.WatchDayCountsRequest], stream *connect.ServerStream[dayplanv1.WatchDayCountsResponse]) error {
+	from, err := dayFromProtoStrict(req.Msg.GetFrom())
+	if err != nil {
+		return toConnectError(err)
+	}
+	counts, err := s.planner.WatchDayCounts(ctx, from, int(req.Msg.GetCount()))
+	if err != nil {
+		return toConnectError(err)
+	}
+	return forward(ctx, counts, stream, dayCountsViewToProto)
+}
+
+// forward sends each value of values, converted by conv, until the client cancels or the planner
+// closes the channel.
+func forward[V any, M any](ctx context.Context, values <-chan V, stream *connect.ServerStream[M], conv func(V) *M) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case v, ok := <-values:
+			if !ok {
+				return nil
+			}
+			if err := stream.Send(conv(v)); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // WatchNextReminder implements dayplanv1connect.PlannerServiceHandler.

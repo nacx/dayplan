@@ -16,8 +16,10 @@ package core
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"reflect"
+	"slices"
+	"time"
 
 	"github.com/nacx/dayplan/internal/domain"
 )
@@ -138,6 +140,12 @@ func (s *Service) dayView(day, today domain.Day) DayView {
 			top = append(top, t)
 		}
 	}
+	return s.viewOf(day, today, top)
+}
+
+// viewOf builds the view of day from its top-level tasks top (any order): sorted, capped by
+// MaxDayViewTasks, counted and with their series. Must be called with mu held.
+func (s *Service) viewOf(day, today domain.Day, top []domain.Task) DayView {
 	sortTasks(top)
 	v := DayView{Day: day, Revision: s.revision}
 	size := 0
@@ -158,6 +166,61 @@ func (s *Service) dayView(day, today domain.Day) DayView {
 		shown = append(shown, t)
 	}
 	v.Series = s.seriesOf(shown)
+	return v
+}
+
+// shownDays calls f with the index in [from, from+n) of every day whose view shows the top-level
+// task t when the local date is today, each once: ShownOn can only hold on t's own day, its
+// completion day and today, so the check is O(1) per task (ADR 0044).
+func shownDays(t domain.Task, from domain.Day, n int, today domain.Day, f func(i int)) {
+	cands := [3]domain.Day{t.Day, today, {}}
+	if t.Done() && !t.CompletedAt.IsZero() {
+		cands[2] = domain.DayOf(t.CompletedAt)
+	}
+	for k, d := range cands {
+		if d.IsZero() || slices.Contains(cands[:k], d) {
+			continue
+		}
+		if i := from.DaysUntil(d); i >= 0 && i < n && t.ShownOn(d, today) {
+			f(i)
+		}
+	}
+}
+
+// daysView builds the views of n days from from in one pass over the tasks: each top-level task
+// goes to every day it is shown on, then each day is built as dayView builds it. Counts counts
+// each task shown on any of the days once. Must be called with mu held.
+func (s *Service) daysView(from domain.Day, n int, today domain.Day) DaysView {
+	tops := make([][]domain.Task, n)
+	v := DaysView{From: from, Revision: s.revision, Days: make([]DayView, n)}
+	for _, t := range s.tasks {
+		if t.ParentID != "" {
+			continue
+		}
+		counted := false
+		shownDays(t, from, n, today, func(i int) {
+			tops[i] = append(tops[i], t)
+			if !counted {
+				v.Counts.add(t.Phase)
+				counted = true
+			}
+		})
+	}
+	for i := range n {
+		v.Days[i] = s.viewOf(from.AddDays(i), today, tops[i])
+	}
+	return v
+}
+
+// daysCounts counts the views of n days from from in one pass, as daysView does. Must be called
+// with mu held.
+func (s *Service) daysCounts(from domain.Day, n int, today domain.Day) DayCountsView {
+	v := DayCountsView{From: from, Revision: s.revision, Counts: make([]DayCounts, n)}
+	for _, t := range s.tasks {
+		if t.ParentID == "" {
+			shownDays(t, from, n, today, func(i int) { v.Counts[i].add(t.Phase) })
+		}
+	}
 	return v
 }
 
@@ -191,15 +254,52 @@ func (c *DayCounts) add(p domain.Phase) {
 	}
 }
 
-// errUnimplemented marks a contract whose behaviour a later slice adds.
-var errUnimplemented = errors.New("not implemented")
+// lastDay is the last day google.type.Date (and the API) can carry.
+var lastDay = domain.NewDay(9999, time.December, 31)
 
-// WatchDays implements Planner.
-func (s *Service) WatchDays(_ context.Context, _ domain.Day, _ int) (<-chan DaysView, error) {
-	return nil, errUnimplemented
+// validPeriod checks a period's first day and length (ErrInvalid).
+func validPeriod(from domain.Day, n, maxDays int) error {
+	switch {
+	case from.IsZero():
+		return fmt.Errorf("%w: the first day is required", ErrInvalid)
+	case n < 1 || n > maxDays:
+		return fmt.Errorf("%w: %d days is outside 1..%d", ErrInvalid, n, maxDays)
+	case from.AddDays(n - 1).After(lastDay):
+		return fmt.Errorf("%w: the period ends after %s", ErrInvalid, lastDay)
+	}
+	return nil
 }
 
-// WatchDayCounts implements Planner.
-func (s *Service) WatchDayCounts(_ context.Context, _ domain.Day, _ int) (<-chan DayCountsView, error) {
-	return nil, errUnimplemented
+// WatchDays implements Planner on watchView (ADR 0044): the views of n days from from, rebuilt
+// in one pass when a commit or the rollover marks the watcher dirty.
+func (s *Service) WatchDays(ctx context.Context, from domain.Day, n int) (<-chan DaysView, error) {
+	if err := validPeriod(from, n, MaxDaysViewDays); err != nil {
+		return nil, err
+	}
+	build := func() DaysView { return s.daysView(from, n, domain.DayOf(s.clock.Now())) }
+	return watchView(ctx, s, build, sameDaysView), nil
+}
+
+// WatchDayCounts implements Planner on watchView: the counts of n days from from.
+func (s *Service) WatchDayCounts(ctx context.Context, from domain.Day, n int) (<-chan DayCountsView, error) {
+	if err := validPeriod(from, n, MaxDayCountsDays); err != nil {
+		return nil, err
+	}
+	build := func() DayCountsView { return s.daysCounts(from, n, domain.DayOf(s.clock.Now())) }
+	same := func(a, b DayCountsView) bool { return a.From == b.From && slices.Equal(a.Counts, b.Counts) }
+	return watchView(ctx, s, build, same), nil
+}
+
+// sameDaysView reports whether a and b show the same, whatever their revisions (the period's and
+// each day's).
+func sameDaysView(a, b DaysView) bool {
+	if a.From != b.From || a.Counts != b.Counts || len(a.Days) != len(b.Days) {
+		return false
+	}
+	for i := range a.Days {
+		if !sameDayView(a.Days[i], b.Days[i]) {
+			return false
+		}
+	}
+	return true
 }
