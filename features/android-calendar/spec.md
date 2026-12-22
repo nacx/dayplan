@@ -54,7 +54,7 @@ The "Subtask of …" hint is hidden under the lifted row while dragging.
 
 ### Week agenda
 - The agenda lists the 7 days Monday to Sunday, top to bottom. Each day has a section heading with its
-  weekday and date, its open-task count, and a Today marker on today. The heading is followed by that day's
+  weekday and date, its unfinished-task count (open + in progress), and a Today marker on today. The heading is followed by that day's
   rows. A day with no tasks still shows its heading and an empty drop area.
 - **What a day lists** is exactly what Day would list for that date: its own tasks in their order, plus
   tasks completed that day. Unfinished tasks from earlier days show under their own day **and** under today
@@ -91,8 +91,9 @@ The "Subtask of …" hint is hidden under the lifted row while dragging.
   - the day number;
   - a Today marker on today;
   - a selected-day mark on the shown day;
-  - a small count of the day's open tasks when there are any. The count is the same open count that day's
-    list shows, so today's count includes carried-over tasks.
+  - a small mark of the day's unfinished tasks (open + in progress) when there are any (amended at design:
+    in progress counts too; the visual form is the chosen option's). The count covers the same tasks that
+    day's list shows, so today's includes carried-over tasks.
 - While the grid is open, ‹ › step one month. A horizontal swipe on the grid pages one month in either
   direction, whatever its length or speed. The Today control returns the grid to today's month. Paging the
   grid does not change the shown day.
@@ -131,7 +132,7 @@ The "Subtask of …" hint is hidden under the lifted row while dragging.
 - The date label is announced as a button that shows or hides the month ("Show month" / "Hide month").
 - Week day headings are headings (TalkBack heading navigation moves between days). Each reads its weekday,
   date, "today" when it applies, and the open count.
-- Month cells read as "Wednesday 23 December, 2 open tasks", plus "today" or "selected" when they apply.
+- Month cells read as "Wednesday 23 December, 2 unfinished tasks", plus "today" or "selected" when they apply.
 - A change of period (week or month) is announced politely with its name.
 
 ### Motion and speed
@@ -196,9 +197,10 @@ The "Subtask of …" hint is hidden under the lifted row while dragging.
   Given Day on today, When the date is tapped, Then a month grid for December 2026 unfolds under the header.
   It starts on Monday with neighbouring-month days shown quieter, marks today and the shown day, and the
   list stays below it. When the date is tapped again, Then the grid folds.
-- **AC-14** Month cells show open counts
-  Given today with 2 open tasks of its own and 1 carried over, a day next week with 3 open tasks and 1
-  completed, and an empty day, When the grid shows, Then today's cell shows 3, next week's day shows 3, and
+- **AC-14** Month cells show unfinished counts (amended at design: open + in progress)
+  Given today with 2 open tasks of its own and 1 carried over, a day next week with 2 open tasks, 1 in
+  progress and 1 completed, and an empty day, When the grid shows, Then today's cell marks 3, next week's day
+  marks 3, and
   the empty day shows no count. When a task is added to the empty day from another client, Then its cell
   shows 1 without user action.
 - **AC-15** Month paging
@@ -238,7 +240,7 @@ The "Subtask of …" hint is hidden under the lifted row while dragging.
   - the date reads as a button "Show month" / "Hide month";
   - in Week, ‹ › read "Previous week" / "Next week", and with the grid open "Previous month" / "Next month";
   - week day headings are headings that read the weekday, date, "today" and the open count;
-  - a month cell reads e.g. "Wednesday 23 December, 2 open tasks";
+  - a month cell reads e.g. "Wednesday 23 December, 2 unfinished tasks";
   - each open row offers the custom action "Move to day…";
   - a week or month change is announced.
 - **AC-23** Reduced motion
