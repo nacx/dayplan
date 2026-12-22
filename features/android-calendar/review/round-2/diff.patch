@@ -1,0 +1,583 @@
+diff --git a/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/DropTaskRequest.java b/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/DropTaskRequest.java
+index c0ce763..cae130c 100644
+--- a/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/DropTaskRequest.java
++++ b/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/DropTaskRequest.java
+@@ -97,7 +97,8 @@ public  final class DropTaskRequest extends
+   private java.lang.String taskId_;
+   /**
+    * <pre>
+-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++   * open task dragged from another day's view.
+    * </pre>
+    *
+    * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -109,7 +110,8 @@ public  final class DropTaskRequest extends
+   }
+   /**
+    * <pre>
+-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++   * open task dragged from another day's view.
+    * </pre>
+    *
+    * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -122,7 +124,8 @@ public  final class DropTaskRequest extends
+   }
+   /**
+    * <pre>
+-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++   * open task dragged from another day's view.
+    * </pre>
+    *
+    * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -136,7 +139,8 @@ public  final class DropTaskRequest extends
+   }
+   /**
+    * <pre>
+-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++   * open task dragged from another day's view.
+    * </pre>
+    *
+    * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -147,7 +151,8 @@ public  final class DropTaskRequest extends
+   }
+   /**
+    * <pre>
+-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++   * open task dragged from another day's view.
+    * </pre>
+    *
+    * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -615,7 +620,8 @@ public  final class DropTaskRequest extends
+ 
+     /**
+      * <pre>
+-     * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++     * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++     * open task dragged from another day's view.
+      * </pre>
+      *
+      * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -627,7 +633,8 @@ public  final class DropTaskRequest extends
+     }
+     /**
+      * <pre>
+-     * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++     * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++     * open task dragged from another day's view.
+      * </pre>
+      *
+      * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -640,7 +647,8 @@ public  final class DropTaskRequest extends
+     }
+     /**
+      * <pre>
+-     * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++     * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++     * open task dragged from another day's view.
+      * </pre>
+      *
+      * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -655,7 +663,8 @@ public  final class DropTaskRequest extends
+     }
+     /**
+      * <pre>
+-     * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++     * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++     * open task dragged from another day's view.
+      * </pre>
+      *
+      * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -668,7 +677,8 @@ public  final class DropTaskRequest extends
+     }
+     /**
+      * <pre>
+-     * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++     * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++     * open task dragged from another day's view.
+      * </pre>
+      *
+      * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+diff --git a/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/DropTaskRequestOrBuilder.java b/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/DropTaskRequestOrBuilder.java
+index 264840b..029a704 100644
+--- a/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/DropTaskRequestOrBuilder.java
++++ b/android/app/gen/dev/nacx/dayplan/proto/dayplan/v1/DropTaskRequestOrBuilder.java
+@@ -32,7 +32,8 @@ public interface DropTaskRequestOrBuilder extends
+ 
+   /**
+    * <pre>
+-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++   * open task dragged from another day's view.
+    * </pre>
+    *
+    * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+@@ -41,7 +42,8 @@ public interface DropTaskRequestOrBuilder extends
+   java.lang.String getTaskId();
+   /**
+    * <pre>
+-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++   * open task dragged from another day's view.
+    * </pre>
+    *
+    * <code>string task_id = 2 [json_name = "taskId", (.buf.validate.field) = { ... }</code>
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/CalendarReviewTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/CalendarReviewTest.kt
+new file mode 100644
+index 0000000..e03bd8b
+--- /dev/null
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/CalendarReviewTest.kt
+@@ -0,0 +1,112 @@
++/*
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package dev.nacx.dayplan.today
++
++import androidx.compose.ui.semantics.SemanticsActions
++import androidx.compose.ui.semantics.getOrNull
++import androidx.compose.ui.test.hasText
++import androidx.compose.ui.test.junit4.createEmptyComposeRule
++import androidx.test.core.app.ActivityScenario
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import dev.nacx.dayplan.awaitReady
++import dev.nacx.dayplan.prefs.ViewMode
++import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
++import dev.nacx.dayplan.shell.MainActivity
++import kotlinx.coroutines.runBlocking
++import org.junit.After
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import java.time.LocalDate
++
++/**
++ * Regression tests of android-calendar's review round 1: in Week, a row of a day other than the
++ * shown one can be deleted (with Undo) and moved by TalkBack within its own day.
++ */
++@RunWith(AndroidJUnit4::class)
++class CalendarReviewTest {
++    @get:Rule
++    val compose = createEmptyComposeRule()
++
++    private lateinit var planner: PlannerServiceClientInterface
++
++    @Before
++    fun freshStart() {
++        planner = runBlocking { awaitReady().planner.also { it.freshStart() } }
++    }
++
++    @After
++    fun forgetPrefs() = clearPrefs()
++
++    /** Next week's days other than its shown one (today + 7, where › lands): a day of a non-shown section. */
++    private fun otherDayNextWeek(): LocalDate {
++        val shown = today().plusWeeks(1)
++        return (0L..6L).map { mondayOf(shown).plusDays(it) }.first { it != shown }
++    }
++
++    private fun showNextWeek() {
++        compose.waitFor("the screen") { runCatching { compose.dateLabel() }.isSuccess }
++        compose.showMode(ViewMode.WEEK)
++        compose.waitForLabel(weekRange(mondayOf(today())))
++        compose.tapNextDay()
++        compose.waitForLabel(weekRange(mondayOf(today()).plusWeeks(1)))
++    }
++
++    // FX-1: a swipe left deletes a row of another day's section, and Undo brings it back.
++    @Test
++    fun aRowOfAnotherDaysSectionDeletesWithUndo() {
++        val day = otherDayNextWeek()
++        val known = listOf("Victor", "Whiskey")
++        val v = runBlocking { planner.addOnDay("Victor", day).id }
++        runBlocking { planner.addOnDay("Whiskey", day) }
++        ActivityScenario.launch(MainActivity::class.java).use {
++            showNextWeek()
++            compose.waitInSection("Victor", day)
++            compose.swipeRow("Victor", known, toEnd = false, fraction = 0.6f)
++            compose.waitFor("Victor deleted") { runBlocking { planner.stored(v) } == null }
++            compose.waitFor("the Undo snackbar") { compose.hasTag(TodayTags.UNDO) }
++            compose.tapUndo()
++            compose.waitFor("Victor back") { runBlocking { planner.stored(v) } != null }
++            compose.waitInSection("Victor", day)
++        }
++    }
++
++    // FX-3: TalkBack's Move up on a row of another day's section reorders it within that day.
++    @Test
++    fun aRowOfAnotherDaysSectionOffersTalkBackMoves() {
++        val day = otherDayNextWeek()
++        runBlocking {
++            planner.addOnDay("Alpha", day)
++            planner.addOnDay("Bravo", day)
++        }
++        ActivityScenario.launch(MainActivity::class.java).use {
++            showNextWeek()
++            compose.waitInSection("Bravo", day)
++            val row = compose.onAllNodes(hasText("Bravo", substring = true)).fetchSemanticsNodes().first()
++            val actions = row.config.getOrNull(SemanticsActions.CustomActions).orEmpty()
++            val labels = actions.map { it.label }
++            assertTrue("Bravo offers no Move up in Week: $labels", labels.any { it == "Move up" })
++            assertTrue("Bravo offers no Make subtask of in Week: $labels", labels.any { it.startsWith("Make subtask of") })
++            compose.runOnUiThread { actions.first { it.label == "Move up" }.action() }
++            compose.waitFor("Bravo above Alpha on $day (stored ${runBlocking { planner.titlesOn(day) }})") {
++                runBlocking { planner.titlesOn(day) } == listOf("Bravo", "Alpha")
++            }
++        }
++    }
++}
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt b/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
+index a74757a..a65930d 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
+@@ -100,6 +100,8 @@ class MainActivity : ComponentActivity() {
+             pageMonth = today::pageMonth,
+             pick = today::pick,
+             dropIn = today::dropIn,
++            nestIn = today::nest,
++            unnestIn = today::unnest,
+             moveToDay = today::moveToDay,
+             pickerMonth = today::pickerMonth,
+         )
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/MonthGrid.kt b/android/app/src/main/java/dev/nacx/dayplan/today/MonthGrid.kt
+index e440f6d..24a7738 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/MonthGrid.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/MonthGrid.kt
+@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.SideEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableFloatStateOf
+ import androidx.compose.runtime.mutableStateOf
+@@ -81,8 +82,18 @@ class MonthTargets {
+     val cells = java.util.concurrent.ConcurrentHashMap<LocalDate, Rect>()
+     var hover by mutableStateOf<LocalDate?>(null)
+ 
+-    /** The day whose cell holds [root] (root coordinates), or null. */
+-    fun dayAt(root: Offset): LocalDate? = cells.entries.firstOrNull { it.value.contains(root) }?.key
++    /** The days of the grid shown now: bounds of any other day (a month paged away) are stale. */
++    @Volatile var shown: Set<LocalDate> = emptySet()
++        private set
++
++    /** The grid now shows [days]: forget every other day's bounds (round 1 PRAC-2). */
++    fun show(days: Set<LocalDate>) {
++        shown = days
++        cells.keys.retainAll(days)
++    }
++
++    /** The day of the shown grid whose cell holds [root] (root coordinates), or null. */
++    fun dayAt(root: Offset): LocalDate? = cells.entries.firstOrNull { it.key in shown && it.value.contains(root) }?.key
+ }
+ 
+ /** The dots of a day with [open] unfinished tasks: 0, then 1, 2 for 2–3, 3 for 4 or more. */
+@@ -109,6 +120,11 @@ fun MonthGrid(
+ ) {
+     val locale = LocalConfiguration.current.locales[0]
+     val page by rememberUpdatedState(onPage)
++    // Drops land only on this month's cells, whatever bounds a paged-away month left behind.
++    if (targets != null) {
++        val days = remember(ui.month) { ui.cells.map { it.day }.toSet() }
++        SideEffect { if (targets.shown != days) targets.show(days) }
++    }
+     val threshold = with(LocalDensity.current) { 56.dp.toPx() }
+     var drag by remember { mutableFloatStateOf(0f) }
+     Column(
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+index 6322710..f521a6d 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+@@ -204,6 +204,9 @@ class EditActions(
+     val pick: (LocalDate) -> Unit = {},
+     /** A drop in a Week section of a day, and a move to the end of a day (a month cell, "Move to day…"). */
+     val dropIn: (String, LocalDate, Drop) -> Unit = { _, _, _ -> },
++    /** TalkBack's nest and unnest of a Week section's row, in that section's day. */
++    val nestIn: (String, String, LocalDate) -> Unit = { _, _, _ -> },
++    val unnestIn: (String, LocalDate) -> Unit = { _, _ -> },
+     val moveToDay: (String, LocalDate) -> Unit = { _, _ -> },
+     /** The "Move to day…" grid's month (null: closed). */
+     val pickerMonth: (YearMonth?) -> Unit = {},
+@@ -296,7 +299,12 @@ fun TodayScreen(
+     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
+     val sheetRow = (state as? TodayUiState.Ready)?.let { r -> r.week?.firstNotNullOfOrNull { s -> s.rows.firstOrNull { it.id == sheetFor } } ?: r.rows.firstOrNull { it.id == sheetFor } }
+     val gone = sheetFor != null && state is TodayUiState.Ready && sheetRow == null
+-    LaunchedEffect(gone) { if (gone) sheetFor = null }
++    LaunchedEffect(gone) {
++        if (gone) {
++            sheetFor = null
++            actions.pickerMonth(null) // its "Move to day…" grid (and counts stream) closes with it
++        }
++    }
+     if (sheetRow != null) {
+         val ready = state as? TodayUiState.Ready
+         val close = { sheetFor = null; actions.pickerMonth(null) }
+@@ -845,6 +853,8 @@ internal fun TaskRow(
+     moves: () -> RowMoves = { RowMoves(null, null, null, false) },
+     titleOf: (String) -> String? = { null },
+     modifier: Modifier = Modifier,
++    /** In Week (android-calendar): the day of the row's section, where its TalkBack moves land. */
++    moveDay: LocalDate? = null,
+ ) {
+     val colors = MaterialTheme.colorScheme
+     // The reveal's flash (option B, the desktop's add highlight): the accent tint fading out once.
+@@ -871,7 +881,7 @@ internal fun TaskRow(
+             .semantics(mergeDescendants = true) {
+                 contentDescription = description
+                 // TalkBack's alternatives to drag (AC-27), offered only where they apply.
+-                customActions = moveActions(row, moves(), titleOf, res, actions) + statusActions(row, res, actions) + moveToDayAction(row, res, actions, onOpen)
++                customActions = moveActions(row, moves(), titleOf, res, actions, moveDay) + statusActions(row, res, actions) + moveToDayAction(row, res, actions, onOpen)
+             }
+             // A tap opens the task's action sheet (android-editing); a long-press lifts the row
+             // for a drag, and opens the sheet when released without moving (the list's gestures).
+@@ -971,16 +981,24 @@ private fun Chevron(progress: Progress, onClick: () -> Unit) {
+ }
+ 
+ /** The TalkBack moves of [row]: Move up/down (DropTask), Make subtask of the row above (NestTask), Move out of its parent (UnnestTask). */
+-private fun moveActions(row: RowUi, moves: RowMoves, titleOf: (String) -> String?, res: Resources, actions: EditActions): List<CustomAccessibilityAction> =
++private fun moveActions(row: RowUi, moves: RowMoves, titleOf: (String) -> String?, res: Resources, actions: EditActions, day: LocalDate?): List<CustomAccessibilityAction> =
+     buildList {
+-        moves.up?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_up)) { actions.drop(row.id, d); true }) }
+-        moves.down?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_down)) { actions.drop(row.id, d); true }) }
++        // In Week the moves land in the row's own section's day, not the shown day's.
++        val drop = { d: Drop -> if (day != null) actions.dropIn(row.id, day, d) else actions.drop(row.id, d) }
++        moves.up?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_up)) { drop(d); true }) }
++        moves.down?.let { d -> add(CustomAccessibilityAction(res.getString(R.string.move_down)) { drop(d); true }) }
+         moves.nestUnder?.let { p ->
+-            add(CustomAccessibilityAction(res.getString(R.string.make_subtask_of, titleOf(p).orEmpty())) { actions.nest(row.id, p); true })
++            add(CustomAccessibilityAction(res.getString(R.string.make_subtask_of, titleOf(p).orEmpty())) {
++                if (day != null) actions.nestIn(row.id, p, day) else actions.nest(row.id, p)
++                true
++            })
+         }
+         if (moves.unnest) {
+             val parent = row.parentId?.let(titleOf).orEmpty()
+-            add(CustomAccessibilityAction(res.getString(R.string.move_out_of, parent)) { actions.unnest(row.id); true })
++            add(CustomAccessibilityAction(res.getString(R.string.move_out_of, parent)) {
++                if (day != null) actions.unnestIn(row.id, day) else actions.unnest(row.id)
++                true
++            })
+         }
+     }
+ 
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+index 9f3399d..7d309da 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+@@ -201,9 +201,11 @@ class TodayViewModel(
+                         .map { v -> v?.let { Shown.Day(it) } }
+                     ViewMode.WEEK -> {
+                         val from = (day ?: today).weekStart()
++                        // No null while the week's first value comes: the screen keeps what it shows
++                        // (the previous week, or Day) instead of a Starting header in Day's chrome.
+                         weekViews(s.planner, from)
+-                            .onStart { emit(lastWeek?.takeIf { it.from.toLocalDate() == from }) }
+-                            .map { v -> v?.let { Shown.Week(it) } }
++                            .onStart { lastWeek?.takeIf { it.from.toLocalDate() == from }?.let { emit(it) } }
++                            .map<WatchDaysResponse?, Shown?> { v -> v?.let { Shown.Week(it) } }
+                     }
+                 }
+             }
+@@ -602,18 +604,23 @@ class TodayViewModel(
+     }
+ 
+     /** Makes task [id] the last subtask of [parentId] (NestTask, as the Mac's Tab: the TalkBack action). */
+-    fun nest(id: String, parentId: String) {
+-        val day = shownDay.value ?: LocalDate.now(clock)
++    fun nest(id: String, parentId: String) = nest(id, parentId, shownDay.value ?: LocalDate.now(clock))
++
++    /** [nest] in the view of [day] (a Week section's row, android-calendar). */
++    fun nest(id: String, parentId: String, day: LocalDate) {
+         edit(Edit.Move(id, Drop(parent = parentId), day), failure = ::moveFailure) { p ->
+             p.nestTask(NestTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setParentTaskId(parentId).build()).getOrThrow().revision
+         }
+     }
+ 
+     /** Moves subtask [id] out of its parent, right after it (UnnestTask, as the Mac's Shift+Tab: the TalkBack action). */
+-    fun unnest(id: String) {
++    fun unnest(id: String) = unnest(id, shownDay.value ?: LocalDate.now(clock))
++
++    /** [unnest] in the view of [day] (a Week section's row, android-calendar): the row after its parent there. */
++    fun unnest(id: String, day: LocalDate) {
+         val parent = shownTask(id)?.parentId?.takeIf { it.isNotEmpty() } ?: return
+-        val day = shownDay.value ?: LocalDate.now(clock)
+-        val next = lastView?.let { v -> v.tasksList.getOrNull(v.tasksList.indexOfFirst { it.task.id == parent } + 1)?.task?.id }
++        val view = lastWeek?.daysList?.firstOrNull { it.day.toLocalDate() == day } ?: lastView
++        val next = view?.let { v -> v.tasksList.getOrNull(v.tasksList.indexOfFirst { it.task.id == parent } + 1)?.task?.id }
+         edit(Edit.Move(id, Drop(above = parent, below = next, parent = ""), day), failure = ::moveFailure) { p ->
+             p.unnestTask(UnnestTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
+         }
+@@ -650,7 +657,9 @@ class TodayViewModel(
+     /** Deletes task [id] (and its subtasks) at once, offering Undo on the snackbar for [DELETE_MS]. */
+     fun delete(id: String) {
+         // The row as shown, for Undo: the view itself when nothing is pending (a swipe's next frame).
+-        val view = lastView?.let { v -> pending.edits.value.let { if (it.isEmpty()) v else predict(v, it) } } ?: return
++        // In Week, the view of the task's own section (any day of the week, android-calendar); the
++        // predicted delete removes every copy of it (Edit.Delete applies to every view).
++        val view = viewWith(id)?.let { v -> pending.edits.value.let { if (it.isEmpty()) v else predict(v, it) } } ?: return
+         val (snapshot, index) = locate(view, id) ?: return
+         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
+         val u = DeleteUndo(id, snapshot, index, view.day.toLocalDate())
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt b/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt
+index 1512906..80f9870 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt
+@@ -255,6 +255,10 @@ internal fun WeekAgenda(
+                                     row, onToggleCollapsed, actions, onOpen,
+                                     flash = row.id == flashing && s.today,
+                                     dimmed = lifted != null && row.id in lifted.block && drag.liftedDay == s.day,
++                                    // TalkBack's moves within the row's own day (as on Day).
++                                    moves = { rowMoves(s.rows.map { it.dropRow(s.day) }, row.id, s.day) },
++                                    titleOf = { id -> s.rows.firstOrNull { it.id == id }?.title },
++                                    moveDay = s.day,
+                                     modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
+                                 )
+                             }
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/today/MonthTargetsTest.kt b/android/app/src/test/java/dev/nacx/dayplan/today/MonthTargetsTest.kt
+new file mode 100644
+index 0000000..8aaaf6c
+--- /dev/null
++++ b/android/app/src/test/java/dev/nacx/dayplan/today/MonthTargetsTest.kt
+@@ -0,0 +1,56 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package dev.nacx.dayplan.today
++
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Rect
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++import java.time.LocalDate
++import java.time.YearMonth
++
++// The month grid's drop targets (android-calendar AC-17, review round 1 FX-2): after paging, a
++// drop on a cell names the shown month's day, whatever bounds the paged-away month left behind.
++class MonthTargetsTest {
++    /** Each day of [month]'s grid at its slot (7 columns of 10 px, rows of 10 px). */
++    private fun place(t: MonthTargets, month: YearMonth) {
++        val days = monthGrid(month)
++        t.show(days.toSet())
++        days.forEachIndexed { i, d -> t.cells[d] = Rect((i % 7) * 10f, (i / 7) * 10f, (i % 7) * 10f + 10f, (i / 7) * 10f + 10f) }
++    }
++
++    @Test
++    fun aDropAfterPagingNamesTheShownMonthsDay() {
++        val t = MonthTargets()
++        place(t, YearMonth.of(2026, 12))
++        // Paging to January: its cells take the same slots; December's bounds were left behind.
++        val dec = t.cells.toMap()
++        val jan = monthGrid(YearMonth.of(2027, 1))
++        t.show(jan.toSet())
++        for ((d, r) in dec) if (d !in jan) t.cells[d] = r // a stale write racing the page
++        jan.forEachIndexed { i, d -> t.cells[d] = Rect((i % 7) * 10f, (i / 7) * 10f, (i % 7) * 10f + 10f, (i / 7) * 10f + 10f) }
++        // The slot of 7 January (Thursday of the 2nd row: index 10).
++        assertEquals(LocalDate.of(2027, 1, 7), t.dayAt(Offset(35f, 15f)))
++        for (i in jan.indices) assertEquals(jan[i], t.dayAt(Offset((i % 7) * 10f + 5f, (i / 7) * 10f + 5f)))
++    }
++
++    @Test
++    fun noCellOutsideTheGrid() {
++        val t = MonthTargets()
++        place(t, YearMonth.of(2026, 12))
++        assertNull(t.dayAt(Offset(500f, 500f)))
++    }
++}
+diff --git a/api/dayplan/v1/planner.proto b/api/dayplan/v1/planner.proto
+index 5766ec2..dd57236 100644
+--- a/api/dayplan/v1/planner.proto
++++ b/api/dayplan/v1/planner.proto
+@@ -1355,7 +1355,8 @@ message DropTaskRequest {
+     min_len: 1
+     max_len: 64
+   }];
+-  // Task to place (UUID): a top-level task or a subtask shown in the view of day.
++  // Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++  // open task dragged from another day's view.
+   string task_id = 2 [(buf.validate.field).string.uuid = true];
+   // Day of the view the drop happened in; decides carry-over and the day an open task takes.
+   // An impossible date (e.g. February 30) is INVALID_ARGUMENT.
+diff --git a/api/gen/dayplan/v1/planner.pb.go b/api/gen/dayplan/v1/planner.pb.go
+index dd15c9d..2ff51df 100644
+--- a/api/gen/dayplan/v1/planner.pb.go
++++ b/api/gen/dayplan/v1/planner.pb.go
+@@ -3401,7 +3401,8 @@ type DropTaskRequest struct {
+ 	state protoimpl.MessageState `protogen:"open.v1"`
+ 	// Client issuing the command; scopes its undo history.
+ 	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+-	// Task to place (UUID): a top-level task or a subtask shown in the view of day.
++	// Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++	// open task dragged from another day's view.
+ 	TaskId string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+ 	// Day of the view the drop happened in; decides carry-over and the day an open task takes.
+ 	// An impossible date (e.g. February 30) is INVALID_ARGUMENT.
+diff --git a/api/gen/openapi/dayplan.v1.openapi.yaml b/api/gen/openapi/dayplan.v1.openapi.yaml
+index 2484101..a7146ae 100644
+--- a/api/gen/openapi/dayplan.v1.openapi.yaml
++++ b/api/gen/openapi/dayplan.v1.openapi.yaml
+@@ -908,7 +908,9 @@ paths:
+       parameters:
+         - name: taskId
+           in: path
+-          description: 'Task to place (UUID): a top-level task or a subtask shown in the view of day.'
++          description: |-
++            Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++             open task dragged from another day's view.
+           required: true
+           schema:
+             type: string
+@@ -2240,7 +2242,9 @@ components:
+           type: string
+           title: task_id
+           format: uuid
+-          description: 'Task to place (UUID): a top-level task or a subtask shown in the view of day.'
++          description: |-
++            Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++             open task dragged from another day's view.
+         day:
+           title: day
+           description: |
+diff --git a/ui/src/gen/dayplan/v1/planner_pb.ts b/ui/src/gen/dayplan/v1/planner_pb.ts
+index 4ca5fa6..340b05f 100644
+--- a/ui/src/gen/dayplan/v1/planner_pb.ts
++++ b/ui/src/gen/dayplan/v1/planner_pb.ts
+@@ -1931,7 +1931,8 @@ export type DropTaskRequest = Message<"dayplan.v1.DropTaskRequest"> & {
+   clientId: string;
+ 
+   /**
+-   * Task to place (UUID): a top-level task or a subtask shown in the view of day.
++   * Task to place (UUID): a top-level task or a subtask; one the view of day doesn't show is an
++   * open task dragged from another day's view.
+    *
+    * @generated from field: string task_id = 2;
+    */

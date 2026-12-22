@@ -1,0 +1,43 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-calendar",
+  "range": "b9c807a4ced413627a7a1e2cbf00d14c3c20d2ae..5cade95b92cfb755946e16e865a8e073a86d2e49",
+  "full_range": "b9c807a4ced413627a7a1e2cbf00d14c3c20d2ae..5cade95b92cfb755946e16e865a8e073a86d2e49",
+  "head": "5cade95b92cfb755946e16e865a8e073a86d2e49",
+  "stats": {
+    "files": 67,
+    "added": 10744,
+    "deleted": 521,
+    "tier": "large"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-calendar/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-calendar/review/round-1/diff.patch"
+}

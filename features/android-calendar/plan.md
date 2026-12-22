@@ -263,6 +263,8 @@ design" wins where the two differ (the nesting tab, "N open").
 - Depends on: 7
 
 ## Expected-failing tracker
+All green at the end of build (2026-12-22), except as noted.
+
 | AC | Turned green in slice |
 |---|---|
 | AC-1 | 4 |
@@ -288,4 +290,4 @@ design" wins where the two differ (the nesting tab, "N open").
 | AC-21 | 5 |
 | AC-22 | 7 |
 | AC-23 | 7 |
-| AC-24 | 1 (Go bench), 7 (device) |
+| AC-24 | 1 (Go bench), 7 (device; the week-drag jank run is blocked by an AVD touch-injection problem that fails origin/mobile's GesturesPerfTest.ac30 too — human check on the Nord 4) |
