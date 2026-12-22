@@ -1,3 +1,10 @@
 - [spec] Split out of android-details: this feature carries only the three polish items and ships first; the task detail stays in android-details — user choice
 - [spec] Header: at 360 dp / font scale 1.5 the header never takes more lines than on today's Day view, in any state (Day, Week, another day/week with the Today control, grid open); the date may use a shorter form (e.g. "Wed 30 Dec"), never cut mid-word — user choice
 - [spec] View switch stays two-way (Day / Week); the month grid still opens by tapping the date — user choice
+- [spec] Size medium → lean spec format; mode lean; target `mobile`
+- [spec] No new vibration: no haptic tick when the landing spot changes. The existing lift buzz (long press) and swipe-arm tick stay — user choice (after learning both exist)
+- [spec] A lifted task with subtasks may shrink while dragging (e.g. the parent alone with a "+2 subtasks" badge); design decides, all subtasks still move with it — user choice
+- [spec] Day/Week switch options all keep a visible, tappable control; no gesture (pinch, header swipe) switches the view — user choice
+- [spec] Naming the landing spot in words during a drag is a design choice, not required — user choice
+- [spec] "Covering" includes the thumb: the landing indicator stays clear of the lifted card and of a ~48 dp area around the touch point — user choice
+- [spec] Spec approved as written
