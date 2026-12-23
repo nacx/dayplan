@@ -46,6 +46,7 @@ import {
   THU,
   TUE,
   WED,
+  showFilters,
 } from "./calendar";
 import {
   addTasks,
@@ -220,6 +221,7 @@ test("AC-1: dots align in the day list", async ({ page }) => {
   await seedNotesOn(page, all, "Lots to say");
   await seedLink(page, all, passport, "LINK_KIND_DEPENDS_ON");
   await open(page);
+  await showFilters(page);
 
   const rows = listRows(page);
   await expect(rows).toHaveCount(9);
@@ -262,6 +264,7 @@ test("AC-2: dots align in the week view", async ({ page }) => {
   const buy = await seedWith(page, "Buy paint", "none", FRI);
   await seedLink(page, paint, buy, "LINK_KIND_BLOCKED_BY");
   await open(page);
+  await showFilters(page);
   await page.keyboard.press("w");
   await expect(cell(page, TUE)).toHaveClass(/\bselected\b/); // today's column is the wide one
   expect(await truncated(cellRow(page, WED, "Truncated wed")), "a truncated title").toBe(true);
@@ -292,6 +295,7 @@ test("AC-3: dots align in the month view", async ({ page }) => {
   await seedVariety(page, "2026-12-09", "wed9");
   await seedVariety(page, "2026-12-17", "thu17");
   await open(page);
+  await showFilters(page);
   await page.keyboard.press("m");
   await expect(cell(page, "2026-12-17")).toBeVisible();
   expect(await truncated(cellRow(page, TUE, "Truncated tue")), "a truncated title").toBe(true);
@@ -321,6 +325,7 @@ test("AC-4: titles line up regardless of priority", async ({ page }) => {
   await seedVariety(page, WED, "wed");
   await seedWith(page, "Nothing either", "none", WED);
   await open(page);
+  await showFilters(page);
 
   await away(page);
   await settled(page);
@@ -376,6 +381,7 @@ test("AC-5: the empty ring is always shown", async ({ page }) => {
   await seedWith(page, "Loose wednesday", "none", WED);
   await seedWith(page, "Wednesday high", "high", WED);
   await open(page);
+  await showFilters(page);
   const loose = listRows(page).filter({ hasText: "Loose today" });
 
   // Full row: not hovered and not selected, hovered, selected.
@@ -427,6 +433,7 @@ test("AC-6: dot behaviour is unchanged in every view", async ({ page }) => {
   const done = await seedWith(page, "Finished high", "high", TUE);
   await seedComplete(page, done);
   await open(page);
+  await showFilters(page);
   const title = page.getByRole("textbox", { name: "Title" });
 
   // List: a click on another row's ring, then p and Shift+P on the selected row.
@@ -498,6 +505,7 @@ test("AC-7: no jump while editing", async ({ page }) => {
   await seedWith(page, "Write report", "high", TUE);
   await seedWith(page, "Call mum", "low", TUE);
   await open(page);
+  await showFilters(page);
 
   // List: the first row, located by position (a row in edit has no text of its own).
   const row = listRows(page).first();
@@ -548,6 +556,7 @@ test("AC-8: the counter counts the open tasks of the day list", async ({ page })
   const done = await seedWith(page, "Done high", "high", TUE);
   await seedComplete(page, done);
   await open(page);
+  await showFilters(page);
 
   await page.keyboard.press("h"); // show completed
   await expect(listRows(page).filter({ hasText: "Done high" })).toHaveCount(1);
@@ -564,6 +573,7 @@ test("AC-9: the counter counts the period once per task", async ({ page }) => {
   const thu10 = "2026-12-10";
   for (let i = 1; i <= 6; i++) await seedWith(page, `Low ${i}`, "low", thu10);
   await open(page);
+  await showFilters(page);
 
   await page.keyboard.press("w");
   await expect(cellRow(page, MON, "Old errand")).toHaveCount(1);
@@ -581,6 +591,7 @@ test("AC-10: the counter follows the filter", async ({ page }) => {
   await seedWith(page, "deploy", "high", TUE);
   await seedWith(page, "lunch", "high", TUE);
   await open(page);
+  await showFilters(page);
   await expectCounts(page, { high: 2, medium: 0, low: 0 });
 
   await page.keyboard.press("/");
@@ -606,6 +617,7 @@ test("AC-11: the counter updates in place", async ({ page }) => {
     if (f === page.mainFrame()) navigations++;
   });
   await open(page);
+  await showFilters(page);
   await expectCounts(page, { high: 1, medium: 1, low: 1 });
 
   /** Runs `act` with the core slowed down and checks the counter before the core answers. */
@@ -666,6 +678,7 @@ test("AC-12: the counter hides when empty and keeps its positions", async ({ pag
   await seedWith(page, "No priority", "none", TUE);
   await seedWith(page, "Only high", "high", WED);
   await open(page);
+  await showFilters(page);
 
   // Today: an open task without a priority, and a done high one (shown or not).
   await expect(listRows(page)).toHaveText(["No priority"]);
@@ -706,6 +719,7 @@ test("AC-13: the counter is accessible", async ({ page }) => {
   await seedWith(page, "Medium one", "medium", TUE);
   await seedWith(page, "Low one", "low", TUE);
   await open(page);
+  await showFilters(page);
   await expectCounts(page, { high: 2, medium: 1, low: 1, none: 0 });
   await expect(
     counter(page).getByRole("button", { name: "Filter by high priority: 2 open tasks" }),
@@ -739,6 +753,7 @@ test("AC-14: the counter counts top-level tasks only", async ({ page }) => {
   const bump = await seedSubtask(page, "Bump the version", parent);
   await seedPriority(page, bump, "medium");
   await open(page);
+  await showFilters(page);
 
   await expect(listRows(page)).toHaveText([
     /Ship the release/,

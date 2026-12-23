@@ -11,8 +11,8 @@ components use tokens, never raw values.
   need the width, so they use the whole window.
 - **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
   leading `/` filters the list in place. Below it, a small uppercase date header with the counts
-  ("5 open · 1 in progress · 2 done"), then the filter strip (the priorities and statuses with
-  their counts, below), then the rows. A click in the space below the rows opens the in-place
+  ("5 open · 1 in progress · 2 done", in progress shown even at 0) and a filter icon, then the
+  rows; the icon opens the filter strip (below) between the header and the rows. A click in the space below the rows opens the in-place
   new-task line at the end of the day, as a click on a week or month cell's empty area does (not
   while the `/` filter is on). Hovering that space, in every view, shows a faint "+ Add a task"
   where the line will open, the plus in the accent. A small round `?` in the window's bottom-right corner (or
@@ -22,10 +22,12 @@ components use tokens, never raw values.
   on the current one, and System's row saying what macOS shows now. It takes the keys while open
   (↑↓, Enter, Esc), like the status menu. "N done" is the
   show-completed toggle: a dotted underline at rest, the accent while completed tasks show.
-- **Filter strip** ([ADR 0047](adr/0047-unified-task-filters.md)). A quiet strip under the header,
-  always shown, zeros included: the four priority dots, a hairline, then the seven statuses as
-  their 13 px check glyphs (To do … Blocked, Done), each with its count, and "Clear ✕" at the end
-  while a filter is on. A click (or `3` `2` `1` `0` for the priorities) toggles a value in or out:
+- **Filter strip** ([ADR 0047](adr/0047-unified-task-filters.md)). Hidden at every start; the
+  filter icon (a funnel) after "N done" shows and hides it, and while a filter is on the icon is the
+  accent with the number of chosen values, so filtering shows even with the strip hidden. The strip,
+  zeros included: the four priority dots, a hairline, then the seven statuses as their 13 px check
+  glyphs (To do … Blocked, Done), each with its count, and "Clear ✕" at the end (disabled while
+  nothing is chosen). A click (or `3` `2` `1` `0` for the priorities) toggles a value in or out:
   both groups are multi-select, a task matching any chosen value of a group and every group. The
   chosen values are quiet `--surface-selected` pills and, while a group has one, its others fade.
   Each count says what choosing that value would add: a group's counts apply only the other
@@ -311,7 +313,8 @@ Material's stock parts so it reads as an Android app:
   tasks, and a red Delete row at the end. A choice closes it; back, a tap outside or a swipe down
   closes it with nothing changed.
 - **Filters** ([ADR 0047](adr/0047-unified-task-filters.md)). The count line ends with a filter
-  button (a funnel; the accent with a badge of the chosen values while a filter is on). It opens a
+  button (a funnel; while a filter is on, the accent and the number of chosen values in a small
+  filled circle beside the funnel). It opens a
   bottom sheet: Show completed (a switch with the done count), then the priorities and the
   statuses (Done included) as chips with their counts, multi-select as on the desktop, and Clear.
   Choices apply at once; back, a swipe down or a tap outside closes it. While a filter is on,

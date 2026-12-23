@@ -58,37 +58,35 @@ import dev.nacx.dayplan.R
 // count line, summary chips under it while a filter is on, and a sheet with Show completed, the
 // priorities and the statuses, each with its count. Choices apply at once; no Apply step.
 
-/** The count line's filter button: tinted, with a badge of the chosen values, while a filter is on. */
+/**
+ * The count line's filter button: the funnel, and while a filter is on the accent and the number of
+ * chosen values in a small filled circle beside it (never over the funnel).
+ */
 @Composable
 internal fun FilterButton(filters: TaskFilters, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val on = filters.active
     val name = if (on) stringResource(R.string.filters_chosen, filters.count) else stringResource(R.string.filters)
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         modifier = Modifier
-            .size(48.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (on) colors.primary.copy(alpha = 0.10f) else colors.background)
             .clickable(onClickLabel = stringResource(R.string.filters_open), role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = name }
+            .semantics(mergeDescendants = true) { contentDescription = name }
+            .padding(horizontal = 12.dp)
             .testTag(TodayTags.FILTER_BUTTON),
-        contentAlignment = Alignment.Center,
     ) {
         Icon(Glyphs.Filter, null, tint = if (on) colors.primary else colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
         if (on) {
-            Text(
-                text = filters.count.toString(),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.onPrimary,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 6.dp, end = 6.dp)
-                    .defaultMinSize(minWidth = 16.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary)
-                    .padding(horizontal = 4.dp),
-            )
+            Box(
+                modifier = Modifier.size(18.dp).clip(CircleShape).background(colors.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(filters.count.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.onPrimary)
+            }
         }
     }
 }

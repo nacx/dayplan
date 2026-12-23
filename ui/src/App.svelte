@@ -68,6 +68,9 @@
   // The priority and status filters, with their own grace periods: a row that stops matching
   // stays a moment. A selection change ends them.
   const filters = new TaskFilters(new Grace());
+  // The filter strip under the header: hidden at start (in memory), shown by the filter icon.
+  let stripOpen = $state(false);
+  const filterCount = $derived(filters.priorities.size + filters.statuses.size);
   // The desktop shell's events (a notification click, the notification permission), behind a
   // seam the views get.
   const shell = wailsShell(Events);
@@ -352,9 +355,10 @@
       {/if}
     </nav>
     <span class="count">
-      {counts.open} open{#if counts.doing > 0}&nbsp;· <span class="doing">
-          {counts.doing} in progress
-        </span>{/if}&nbsp;·
+      {counts.open} open&nbsp;·
+      <span class:doing={counts.doing > 0}>
+        {counts.doing} in progress
+      </span>&nbsp;·
       <!-- The done count is the show completed toggle; its name keeps the words. -->
       <button
         type="button"
@@ -367,10 +371,28 @@
         {counts.done} done
       </button>
     </span>
+    <!-- Shows or hides the filter strip; accented, with how many values, while a filter is on. -->
+    <button
+      type="button"
+      class="filters"
+      class:on={filters.active}
+      aria-pressed={stripOpen}
+      aria-label={filters.active ? `Filters: ${filterCount} on` : "Filters"}
+      title={`${stripOpen ? "Hide" : "Show"} filters`}
+      onclick={() => (stripOpen = !stripOpen)}
+    >
+      <svg viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M2.3 3h9.4L8.2 7.1v3.4L5.8 11.8V7.1z" />
+      </svg>
+      {#if filters.active}<span class="n">{filterCount}</span>{/if}
+    </button>
     <div class="views"><ViewTabs {view} /></div>
   </header>
-  <!-- The priority and status filters, one click per value (unified-filters). -->
-  <FilterStrip counts={options} {filters} onclear={() => filters.clear()} />
+  <!-- The priority and status filters, one click per value (unified-filters), hidden until the
+       filter icon shows them. -->
+  {#if stripOpen}
+    <FilterStrip counts={options} {filters} onclear={() => filters.clear()} />
+  {/if}
 {/snippet}
 
 <style>
@@ -507,5 +529,33 @@
   .done[aria-pressed="true"] {
     color: var(--accent);
     text-decoration: underline solid currentColor;
+  }
+  /* The filter strip's toggle: a funnel after "N done", the accent and a count while filtering. */
+  .filters {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 22px;
+    padding: 0 5px;
+    margin-left: -4px;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .filters svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5px;
+    stroke-linejoin: round;
+  }
+  .filters[aria-pressed="true"] {
+    background: var(--surface-selected);
+    color: var(--text);
+  }
+  .filters.on {
+    color: var(--accent);
   }
 </style>

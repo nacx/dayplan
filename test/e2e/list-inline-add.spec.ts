@@ -42,6 +42,7 @@ import {
   THU,
   FRI,
   WED,
+  showFilters,
 } from "./calendar";
 import {
   answers,
@@ -532,6 +533,7 @@ test("AC-10: with the priority filter on, the task stays shown without the level
   await seedWith(page, "Review the PR", "medium", TUE);
   await seedWith(page, "Pay the rent", "high", TUE);
   await open(page);
+  await showFilters(page);
   await page.keyboard.press("2");
   await expect(counterLevel(page, "medium")).toHaveAttribute("aria-pressed", "true");
   await expectTitles(listRows(page), ["Review the PR"]);

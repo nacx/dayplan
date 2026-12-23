@@ -46,6 +46,8 @@ import {
   THU,
   TUE,
   WED,
+  showFilters,
+  filtersToggle,
 } from "./calendar";
 import {
   expect,
@@ -229,6 +231,7 @@ const MIX = ["Book flights", "Draft roadmap", "Chase legal", "Ship release", "Ca
 test("AC-1: a status option filters the day list", async ({ page }) => {
   await seedStatuses(page);
   await open(page);
+  await showFilters(page);
   await expectTitles(listRows(page), MIX);
   await expectSelected(page, [], []);
 
@@ -242,6 +245,7 @@ test("AC-1: a status option filters the day list", async ({ page }) => {
 test("AC-2: the active status option again clears it", async ({ page }) => {
   await seedStatuses(page);
   await open(page);
+  await showFilters(page);
 
   await pick(page, "Needs follow-up");
   await expectTitles(listRows(page), ["Chase legal", "Call Ana"]);
@@ -258,6 +262,7 @@ test("AC-3: Blocked includes link-blocked tasks", async ({ page }) => {
   await seed(page, "Deploy", "PHASE_BLOCKED");
   await seedLink(page, a, b, "LINK_KIND_BLOCKED_BY");
   await open(page);
+  await showFilters(page);
   await expect(glyphs(page, "Write report").blocked).toBeVisible();
 
   await pick(page, "Blocked");
@@ -277,6 +282,7 @@ test("AC-4: priority and status combine", async ({ page }) => {
   await seed(page, "High follow-up", "PHASE_NEEDS_FOLLOW_UP", "high");
   await seed(page, "Low follow-up", "PHASE_NEEDS_FOLLOW_UP", "low");
   await open(page);
+  await showFilters(page);
 
   await page.keyboard.press("3");
   await pick(page, "Needs follow-up");
@@ -292,6 +298,7 @@ test("AC-5: the status filter combines with /", async ({ page }) => {
   await setPhase(page, release, "PHASE_BLOCKED");
   await seed(page, "lunch", "PHASE_BLOCKED");
   await open(page);
+  await showFilters(page);
 
   await pick(page, "Blocked");
   await expectTitles(listRows(page), ["deploy api", "Release", "lunch"]);
@@ -320,6 +327,7 @@ test("AC-6: the status filter applies in week and month", async ({ page }) => {
   for (const [t, p] of thu) await seed(page, t, p, "none", THU);
   const thuDoing = thu.filter(([, p]) => p === "PHASE_DOING").map(([t]) => t);
   await open(page);
+  await showFilters(page);
   await showWeek(page);
   await expect(cellRows(page, THU)).toHaveCount(8);
 
@@ -352,6 +360,7 @@ test("AC-7: each option counts what it would match", async ({ page }) => {
   await seed(page, "Todo high", "PHASE_TODO", "high");
   await seed(page, "Done high", "PHASE_DONE", "high");
   await open(page);
+  await showFilters(page);
 
   await expect(statusOption(page, "Blocked")).toHaveAccessibleName(statusName(2, "Blocked"));
   await expect(statusOption(page, "To do")).toHaveAccessibleName(statusName(1, "To do"));
@@ -377,6 +386,7 @@ test("AC-8: a status filter without Done hides done rows", async ({ page }) => {
   await seed(page, "Wait for parts", "PHASE_BLOCKED");
   await seed(page, "Buy milk", "PHASE_TODO");
   await open(page);
+  await showFilters(page);
   await page.keyboard.press("h");
   await expect(page.getByRole("button", { name: "Show completed" })).toHaveAttribute(
     "aria-pressed",
@@ -401,6 +411,7 @@ test("AC-25: the Done status filter", async ({ page }) => {
   await seed(page, "Buy milk", "PHASE_TODO");
   await seed(page, "Paid rent", "PHASE_DONE");
   await open(page);
+  await showFilters(page);
   await expect(page.getByRole("button", { name: "Show completed" })).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -432,6 +443,7 @@ test("AC-9: show completed under a priority filter", async ({ page }) => {
   await seed(page, "Done low", "PHASE_DONE", "low");
   await seed(page, "Open high", "PHASE_TODO", "high");
   await open(page);
+  await showFilters(page);
 
   await page.keyboard.press("h");
   await priorityOption(page, "high").click();
@@ -446,6 +458,7 @@ test("AC-9: show completed under a priority filter", async ({ page }) => {
 test("AC-10: a row whose status leaves the filter stays for the grace", async ({ page }) => {
   await seedStatuses(page);
   await open(page);
+  await showFilters(page);
   const follow = ["Chase legal", "Call Ana"];
 
   await pick(page, "Needs follow-up");
@@ -477,6 +490,7 @@ test("AC-10: a status picked from the picker leaves after the grace", async ({ p
   await seed(page, "Ship release", "PHASE_BLOCKED");
   await seed(page, "Wait for parts", "PHASE_BLOCKED");
   await open(page);
+  await showFilters(page);
 
   await pick(page, "Blocked");
   await selectRow(page, "Ship release");
@@ -496,6 +510,7 @@ test("AC-10: a row whose priority leaves the filter stays for the grace", async 
   await seed(page, "Ship it", "PHASE_TODO", "high");
   await seed(page, "Pay rent", "PHASE_TODO", "high");
   await open(page);
+  await showFilters(page);
   const high = ["Ship it", "Pay rent"];
 
   await page.keyboard.press("3");
@@ -529,6 +544,7 @@ test("AC-10: a row unblocked elsewhere leaves after the grace", async ({ page })
   const c = await seed(page, "Call Ana", "PHASE_TODO");
   await seedLink(page, a, b, "LINK_KIND_BLOCKED_BY");
   await open(page);
+  await showFilters(page);
 
   await pick(page, "Blocked");
   await expectTitles(listRows(page), ["Write report", "Deploy"]);
@@ -552,6 +568,7 @@ test("AC-11: a task added while filtered doesn't inherit and stays", async ({ pa
   await seed(page, "Ship release", "PHASE_BLOCKED", "high");
   await seed(page, "Buy milk", "PHASE_TODO", "low");
   await open(page);
+  await showFilters(page);
   const heading = page.getByRole("heading", { level: 1 });
 
   await page.keyboard.press("3");
@@ -583,6 +600,7 @@ test("AC-11: a task added in a week cell doesn't inherit and stays", async ({ pa
   await seed(page, "Ship release", "PHASE_BLOCKED", "high");
   await seed(page, "Buy milk", "PHASE_TODO", "low");
   await open(page);
+  await showFilters(page);
   await showWeek(page);
 
   await page.keyboard.press("3");
@@ -613,6 +631,7 @@ test("AC-12: Esc on the rows clears every filter", async ({ page }) => {
   await seed(page, "Milk the cow", "PHASE_BLOCKED", "low");
   await seed(page, "Pay rent", "PHASE_TODO", "high");
   await open(page);
+  await showFilters(page);
   const toggle = page.getByRole("button", { name: "Show completed" });
   await page.keyboard.press("h");
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -642,6 +661,7 @@ test("AC-13: the filters are one key or click away", async ({ page }) => {
   await seed(page, "Ship it", "PHASE_TODO", "high");
   await seed(page, "Review it", "PHASE_WAITING_FOR_REVIEW", "low");
   await open(page);
+  await showFilters(page);
   const popups = page.locator('[role="menu"], [role="dialog"]');
 
   for (const s of STATUSES) await expect(statusOption(page, s), s).toBeVisible();
@@ -664,6 +684,41 @@ test("AC-13: the filters are one key or click away", async ({ page }) => {
   await expect(popups).toHaveCount(0);
 });
 
+// AC-13 (revised 2026-12-24): the strip is hidden at start and the filter icon after "N done"
+// shows and hides it; with the strip hidden, the icon still says how many values are on, and the
+// strip's Clear clears them. The count line always names "in progress", even at 0.
+test("AC-13: the filter icon shows the strip and what is on", async ({ page }) => {
+  await seed(page, "Ship it", "PHASE_TODO", "high");
+  await seed(page, "Review it", "PHASE_WAITING_FOR_REVIEW", "low");
+  await open(page);
+  await expect(page.locator("header")).toContainText("0 in progress");
+  const toggle = filtersToggle(page);
+  await expect(toggle).toHaveAccessibleName("Filters");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(statusGroup(page)).toHaveCount(0);
+  await expect(priorityGroup(page)).toHaveCount(0);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(statusGroup(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear" })).toBeDisabled();
+  await pick(page, "Waiting for review");
+  await page.keyboard.press("3");
+  await expectSelected(page, ["high"], ["Waiting for review"]);
+
+  // Hidden while filtering: the icon names how many values are on, and the rows stay filtered.
+  await toggle.click();
+  await expect(statusGroup(page)).toHaveCount(0);
+  await expect(toggle).toHaveAccessibleName("Filters: 2 on");
+  await expect(listRows(page)).toHaveCount(0);
+
+  await toggle.click();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expectSelected(page, [], []);
+  await expect(toggle).toHaveAccessibleName("Filters");
+  await expectTitles(listRows(page), ["Ship it", "Review it"]);
+});
+
 // AC-14: with low, Blocked and show completed on, a reload (a restart of the UI) clears the
 // priority and status filters and keeps show completed on.
 test("AC-14: the filters are not kept, show completed is", async ({ page }) => {
@@ -671,6 +726,7 @@ test("AC-14: the filters are not kept, show completed is", async ({ page }) => {
   await seed(page, "Pay rent", "PHASE_TODO", "high");
   await seed(page, "Filed taxes", "PHASE_DONE");
   await open(page);
+  await showFilters(page);
   const toggle = page.getByRole("button", { name: "Show completed" });
 
   await page.keyboard.press("h");
@@ -680,6 +736,10 @@ test("AC-14: the filters are not kept, show completed is", async ({ page }) => {
 
   await page.reload();
   await expect(page.getByRole("tablist", { name: "View" })).toBeVisible();
+  // The strip is hidden at every start (revised AC-13): no filter shows on its icon either.
+  await expect(statusGroup(page)).toHaveCount(0);
+  await expect(filtersToggle(page)).toHaveAccessibleName("Filters");
+  await showFilters(page);
   await expectSelected(page, [], []);
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expectTitles(listRows(page), ["Wait for parts", "Pay rent", "Filed taxes"]);
@@ -692,6 +752,7 @@ test("AC-20: the filters persist across navigation and views", async ({ page }) 
   await seed(page, "Wed blocked", "PHASE_BLOCKED", "none", WED);
   await seed(page, "Wed todo", "PHASE_TODO", "none", WED);
   await open(page);
+  await showFilters(page);
   const heading = page.getByRole("heading", { level: 1 });
 
   await pick(page, "Blocked");
@@ -719,6 +780,7 @@ test("AC-21: subtasks under a non-matching parent", async ({ page }) => {
   await seedSubtask(page, "Write notes", release);
   await seed(page, "Budget", "PHASE_TODO");
   await open(page);
+  await showFilters(page);
   await expectTitles(listRows(page), ["Release", "Tag build", "Write notes", "Budget"]);
 
   await pick(page, "Blocked");
@@ -740,6 +802,7 @@ test("AC-22: multi-select in both dimensions", async ({ page }) => {
   await seed(page, "Low follow-up", "PHASE_NEEDS_FOLLOW_UP", "low");
   await seed(page, "None review", "PHASE_WAITING_FOR_REVIEW");
   await open(page);
+  await showFilters(page);
 
   await page.keyboard.press("3");
   await page.keyboard.press("1");
@@ -764,6 +827,7 @@ test("AC-22: multi-select in both dimensions", async ({ page }) => {
 test("AC-23: an empty result reads No matches.", async ({ page }) => {
   await seed(page, "Buy milk", "PHASE_TODO");
   await open(page);
+  await showFilters(page);
   await expect(statusOption(page, "Blocked")).toHaveAccessibleName(statusName(0, "Blocked"));
 
   await pick(page, "Blocked");
@@ -778,6 +842,7 @@ test("AC-24: a reminder reveal clears hiding filters", async ({ page }) => {
   const errand = await seed(page, "Low errand", "PHASE_TODO", "none", WED);
   const stuck = await seed(page, "Stuck", "PHASE_BLOCKED", "none", WED);
   await open(page);
+  await showFilters(page);
   const heading = page.getByRole("heading", { level: 1 });
   const reveal = (id: string) => shellEvent(page, "reveal", { id, day: WED });
 

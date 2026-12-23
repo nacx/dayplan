@@ -41,13 +41,15 @@ describe("FilterStrip", () => {
     expect([...filters.statuses]).toEqual(["done"]);
   });
 
-  it("shows Clear only while a filter is active", async () => {
+  it("offers Clear, enabled only while a filter is active", async () => {
     const filters = new TaskFilters(new Grace());
     const onclear = vi.fn();
     render(FilterStrip, { counts: COUNTS, filters, onclear });
-    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    const clear = screen.getByRole("button", { name: "Clear" });
+    expect(clear).toHaveProperty("disabled", true);
     await fireEvent.click(screen.getByRole("button", { name: /Filter by To do/ }));
-    await fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+    expect(clear).toHaveProperty("disabled", false);
+    await fireEvent.click(clear);
     expect(onclear).toHaveBeenCalledOnce();
   });
 });

@@ -38,6 +38,7 @@ import {
   shortcutsPanel,
   tab,
   TUE,
+  showFilters,
 } from "./calendar";
 import { expect, expectTitles, seedTask, seedWith, selectRow, test } from "./fixtures";
 
@@ -361,6 +362,7 @@ test("AC-6: Esc, the icon and a click outside close the panel", async ({ page })
   await seedWith(page, "Deploy ui", "medium", TUE);
   await seedWith(page, "Lunch", "high", TUE);
   await open(page);
+  await showFilters(page);
 
   // Esc with both filters on and no row selected.
   await page.keyboard.press("3");

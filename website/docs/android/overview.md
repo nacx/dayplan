@@ -37,7 +37,7 @@ The funnel button at the end of the counts line opens the filters:
   waiting on an unfinished task they are linked to; **Done** shows completed tasks.
 - **Clear** removes every priority and status filter.
 
-While a filter is on, the funnel shows how many values you picked, and chips under the counts
+While a filter is on, the funnel is highlighted with the number of values you picked in a small circle beside it, and chips under the counts
 name them: tap one to remove it. A task you change so that it no longer matches stays for two
 seconds, then hides. A task you add while filtering stays visible until you move to another day.
 The filters reset when Dayplan restarts.

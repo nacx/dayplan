@@ -93,6 +93,18 @@ export function header(page: Page): Locator {
   return page.locator("header");
 }
 
+/** The header's filter icon: shows or hides the filter strip (hidden at start). */
+export function filtersToggle(page: Page): Locator {
+  return page.getByRole("button", { name: /^Filters/ });
+}
+
+/** Shows the filter strip (unified-filters: hidden at start) if it isn't already. */
+export async function showFilters(page: Page): Promise<void> {
+  const toggle = filtersToggle(page);
+  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+}
+
 /**
  * The per-priority counter: the priority filter (spec priority-filter), in the filter strip under
  * the header since unified-filters.

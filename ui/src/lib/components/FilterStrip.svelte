@@ -16,7 +16,7 @@
 <!--
   The filter strip under the header (spec unified-filters, design option M-B drawn as M-A's glyph
   counter): the priority filter (PriorityCounter), a hairline, the status filter (StatusCounter),
-  and Clear while any value is selected. One click per value; Esc on the rows clears it too.
+  and Clear (disabled while nothing is selected). App shows it only when its filter icon is on. One click per value; Esc on the rows clears it too.
 -->
 <script lang="ts">
   import type { FilterCounts } from "../filter-rules";
@@ -50,12 +50,16 @@
     active={filters.statuses}
     ontoggle={(s) => filters.toggleStatus(s)}
   />
-  {#if filters.active}
-    <button type="button" class="clear" title="Clear filters (Esc)" onclick={onclear}>
-      Clear
-      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 4l6 6M10 4l-6 6" /></svg>
-    </button>
-  {/if}
+  <button
+    type="button"
+    class="clear"
+    title="Clear filters (Esc)"
+    disabled={!filters.active}
+    onclick={onclear}
+  >
+    Clear
+    <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 4l6 6M10 4l-6 6" /></svg>
+  </button>
 </div>
 
 <style>
@@ -86,7 +90,10 @@
     color: var(--text-muted);
     cursor: default;
   }
-  .clear:hover {
+  .clear:disabled {
+    opacity: 0.4;
+  }
+  .clear:not(:disabled):hover {
     background: var(--surface-hover);
     color: var(--text);
   }

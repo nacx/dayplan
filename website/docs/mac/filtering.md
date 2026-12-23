@@ -21,7 +21,10 @@ The filter is plain text: there is no special syntax for statuses or dates.
 
 ## Filter by priority and status
 
-The filter strip under the header holds every filter, each with its count:
+Click the filter icon (the funnel after **N done** in the header) to show the filter strip; click
+it again to hide it. The strip starts hidden. While a filter is on, the icon is highlighted and
+shows how many values you picked, even with the strip hidden. The strip holds every filter, each
+with its count:
 
 - **Priority.** The colored dots: high, medium, low and no priority. Press <Kbd>3</Kbd>,
   <Kbd>2</Kbd>, <Kbd>1</Kbd> or <Kbd>0</Kbd>, or click a dot.
@@ -41,5 +44,5 @@ group, and every group you used. The filters apply in every view and combine wit
 
 ## Clear the filters
 
-Click **Clear** at the end of the strip, or press <Kbd>Esc</Kbd> with no task selected: it clears
-the text, priority and status filters.
+Click **Clear** at the end of the filter strip, or press <Kbd>Esc</Kbd> with no task selected: it
+clears the text, priority and status filters.
