@@ -90,6 +90,22 @@ class TodayViewModelTest {
         .setCounts(DayCounts.newBuilder().setOpen(1).setDone(1))
         .build()
 
+    // unified-filters: the filters' leave diff runs on the state's upstream, so an active filter
+    // doesn't keep the WatchDay stream open once the screen stops collecting (ADR 0028).
+    @Test
+    fun theStreamStopsInTheBackgroundWithAFilterActive(): Unit = runBlocking {
+        val cancelled = java.util.concurrent.CountDownLatch(1)
+        val t = FakeTransport(stream = { _, l -> views(l, view); StreamHandle { cancelled.countDown() } })
+        val vm = TodayViewModel(holder(t), FakePrefs(), fixed).also { vms += it }
+        val collector = scope.launch { vm.state.collect {} }
+        withTimeout(5_000) { vm.state.first { it is TodayUiState.Ready } }
+        vm.toggleFilter(Priority.HIGH)
+        withTimeout(5_000) { vm.state.first { it is TodayUiState.Ready && it.filters.active } }
+        collector.cancel()
+        // WhileSubscribed(5 s): the stream is cancelled once the stop timeout passes.
+        assertEquals(true, cancelled.await(10, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
     @Test
     fun theDoneCountTogglesCompletedTasksAndStoresTheChoice(): Unit = runBlocking {
         val prefs = FakePrefs()
