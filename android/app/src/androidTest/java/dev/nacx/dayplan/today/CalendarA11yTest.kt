@@ -45,6 +45,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -160,7 +161,10 @@ class CalendarA11yTest {
     // "today" or "selected".
     @Test
     fun ac22_headingsAndCellsRead() {
-        val other = (6L downTo 0L).map { monday.plusDays(it) }.first { it != today }
+        // A later day: Bravo and Charlie on an earlier one would also count under today (carried).
+        val later = laterDaysThisWeek()
+        assumeTrue("needs a day after today in this week (today is Sunday)", later.isNotEmpty())
+        val other = later.last()
         add("Alpha")
         add("Bravo", other)
         val c = add("Charlie", other)
