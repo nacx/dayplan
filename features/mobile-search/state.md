@@ -1,0 +1,17 @@
+---
+slug: mobile-search
+title: Search in the mobile app
+source: free-text idea (user request)
+phase: spec
+gates: { spec: pending, design: pending, plan: pending }
+branch: mobile-search
+target:
+base: 62a26429fd8f0a05c906e0084da81c1c03093d9e
+created: 2026-12-23
+updated: 2026-12-23
+mode: lean
+max_rounds: 5
+---
+## Log
+- 2026-12-23: worktree created at origin/main 62a2642 (target main)
+- 2026-12-23 spec: mode unset → lean (requested)
