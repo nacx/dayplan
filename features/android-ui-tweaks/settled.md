@@ -1,0 +1,7 @@
+- [spec] Size small → lean spec format; mode lean; target `mobile` — conductor
+- [spec] Priority: the four full labels (None/Low/Medium/High) stay on one line, uncut, at Nord4 width (~393 dp) for font scales 1.0–1.3; above 1.3 labels may use short forms (e.g. "Med") but still never wrap or cut, and TalkBack reads the full word — user choice
+- [spec] Today pill = the "Today" chip on today's day heading in the Week view only; the header's Go-to-today icon button stays as is — user choice
+- [spec] Drag & drop scope: look and feel (lifted card, landing line, dimming, nest hint, card offset, motion) may change, for the list (Day/Week) and subtasks in the detail alike; long-press lift, drop rules, nesting and drops on other days/grid stay — user choice
+- [spec] Drag options are the earlier prototypes' options re-presented (android-gestures, android-polish, android-details, android-calendar), not new ones — user (handoff)
+- [spec] Day/Week switch: placement, shape and size are open, as long as it stays a visible one-tap two-way control and the header takes no more lines; options with new glyphs plus one with the letters D / W — user choice
+- [spec] Spec approved as written — user
