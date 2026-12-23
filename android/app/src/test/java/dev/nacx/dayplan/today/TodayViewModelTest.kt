@@ -14,7 +14,6 @@
 
 package dev.nacx.dayplan.today
 
-import androidx.lifecycle.viewModelScope
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.FakeHandle
 import dev.nacx.dayplan.core.FakeTransport
@@ -22,6 +21,7 @@ import dev.nacx.dayplan.core.Opened
 import dev.nacx.dayplan.core.StreamHandle
 import dev.nacx.dayplan.core.TransportListener
 import dev.nacx.dayplan.core.envelope
+import dev.nacx.dayplan.core.resetMainAfter
 import dev.nacx.dayplan.proto.dayplan.v1.DayCounts
 import dev.nacx.dayplan.proto.dayplan.v1.DayTask
 import dev.nacx.dayplan.proto.dayplan.v1.Phase
@@ -36,7 +36,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -61,11 +60,7 @@ class TodayViewModelTest {
 
     @After
     fun tearDown() {
-        vms.forEach { it.viewModelScope.cancel() }
-        scope.cancel()
-        runBlocking(main) {}
-        Dispatchers.resetMain()
-        main.close()
+        resetMainAfter(main, vms, scope)
     }
 
     /** A WatchDay stream that sends [view] and stays open. */

@@ -70,6 +70,12 @@ fun today(): LocalDate = LocalDate.now()
 /** The Monday of [day]'s week. */
 fun mondayOf(day: LocalDate): LocalDate = day.with(DayOfWeek.MONDAY)
 
+/**
+ * The days of today's week after today, nearest first (none on Sunday). An unfinished task on an
+ * earlier day also shows under today (carried); on one of these it shows only in its own section.
+ */
+fun laterDaysThisWeek(): List<LocalDate> = today().let { t -> (1L..6L).map { t.plusDays(it) }.filter { mondayOf(it) == mondayOf(t) } }
+
 /** The days from today to [day] (negative in the past), for the `day(n)` fixtures. */
 fun offsetOf(day: LocalDate): Long = ChronoUnit.DAYS.between(today(), day)
 
