@@ -796,7 +796,8 @@ private fun ViewSegment(letter: String, label: String, selected: Boolean, tag: S
         modifier = Modifier
             .size(SWITCH_SEGMENT)
             .clip(CircleShape)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            // No ripple: the sliding thumb is the feedback.
+            .selectable(selected = selected, interactionSource = null, indication = null, role = Role.Tab, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag(tag),
     ) {

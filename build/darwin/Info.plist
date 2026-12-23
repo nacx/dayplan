@@ -22,7 +22,7 @@
         <key>NSHighResolutionCapable</key>
             <string>true</string>
         <key>NSHumanReadableCopyright</key>
-            <string>© 2026, Dayplan</string>
+            <string>© 2026 Ignasi Barrera</string>
         <key>NSUserNotificationAlertStyle</key>
             <string>alert</string>
         <key>NSLocalNetworkUsageDescription</key>
