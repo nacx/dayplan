@@ -1,0 +1,2713 @@
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/GesturesSupport.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/GesturesSupport.kt
+index 18a28e5..49f7ede 100644
+--- a/android/app/src/androidTest/java/dev/nacx/dayplan/today/GesturesSupport.kt
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/GesturesSupport.kt
+@@ -231,16 +231,16 @@ fun ComposeTestRule.dropHeadBounds(): Rect? =
+     onAllNodes(hasTestTag(TodayTags.DROP_HEAD), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+ 
+ /**
+- * Every landing indicator on screen now, by name: the insertion line with its dot, the nest hint
+- * with its target row's tinted area (the row of [nestRow] among [known]), and Week's highlighted
+- * heading. The month cell has no semantics of its own: its tests add it.
++ * Every landing indicator on screen now, by name: the landing gap (tagged DROP_LINE; android-ui-tweaks
++ * D-C), the nest label inside it, and Week's highlighted heading. The nest target row is no longer
++ * tinted ([nestRow] and [known] are kept for the callers). The month cell has no semantics of its own:
++ * its tests add it.
+  */
+ fun ComposeTestRule.landingIndicators(nestRow: String? = null, known: Collection<String> = emptyList()): List<Pair<String, Rect>> {
+     val hint = hintBounds()
+     return listOfNotNull(
+         lineBounds()?.let { "the insertion line" to it },
+         hint?.let { "the nest hint" to it },
+-        if (hint != null && nestRow != null) "the tinted row \"$nestRow\"" to rowBounds(nestRow, known) else null,
+         dropHeadBounds()?.let { "the highlighted heading" to it },
+     )
+ }
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt
+index ffc5d1a..2ff7730 100644
+--- a/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/PolishTest.kt
+@@ -399,10 +399,15 @@ class PolishTest {
+         return Offset(x, r.top + r.height * 0.8f)
+     }
+ 
+-    /** Fails unless the insertion line is shown at [y] (within 4 dp). */
+-    private fun assertLineAt(where: String, y: Float) {
+-        val line = compose.lineBounds() ?: throw AssertionError("$where: no insertion line: \"${compose.screenText()}\"")
+-        assertTrue("$where: the line (y ${line.center.y}) isn't at y $y", abs(line.center.y - y) <= compose.px(4.dp))
++    /**
++     * Fails unless the landing gap opens at the edge [y] (within 4 dp; android-ui-tweaks D-C replaced the
++     * line). [y] is read from the rows as they show now, and the row below the gap has slid down by it,
++     * so the gap's bottom sits on that row's top; with nothing below ([slid] false) its top is at [y].
++     */
++    private fun assertLineAt(where: String, y: Float, slid: Boolean = true) {
++        val line = compose.lineBounds() ?: throw AssertionError("$where: no landing gap: \"${compose.screenText()}\"")
++        val at = if (slid) line.bottom else line.top
++        assertTrue("$where: the gap (${line.top}..${line.bottom}) isn't at y $y", abs(at - y) <= compose.px(4.dp))
+     }
+ 
+     /**
+@@ -474,8 +479,6 @@ class PolishTest {
+                 }
+                 val ra = compose.rowBounds("Alpha", known)
+                 val rb = compose.rowBounds("Bravo", known)
+-                val tintArea = Rect(ra.left + ra.width * 0.05f, ra.top + 2f, ra.left + ra.width * 0.4f, ra.bottom - 2f)
+-                val untinted = compose.meanColor(tintArea)
+                 // B's own (lifted) space on its right part: the nest zone of the row above it, A.
+                 val zone = compose.fingerFor(Offset(rb.left + rb.width * 0.85f, rb.top + rb.height * 0.3f))
+                 val gap = compose.fingerFor(Offset(ra.left + ra.width * 0.3f, ra.top + ra.height * 0.8f))
+@@ -485,7 +488,10 @@ class PolishTest {
+                     hold(60)
+                     val hint = compose.hintBounds() ?: throw AssertionError("$mode: no nest hint over Alpha's zone: \"${compose.screenText()}\"")
+                     assertTrue("$mode: the hint doesn't name Alpha", compose.onAllNodes(androidx.compose.ui.test.hasText("Subtask of Alpha", substring = true), useUnmergedTree = true).fetchSemanticsNodes().any { it.boundsInRoot == hint })
+-                    assertTrue("$mode: Alpha's row isn't tinted", colorDistance(untinted, compose.meanColor(tintArea)) > 4f)
++                    // android-ui-tweaks D-C: the nest shows as an indented, labelled gap under Alpha (no row tint).
++                    val gapBox = compose.lineBounds() ?: throw AssertionError("$mode: no landing gap for the nest")
++                    assertTrue("$mode: the hint $hint isn't inside the gap $gapBox", gapBox.contains(hint.center))
++                    assertTrue("$mode: the nest gap $gapBox isn't under Alpha ${ra}", gapBox.top >= ra.bottom - 2f)
+                     moveTo(gap, 12)
+                     hold(20)
+                     assertNull("$mode: the hint still shows over a gap", compose.hintBounds())
+@@ -532,13 +538,20 @@ class PolishTest {
+                     assertLineAt("$where: the gap between P and Q", compose.rowBounds("Quebec", known).top)
+                     if (endOfFriday) {
+                         reach("Foxtrot", known)
+-                        val f = compose.rowBounds("Foxtrot", known)
++                        // The target is read from the rows' laid-out places: an open gap above Foxtrot has
++                        // slid it down on screen by its height (android-ui-tweaks D-C).
++                        val shown = compose.rowBounds("Foxtrot", known)
++                        val slid = compose.lineBounds()?.takeIf { it.bottom <= shown.top + 1f }?.height ?: 0f
++                        val f = shown.translate(0f, -slid)
+                         moveTo(compose.fingerFor(Offset(x, f.top + f.height * 0.25f)), 20)
+                         hold(30)
+                         val head = compose.dropHeadBounds() ?: throw AssertionError("$where: no end-of-day indicator on Friday's heading: \"${compose.screenText()}\"")
+                         val friday = compose.heading(fri)?.boundsInRoot ?: throw AssertionError("$where: Friday's heading isn't on screen")
+                         assertTrue("$where: the end indicator $head isn't on Friday's heading $friday", head.overlapsStrictly(friday))
+-                        assertNull("$where: a line shows with the end of Friday", compose.lineBounds())
++                        // Its gap, when it clears the thumb, opens under Friday's last row (Foxtrot).
++                        compose.lineBounds()?.let { g ->
++                            assertTrue("$where: the end of Friday's gap $g isn't under Foxtrot $f", abs(g.top - f.bottom) <= compose.px(4.dp))
++                        }
+                     }
+                 }
+                 if (endOfFriday) {
+@@ -665,7 +678,7 @@ class PolishTest {
+                 val last = compose.rowBounds("Row 40", titles)
+                 moveTo(compose.fingerFor(Offset(x, last.bottom + compose.px(4.dp))), 12)
+                 hold(30)
+-                assertLineAt("Day, the last gap", compose.rowBounds("Row 40", titles).bottom)
++                assertLineAt("Day, the last gap", compose.rowBounds("Row 40", titles).bottom, slid = false)
+             }
+             waitOrder(today, titles.filter { it != moved } + moved)
+ 
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/UiTweaksTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/UiTweaksTest.kt
+new file mode 100644
+index 0000000..b0c5b3c
+--- /dev/null
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/UiTweaksTest.kt
+@@ -0,0 +1,879 @@
++/*
++ * Copyright 2026 Ignasi Barrera
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package dev.nacx.dayplan.today
++
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Rect
++import androidx.compose.ui.semantics.SemanticsActions
++import androidx.compose.ui.semantics.SemanticsNode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.semantics.getOrNull
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.SemanticsNodeInteraction
++import androidx.compose.ui.test.assertTouchHeightIsEqualTo
++import androidx.compose.ui.test.assertTouchWidthIsEqualTo
++import androidx.compose.ui.test.getUnclippedBoundsInRoot
++import androidx.compose.ui.test.hasTestTag
++import androidx.compose.ui.test.junit4.createEmptyComposeRule
++import androidx.compose.ui.test.onRoot
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.text.TextLayoutResult
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.height
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.unit.width
++import androidx.test.core.app.ActivityScenario
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import dev.nacx.dayplan.addSub
++import dev.nacx.dayplan.awaitReady
++import dev.nacx.dayplan.context
++import dev.nacx.dayplan.everything
++import dev.nacx.dayplan.prefs.ViewMode
++import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
++import dev.nacx.dayplan.screenText
++import dev.nacx.dayplan.setCollapsed
++import dev.nacx.dayplan.shell
++import dev.nacx.dayplan.shell.MainActivity
++import dev.nacx.dayplan.sync.SyncTags
++import kotlinx.coroutines.runBlocking
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import java.time.DayOfWeek
++import java.time.LocalDate
++import kotlin.math.abs
++import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
++import dev.nacx.dayplan.proto.dayplan.v1.Task as ProtoTask
++
++/**
++ * Android UI tweaks on the device (README: test/acceptance/android-ui-tweaks), against the app's
++ * real core (one shared database: each test starts from no tasks and no stored view). The priority
++ * scale is read from its semantics by `TodayTags.sheetPriority(p)` (each label's text layout, the
++ * cell's spoken name and selection); the Day/Week switch by `VIEW_DAY` / `VIEW_WEEK`; the Week
++ * heading's pill by `WEEK_TODAY_BADGE` (its shape from a capture of the screen). Drags run one frame
++ * at a time on the paused test clock (`FrameDrag`), and every frame checks that the landing gap
++ * (`DROP_LINE`) and the nest label are clear of the lifted chip (`DRAG_FLOAT`) and of the thumb zone
++ * (`indicatorsClear`). A drag aims where the target is read: the finger goes `READ_GAP` below the
++ * reading point (`fingerFor`). Rows slid down by the gap are read from their bounds, which include
++ * the rows' graphics layer. Dates are the device's.
++ */
++@RunWith(AndroidJUnit4::class)
++class UiTweaksTest {
++    @get:Rule
++    val compose = createEmptyComposeRule()
++
++    private lateinit var planner: PlannerServiceClientInterface
++
++    @Before
++    fun freshStart() {
++        planner = runBlocking { awaitReady().planner.also { it.freshStart() } }
++    }
++
++    @After
++    fun forget() = clearPrefs()
++
++    private fun launch(block: () -> Unit) = ActivityScenario.launch(MainActivity::class.java).use { block() }
++
++    /** Starts again from no tasks and no stored view (for a test with several runs). */
++    private fun fresh() {
++        runBlocking { planner.freshStart() }
++        clearPrefs()
++    }
++
++    private val today: LocalDate get() = today()
++    private val nextMonday: LocalDate get() = mondayOf(today()).plusWeeks(1)
++
++    private fun add(title: String, day: LocalDate = today): String = runBlocking { planner.addOnDay(title, day).id }
++
++    private fun sub(parent: String, title: String): String = runBlocking { planner.addSub(parent, title).id }
++
++    private fun stored(id: String): ProtoTask? = runBlocking { planner.stored(id) }
++
++    private fun titlesOn(day: LocalDate): List<String> = runBlocking { planner.titlesOn(day) }
++
++    private fun waitStored(what: String, id: String, ok: (ProtoTask?) -> Boolean) = compose.waitFor(what) { ok(stored(id)) }
++
++    /** Waits until [day]'s view (each top-level task followed by its subtasks) reads [titles]. */
++    private fun waitOrder(day: LocalDate, titles: List<String>) =
++        compose.waitFor("the stored order of $day $titles (it is ${titlesOn(day)})") { titlesOn(day) == titles }
++
++    /** The stored subtasks of [parent], in order. */
++    private fun storedSubtasks(parent: String): List<String> =
++        runBlocking { planner.everything() }.filter { it.parentId == parent }.sortedBy { it.rank }.map { it.title }
++
++    /** Steps the shown day (Day) or week (Week) [n] times with › (‹ when negative), waiting for each step. */
++    private fun step(n: Int) = repeat(abs(n)) {
++        val before = compose.dateSays()
++        if (n > 0) compose.tapNextDay() else compose.tapPreviousDay()
++        compose.waitFor("the header to step from \"$before\"") { runCatching { compose.dateSays() }.getOrNull().let { it != null && it != before } }
++    }
++
++    /** Chooses Week and waits for the section of [day]. */
++    private fun showWeekOf(day: LocalDate) {
++        compose.showMode(ViewMode.WEEK)
++        compose.waitFor("Week on the week of $day") { compose.modeSelected(ViewMode.WEEK) == true && compose.heading(day) != null }
++    }
++
++    /** Chooses Day and waits for it (no Week heading of [day]). */
++    private fun showDayOf(day: LocalDate) {
++        compose.showMode(ViewMode.DAY)
++        compose.waitFor("Day on $day") { compose.modeSelected(ViewMode.DAY) == true && compose.heading(day) == null && compose.dateNames(day) }
++    }
++
++    /** Fails unless [node] ([name]) takes touches over at least 48 × 48 dp: its own size, or Compose's minimum touch target around it. */
++    private fun assertTarget(where: String, name: String, node: SemanticsNodeInteraction) {
++        val b = node.getUnclippedBoundsInRoot()
++        val wide = b.width >= 47.5.dp || runCatching { node.assertTouchWidthIsEqualTo(48.dp, 0.5.dp) }.isSuccess
++        val tall = b.height >= 47.5.dp || runCatching { node.assertTouchHeightIsEqualTo(48.dp, 0.5.dp) }.isSuccess
++        assertTrue("$where: $name's touch target is ${b.width} × ${b.height}, under 48 × 48 dp", wide && tall)
++    }
++
++    /** The text layout of [node] (laid out on the UI thread). */
++    private fun layoutOf(node: SemanticsNode, what: String): TextLayoutResult {
++        val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
++            ?: throw AssertionError("$what has no text layout")
++        val results = mutableListOf<TextLayoutResult>()
++        compose.runOnUiThread { action(results) }
++        return results.firstOrNull() ?: throw AssertionError("no text layout for $what")
++    }
++
++    private fun SemanticsNode.allNodes(): List<SemanticsNode> = listOf(this) + children.flatMap { it.allNodes() }
++
++    private fun SemanticsNode.texts(): List<String> = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
++
++    // ---- Priority scale (AC-1 to AC-3) ----
++
++    private val priorities = listOf(Priority.NONE, Priority.LOW, Priority.MEDIUM, Priority.HIGH)
++
++    private fun fullName(p: Priority): String = context.getString(priorityName(p))
++
++    private fun shortName(p: Priority): String = context.getString(priorityShort(p))
++
++    /** The priority cell of [p] (merged: what TalkBack reads), scrolled into view. */
++    private fun cell(p: Priority): SemanticsNode {
++        runCatching { compose.onNode(hasTestTag(TodayTags.sheetPriority(p)), useUnmergedTree = true).performScrollTo() }
++        return compose.onNode(hasTestTag(TodayTags.sheetPriority(p))).fetchSemanticsNode()
++    }
++
++    /** The label text node of [p]'s cell (unmerged): the one inside it with a text layout. */
++    private fun label(p: Priority): SemanticsNode {
++        val root = compose.onNode(hasTestTag(TodayTags.sheetPriority(p)), useUnmergedTree = true).fetchSemanticsNode()
++        return root.allNodes().firstOrNull { it.config.contains(SemanticsActions.GetTextLayoutResult) && it.texts().isNotEmpty() }
++            ?: throw AssertionError("the $p cell has no label text in its semantics: \"${compose.screenText()}\"")
++    }
++
++    /** What [p]'s cell is named to TalkBack: its own description when it has one, else its text. */
++    private fun spokenName(p: Priority): String {
++        val c = cell(p).config
++        val desc = c.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
++        return norm((desc.ifEmpty { c.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }).joinToString(" "))
++    }
++
++    /**
++     * Fails unless each label is one text line, not ellipsized, laid out in full, not wider than its
++     * cell, and reads its full word ([fullOnly]) or its short form; the four cells sit in one row, in
++     * order, side by side within the screen.
++     */
++    private fun checkPriorityLabels(where: String, fullOnly: Boolean) {
++        val root = compose.onRoot(useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
++        val cells = priorities.map { p -> p to cell(p).boundsInRoot }
++        for (p in priorities) {
++            val node = label(p)
++            val text = node.texts().joinToString("")
++            val layout = layoutOf(node, "the $p label")
++            val allowed = if (fullOnly) setOf(fullName(p)) else setOf(fullName(p), shortName(p))
++            assertTrue("$where: the $p label reads \"$text\", want one of $allowed", text in allowed)
++            assertEquals("$where: the $p label \"$text\" lines", 1, layout.lineCount)
++            assertFalse("$where: the $p label \"$text\" is ellipsized", layout.isLineEllipsized(0))
++            assertEquals("$where: the $p label \"$text\" isn't laid out in full", text.length, layout.getLineEnd(0, visibleEnd = true))
++            assertFalse("$where: the $p label \"$text\" is wider than its box", layout.didOverflowWidth)
++            assertFalse("$where: the $p label \"$text\" is taller than its box", layout.didOverflowHeight)
++            val box = cells.first { it.first == p }.second
++            assertTrue("$where: the $p label \"$text\" (${layout.size.width} px) is wider than its cell $box", layout.size.width <= box.width + 1f)
++            val at = node.boundsInRoot
++            assertTrue("$where: the $p label $at sticks out of its cell $box", at.left >= box.left - 1f && at.left + layout.size.width <= box.right + 1f)
++        }
++        val tol = compose.px(2.dp)
++        for ((a, b) in cells.zipWithNext()) {
++            assertTrue("$where: ${b.first} ${b.second} isn't in the row of ${a.first} ${a.second}", abs(a.second.center.y - b.second.center.y) <= tol)
++            assertTrue("$where: ${b.first} isn't right of ${a.first}", b.second.left >= a.second.right - 1f)
++        }
++        assertTrue("$where: the scale ${cells.first().second.left}..${cells.last().second.right} leaves the screen $root", cells.first().second.left >= root.left - 1f && cells.last().second.right <= root.right + 1f)
++    }
++
++    /** Fails unless each cell is named with its full priority name and states its selection ([selected] only). */
++    private fun checkPriorityNames(where: String, selected: Priority) {
++        for (p in priorities) {
++            val name = spokenName(p)
++            assertTrue("$where: the $p cell is named \"$name\", not \"${fullName(p)}\"", mentions(name, fullName(p)))
++            assertEquals("$where: the $p cell's selected state", p == selected, cell(p).config.getOrNull(SemanticsProperties.Selected))
++        }
++    }
++
++    /** Opens Alpha's detail and waits for its priority scale. */
++    private fun openAlpha() {
++        compose.waitForRow("Alpha")
++        compose.openDetail("Alpha", listOf("Alpha"))
++        compose.waitFor("the priority scale") { priorities.all { compose.hasTag(TodayTags.sheetPriority(it)) } }
++        compose.waitForIdle()
++    }
++
++    // AC-1: in the task detail at the Nord4's 393 dp and font scale 1.0, 1.15 and 1.3, None, Low,
++    // Medium and High each show their full word on one text line, not ellipsized or cut, and the
++    // four cells sit in one row.
++    @Test
++    fun ac1_priorityLabelsFitAtTheNord4sWidth() {
++        add("Alpha")
++        for (font in listOf(1.0f, 1.15f, 1.3f)) {
++            withScreen(393, font) {
++                launch {
++                    openAlpha()
++                    checkPriorityLabels("393 dp, font $font", fullOnly = true)
++                }
++            }
++        }
++    }
++
++    // AC-2: at 393 dp and font scale 1.5 or 2.0, and at 360 dp (a larger display size) at every font
++    // scale, every label is one text line, not cut (it may be the short form), the four cells sit in
++    // one row, and each cell is named with its full priority name and its selected state (None).
++    @Test
++    fun ac2_priorityLabelsNeverWrapAtLargeFont() {
++        add("Alpha")
++        val screens = listOf(393 to 1.5f, 393 to 2.0f) + listOf(1.0f, 1.15f, 1.3f, 1.5f, 2.0f).map { 360 to it }
++        for ((width, font) in screens) {
++            withScreen(width, font) {
++                launch {
++                    openAlpha()
++                    checkPriorityLabels("$width dp, font $font", fullOnly = false)
++                    checkPriorityNames("$width dp, font $font", Priority.NONE)
++                }
++            }
++        }
++    }
++
++    // AC-3: in the detail of a task with priority None, a tap on Medium (found by its full spoken
++    // name) selects it: Medium is the selected cell, the core stores Medium, and the list row shows it.
++    @Test
++    fun ac3_choosingAPriorityStillWorks() {
++        val a = add("Alpha")
++        launch {
++            openAlpha()
++            checkPriorityNames("before the tap", Priority.NONE)
++            val medium = SemanticsMatcher("the cell named Medium") { n ->
++                val c = n.config
++                val name = c.getOrNull(SemanticsProperties.ContentDescription).orEmpty().ifEmpty { c.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
++                c.contains(SemanticsActions.OnClick) && mentions(norm(name.joinToString(" ")), fullName(Priority.MEDIUM))
++            } and inPage
++            runCatching { compose.onNode(medium).performScrollTo() }
++            compose.onNode(medium).performClick()
++            waitStored("Alpha stored with priority Medium", a) { it?.priority == ProtoPriority.PRIORITY_MEDIUM }
++            compose.waitFor("Medium selected") { cell(Priority.MEDIUM).config.getOrNull(SemanticsProperties.Selected) == true }
++            checkPriorityNames("after the tap", Priority.MEDIUM)
++            while (compose.detailShown()) {
++                pressBack()
++                compose.waitForIdle()
++            }
++            compose.waitFor("the row shows priority Medium") { mentions(compose.facts("Alpha", listOf("Alpha")), "medium") }
++        }
++    }
++
++    // ---- Day/Week switch (AC-4, AC-5) ----
++
++    /** The switch's segment tagged [tag] (unmerged: its own semantics). */
++    private fun segment(tag: String): SemanticsNode = compose.onNode(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNode()
++
++    /** Fails unless the two segments are named "Day view" / "Week view" on their own, state their selection and take 48 × 48 dp touches. */
++    private fun checkSegments(where: String, week: Boolean) {
++        for ((tag, name, selected) in listOf(Triple(TodayTags.VIEW_DAY, "day view", !week), Triple(TodayTags.VIEW_WEEK, "week view", week))) {
++            val own = segment(tag).config
++            val desc = norm(own.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString(" "))
++            assertEquals("$where: the $tag segment's own name", name, desc)
++            assertEquals("$where: the $tag segment's selected state", selected, own.getOrNull(SemanticsProperties.Selected))
++            val merged = compose.onNode(hasTestTag(tag)).fetchSemanticsNode().config
++            val letters = merged.getOrNull(SemanticsProperties.Text).orEmpty().map { norm(it.text) }.filter { it.length == 1 }
++            assertEquals("$where: the $tag segment reads its letter to TalkBack", emptyList<String>(), letters)
++            assertTarget(where, tag, compose.onNode(hasTestTag(tag), useUnmergedTree = true))
++        }
++    }
++
++    // AC-4: on Day 8 days ahead, one tap on the Week segment shows that day's week (its section, the
++    // week's range); one tap on the Day segment returns to Day on the same date; the segments are
++    // named "Day view" / "Week view" with their selection and each takes 48 × 48 dp touches.
++    @Test
++    fun ac4_theSwitchIsOneTapAndNamed() {
++        val shown = today.plusDays(8)
++        add("Alpha")
++        add("Shown one", shown)
++        launch {
++            compose.waitForRow("Alpha")
++            step(8)
++            compose.waitForRow("Shown one")
++            compose.waitForDateNamed(shown)
++            checkSegments("Day on $shown", week = false)
++
++            compose.onNode(hasTestTag(TodayTags.VIEW_WEEK), useUnmergedTree = true).performClick()
++            compose.waitFor("the week of $shown") { compose.modeSelected(ViewMode.WEEK) == true && compose.heading(shown) != null }
++            compose.waitInSection("Shown one", shown)
++            assertTrue("the range doesn't name ${mondayOf(shown)}'s week: \"${compose.dateSays()}\"", compose.dateSays().contains(norm(weekRange(mondayOf(shown)))))
++            checkSegments("Week of $shown", week = true)
++
++            compose.onNode(hasTestTag(TodayTags.VIEW_DAY), useUnmergedTree = true).performClick()
++            compose.waitFor("Day on $shown") { compose.modeSelected(ViewMode.DAY) == true && compose.heading(shown) == null }
++            compose.waitForRow("Shown one")
++            compose.waitForDateNamed(shown)
++            assertFalse("today's row in Day on $shown", compose.shows("Alpha"))
++            checkSegments("Day on $shown again", week = false)
++        }
++    }
++
++    // AC-5: at 360 dp and font scale 1.5 with the sync entry shown, the header is no taller than Day
++    // on today (within 1 dp) in Day on another day, Week on this week and Week on another week. (The
++    // full walk of every header state is android-polish AC-1, PolishTest.ac1_theHeaderNeverGrows.)
++    @Test
++    fun ac5_theSwitchKeepsTheHeadersHeight() {
++        add("Alpha")
++        withScreen(360, 1.5f) {
++            launch {
++                compose.waitFor("the header with the sync entry") { runCatching { compose.dateSays() }.isSuccess && compose.hasTag(SyncTags.ENTRY) }
++                if (compose.modeSelected(ViewMode.DAY) != true) showDayOf(today)
++                compose.waitForRow("Alpha")
++                compose.waitForIdle()
++                val reference = compose.headerHeightDp()
++                fun check(state: String) {
++                    compose.waitForIdle()
++                    val h = compose.headerHeightDp()
++                    assertTrue("$state: the header is $h dp, taller than Day on today's $reference dp", h <= reference + 1f)
++                }
++                step(2)
++                check("Day two days ahead")
++                compose.tapToday()
++                compose.waitForDateNamed(today)
++                showWeekOf(today)
++                check("Week on this week")
++                step(1)
++                compose.waitFor("the Today control") { compose.todayPillShown() }
++                check("Week on next week")
++                step(-2)
++                check("Week on last week")
++            }
++        }
++    }
++
++    // ---- Today pill (AC-7) ----
++
++    /** The Week heading's Today pills on screen (unmerged). */
++    private fun badges(): List<SemanticsNode> =
++        compose.onAllNodes(hasTestTag(TodayTags.WEEK_TODAY_BADGE), useUnmergedTree = true).fetchSemanticsNodes()
++
++    /** From [day]'s heading text to its empty section's add row: grows with the heading's height. */
++    private fun headingSpan(day: LocalDate): Float {
++        val head = compose.heading(day) ?: throw AssertionError("no Week heading of $day: \"${compose.screenText()}\"")
++        val add = compose.addRow(day) ?: throw AssertionError("no add row of $day: \"${compose.screenText()}\"")
++        return add.boundsInRoot.top - head.boundsInRoot.top
++    }
++
++    /** Fails unless the Today pill is on today's heading only, smaller than the old chip, fully rounded, and the heading no taller. */
++    private fun checkPill(where: String) {
++        val other = if (today.dayOfWeek != DayOfWeek.SUNDAY) today.plusDays(1) else today.minusDays(1)
++        compose.scrollToHeading(today)
++        compose.waitFor("$where: today's and $other's add rows") { compose.addRow(today) != null && compose.addRow(other) != null && badges().isNotEmpty() }
++        compose.waitForIdle()
++        val all = badges()
++        assertEquals("$where: Today pills on screen", 1, all.size)
++        val pill = all.single()
++        val b = pill.boundsInRoot
++        val texts = pill.allNodes().flatMap { it.texts() }
++        assertTrue("$where: the pill reads $texts", texts.any { norm(it) == "today" })
++
++        val head = compose.heading(today)!!.boundsInRoot
++        val nextHead = (1L..6L).map { today.plusDays(it) }.firstOrNull { mondayOf(it) == mondayOf(today) }?.let { compose.heading(it)?.boundsInRoot }
++        assertTrue("$where: the pill $b isn't level with today's heading $head", b.center.y >= head.top && b.center.y <= head.bottom)
++        if (nextHead != null) assertTrue("$where: the pill $b is under the next day's heading $nextHead", b.bottom <= nextHead.top)
++
++        val textNode = pill.allNodes().first { n -> n.texts().any { norm(it) == "today" } }
++        val style = layoutOf(textNode, "the pill's text").layoutInput.style
++        assertTrue("$where: the pill's text is ${style.fontSize}, not under 12 sp", style.fontSize.isSp && style.fontSize.value < 12f)
++        val density = compose.listDensity()
++        val oldChip = with(density) { 24.sp.toPx() + 4.dp.toPx() }
++        assertTrue("$where: the pill is ${b.height} px tall, not under the old chip's $oldChip px", b.height < oldChip)
++
++        assertTrue("$where: today's heading is taller than $other's", headingSpan(today) <= headingSpan(other) + compose.px(0.5.dp))
++
++        // Fully rounded ends: a point near each corner, outside a half-height radius but inside any
++        // radius under ~0.38 of the height, shows the heading's background, not the pill's fill.
++        val h = b.height
++        val px = compose.px(1.dp).coerceAtLeast(1f)
++        fun spot(x: Float, y: Float) = Rect(x - px / 2, y - px / 2, x + px / 2, y + px / 2)
++        val fill = compose.meanColor(spot(b.left + h * 0.15f, b.center.y))
++        val outside = compose.meanColor(spot(b.center.x, b.top - 3 * px))
++        assertTrue("$where: the pill's fill doesn't stand out from the heading", colorDistance(fill, outside) > 24f)
++        val t = h * 0.11f
++        for ((name, at) in listOf("top-left" to Offset(b.left + t, b.top + t), "bottom-right" to Offset(b.right - t, b.bottom - t))) {
++            val c = compose.meanColor(spot(at.x, at.y))
++            assertTrue("$where: the pill's $name corner is filled (not fully rounded)", colorDistance(c, outside) < colorDistance(c, fill))
++        }
++    }
++
++    // AC-7: in Week on the current week, in light and dark themes, today's heading shows one "Today"
++    // pill: text under 12 sp, lower than the old chip (12 sp text in a 24 sp line + 2 dp padding),
++    // fully rounded ends; no other heading shows it, and today's heading is no taller than another's.
++    @Test
++    fun ac7_theTodayPillIsSmallerAndFullyRounded() {
++        val nightBefore = if (shell("cmd uimode night").contains("yes")) "yes" else "no"
++        try {
++            for (night in listOf("no", "yes")) {
++                shell("cmd uimode night $night")
++                fresh()
++                launch {
++                    compose.waitFor("the screen") { runCatching { compose.dateSays() }.isSuccess }
++                    showWeekOf(today)
++                    checkPill(if (night == "yes") "dark" else "light")
++                    step(1)
++                    compose.waitFor("next week") { compose.heading(today) == null && compose.heading(today.plusWeeks(1)) != null }
++                    compose.waitForIdle()
++                    assertEquals("Today pills on next week", 0, badges().size)
++                }
++            }
++        } finally {
++            shell("cmd uimode night $nightBefore")
++        }
++    }
++
++    // ---- The list's drag (AC-8) ----
++
++    /** The landing gap's bounds (DROP_LINE), or null when none shows. */
++    private fun gap(): Rect? =
++        compose.onAllNodes(hasTestTag(TodayTags.DROP_LINE), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
++
++    /** The texts and descriptions on the lifted chip, normalized. */
++    private fun chipTexts(): List<String> {
++        val chip = compose.onAllNodes(hasTestTag(TodayTags.DRAG_FLOAT), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
++            ?: throw AssertionError("no lifted chip")
++        val more = compose.onAllNodes(hasTestTag(TodayTags.DRAG_CARD_MORE), useUnmergedTree = true).fetchSemanticsNodes()
++        return (chip.allNodes() + more.flatMap { it.allNodes() }).flatMap { n ->
++            n.texts() + n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
++        }.map(::norm)
++    }
++
++    /** The reading point for the gap above [title]'s row (its lower part, never a nest), at [x]. */
++    private fun gapAbove(title: String, known: Collection<String>, x: Float): Offset {
++        val r = compose.rowBounds(title, known)
++        return Offset(x, r.top + r.height * 0.8f)
++    }
++
++    /**
++     * Fails unless the landing gap shows between [above] and [below] (both measured before the drag):
++     * a gap about GAP_HEIGHT tall opens at [above]'s bottom, [below] slides down below it by the gap's
++     * height and [above] stays where it was.
++     */
++    private fun assertGapBetween(where: String, above: Pair<String, Rect>, below: Pair<String, Rect>, known: Collection<String>): Rect {
++        val g = gap() ?: throw AssertionError("$where: no landing gap: \"${compose.screenText()}\"")
++        val tol = compose.px(4.dp)
++        assertTrue("$where: the gap is ${g.height} px tall, not about GAP_HEIGHT", abs(g.height - compose.px(GAP_HEIGHT)) <= tol)
++        assertTrue("$where: the gap's top ${g.top} isn't at ${above.first}'s bottom ${above.second.bottom}", abs(g.top - above.second.bottom) <= tol)
++        val nowAbove = compose.rowBounds(above.first, known)
++        assertTrue("$where: ${above.first} moved (${above.second.top} → ${nowAbove.top})", abs(nowAbove.top - above.second.top) <= compose.px(1.dp))
++        val nowBelow = compose.rowBounds(below.first, known)
++        assertTrue("$where: ${below.first} didn't slide down by the gap (${below.second.top} → ${nowBelow.top})", abs(nowBelow.top - (below.second.top + g.height)) <= tol)
++        assertTrue("$where: ${below.first} ${nowBelow.top} is over the gap $g", nowBelow.top >= g.bottom - tol)
++        return g
++    }
++
++    /** Holds the finger still [frames] frames and fails if the gap or [rows] moved meanwhile. */
++    private fun FrameDrag.holdStill(where: String, rows: Collection<String>, known: Collection<String>, frames: Int = 30) {
++        val g = gap()
++        val before = rows.associateWith { compose.rowBounds(it, known).top }
++        hold(frames)
++        val after = gap()
++        assertEquals("$where: the gap shows after holding still", g != null, after != null)
++        if (g != null && after != null) assertTrue("$where: the gap moved while the finger held still ($g → $after)", abs(g.top - after.top) <= 1f && abs(g.bottom - after.bottom) <= 1f)
++        for (r in rows) assertTrue("$where: $r moved while the finger held still", abs(compose.rowBounds(r, known).top - before.getValue(r)) <= 1f)
++    }
++
++    // AC-8: in Day, Delta lifted and held where the target is the gap between Alpha and Bravo: the gap
++    // opens there (Bravo and Charlie slide down by it, Alpha stays), it holds still while the finger
++    // does, the chip shows Delta's title, and on every frame the gap is clear of the chip and the thumb
++    // zone; released, the order is Alpha, Delta, Bravo, Charlie and no gap or chip is left.
++    @Test
++    fun ac8_dayGapOpensWhereItLands() {
++        val known = listOf("Alpha", "Bravo", "Charlie", "Delta")
++        for (t in known) add(t)
++        launch {
++            compose.waitForRow("Delta")
++            val list = compose.listBounds()
++            val x = list.left + list.width * 0.3f
++            val a = compose.rowBounds("Alpha", known)
++            val b = compose.rowBounds("Bravo", known)
++            val c = compose.rowBounds("Charlie", known)
++            val read = gapAbove("Bravo", known, x)
++            FrameDrag(compose, compose.indicatorsClear("Day, Delta to the gap above Bravo", known = known)).run {
++                lift(compose.grabPoint("Delta"))
++                hold(4)
++                assertTrue("the chip doesn't show Delta's title: ${chipTexts()}", chipTexts().any { it.startsWith("delta") })
++                moveTo(compose.fingerFor(read), 24)
++                hold(30)
++                assertGapBetween("Day, the gap above Bravo", "Alpha" to a, "Bravo" to b, known)
++                assertTrue("Charlie didn't slide down with Bravo", abs(compose.rowBounds("Charlie", known).top - (c.top + (gap()?.height ?: 0f))) <= compose.px(4.dp))
++                holdStill("Day, holding over the gap above Bravo", listOf("Alpha", "Bravo", "Charlie"), known)
++                val g = gap()!!
++                assertTrue("a reorder's gap is indented (${g.left} vs the list's ${list.left})", g.left < list.left + compose.px(GAP_INDENT) / 2)
++            }
++            waitOrder(today, listOf("Alpha", "Delta", "Bravo", "Charlie"))
++            compose.waitForIdle()
++            assertNull("a gap is left after the drop", gap())
++            assertFalse("a chip is left after the drop", compose.hasTag(TodayTags.DRAG_FLOAT))
++        }
++    }
++
++    // AC-8: in Week (next week), Monday's Mike lifted to the gap between Tuesday's Papa and Quebec: the
++    // gap opens there and Quebec slides down by it, holding still keeps it put, every frame keeps the
++    // gap clear of the chip and the thumb zone; released, Tuesday reads Papa, Mike, Quebec.
++    @Test
++    fun ac8_weekGapOpensOnAnotherDay() {
++        val mon = nextMonday
++        val tue = nextMonday.plusDays(1)
++        val known = listOf("Mike", "Papa", "Quebec")
++        add("Mike", mon)
++        add("Papa", tue)
++        add("Quebec", tue)
++        launch {
++            compose.waitFor("the screen") { runCatching { compose.dateSays() }.isSuccess }
++            showWeekOf(today)
++            step(1)
++            compose.waitInSection("Mike", mon)
++            compose.scrollToHeading(mon)
++            compose.waitForIdle()
++            val list = compose.listBounds()
++            compose.waitFor("Mike, Papa and Quebec on screen, Quebec well above the list's bottom") {
++                known.all { compose.shows(it) } && compose.rowBounds("Quebec", known).bottom <= list.bottom - compose.px(112.dp)
++            }
++            val x = list.left + list.width * 0.3f
++            val p = compose.rowBounds("Papa", known)
++            val q = compose.rowBounds("Quebec", known)
++            FrameDrag(compose, compose.indicatorsClear("Week, Mike to the gap between Papa and Quebec", known = known)).run {
++                lift(compose.grabPoint("Mike"))
++                moveTo(compose.fingerFor(gapAbove("Quebec", known, x)), 24)
++                hold(30)
++                assertGapBetween("Week, the gap between Papa and Quebec", "Papa" to p, "Quebec" to q, known)
++                holdStill("Week, holding over the gap between Papa and Quebec", listOf("Papa", "Quebec"), known)
++            }
++            waitOrder(tue, listOf("Papa", "Mike", "Quebec"))
++            assertEquals("Monday after the drop", emptyList<String>(), titlesOn(mon))
++        }
++    }
++
++    // AC-8: in Day and in Week, Bravo lifted and moved through its own space on the right part (the
++    // nest zone of Alpha above it): the gap opens under Alpha, indented and labelled "Subtask of
++    // Alpha" inside it; every frame keeps the gap and its label clear of the chip and the thumb zone;
++    // released there, Bravo is Alpha's subtask.
++    @Test
++    fun ac8_theNestGapIsIndentedAndLabelled() {
++        val known = listOf("Alpha", "Bravo")
++        for (mode in ViewMode.entries) {
++            fresh()
++            val a = add("Alpha")
++            val b = add("Bravo")
++            launch {
++                compose.waitForRow("Bravo")
++                if (mode == ViewMode.WEEK) {
++                    showWeekOf(today)
++                    compose.waitInSection("Bravo", today)
++                }
++                val ra = compose.rowBounds("Alpha", known)
++                val rb = compose.rowBounds("Bravo", known)
++                FrameDrag(compose, compose.indicatorsClear("$mode, nesting", known = known)).run {
++                    lift(compose.grabPoint("Bravo"))
++                    // Down through Bravo's own space on the right part until the nest reads.
++                    var f = 0.1f
++                    while (compose.hintBounds() == null && f <= 0.9f) {
++                        moveTo(compose.fingerFor(Offset(rb.left + rb.width * 0.85f, rb.top + rb.height * f)), 3)
++                        hold(4)
++                        f += 0.05f
++                    }
++                    val hint = compose.hintBounds() ?: throw AssertionError("$mode: no \"Subtask of Alpha\" in Bravo's own space: \"${compose.screenText()}\"")
++                    hold(20)
++                    assertTrue("$mode: the label doesn't name Alpha", compose.onAllNodes(androidx.compose.ui.test.hasText("Subtask of Alpha", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
++                    val g = gap() ?: throw AssertionError("$mode: the nest shows no gap")
++                    val tol = compose.px(4.dp)
++                    assertTrue("$mode: the nest gap's top ${g.top} isn't under Alpha (${ra.bottom})", abs(g.top - ra.bottom) <= tol)
++                    assertTrue("$mode: the nest gap ${g.left} isn't indented GAP_INDENT from Alpha's ${ra.left}", g.left >= ra.left + compose.px(GAP_INDENT) - tol)
++                    val h = compose.hintBounds() ?: hint
++                    assertTrue("$mode: the label $h isn't inside the gap $g", h.top >= g.top - 1f && h.bottom <= g.bottom + 1f)
++                }
++                waitStored("$mode: Bravo stored under Alpha", b) { it?.parentId == a }
++            }
++        }
++    }
++
++    // AC-8: released where no gap shows (over the header, over its own place), nothing changes: the
++    // rows are back in their places while the finger holds there, and no chip is left after.
++    @Test
++    fun ac8_noGapMeansNoChangeAndNoSlide() {
++        val known = listOf("Alpha", "Bravo", "Charlie")
++        for (t in known) add(t)
++        launch {
++            compose.waitForRow("Charlie")
++            val list = compose.listBounds()
++            val x = list.left + list.width * 0.3f
++            val tops = listOf("Alpha", "Charlie").associateWith { compose.rowBounds(it, known).top }
++            /** Fails if a row is off its place once the finger has held still where no gap shows. */
++            fun noSlide(where: String) {
++                for ((t, top) in tops) assertTrue("$where: $t slid with no gap shown", abs(compose.rowBounds(t, known).top - top) <= 1f)
++            }
++            val header = compose.onNodeWithTagUnmerged(TodayTags.DAY_ROW).fetchSemanticsNode().boundsInRoot.center
++            FrameDrag(compose, compose.indicatorsClear("over the header", known = known)).run {
++                lift(compose.grabPoint("Bravo"))
++                moveTo(header, 16)
++                hold(30)
++                assertNull("a gap over the header", gap())
++                noSlide("over the header")
++            }
++            compose.waitForIdle()
++            assertEquals("the order after a release over the header", known, titlesOn(today))
++            val rb = compose.rowBounds("Bravo", known)
++            FrameDrag(compose, compose.indicatorsClear("over its own place", known = known)).run {
++                lift(compose.grabPoint("Bravo"))
++                moveTo(compose.grabPoint("Charlie"), 12)
++                moveTo(compose.fingerFor(Offset(x, rb.top + rb.height * 0.3f)), 12)
++                hold(30)
++                assertNull("a gap over Bravo's own place", gap())
++                noSlide("over its own place")
++            }
++            compose.waitForIdle()
++            assertEquals("the order after a release over its own place", known, titlesOn(today))
++            assertFalse("a chip is left after the release", compose.hasTag(TodayTags.DRAG_FLOAT))
++        }
++    }
++
++    // AC-8 (edge case): a parent with collapsed subtasks lifted in the list: the chip shows its title
++    // and that 2 subtasks move with it; dropped in the first gap, they move along.
++    @Test
++    fun ac8_theChipOfACollapsedParentCountsItsSubtasks() {
++        add("Alpha")
++        val c = add("Clean the garage")
++        val sweep = sub(c, "Sweep the floor")
++        sub(c, "Sort the tools")
++        runBlocking { planner.setCollapsed(c, true) }
++        val known = listOf("Alpha", "Clean the garage", "Sweep the floor", "Sort the tools")
++        launch {
++            compose.waitForRow("Clean the garage")
++            compose.waitForRow("Sweep the floor", shown = false)
++            val ra = compose.rowBounds("Alpha", known)
++            FrameDrag(compose, compose.indicatorsClear("the collapsed parent's chip", known = known)).run {
++                lift(compose.grabPoint("Clean the garage"))
++                hold(10)
++                val texts = chipTexts()
++                assertTrue("the chip doesn't show the title: $texts", texts.any { it.startsWith("clean the") })
++                assertTrue("the chip says nothing of the 2 subtasks moving: $texts", texts.any { it.contains("2 subtasks") })
++                moveTo(compose.fingerFor(Offset(ra.left + ra.width * 0.3f, ra.top + ra.height * 0.3f)), 16)
++                hold(20)
++                assertNotNull("no gap at the first gap", gap())
++            }
++            waitStored("the subtasks moved with their collapsed parent", sweep) { it?.parentId == c }
++            waitOrder(today, listOf("Clean the garage", "Sweep the floor", "Sort the tools", "Alpha"))
++        }
++    }
++
++    // AC-8, AC-9 (edge case): with animations off, a drag still shows the chip and the gap, and the
++    // rows after the gap are down by it at once (no glide), in the list and in the detail's subtasks.
++    @Test
++    fun ac8_ac9_reducedMotionStillShowsTheChipAndTheGap() {
++        val scales = listOf("animator_duration_scale", "transition_animation_scale", "window_animation_scale")
++        val saved = scales.associateWith { shell("settings get global $it").trim() }
++        try {
++            for (s in scales) shell("settings put global $s 0")
++            val known = listOf("Alpha", "Bravo", "Charlie", "Papa", "Ay", "Be", "Ce")
++            add("Alpha")
++            add("Bravo")
++            add("Charlie")
++            val p = add("Papa")
++            val ids = linkedMapOf("Ay" to sub(p, "Ay"), "Be" to sub(p, "Be"), "Ce" to sub(p, "Ce"))
++            launch {
++                compose.waitForRow("Ce")
++                val list = compose.listBounds()
++                val x = list.left + list.width * 0.3f
++                val a = compose.rowBounds("Alpha", known)
++                val b = compose.rowBounds("Bravo", known)
++                FrameDrag(compose, compose.indicatorsClear("animations off, the list", known = known)).run {
++                    lift(compose.grabPoint("Charlie"))
++                    assertTrue("no chip with animations off", compose.hasTag(TodayTags.DRAG_FLOAT))
++                    moveTo(compose.fingerFor(gapAbove("Bravo", known, x)), 12)
++                    hold(3)
++                    assertGapBetween("animations off, the list", "Alpha" to a, "Bravo" to b, known)
++                }
++                waitOrder(today, listOf("Alpha", "Charlie", "Bravo", "Papa", "Ay", "Be", "Ce"))
++
++                compose.openDetail("Papa", known)
++                compose.waitFor("the subtasks") { ids.values.all { compose.hasTag(DetailTags.subtask(it)) } }
++                runCatching { compose.onNode(hasTestTag(DetailTags.subtask(ids.getValue("Ce"))), useUnmergedTree = true).performScrollTo() }
++                compose.waitForIdle()
++                val sa = subtaskBox(ids.getValue("Ay"))
++                val sb = subtaskBox(ids.getValue("Be"))
++                FrameDrag(compose, compose.indicatorsClear("animations off, the subtasks")).run {
++                    lift(subtaskBox(ids.getValue("Ce")).center)
++                    assertTrue("no subtask chip with animations off", compose.hasTag(TodayTags.DRAG_FLOAT))
++                    moveTo(compose.fingerFor(Offset(sb.center.x, sb.top + sb.height * 0.8f)), 12)
++                    hold(3)
++                    val g = gap() ?: throw AssertionError("no subtask gap with animations off")
++                    assertTrue("the subtask gap isn't under Ay", abs(g.top - sa.bottom) <= compose.px(4.dp))
++                    assertTrue("Be didn't slide down by the gap at once", abs(subtaskBox(ids.getValue("Be")).top - (sb.top + g.height)) <= compose.px(4.dp))
++                }
++                compose.waitFor("Ay, Ce, Be stored") { storedSubtasks(p) == listOf("Ay", "Ce", "Be") }
++            }
++        } finally {
++            for ((s, v) in saved) shell(if (v == "null" || v.isEmpty()) "settings put global $s 1" else "settings put global $s $v")
++        }
++    }
++
++    // ---- The subtask drag (AC-9) ----
++
++    /** The bounds of the subtask row [id] in the detail (unmerged; slid rows include their layer). */
++    private fun subtaskBox(id: String): Rect = compose.onNodeWithTagUnmerged(DetailTags.subtask(id)).fetchSemanticsNode().boundsInRoot
++
++    /** Opens [parent]'s detail and waits for its subtasks [ids], scrolled into view. */
++    private fun openSubtasks(parent: String, known: Collection<String>, ids: Map<String, String>) {
++        compose.openDetail(parent, known)
++        compose.waitFor("the subtasks") { ids.values.all { compose.hasTag(DetailTags.subtask(it)) } }
++        runCatching { compose.onNode(hasTestTag(DetailTags.subtask(ids.values.last())), useUnmergedTree = true).performScrollTo() }
++        compose.waitForIdle()
++    }
++
++    // AC-9: with P's subtasks Alpha step, Bravo step, Charlie step in its detail, Charlie step lifted and
++    // held where the target is the gap between the other two: the chip shows its title and has the
++    // list's chip height, the gap opens under Alpha step with the list's gap height and Bravo step slides
++    // down by it, holding still keeps it put, and on every frame the gap is clear of the chip and the
++    // thumb zone; released, the detail and the core read Alpha, Charlie, Bravo step.
++    @Test
++    fun ac9_theSubtaskDragMatchesTheListsDrag() {
++        val p = add("Papa")
++        val ids = linkedMapOf("Alpha step" to sub(p, "Alpha step"), "Bravo step" to sub(p, "Bravo step"), "Charlie step" to sub(p, "Charlie step"))
++        add("Quebec")
++        val known = listOf("Papa", "Quebec") + ids.keys
++        launch {
++            compose.waitForRow("Quebec")
++            // The list's chip and gap, for comparison: Quebec to the gap above Papa.
++            val list = compose.listBounds()
++            var listChip = 0f
++            var listGap = 0f
++            FrameDrag(compose).run {
++                lift(compose.grabPoint("Quebec"))
++                moveTo(compose.fingerFor(gapAbove("Papa", known, list.left + list.width * 0.3f)), 16)
++                hold(30)
++                listChip = compose.cardBounds()?.height ?: throw AssertionError("no chip in the list")
++                listGap = gap()?.height ?: throw AssertionError("no gap in the list")
++            }
++            waitOrder(today, listOf("Quebec", "Papa") + ids.keys)
++
++            openSubtasks("Papa", known, ids)
++            val a = subtaskBox(ids.getValue("Alpha step"))
++            val b = subtaskBox(ids.getValue("Bravo step"))
++            val tol = compose.px(2.dp)
++            FrameDrag(compose, compose.indicatorsClear("the subtasks, Charlie step between the others")).run {
++                lift(subtaskBox(ids.getValue("Charlie step")).center)
++                hold(4)
++                assertTrue("the subtask chip doesn't show its title: ${chipTexts()}", chipTexts().any { it.startsWith("charlie") })
++                val chip = compose.cardBounds()!!
++                assertTrue("the subtask chip is ${chip.height} px tall, the list's $listChip px", abs(chip.height - listChip) <= tol)
++                moveTo(compose.fingerFor(Offset(b.center.x, b.top + b.height * 0.8f)), 24)
++                hold(30)
++                val g = gap() ?: throw AssertionError("no gap between the subtasks: \"${compose.screenText()}\"")
++                assertTrue("the subtask gap is ${g.height} px tall, the list's $listGap px", abs(g.height - listGap) <= tol)
++                assertTrue("the subtask gap's top ${g.top} isn't under Alpha step (${a.bottom})", abs(g.top - a.bottom) <= compose.px(4.dp))
++                assertTrue("Alpha step moved", abs(subtaskBox(ids.getValue("Alpha step")).top - a.top) <= compose.px(1.dp))
++                assertTrue("Bravo step didn't slide down by the gap", abs(subtaskBox(ids.getValue("Bravo step")).top - (b.top + g.height)) <= compose.px(4.dp))
++                assertNull("a nest label in a subtask list", compose.hintBounds())
++                val bTop = subtaskBox(ids.getValue("Bravo step")).top
++                hold(30)
++                val held = gap()
++                assertTrue("the subtask gap moved while the finger held still ($g → $held)", held != null && abs(held.top - g.top) <= 1f)
++                assertTrue("Bravo step moved while the finger held still", abs(subtaskBox(ids.getValue("Bravo step")).top - bTop) <= 1f)
++            }
++            compose.waitFor("Alpha, Charlie, Bravo step in the detail") { compose.subtaskOrder(ids) == listOf("Alpha step", "Charlie step", "Bravo step") }
++            compose.waitFor("Alpha, Charlie, Bravo step stored") { storedSubtasks(p) == listOf("Alpha step", "Charlie step", "Bravo step") }
++            compose.waitForIdle()
++            assertNull("a gap is left after the drop", gap())
++        }
++    }
++
++    // AC-9: released with no gap shown (over the subtask's own place), the order doesn't change, and
++    // no gap shows on any frame there.
++    @Test
++    fun ac9_releasedWithNoGapTheOrderStays() {
++        val p = add("Papa")
++        val ids = linkedMapOf("Alpha step" to sub(p, "Alpha step"), "Bravo step" to sub(p, "Bravo step"), "Charlie step" to sub(p, "Charlie step"))
++        val known = listOf("Papa") + ids.keys
++        launch {
++            compose.waitForRow("Charlie step")
++            openSubtasks("Papa", known, ids)
++            val b = subtaskBox(ids.getValue("Bravo step"))
++            val c = subtaskBox(ids.getValue("Charlie step"))
++            FrameDrag(compose, compose.indicatorsClear("the subtasks, Bravo step over its own place")).run {
++                lift(b.center)
++                moveTo(compose.fingerFor(Offset(b.center.x, b.top + b.height * 0.3f)), 12)
++                hold(30)
++                assertNull("a gap over Bravo step's own place (top part)", gap())
++                moveTo(compose.fingerFor(Offset(c.center.x, c.top + c.height * 0.3f)), 8)
++                hold(30)
++                assertNull("a gap over Bravo step's own place (Charlie step's top part)", gap())
++            }
++            compose.waitForIdle()
++            assertEquals("the detail's order", listOf("Alpha step", "Bravo step", "Charlie step"), compose.subtaskOrder(ids))
++            assertEquals("the stored order", listOf("Alpha step", "Bravo step", "Charlie step"), storedSubtasks(p))
++        }
++    }
++
++    // AC-9 (edge case): a subtask list of one: the drag has no other position, so no gap shows on any
++    // frame, and the release changes nothing.
++    @Test
++    fun ac9_aSingleSubtaskHasNowhereToGo() {
++        val p = add("Papa")
++        val only = sub(p, "Only step")
++        val ids = linkedMapOf("Only step" to only)
++        val known = listOf("Papa", "Only step")
++        launch {
++            compose.waitForRow("Only step")
++            openSubtasks("Papa", known, ids)
++            val s = subtaskBox(only)
++            val clear = compose.indicatorsClear("the only subtask")
++            val noGap: (Int, Offset) -> Unit = { frame, finger ->
++                clear(frame, finger)
++                assertNull("frame $frame: a gap with a single subtask", gap())
++            }
++            FrameDrag(compose, noGap).run {
++                lift(s.center)
++                moveTo(compose.fingerFor(Offset(s.center.x, s.top + s.height * 0.3f)), 8)
++                hold(10)
++                moveTo(compose.fingerFor(Offset(s.center.x, s.bottom + s.height * 0.5f)), 8)
++                hold(10)
++                moveTo(compose.fingerFor(Offset(s.center.x, s.top - s.height * 0.5f)), 8)
++                hold(10)
++            }
++            compose.waitForIdle()
++            assertEquals("Only step's parent", p, stored(only)?.parentId)
++            assertEquals("Papa's subtasks", listOf("Only step"), storedSubtasks(p))
++        }
++    }
++}
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt b/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt
+index ce0b617..1fb490d 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt
+@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyListState
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.Stable
+@@ -54,13 +53,8 @@ import androidx.compose.runtime.snapshotFlow
+ import androidx.compose.runtime.withFrameNanos
+ import kotlinx.coroutines.flow.first
+ import kotlin.math.roundToInt
+-import androidx.compose.ui.semantics.semantics
+-import androidx.compose.ui.semantics.invisibleToUser
+-import androidx.compose.ui.res.pluralStringResource
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.foundation.layout.widthIn
+-import androidx.compose.foundation.layout.heightIn
+-import androidx.compose.foundation.layout.Row
+ import androidx.compose.animation.core.tween
+ import androidx.compose.animation.core.Animatable
+ import android.animation.ValueAnimator
+@@ -82,6 +76,62 @@ class DragState(private val listState: LazyListState) {
+     var target by mutableStateOf<Pair<Drop, DropLine>?>(null)
+         private set
+ 
++    /** The item the landing gap opens under (null: before the first shown item); meaningless while [target] is null. */
++    var gapAfter by mutableStateOf<Any?>(null)
++        private set
++
++    /** Where the drawn gap's top is (px in the list), or null with no target. */
++    var gapTop by mutableStateOf<Int?>(null)
++        private set
++
++    /** The gap's slide; the rows read slide.shiftOf(key) inside graphicsLayer only. */
++    internal val slide = GapSlide()
++
++    /** One gap's height (px), set by the list like [inset]. */
++    var gapPx: Float
++        get() = slide.gapPx
++        set(v) {
++            slide.gapPx = v
++        }
++
++    /** How far the drawn gap's bottom stays above the finger (GAP_THUMB_CLEAR, px), set by the list like [inset]. */
++    var thumbClear = 0f
++
++    /** The shown items as the last reading saw them, for [gapTopOf]. */
++    private var gapItems: List<GapItem> = emptyList()
++
++    /** Where the drawn gap's top is for [line] (px in the list) over the last reading's items, for the fits guard. */
++    fun gapTopOf(line: DropLine): Int? = gapSpot(gapItems, lifted?.block.orEmpty().toSet<Any>(), line.rowId, line.edge)?.top
++
++    /** Whether a gap with its top at [top] shows in the viewport and ends above the thumb zone. */
++    private fun gapFits(top: Int): Boolean = top >= 0 && top + gapPx <= finger.y - thumbClear
++
++    /** Shows [got] with its gap at [spot]: the rows after it slide down (the lifted block's [blockKeys] included). */
++    private fun show(got: Pair<Drop, DropLine>, spot: GapSpot?, blockKeys: Set<Any>, order: List<Any>) {
++        target = got
++        gapAfter = spot?.after
++        gapTop = spot?.top
++        slide.retarget(if (spot == null) emptySet() else shiftedFor(spot, blockKeys, order))
++    }
++
++    /**
++     * The keys that slide for [spot], over the whole list's [order] (not only the shown items): the set
++     * stays the same while the gap does, so an autoscroll that brings new rows in doesn't restart the
++     * slide every frame. A gap before the first shown item slides that item and everything after it.
++     */
++    private fun shiftedFor(spot: GapSpot, blockKeys: Set<Any>, order: List<Any>): Set<Any> {
++        if (spot.after != null) return gapShift(order, spot.after, blockKeys)
++        val first = gapItems.firstOrNull { it.key !in blockKeys }?.key ?: return emptySet()
++        val i = order.indexOf(first)
++        return if (i < 0) emptySet() else order.subList(i, order.size).toSet()
++    }
++
++    /** Whether [day]'s heading shows and ends above the thumb zone (its tint marks the end of the day). */
++    private fun headingFits(day: LocalDate): Boolean {
++        val h = gapItems.firstOrNull { it.key == "h:$day" } ?: return false
++        return h.top >= 0 && h.top + h.size <= probe.y
++    }
++
+     /** The left inset of the list's viewport in the gesture area (the card's margin), in px. */
+     var inset = 0f
+ 
+@@ -91,14 +141,14 @@ class DragState(private val listState: LazyListState) {
+     /** Where the target is read: [readGap] above the finger. */
+     val probe: Offset get() = finger - Offset(0f, readGap)
+ 
+-    /** How far an insertion line's dot reaches below the line (px), for the "ends above the probe" check. */
+-    var lineExtent = 0f
+-
+     /** A month cell is hovered (android-polish): the list shows no target meanwhile. */
+     fun clearTarget() {
+         target = null
+         targetDay = null
+         endOfDay = false
++        gapAfter = null
++        gapTop = null
++        slide.retarget(emptySet())
+     }
+ 
+     /** In Week (android-polish): the target is the end of [targetDay], shown on its heading. */
+@@ -134,9 +184,7 @@ class DragState(private val listState: LazyListState) {
+         lifted = Lifted(rowId, block, at.y - top)
+         liftedDay = day
+         finger = at
+-        target = null
+-        targetDay = null
+-        endOfDay = false
++        clearTarget()
+     }
+ 
+     /**
+@@ -178,6 +226,11 @@ class DragState(private val listState: LazyListState) {
+             }
+         }
+         val lifted = l.block.map { weekRowKey(from, it) }.toSet()
++        gapItems = info.visibleItemsInfo.map { i ->
++            val id = weekRowId(i.key)
++            val sub = id != null && byDay[weekItemDay(i.key)]?.rows?.firstOrNull { it.id == id }?.depth == 1
++            GapItem(i.key, i.offset, i.size, sub)
++        }
+         val p = probe
+         val moved = task.copy(done = done || task.done)
+         for (read in snapTargetAt(items, lifted, p.y, p.x - inset, info.viewportSize.width.toFloat())) {
+@@ -193,11 +246,15 @@ class DragState(private val listState: LazyListState) {
+                 weekDrop(rows, day, from, moved, null, null)
+             } ?: continue
+             val (drop, line) = got
+-            // The end of a day shows on its heading; any other line must end above the probe.
+-            val shown = if (end) fits("h:$day", LineEdge.BOTTOM, p.y, 0f) else fits(line.rowId, line.edge, p.y, lineExtent)
+-            if (!shown) continue
++            // The gap opens where the task will be: the end of a day under its last row (or heading).
++            val spot = if (end) endOfDaySpot(day, lifted) else gapSpot(gapItems, lifted, line.rowId, line.edge)
++            // The end of a day always shows on its heading's tint (read above the probe), so it stays
++            // a target; its gap opens only where it clears the thumb (a busy day's end is further down).
++            val gap = spot?.takeIf { gapFits(it.top) }
++            if (gap == null && !end) continue
++            if (end && !headingFits(day)) continue
+             if (day == from && dropInPlace(rows, task.id, drop)) continue
+-            target = got
++            show(got, gap, lifted, weekKeys(sections))
+             targetDay = day
+             endOfDay = end
+             return
+@@ -205,6 +262,13 @@ class DragState(private val listState: LazyListState) {
+         clearTarget()
+     }
+ 
++    /** Where the gap opens for the end of [day]: under its last shown row that isn't lifted, or under its heading. */
++    private fun endOfDaySpot(day: LocalDate, lifted: Set<Any>): GapSpot? {
++        val i = gapItems.indexOfFirst { it.key == "h:$day" }
++        if (i < 0) return null
++        return gapAfterRun(gapItems, lifted, i) { weekRowId(it.key) != null && weekItemDay(it.key) == day }
++    }
++
+     /** The finger moved to [at]: reads the row edge under it into a drop point (null: nothing lands there). */
+     fun move(at: Offset, rows: List<RowUi>, dropRows: List<DropRow>) {
+         val l = lifted ?: return
+@@ -226,37 +290,31 @@ class DragState(private val listState: LazyListState) {
+             SnapItem(id, item.offset, item.size, nestZone = d == 0)
+         }
+         val task = dropRows.firstOrNull { it.id == l.taskId }
++        gapItems = info.visibleItemsInfo.map { GapItem(it.key, it.offset, it.size, depth[it.key] == 1) }
++        val block = l.block.toSet<Any>()
+         val p = probe
+         for (read in snapTargetAt(items, l.block, p.y, p.x - inset, info.viewportSize.width.toFloat())) {
+             if (read !is SnapRead.RowEdge) continue
+             val got = dragDrop(dropRows, l.taskId, read.rowId, read.edge) { parent -> task != null && mayNest(task, dropRows.firstOrNull { it.id == parent }) } ?: continue
+-            if (!fits(got.second.rowId, got.second.edge, p.y, lineExtent)) continue
++            // The guard checks the gap where it is drawn, not the edge read (a nest under an expanded
++            // parent opens after its last subtask, which can sit under the thumb).
++            val spot = gapSpot(gapItems, block, got.second.rowId, got.second.edge) ?: continue
++            if (!gapFits(spot.top)) continue
+             if (dropInPlace(dropRows, l.taskId, got.first)) continue
+-            target = got
++            show(got, spot, block, rows.map { it.id } + "omitted")
+             return
+         }
+-        target = null
+-    }
+-
+-    /**
+-     * Whether the indicator drawn for [rowId]'s [edge] shows in the viewport and ends at or above
+-     * [probeY] ([extent]: how far the line's dot reaches below it): the snap rule's guard against a
+-     * drop line dragDrop moves elsewhere (AFTER a block, a first subtask's TOP).
+-     */
+-    private fun fits(rowId: String, edge: LineEdge, probeY: Float, extent: Float): Boolean {
+-        val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == rowId } ?: return false
+-        val y = if (edge == LineEdge.TOP) item.offset else item.offset + item.size
+-        return y >= 0 && y + extent <= probeY
++        clearTarget()
+     }
+ 
+     /** Ends the drag: the drop point to send, or null for no change. */
+     fun release(): Drop? {
+         val drop = target?.first
++        clearTarget()
++        // The drop lays the rows out anew: they don't slide back from the gap.
++        slide.clear()
+         lifted = null
+-        target = null
+         liftedDay = null
+-        targetDay = null
+-        endOfDay = false
+         return drop
+     }
+ 
+@@ -327,61 +385,30 @@ fun DragLayer(
+     val info = listState.layoutInfo
+     val viewportWidth = info.viewportSize.width
+     Box(modifier) {
+-        // Where the indicator starts (its top), for the card to stay above it.
++        // Where the indicator starts (its top), for the chip to stay above it.
+         var indicatorTop: Int? = null
+         val target = drag.target
+-        if (target != null && !drag.endOfDay) {
++        val gapTop = drag.gapTop
++        // The end of a day also tints its heading, which the chip stays above as well.
++        val headTop = if (target != null && drag.endOfDay) info.visibleItemsInfo.firstOrNull { it.key == "h:${drag.targetDay}" }?.offset else null
++        if (target != null && gapTop != null) {
+             val (drop, line) = target
+-            val item = info.visibleItemsInfo.firstOrNull { it.key == line.rowId }
+-            if (item != null) {
+-                if (line.edge == LineEdge.CHILD) {
+-                    indicatorTop = item.offset
+-                    // The nest target: tinted, with "→ Subtask of …" inside it, on its right.
+-                    Box(
+-                        Modifier
+-                            .offset { IntOffset(drag.inset.roundToInt(), item.offset) }
+-                            .size(with(density) { viewportWidth.toDp() }, with(density) { item.size.toDp() })
+-                            .background(accent.copy(alpha = 0.10f)),
+-                        contentAlignment = Alignment.CenterEnd,
+-                    ) {
+-                        Text(
+-                            text = stringResource(R.string.subtask_of, titleOf(line.rowId).orEmpty()),
+-                            color = MaterialTheme.colorScheme.onPrimary,
+-                            fontSize = 12.sp,
+-                            maxLines = 1,
+-                            overflow = TextOverflow.Ellipsis,
+-                            modifier = Modifier
+-                                .padding(end = 10.dp)
+-                                .widthIn(max = with(density) { (viewportWidth / 2).toDp() })
+-                                .background(accent, RoundedCornerShape(9.dp))
+-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+-                                .testTag(TodayTags.DROP_CHIP),
+-                        )
+-                    }
+-                } else {
+-                    val y = if (line.edge == LineEdge.TOP) item.offset else item.offset + item.size
+-                    indicatorTop = y - with(density) { LINE_DOT_REACH.roundToPx() }
+-                    // Indented for a gap in a subtask list.
+-                    val indent = with(density) { (if (!drop.parent.isNullOrEmpty()) 42.dp else 10.dp).roundToPx() }
+-                    val lineWidth = viewportWidth - indent - with(density) { 10.dp.roundToPx() }
+-                    Box(
+-                        Modifier
+-                            .offset { IntOffset(drag.inset.roundToInt() + indent, y - with(density) { 1.dp.roundToPx() }) }
+-                            .size(with(density) { lineWidth.toDp() }, 2.dp)
+-                            .background(accent, RoundedCornerShape(1.dp))
+-                            .testTag(TodayTags.DROP_LINE),
+-                    )
+-                    Box(
+-                        Modifier
+-                            .offset { IntOffset(drag.inset.roundToInt() + indent - with(density) { 4.dp.roundToPx() }, y - with(density) { 4.dp.roundToPx() }) }
+-                            .size(8.dp)
+-                            .background(accent, CircleShape),
+-                    )
+-                }
+-            }
+-        } else if (target != null) {
+-            // The end of a day (Week): shown on its heading, which the card stays above.
+-            indicatorTop = info.visibleItemsInfo.firstOrNull { it.key == "h:${drag.targetDay}" }?.offset
++            indicatorTop = headTop?.let { minOf(it, gapTop) } ?: gapTop
++            // The landing gap (android-ui-tweaks D-C): where the task will be, the rows after it slid
++            // down; indented in a subtask list, and labelled for a nest.
++            val nest = line.edge == LineEdge.CHILD
++            val indent = if (nest || !drop.parent.isNullOrEmpty()) GAP_INDENT else 0.dp
++            val label = if (nest) stringResource(R.string.subtask_of, titleOf(line.rowId).orEmpty()) else null
++            LandingGap(
++                label = label,
++                indent = indent,
++                modifier = Modifier
++                    .offset { IntOffset(drag.inset.roundToInt(), gapTop) }
++                    .size(with(density) { viewportWidth.toDp() }, GAP_HEIGHT),
++            )
++        } else if (target != null && drag.endOfDay) {
++            // The end of a busy day (Week): shown on its heading's tint, which the chip stays above.
++            indicatorTop = headTop
+         }
+         // The lifted task as a compact card: its title on one line, and how many subtasks move with it.
+         val task = rows.firstOrNull { it.id == l.taskId }
+@@ -394,50 +421,25 @@ fun DragLayer(
+         val clear = with(density) { CARD_CLEAR.toPx() }
+         val flip = with(density) { CARD_FLIP.toPx() }
+         val margin = with(density) { 8.dp.roundToPx() }
+-        Surface(
+-            shape = RoundedCornerShape(10.dp),
+-            shadowElevation = 8.dp,
+-            color = MaterialTheme.colorScheme.surface,
++        LiftedChip(
++            title = task?.title.orEmpty(),
++            subtasks = subtasks,
+             modifier = Modifier
+                 .offset {
+                     var bottom = drag.finger.y - above
+                     indicatorTop?.let { bottom = minOf(bottom, it - clear) }
+                     var top = bottom - cardHeight
+-                    if (belowFinger || top < 0f) top = drag.finger.y + flip
+-                    // From the row it was lifted from to its place, over CARD_GLIDE_MS.
++                    val flipped = belowFinger || top < 0f
++                    if (flipped) top = drag.finger.y + flip
++                    // From the row it was lifted from to its place, over CARD_GLIDE_MS; while gliding it
++                    // already stays above the indicator, so it never covers it, not even for a frame.
+                     val from = drag.finger.y - l.grabDy
+-                    IntOffset(drag.inset.roundToInt() + margin, (from + (top - from) * glide.value).roundToInt())
+-                }
+-                .width(with(density) { (viewportWidth - 2 * margin).coerceAtLeast(0).toDp() })
+-                .alpha(0.92f)
+-                .onSizeChanged { cardHeight = it.height }
+-                .testTag(TodayTags.DRAG_FLOAT)
+-                // A picture of the task: TalkBack reads the rows themselves (tests read its texts).
+-                .semantics { invisibleToUser() },
+-        ) {
+-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 52.dp).padding(start = 14.dp, end = 10.dp)) {
+-                Text(
+-                    text = task?.title.orEmpty(),
+-                    fontSize = 16.sp,
+-                    color = MaterialTheme.colorScheme.onSurface,
+-                    maxLines = 1,
+-                    overflow = TextOverflow.Ellipsis,
+-                    modifier = Modifier.weight(1f),
+-                )
+-                if (subtasks > 0) {
+-                    Text(
+-                        text = pluralStringResource(R.plurals.subtasks_moving, subtasks, subtasks),
+-                        fontSize = 12.sp,
+-                        color = accent,
+-                        maxLines = 1,
+-                        modifier = Modifier
+-                            .padding(start = 8.dp)
+-                            .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
+-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+-                            .testTag(TodayTags.DRAG_CARD_MORE),
+-                    )
++                    var y = from + (top - from) * glide.value
++                    if (!flipped) indicatorTop?.let { y = minOf(y, it - clear - cardHeight) }
++                    IntOffset(drag.inset.roundToInt() + margin, y.roundToInt())
+                 }
+-            }
+-        }
++                .widthIn(max = with(density) { ((viewportWidth - 2 * margin) * CHIP_MAX_WIDTH).coerceAtLeast(0f).toDp() })
++                .onSizeChanged { cardHeight = it.height },
++        )
+     }
+ }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/DragVisuals.kt b/android/app/src/main/java/dev/nacx/dayplan/today/DragVisuals.kt
+new file mode 100644
+index 0000000..21a5ad4
+--- /dev/null
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/DragVisuals.kt
+@@ -0,0 +1,289 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package dev.nacx.dayplan.today
++
++import kotlinx.coroutines.flow.collectLatest
++import androidx.compose.runtime.snapshotFlow
++import kotlin.math.roundToInt
++import androidx.compose.ui.unit.IntOffset
++import androidx.compose.foundation.layout.offset
++import android.animation.ValueAnimator
++import androidx.compose.animation.core.LinearEasing
++import androidx.compose.animation.core.animate
++import androidx.compose.animation.core.tween
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.Stable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableFloatStateOf
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.drawBehind
++import androidx.compose.ui.geometry.CornerRadius
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Size
++import androidx.compose.ui.graphics.PathEffect
++import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.pluralStringResource
++import androidx.compose.ui.semantics.invisibleToUser
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import dev.nacx.dayplan.R
++
++/**
++ * The drag's landing (android-ui-tweaks D-C): the target is read this far above the finger, so a gap
++ * opened at the read edge (GAP_HEIGHT tall) ends above the 48 dp thumb zone with 4 dp to spare.
++ */
++internal val READ_GAP = 64.dp
++
++/** The lifted card's bottom sits this far above the finger, and this far above the indicator's top. */
++internal val CARD_ABOVE = 40.dp
++internal val CARD_CLEAR = 6.dp
++
++/** Where the card goes when there's no room above: this far below the finger. */
++internal val CARD_FLIP = 30.dp
++
++/** How long the card glides from the row to its place above the finger. */
++internal const val CARD_GLIDE_MS = 140
++
++/** A lifted block's source rows, in the list and in the subtasks: they dim while the copy floats. */
++internal const val DIMMED_ALPHA = 0.35f
++
++/** The landing gap's height (android-ui-tweaks D-C): the rows after it slide down this far. */
++internal val GAP_HEIGHT = 36.dp
++
++/**
++ * How far the drawn gap's bottom stays above the finger: the thumb zone's radius (24 dp, a 48 dp circle
++ * centred on the touch point) plus 4 dp. With READ_GAP 64 dp, a gap whose top is at the probe ends there.
++ */
++internal val GAP_THUMB_CLEAR = 28.dp
++
++/** How long the rows take to slide when the gap opens, moves or closes. */
++internal const val GAP_SLIDE_MS = 120
++
++/** How far a gap in a subtask list (or a nest's gap) is indented. */
++internal val GAP_INDENT = 42.dp
++
++/**
++ * Which shown items slide down one gap while a gap is open: every key after [after] in [order] moves,
++ * the lifted [block]'s dimmed rows included (they keep their layout space, so they move with the rest).
++ * [block] is used only so that [after] and "the first item" skip the lifted keys. With [after] = null
++ * the gap opens before the first non-lifted item. Keys not in the result don't move.
++ */
++internal fun gapShift(order: List<Any>, after: Any?, block: Set<Any>): Set<Any> {
++    val from = if (after == null) order.indexOfFirst { it !in block } else order.indexOf(after).let { if (it < 0) -1 else it + 1 }
++    if (from < 0) return emptySet()
++    return order.subList(from, order.size).toSet()
++}
++
++/** A shown list item for placing the gap: its key, its laid-out top and height (px), and whether it is a subtask row. */
++internal data class GapItem(val key: Any, val top: Int, val size: Int, val sub: Boolean = false)
++
++/** Where the gap opens: under [after] (null: before the first shown item that isn't lifted), with its top at [top] (px). */
++internal data class GapSpot(val after: Any?, val top: Int)
++
++/**
++ * Where the gap is drawn for a drop line on [key]'s [edge] over the shown [items] (in list order),
++ * skipping the lifted [block]: under the item for BOTTOM; under the item before it for TOP (the first
++ * gap when there is none); and for CHILD (a nest lands as the last subtask) and AFTER (the end of a
++ * parent's block), under the parent's last shown subtask, or the parent itself. Null when [key] isn't shown.
++ */
++internal fun gapSpot(items: List<GapItem>, block: Set<Any>, key: Any, edge: LineEdge): GapSpot? {
++    val i = items.indexOfFirst { it.key == key }
++    if (i < 0) return null
++    val item = items[i]
++    return when (edge) {
++        LineEdge.BOTTOM -> GapSpot(item.key, item.top + item.size)
++        LineEdge.TOP -> {
++            val prev = items.subList(0, i).lastOrNull { it.key !in block }
++            if (prev == null) GapSpot(null, item.top) else GapSpot(prev.key, prev.top + prev.size)
++        }
++        LineEdge.CHILD, LineEdge.AFTER -> gapAfterRun(items, block, i) { it.sub }
++    }
++}
++
++/** The gap under the last item that isn't lifted in the run of [inRun] items right after items[[start]] (or under items[[start]]). */
++internal fun gapAfterRun(items: List<GapItem>, block: Set<Any>, start: Int, inRun: (GapItem) -> Boolean): GapSpot {
++    var last = items[start]
++    for (it in items.subList(start + 1, items.size)) {
++        if (!inRun(it)) break
++        if (it.key !in block) last = it
++    }
++    return GapSpot(last.key, last.top + last.size)
++}
++
++/**
++ * The gap's slide: [retarget] records each key's current shift as `from`, sets the new `to`
++ * ([gapPx] for the shifted keys, 0 for the rest), resets the progress and bumps [generation]; [run]
++ * animates the progress 0 → 1 over [GAP_SLIDE_MS] (snapped when animators are off).
++ * shiftOf(key) = lerp(from[key], to[key], progress), so a retarget mid-slide starts where the rows are.
++ */
++@Stable
++internal class GapSlide {
++    /** One gap's height in px (set by the list from [GAP_HEIGHT]). */
++    var gapPx = 0f
++
++    var generation by mutableIntStateOf(0)
++        private set
++    private var from by mutableStateOf<Map<Any, Float>>(emptyMap())
++    private var to by mutableStateOf<Map<Any, Float>>(emptyMap())
++    private var progress by mutableFloatStateOf(1f)
++    private var shifted: Set<Any>? = null
++
++    /** The gap now shifts [shifted]: the rows start from where they are. The same set again changes nothing. */
++    fun retarget(shifted: Set<Any>) {
++        if (shifted == this.shifted) return
++        this.shifted = shifted
++        from = (from.keys + to.keys).associateWith { shiftOf(it) }.filterValues { it != 0f }
++        to = shifted.associateWith { gapPx }
++        progress = 0f
++        generation++
++    }
++
++    /** Puts every row back at once (a drag ended or started): nothing slides. */
++    fun clear() {
++        shifted = null
++        from = emptyMap()
++        to = emptyMap()
++        progress = 1f
++    }
++
++    /**
++     * Runs every slide as the gap moves, until cancelled: the lists start it once per drag state, so a
++     * retarget never recomposes them (the generation is read in a snapshot flow, not in composition).
++     */
++    suspend fun follow() {
++        snapshotFlow { generation }.collectLatest { run() }
++    }
++
++    /** Slides the rows to their place over [GAP_SLIDE_MS], or at once when animations are off. */
++    suspend fun run() {
++        if (!ValueAnimator.areAnimatorsEnabled()) {
++            progress = 1f
++            return
++        }
++        animate(progress, 1f, animationSpec = tween(GAP_SLIDE_MS, easing = LinearEasing)) { v, _ -> progress = v }
++    }
++
++    /** How far [key] is slid down now (px). */
++    fun shiftOf(key: Any): Float {
++        val a = from[key] ?: 0f
++        val b = to[key] ?: 0f
++        return a + (b - a) * progress
++    }
++}
++
++/** The lifted task: its title on one line and, for a parent, "+N subtasks". Invisible to TalkBack. Tag DRAG_FLOAT. */
++@Composable
++internal fun LiftedChip(title: String, subtasks: Int, modifier: Modifier = Modifier) {
++    val accent = MaterialTheme.colorScheme.primary
++    Surface(
++        shape = RoundedCornerShape(10.dp),
++        shadowElevation = 8.dp,
++        color = MaterialTheme.colorScheme.surface,
++        modifier = modifier
++            .testTag(TodayTags.DRAG_FLOAT)
++            // A picture of the task: TalkBack reads the rows themselves (tests read its texts).
++            .semantics { invisibleToUser() },
++    ) {
++        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = CHIP_HEIGHT).padding(start = 12.dp, end = 10.dp)) {
++            Text(
++                text = title,
++                fontSize = 15.sp,
++                color = MaterialTheme.colorScheme.onSurface,
++                maxLines = 1,
++                overflow = TextOverflow.Ellipsis,
++                modifier = Modifier.weight(1f, fill = false),
++            )
++            if (subtasks > 0) {
++                Text(
++                    text = pluralStringResource(R.plurals.subtasks_moving, subtasks, subtasks),
++                    fontSize = 12.sp,
++                    color = accent,
++                    maxLines = 1,
++                    modifier = Modifier
++                        .padding(start = 8.dp)
++                        .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
++                        .padding(horizontal = 8.dp, vertical = 2.dp)
++                        .testTag(TodayTags.DRAG_CARD_MORE),
++                )
++            }
++        }
++    }
++}
++
++/** The lifted chip's height, and the widest it gets (a share of the list's width): it shows the title's start. */
++internal val CHIP_HEIGHT = 40.dp
++internal const val CHIP_MAX_WIDTH = 0.75f
++
++/** The dashed landing gap; [label] ("→ Subtask of X") for a nest, [indent] for a subtask list. Tag DROP_LINE. */
++@Composable
++internal fun LandingGap(label: String?, indent: Dp, modifier: Modifier = Modifier) {
++    val accent = MaterialTheme.colorScheme.primary
++    Box(modifier.padding(start = indent).testTag(TodayTags.DROP_LINE)) {
++        Box(
++            contentAlignment = Alignment.CenterStart,
++            modifier = Modifier
++                .matchParentSize()
++                .padding(horizontal = 8.dp, vertical = 3.dp)
++                .drawBehind {
++                    val r = CornerRadius(8.dp.toPx())
++                    drawRoundRect(accent.copy(alpha = 0.06f), cornerRadius = r)
++                    val w = 1.5.dp.toPx()
++                    drawRoundRect(
++                        accent,
++                        topLeft = Offset(w / 2, w / 2),
++                        size = Size(size.width - w, size.height - w),
++                        cornerRadius = r,
++                        style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
++                    )
++                },
++        ) {
++            if (label != null) {
++                Text(
++                    text = label,
++                    color = accent,
++                    fontSize = 12.sp,
++                    fontWeight = FontWeight.Medium,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    modifier = Modifier.padding(horizontal = 12.dp).testTag(TodayTags.DROP_CHIP),
++                )
++            }
++        }
++    }
++}
++
++/**
++ * Slides an item down by its share of the landing gap, at placement only: the list's layout (and so
++ * the drag's hit test on its layout info) keeps the item's place. An offset rather than a layer: a
++ * graphicsLayer here would add an empty node around the row in the semantics tree.
++ */
++internal fun Modifier.gapSlid(slide: GapSlide, key: Any): Modifier = offset { IntOffset(0, slide.shiftOf(key).roundToInt()) }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/Glyphs.kt b/android/app/src/main/java/dev/nacx/dayplan/today/Glyphs.kt
+index 56ee5c4..d363d84 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/Glyphs.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/Glyphs.kt
+@@ -63,12 +63,9 @@ object Glyphs {
+     /** The ▾ after the header's date: it unfolds the month grid (android-calendar). */
+     val Caret = glyph("caret", "M4 5.5 7 8.5l3-3")
+ 
+-    // android-polish (design-chosen.html): Today, a calendar with a dot; the Day/Week switch, calendar
+-    // pages with one filled cell (Day) or a filled week row (Week).
++    // android-polish (design-chosen.html): Today, a calendar with a dot.
+     private const val PAGE = "M3 3.2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM2 6h10M5 1.8v2.4M9 1.8v2.4"
+     val Today = glyph("today", PAGE, circle(7f, 9.2f, 0.7f), stroke = 1.5f)
+-    val DayView = glyph("day-view", PAGE, "M5.6 7.6h2.8v2.8H5.6z")
+-    val WeekView = glyph("week-view", PAGE, "M3.3 8h7.4v2.2H3.3z")
+     val BellOff = glyph("bell-off", "M3.6 9.6V6.6a3.4 3.4 0 0 1 5.6-2.6M10.4 6.6v3l1 1.1H4.6", "M5.9 12a1.2 1.2 0 0 0 2.2 0", "M2 2l10 10")
+     val Clock = glyph("clock", circle(7f, 7f, 5f), "M7 4.5V7l1.8 1.3")
+     val Bell = glyph("bell", "M3.6 9.6V6.6a3.4 3.4 0 0 1 6.8 0v3l1 1.1H2.6z", "M5.9 12a1.2 1.2 0 0 0 2.2 0")
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/PriorityLabels.kt b/android/app/src/main/java/dev/nacx/dayplan/today/PriorityLabels.kt
+new file mode 100644
+index 0000000..cac12a8
+--- /dev/null
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/PriorityLabels.kt
+@@ -0,0 +1,26 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package dev.nacx.dayplan.today
++
++import dev.nacx.dayplan.R
++
++/**
++ * Whether every full priority label fits its cell (android-ui-tweaks P-C): [widths] are the four
++ * full labels' measured widths and [cellPx] a cell's content width, both in px. When one doesn't fit,
++ * the scale shows the short forms ([priorityShort]), so a label never wraps or gets cut.
++ */
++internal fun labelsFit(widths: List<Float>, cellPx: Float): Boolean = widths.all { it <= cellPx }
++
++/** The short label of [p]: the full name ([priorityName]) except Medium, which shortens to "Med". */
++internal fun priorityShort(p: Priority): Int = if (p == Priority.MEDIUM) R.string.sheet_priority_medium_short else priorityName(p)
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt b/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt
+index bd58a80..4e1328f 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt
+@@ -75,6 +75,7 @@ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.input.ImeAction
+ import androidx.compose.ui.text.input.KeyboardCapitalization
+ import androidx.compose.ui.text.style.TextDecoration
++import androidx.compose.ui.layout.onSizeChanged
+ import androidx.compose.ui.unit.IntOffset
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+@@ -110,6 +111,11 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
+     val density = LocalDensity.current
+     val read = with(density) { READ_GAP.toPx() }
+     val above = with(density) { CARD_ABOVE.toPx() }
++    val clear = with(density) { CARD_CLEAR.toPx() }
++    drag.slide.gapPx = with(density) { GAP_HEIGHT.toPx() }
++    drag.thumbClear = with(density) { GAP_THUMB_CLEAR.toPx() }
++    // The landing gap's slide (as the list's): each new gap slides the subtasks from where they are.
++    LaunchedEffect(drag) { drag.slide.follow() }
+     val subtasks by rememberUpdatedState(ui.subtasks)
+     val onReorder by rememberUpdatedState(actions.reorder)
+     Box {
+@@ -120,7 +126,11 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
+                     modifier = Modifier
+                         .fillMaxWidth()
+                         .onGloballyPositioned { drag.bounds[s.id] = it.boundsInRoot() }
+-                        .graphicsLayer { alpha = if (lifted) LIFTED_ALPHA else 1f }
++                        // Inside the bounds above, so the hit test keeps the un-gapped place (android-ui-tweaks).
++                        .graphicsLayer {
++                            alpha = if (lifted) DIMMED_ALPHA else 1f
++                            translationY = drag.slide.shiftOf(s.id)
++                        }
+                         .pointerInput(s.id) {
+                             detectDragGesturesAfterLongPress(
+                                 onDragStart = { at ->
+@@ -170,34 +180,34 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
+             }
+             if (!ui.done) AddSubtaskLine(actions.add)
+         }
+-        // The landing line and the lifted card (android-polish's drag: the card floats CARD_ABOVE the
+-        // finger, the line sits between it and the finger, so neither the card nor the thumb covers it).
++        // The landing gap and the lifted chip (the list's drag): the chip floats above the gap, and the
++        // gap ends above the thumb, so neither the chip nor the thumb covers it.
+         val lifted = drag.id?.let { id -> ui.subtasks.firstOrNull { it.id == id } }
+         val origin = drag.origin
+         if (lifted != null && origin != null) {
+-            drag.lineY?.let { y ->
+-                Box(
++            val gapTop = drag.gapTop
++            if (gapTop != null) {
++                LandingGap(
++                    label = null,
++                    indent = 0.dp,
+                     modifier = Modifier
+-                        .offset { IntOffset(0, (y - origin.top).roundToInt()) }
++                        .offset { IntOffset(0, (gapTop - origin.top).roundToInt()) }
+                         .fillMaxWidth()
+-                        .padding(horizontal = 10.dp)
+-                        .height(2.dp)
+-                        .background(MaterialTheme.colorScheme.primary)
+-                        .testTag(TodayTags.DROP_LINE),
++                        .height(GAP_HEIGHT),
+                 )
+             }
+-            val h = drag.bounds[lifted.id]?.height ?: 0f
+-            Box(
++            var chipHeight by remember { mutableStateOf(0) }
++            LiftedChip(
++                title = lifted.title,
++                subtasks = 0,
+                 modifier = Modifier
+-                    .offset { IntOffset(0, (drag.finger - above - h - origin.top).roundToInt()) }
+-                    .fillMaxWidth()
+-                    .padding(horizontal = 8.dp)
+-                    .clip(RoundedCornerShape(10.dp))
+-                    .background(MaterialTheme.colorScheme.surface)
+-                    .testTag(TodayTags.DRAG_FLOAT),
+-            ) {
+-                Text(lifted.title, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp))
+-            }
++                    .offset {
++                        var bottom = drag.finger - above
++                        gapTop?.let { bottom = minOf(bottom, it - clear) }
++                        IntOffset(with(density) { 8.dp.roundToPx() }, (bottom - chipHeight - origin.top).roundToInt())
++                    }
++                    .onSizeChanged { chipHeight = it.height },
++            )
+         }
+     }
+ }
+@@ -367,42 +377,81 @@ private class SubtaskDrag {
+     var finger by mutableFloatStateOf(0f)
+         private set
+ 
++    /** The subtask the landing gap opens under (null: before the first); null too when a drop would change nothing. */
++    var gapAfter by mutableStateOf<String?>(null)
++        private set
++
++    /** Where the drawn gap's top is (root y), or null with no landing. */
++    var gapTop by mutableStateOf<Float?>(null)
++        private set
++
++    /** The gap's slide; the rows read slide.shiftOf(id) inside their graphicsLayer. */
++    val slide = GapSlide()
++
++    /** How far the gap's bottom stays above the finger (GAP_THUMB_CLEAR, px), set by the card. */
++    var thumbClear = 0f
++
+     /** The card's top-left in root coordinates, to place the floating layers (the first row's). */
+     val origin: Rect? get() = bounds.values.minByOrNull { it.top }
+ 
+-    /** Where the landing line is drawn (root y), or null when the read point is outside the list. */
+-    var lineY by mutableStateOf<Float?>(null)
+-        private set
+     private var landing: Pair<String?, String?>? = null
+ 
+     fun start(id: String, at: Float) {
+         this.id = id
+         finger = at
+-        lineY = null
+-        landing = null
++        clearLanding()
++        slide.clear()
+     }
+ 
+-    /** The finger moved by [dy]: the gap under the read point among the other subtasks ([order]). */
++    /**
++     * The finger moved by [dy]: reads the gap among the other subtasks ([order]) at the probe [read]
++     * above the finger with the list's snap rule (never a nest), and keeps the first candidate whose
++     * drawn gap clears the thumb and that would move the subtask (android-ui-tweaks AC-9).
++     */
+     fun move(dy: Float, read: Float, order: List<String>) {
+         val lifted = id ?: return
+         finger += dy
+         val y = finger - read
+-        val others = order.filter { it != lifted }.mapNotNull { o -> bounds[o]?.let { o to it } }
+-        val first = others.firstOrNull()?.second ?: return
++        val shown = order.mapNotNull { o -> bounds[o]?.let { o to it } }
++        val others = shown.filter { it.first != lifted }
++        val first = others.firstOrNull()?.second ?: return clearLanding()
+         val last = others.last().second
+         // Outside the subtasks (beyond half a row): no landing, and a release changes nothing.
+-        if (y < first.top - first.height / 2 || y > last.bottom + last.height / 2) {
+-            lineY = null
+-            landing = null
++        if (y < first.top - first.height / 2 || y > last.bottom + last.height / 2) return clearLanding()
++        val items = shown.map { (o, b) -> SnapItem(o, b.top.roundToInt(), b.height.roundToInt(), nestZone = false) }
++        val gapItems = shown.map { (o, b) -> GapItem(o, b.top.roundToInt(), b.height.roundToInt()) }
++        val block = setOf<Any>(lifted)
++        val here = order.indexOf(lifted)
++        for (r in snapTargetAt(items, setOf(lifted), y, 0f, 1f)) {
++            if (r !is SnapRead.RowEdge || r.edge == Edge.CHILD) continue
++            val k = order.indexOf(r.rowId)
++            val a: String?
++            val b: String?
++            if (r.edge == Edge.BOTTOM) {
++                a = r.rowId
++                b = order.drop(k + 1).firstOrNull { it != lifted }
++            } else {
++                a = order.take(k).lastOrNull { it != lifted }
++                b = r.rowId
++            }
++            // Next to its own place: a release would change nothing, so no gap shows there.
++            if (order.getOrNull(here - 1) == a && order.getOrNull(here + 1) == b) continue
++            val spot = gapSpot(gapItems, block, r.rowId, if (r.edge == Edge.BOTTOM) LineEdge.BOTTOM else LineEdge.TOP) ?: continue
++            if (spot.top + slide.gapPx > finger - thumbClear) continue
++            landing = a to b
++            gapAfter = spot.after as String?
++            gapTop = spot.top.toFloat()
++            slide.retarget(gapShift(order, spot.after, block))
+             return
+         }
+-        val i = others.indexOfFirst { (_, b) -> y < b.center.y }.let { if (it < 0) others.size else it }
+-        val a = others.getOrNull(i - 1)
+-        val b = others.getOrNull(i)
+-        lineY = a?.second?.bottom ?: b?.second?.top
+-        val here = order.indexOf(lifted)
+-        val same = order.getOrNull(here - 1) == a?.first && order.getOrNull(here + 1) == b?.first
+-        landing = if (same) null else a?.first to b?.first
++        clearLanding()
++    }
++
++    private fun clearLanding() {
++        landing = null
++        gapAfter = null
++        gapTop = null
++        slide.retarget(emptySet())
+     }
+ 
+     /** Ends the drag: the move to make (the subtask, above, below), or null for none. */
+@@ -415,14 +464,12 @@ private class SubtaskDrag {
+ 
+     fun cancel() {
+         id = null
+-        lineY = null
+-        landing = null
++        clearLanding()
++        // The drop lays the subtasks out anew: they don't slide back from the gap.
++        slide.clear()
+     }
+ }
+ 
+-/** A lifted subtask's source row dims while its card floats (Today's drag). */
+-private const val LIFTED_ALPHA = 0.35f
+-
+ private fun statusLabel(status: Status): Int = when (status) {
+     Status.TODO -> R.string.status_todo
+     Status.DOING -> R.string.status_doing
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TaskControls.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TaskControls.kt
+index 3131e6c..4dfc42a 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TaskControls.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TaskControls.kt
+@@ -14,6 +14,15 @@
+ package dev.nacx.dayplan.today
+ 
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.platform.LocalWindowInfo
++import androidx.compose.ui.text.rememberTextMeasurer
++import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+@@ -33,9 +42,6 @@ import androidx.compose.foundation.text.KeyboardActions
+ import androidx.compose.foundation.text.KeyboardOptions
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.SegmentedButton
+-import androidx.compose.material3.SegmentedButtonDefaults
+-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+@@ -207,36 +213,72 @@ internal fun NoteField(status: Status, current: String, onSet: (String) -> Unit)
+     }
+ }
+ 
+-/** None, Low, Medium, High as a segmented control, the current one selected. */
++/**
++ * None, Low, Medium, High as a scale of four dots across the card (android-ui-tweaks P-C), each with
++ * its label under it and the current one selected. Every label stays one line: when one full word
++ * doesn't fit its cell (a large font or display size), the scale shows the short forms; TalkBack
++ * always reads the full name.
++ */
+ @Composable
+ internal fun PriorityChoice(current: Priority, onPriority: (Priority) -> Unit) {
+     val all = Priority.entries
+-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
++    val density = LocalDensity.current
++    val measurer = rememberTextMeasurer()
++    val style = TextStyle(fontSize = PRIORITY_LABEL_SIZE, fontWeight = FontWeight.Medium)
++    // A cell's label width, from the window (the detail's page and card insets are fixed).
++    val window = LocalWindowInfo.current.containerSize.width
++    val insets = PAGE_INSET * 2 + PRIORITY_INSET * 2 + PRIORITY_LABEL_PAD * 8
++    val cellPx = (window - with(density) { insets.toPx() }) / 4f
++    val names = all.map { stringResource(priorityName(it)) }
++    val shorts = all.map { stringResource(priorityShort(it)) }
++    val full = labelsFit(names.map { measurer.measure(it, style).size.width.toFloat() }, cellPx)
++    val accent = MaterialTheme.colorScheme.primary
++    Row(Modifier.fillMaxWidth().padding(horizontal = PRIORITY_INSET).selectableGroup()) {
+         all.forEachIndexed { i, p ->
+-            SegmentedButton(
+-                selected = current == p,
+-                onClick = { onPriority(p) },
+-                shape = SegmentedButtonDefaults.itemShape(i, all.size),
+-                colors = SegmentedButtonDefaults.colors(
+-                    activeContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+-                    activeContentColor = MaterialTheme.colorScheme.onSurface,
+-                    activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+-                    inactiveContainerColor = MaterialTheme.colorScheme.surface,
+-                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+-                    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+-                ),
+-                icon = {},
+-                modifier = Modifier.testTag(TodayTags.sheetPriority(p)),
++            val selected = current == p
++            Column(
++                horizontalAlignment = Alignment.CenterHorizontally,
++                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
++                modifier = Modifier
++                    .weight(1f)
++                    .defaultMinSize(minHeight = 56.dp)
++                    .clip(RoundedCornerShape(10.dp))
++                    .background(if (selected) accent.copy(alpha = 0.10f) else Color.Transparent)
++                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onPriority(p) })
++                    .semantics { contentDescription = names[i] }
++                    .testTag(TodayTags.sheetPriority(p))
++                    .padding(horizontal = PRIORITY_LABEL_PAD, vertical = 8.dp),
+             ) {
+-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+-                    PriorityDot(p)
+-                    Text(stringResource(priorityName(p)), fontSize = 13.sp)
+-                }
++                Box(
++                    contentAlignment = Alignment.Center,
++                    modifier = Modifier
++                        .size(20.dp)
++                        .then(if (selected) Modifier.border(1.5.dp, accent, CircleShape) else Modifier),
++                ) { PriorityDot(p, 12.dp) }
++                Text(
++                    text = if (full) names[i] else shorts[i],
++                    style = style,
++                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
++                    textAlign = TextAlign.Center,
++                    maxLines = 1,
++                    // The whole cell: its text layout reports its true width (a narrower box would read as overflow).
++                    modifier = Modifier.fillMaxWidth(),
++                )
+             }
+         }
+     }
+ }
+ 
++/** The priority scale's inset inside its card, and each label's side padding inside its cell. */
++private val PRIORITY_INSET = 4.dp
++private val PRIORITY_LABEL_PAD = 2.dp
++
++/** The task detail page's side padding (TaskDetail's scrolling column). */
++private val PAGE_INSET = 16.dp
++
++/** The priority labels' size. */
++private val PRIORITY_LABEL_SIZE = 13.sp
++
+ /** The most characters a status note takes (the core's limit). */
+ internal const val MAX_NOTE = 200
+ 
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+index 278ef57..eeac85a 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+@@ -14,6 +14,12 @@
+ 
+ package dev.nacx.dayplan.today
+ 
++import androidx.compose.animation.core.animateDpAsState
++import androidx.compose.animation.core.snap
++import androidx.compose.ui.draw.shadow
++import androidx.compose.ui.semantics.clearAndSetSemantics
++import androidx.compose.ui.unit.IntOffset
++import androidx.compose.foundation.layout.offset
+ import androidx.compose.animation.core.Animatable
+ import androidx.compose.runtime.SideEffect
+ import android.animation.ValueAnimator
+@@ -103,6 +109,7 @@ import androidx.compose.ui.semantics.stateDescription
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextDecoration
+ import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import androidx.lifecycle.Lifecycle
+@@ -165,6 +172,7 @@ object TodayTags {
+     const val LANDING = "landing"
+     const val DRAG_CARD_MORE = "drag-more"
+     const val DROP_HEAD = "drop-head"
++    const val WEEK_TODAY_BADGE = "week-today-badge"
+     const val SWIPE_DONE = "swipe-done"
+     const val SWIPE_DELETE = "swipe-delete"
+ 
+@@ -738,61 +746,71 @@ private fun DateRow(date: @Composable () -> Unit, controls: @Composable () -> Un
+ }
+ 
+ /**
+- * The Day/Week switch (android-polish): two 48 dp segments with calendar-page glyphs (one filled
+- * cell, a filled week row) in a hairline box; the selected one ringed in accent with an accent glyph.
+- * Two selectable tabs for TalkBack ("Day view" / "Week view"); no animation, so nothing to snap.
++ * The Day/Week switch (android-ui-tweaks W-E): a sliding pill with the letters D and W, a raised
++ * thumb under the selected one. Two 48 dp selectable tabs for TalkBack ("Day view" / "Week view");
++ * the letters themselves aren't read. The thumb slides, or jumps when animations are off.
+  */
+ @Composable
+ private fun ViewSwitch(week: Boolean, onShow: (ViewMode) -> Unit) {
+-    val box = MaterialTheme.colorScheme.outlineVariant
+-    Row(
++    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
++    val animate = ValueAnimator.areAnimatorsEnabled()
++    val thumbX by animateDpAsState(if (week) SWITCH_SEGMENT else 0.dp, if (animate) tween(SWITCH_SLIDE_MS) else snap(), label = "view-thumb")
++    Box(
+         modifier = Modifier
+             .selectableGroup()
+             .drawBehind {
+-                val inset = Offset(2.dp.toPx(), 7.dp.toPx())
++                val inset = Offset(SWITCH_INSET_X.toPx(), (size.height - SWITCH_TRACK.toPx()) / 2)
+                 drawRoundRect(
+-                    color = box,
++                    color = track,
+                     topLeft = inset,
+-                    size = Size(size.width - 2 * inset.x, size.height - 2 * inset.y),
+-                    cornerRadius = CornerRadius(10.dp.toPx()),
+-                    style = Stroke(1.dp.toPx()),
++                    size = Size(size.width - 2 * inset.x, SWITCH_TRACK.toPx()),
++                    cornerRadius = CornerRadius(SWITCH_TRACK.toPx() / 2),
+                 )
+             },
+     ) {
+-        ViewSegment(Glyphs.DayView, stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) { onShow(ViewMode.DAY) }
+-        ViewSegment(Glyphs.WeekView, stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) { onShow(ViewMode.WEEK) }
++        // The thumb: one segment wide inside the track, 2 dp in from its edges.
++        Box(
++            Modifier
++                .offset { IntOffset((thumbX + SWITCH_INSET_X + 2.dp).roundToPx(), ((SWITCH_SEGMENT - SWITCH_TRACK) / 2 + 2.dp).roundToPx()) }
++                .size(SWITCH_SEGMENT - SWITCH_INSET_X - 4.dp, SWITCH_TRACK - 4.dp)
++                .shadow(1.dp, CircleShape)
++                .background(MaterialTheme.colorScheme.surface, CircleShape),
++        )
++        Row {
++            ViewSegment(stringResource(R.string.view_day_letter), stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) { onShow(ViewMode.DAY) }
++            ViewSegment(stringResource(R.string.view_week_letter), stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) { onShow(ViewMode.WEEK) }
++        }
+     }
+ }
+ 
+-/** One segment of [ViewSwitch]. */
++/** One segment of [ViewSwitch]: its letter, named [label] to TalkBack. */
+ @Composable
+-private fun ViewSegment(glyph: ImageVector, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+-    val accent = MaterialTheme.colorScheme.primary
++private fun ViewSegment(letter: String, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+     Box(
+         contentAlignment = Alignment.Center,
+         modifier = Modifier
+-            .size(48.dp)
+-            .drawBehind {
+-                if (selected) {
+-                    val inset = Offset(2.dp.toPx(), 7.dp.toPx())
+-                    drawRoundRect(
+-                        color = accent,
+-                        topLeft = inset,
+-                        size = Size(size.width - 2 * inset.x, size.height - 2 * inset.y),
+-                        cornerRadius = CornerRadius(10.dp.toPx()),
+-                        style = Stroke(1.5.dp.toPx()),
+-                    )
+-                }
+-            }
+-            .clip(RoundedCornerShape(10.dp))
++            .size(SWITCH_SEGMENT)
++            .clip(CircleShape)
+             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+             .semantics { contentDescription = label }
+             .testTag(tag),
+     ) {
+-        Icon(glyph, contentDescription = null, tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
++        Text(
++            text = letter,
++            fontSize = 14.sp,
++            fontWeight = FontWeight.Medium,
++            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
++            modifier = Modifier.clearAndSetSemantics {},
++        )
+     }
+ }
+ 
++/** The switch's segments (touch targets), its track's height and side inset, and the thumb's slide. */
++private val SWITCH_SEGMENT = 48.dp
++private val SWITCH_TRACK = 32.dp
++private val SWITCH_INSET_X = 4.dp
++private const val SWITCH_SLIDE_MS = 160
++
+ /** The Today control (android-polish H-B): a 48 dp calendar-with-dot button, "Go to today". */
+ @Composable
+ private fun TodayButton(onClick: () -> Unit) {
+@@ -851,7 +869,8 @@ private fun TaskList(
+     val density = LocalDensity.current
+     drag.inset = with(density) { LIST_INSET.toPx() }
+     drag.readGap = with(density) { READ_GAP.toPx() }
+-    drag.lineExtent = with(density) { LINE_DOT_REACH.toPx() }
++    drag.gapPx = with(density) { GAP_HEIGHT.toPx() }
++    drag.thumbClear = with(density) { GAP_THUMB_CLEAR.toPx() }
+     val gridSlack = with(density) { GRID_SLACK.toPx() }
+     val haptics = LocalHapticFeedback.current
+     val current by rememberUpdatedState(rows)
+@@ -942,6 +961,8 @@ private fun TaskList(
+             EditTiming.composed()
+         }
+     }
++    // The landing gap's slide (android-ui-tweaks D-C): each new gap slides the rows from where they are.
++    LaunchedEffect(drag) { drag.slide.follow() }
+     val lifted = drag.lifted
+     // Autoscroll while the finger is near the list's top or bottom edge.
+     LaunchedEffect(lifted?.taskId) {
+@@ -966,7 +987,7 @@ private fun TaskList(
+             itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
+                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                 val swiping = swipe.rowId == row.id
+-                Box {
++                Box(Modifier.gapSlid(drag.slide, row.id)) {
+                     if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
+                     TaskRow(
+                         row, onToggleCollapsed, actions, onOpen,
+@@ -981,10 +1002,10 @@ private fun TaskList(
+             if (omitted > 0) {
+                 item(key = "omitted") {
+                     Text(
++                        modifier = Modifier.gapSlid(drag.slide, "omitted").padding(horizontal = 14.dp, vertical = 14.dp),
+                         text = pluralStringResource(R.plurals.more_tasks, omitted, omitted),
+                         style = MaterialTheme.typography.bodyMedium,
+                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                     )
+                 }
+             }
+@@ -1235,9 +1256,9 @@ internal fun StatusCheck(status: Status) {
+ }
+ 
+ @Composable
+-internal fun PriorityDot(priority: Priority) {
++internal fun PriorityDot(priority: Priority, size: Dp = 9.dp) {
+     val extras = MaterialTheme.extras
+-    val dot = Modifier.size(9.dp)
++    val dot = Modifier.size(size)
+     when (priority) {
+         Priority.NONE -> Box(dot.border(1.5.dp, extras.faint.copy(alpha = 0.55f), CircleShape))
+         Priority.LOW -> Box(dot.clip(CircleShape).background(extras.priorityLow))
+@@ -1340,31 +1361,9 @@ internal val LIST_INSET = 12.dp
+ internal val AUTOSCROLL_EDGE = 48.dp
+ internal val AUTOSCROLL_MAX = 14.dp
+ 
+-/**
+- * The drag's landing (android-polish D-A): the target is read this far above the finger, so its
+- * indicator (line and dot included) ends above the 48 dp thumb zone with ≥ 4 dp to spare.
+- */
+-internal val READ_GAP = 32.dp
+-
+-/** The lifted card's bottom sits this far above the finger, and this far above the indicator's top. */
+-internal val CARD_ABOVE = 40.dp
+-internal val CARD_CLEAR = 6.dp
+-
+-/** Where the card goes when there's no room above: this far below the finger. */
+-internal val CARD_FLIP = 30.dp
+-
+-/** How long the card glides from the row to its place above the finger. */
+-internal const val CARD_GLIDE_MS = 140
+-
+ /** How far below the month grid the probe still reads a cell. */
+ internal val GRID_SLACK = 24.dp
+ 
+-/** How far the insertion line's dot reaches below the line (its 8 dp dot is centred on it). */
+-internal val LINE_DOT_REACH = 4.dp
+-
+-/** A lifted block's rows in the list (option B: the source dims while its copy floats). */
+-private const val DIMMED_ALPHA = 0.35f
+-
+ /** A day change slides the list this far (dp) and back (option A). */
+ private const val SLIDE_DP = 48
+ 
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt b/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt
+index 8bb8386..26dae6f 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/WeekAgenda.kt
+@@ -14,6 +14,8 @@
+ 
+ package dev.nacx.dayplan.today
+ 
++import androidx.compose.ui.text.style.LineHeightStyle
++import androidx.compose.material3.LocalTextStyle
+ import androidx.compose.foundation.border
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+@@ -151,7 +153,8 @@ internal fun WeekAgenda(
+     val drag = remember(listState) { DragState(listState) }
+     drag.inset = with(density) { LIST_INSET.toPx() }
+     drag.readGap = with(density) { READ_GAP.toPx() }
+-    drag.lineExtent = with(density) { LINE_DOT_REACH.toPx() }
++    drag.gapPx = with(density) { GAP_HEIGHT.toPx() }
++    drag.thumbClear = with(density) { GAP_THUMB_CLEAR.toPx() }
+     val gridSlack = with(density) { GRID_SLACK.toPx() }
+     /** Publishes the drag's landing for the header (an equal value doesn't recompose it). */
+     fun publishLanding() {
+@@ -237,6 +240,8 @@ internal fun WeekAgenda(
+             EditTiming.composed()
+         }
+     }
++    // The landing gap's slide (android-ui-tweaks D-C): each new gap slides the rows from where they are.
++    LaunchedEffect(drag) { drag.slide.follow() }
+     val lifted = drag.lifted
+     // Autoscroll while the finger is near the list's top or bottom edge: any day of the week can be reached.
+     LaunchedEffect(lifted?.taskId) {
+@@ -260,11 +265,13 @@ internal fun WeekAgenda(
+             modifier = Modifier.testTag(TodayTags.LIST).padding(horizontal = LIST_INSET),
+         ) {
+             for (s in sections) {
+-                item(key = "h:${s.day}", contentType = WeekItem.HEADING) { DayHeading(s, locale, drop = drag.endOfDay && drag.targetDay == s.day) }
++                item(key = "h:${s.day}", contentType = WeekItem.HEADING) {
++                    Box(Modifier.gapSlid(drag.slide, "h:${s.day}")) { DayHeading(s, locale, drop = drag.endOfDay && drag.targetDay == s.day) }
++                }
+                 s.rows.forEachIndexed { i, row ->
+                     item(key = weekRowKey(s.day, row.id), contentType = row.depth) {
+                         val swiping = swipe.rowId == weekRowKey(s.day, row.id)
+-                        Box(Modifier.cardPart(top = i == 0, bottom = false)) {
++                        Box(Modifier.gapSlid(drag.slide, weekRowKey(s.day, row.id)).cardPart(top = i == 0, bottom = false)) {
+                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                             Box(Modifier.padding(top = if (i > 0) 1.dp else 0.dp)) {
+                                 if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
+@@ -283,6 +290,7 @@ internal fun WeekAgenda(
+                     }
+                 }
+                 item(key = "a:${s.day}", contentType = WeekItem.ADD) {
++                    Box(Modifier.gapSlid(drag.slide, "a:${s.day}")) {
+                     AddRow(
+                         day = s.day,
+                         short = s.day.dayOfWeek.getDisplayName(DateStyle.SHORT, locale),
+@@ -292,6 +300,7 @@ internal fun WeekAgenda(
+                         onClose = { if (adding == s.day.toString()) adding = null },
+                         onAdd = { title -> currentActions.addTo(title, s.day) },
+                     )
++                    }
+                 }
+             }
+         }
+@@ -353,12 +362,20 @@ private fun DayHeading(s: DaySection, locale: java.util.Locale, drop: Boolean =
+         )
+         if (s.today) {
+             Spacer(Modifier.width(8.dp))
++            // The Today pill (android-ui-tweaks T-11): fully rounded, with its own line height so it
++            // never makes today's heading taller than another day's.
+             Text(
+                 stringResource(R.string.today),
+-                fontSize = 12.sp,
++                fontSize = 11.sp,
+                 fontWeight = FontWeight.Medium,
++                lineHeight = 14.sp,
++                style = LocalTextStyle.current.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)),
+                 color = MaterialTheme.colorScheme.onPrimary,
+-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 8.dp, vertical = 2.dp),
++                modifier = Modifier
++                    .clip(RoundedCornerShape(50))
++                    .background(MaterialTheme.extras.pillFill)
++                    .testTag(TodayTags.WEEK_TODAY_BADGE)
++                    .padding(horizontal = 7.dp, vertical = 3.dp),
+             )
+         }
+         Spacer(Modifier.weight(1f))
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/ui/theme/Color.kt b/android/app/src/main/java/dev/nacx/dayplan/ui/theme/Color.kt
+index 26b308d..c308d46 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/ui/theme/Color.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/ui/theme/Color.kt
+@@ -79,6 +79,8 @@ data class DayplanColors(
+     /** A row swiped right for Done: its layer, and the icon and label on it (phone only; ≥ 4.5:1 in both themes). */
+     val swipeDone: Color = syncOk,
+     val onSwipeDone: Color = Color.White,
++    /** The Week heading's "Today" pill behind onPrimary text (≥ 4.5:1 in both themes). */
++    val pillFill: Color = doneCheck,
+ )
+ 
+ /** The light extra colors (tokens.css `:root`). */
+@@ -96,6 +98,8 @@ val LightExtras = DayplanColors(
+     // --sync-ok darkened so white text reads at 5.05:1 (white on --sync-ok is 3.97:1).
+     swipeDone = Color(0xFF2E7D4F),
+     onSwipeDone = Color(0xFFFFFFFF),
++    // A deeper accent so white text reads at 5.2:1 (white on primary is 3.47:1).
++    pillFill = Color(0xFFC2410C),
+ )
+ 
+ /** The dark extra colors (tokens.css `[data-theme="dark"]`). */
+@@ -113,4 +117,6 @@ val DarkExtras = DayplanColors(
+     // Dark text on --sync-ok: 8.37:1.
+     swipeDone = Color(0xFF6CC08B),
+     onSwipeDone = Color(0xFF141416),
++    // The dark primary (dark onPrimary on it: 7.1:1).
++    pillFill = Color(0xFFFF7A45),
+ )
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index 3031c05..cfc63ee 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -48,6 +48,8 @@
+     <string name="view_week">Week</string>
+     <string name="view_day_a11y">Day view</string>
+     <string name="view_week_a11y">Week view</string>
++    <string name="view_day_letter">D</string>
++    <string name="view_week_letter">W</string>
+     <string name="previous_week">Previous week</string>
+     <string name="next_week">Next week</string>
+     <string name="previous_month">Previous month</string>
+@@ -159,6 +161,7 @@
+     <string name="sheet_priority_none">None</string>
+     <string name="sheet_priority_low">Low</string>
+     <string name="sheet_priority_medium">Medium</string>
++    <string name="sheet_priority_medium_short">Med</string>
+     <string name="sheet_priority_high">High</string>
+     <string name="sheet_delete">Delete</string>
+     <string name="note_blocked">What is it blocked on?</string>
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/today/GapTest.kt b/android/app/src/test/java/dev/nacx/dayplan/today/GapTest.kt
+new file mode 100644
+index 0000000..c6aea22
+--- /dev/null
++++ b/android/app/src/test/java/dev/nacx/dayplan/today/GapTest.kt
+@@ -0,0 +1,89 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package dev.nacx.dayplan.today
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++/** Where the landing gap is drawn for each drop line (android-ui-tweaks D-C), which the drag's guard checks. */
++class GapTest {
++    // P (with subtasks s1, s2), Q, R: 50 px rows from 0.
++    private val items = listOf(
++        GapItem("P", 0, 50),
++        GapItem("s1", 50, 50, sub = true),
++        GapItem("s2", 100, 50, sub = true),
++        GapItem("Q", 150, 50),
++        GapItem("R", 200, 50),
++    )
++
++    @Test
++    fun bottomOpensUnderTheRow() {
++        assertEquals(GapSpot("Q", 200), gapSpot(items, emptySet(), "Q", LineEdge.BOTTOM))
++    }
++
++    @Test
++    fun topOpensUnderThePreviousRowOrFirst() {
++        assertEquals(GapSpot("s2", 150), gapSpot(items, emptySet(), "Q", LineEdge.TOP))
++        assertEquals("the first gap", GapSpot(null, 0), gapSpot(items, emptySet(), "P", LineEdge.TOP))
++        assertEquals("P lifted: the first gap is before s1", GapSpot(null, 50), gapSpot(items, setOf("P"), "s1", LineEdge.TOP))
++    }
++
++    @Test
++    fun aNestUnderAnExpandedParentOpensAfterItsLastSubtask() {
++        // The read edge is P's bottom (50), but the task lands as P's last subtask: the gap is under s2.
++        assertEquals(GapSpot("s2", 150), gapSpot(items, emptySet(), "P", LineEdge.CHILD))
++        assertEquals("a parent with no shown subtasks", GapSpot("Q", 200), gapSpot(items, emptySet(), "Q", LineEdge.CHILD))
++        assertEquals("the lifted last subtask is skipped", GapSpot("s1", 100), gapSpot(items, setOf("s2"), "P", LineEdge.CHILD))
++    }
++
++    @Test
++    fun afterABlockOpensAfterItsLastSubtask() {
++        assertEquals(GapSpot("s2", 150), gapSpot(items, emptySet(), "P", LineEdge.AFTER))
++    }
++
++    @Test
++    fun aRowNotShownHasNoGap() {
++        assertNull(gapSpot(items, emptySet(), "Z", LineEdge.BOTTOM))
++    }
++
++    @Test
++    fun theEndOfADayOpensUnderItsLastRowOrHeading() {
++        val week = listOf(
++            GapItem("h:2026-12-22", 0, 40),
++            GapItem("r:2026-12-22/a", 40, 50),
++            GapItem("r:2026-12-22/b", 90, 50),
++            GapItem("a:2026-12-22", 140, 40),
++            GapItem("h:2026-12-23", 180, 40),
++            GapItem("a:2026-12-23", 220, 40),
++        )
++        val day22: (GapItem) -> Boolean = { weekRowId(it.key) != null && weekItemDay(it.key).toString() == "2026-12-22" }
++        assertEquals(GapSpot("r:2026-12-22/b", 140), gapAfterRun(week, emptySet(), 0, day22))
++        assertEquals("its last row lifted", GapSpot("r:2026-12-22/a", 90), gapAfterRun(week, setOf("r:2026-12-22/b"), 0, day22))
++        val day23: (GapItem) -> Boolean = { weekRowId(it.key) != null && weekItemDay(it.key).toString() == "2026-12-23" }
++        assertEquals("an empty day: under its heading", GapSpot("h:2026-12-23", 220), gapAfterRun(week, emptySet(), 4, day23))
++    }
++
++    @Test
++    fun clearPutsEveryRowBackAtOnce() {
++        val s = GapSlide().also { it.gapPx = 36f }
++        s.retarget(setOf("Q"))
++        kotlinx.coroutines.runBlocking { s.run() }
++        assertEquals(36f, s.shiftOf("Q"), 0.01f)
++        s.clear()
++        assertEquals(0f, s.shiftOf("Q"), 0.01f)
++        s.retarget(setOf("Q"))
++        assertEquals("a retarget after a clear starts from 0", 0f, s.shiftOf("Q"), 0.01f)
++    }
++}
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/today/UiTweaksAcceptanceTest.kt b/android/app/src/test/java/dev/nacx/dayplan/today/UiTweaksAcceptanceTest.kt
+new file mode 100644
+index 0000000..2514e78
+--- /dev/null
++++ b/android/app/src/test/java/dev/nacx/dayplan/today/UiTweaksAcceptanceTest.kt
+@@ -0,0 +1,165 @@
++// Copyright 2026 Ignasi Barrera
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package dev.nacx.dayplan.today
++
++import dev.nacx.dayplan.R
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withTimeout
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * The pure parts of android-ui-tweaks (README: test/acceptance/android-ui-tweaks), against the
++ * contracts of design.md "Interfaces & contracts": the priority labels' fit (`labelsFit`,
++ * `priorityShort`), which rows slide down while the landing gap is open (`gapShift`) and the gap's
++ * slide (`GapSlide`). On the JVM, animators report themselves off (android.jar's default values),
++ * so `GapSlide.run()` snaps to the end of the slide, as it does with animations off on a device.
++ */
++class UiTweaksAcceptanceTest {
++    // ---- Priority labels ----
++
++    // AC-1: when every full label fits its cell's content width (an equal width included), the
++    // scale shows the full words.
++    @Test
++    fun ac1_fullWordsWhenEveryLabelFits() {
++        assertTrue("labels narrower than the cell", labelsFit(listOf(40f, 30f, 90f, 45f), 100f))
++        assertTrue("the widest label exactly as wide as the cell", labelsFit(listOf(40f, 30f, 100f, 45f), 100f))
++    }
++
++    // AC-2: when one full label is wider than the cell (by any amount), the full words don't fit,
++    // so the scale switches to the short forms instead of wrapping or cutting a label.
++    @Test
++    fun ac2_shortFormsWhenOneLabelDoesntFit() {
++        assertFalse("Medium 0.5 px wider than the cell", labelsFit(listOf(40f, 30f, 100.5f, 45f), 100f))
++        assertFalse("every label wider than the cell", labelsFit(listOf(120f, 110f, 180f, 130f), 100f))
++        assertFalse("only the last label too wide", labelsFit(listOf(40f, 30f, 90f, 101f), 100f))
++    }
++
++    // AC-2: the short forms: only Medium has one ("Med", its own string); None, Low and High keep
++    // their full name, so the spoken name and the full label stay priorityName(p).
++    @Test
++    fun ac2_onlyMediumHasAShortForm() {
++        assertEquals("Medium's short form", R.string.sheet_priority_medium_short, priorityShort(Priority.MEDIUM))
++        assertNotEquals("Medium's short form is its full name", priorityName(Priority.MEDIUM), priorityShort(Priority.MEDIUM))
++        for (p in listOf(Priority.NONE, Priority.LOW, Priority.HIGH)) {
++            assertEquals("$p's short form", priorityName(p), priorityShort(p))
++        }
++    }
++
++    // ---- The landing gap: which rows slide ----
++
++    // AC-8: with the gap after B in A, B, C, D, E (E lifted), every shown item after B slides down
++    // and A, B stay; the gap after the last item moves nothing.
++    @Test
++    fun ac8_theRowsAfterTheGapSlide() {
++        val order = listOf<Any>("A", "B", "C", "D", "E")
++        assertEquals(setOf<Any>("C", "D", "E"), gapShift(order, "B", setOf("E")))
++        assertEquals("a gap after the last item", emptySet<Any>(), gapShift(order, "E", emptySet()))
++        assertEquals("a gap after the first item", setOf<Any>("B", "C", "D", "E"), gapShift(order, "A", emptySet()))
++    }
++
++    // AC-8: the lifted block's dimmed rows keep their layout space, so when they sit after the gap
++    // they slide with the rest (D and its subtask E lifted, the gap after A).
++    @Test
++    fun ac8_theLiftedBlockAfterTheGapSlidesToo() {
++        val order = listOf<Any>("A", "B", "C", "D", "E")
++        assertEquals(setOf<Any>("B", "C", "D", "E"), gapShift(order, "A", setOf("D", "E")))
++    }
++
++    // AC-8: a lifted block before the gap stays where it is (A lifted, the gap after C).
++    @Test
++    fun ac8_theLiftedBlockBeforeTheGapStays() {
++        val order = listOf<Any>("A", "B", "C", "D")
++        assertEquals(setOf<Any>("D"), gapShift(order, "C", setOf("A")))
++    }
++
++    // AC-8: with after = null the gap opens before the first item that isn't lifted: that item and
++    // every one after it slide; a lifted first item (above the gap) stays.
++    @Test
++    fun ac8_theFirstGap() {
++        val order = listOf<Any>("A", "B", "C")
++        assertEquals("nothing lifted in the list", setOf<Any>("A", "B", "C"), gapShift(order, null, emptySet()))
++        assertEquals("A lifted: the gap opens before B", setOf<Any>("B", "C"), gapShift(order, null, setOf("A")))
++    }
++
++    // AC-8: keys of any type (Day's ids, Week's "h:"/"r:" keys) are compared by equality.
++    @Test
++    fun ac8_weekKeysWork() {
++        val order = listOf<Any>("h:2026-12-21", "r:2026-12-21/m", "h:2026-12-22", "r:2026-12-22/p", "r:2026-12-22/q")
++        assertEquals(setOf<Any>("r:2026-12-22/q"), gapShift(order, "r:2026-12-22/p", setOf("r:2026-12-21/m")))
++    }
++
++    // ---- The landing gap: the slide ----
++
++    private fun slide(): GapSlide = GapSlide().also { it.gapPx = 36f }
++
++    /** Runs the slide to its end (animators are off on the JVM: it snaps). */
++    private fun GapSlide.finish() = runBlocking { withTimeout(2_000) { run() } }
++
++    // AC-8: a retarget bumps the generation (the lists' LaunchedEffect key); once run, the shifted
++    // rows are one gap down and every other key (unknown ones included) is at 0.
++    @Test
++    fun ac8_theGapOpens() {
++        val s = slide()
++        assertEquals("a key before any retarget", 0f, s.shiftOf("A"), 0f)
++        val g0 = s.generation
++        s.retarget(setOf("C", "D"))
++        assertTrue("the generation didn't change on a retarget", s.generation != g0)
++        s.finish()
++        assertEquals(36f, s.shiftOf("C"), 0.01f)
++        assertEquals(36f, s.shiftOf("D"), 0.01f)
++        assertEquals(0f, s.shiftOf("B"), 0.01f)
++        assertEquals("an unknown key", 0f, s.shiftOf("Z"), 0.01f)
++    }
++
++    // AC-8: a retarget starts from where the rows are: right after it (progress 0) nothing jumps;
++    // run, the rows of the new gap are down and the old ones back; clearing (no target) brings every
++    // row back to 0.
++    @Test
++    fun ac8_aRetargetStartsWhereTheRowsAre() {
++        val s = slide()
++        s.retarget(setOf("C", "D"))
++        s.finish()
++        val g1 = s.generation
++        s.retarget(setOf("D"))
++        assertTrue("the generation didn't change on the second retarget", s.generation != g1)
++        assertEquals("C jumped on the retarget", 36f, s.shiftOf("C"), 0.01f)
++        assertEquals("D jumped on the retarget", 36f, s.shiftOf("D"), 0.01f)
++        s.finish()
++        assertEquals("C after the gap moved above it", 0f, s.shiftOf("C"), 0.01f)
++        assertEquals("D still after the gap", 36f, s.shiftOf("D"), 0.01f)
++        s.retarget(emptySet())
++        assertEquals("D jumped when the gap closed", 36f, s.shiftOf("D"), 0.01f)
++        s.finish()
++        assertEquals("D after the gap closed", 0f, s.shiftOf("D"), 0.01f)
++    }
++
++    // AC-8: retargets with no run in between keep starting from the rows' current place (here 0):
++    // only the last target counts once run.
++    @Test
++    fun ac8_retargetsBeforeAnyRun() {
++        val s = slide()
++        s.retarget(setOf("A", "B"))
++        s.retarget(setOf("B"))
++        assertEquals(0f, s.shiftOf("A"), 0.01f)
++        assertEquals(0f, s.shiftOf("B"), 0.01f)
++        s.finish()
++        assertEquals(0f, s.shiftOf("A"), 0.01f)
++        assertEquals(36f, s.shiftOf("B"), 0.01f)
++    }
++}
+diff --git a/test/acceptance/android-ui-tweaks/README.md b/test/acceptance/android-ui-tweaks/README.md
+new file mode 100644
+index 0000000..f53c6bf
+--- /dev/null
++++ b/test/acceptance/android-ui-tweaks/README.md
+@@ -0,0 +1,60 @@
++<!--
++  Copyright 2026 Ignasi Barrera
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++      http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++
++# Android UI tweaks: acceptance criteria
++
++Every acceptance criterion of the android-ui-tweaks feature (spec: `.factory/features/android-ui-tweaks/spec.md`)
++and where it is tested. The feature changes only the phone's presentation (no API, core or sync change), so
++there is no Go acceptance test here:
++
++- **JVM**: `android/app/src/test/java/dev/nacx/dayplan/today/UiTweaksAcceptanceTest.kt`, for the pure
++  contracts: `labelsFit`, `priorityShort`, `gapShift` and `GapSlide` (`make android-check`). On the JVM,
++  animators report themselves off, so `GapSlide.run()` snaps to its end.
++- **Instrumented**: `android/app/src/androidTest/java/dev/nacx/dayplan/today/UiTweaksTest.kt`, against the app's
++  real core (`make android-test-device`). It reuses `TodaySupport.kt`, `GesturesSupport.kt` (`FrameDrag`,
++  `fingerFor`, `indicatorsClear`, `cardBounds`, `hintBounds`), `CalendarSupport.kt` (`withScreen`,
++  `headerHeightDp`, `meanColor`, headings and add rows) and `DetailsSupport.kt`. The priority scale is read by
++  `TodayTags.sheetPriority(p)`: each label's text layout (one line, not ellipsized, laid out in full, inside its
++  cell), and the cell's spoken name and selection. The switch is read by `VIEW_DAY` / `VIEW_WEEK`, and the Week
++  heading's pill by `WEEK_TODAY_BADGE`, with its rounded ends checked in a capture of the screen. Drags run one
++  frame at a time on the paused test clock. Every frame checks that the landing gap (`DROP_LINE`) and its
++  "Subtask of" label are clear of the lifted chip (`DRAG_FLOAT`) and of the thumb zone (a 48 dp circle around
++  the finger). Rows slid by the gap are read from their bounds, which include their graphics layer.
++
++| AC | Name | Given / When / Then | Where |
++|----|------|---------------------|-------|
++| AC-1 | Priority labels fit at the Nord4's width | Given the task detail at 393 dp and font scale 1.0, 1.15 or 1.3 / When the priority selector shows / Then None, Low, Medium and High each show their full word on one text line, not ellipsized, all four in one row | device `UiTweaksTest.ac1_priorityLabelsFitAtTheNord4sWidth`; JVM `UiTweaksAcceptanceTest.ac1_fullWordsWhenEveryLabelFits` |
++| AC-2 | Priority labels never wrap at large font | Given 393 dp at font 1.5 or 2.0 (and 360 dp at every scale: the larger display size edge case) / When the selector shows / Then every label is one line, not cut (a short form allowed), in one row, and each cell is named with the full priority and its selection | device `UiTweaksTest.ac2_priorityLabelsNeverWrapAtLargeFont`; JVM `UiTweaksAcceptanceTest.ac2_shortFormsWhenOneLabelDoesntFit`, `ac2_onlyMediumHasAShortForm` |
++| AC-3 | Choosing a priority still works | Given the detail of a task with priority None / When the user taps Medium by its full name / Then Medium is selected, stored, and shown on the list row | device `UiTweaksTest.ac3_choosingAPriorityStillWorks` |
++| AC-4 | The Day/Week switch is one tap and named | Given Day (8 days ahead) / When Week is tapped, then Day / Then Week shows that day's week and Day returns to the same date; the segments are "Day view" / "Week view" with their selection, each with a 48 × 48 dp target | device `UiTweaksTest.ac4_theSwitchIsOneTapAndNamed`; also `PolishTest.ac13_aVisibleOneTapSwitch`, `PolishA11yTest.ac15_theSwitchAndTodayAreNamed` |
++| AC-5 | The switch keeps the header's height | Given 360 dp at font 1.5 with the sync entry / When the header shows Day or Week, for today or another day/week / Then it is no taller than Day for today | device `UiTweaksTest.ac5_theSwitchKeepsTheHeadersHeight`; the full walk is `PolishTest.ac1_theHeaderNeverGrows` and `ac2_theDateLabelIsWholeAndUncovered` (android-polish AC-1/2) |
++| AC-6 | The switch has the chosen look | Given the option chosen at the design gate (W-E: a sliding pill with the letters D / W) / When the switch shows in light and dark / Then it matches the approved prototype | **human check** on the Nord4 against the prototype, in light and dark (plan slice 6) |
++| AC-7 | The Today pill is smaller and fully rounded | Given Week on the current week, in light and dark / When today's heading shows / Then one "Today" pill, text under 12 sp, lower than the old chip (12 sp in a 24 sp line + 2 × 2 dp), with fully rounded ends; no other heading (nor next week) shows it; today's heading is no taller than another day's | device `UiTweaksTest.ac7_theTodayPillIsSmallerAndFullyRounded` |
++| AC-8 | The list drag has the chosen look, and the landing stays visible | Given a drag in Day or Week (reorder, nest, another day's section, a month cell) / When the finger moves, holds still or auto-scrolls / Then the chip and the gap follow D-C (the gap opens where it lands, the rows after it slide down, it holds still), and the android-polish landing ACs still pass | device `UiTweaksTest.ac8_dayGapOpensWhereItLands`, `ac8_weekGapOpensOnAnotherDay`, `ac8_theNestGapIsIndentedAndLabelled` (Day and Week), `ac8_noGapMeansNoChangeAndNoSlide`, `ac8_theChipOfACollapsedParentCountsItsSubtasks` (edge case), `ac8_ac9_reducedMotionStillShowsTheChipAndTheGap` (edge case); the month cell, end of day, auto-scroll and tall blocks are `PolishTest.ac5`–`ac11` (aim and look assertions updated by the build); JVM `UiTweaksAcceptanceTest.ac8_*` (`gapShift`, `GapSlide`) and the build's `GapTest` (the drawn-gap guard) |
++| AC-9 | The subtask drag matches the list's drag | Given a task with three subtasks in its detail / When one is long-pressed and dragged between the other two / Then the chip and gap match the list's (same heights, the same gap and slide), clear of the chip and thumb zone every frame, and the drop lands where shown; with no gap shown, the order stays | device `UiTweaksTest.ac9_theSubtaskDragMatchesTheListsDrag`, `ac9_releasedWithNoGapTheOrderStays`, `ac9_aSingleSubtaskHasNowhereToGo` (edge case), `ac8_ac9_reducedMotionStillShowsTheChipAndTheGap` (edge case); `DetailsTest.ac8_subtasksCompleteReorderDelete`; the build's `GapTest` (the subtask reading) |
++| AC-10 | Drops behave as before | Given the drag, drop, nesting and other-day behaviours of android-gestures, android-calendar, android-polish and android-details / When their acceptance and instrumented tests run / Then they pass unchanged, except for assertions on the drag's look that this feature replaces | the existing suites: JVM `GesturesAcceptanceTest`, `CalendarAcceptanceTest`, `PolishAcceptanceTest`, `DetailsAcceptanceTest`, `DropsTest`, `WeekDropTest`, `SnapTargetTest`, `DropInPlaceTest`, `LandingTest`, `MonthTargetsTest`; device `GesturesTest`, `GesturesA11yTest`, `CalendarViewsTest`, `CalendarA11yTest`, `PolishTest`, `PolishA11yTest`, `DetailsTest`, `DetailsA11yTest`; `@Perf` `GesturesPerfTest`, `CalendarPerfTest`, `PolishPerfTest`, `DetailsPerfTest` (`make android-perf`) |
++
++## Look assertions this feature replaced (AC-10)
++
++The drop behaviour is unchanged; these android-polish checks were about the old drag's look and now read the
++landing gap instead:
++
++- `GesturesSupport.landingIndicators`: the landing gap (`DROP_LINE` tags the whole gap) and the nest label
++  inside it; the nest target row is no longer tinted.
++- `PolishTest.assertLineAt`: the gap's bottom sits on the slid row below it (its top for the last gap).
++- `PolishTest.ac6`: the nest label sits inside an indented gap under the parent, instead of the parent's tint.
++- `PolishTest.ac7`: the end of Friday is read at Foxtrot's laid-out place (an open gap above has slid it down
++  on screen), and its gap, when shown, opens under Foxtrot.

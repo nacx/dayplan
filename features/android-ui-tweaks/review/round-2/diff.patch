@@ -1,0 +1,224 @@
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/UiTweaksTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/UiTweaksTest.kt
+index b0c5b3c..6eff0e8 100644
+--- a/android/app/src/androidTest/java/dev/nacx/dayplan/today/UiTweaksTest.kt
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/UiTweaksTest.kt
+@@ -77,7 +77,8 @@ import dev.nacx.dayplan.proto.dayplan.v1.Task as ProtoTask
+  * (`DROP_LINE`) and the nest label are clear of the lifted chip (`DRAG_FLOAT`) and of the thumb zone
+  * (`indicatorsClear`). A drag aims where the target is read: the finger goes `READ_GAP` below the
+  * reading point (`fingerFor`). Rows slid down by the gap are read from their bounds, which include
+- * the rows' graphics layer. Dates are the device's.
++ * the slide (a placement offset on the list's rows, a graphics layer on the subtasks). Dates are the
++ * device's.
+  */
+ @RunWith(AndroidJUnit4::class)
+ class UiTweaksTest {
+@@ -322,6 +323,21 @@ class UiTweaksTest {
+     // AC-4: on Day 8 days ahead, one tap on the Week segment shows that day's week (its section, the
+     // week's range); one tap on the Day segment returns to Day on the same date; the segments are
+     // named "Day view" / "Week view" with their selection and each takes 48 × 48 dp touches.
++    /**
++     * Fails unless the switch's thumb sits inside its track (the switch less 4 dp at each end), 2 dp in
++     * from the track's ends, and under the selected segment's letter (review r1 FX-2).
++     */
++    private fun checkThumb(where: String, week: Boolean) {
++        compose.waitForIdle()
++        val box = compose.onNode(hasTestTag(TodayTags.VIEW_SWITCH), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
++        val thumb = compose.onNode(hasTestTag(TodayTags.VIEW_THUMB), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
++        val inset = compose.px(6.dp) - 1f
++        assertTrue("$where: the thumb $thumb leaves the track's left end in $box", thumb.left >= box.left + inset)
++        assertTrue("$where: the thumb $thumb leaves the track's right end in $box", thumb.right <= box.right - inset)
++        val letter = segment(if (week) TodayTags.VIEW_WEEK else TodayTags.VIEW_DAY).boundsInRoot
++        assertTrue("$where: the thumb $thumb isn't centred on its segment $letter", abs(thumb.center.x - letter.center.x) <= compose.px(1.dp))
++    }
++
+     @Test
+     fun ac4_theSwitchIsOneTapAndNamed() {
+         val shown = today.plusDays(8)
+@@ -333,12 +349,14 @@ class UiTweaksTest {
+             compose.waitForRow("Shown one")
+             compose.waitForDateNamed(shown)
+             checkSegments("Day on $shown", week = false)
++            checkThumb("Day on $shown", week = false)
+ 
+             compose.onNode(hasTestTag(TodayTags.VIEW_WEEK), useUnmergedTree = true).performClick()
+             compose.waitFor("the week of $shown") { compose.modeSelected(ViewMode.WEEK) == true && compose.heading(shown) != null }
+             compose.waitInSection("Shown one", shown)
+             assertTrue("the range doesn't name ${mondayOf(shown)}'s week: \"${compose.dateSays()}\"", compose.dateSays().contains(norm(weekRange(mondayOf(shown)))))
+             checkSegments("Week of $shown", week = true)
++            checkThumb("Week of $shown", week = true)
+ 
+             compose.onNode(hasTestTag(TodayTags.VIEW_DAY), useUnmergedTree = true).performClick()
+             compose.waitFor("Day on $shown") { compose.modeSelected(ViewMode.DAY) == true && compose.heading(shown) == null }
+@@ -538,6 +556,11 @@ class UiTweaksTest {
+                 assertGapBetween("Day, the gap above Bravo", "Alpha" to a, "Bravo" to b, known)
+                 assertTrue("Charlie didn't slide down with Bravo", abs(compose.rowBounds("Charlie", known).top - (c.top + (gap()?.height ?: 0f))) <= compose.px(4.dp))
+                 holdStill("Day, holding over the gap above Bravo", listOf("Alpha", "Bravo", "Charlie"), known)
++                // Review r1 FX-1: Charlie's divider slides with it, so nothing crosses the slid Bravo where
++                // the divider was laid out (Bravo's old bottom): that strip reads as Bravo's background.
++                val stray = Rect(b.left + b.width * 0.7f, b.bottom - 1f, b.left + b.width * 0.9f, b.bottom + 2f)
++                val plain = Rect(stray.left, stray.top - compose.px(5.dp), stray.right, stray.bottom - compose.px(5.dp))
++                assertTrue("a divider crosses the slid Bravo at y ${b.bottom}", colorDistance(compose.meanColor(stray), compose.meanColor(plain)) <= 4f)
+                 val g = gap()!!
+                 assertTrue("a reorder's gap is indented (${g.left} vs the list's ${list.left})", g.left < list.left + compose.px(GAP_INDENT) / 2)
+             }
+@@ -750,7 +773,7 @@ class UiTweaksTest {
+ 
+     // ---- The subtask drag (AC-9) ----
+ 
+-    /** The bounds of the subtask row [id] in the detail (unmerged; slid rows include their layer). */
++    /** The bounds of the subtask row [id] in the detail (unmerged; a slid subtask includes its graphics layer). */
+     private fun subtaskBox(id: String): Rect = compose.onNodeWithTagUnmerged(DetailTags.subtask(id)).fetchSemanticsNode().boundsInRoot
+ 
+     /** Opens [parent]'s detail and waits for its subtasks [ids], scrolled into view. */
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt b/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt
+index 1fb490d..0c6c305 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/DragLayer.kt
+@@ -76,10 +76,6 @@ class DragState(private val listState: LazyListState) {
+     var target by mutableStateOf<Pair<Drop, DropLine>?>(null)
+         private set
+ 
+-    /** The item the landing gap opens under (null: before the first shown item); meaningless while [target] is null. */
+-    var gapAfter by mutableStateOf<Any?>(null)
+-        private set
+-
+     /** Where the drawn gap's top is (px in the list), or null with no target. */
+     var gapTop by mutableStateOf<Int?>(null)
+         private set
+@@ -97,19 +93,15 @@ class DragState(private val listState: LazyListState) {
+     /** How far the drawn gap's bottom stays above the finger (GAP_THUMB_CLEAR, px), set by the list like [inset]. */
+     var thumbClear = 0f
+ 
+-    /** The shown items as the last reading saw them, for [gapTopOf]. */
++    /** The shown items as the last reading saw them (the gap's placement and its slid set). */
+     private var gapItems: List<GapItem> = emptyList()
+ 
+-    /** Where the drawn gap's top is for [line] (px in the list) over the last reading's items, for the fits guard. */
+-    fun gapTopOf(line: DropLine): Int? = gapSpot(gapItems, lifted?.block.orEmpty().toSet<Any>(), line.rowId, line.edge)?.top
+-
+     /** Whether a gap with its top at [top] shows in the viewport and ends above the thumb zone. */
+     private fun gapFits(top: Int): Boolean = top >= 0 && top + gapPx <= finger.y - thumbClear
+ 
+     /** Shows [got] with its gap at [spot]: the rows after it slide down (the lifted block's [blockKeys] included). */
+     private fun show(got: Pair<Drop, DropLine>, spot: GapSpot?, blockKeys: Set<Any>, order: List<Any>) {
+         target = got
+-        gapAfter = spot?.after
+         gapTop = spot?.top
+         slide.retarget(if (spot == null) emptySet() else shiftedFor(spot, blockKeys, order))
+     }
+@@ -146,7 +138,6 @@ class DragState(private val listState: LazyListState) {
+         target = null
+         targetDay = null
+         endOfDay = false
+-        gapAfter = null
+         gapTop = null
+         slide.retarget(emptySet())
+     }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt b/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt
+index 4e1328f..4e47cd3 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt
+@@ -377,10 +377,6 @@ private class SubtaskDrag {
+     var finger by mutableFloatStateOf(0f)
+         private set
+ 
+-    /** The subtask the landing gap opens under (null: before the first); null too when a drop would change nothing. */
+-    var gapAfter by mutableStateOf<String?>(null)
+-        private set
+-
+     /** Where the drawn gap's top is (root y), or null with no landing. */
+     var gapTop by mutableStateOf<Float?>(null)
+         private set
+@@ -439,7 +435,6 @@ private class SubtaskDrag {
+             val spot = gapSpot(gapItems, block, r.rowId, if (r.edge == Edge.BOTTOM) LineEdge.BOTTOM else LineEdge.TOP) ?: continue
+             if (spot.top + slide.gapPx > finger - thumbClear) continue
+             landing = a to b
+-            gapAfter = spot.after as String?
+             gapTop = spot.top.toFloat()
+             slide.retarget(gapShift(order, spot.after, block))
+             return
+@@ -449,7 +444,6 @@ private class SubtaskDrag {
+ 
+     private fun clearLanding() {
+         landing = null
+-        gapAfter = null
+         gapTop = null
+         slide.retarget(emptySet())
+     }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+index eeac85a..b4fb4bc 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+@@ -165,6 +165,8 @@ object TodayTags {
+     const val DATE_BUTTON = "date-button"
+     const val VIEW_DAY = "view-day"
+     const val VIEW_WEEK = "view-week"
++    const val VIEW_SWITCH = "view-switch"
++    const val VIEW_THUMB = "view-thumb"
+     const val DROP_LINE = "drop-line"
+     const val DROP_CHIP = "drop-chip"
+     const val DRAG_FLOAT = "drag-float"
+@@ -758,6 +760,7 @@ private fun ViewSwitch(week: Boolean, onShow: (ViewMode) -> Unit) {
+     Box(
+         modifier = Modifier
+             .selectableGroup()
++            .testTag(TodayTags.VIEW_SWITCH)
+             .drawBehind {
+                 val inset = Offset(SWITCH_INSET_X.toPx(), (size.height - SWITCH_TRACK.toPx()) / 2)
+                 drawRoundRect(
+@@ -768,13 +771,15 @@ private fun ViewSwitch(week: Boolean, onShow: (ViewMode) -> Unit) {
+                 )
+             },
+     ) {
+-        // The thumb: one segment wide inside the track, 2 dp in from its edges.
++        // The thumb: centred on its segment's letter in both states, and 2 dp inside the track's ends
++        // (6..42 dp for Day, 54..90 dp for Week in a 4..92 dp track).
+         Box(
+             Modifier
+-                .offset { IntOffset((thumbX + SWITCH_INSET_X + 2.dp).roundToPx(), ((SWITCH_SEGMENT - SWITCH_TRACK) / 2 + 2.dp).roundToPx()) }
+-                .size(SWITCH_SEGMENT - SWITCH_INSET_X - 4.dp, SWITCH_TRACK - 4.dp)
++                .offset { IntOffset((SWITCH_INSET_X + 2.dp + thumbX).roundToPx(), ((SWITCH_SEGMENT - SWITCH_TRACK) / 2 + 2.dp).roundToPx()) }
++                .size(SWITCH_SEGMENT - (SWITCH_INSET_X + 2.dp) * 2, SWITCH_TRACK - 4.dp)
+                 .shadow(1.dp, CircleShape)
+-                .background(MaterialTheme.colorScheme.surface, CircleShape),
++                .background(MaterialTheme.colorScheme.surface, CircleShape)
++                .testTag(TodayTags.VIEW_THUMB),
+         )
+         Row {
+             ViewSegment(stringResource(R.string.view_day_letter), stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) { onShow(ViewMode.DAY) }
+@@ -985,9 +990,12 @@ private fun TaskList(
+                 .background(MaterialTheme.colorScheme.surface),
+         ) {
+             itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
+-                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                 val swiping = swipe.rowId == row.id
+-                Box(Modifier.gapSlid(drag.slide, row.id)) {
++                // The divider slides with its row (one placeable per item root child: a divider left
++                // outside would stay put and cross the slid row above it).
++                Column(Modifier.gapSlid(drag.slide, row.id)) {
++                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
++                Box {
+                     if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
+                     TaskRow(
+                         row, onToggleCollapsed, actions, onOpen,
+@@ -998,6 +1006,7 @@ private fun TaskList(
+                         modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
+                     )
+                 }
++                }
+             }
+             if (omitted > 0) {
+                 item(key = "omitted") {
+diff --git a/test/acceptance/android-ui-tweaks/README.md b/test/acceptance/android-ui-tweaks/README.md
+index f53c6bf..ae4de85 100644
+--- a/test/acceptance/android-ui-tweaks/README.md
++++ b/test/acceptance/android-ui-tweaks/README.md
+@@ -32,7 +32,7 @@ there is no Go acceptance test here:
+   heading's pill by `WEEK_TODAY_BADGE`, with its rounded ends checked in a capture of the screen. Drags run one
+   frame at a time on the paused test clock. Every frame checks that the landing gap (`DROP_LINE`) and its
+   "Subtask of" label are clear of the lifted chip (`DRAG_FLOAT`) and of the thumb zone (a 48 dp circle around
+-  the finger). Rows slid by the gap are read from their bounds, which include their graphics layer.
++  the finger). Rows slid by the gap are read from their bounds, which include the slide (a placement offset on the list's rows, a graphics layer on the subtasks).
+ 
+ | AC | Name | Given / When / Then | Where |
+ |----|------|---------------------|-------|

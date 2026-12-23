@@ -1,0 +1,26 @@
+{
+  "round": 3,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-android-ui-tweaks",
+  "range": "ff9282974bd51977992d2d95518ae270037097b2..815e69dbc4e61e11f04e0a0719776fa5a9ff449e",
+  "full_range": "656161a858affb12574980f60cc20c4e0201e742..815e69dbc4e61e11f04e0a0719776fa5a9ff449e",
+  "head": "815e69dbc4e61e11f04e0a0719776fa5a9ff449e",
+  "stats": {
+    "files": 1,
+    "added": 12,
+    "deleted": 12,
+    "tier": "small"
+  },
+  "triggers": {},
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/android-ui-tweaks/review/round-3/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/android-ui-tweaks/review/round-3/diff.patch"
+}

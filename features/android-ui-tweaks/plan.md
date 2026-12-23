@@ -129,13 +129,13 @@ The test writer writes these after slice 0, against the contracts. The order put
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |---|---|
-| AC-1 | 4 |
-| AC-2 | 4 |
-| AC-3 | 4 (already green; it must stay green) |
-| AC-4 | 5 |
-| AC-5 | 5 (stays green) |
+| AC-1 | 4 (c041d37) ✓ |
+| AC-2 | 4 (c041d37) ✓ |
+| AC-3 | 4 (c041d37) ✓ |
+| AC-4 | 5 (e61511b) ✓ |
+| AC-5 | 5 (e61511b) ✓ |
 | AC-6 | 6 (human) |
-| AC-7 | 5 |
-| AC-8 | 1 (JVM), 2 (device) |
-| AC-9 | 3 |
-| AC-10 | every slice (stays green) |
+| AC-7 | 5 (e61511b) ✓ |
+| AC-8 | 1 (c866665, JVM) ✓, 2 (4d495e1, device) ✓ |
+| AC-9 | 3 (d020c90) ✓ |
+| AC-10 | every slice; full suite in 6 |
