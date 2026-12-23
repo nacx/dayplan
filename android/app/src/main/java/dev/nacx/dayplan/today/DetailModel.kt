@@ -78,6 +78,8 @@ class DetailModel(
     private val sink: EditSink,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val calls: CoroutineDispatcher = Dispatchers.Default,
+    /** The list's "show completed" choice: completed subtasks show in the detail only when it is on (spec). */
+    private val showCompleted: Flow<Boolean> = flowOf(true),
 ) {
     private val ids = MutableStateFlow<List<String>>(emptyList())
 
@@ -111,13 +113,13 @@ class DetailModel(
     }.flowOn(calls)
 
     /** The shown detail, or null when closed (or its first view hasn't arrived). */
-    val detail: StateFlow<DetailUi?> = combine(views, ids, pending.edits) { v, stack, _ ->
+    val detail: StateFlow<DetailUi?> = combine(views, ids, pending.edits, showCompleted) { v, stack, _, completed ->
         val id = stack.lastOrNull()
         if (v == null || id == null || v.deleted || v.task.id != id) {
             null
         } else {
             val shown = predictDetail(v, pending.pendingFor(ViewKey.Task(id), v.revision))
-            if (shown.deleted) null else detailUi(shown, stack.size - 1)
+            if (shown.deleted) null else detailUi(shown, stack.size - 1, completed)
         }
     }.flowOn(calls).stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -305,6 +307,14 @@ class DetailModel(
         cycleIntent(v.getSubtasks(i).task).let { sink.edit(it.edit, it.send) }
     }
 
+    /** A swipe right on subtask [id]: Done, or back to To do when done (the row's swipe). */
+    fun toggleSubtaskDone(id: String) {
+        val (v, i) = subtask(id) ?: return
+        val t = v.getSubtasks(i).task
+        val to = if (t.phase == Phase.PHASE_DONE) Status.TODO else Status.DONE
+        statusIntent(t, to, null).let { sink.edit(it.edit, it.send) }
+    }
+
     /** Moves subtask [id] between [above] and [below] (null: an end) under the shown task, on its day. */
     fun reorderSubtask(id: String, above: String?, below: String?) {
         val (v, _) = subtask(id) ?: return
@@ -409,8 +419,8 @@ class DetailModel(
         }
     }
 
-    /** The page's state from the predicted view [v], [depth] details deep. */
-    private fun detailUi(v: WatchTaskResponse, depth: Int): DetailUi {
+    /** The page's state from the predicted view [v], [depth] details deep; completed subtasks only when [completed]. */
+    private fun detailUi(v: WatchTaskResponse, depth: Int, completed: Boolean): DetailUi {
         val t = v.task
         val own = t.day.toLocalDate()
         val related = v.relatedList.associateBy { it.id }
@@ -433,7 +443,7 @@ class DetailModel(
             done = t.phase == Phase.PHASE_DONE,
             isSubtask = t.parentId.isNotEmpty(),
             notes = t.notes,
-            subtasks = v.subtasksList.map { s ->
+            subtasks = v.subtasksList.filter { completed || it.task.phase != Phase.PHASE_DONE }.map { s ->
                 SubtaskUi(s.task.id, s.task.title, s.task.phase.toStatus(), s.task.phase == Phase.PHASE_DONE, s.hasNotes, s.blockedByPrerequisite)
             },
             links = groups,

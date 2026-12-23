@@ -131,7 +131,7 @@ class TodayViewModel(
      * The task detail (android-details): its stack, view and intents. It shares this screen's
      * [Pending] and send path (this view model is its [EditSink]).
      */
-    val detail = DetailModel(viewModelScope, holder, pending, this, clock, calls)
+    val detail = DetailModel(viewModelScope, holder, pending, this, clock, calls, prefs.showCompleted)
 
     /** Tasks completed by a check tap while completed tasks are hidden: shown for [GRACE_MS]. */
     private val grace = MutableStateFlow<Set<String>>(emptySet())

@@ -120,6 +120,9 @@ object Glyphs {
     /** Reopen (back to To do): a turning arrow (14 grid). */
     val Reopen = glyph("reopen", "M3 7a4 4 0 1 0 1.2-2.85", "M3.6 2.2v2.6h2.6", stroke = 1.6f)
 
+    /** Rename (the detail's subtasks): a pencil (14 grid). */
+    val Pencil = glyph("pencil", "M9.4 2.6l2 2L5 11H3V9z", "M8 4l2 2")
+
     /** The entry bar's plus (14 grid). */
     val Plus = glyph("plus", "M7 2.5v9M2.5 7h9")
 

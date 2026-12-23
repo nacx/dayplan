@@ -104,6 +104,8 @@ class DetailActions(
     /** The notes typed in an edit session (autosaved), and a checklist line's toggle. */
     val notes: (String, String) -> Unit = { _, _ -> },
     val toggleChecklist: (Int) -> Unit = {},
+    /** The subtasks card's intents. */
+    val subtasks: SubtaskActions = SubtaskActions(),
     /** The "Move to day…" grid's month (null: closed): Today's picker, shared with the list. */
     val pickerMonth: (YearMonth?) -> Unit = {},
 )
@@ -143,11 +145,7 @@ fun TaskDetail(
             Card { StatusSection(ui, actions) }
             DetailCard(DetailTags.NOTES, R.string.detail_notes) { NotesSection(ui, actions) }
             if (!ui.isSubtask) {
-                DetailCard(DetailTags.SUBTASKS, R.string.detail_subtasks) {
-                    for (s in ui.subtasks) {
-                        Text(s.title, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag(DetailTags.subtask(s.id)))
-                    }
-                }
+                DetailCard(DetailTags.SUBTASKS, R.string.detail_subtasks) { SubtasksCard(ui, actions.subtasks) }
             }
             DetailCard(DetailTags.LINKS, R.string.detail_links) {
                 for (g in ui.links) {

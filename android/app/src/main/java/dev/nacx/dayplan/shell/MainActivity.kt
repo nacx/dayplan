@@ -57,6 +57,7 @@ import dev.nacx.dayplan.sync.hasLanAccess
 import dev.nacx.dayplan.sync.needsLanRequest
 import dev.nacx.dayplan.today.DetailActions
 import dev.nacx.dayplan.today.EditActions
+import dev.nacx.dayplan.today.SubtaskActions
 import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
 import dev.nacx.dayplan.ui.theme.DayplanTheme
@@ -125,6 +126,15 @@ class MainActivity : ComponentActivity() {
             delete = d::delete,
             notes = d::notes,
             toggleChecklist = d::toggleChecklist,
+            subtasks = SubtaskActions(
+                open = d::follow,
+                cycle = d::cycleSubtask,
+                toggleDone = d::toggleSubtaskDone,
+                rename = d::renameSubtask,
+                add = d::addSubtask,
+                reorder = d::reorderSubtask,
+                delete = d::deleteSubtask,
+            ),
             pickerMonth = today::pickerMonth,
         )
     }

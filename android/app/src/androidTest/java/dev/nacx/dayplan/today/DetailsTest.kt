@@ -419,6 +419,9 @@ class DetailsTest {
         val known = listOf("P", "A", "B", "C")
         launch {
             compose.waitForRow("C")
+            // Completed tasks shown (AC-8 as amended at build: the detail, like the list, follows the
+            // list's "show completed" choice), so A stays listed once done.
+            compose.tapDone()
             compose.openDetail("P", known)
             compose.waitFor("the subtasks") { ids.values.all { compose.hasTag(DetailTags.subtask(it)) } }
 
