@@ -4,7 +4,7 @@ title: Search in the mobile app
 source: free-text idea (user request)
 size: medium
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: mobile-search
 target:
 base: 62a26429fd8f0a05c906e0084da81c1c03093d9e
@@ -18,3 +18,4 @@ max_rounds: 5
 - 2026-12-23 spec: mode unset → lean (requested)
 - 2026-12-23 spec: approved (17 ACs, size medium) → design
 - 2026-12-23 design: approved (option B, SearchTasks RPC, ADR 0046 to be committed in docs/adr at slice 0 per repo convention) → plan
+- 2026-12-23 plan: approved (7 slices, lean)
