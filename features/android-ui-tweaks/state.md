@@ -5,7 +5,7 @@ source: free text (user request 2026-12-23)
 size: small
 mode: lean
 phase: plan
-gates: { spec: approved, design: approved, plan: pending }
+gates: { spec: approved, design: approved, plan: approved }
 branch: android-ui-tweaks
 target: mobile
 base: c26c484739d3cbb6e458e4507d1c935e5f8e3f73
@@ -21,3 +21,4 @@ updated: 2026-12-23
 - 2026-12-23 spec: approved (10 ACs, small, lean format)
 - 2026-12-23 design: options prototype published https://claude.ai/artifact/VZXAAWmcTRoiX2AjSLkVjL
 - 2026-12-23 design: approved (P-C, W-E D|W pill, D-C gap, T-11 with pillFill; 11 critique findings fixed)
+- 2026-12-23 plan: approved (8 slices, lean)

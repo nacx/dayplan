@@ -11,3 +11,4 @@
 - [design] Drag: no pick yet; prototype v1's drag tab didn't render the animations clearly in place and the play controls were far from the options. v2: fix the in-place rendering and put play controls on every option — user
 - [design] Drag: D-C gap opens (picked from prototype v2) — user choice
 - [design] Design approved, incl. the T-11 pill on a deeper light-mode fill (pillFill 0xFFC2410C, 5.2:1) instead of primary — user
+- [plan] Plan approved in lean mode (8 slices) — user
