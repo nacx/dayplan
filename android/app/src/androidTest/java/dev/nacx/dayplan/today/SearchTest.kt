@@ -14,6 +14,11 @@
 
 package dev.nacx.dayplan.today
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import dev.nacx.dayplan.everything
+import com.connectrpc.getOrThrow
+import dev.nacx.dayplan.day
+import dev.nacx.dayplan.proto.dayplan.v1.MoveTaskRequest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -295,7 +300,8 @@ class SearchTest {
         add("Dentist long ago", day)
         add("Today task")
         launch {
-            compose.waitForRow("Today task")
+            // The open tasks of 20 days ago carry over to today, above "Today task": wait for the screen.
+            waitForList()
             compose.openSearch()
             compose.search("dentist long")
             compose.waitForResult("Dentist long ago")
@@ -324,7 +330,11 @@ class SearchTest {
             compose.tapAndSeeFlash("Dentist in five weeks", titles, on = { weekShown(mondayOf(day)) }) { compose.tapResult("Dentist in five weeks") }
             assertFalse("search still open", compose.searchShown())
             assertEquals("the view", true, compose.modeSelected(ViewMode.WEEK))
-            assertEquals("the row's section", day, compose.sectionOf("Dentist in five weeks", mondayOf(day)))
+            // In its day's section: the agenda's item for (day, task) exists (the section heading may be
+            // scrolled off above a row deep in a long section, so it isn't read from the headings).
+            val id = runBlocking { planner.everything().first { it.title == "Dentist in five weeks" }.id }
+            val indexOf = compose.onNodeWithTagUnmerged(TodayTags.LIST).fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+            assertTrue("the row's section is $day", indexOf(weekRowKey(day, id)) >= 0)
         }
     }
 
@@ -510,12 +520,16 @@ class SearchTest {
         val y = add("Rent a bike", today.plusDays(2))
         val moved = today.plusDays(6)
         val titles = fill("Other", 20, moved) + "Rent a bike"
+        val last = runBlocking { planner.everything().first { it.title == titles[19] }.id }
         launch {
             waitForList()
             compose.openSearch()
             compose.search("rent a bike")
             compose.waitForResult("Rent a bike")
-            runBlocking { planner.moveTo(y, 6) }
+            // Moved by another client to the end of that day (a move onto a day with tasks names its neighbour).
+            runBlocking {
+                planner.moveTask(MoveTaskRequest.newBuilder().setClientId(OTHER).setTaskId(y).setDay(day(6)).setAfterTaskId(last).build()).getOrThrow()
+            }
             compose.tapAndSeeFlash("Rent a bike", titles, on = { compose.dateNames(moved) }) { compose.tapResult("Rent a bike") }
             assertFalse("search still open", compose.searchShown())
         }
