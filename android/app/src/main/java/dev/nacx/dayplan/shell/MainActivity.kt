@@ -55,6 +55,7 @@ import dev.nacx.dayplan.sync.SyncScreen
 import dev.nacx.dayplan.sync.SyncViewModel
 import dev.nacx.dayplan.sync.hasLanAccess
 import dev.nacx.dayplan.sync.needsLanRequest
+import dev.nacx.dayplan.today.DetailActions
 import dev.nacx.dayplan.today.EditActions
 import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
@@ -103,6 +104,27 @@ class MainActivity : ComponentActivity() {
             nestIn = today::nest,
             unnestIn = today::unnest,
             moveToDay = today::moveToDay,
+            pickerMonth = today::pickerMonth,
+            openDetail = today.detail::open,
+        )
+    }
+
+    /** The task detail's intents (android-details). */
+    private val detailActions by lazy {
+        val d = today.detail
+        DetailActions(
+            back = {
+                today.pickerMonth(null)
+                d.back()
+            },
+            follow = d::follow,
+            rename = d::rename,
+            setStatus = d::setStatus,
+            setPriority = d::setPriority,
+            moveToDay = d::moveToDay,
+            delete = d::delete,
+            notes = d::notes,
+            toggleChecklist = d::toggleChecklist,
             pickerMonth = today::pickerMonth,
         )
     }
@@ -168,6 +190,7 @@ class MainActivity : ComponentActivity() {
                     Screen.TODAY -> {
                         val state by today.state.collectAsStateWithLifecycle()
                         val entry by sync.entry.collectAsStateWithLifecycle()
+                        val shownDetail by today.detail.detail.collectAsStateWithLifecycle()
                         TodayScreen(
                             state,
                             today::toggleCollapsed,
@@ -179,6 +202,8 @@ class MainActivity : ComponentActivity() {
                             revealIndex = today::revealOnToday,
                             onNoteAction = ::openNoteSettings,
                             onNoteDismiss = today::dismissReminderNote,
+                            detail = shownDetail,
+                            detailActions = detailActions,
                         )
                     }
                     Screen.SYNC -> {

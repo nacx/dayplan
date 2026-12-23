@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
+import dev.nacx.dayplan.screenText
 import dev.nacx.dayplan.proto.dayplan.v1.Task
 
 // Helpers of the task detail's instrumented tests (README: test/acceptance/android-details). The
@@ -88,7 +89,12 @@ fun ComposeTestRule.waitForDetailClosed() = waitFor("the detail closed") { !deta
 
 /** Opens the detail of [title] by a tap on its row (outside the check and the chevron), or a long-press released without moving. */
 fun ComposeTestRule.openDetail(title: String, known: Collection<String>, longPress: Boolean = false) {
-    val r = onRow(title, known)
+    // The row is the title's nearest clickable ancestor: in Week a section's only row would
+    // otherwise climb to its day's card (row() stops at the first ancestor holding another title).
+    var node = titleNode(title) ?: throw AssertionError("no row \"$title\" on screen: \"${screenText()}\"")
+    while (!node.config.contains(SemanticsActions.OnClick)) node = node.parent ?: break
+    val id = if (node.config.contains(SemanticsActions.OnClick)) node.id else row(title, known).id
+    val r = onNode(SemanticsMatcher("the row \"$title\"") { it.id == id }, useUnmergedTree = true)
     if (longPress) {
         r.performTouchInput { longClick() }
     } else {

@@ -41,6 +41,7 @@ import dev.nacx.dayplan.awaitReady
 import dev.nacx.dayplan.complete
 import dev.nacx.dayplan.link
 import dev.nacx.dayplan.prefs.ViewMode
+import dev.nacx.dayplan.remind.grantNotifications
 import dev.nacx.dayplan.proto.dayplan.v1.LinkKind
 import dev.nacx.dayplan.proto.dayplan.v1.LinkRole
 import dev.nacx.dayplan.proto.dayplan.v1.Phase
@@ -786,6 +787,8 @@ class DetailsTest {
     // deleted"; T completed elsewhere keeps it open, with Repeat and Reminder read-only.
     @Test
     fun ac20_taskDeletedOrCompletedElsewhere() {
+        // A reminder makes the app ask for notifications: granted first, as every test that sets one.
+        grantNotifications()
         val gone = add("Gone")
         val done = add("Finished")
         runBlocking {

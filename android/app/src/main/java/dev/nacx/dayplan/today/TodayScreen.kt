@@ -137,8 +137,6 @@ object TodayTags {
     const val LIST = "today-list"
     const val ENTRY = "entry"
     const val SEND = "entry-send"
-    const val SHEET = "sheet"
-    const val SHEET_DELETE = "sheet-delete"
     const val NOTE_FIELD = "sheet-note"
     const val NOTE_SET = "sheet-note-set"
     const val SNACKBAR = "snackbar"
@@ -273,6 +271,8 @@ class EditActions(
     val moveToDay: (String, LocalDate) -> Unit = { _, _ -> },
     /** The "Move to day…" grid's month (null: closed). */
     val pickerMonth: (YearMonth?) -> Unit = {},
+    /** Opens a task's detail (android-details): a row's tap, or a long-press released without moving. */
+    val openDetail: (String) -> Unit = {},
 )
 
 /**
@@ -293,6 +293,9 @@ fun TodayScreen(
     revealIndex: suspend (String) -> Int? = { null },
     onNoteAction: (ReminderNoteKind) -> Unit = {},
     onNoteDismiss: () -> Unit = {},
+    /** The open task detail (android-details), shown over the list; null when none is open. */
+    detail: DetailUi? = null,
+    detailActions: DetailActions = DetailActions(),
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
@@ -360,104 +363,79 @@ fun TodayScreen(
     // The drag's landing for the header's pinned label (android-polish): written by the lists.
     val landing = remember { LandingState() }
     val lastMonth = remember { arrayOfNulls<MonthUi>(1) }
-    // The task whose action sheet is open; it closes when the task leaves the list.
-    var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
-    val sheetRow = (state as? TodayUiState.Ready)?.let { r -> r.week?.firstNotNullOfOrNull { s -> s.rows.firstOrNull { it.id == sheetFor } } ?: r.rows.firstOrNull { it.id == sheetFor } }
-    val gone = sheetFor != null && state is TodayUiState.Ready && sheetRow == null
-    LaunchedEffect(gone) {
-        if (gone) {
-            sheetFor = null
-            actions.pickerMonth(null) // its "Move to day…" grid (and counts stream) closes with it
-        }
-    }
-    if (sheetRow != null) {
-        val ready = state as? TodayUiState.Ready
-        val close = { sheetFor = null; actions.pickerMonth(null) }
-        TaskSheet(
-            row = sheetRow,
-            onStatus = { s, note -> close(); actions.setStatus(sheetRow.id, s, note) },
-            onPriority = { p -> close(); actions.setPriority(sheetRow.id, p) },
-            onDelete = { close(); actions.delete(sheetRow.id) },
-            onDismiss = close,
-            // "Move to day…" (android-calendar): any task that isn't completed; the grid opens on its day's month.
-            onMoveToDay = if (sheetRow.status == Status.DONE) null else {
-                { actions.pickerMonth(YearMonth.from(sheetRow.day ?: ready?.day ?: LocalDate.now())) }
-            },
-            picker = ready?.picker,
-            onPick = { d -> close(); actions.moveToDay(sheetRow.id, d) },
-            onPage = { delta -> ready?.picker?.month?.let { actions.pickerMonth(it.plusMonths(delta.toLong())) } },
-        )
-    }
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
-            when (state) {
-                // Core failed: only why, nothing else (the date would suggest a usable day).
-                is TodayUiState.Failed -> Failed(state.reason)
-                // Starting: the date alone, no spinner (tenet: never wait).
-                is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions, landing)
-                is TodayUiState.Ready -> {
-                    Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions, landing)
-                    // The month grid unfolded under the header (android-calendar), pushing the list down.
-                    // With "Remove animations" on it unfolds and folds at once (AC-23).
-                    val motion = ValueAnimator.areAnimatorsEnabled()
-                    AnimatedVisibility(
-                        visible = state.month != null,
-                        enter = if (motion) expandVertically() else EnterTransition.None,
-                        exit = if (motion) shrinkVertically() else ExitTransition.None,
-                    ) {
-                        val shownMonth = state.month ?: lastMonth[0]
-                        if (shownMonth != null) {
-                            lastMonth[0] = shownMonth
-                            MonthGrid(shownMonth, onPick = actions.pick, onPage = actions.pageMonth, targets = monthTargets, modifier = Modifier.padding(bottom = 8.dp))
-                        }
-                    }
-                    if (state.month == null) LaunchedEffect(Unit) { monthTargets.cells.clear() }
-                    state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
-                    // The list fills the room above the entry bar; the snackbar floats over its
-                    // bottom, just above the bar (editing option A).
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        val week = state.week
-                        if (state.mode == ViewMode.WEEK && week != null) {
-                            // The week agenda (android-calendar): a card per day.
-                            WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
-                        } else if (state.rows.isEmpty() && state.omitted == 0) {
-                            Text(
-                                text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
-                            )
-                        } else {
-                            Box(
-                                Modifier.fillMaxSize().graphicsLayer {
-                                    translationX = slide.value
-                                    alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
-                                },
-                            ) {
-                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
+    Box(Modifier.fillMaxSize()) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+                when (state) {
+                    // Core failed: only why, nothing else (the date would suggest a usable day).
+                    is TodayUiState.Failed -> Failed(state.reason)
+                    // Starting: the date alone, no spinner (tenet: never wait).
+                    is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions, landing)
+                    is TodayUiState.Ready -> {
+                        Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions, landing)
+                        // The month grid unfolded under the header (android-calendar), pushing the list down.
+                        // With "Remove animations" on it unfolds and folds at once (AC-23).
+                        val motion = ValueAnimator.areAnimatorsEnabled()
+                        AnimatedVisibility(
+                            visible = state.month != null,
+                            enter = if (motion) expandVertically() else EnterTransition.None,
+                            exit = if (motion) shrinkVertically() else ExitTransition.None,
+                        ) {
+                            val shownMonth = state.month ?: lastMonth[0]
+                            if (shownMonth != null) {
+                                lastMonth[0] = shownMonth
+                                MonthGrid(shownMonth, onPick = actions.pick, onPage = actions.pageMonth, targets = monthTargets, modifier = Modifier.padding(bottom = 8.dp))
                             }
                         }
-                        state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
-                    }
-                    EntryBar(entry, { entry = it }, onSubmit = {
-                        val title = entry.trim()
-                        if (actions.add(entry)) {
-                            entry = ""
-                            revealAdded = true
-                            added = title
+                        if (state.month == null) LaunchedEffect(Unit) { monthTargets.cells.clear() }
+                        state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
+                        // The list fills the room above the entry bar; the snackbar floats over its
+                        // bottom, just above the bar (editing option A).
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            val week = state.week
+                            if (state.mode == ViewMode.WEEK && week != null) {
+                                // The week agenda (android-calendar): a card per day.
+                                WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
+                            } else if (state.rows.isEmpty() && state.omitted == 0) {
+                                Text(
+                                    text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                                )
+                            } else {
+                                Box(
+                                    Modifier.fillMaxSize().graphicsLayer {
+                                        translationX = slide.value
+                                        alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
+                                    },
+                                ) {
+                                    TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
+                                }
+                            }
+                            state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
                         }
-                    })
-                    // TalkBack hears "Added <title>" (a polite live region; announceForAccessibility
-                    // is deprecated).
-                    val addedText = if (added.isEmpty()) "" else stringResource(R.string.added, added)
-                    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = addedText })
-                    LaunchedEffect(state.rows.size) {
-                        if (revealAdded && state.rows.isNotEmpty() && state.mode == ViewMode.DAY) listState.animateScrollToItem(state.rows.lastIndex)
-                        revealAdded = false
+                        EntryBar(entry, { entry = it }, onSubmit = {
+                            val title = entry.trim()
+                            if (actions.add(entry)) {
+                                entry = ""
+                                revealAdded = true
+                                added = title
+                            }
+                        })
+                        // TalkBack hears "Added <title>" (a polite live region; announceForAccessibility
+                        // is deprecated).
+                        val addedText = if (added.isEmpty()) "" else stringResource(R.string.added, added)
+                        Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = addedText })
+                        LaunchedEffect(state.rows.size) {
+                            if (revealAdded && state.rows.isNotEmpty() && state.mode == ViewMode.DAY) listState.animateScrollToItem(state.rows.lastIndex)
+                            revealAdded = false
+                        }
                     }
                 }
             }
         }
+        DetailOverlay(detail, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker, detailActions)
     }
 }
 

@@ -115,7 +115,7 @@ internal fun MoveToDayRow(onMoveToDay: () -> Unit, tag: String? = null) {
 
 /** The red Delete row. */
 @Composable
-internal fun DeleteRow(onDelete: () -> Unit, tag: String = TodayTags.SHEET_DELETE) {
+internal fun DeleteRow(onDelete: () -> Unit, tag: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -272,7 +272,7 @@ fun ComposeTestRule.moveToDayItem(): SemanticsNodeInteraction =
     onNode(
         SemanticsMatcher("the sheet's Move to day…") { n ->
             n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { norm(it.text).startsWith("move to day") }
-        } and hasAnyAncestor(hasTestTag(TodayTags.SHEET)),
+        } and hasAnyAncestor(hasTestTag(DetailTags.PAGE)),
         useUnmergedTree = true,
     )
 

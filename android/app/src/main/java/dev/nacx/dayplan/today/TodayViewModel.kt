@@ -127,6 +127,12 @@ class TodayViewModel(
     /** The snackbar's notice (null for none). */
     private val notice = MutableStateFlow<Notice?>(null)
 
+    /**
+     * The task detail (android-details): its stack, view and intents. It shares this screen's
+     * [Pending] and send path (this view model is its [EditSink]).
+     */
+    val detail = DetailModel(viewModelScope, holder, pending, this, clock, calls)
+
     /** Tasks completed by a check tap while completed tasks are hidden: shown for [GRACE_MS]. */
     private val grace = MutableStateFlow<Set<String>>(emptySet())
     private val graceJobs = ConcurrentHashMap<String, Job>()
@@ -410,55 +416,24 @@ class TodayViewModel(
      */
     fun tapCheck(id: String) {
         val t = shownTask(id) ?: return
-        val from = t.phase.toStatus()
-        when (from) {
-            Status.DONE -> {
-                endGrace(id)
-                val to = if (t.reopenPhase == Phase.PHASE_UNSPECIFIED) Status.TODO else t.reopenPhase.toStatus()
-                edit(Edit.SetStatus(id, to, predictedNote(from, to, t.statusNote, reopen = true))) { p ->
-                    p.uncompleteTask(UncompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
-                }
-            }
-            Status.DOING -> {
-                if (!showCompleted) startGrace(id)
-                edit(Edit.SetStatus(id, Status.DONE, predictedNote(from, Status.DONE, t.statusNote))) { p ->
-                    p.completeTask(CompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
-                }
-            }
-            else -> edit(Edit.SetStatus(id, Status.DOING, predictedNote(from, Status.DOING, t.statusNote))) { p ->
-                p.startTask(StartTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
-            }
+        when (t.phase.toStatus()) {
+            Status.DONE -> endGrace(id)
+            Status.DOING -> if (!showCompleted) startGrace(id)
+            else -> Unit
         }
+        cycleIntent(t).let { i -> edit(i.edit, send = i.send) }
     }
 
     /** Sets task [id]'s [status] from the sheet; [note] is the sheet's note for a waiting status or Blocked. */
     fun setStatus(id: String, status: Status, note: String? = null) {
         val t = shownTask(id) ?: return
-        val from = t.phase.toStatus()
-        if (status == Status.DONE) {
-            edit(Edit.SetStatus(id, Status.DONE, predictedNote(from, Status.DONE, t.statusNote))) { p ->
-                p.completeTask(CompleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision
-            }
-            return
-        }
-        // A waiting status or Blocked carries the sheet's note ("" for none); To do and In
-        // progress send none, so the core applies ADR 0025's default (a change clears it).
-        val explicit = if (status in NOTED) note.orEmpty() else null
-        edit(Edit.SetStatus(id, status, predictedNote(from, status, t.statusNote, explicit))) { p ->
-            val req = SetPhaseRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setPhase(status.toPhase())
-            if (explicit != null) req.setNote(explicit)
-            p.setPhase(req.build()).getOrThrow().revision
-        }
+        statusIntent(t, status, note).let { i -> edit(i.edit, send = i.send) }
     }
 
     /** Sets task [id]'s [priority]. */
     fun setPriority(id: String, priority: Priority) {
         shownTask(id) ?: return
-        edit(Edit.SetPriority(id, priority)) { p ->
-            p.setPriority(
-                SetPriorityRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setPriority(priority.toProto()).build(),
-            ).getOrThrow().revision
-        }
+        priorityIntent(id, priority).let { i -> edit(i.edit, send = i.send) }
     }
 
     /**
@@ -577,6 +552,8 @@ class TodayViewModel(
      * scroll to for [taskId] (as revealIndex); null when it isn't on Today.
      */
     suspend fun revealOnToday(taskId: String): Int? {
+        detail.clear() // a notification tap closes any open detail (spec)
+        picker.value = null
         month.value = null
         shownDay.value = null
         withTimeoutOrNull(REVEAL_WAIT_MS) {
@@ -597,14 +574,7 @@ class TodayViewModel(
      * DropTask, with the section's day; a drop naming no row and no parent is the end of [day].
      */
     fun dropIn(id: String, day: LocalDate, drop: Drop) {
-        val date = day.toProtoDate()
-        edit(Edit.Move(id, drop, day), failure = ::moveFailure) { p ->
-            val req = DropTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setDay(date)
-            drop.above?.let { req.setAboveTaskId(it) }
-            drop.below?.let { req.setBelowTaskId(it) }
-            drop.parent?.let { req.setParentTaskId(it) }
-            p.dropTask(req.build()).getOrThrow().revision
-        }
+        dropIntent(id, day, drop).let { i -> edit(i.edit, failure = ::moveFailure, send = i.send) }
     }
 
     /** Makes task [id] the last subtask of [parentId] (NestTask, as the Mac's Tab: the TalkBack action). */
@@ -675,6 +645,9 @@ class TodayViewModel(
      */
     override fun delete(snapshot: DayTask, index: Int, day: LocalDate) {
         val id = snapshot.task.id
+        // The detail doesn't know a top-level task's place in the list (-1): the shown list's, else first.
+        @Suppress("NAME_SHADOWING")
+        val index = if (index >= 0) index else viewWith(id)?.let { locate(it, id)?.second } ?: 0
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
         val u = DeleteUndo(id, snapshot, index, day)
         endOffer()
@@ -825,13 +798,10 @@ class TodayViewModel(
 
     companion object {
         /** The planner client ID of this screen's commands. */
-        private const val CLIENT_ID = "android-today"
+        private const val CLIENT_ID = TODAY_CLIENT
 
         /** How long a task completed by a check tap stays while completed tasks are hidden (spec). */
         const val GRACE_MS = 2_000L
-
-        /** Statuses the sheet sets with a note. */
-        private val NOTED = setOf(Status.FEEDBACK, Status.REVIEW, Status.FOLLOW_UP, Status.BLOCKED)
 
         /** How long a delete's Undo is offered (spec). */
         const val DELETE_MS = 8_000L
