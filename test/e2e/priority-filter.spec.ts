@@ -240,8 +240,9 @@ test("AC-9: the counter stays while filtering", async ({ page }) => {
   await expect(counterLevel(page, "high")).toHaveAccessibleName(levelName(0, "high"));
   await expectPressed(page, "high");
 
+  // Off, the counter stays in the filter strip (always shown since unified-filters).
   await counterLevel(page, "high").click();
-  await expect(counter(page)).toHaveCount(0);
+  await expectPressed(page, null);
   await expect(empty(page)).not.toHaveText("No matches.");
 });
 
@@ -410,10 +411,11 @@ test("AC-15: the levels are accessible buttons", async ({ page }) => {
     await expect(b).toHaveAttribute("aria-pressed", "false");
   }
 
-  // From the header's "N done" toggle, Tab goes to the high level. WebKit's Tab visits only text
-  // fields unless macOS keyboard navigation is on; Option+Tab visits every control, as in Safari.
+  // From the header's last view tab, Tab goes to the high level, first in the filter strip under
+  // the header (unified-filters). WebKit's Tab visits only text fields unless macOS keyboard
+  // navigation is on; Option+Tab visits every control, as in Safari.
   const high = counterLevel(page, "high");
-  await page.getByRole("button", { name: /^Show completed/ }).focus();
+  await page.getByRole("tab", { name: "Month view" }).focus();
   await page.keyboard.press("Alt+Tab");
   await expect(high).toBeFocused();
 

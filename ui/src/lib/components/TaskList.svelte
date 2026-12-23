@@ -63,8 +63,7 @@
   import { isTextField } from "../keys";
   import { Linking } from "../linking.svelte";
   import { dragDrop, keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
-  import type { PriorityCounts } from "../priority";
-  import { filterCounts } from "../filter-rules";
+  import { filterCounts, type FilterCounts } from "../filter-rules";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
   import type { TaskFilters } from "../task-filters.svelte";
@@ -130,7 +129,7 @@
      * The day's header, shown below the bar; given the day's tasks by status (completed ones
      * included, whatever show completed is), and the open tasks shown per priority.
      */
-    header: Snippet<[StatusCounts, PriorityCounts]>;
+    header: Snippet<[StatusCounts, FilterCounts]>;
   } = $props();
 
   /** The day shown. */
@@ -152,16 +151,23 @@
    * by priority.
    */
   const rows = $derived(
-    store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, prioHit),
+    store.rows(
+      toPbDate(day),
+      grace.leaving,
+      toPbDate(today),
+      filter.query,
+      prioHit,
+      filters.showsDone,
+    ),
   );
   const tasks = $derived(rows.map((r) => r.task));
   /**
-   * The open top-level tasks per priority after the `/` filter, for the header's counter, like
-   * the open count: no subtasks, nor a parent shown only as context for its matches. The priority
-   * filter doesn't apply, so each level counts what selecting it would show.
+   * Each filter option's count over the day's top-level tasks after the `/` filter, completed ones
+   * included (Done counts them): no subtasks, nor a parent shown only as context. Each dimension
+   * applies only the other's selection, so an option counts what selecting it would add.
    */
-  const priorities = $derived(
-    filterCounts(store.dayOrder(day, today).filter(filter.matches), filters, blocked).priority,
+  const optionCounts = $derived(
+    filterCounts(store.dayOrder(day, today).filter(filter.matches), filters, blocked),
   );
   /** Whether a shown task matches both filters (a context row, or a match's subtask, doesn't). */
   const hit = (t: Task) => matches(t, filter.query) && prioHit(t);
@@ -183,7 +189,14 @@
   const peekRows = $derived(
     peekDay
       ? store
-          .rows(toPbDate(peekDay), grace.leaving, toPbDate(today), filter.query, prioHit)
+          .rows(
+            toPbDate(peekDay),
+            grace.leaving,
+            toPbDate(today),
+            filter.query,
+            prioHit,
+            filters.showsDone,
+          )
           .slice(0, FIRST_ROWS)
       : [],
   );
@@ -373,7 +386,9 @@
   function hide(id: string) {
     const keep = new Set(grace.leaving);
     keep.delete(id);
-    moveOff(() => store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit));
+    moveOff(() =>
+      store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit, filters.showsDone),
+    );
   }
 
   /**
@@ -384,7 +399,16 @@
     const keep = new Set(filters.grace.leaving);
     keep.delete(id);
     const also = (t: Task) => filters.matches(t, blocked) || keep.has(t.id);
-    moveOff(() => store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, also));
+    moveOff(() =>
+      store.rows(
+        toPbDate(day),
+        grace.leaving,
+        toPbDate(today),
+        filter.query,
+        also,
+        filters.showsDone,
+      ),
+    );
   }
 
   /**
@@ -570,7 +594,14 @@
     if (!filter.matches(task)) filter.clear();
     // The priority filter clears only when it hides the row: a subtask shown under a matching
     // parent keeps it (AC-18).
-    const rows = store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, prioHit);
+    const rows = store.rows(
+      toPbDate(day),
+      grace.leaving,
+      toPbDate(today),
+      filter.query,
+      prioHit,
+      filters.showsDone,
+    );
     if (!rows.some((r) => r.task.id === id)) filters.clear();
     const active = document.activeElement;
     if (isTextField(active)) (active as HTMLElement).blur();
@@ -1016,7 +1047,7 @@
   onclear={() => filters.clear()}
 />
 
-{@render header(counts, priorities)}
+{@render header(counts, optionCounts)}
 
 <!--
   The live page scrolls in its region and holds the selection, the edit, the open notes, the drop

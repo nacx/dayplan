@@ -93,9 +93,12 @@ export function header(page: Page): Locator {
   return page.locator("header");
 }
 
-/** The header's per-priority counter: the priority filter (spec priority-filter). */
+/**
+ * The per-priority counter: the priority filter (spec priority-filter), in the filter strip under
+ * the header since unified-filters.
+ */
 export function counter(page: Page): Locator {
-  return header(page).getByRole("group", { name: "Filter by priority" });
+  return page.getByRole("group", { name: "Filter by priority" });
 }
 
 /** One level of the counter. */

@@ -30,8 +30,10 @@ export type RowOpts = {
   showCompleted: boolean;
   keep: ReadonlySet<string>;
   query: string;
-  /** Another filter a row must also pass (the priority filter); absent = none. */
+  /** Another filter a row must also pass (the priority and status filters); absent = none. */
   also?: (t: Task) => boolean;
+  /** Completed tasks show whatever `showCompleted` is (the Done status filter is selected). */
+  showDone?: boolean;
 };
 
 /**
@@ -43,7 +45,8 @@ export type RowOpts = {
  * even when it is collapsed: the filter finds them). `also` narrows what matches the same way.
  */
 export function rows(top: Task[], childrenOf: (id: string) => Task[], o: RowOpts): Row[] {
-  const shown = (t: Task) => o.showCompleted || t.phase !== Phase.DONE || o.keep.has(t.id);
+  const shown = (t: Task) =>
+    o.showCompleted || !!o.showDone || t.phase !== Phase.DONE || o.keep.has(t.id);
   const hit = (t: Task) => matches(t, o.query) && (o.also?.(t) ?? true);
   const out: Row[] = [];
   for (const t of top) {

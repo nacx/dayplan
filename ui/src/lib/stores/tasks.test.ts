@@ -2730,6 +2730,17 @@ describe("TaskStore.forDay", () => {
       "done-today",
       "today",
     ]);
+    // unified-filters: the Done status filter shows completed tasks whatever show completed is.
+    expect(store.forDay(now, undefined, now, true).map((t) => t.title)).toEqual([
+      "carried",
+      "done-today",
+      "today",
+    ]);
+    expect(
+      store
+        .rows(toPbDate(now), new Set(), toPbDate(now), "", undefined, true)
+        .map((r) => r.task.title),
+    ).toEqual(["carried", "done-today", "today"]);
     store.showCompleted = true;
     expect(titles(store)).toEqual(["carried", "done-today", "today"]);
     store.stop();

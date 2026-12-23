@@ -29,9 +29,10 @@ describe("PriorityCounter", () => {
   const show = (counts: Partial<PriorityCounts>, active: Priority[] = [], ontoggle = vi.fn()) =>
     render(PriorityCounter, { counts: { ...ZERO, ...counts }, active: new Set(active), ontoggle });
 
-  it("renders nothing when every level is 0 and no level is active", () => {
+  // unified-filters: the counter always shows in the filter strip, zeros included.
+  it("renders when every level is 0 and no level is active", () => {
     show({});
-    expect(group()).toBeNull();
+    expect(group()).not.toBeNull();
   });
 
   // priority-filter AC-9: the counter stays while filtering, even when every count is 0.

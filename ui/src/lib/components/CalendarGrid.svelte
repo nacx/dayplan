@@ -50,8 +50,7 @@
     type Drop,
     type MoveTarget,
   } from "../order";
-  import type { PriorityCounts } from "../priority";
-  import { filterCounts } from "../filter-rules";
+  import { filterCounts, type FilterCounts } from "../filter-rules";
   import { FIRST_ROWS } from "../reveal.svelte";
   import { capRows, dayName, dayStep, echoes, MONTH_CAP, periodOf, rowStep } from "../view.svelte";
   import CommandBar from "./CommandBar.svelte";
@@ -101,7 +100,7 @@
      * The view's header, shown below the bar; given the period's tasks by status (completed ones
      * included, whatever show completed is) and its open tasks shown per priority.
      */
-    header: Snippet<[StatusCounts, PriorityCounts]>;
+    header: Snippet<[StatusCounts, FilterCounts]>;
   } = $props();
 
   /** Whether an unfinished prerequisite blocks a task (the Blocked status filter reads it). */
@@ -117,7 +116,9 @@
    */
   const cellsOf = (days: Date[]) =>
     days.map((date) => {
-      const textRows = store.forDay(date, grace.leaving, today).filter(filter.matches);
+      const textRows = store
+        .forDay(date, grace.leaving, today, filters.showsDone)
+        .filter(filter.matches);
       return { date, day: dayKey(toPbDate(date)), textRows, rows: textRows.filter(prioHit) };
     });
   /** The cells shown, in grid order. */
@@ -205,8 +206,24 @@
   );
   /** How many tasks the period's cells show (both filters). */
   const periodTasks = $derived([...periodUnique.values()].filter(prioHit).length);
-  /** The period's open tasks per priority, for the header's counter. */
-  const priorities = $derived(filterCounts(periodUnique.values(), filters, blocked).priority);
+  /**
+   * Each filter option's count over the period's top-level tasks after `/`, each once, completed
+   * ones included whatever show completed is (Done counts them).
+   */
+  const optionCounts = $derived(
+    filterCounts(
+      new Map(
+        view.period.days.flatMap((d) =>
+          store
+            .dayOrder(d, today)
+            .filter(filter.matches)
+            .map((t) => [t.id, t] as const),
+        ),
+      ).values(),
+      filters,
+      blocked,
+    ),
+  );
   /**
    * The period's top-level tasks by status, each once, for the header's counts: like the list's,
    * without the filter and with completed ones whatever show completed is.
@@ -812,7 +829,7 @@
   onpointerdowncapture={() => (pressedOn = statusing?.id ?? null)}
 />
 
-{@render header(counts, priorities)}
+{@render header(counts, optionCounts)}
 
 {#snippet dayCell(c: (typeof cells)[number], week: string)}
   {@const isMonth = view.mode === "month"}

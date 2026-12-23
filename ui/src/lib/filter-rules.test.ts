@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { Phase, Priority, TaskSchema, type Task } from "../gen/dayplan/v1/planner_pb";
 import fixture from "../../../test/fixtures/filters.json";
 import { filterCounts, filterMatches, statusMatches, type FilterSel } from "./filter-rules";
+import { rows } from "./tree";
 import type { StatusKey } from "./status";
 
 const task = (id: string, priority: Priority, phase: Phase, parentId = "") =>
@@ -114,11 +115,16 @@ type Case = {
   tasks: { id: string; priority: string; phase: string; linkBlocked?: boolean; parent?: string }[];
   priorities: string[];
   statuses: StatusKey[];
+  showCompleted?: boolean;
+  expectShown?: string[];
+  expectContext?: string[];
   expectCounts?: { priority: Record<string, number>; status: Record<string, number> };
 };
 const prio = (name: string) => Priority[name.replace("PRIORITY_", "") as keyof typeof Priority];
 const phase = (name: string) => Phase[name.replace("PHASE_", "") as keyof typeof Phase];
-const cases = (fixture as unknown as { cases: Case[] }).cases.filter((c) => c.expectCounts);
+const all = (fixture as unknown as { cases: Case[] }).cases;
+const cases = all.filter((c) => c.expectCounts);
+const shownCases = all.filter((c) => c.expectShown);
 
 describe.runIf(cases.length > 0)("filters.json counts", () => {
   it.each(cases)("$name", (c) => {
@@ -135,5 +141,28 @@ describe.runIf(cases.length > 0)("filters.json counts", () => {
         ...c.expectCounts!.status,
       },
     });
+  });
+});
+
+// The same cases through the list's row builder (tree.ts rows, as TaskStore.rows calls it).
+describe.runIf(shownCases.length > 0)("filters.json rows", () => {
+  it.each(shownCases)("$name", (c) => {
+    const tasks = c.tasks.map((t) => task(t.id, prio(t.priority), phase(t.phase), t.parent ?? ""));
+    const linked = new Set(c.tasks.filter((t) => t.linkBlocked).map((t) => t.id));
+    const blocked = (t: Task) => linked.has(t.id);
+    const f = sel(c.priorities.map(prio), c.statuses);
+    const got = rows(
+      tasks.filter((t) => !t.parentId),
+      (id) => tasks.filter((t) => t.parentId === id),
+      {
+        showCompleted: !!c.showCompleted,
+        keep: new Set(),
+        query: "",
+        also: (t) => filterMatches(t, f, blocked),
+        showDone: f.statuses.has("done"),
+      },
+    );
+    expect(got.map((r) => r.task.id)).toEqual(c.expectShown);
+    expect(got.filter((r) => r.context).map((r) => r.task.id)).toEqual(c.expectContext ?? []);
   });
 });

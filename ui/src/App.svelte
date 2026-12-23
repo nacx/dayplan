@@ -27,7 +27,8 @@
   import { setOpener } from "./lib/openurl";
   import { Pager } from "./lib/pager.svelte";
   import type { StatusCounts } from "./lib/phase";
-  import { PRIORITY_KEYS, type PriorityCounts } from "./lib/priority";
+  import { PRIORITY_KEYS } from "./lib/priority";
+  import type { FilterCounts } from "./lib/filter-rules";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { Minute } from "./lib/minute.svelte";
   import { SyncState } from "./lib/sync.svelte";
@@ -42,7 +43,7 @@
   import { REGION } from "./lib/components/ScrollRegion.svelte";
   import TaskList from "./lib/components/TaskList.svelte";
   import ViewTabs from "./lib/components/ViewTabs.svelte";
-  import PriorityCounter from "./lib/components/PriorityCounter.svelte";
+  import FilterStrip from "./lib/components/FilterStrip.svelte";
   import Notice from "./lib/components/Notice.svelte";
   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
   import ShortcutHelp from "./lib/components/ShortcutHelp.svelte";
@@ -241,8 +242,8 @@
         today={today.date}
         now={minute.date}
       >
-        {#snippet header(counts: StatusCounts, priorities: PriorityCounts)}
-          {@render head(counts, priorities)}
+        {#snippet header(counts: StatusCounts, options: FilterCounts)}
+          {@render head(counts, options)}
         {/snippet}
       </CalendarGrid>
     {:else}
@@ -258,8 +259,8 @@
         {filters}
         {shell}
       >
-        {#snippet header(counts: StatusCounts, priorities: PriorityCounts)}
-          {@render head(counts, priorities)}
+        {#snippet header(counts: StatusCounts, options: FilterCounts)}
+          {@render head(counts, options)}
         {/snippet}
       </TaskList>
     {/if}
@@ -300,9 +301,9 @@
 </main>
 
 <!-- The header: ‹ the day or period ›, Today when away from it, the counts by status (whose
-     "N done" toggles show completed), the open tasks per priority (the priority filter) and the
-     view selector. -->
-{#snippet head(counts: StatusCounts, priorities: PriorityCounts)}
+     "N done" toggles show completed) and the view selector; under it, the filter strip (each
+     priority and status with its count). -->
+{#snippet head(counts: StatusCounts, options: FilterCounts)}
   <header class="head">
     <nav class="days" aria-label="Days">
       <button
@@ -357,14 +358,10 @@
         {counts.done} done
       </button>
     </span>
-    <!-- The priority filter. -->
-    <PriorityCounter
-      counts={priorities}
-      active={filters.priorities}
-      ontoggle={(p) => filters.togglePriority(p)}
-    />
     <div class="views"><ViewTabs {view} /></div>
   </header>
+  <!-- The priority and status filters, one click per value (unified-filters). -->
+  <FilterStrip counts={options} {filters} onclear={() => filters.clear()} />
 {/snippet}
 
 <style>
@@ -407,7 +404,6 @@
     flex-wrap: wrap;
     gap: 4px 10px;
     padding: 0 var(--space-3) var(--space-2);
-    margin-bottom: var(--space-1);
     border-bottom: 1px solid var(--separator);
   }
   .days {

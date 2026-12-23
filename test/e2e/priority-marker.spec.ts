@@ -657,8 +657,8 @@ test("AC-11: the counter updates in place", async ({ page }) => {
   expect(navigations, "no reload").toBe(1);
 });
 
-// AC-12: no counter when there are no open tasks; with only high tasks the counter shows every
-// level, medium, low and none 0. Revised by priority-filter: open tasks without a priority count
+// AC-12: with only high tasks the counter shows every level, medium, low and none 0. Revised by
+// unified-filters: the counter always shows (in the filter strip), all zeros on an empty day. Revised by priority-filter: open tasks without a priority count
 // as "none", so a day of only those shows the counter.
 test("AC-12: the counter hides when empty and keeps its positions", async ({ page }) => {
   const doneHigh = await seedWith(page, "Done high", "high", TUE);
@@ -678,7 +678,8 @@ test("AC-12: the counter hides when empty and keeps its positions", async ({ pag
   // A day with no tasks at all (Monday, nothing carried from it).
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByRole("heading")).toContainText("Nov 30");
-  await expect(counter(page)).toHaveCount(0);
+  // The counter stays, all zeros, in the filter strip (always shown since unified-filters).
+  await expectCounts(page, { high: 0, medium: 0, low: 0, none: 0 });
 
   // Wednesday: only a high task.
   await page.keyboard.press("ArrowRight");
@@ -751,7 +752,8 @@ test("AC-14: the counter counts top-level tasks only", async ({ page }) => {
   await expect(bar).toBeFocused();
   await page.keyboard.type("changelog");
   await expect(listRows(page)).toHaveText([/Ship the release/, "Write the changelog"]);
-  await expect(counter(page)).toHaveCount(0);
+  // Only a subtask matches: the counter (always shown since unified-filters) counts nothing.
+  await expectCounts(page, { high: 0, medium: 0, low: 0 });
 
   await page.keyboard.press("Escape");
   await expect(bar).toHaveValue("");
