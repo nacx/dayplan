@@ -58,7 +58,8 @@ LICENSE_IGNORE := -ignore 'bin/**' -ignore 'ui/node_modules/**' -ignore 'ui/dist
                   -ignore 'test/e2e/playwright-report/**' -ignore 'android/app/gen/**' \
                   -ignore 'android/**/build/**' -ignore 'android/.gradle/**' -ignore 'android/.kotlin/**' \
                   -ignore 'android/app/libs/**' -ignore 'android/gradlew' -ignore 'android/gradlew.bat' \
-                  -ignore 'android/gradle/wrapper/**'
+                  -ignore 'android/gradle/wrapper/**' -ignore 'website/node_modules/**' \
+                  -ignore 'website/build/**' -ignore 'website/.docusaurus/**'
 
 export CGO_ENABLED := 1
 ifeq ($(shell uname -s),Darwin)
@@ -189,6 +190,32 @@ android-peer: ## Run the host test peer the instrumented sync tests pair with (w
 android-perf: android-aar ## Check the core's and the Today screen's budgets on the dayplan-spike AVD (@Perf tests, benchmark build)
 	$(GRADLE) :app:connectedBenchmarkAndroidTest -Pdayplan.testBuildType=benchmark -Pandroid.testInstrumentationRunnerArguments.annotation=$(PERF_ANNOTATION)
 
+##@ Docs
+
+WEBSITE := website
+
+.PHONY: docs-serve
+docs-serve: docs-deps ## Preview the documentation site with live reload (website/)
+	cd $(WEBSITE) && npm run start
+
+.PHONY: docs-build
+docs-build: docs-deps ## Build the documentation site into website/build
+	cd $(WEBSITE) && npm run typecheck && npm run build
+
+.PHONY: docs-screenshots-mac
+docs-screenshots-mac: ## Retake the docs' Mac screenshots from the real app with made-up tasks (SCENES="week month" for some)
+	website/screenshots/mac.sh $(SCENES)
+
+.PHONY: docs-screenshots-android
+docs-screenshots-android: ## Retake the docs' Android screenshots on a running emulator (needs make android-apk)
+	website/screenshots/android.sh $(SCENES)
+
+.PHONY: docs-deps
+docs-deps: $(WEBSITE)/node_modules/.package-lock.json
+$(WEBSITE)/node_modules/.package-lock.json: $(WEBSITE)/package.json $(WEBSITE)/package-lock.json
+	cd $(WEBSITE) && npm ci
+	@touch $@
+
 ##@ Verify
 
 .PHONY: check
@@ -282,6 +309,7 @@ breaking: ## Fail on breaking API changes against origin/main
 .PHONY: clean
 clean: ## Remove build output
 	rm -rf $(BIN) $(UI)/dist $(E2E)/test-results $(E2E)/playwright-report
+	rm -rf $(WEBSITE)/build $(WEBSITE)/.docusaurus
 	rm -rf $(ANDROID)/app/libs/*.aar $(ANDROID)/app/libs/*.jar $(ANDROID)/build $(ANDROID)/app/build
 
 .PHONY: help

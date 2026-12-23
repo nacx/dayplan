@@ -1,0 +1,201 @@
+/*
+  Copyright 2026 Ignasi Barrera
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+*/
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 2rem;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 4rem 2rem 3rem;
+}
+
+.icon {
+  display: block;
+  margin-bottom: 1.25rem;
+}
+
+.title {
+  font-size: clamp(2.2rem, 4vw, 3.2rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  margin-bottom: 1rem;
+}
+
+.tagline {
+  font-size: 1.2rem;
+  color: var(--ifm-color-content-secondary);
+  max-width: 32rem;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.heroShots {
+  position: relative;
+  padding-bottom: 2rem;
+}
+
+.heroMac {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.heroPhone {
+  position: absolute;
+  right: -1rem;
+  bottom: -1rem;
+  margin: 0;
+}
+
+.heroPhone > div {
+  width: 190px;
+  border-radius: 14px;
+  padding: 3px;
+}
+
+.heroPhone img {
+  border-radius: 11px;
+}
+
+.main {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 1rem 2rem 4rem;
+}
+
+.feature {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 3rem;
+  padding: 3rem 0;
+  border-top: 1px solid var(--dp-separator);
+}
+
+.feature.flip .featureText {
+  order: 2;
+}
+
+.featureText h2 {
+  font-size: 1.8rem;
+  letter-spacing: -0.01em;
+}
+
+.featureText p {
+  font-size: 1.08rem;
+  color: var(--ifm-color-content-secondary);
+}
+
+.featureShot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.android {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  align-items: center;
+  gap: 2rem;
+  padding: 3.5rem 0;
+  border-top: 1px solid var(--dp-separator);
+}
+
+.androidText h2 {
+  font-size: 1.8rem;
+}
+
+.androidText p {
+  font-size: 1.08rem;
+  color: var(--ifm-color-content-secondary);
+}
+
+.androidShots {
+  display: flex;
+  justify-content: center;
+  gap: 1.25rem;
+}
+
+.androidShots figure {
+  margin: 0;
+}
+
+.androidShots figure > div {
+  width: 200px;
+}
+
+.androidShots figure:nth-child(2) {
+  transform: translateY(-1.5rem);
+}
+
+.principles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2rem;
+  padding-top: 3rem;
+  border-top: 1px solid var(--dp-separator);
+}
+
+.principle h3 {
+  font-size: 1.15rem;
+}
+
+.principle p {
+  color: var(--ifm-color-content-secondary);
+}
+
+@media (max-width: 996px) {
+  .hero,
+  .feature,
+  .android {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero {
+    padding: 2.5rem 1rem 2rem;
+  }
+
+  .feature.flip .featureText {
+    order: 0;
+  }
+
+  .heroPhone {
+    display: none;
+  }
+
+  .main {
+    padding: 1rem;
+  }
+
+  .androidShots {
+    flex-wrap: wrap;
+  }
+
+  .androidShots figure:nth-child(2) {
+    transform: none;
+  }
+
+  .principles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

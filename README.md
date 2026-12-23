@@ -5,69 +5,40 @@
 <h1 align="center">Dayplan</h1>
 
 <p align="center">
-  A minimalist day planner for macOS. One list, everything edited in place, nothing to wait for.
+  A minimalist day planner for the Mac and Android. One list, everything edited in place, nothing to wait for.
 </p>
 
 <p align="center">
   <a href="https://github.com/nacx/dayplan/actions/workflows/ci.yml"><img src="https://github.com/nacx/dayplan/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-812878?labelColor=26235B&logo=apache&logoColor=white" alt="License: Apache 2.0"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white" alt="macOS 13+">
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
 </p>
 
-**Dayplan** is a personal productivity app for macOS for planning your day and keeping track of what needs to get done.
-It is designed to stay out of your way, so you can spend your time on the work rather than on the tool.
-Everything is stored locally on your Mac.
+**Dayplan** is a personal productivity app for planning your day and keeping track of what needs to
+get done, on the Mac and on Android. It is designed to stay out of your way, so you can spend your
+time on the work rather than on the tool. Your tasks are stored on your own devices, and sync goes
+straight between them.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/list-notes-dark.png">
-    <img src="docs/screenshots/list-notes-light.png" width="49%" alt="A task expanded in place, showing its Markdown notes and reminder">
+    <source media="(prefers-color-scheme: dark)" srcset="website/static/img/screenshots/mac/notes-dark.png">
+    <img src="website/static/img/screenshots/mac/notes-light.png" height="440" alt="Dayplan on the Mac: a task expanded in place, with its Markdown notes, a linked task and a reminder">
   </picture>
+  &nbsp;
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/status-dark.png">
-    <img src="docs/screenshots/status-light.png" width="49%" alt="The status picker open on a task waiting for review">
+    <source media="(prefers-color-scheme: dark)" srcset="website/static/img/readme/android-today-dark.png">
+    <img src="website/static/img/readme/android-today-light.png" height="410" alt="Dayplan on Android: the same day's tasks">
   </picture>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/week-dark.png">
-    <img src="docs/screenshots/week-light.png" alt="The week view: the past days' completed tasks and today's plan">
-  </picture>
-</p>
+## Documentation
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/month-dark.png">
-    <img src="docs/screenshots/month-light.png" alt="The month view: tasks for each day of December, with today's tasks highlighted">
-  </picture>
-</p>
-
-## Prerequisites
-
-- macOS 13 (Ventura) or later
-- Xcode command line tools: `xcode-select --install`
-- [Go](https://go.dev/dl/) 1.27 or later
-- [Node.js](https://nodejs.org/) 24 or later
-
-## Install
-
-```sh
-git clone https://github.com/nacx/dayplan.git
-cd dayplan
-make install
-```
-
-This builds dayplan and installs it into `~/Applications`. To install it for all users, run
-`make install INSTALL_DIR=/Applications` instead.
-
-On first launch, macOS asks whether Dayplan may send notifications. Allow them to see the
-number of pending tasks on the Dock icon (macOS shows an app's Dock badge only when its
-notifications are allowed) and to get task reminders. You can change this later in System
-Settings → Notifications → Dayplan.
-
-To update, pull the latest changes and run `make install` again. To remove the app, run
-`make uninstall`. Your tasks are kept.
+The **[documentation](https://dayplan.nacx.dev/)** covers installing Dayplan on the
+[Mac](https://dayplan.nacx.dev/docs/getting-started/install-mac) and on
+[Android](https://dayplan.nacx.dev/docs/getting-started/install-android), every feature, the
+[keyboard shortcuts](https://dayplan.nacx.dev/docs/mac/keyboard-shortcuts) and
+[sync](https://dayplan.nacx.dev/docs/sync/overview).
 
 ## Contributing
 
