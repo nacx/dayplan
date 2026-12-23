@@ -13,7 +13,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-812878?labelColor=26235B&logo=apache&logoColor=white" alt="License: Apache 2.0"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white" alt="macOS 13+">
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
-  <a href="https://nacx.github.io/dayplan/"><img src="https://img.shields.io/badge/docs-nacx.github.io%2Fdayplan-e04a14" alt="Documentation"></a>
 </p>
 
 **Dayplan** is a personal productivity app for planning your day and keeping track of what needs to
