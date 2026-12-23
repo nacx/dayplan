@@ -1,0 +1,1369 @@
+<title>Android UI tweaks options</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600&family=Roboto+Mono:wght@400&display=swap">
+<style>
+/* Four tabs (Priority, Day/Week switch, Drag & drop, Today pill). Each phone is var(--pw) CSS px wide, 1 CSS px = 1 dp
+   (OnePlus Nord4: 393 dp; "larger display size": 360 dp). Text sizes are sp × var(--k), the font scale.
+   Colours are the app's Material scheme (android ui/theme/Color.kt: LightColors/DarkColors + Light/DarkExtras). */
+:root {
+  --font: Roboto, system-ui, -apple-system, sans-serif;
+  --mono: "Roboto Mono", ui-monospace, monospace;
+  --page: #e9e9ec; --page-text: #27272a; --panel: #ffffff; --frame: #1c1c1f;
+  --bg: #f4f4f5; --surface: #ffffff; --surface-variant: #fafafa; --chip: rgb(0 0 0 / 5%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: #ebebeb;
+  --accent: #f2541b; --on-accent: #ffffff; --done-check: #c55e3c;
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --error: #c4322b; --sync-ok: #3f8f5a; --on-state: #ffffff;
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 4%);
+  --lift-shadow: 0 4px 10px rgb(0 0 0 / 16%), 0 1px 3px rgb(0 0 0 / 12%);
+  --big-shadow: 0 10px 28px rgb(0 0 0 / 22%), 0 2px 6px rgb(0 0 0 / 14%);
+  --dbg-card: #2563eb; --dbg-ind: #16a34a;
+  --motion: 220ms; --pw: 393px; --k: 1;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0c0c0e; --page-text: #d4d4d8; --panel: #1b1b1e; --frame: #3a3a40;
+    --bg: #141416; --surface: #202024; --surface-variant: #1b1b1e; --chip: rgb(255 255 255 / 7%);
+    --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: #323235;
+    --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+    --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+    --error: #ff6b61; --sync-ok: #6cc08b; --on-state: #141416;
+    --card-shadow: 0 0 0 1px rgb(255 255 255 / 4%);
+    --lift-shadow: 0 4px 12px rgb(0 0 0 / 55%), 0 1px 3px rgb(0 0 0 / 40%);
+    --big-shadow: 0 10px 30px rgb(0 0 0 / 65%), 0 2px 6px rgb(0 0 0 / 45%);
+    --dbg-card: #60a5fa; --dbg-ind: #4ade80;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"], .th-dark {
+  --page: #0c0c0e; --page-text: #d4d4d8; --panel: #1b1b1e; --frame: #3a3a40;
+  --bg: #141416; --surface: #202024; --surface-variant: #1b1b1e; --chip: rgb(255 255 255 / 7%);
+  --text: #f4f4f5; --text-muted: #8b8b94; --text-faint: #55555c; --separator: #323235;
+  --accent: #ff7a45; --on-accent: #141416; --done-check: #d68061;
+  --priority-low: #6b6b73; --priority-med: #f2b33d; --priority-high: #ff6b5e;
+  --error: #ff6b61; --sync-ok: #6cc08b; --on-state: #141416;
+  --card-shadow: 0 0 0 1px rgb(255 255 255 / 4%);
+  --lift-shadow: 0 4px 12px rgb(0 0 0 / 55%), 0 1px 3px rgb(0 0 0 / 40%);
+  --big-shadow: 0 10px 30px rgb(0 0 0 / 65%), 0 2px 6px rgb(0 0 0 / 45%);
+  --dbg-card: #60a5fa; --dbg-ind: #4ade80;
+  color-scheme: dark;
+}
+.th-light {
+  --frame: #1c1c1f;
+  --bg: #f4f4f5; --surface: #ffffff; --surface-variant: #fafafa; --chip: rgb(0 0 0 / 5%);
+  --text: #18181b; --text-muted: #71717a; --text-faint: #a1a1aa; --separator: #ebebeb;
+  --accent: #f2541b; --on-accent: #ffffff; --done-check: #c55e3c;
+  --priority-low: #a1a1aa; --priority-med: #d99a0b; --priority-high: #d33a2c;
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 4%);
+  color-scheme: light;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
+:root.reduced { --motion: 0ms; }
+
+:where(*) { box-sizing: border-box; }
+body { background: var(--page); color: var(--page-text); font-family: var(--font); margin: 0; }
+.wrap { padding: 20px 16px 48px; max-width: 1760px; margin: 0 auto; }
+h1 { font-size: 21px; font-weight: 600; margin: 0 0 4px; text-wrap: balance; }
+.lede { margin: 0 0 14px; color: var(--text-muted); max-width: 96ch; line-height: 1.5; font-size: 14px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.bar .lbl { font: 500 12px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin-right: 2px; }
+.bar .gap { margin-left: 10px; }
+.bar button, .stabs button, .pick button { font: 500 13px var(--font); border: 1px solid var(--separator); background: var(--panel); color: var(--page-text); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.bar button[aria-pressed="true"], .pick button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.bar button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stabs { display: flex; gap: 6px; margin: 18px 0 14px; flex-wrap: wrap; border-bottom: 1px solid var(--separator); padding-bottom: 10px; }
+.stabs button { font-size: 14px; padding: 9px 14px; }
+.stabs button[aria-selected="true"] { background: var(--page-text); color: var(--page); border-color: var(--page-text); }
+.intro { max-width: 100ch; font-size: 14px; line-height: 1.55; margin: 0 0 12px; }
+.intro b { font-weight: 600; }
+.panel { padding: 12px; border-radius: 12px; background: var(--panel); box-shadow: var(--card-shadow); margin: 0 0 14px; }
+.panel .bar { margin: 0; }
+.log { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 12px var(--mono); color: var(--text-muted); min-height: 1.4em; margin: 8px 0 0; }
+.options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--pw) + 30px)), 1fr)); gap: 30px 22px; align-items: start; }
+.options.two { grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--pw) * 2 + 70px)), 1fr)); }
+.option { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.option h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.option h2 span { color: var(--text-muted); font-weight: 400; }
+.option h2 .tagx { display: inline-block; font: 600 10.5px var(--font); text-transform: uppercase; letter-spacing: .06em; border-radius: 6px; padding: 2px 7px; margin-left: 8px; vertical-align: 2px; border: 1px solid var(--separator); color: var(--text-muted); }
+.option h2 .tagx.ship { border-color: var(--sync-ok); color: var(--sync-ok); }
+.desc { font-size: 13px; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+.desc code, .intro code { font-size: 12px; }
+.tr { font-size: 12.5px; line-height: 1.5; margin: 0; padding-left: 18px; }
+.tr li { margin: 1px 0; }
+.tr .p::marker { content: "✓  "; color: var(--sync-ok); font-weight: 600; }
+.tr .m::marker { content: "✗  "; color: var(--error); font-weight: 600; }
+.phonebox { overflow-x: auto; display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; padding: 2px 0 4px; }
+.phonebox figure { margin: 0; display: grid; gap: 6px; justify-items: center; }
+.phonebox figcaption { font: 500 11.5px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
+.meas { font: 12px/1.55 var(--mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.chipr { display: inline-block; font: 600 11px var(--font); letter-spacing: .04em; padding: 2px 7px; border-radius: 6px; color: var(--on-state); vertical-align: 1px; }
+.chipr.ok { background: var(--sync-ok); } .chipr.bad { background: var(--error); }
+.mt { border-collapse: collapse; font: 11.5px/1.4 var(--mono); width: 100%; }
+.mt th, .mt td { padding: 3px 5px; border-bottom: 1px solid var(--separator); text-align: left; white-space: nowrap; }
+.mt th { font: 500 10.5px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.mt td.ok { color: var(--sync-ok); } .mt td.bad { color: var(--error); }
+.mt td.ok::before { content: "✓ "; } .mt td.bad::before { content: "✗ "; }
+.tbl { overflow-x: auto; }
+.pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: 500 11.5px var(--font); color: var(--text-muted); }
+.pick button { padding: 4px 8px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.pick button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.res { width: 100%; border-collapse: collapse; font: 12px/1.4 var(--mono); }
+.res th, .res td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--separator); white-space: nowrap; }
+.res th { font: 500 11px var(--font); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+.res td.ok { color: var(--sync-ok); } .res td.bad { color: var(--error); }
+.feel { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 18px; margin-top: 10px; font: 12.5px var(--font); }
+.feel label { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+.feel input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+.feel output { font: 12px var(--mono); color: var(--accent); }
+/* the finger dot lives inside its phone (absolute, moved by transform), so it never shifts the layout */
+.finger { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 35%, transparent); border: 2px solid var(--accent); pointer-events: none; z-index: 60; will-change: transform; }
+.finger.down { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.finger.press::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; border: 2px solid var(--accent); animation: lp 400ms linear forwards; }
+@keyframes lp { from { transform: scale(.55); opacity: .15; } to { transform: scale(1); opacity: .9; } }
+.oplay { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--panel); box-shadow: var(--card-shadow); }
+.oplay .lbl { font: 500 11px var(--font); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin-right: 2px; }
+.oplay button { font: 500 12.5px var(--font); border: 1px solid var(--separator); background: var(--panel); color: var(--page-text); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.oplay button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.oplay button:disabled { opacity: .45; cursor: default; }
+.cap { width: var(--pw); min-height: 3.2em; font: 12.5px/1.5 var(--font); color: var(--page-text); text-align: center; padding: 2px 4px; }
+.offm { position: absolute; left: -10000px; top: 0; visibility: hidden; pointer-events: none; }
+.gsheet { width: 100%; border-collapse: collapse; font: 12px/1.4 var(--font); }
+.gsheet th, .gsheet td { padding: 6px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--separator); }
+.gsheet th { font: 500 11px var(--font); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+.gsheet td.gl { padding: 0; }
+.gsheet .sw { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
+.gsheet .sw.l { background: #f4f4f5; color: #71717a; --acc: #f2541b; }
+.gsheet .sw.d { background: #141416; color: #8b8b94; --acc: #ff7a45; }
+.gsheet .sw .sel { color: var(--acc); }
+.gsheet svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.gsheet svg.x1 { width: 17px; height: 17px; } .gsheet svg.x2 { width: 34px; height: 34px; }
+
+/* ---------- The phone ---------- */
+.phone {
+  width: var(--pw); height: var(--ph, 700px); border: 10px solid var(--frame); border-radius: 36px; background: var(--bg); color: var(--text);
+  overflow: hidden; display: flex; flex-direction: column; position: relative; box-sizing: content-box; flex: none;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  /* M3's LocalTextStyle default (bodyLarge): 16 sp, line height 24 sp, tracking 0.5 sp */
+  font-family: var(--font); font-size: calc(16px * var(--k)); line-height: calc(24px * var(--k)); letter-spacing: calc(.5px * var(--k));
+}
+.phone [hidden] { display: none !important; }
+.phone :where(button) { all: unset; cursor: pointer; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+.phone :where(input) { all: unset; box-sizing: border-box; }
+.phone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.status-bar { height: 28px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font: 500 12px/1 var(--font); letter-spacing: 0; }
+.scroll { flex: 1; overflow-anchor: none; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; min-height: 0; position: relative; }
+.gesture { height: 18px; flex: none; display: grid; place-items: center; }
+.gesture::after { content: ""; width: 110px; height: 4px; border-radius: 2px; background: var(--text-faint); opacity: .6; }
+
+/* Header (shipped H-B: padding 6/20/4, context 13 sp in a 40 dp line, 48 dp sync, date 26 sp, ◉ ‹ › 48 dp, 48 dp counts) */
+.head { padding: 6px 20px 4px; flex: none; --fit: 1; --cfit: 1; }
+.r0 { display: flex; align-items: center; min-height: 40px; }
+.r0 .ctx { flex: 1; min-width: 0; font-size: calc(13px * var(--k) * var(--cfit)); color: var(--text-muted); }
+.syncg { width: 48px; height: 48px; display: grid; place-items: center; color: var(--sync-ok); margin-right: -12px; flex: none; border-radius: 24px; }
+.syncg svg { width: 18px; height: 18px; }
+.r1 { display: flex; align-items: center; }
+.dateb { display: flex; align-items: center; min-height: 48px; border-radius: 8px; flex: 0 1 auto; min-width: 0; margin-right: auto; }
+.dateb .lbl { font-size: calc(26px * var(--k) * var(--fit)); font-weight: 500; white-space: nowrap; }
+.dateb .car { color: var(--text-muted); display: grid; padding-left: 4px; transition: transform var(--motion); }
+.navg { display: flex; align-items: center; margin-right: -12px; flex: none; }
+.navb, .ticon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 24px; color: var(--text-muted); flex: none; }
+.navb svg { width: 18px; height: 18px; }
+.ticon { color: var(--accent); } .ticon svg { width: 19px; height: 19px; }
+.navb:active, .ticon:active, .syncg:active, .dateb:active { background: var(--chip); }
+.r2 { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.counts { font-size: calc(14px * var(--k)); color: var(--text-muted); display: flex; flex-wrap: wrap; column-gap: 4px; align-items: center; min-height: 40px; flex: 1 1 auto; min-width: 0; }
+.counts .dn { text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 3px; min-height: 48px; min-width: 48px; display: inline-flex; align-items: center; }
+
+/* Day/Week switch styles. Every segment is a 48 × 48 dp target. */
+.sv { position: relative; display: inline-flex; flex: none; }
+.sv button { position: relative; width: 48px; height: 48px; display: grid; place-items: center; color: var(--text-muted); border-radius: 12px; transition: color var(--motion); }
+.sv button svg { position: relative; width: 17px; height: 17px; }
+.sv button[aria-selected="true"] { color: var(--accent); }
+/* Now (S-B1 ring): hairline box (outlineVariant) inset 2/7 dp, the selected segment ringed 1.5 dp in accent */
+.sv.ring::before { content: ""; position: absolute; inset: 7px 2px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--separator); }
+.sv.ring button::before { content: ""; position: absolute; inset: 7px 2px; border-radius: 10px; }
+.sv.ring button[aria-selected="true"]::before { box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* W-A pill: a 32 dp full-round track, a raised surface thumb slides under the selected glyph */
+.sv.pill::before { content: ""; position: absolute; inset: 8px 2px; border-radius: 16px; background: var(--chip); }
+.sv.pill .thumb { position: absolute; top: 10px; height: 28px; left: 4px; width: 42px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--separator), 0 1px 2px rgb(0 0 0 / 14%); transition: transform var(--motion) cubic-bezier(.2,0,0,1); }
+.sv.pill[data-v="week"] .thumb { transform: translateX(46px); }
+.sv.pill button { width: 48px; }
+.sv.pill button[aria-selected="true"] { color: var(--accent); }
+/* W-E: W-A's pill with the letters D / W at 14 sp medium */
+.sv.pill .lt { position: relative; font-size: calc(14px * var(--k)); font-weight: 500; letter-spacing: 0; line-height: 1; }
+.option h2 .tagx.pick { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+/* W-B bare glyphs, a 4 dp accent dot under the selected one */
+.sv.bare button svg { width: 18px; height: 18px; transform: translateY(-2px); }
+.sv.bare button::after { content: ""; position: absolute; left: 22px; bottom: 9px; width: 4px; height: 4px; border-radius: 2px; background: transparent; transition: background var(--motion); }
+.sv.bare button[aria-selected="true"]::after { background: var(--accent); }
+/* W-C letters D | W in an outlined 32 dp box, the selected letter on an accent tint */
+.sv.lett::before { content: ""; position: absolute; inset: 8px 4px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--separator); }
+.sv.lett button .lt { position: relative; display: grid; place-items: center; width: 36px; height: 26px; border-radius: 7px; font-size: calc(14px * var(--k)); font-weight: 500; letter-spacing: 0; line-height: 1; transition: background var(--motion); }
+.sv.lett button { width: 44px; }
+.sv.lett button:first-child { width: 48px; justify-items: end; padding-right: 2px; }
+.sv.lett button:last-child { width: 48px; justify-items: start; padding-left: 2px; }
+.sv.lett button[aria-selected="true"] .lt { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* W-D bare glyphs leading the context line, a 2 dp accent bar under the selected one */
+.sv.under button::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 8px; height: 2px; border-radius: 1px; background: transparent; transition: background var(--motion); }
+.sv.under button[aria-selected="true"]::after { background: var(--accent); }
+.sv.under button svg { transform: translateY(-1px); }
+.sv.lead { margin-left: -14px; margin-right: 2px; }
+.entry .sv { margin-right: -2px; }
+.entry .sv::before { content: ""; position: absolute; left: -6px; top: 12px; bottom: 12px; width: 1px; background: var(--separator); }
+
+/* Day list rows (shipped sizes) */
+.list { background: var(--surface); margin: 0 12px 16px; border-radius: 14px; box-shadow: var(--card-shadow); overflow: clip; position: relative; touch-action: pan-y; }
+.rows { position: relative; }
+.rw { position: relative; border-top: 1px solid var(--separator); touch-action: pan-y; }
+.rows > .rw:first-child { border-top: 0; }
+.row { display: flex; align-items: center; gap: 12px; padding: 0 4px 0 14px; min-height: 52px; cursor: pointer; position: relative; background: var(--surface); transition: background var(--motion), opacity var(--motion); }
+.row.sub { padding-left: 46px; }
+.row .body { flex: 1; min-width: 0; padding-block: 9px; display: grid; gap: 3px; }
+.row .title { line-height: 1.35; }
+.row.done .title { color: var(--text-muted); text-decoration: line-through; }
+.row .tail { display: flex; align-items: center; gap: 8px; color: var(--text-faint); padding-right: 6px; font-size: calc(12.5px * var(--k)); }
+.rw.dim .row { opacity: var(--dim, .35); }
+.tag { font-size: calc(12px * var(--k)); line-height: 1.4; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--chip); color: var(--text-muted); justify-self: start; }
+.tag.doing { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.hit { width: 44px; height: 48px; margin: 0 -12px; display: grid; place-items: center; flex: none; }
+.check { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; flex: none; }
+.check[data-s="todo"] { border: 1.5px solid var(--text-faint); }
+.check[data-s="doing"] { border: 2px solid var(--accent); }
+.check[data-s="doing"]::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.check[data-s="done"] { background: var(--done-check); color: var(--surface); }
+.check[data-s="done"] svg { width: 14px; height: 14px; stroke-width: 2; }
+.pd { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.pd[data-p="0"] { border: 1.5px solid color-mix(in srgb, var(--text-faint) 55%, transparent); }
+.pd[data-p="1"] { background: var(--priority-low); } .pd[data-p="2"] { background: var(--priority-med); } .pd[data-p="3"] { background: var(--priority-high); }
+.prog { font-size: calc(12.5px * var(--k)); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.entry { display: flex; align-items: center; gap: 12px; background: var(--surface); border-top: 1px solid var(--separator); padding: 4px 8px 4px 18px; min-height: 56px; flex: none; }
+.entry .plus { color: var(--text-faint); display: grid; } .entry .plus svg { width: 18px; height: 18px; }
+.entry input { flex: 1; min-width: 0; font-size: calc(16px * var(--k)); color: var(--text); padding: 12px 0; }
+.entry input::placeholder { color: var(--text-faint); }
+
+/* Week day sections (WeekAgenda.kt DayHeading: top 10, padding 8/6, 15 sp, Today chip 12 sp, "N open" 13 sp) */
+.wsec { margin: 0 12px; }
+.wsec .list { margin: 0 0 2px; }
+.dh { display: flex; align-items: center; margin-top: 10px; padding: 8px 6px; border-radius: 8px; font-size: calc(15px * var(--k)); white-space: nowrap; }
+.dh .wd { font-weight: 500; }
+.dh .dd { color: var(--text-muted); }
+.dh.today .wd { color: var(--accent); }
+.dh .cnt { margin-left: auto; font-size: calc(13px * var(--k)); color: var(--text-muted); }
+.tmark { margin-left: 8px; font-weight: 500; flex: none; }
+.tmark.now { font-size: calc(12px * var(--k)); line-height: calc(24px * var(--k)); padding: 2px 8px; border-radius: 10px; background: var(--accent); color: var(--on-accent); }
+.tmark.pill { border-radius: 999px; letter-spacing: calc(.2px * var(--k)); }
+.tmark.pill.s10 { font-size: calc(10px * var(--k)); line-height: calc(12px * var(--k)); padding: 2px 6px; }
+.tmark.pill.s105 { font-size: calc(10.5px * var(--k)); line-height: calc(13px * var(--k)); padding: 2.5px 7px; }
+.tmark.pill.s11 { font-size: calc(11px * var(--k)); line-height: calc(14px * var(--k)); padding: 3px 8px; }
+.tmark.pill.filled { background: var(--accent); color: var(--on-accent); }
+.tmark.pill.tint { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.tmark.pill.outline { box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
+.addrow { display: flex; align-items: center; gap: 12px; padding: 0 14px; min-height: 44px; color: var(--text-faint); font-size: calc(14px * var(--k)); border-top: 1px solid var(--separator); }
+.addrow svg { width: 15px; height: 15px; }
+
+/* Task detail page (TaskDetail.kt: 56 dp bar, 16 dp page padding, 12 dp gaps, 14 dp cards) */
+.dbar { height: 56px; flex: none; display: flex; align-items: center; padding: 0 8px; gap: 4px; }
+.dbar .back { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 24px; }
+.dbar .back svg { width: 20px; height: 20px; }
+.dbar .day { font-size: calc(20px * var(--k)); font-weight: 500; }
+.dpage { padding: 4px 16px 24px; display: grid; gap: 12px; align-content: start; }
+.dtitle { font-size: calc(22px * var(--k)); font-weight: 500; padding: 6px 4px; white-space: nowrap; overflow: hidden; }
+.dcard { background: var(--surface); border-radius: 14px; padding: 4px 0; position: relative; }
+.dcard.sect { padding: 0 0 10px; }
+.stat { display: flex; align-items: center; min-height: 52px; padding: 0 16px; gap: 12px; }
+.stat .nm { flex: 1; font-size: calc(15.5px * var(--k)); font-weight: 500; }
+.stat .car { color: var(--text-muted); display: grid; }
+.csec { font-size: calc(12px * var(--k)); line-height: calc(16px * var(--k)); font-weight: 500; letter-spacing: calc(.6px * var(--k)); color: var(--text-muted); padding: 12px 20px 6px; text-transform: uppercase; }
+.stub { padding: 4px 16px 6px; color: var(--text-faint); font-size: calc(14px * var(--k)); }
+.srow { display: flex; align-items: center; min-height: 52px; background: var(--surface); transition: opacity var(--motion); }
+.srow .hit48 { width: 48px; height: 48px; display: grid; place-items: center; flex: none; }
+.srow .title { flex: 1; min-width: 0; font-size: calc(15.5px * var(--k)); padding: 14px 0; }
+.srow.done .title { color: var(--text-muted); text-decoration: line-through; }
+.srow .pen { width: 48px; height: 48px; display: grid; place-items: center; color: var(--text-faint); flex: none; }
+.subcard .rw { border-top: 0; }
+.addsub { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px; color: var(--text-faint); font-size: calc(15px * var(--k)); }
+
+/* ---------- Priority options ---------- */
+.prio { position: relative; }
+.prio .lab { display: block; overflow-wrap: anywhere; text-align: center; }
+/* Now: M3 SingleChoiceSegmentedButtonRow, padding 16 inside the 16 dp page, weight(1f) segments, min 58 × 40 dp,
+   content padding 12/8 dp, labelLarge (500, 0.1 sp, 20 sp line) at 13 sp, 9 dp dot above the label with a 4 dp gap */
+.prio.now { display: flex; margin: 0 16px; min-height: 40px; align-items: center; }
+.prio.now .sb { flex: 1 1 0; min-width: 58px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--separator); margin-left: -1px; display: flex; align-items: center; justify-content: center; background: var(--surface); color: var(--text-muted); }
+.prio.now .sb:first-child { margin-left: 0; border-radius: 999px 0 0 999px; }
+.prio.now .sb:last-child { border-radius: 0 999px 999px 0; }
+.prio.now .sb[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--text); position: relative; z-index: 1; }
+.prio.now .sbc { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.prio.now .lab { font-size: calc(13px * var(--k)); font-weight: 500; letter-spacing: calc(.1px * var(--k)); line-height: calc(20px * var(--k)); }
+/* P-A: one segmented row across the card (12 dp inset), widths follow the words, dot beside the label */
+.prio.pa { display: flex; margin: 0 12px; }
+.prio.pa .sb { flex: 1 1 auto; min-height: 48px; padding: 0 6px; border: 1px solid var(--separator); margin-left: -1px; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--text-muted); background: var(--surface); }
+.prio.pa .sb:first-child { margin-left: 0; border-radius: 12px 0 0 12px; }
+.prio.pa .sb:last-child { border-radius: 0 12px 12px 0; }
+.prio.pa .sb[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); position: relative; z-index: 1; }
+.prio.pa .pd { width: 8px; height: 8px; }
+.prio.pa .lab { font-size: calc(13px * var(--k)); font-weight: 500; line-height: calc(18px * var(--k)); }
+.prio.pa[data-form="stack"] .sb { flex-direction: column; gap: 3px; padding: 4px 4px; }
+/* P-B: four separate pills, 32 dp tall inside 48 dp targets, spread across the card */
+.prio.pb { display: flex; justify-content: space-between; gap: 4px; margin: 0 12px; }
+.prio.pb .sb { min-height: 48px; display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
+.prio.pb .pl { display: flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 10px 0 9px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--separator); color: var(--text-muted); min-width: 0; transition: background var(--motion); }
+.prio.pb .sb[aria-checked="true"] .pl { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
+.prio.pb .pd { width: 8px; height: 8px; }
+.prio.pb .lab { font-size: calc(13px * var(--k)); font-weight: 500; line-height: calc(18px * var(--k)); }
+.prio.pb[data-form="compact"] { gap: 3px; }
+.prio.pb[data-form="compact"] .pl { padding: 0 7px 0 6px; gap: 4px; }
+.prio.pb[data-form="stack"] { gap: 3px; }
+.prio.pb[data-form="stack"] .pl { flex-direction: column; gap: 2px; padding: 4px 7px; border-radius: 12px; }
+/* P-C: a scale of four dots across the whole card (4 dp inset), joined by a hairline, labels under */
+.prio.pc { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 4px; }
+.prio.pc::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 21px; height: 1px; background: var(--separator); }
+.prio.pc .sb { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 10px 2px 8px; min-height: 56px; min-width: 0; border-radius: 12px; color: var(--text-muted); position: relative; }
+.prio.pc .dw { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); }
+.prio.pc .pd { width: 12px; height: 12px; }
+.prio.pc .sb[aria-checked="true"] .dw { box-shadow: 0 0 0 2px var(--accent); }
+.prio.pc .sb[aria-checked="true"] { color: var(--text); }
+.prio.pc .sb[aria-checked="true"] .lab { font-weight: 500; }
+.prio.pc .lab { font-size: calc(13px * var(--k)); line-height: calc(18px * var(--k)); max-width: 100%; }
+
+/* ---------- Drag visuals ---------- */
+.float { position: absolute; z-index: 7; pointer-events: none; background: var(--surface); border-radius: 10px; overflow: hidden; transform-origin: 50% 50%; }
+.float .rw { border-top: 0; }
+.float .rw + .rw { border-top: 1px solid var(--separator); }
+.float.full { box-shadow: var(--lift-shadow); }
+.float.full.big { box-shadow: var(--big-shadow); }
+.float.card { box-shadow: var(--lift-shadow); opacity: .92; }
+.float.card .row { padding-right: 10px; }
+.float .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.float .more { font-size: calc(12px * var(--k)); line-height: 1.4; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 2px 8px; border-radius: 99px; flex: none; white-space: nowrap; }
+.float.chip { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 18px; max-width: 220px; font-size: calc(14px * var(--k)); opacity: .96; box-shadow: var(--lift-shadow); }
+.float.chip .ct { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.line { position: absolute; left: 10px; right: 10px; height: 2px; background: var(--accent); border-radius: 1px; z-index: 3; pointer-events: none; }
+.line::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 4px; background: var(--accent); }
+.line.sub { left: 52px; }
+.rw.target .row, .rw.target .srow { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.rw.target.outline .row { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.rw.target.plus .title::after { content: "  ＋ subtask"; color: var(--accent); font-size: calc(13px * var(--k)); }
+.chipl { position: absolute; right: 14px; z-index: 4; font-size: calc(12px * var(--k)); line-height: 1.4; font-weight: 500; color: var(--on-accent); background: var(--accent); padding: 3px 9px; border-radius: 10px; pointer-events: none; white-space: nowrap; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.nhint { position: absolute; z-index: 8; pointer-events: none; display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--accent); color: var(--on-accent); font-size: calc(12px * var(--k)); line-height: 1.4; font-weight: 500; padding: 4px 10px; border-radius: 9px; }
+.nhint.on { display: block; }
+.slot { position: relative; overflow: hidden; display: flex; align-items: center; white-space: nowrap; }
+.slot.room { background: color-mix(in srgb, var(--accent) 7%, transparent); border-top: 1px solid var(--separator); }
+.slot.room.sub { margin-left: 46px; border-radius: 8px 0 0 8px; }
+.slot.ph { margin: 4px 8px; border-radius: 10px; border: 1.5px dashed color-mix(in srgb, var(--accent) 55%, transparent); padding: 0 14px; color: var(--text-faint); font-size: calc(14px * var(--k)); }
+.slot.ph.sub { margin-left: 46px; }
+.slot.gap { margin: 0 10px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 6%, transparent); padding: 0 12px; font-size: calc(12px * var(--k)); font-weight: 500; color: var(--accent); }
+.slot.gap::after { content: ""; position: absolute; inset: 0; border-radius: 9px; border: 1.5px dashed color-mix(in srgb, var(--accent) 60%, transparent); }
+.slot.gap.sub { margin-left: 46px; }
+.xhair { position: absolute; z-index: 8; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid var(--accent); background: var(--surface); pointer-events: none; }
+.xhair::after { content: ""; position: absolute; left: 50%; top: 10px; height: var(--stem, 46px); border-left: 1.5px dotted color-mix(in srgb, var(--accent) 70%, transparent); transform: translateX(-50%); }
+.ov { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
+.ov div { position: absolute; }
+.ov .th { width: 48px; height: 48px; border-radius: 50%; border: 1.5px dashed var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
+.ov .cb { border: 1.5px dashed var(--dbg-card); }
+.ov .ib { border: 1.5px solid var(--dbg-ind); }
+.badge { position: absolute; z-index: 31; top: 4px; left: 50%; transform: translateX(-50%); font: 600 11px var(--mono); padding: 2px 8px; border-radius: 6px; color: var(--on-state); background: var(--sync-ok); pointer-events: none; letter-spacing: 0; }
+.badge.bad { background: var(--error); }
+
+/* ---------- Today pill strips ---------- */
+.strip { width: var(--pw); border: 6px solid var(--frame); border-radius: 18px; background: var(--bg); color: var(--text); overflow: hidden; padding: 0 0 12px; box-sizing: content-box;
+  font-family: var(--font); font-size: calc(16px * var(--k)); line-height: calc(24px * var(--k)); letter-spacing: calc(.5px * var(--k)); }
+.strip :where(svg) { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 460px) { .phone { border-width: 6px; border-radius: 28px; } .strip { border-width: 4px; } }
+</style>
+
+<div class="wrap">
+  <h1>Android UI tweaks: priority fit, Day/Week switch, drag &amp; drop and the Today pill</h1>
+  <p class="lede">Options for the four rough spots found on the OnePlus Nord4. Each phone is <b>393 dp</b> wide (1 CSS px = 1 dp), or 360 dp with "larger display size". Text sizes are sp times the font scale. Colours are the app's own scheme from <code>Color.kt</code>. The checks under each phone are measured live from this page's layout. Today is <b>Tuesday 22 December 2026</b>.</p>
+  <div class="bar" role="group" aria-label="Display">
+    <span class="lbl">Theme</span>
+    <button data-theme-set="system" aria-pressed="true">System</button><button data-theme-set="light" aria-pressed="false">Light</button><button data-theme-set="dark" aria-pressed="false">Dark</button>
+    <span class="lbl gap">Font scale</span>
+    <button data-k="1" aria-pressed="true">1.0</button><button data-k="1.3" aria-pressed="false">1.3</button><button data-k="1.5" aria-pressed="false">1.5</button><button data-k="2" aria-pressed="false">2.0</button>
+    <span class="lbl gap">Width</span>
+    <button data-pw="393" aria-pressed="true">393 dp (Nord4)</button><button data-pw="360" aria-pressed="false">360 dp (larger display size)</button>
+    <span class="lbl gap">Check</span>
+    <button id="motion" aria-pressed="false">Remove animations</button>
+  </div>
+  <div class="stabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-priority" aria-selected="true" aria-controls="sec-priority">1 · Priority</button>
+    <button role="tab" id="tab-switch" aria-selected="false" aria-controls="sec-switch">2 · Day/Week switch</button>
+    <button role="tab" id="tab-drag" aria-selected="false" aria-controls="sec-drag">3 · Drag &amp; drop</button>
+    <button role="tab" id="tab-pill" aria-selected="false" aria-controls="sec-pill">4 · Today pill</button>
+  </div>
+
+  <!-- ===================== 1. PRIORITY ===================== -->
+  <section id="sec-priority" role="tabpanel" aria-labelledby="tab-priority">
+    <p class="intro">The task detail's priority selector. <b>Rule (AC-1/2):</b> at 393 dp and font scale 1.0–1.3, None, Low, Medium and High each show the full word on one line, and all four sit in one row. Above 1.3, or at 360 dp, a label may switch to a short form ("Med"), but it never wraps or gets cut. TalkBack always reads the full name and its state. Each option picks the first form that fits, the way Compose would measure it: full words, then short forms, then a tighter layout. The table under each phone renders the control off screen at every width and scale and counts its text lines from the DOM. Tap a priority to select it.</p>
+    <div class="options" id="popts">
+      <section class="option"><h2>Now <span>M3 segmented, dot above</span><span class="tagx ship">shipped</span></h2>
+        <p class="desc"><code>SingleChoiceSegmentedButtonRow</code> with 16 dp padding inside the 16 dp page. Four equal <code>weight(1f)</code> segments, with M3's 12 dp side content padding, a 9 dp dot above a 13 sp labelLarge label. About 59 dp is left for "Medium", so it breaks mid-word from 1.3 (from 1.15 at 360 dp).</p>
+        <div class="phonebox"><div class="phone" id="p-now" style="--ph:430px"></div></div><div class="meas" id="pm-now"></div></section>
+      <section class="option"><h2>P-A <span>One segmented bar, dot beside the word</span></h2>
+        <p class="desc">Still one segmented bar, now across the card with a 12 dp inset (the double 16 dp padding goes). Segment widths follow their words instead of being equal, and the 8 dp dot sits beside the label with 6 dp padding. The bar is 48 dp tall and the selected segment gets a tint and a 2 dp accent base line. Ladder: full words, then "Med", then the dot above the short label.</p>
+        <div class="phonebox"><div class="phone" id="p-pa" style="--ph:430px"></div></div><div class="meas" id="pm-pa"></div>
+        <ul class="tr"><li class="p">Closest to today's control, a small change. It reads as one choice and keeps the 48 dp target.</li><li class="p">Full words up to 1.5 at 393 dp, about 70 dp to spare at 1.3.</li><li class="m">Unequal segments look less tidy. "Medium" is the widest, and the segments' widths shift when the font changes.</li></ul></section>
+      <section class="option"><h2>P-B <span>Four pills</span></h2>
+        <p class="desc">Four separate pills with the dot beside the word: 32 dp tall inside 48 dp targets, spread across the card. The selected pill gets an accent tint and a 1.5 dp accent outline, the others a hairline. Ladder: full words, then tighter pills, then "Med", then the dot above the short label.</p>
+        <div class="phonebox"><div class="phone" id="p-pb" style="--ph:430px"></div></div><div class="meas" id="pm-pb"></div>
+        <ul class="tr"><li class="p">Light. It matches the app's chips (tags, the "+N subtasks" pill) and the status chip above it.</li><li class="m">The pills sit closest together and need the tight padding step at 1.3. Four separate pills read a bit less like "pick one".</li></ul></section>
+      <section class="option"><h2>P-C <span>Dot scale across the card</span><span class="tagx pick">picked</span></h2>
+        <p class="desc">Four equal columns across the card's full width (4 dp inset): a 12 dp dot on a hairline, None to High, with the label under it. The selected dot gets a 2 dp accent ring and a medium-weight label. Each column is a 56 dp tall target. Ladder: full words, then "Med".</p>
+        <div class="phonebox"><div class="phone" id="p-pc" style="--ph:430px"></div></div><div class="meas" id="pm-pc"></div>
+        <ul class="tr"><li class="p">The widest columns, about 88 dp each, so full words fit up to 1.5 even at 360 dp. Shows priority as an ordered scale.</li><li class="p">The dots are the same ones as on the rows, so the link to the list is direct.</li><li class="m">Not a standard Material control. The selection is a ring on a small dot, quieter than a filled segment. 8 dp taller.</li></ul></section>
+    </div>
+  </section>
+
+  <!-- ===================== 2. SWITCH ===================== -->
+  <section id="sec-switch" role="tabpanel" aria-labelledby="tab-switch" hidden>
+    <p class="intro">The Day/Week switch in the real H-B header (context line with sync, date ▾ with ◉ ‹ ›, counts). It's a visible, one-tap, two-way control. Each segment is a 48 × 48 dp target, and TalkBack reads "Day view" / "Week view" with the selection. <b>Rule (AC-5):</b> at 360 dp and font 1.5, no header state is taller than Day for today, and the header gains no line over Now. Tap the switch, ‹ › and ◉ on each phone. The state buttons set every phone at once. The glyph pickers swap glyph sets within an option's style.</p>
+    <div class="panel"><div class="bar" id="hstates" role="group" aria-label="Header state"><span class="lbl">State</span></div></div>
+    <div class="options" id="sopts">
+      <section class="option"><h2>Now <span>Calendar pages, accent ring</span><span class="tagx ship">shipped</span></h2>
+        <p class="desc">S-B1 from android-polish: calendar-page glyphs (one cell / a week row) in a hairline box on the context line, left of sync. The selected segment gets a 1.5 dp accent ring and an accent glyph.</p>
+        <div class="phonebox"><div class="phone" id="s-now" style="--ph:560px"></div></div><div class="meas" id="sm-now"></div></section>
+      <section class="option"><h2>W-A <span>Sliding pill</span></h2>
+        <p class="desc">A 32 dp full-round track on the context line. A raised surface thumb slides under the selected glyph, which turns accent. The default glyphs are a single square (Day) and a strip of seven dots (Week). The style works with every glyph set below.</p>
+        <div class="pick" data-gpick="wa"></div>
+        <div class="phonebox"><div class="phone" id="s-wa" style="--ph:560px"></div></div><div class="meas" id="sm-wa"></div>
+        <ul class="tr"><li class="p">The most "switch-like" of the options: the thumb's slide links the two states, and it's still quiet.</li><li class="p">Same place and width as Now, so the header doesn't change.</li><li class="m">The seven-dot strip is fine detail at 17 dp. The thumb is a near-white raised shape on a 5 % track, so the accent glyph does most of the work.</li></ul></section>
+      <section class="option"><h2>W-B <span>By the thumb, in the New task bar</span></h2>
+        <p class="desc">Two bare glyphs with no box at the end of the New task bar, after a hairline. The selected one is in accent with a 4 dp accent dot under it. The default glyphs are a sun (Day) and a seven-tick ruler (Week). The header loses the switch, so the context line keeps only the context and sync.</p>
+        <div class="pick" data-gpick="wb"></div>
+        <div class="phonebox"><div class="phone" id="s-wb" style="--ph:560px"></div></div><div class="meas" id="sm-wb"></div>
+        <ul class="tr"><li class="p">In thumb reach, one-handed. The header gets quieter, and the context line gets its width back for long contexts ("Next week · 2026–27").</li><li class="m">Narrows the New task field by about 100 dp, it's far from the date it changes, and it can read as part of the entry. The bar hides under the keyboard while typing. The dot alone is a small selection mark.</li></ul></section>
+      <section class="option"><h2>W-C <span>Letters D | W</span></h2>
+        <p class="desc">No icons: "D" and "W" at 14 sp medium in an outlined 32 dp box on the context line. The selected letter sits on an accent tint in accent. Each letter's segment is still 48 × 48 dp.</p>
+        <div class="phonebox"><div class="phone" id="s-wc" style="--ph:560px"></div></div><div class="meas" id="sm-wc"></div>
+        <ul class="tr"><li class="p">Nothing to decode, and it can't be confused with the Today calendar icon.</li><li class="p">Same footprint as Now.</li><li class="m">Letters don't translate (D/W is English only; Spanish needs D/S). It's text in a header that is otherwise glyphs. The tinted letter is under 3:1 on its tint in light, so the outline and the accent carry the state.</li></ul></section>
+      <section class="option"><h2>W-D <span>Leading the context line, underline</span></h2>
+        <p class="desc">The switch moves to the start of the context line, before "Today · Tuesday": two bare glyphs, the selected one in accent with a 2 dp accent bar under it, like the old text tabs. The default glyphs are a single card (Day) and a stacked agenda (Week).</p>
+        <div class="pick" data-gpick="wd"></div>
+        <div class="phonebox"><div class="phone" id="s-wd" style="--ph:560px"></div></div><div class="meas" id="sm-wd"></div>
+        <ul class="tr"><li class="p">Reads left to right as "view · context · date", and it's away from the sync and Today icons.</li><li class="p">The glyphs mirror the two screens: one card, or day headings over rows.</li><li class="m">The context text no longer starts at the left edge, so the date and the context line don't align. It's the furthest from the thumb.</li></ul></section>
+      <section class="option"><h2>W-E <span>Sliding pill, D | W</span><span class="tagx pick">picked</span></h2>
+        <p class="desc">W-A's sliding pill with the letters <b>D</b> and <b>W</b> (14 sp medium) instead of glyphs: a 32 dp full-round track on the context line, left of sync, and a raised surface thumb that slides under the selected letter, which turns accent. Two 48 × 48 dp segments, read as "Day view" / "Week view" tabs.</p>
+        <div class="phonebox"><div class="phone" id="s-we" style="--ph:560px"></div></div><div class="meas" id="sm-we"></div>
+        <ul class="tr"><li class="p">Nothing to decode, and the slide makes it read as one two-way switch. The letters can't be mistaken for the Today calendar icon.</li><li class="p">Same place and width as Now (96 dp), so the header keeps its height.</li><li class="m">D/W are English only (a translator picks the letters). In dark mode the raised thumb is faint on the track, so the accent letter carries the state.</li></ul></section>
+    </div>
+    <div class="panel" style="margin-top:20px"><div class="tbl"><table class="gsheet" id="gsheet"><caption style="text-align:left;font:500 12px var(--font);color:var(--text-muted);padding-bottom:6px">Glyph sets, each pair as Day · Week, the selected one in accent. 1× is the size on the phone (17 dp on a 14-unit grid, 1.5 stroke) and 2× is for close comparison. The calendar pages (Now) and S-B2's columns are excluded from the new options.</caption><thead><tr><th>Set</th><th>Light 1×</th><th>Light 2×</th><th>Dark 1×</th><th>Dark 2×</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="offm" aria-hidden="true" inert id="soff"></div>
+  </section>
+
+  <!-- ===================== 3. DRAG ===================== -->
+  <section id="sec-drag" role="tabpanel" aria-labelledby="tab-drag" hidden>
+    <p class="intro">The earlier prototypes' drag options, shown again: android-gestures <b>A, B, C</b> and android-polish <b>D-A, D-B, D-C</b>. <b>Shipped today</b> is gestures B's insertion line combined with polish D-A's offset card (marked below). Each option is shown in the <b>Day list</b> (reorder, nest as a subtask, un-nest) and in the <b>task detail's subtasks</b> (reorder only), in the same visual language. <b>Rule (AC-8/9):</b> on every frame, the landing indicator never touches the lifted card or the thumb zone (a 48 dp circle on the touch point), and release drops exactly where it shows. Each option has its own <b>Play here</b> buttons right above its phones, so the option stays in view: a play shows the long-press, the lift, a slow move, a pause on the landing spot, the drop, then resets. The caption under each phone names the step. <b>Slow ×0.5</b> halves the speed and <b>Replay</b> repeats the last play. You can also press and hold a row for 400 ms and drag it with the mouse. The orange dot is the finger.</p>
+    <div class="panel">
+      <div class="bar" id="plays" role="group" aria-label="Play on every option">
+        <span class="lbl">Every option at once</span>
+        <button data-play="all">▶ Run all 7 on every option</button>
+        <span class="lbl gap">Check</span><button id="debug" aria-pressed="false">Debug overlay</button><button id="reset">Reset lists</button>
+      </div>
+      <div class="feel" id="feel">
+        <label>Card offset above the finger (D-A, D-C) <output id="o-above"></output><input type="range" id="f-above" min="16" max="88" step="2"></label>
+        <label>Lift scale (every card) <output id="o-scale"></output><input type="range" id="f-scale" min="1" max="1.08" step="0.01"></label>
+        <label>Glide ms (card to its place, rows sliding) <output id="o-glide"></output><input type="range" id="f-glide" min="0" max="400" step="10"></label>
+        <label>Dim alpha of the source row <output id="o-dim"></output><input type="range" id="f-dim" min="0.1" max="1" step="0.05"></label>
+      </div>
+      <div class="bar" style="margin-top:8px"><span class="lbl">Feel</span><span id="feelstate" style="font:12px var(--font);color:var(--text-muted)"></span><button id="feelreset">Use each option's own values</button></div>
+      <div class="log" id="dlog" aria-live="polite">Ready.</div>
+    </div>
+    <div class="options two" id="dopts">
+      <section class="option"><h2>G-A <span>Lift and make room</span><span class="tagx">android-gestures A</span></h2>
+        <p class="desc">The row lifts as a full card (scale 1.02, deep shadow) right under the finger. The other rows slide apart to open a tinted gap the height of the block. To nest, the target row gets a 2 dp accent outline and the gap opens indented under it.</p>
+        <div class="oplay" data-opt="GA"></div><div class="phonebox"><figure><figcaption>Day list</figcaption><div class="phone" id="d-GA-day" style="--ph:680px"></div></figure><figure><figcaption>Task detail · subtasks</figcaption><div class="phone" id="d-GA-detail" style="--ph:680px"></div></figure></div><div class="meas" id="dm-GA"></div>
+        <ul class="tr"><li class="p">The familiar Android pattern (Gmail, Keep). The landing spot is real space.</li><li class="m">The gap opens under the card and the thumb, so you can't see it while holding. The most motion: rows move under the finger the whole time.</li></ul></section>
+      <section class="option"><h2>G-B <span>Insertion line, card at the finger</span><span class="tagx">android-gestures B</span></h2>
+        <p class="desc">The rows stay still. The card is drawn where the row was grabbed, and an accent line with a dot marks the gap under the finger (indented for a subtask). Nesting tints the target row with a "Subtask of …" chip.</p>
+        <div class="oplay" data-opt="GB"></div><div class="phonebox"><figure><figcaption>Day list</figcaption><div class="phone" id="d-GB-day" style="--ph:680px"></div></figure><figure><figcaption>Task detail · subtasks</figcaption><div class="phone" id="d-GB-detail" style="--ph:680px"></div></figure></div><div class="meas" id="dm-GB"></div>
+        <ul class="tr"><li class="p">Calm, with the least layout work (cheap at 500 rows). Mirrors the Mac's drop line.</li><li class="m">The line is under the card and the thumb: that's the problem android-polish fixed.</li></ul></section>
+      <section class="option"><h2>G-C <span>Placeholder, tilted card</span><span class="tagx">android-gestures C</span></h2>
+        <p class="desc">The card tilts 1.2° and lifts (scale 1.03) at the finger. A dashed placeholder with the task's title opens where it will land (indented for a subtask). Nesting adds "＋ subtask" to the target row.</p>
+        <div class="oplay" data-opt="GC"></div><div class="phonebox"><figure><figcaption>Day list</figcaption><div class="phone" id="d-GC-day" style="--ph:680px"></div></figure><figure><figcaption>Task detail · subtasks</figcaption><div class="phone" id="d-GC-detail" style="--ph:680px"></div></figure></div><div class="meas" id="dm-GC"></div>
+        <ul class="tr"><li class="p">The placeholder says "it goes here" in the task's own words.</li><li class="m">Like G-A, the placeholder opens under the card and thumb. The tilt is playful for a quiet list.</li></ul></section>
+      <section class="option"><h2>D-A <span>Offset card, line between card and thumb</span><span class="tagx ship">shipped (with G-B's line)</span></h2>
+        <p class="desc">The card glides up until its bottom is 40 dp above the finger. The target is read 32 dp above the touch point, so the line and dot fall in the band between card and thumb. The card moves higher when the indicator needs room, and flips below the finger when there's no room above. Collapsed subtasks show as "+2 subtasks". For nesting, the row is tinted with a "→ Subtask of …" pill. The subtasks list now uses the same shadowed card and the same line with its dot.</p>
+        <div class="oplay" data-opt="DA"></div><div class="phonebox"><figure><figcaption>Day list</figcaption><div class="phone" id="d-DA-day" style="--ph:680px"></div></figure><figure><figcaption>Task detail · subtasks</figcaption><div class="phone" id="d-DA-detail" style="--ph:680px"></div></figure></div><div class="meas" id="dm-DA"></div>
+        <ul class="tr"><li class="p">The landing is always visible, just above the thumb. The full-width card keeps the title readable.</li><li class="m">The card is away from the finger, which can feel detached. It jumps a row higher while nesting.</li></ul></section>
+      <section class="option"><h2>D-B <span>Chip beside the finger, ring above</span><span class="tagx">android-polish D-B</span></h2>
+        <p class="desc">The card shrinks to a chip at thumb height, beside the finger. A small ring 72 dp above the finger (96 dp at 1.5) is the reading point and uses the plain hit rules. If its target would reach the thumb, the nearest gap above is used.</p>
+        <div class="oplay" data-opt="DB"></div><div class="phonebox"><figure><figcaption>Day list</figcaption><div class="phone" id="d-DB-day" style="--ph:680px"></div></figure><figure><figcaption>Task detail · subtasks</figcaption><div class="phone" id="d-DB-detail" style="--ph:680px"></div></figure></div><div class="meas" id="dm-DB"></div>
+        <ul class="tr"><li class="p">A steady chip with no jumps, and everything you aim at is above your hand.</li><li class="m">Aiming with a ring 72–96 dp away takes learning. The chip hides most of the title.</li></ul></section>
+      <section class="option"><h2>D-C <span>Gap opens, chip above</span><span class="tagx">android-polish D-C</span></h2>
+        <p class="desc">The rows slide apart to open a dashed 36 dp gap at the landing spot, read 64 dp above the finger. For nesting, the gap is indented under the parent and reads "→ Subtask of A". A compact chip floats above the gap.</p>
+        <div class="oplay" data-opt="DC"></div><div class="phonebox"><figure><figcaption>Day list</figcaption><div class="phone" id="d-DC-day" style="--ph:680px"></div></figure><figure><figcaption>Task detail · subtasks</figcaption><div class="phone" id="d-DC-detail" style="--ph:680px"></div></figure></div><div class="meas" id="dm-DC"></div>
+        <ul class="tr"><li class="p">The most literal "this is where it goes", and it stays clear of the thumb.</li><li class="m">Rows move while you drag, which risks jank in a lazy list (and scroll-anchoring on the gap). The chip shows only the start of the title.</li></ul></section>
+    </div>
+    <div class="panel" style="margin-top:20px"><div class="tbl"><table class="res" id="dres"><caption style="text-align:left;font:500 12px var(--font);color:var(--text-muted);padding-bottom:6px">Play results: frames where the indicator overlapped the card or thumb / frames with an indicator · whether the drop landed where it showed</caption><thead><tr><th>Play</th><th>G-A</th><th>G-B</th><th>G-C</th><th>D-A (shipped)</th><th>D-B</th><th>D-C</th></tr></thead><tbody></tbody></table></div></div>
+  </section>
+
+  <!-- ===================== 4. TODAY PILL ===================== -->
+  <section id="sec-pill" role="tabpanel" aria-labelledby="tab-pill" hidden>
+    <p class="intro">Today's day heading in the Week view, between Monday's and Wednesday's headings, in light and dark. <b>Rule (AC-7):</b> a pill with fully rounded ends (radius = half its height), text under 12 sp, lower than today's chip, and the heading no taller than another day's. Compose detail: today's chip is a <code>Text(fontSize = 12.sp)</code> that inherits bodyLarge's <b>24 sp line height</b>, so it's 28 dp tall with 10 dp corners. That makes today's heading 4 dp taller than the others. The new pills set their own line height. The fill picker applies to all three pills.</p>
+    <div class="panel"><div class="pick" id="fillpick"><span>Pill fill</span><button data-fill="filled" aria-pressed="true">Filled (as now)</button><button data-fill="tint" aria-pressed="false">Tinted</button><button data-fill="outline" aria-pressed="false">Outlined</button></div></div>
+    <div class="options two" id="topts">
+      <section class="option"><h2>Now <span>12 sp chip, 10 dp corners</span><span class="tagx ship">shipped</span></h2>
+        <p class="desc">12 sp medium, onPrimary on primary, 8 × 2 dp padding, 10 dp corners, 24 sp line height (inherited).</p>
+        <div class="phonebox" id="t-now"></div><div class="meas" id="tm-now"></div></section>
+      <section class="option"><h2>T-10 <span>10 sp pill</span></h2>
+        <p class="desc">10 sp medium, 12 sp line height, 6 × 2 dp padding: 16 dp tall, 8 dp radius.</p>
+        <div class="phonebox" id="t-s10"></div><div class="meas" id="tm-s10"></div>
+        <ul class="tr"><li class="p">The lightest: about the height of a lowercase word, it marks rather than shouts.</li><li class="m">10 sp is the smallest text in the app. It's still legible, but at the edge at font 1.0.</li></ul></section>
+      <section class="option"><h2>T-10.5 <span>10.5 sp pill</span></h2>
+        <p class="desc">10.5 sp medium, 13 sp line height, 7 × 2.5 dp padding: 18 dp tall, 9 dp radius.</p>
+        <div class="phonebox" id="t-s105"></div><div class="meas" id="tm-s105"></div>
+        <ul class="tr"><li class="p">A middle ground, the same height as the row tags ("In progress").</li><li class="m">A half-sp size is unusual in the type scale.</li></ul></section>
+      <section class="option"><h2>T-11 <span>11 sp pill, filled</span><span class="tagx pick">picked</span></h2>
+        <p class="desc">11 sp medium, 14 sp line height, 8 × 3 dp padding: 20 dp tall, 10 dp radius.</p>
+        <div class="phonebox" id="t-s11"></div><div class="meas" id="tm-s11"></div>
+        <ul class="tr"><li class="p">The most readable of the three. It matches M3's labelSmall (11 sp).</li><li class="m">The closest to the heading's own weight, so it's less of a step down from today's chip.</li></ul></section>
+    </div>
+  </section>
+</div>
+
+<script>
+window.__errs = [];
+window.onerror = (m, s, l, c) => { window.__errs.push(`${m} @${l}:${c}`); };
+(() => {
+  const root = document.documentElement;
+  const S = { k: 1, pw: 393, debug: false };
+  const reduced = () => root.classList.contains("reduced") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const r1 = (x) => Math.round(x * 10) / 10;
+
+  /* ---------- glyphs: the app's 14-unit stroke glyphs (Glyphs.kt), currentColor ---------- */
+  const PAGE = '<path d="M3 3.2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM2 6h10M5 1.8v2.4M9 1.8v2.4"/>';
+  const dotsRow = Array.from({ length: 7 }, (_, i) => `<circle cx="${(1.6 + 1.8 * i).toFixed(2)}" cy="7" r=".62" fill="currentColor" stroke="none"/>`).join("");
+  const ticks = [2, 3.67, 5.33, 7, 8.67, 10.33, 12].map((x, i) => `M${x} 11V${i === 3 ? 3.4 : 5.2}`).join("");
+  const rays = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => { const r = (a * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r); return `M${(7 + 4.1 * c).toFixed(2)} ${(7 + 4.1 * s).toFixed(2)}L${(7 + 5.5 * c).toFixed(2)} ${(7 + 5.5 * s).toFixed(2)}`; }).join("");
+  const P = {
+    tick: '<path d="M3.5 7.2 6 9.5l4.5-5"/>',
+    caret: '<path d="M4 5.5 7 8.5l3-3"/>',
+    plus: '<path d="M7 2.5v9M2.5 7h9"/>',
+    pencil: '<path d="M9.4 2.6l2 2L5 11H3V9z"/><path d="M8 4l2 2"/>',
+    back: '<path d="M10 3.5 5.5 8l4.5 4.5"/>',
+    fwd: '<path d="M6 3.5 10.5 8 6 12.5"/>',
+    sync: '<path d="M2.8 6.2A5.4 5.4 0 0 1 12.6 4.6"/><path d="M12.9 2.2v2.6h-2.6"/><path d="M13.2 9.8A5.4 5.4 0 0 1 3.4 11.4"/><path d="M3.1 13.8v-2.6h2.6"/>',
+    today: PAGE + '<circle cx="7" cy="9.2" r=".7"/>',
+    cal1: PAGE + '<path d="M5.6 7.6h2.8v2.8H5.6z"/>',
+    cal7: PAGE + '<path d="M3.3 8h7.4v2.2H3.3z"/>',
+    sq: '<rect x="3.6" y="3.6" width="6.8" height="6.8" rx="1.7"/>',
+    strip7: '<rect x=".9" y="4.6" width="12.2" height="4.8" rx="2.4" stroke-width="1.2"/>' + dotsRow.replace(/r="\.62"/g, 'r=".5"'),
+    sun: '<circle cx="7" cy="7" r="2.3"/><path d="' + rays + '"/>',
+    ruler7: '<path d="M1.4 11h11.2"/><path stroke-width="1.15" d="' + ticks + '"/>',
+    card1: '<rect x="2" y="3.2" width="10" height="7.6" rx="1.8"/><path d="M4.6 7h4.8"/>',
+    agenda: '<path d="M2 2.6h3.4M2 5.6h10M2 8.6h3.4M2 11.6h10"/>',
+    dot1: '<circle cx="7" cy="7" r="2.1" fill="currentColor" stroke="none"/>',
+    dots7: [[5.2, 3.5], [8.8, 3.5], [3.4, 7], [7, 7], [10.6, 7], [5.2, 10.5], [8.8, 10.5]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.05" fill="currentColor" stroke="none"/>`).join(""),
+  };
+  const svg = (k, vb = 14, cls = "") => `<svg viewBox="0 0 ${vb} ${vb}"${cls ? ` class="${cls}"` : ""} aria-hidden="true">${P[k]}</svg>`;
+  const check = (s) => `<span class="check" data-s="${s}">${s === "done" ? svg("tick") : ""}</span>`;
+  const GSETS = {
+    sq: { name: "Square · 7-dot strip", d: "sq", w: "strip7" },
+    sun: { name: "Sun · 7-tick ruler", d: "sun", w: "ruler7" },
+    card: { name: "Card · agenda", d: "card1", w: "agenda" },
+    dots: { name: "One dot · seven dots", d: "dot1", w: "dots7" },
+  };
+
+  /* ---------- dates: offsets from today, Tue 22 Dec 2026 ---------- */
+  const DAY = 864e5, BASE = Date.UTC(2026, 11, 22);
+  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], DOWL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MONL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const dt = (o) => new Date(BASE + o * DAY);
+  const offOf = (y, m, d) => Math.round((Date.UTC(y, m, d) - BASE) / DAY);
+  const monday = (o) => o - ((dt(o).getUTCDay() + 6) % 7);
+  const yr = (o) => { const y = dt(o).getUTCFullYear(); return y !== 2026 ? ` ${y}` : ""; };
+  const full = (o) => { const d = dt(o); return `${DOWL[d.getUTCDay()]} ${d.getUTCDate()} ${MONL[d.getUTCMonth()]}${yr(o)}`; };
+  const rel = (o) => (o === 0 ? "Today" : o === -1 ? "Yesterday" : o === 1 ? "Tomorrow" : null);
+  const weekRange = (o) => { const s = dt(monday(o)), e = dt(monday(o) + 6); return s.getUTCMonth() === e.getUTCMonth() ? `${s.getUTCDate()} – ${e.getUTCDate()} ${MON[e.getUTCMonth()]}` : `${s.getUTCDate()} ${MON[s.getUTCMonth()]} – ${e.getUTCDate()} ${MON[e.getUTCMonth()]}`; };
+  const isoWeek = (o) => { const th = monday(o) + 3, y = dt(th).getUTCFullYear(); return 1 + Math.round((monday(th) - monday(offOf(y, 0, 4))) / 7); };
+
+  /* ---------- shared rows and Week sections ---------- */
+  const mk = (id, title, day, x = {}) => ({ id, title, day, s: "todo", p: 0, ...x });
+  const WEEKSEED = [mk("M", "Return the library books", -1, { p: 1 }), mk("A", "Buy milk", 0, { p: 2 }), mk("B", "Call mum", 0, { p: 1 }), mk("R", "Review the calendar spec", 0, { s: "doing", p: 3 }), mk("E", "Book the haircut", 0, { s: "done" }),
+    mk("W", "Post the cards", 1), mk("P", "Wrap the presents", 2, { p: 2 }), mk("Q", "Pick up the turkey", 2, { p: 1 }), mk("F", "Christmas lunch at grandma's", 3), mk("S", "Long walk on the beach", 4), mk("Z", "Year review notes", 8, { p: 2 }), mk("Y", "Dentist check-up", 12)];
+  const rowHTML = (t, depth = 0, prog = "") => {
+    const tag = t.s === "doing" ? '<span class="tag doing">In progress</span>' : "";
+    return `<div class="rw" data-id="${t.id}"><div class="row${depth ? " sub" : ""}${t.s === "done" ? " done" : ""}"><span class="hit">${check(t.s)}</span>${depth ? "" : `<span class="pd" data-p="${t.p}"></span>`}<div class="body"><span class="title">${esc(t.title)}</span>${tag}</div><div class="tail">${prog}</div></div></div>`;
+  };
+  const markHTML = (pill) => (pill ? `<span class="tmark ${pill.cls}">Today</span>` : "");
+  const dayHead = (D, n, pill) => { const d = dt(D); return `<div class="dh${D === 0 ? " today" : ""}" role="heading" aria-level="3" aria-label="${full(D)}${D === 0 ? ", today" : ""}${n ? `, ${n} open` : ""}"><span class="wd">${DOWL[d.getUTCDay()]}</span><span class="dd">&nbsp;${d.getUTCDate()} ${MON[d.getUTCMonth()]}</span>${D === 0 ? markHTML(pill) : ""}<span class="cnt">${n ? n + " open" : ""}</span></div>`; };
+  const weekSecs = (days, tasks, pill) => days.map((D) => { const ts = tasks.filter((t) => t.day === D), n = ts.filter((t) => t.s !== "done").length, d = dt(D);
+    return `<div class="wsec" data-day="${D}">${dayHead(D, n, pill)}<div class="list"><div class="rows">${ts.map((t) => rowHTML(t)).join("")}</div><div class="addrow" style="${ts.length ? "" : "border-top:0;min-height:52px"}">${svg("plus")}Add to ${DOW[d.getUTCDay()]}</div></div></div>`; }).join("");
+
+  /* ---------- geometry ---------- */
+  const isect = (a, b) => { const l = Math.max(a.left, b.left), t = Math.max(a.top, b.top), r = Math.min(a.right, b.right), bo = Math.min(a.bottom, b.bottom); return r - l > 0.5 && bo - t > 0.5 ? { left: l, top: t, right: r, bottom: bo, width: r - l, height: bo - t } : null; };
+  const circleHit = (cx, cy, rad, r) => { const nx = Math.max(r.left, Math.min(cx, r.right)), ny = Math.max(r.top, Math.min(cy, r.bottom)); return (nx - cx) ** 2 + (ny - cy) ** 2 < rad * rad - 0.5; };
+  const lineCount = (el) => { const lh = parseFloat(getComputedStyle(el).lineHeight); return Math.max(1, Math.round(el.getBoundingClientRect().height / lh)); };
+
+  /* =====================================================================
+     1. PRIORITY
+     ===================================================================== */
+  const PRIOS = [["None", "None", 0], ["Low", "Low", 1], ["Medium", "Med", 2], ["High", "High", 3]];
+  const PCFG = {
+    now: { cls: "now", forms: [{}] },
+    pa: { cls: "pa", forms: [{}, { short: true }, { short: true, form: "stack" }] },
+    pb: { cls: "pb", forms: [{}, { form: "compact" }, { short: true }, { short: true, form: "compact" }, { short: true, form: "stack" }] },
+    pc: { cls: "pc", forms: [{}, { short: true }] },
+  };
+  const prioHTML = (opt, sel) => {
+    const c = PCFG[opt];
+    const seg = ([f, s, p]) => {
+      const lab = `<span class="lab" data-full="${f}" data-short="${s}">${f}</span>`, dot = `<span class="pd" data-p="${p}"></span>`;
+      const inner = opt === "now" ? `<span class="sbc">${dot}${lab}</span>` : opt === "pb" ? `<span class="pl">${dot}${lab}</span>` : opt === "pc" ? `<span class="dw">${dot}</span>${lab}` : dot + lab;
+      return `<button class="sb" role="radio" aria-checked="${p === sel}" aria-label="${f}" data-p="${p}">${inner}</button>`;
+    };
+    return `<div class="prio ${c.cls}" role="radiogroup" aria-label="Priority">${PRIOS.map(seg).join("")}</div>`;
+  };
+  /* one line per label, not cut, all four in one row */
+  function prioState(g) {
+    const labs = [...g.querySelectorAll(".lab")], segs = [...g.querySelectorAll(".sb")];
+    const lines = labs.map(lineCount), cut = labs.some((l) => l.scrollWidth > l.clientWidth + 1);
+    const tops = segs.map((s) => s.getBoundingClientRect().top), oneRow = Math.max(...tops) - Math.min(...tops) < 1.5;
+    const over = g.scrollWidth > g.clientWidth + 1;
+    const minT = Math.min(...segs.map((s) => Math.min(s.getBoundingClientRect().width, s.getBoundingClientRect().height)));
+    return { ok: lines.every((n) => n === 1) && !cut && oneRow && !over, lines, cut, oneRow, over, minT, short: labs.some((l) => l.textContent !== l.dataset.full) };
+  }
+  function prioLadder(g, opt) {
+    let st;
+    for (const f of PCFG[opt].forms) {
+      g.dataset.form = f.form || "";
+      g.querySelectorAll(".lab").forEach((l) => (l.textContent = f.short ? l.dataset.short : l.dataset.full));
+      st = prioState(g); if (st.ok) break;
+    }
+    return st;
+  }
+  class PrioPhone {
+    constructor(el, opt) { this.el = el; this.opt = opt; this.sel = 2; this.build(); }
+    build() {
+      this.el.innerHTML = `<div class="status-bar"><span>9:41</span><span>5G ▮▮▮</span></div>
+        <div class="dbar"><button class="back" aria-label="Back">${svg("back", 16)}</button><span class="day">Today</span></div>
+        <div class="scroll"><div class="dpage">
+          <div class="dtitle">Call the dentist</div>
+          <div class="dcard"><div class="stat">${check("todo")}<span class="nm">To do</span><span class="car">${svg("caret")}</span></div>
+            <div class="csec">Priority</div><div class="pslot"></div><div style="height:12px"></div></div>
+          <div class="dcard sect"><div class="csec">Notes</div><div class="stub">Ask about the January slot.</div></div>
+        </div></div><div class="gesture"></div>`;
+      this.el.addEventListener("click", (e) => { const b = e.target.closest(".sb"); if (!b) return; this.sel = +b.dataset.p; this.render(); });
+      this.render();
+    }
+    render() {
+      const slot = this.el.querySelector(".pslot"); slot.innerHTML = prioHTML(this.opt, this.sel);
+      this.state = prioLadder(slot.firstElementChild, this.opt);
+    }
+  }
+  const POPTS = ["now", "pa", "pb", "pc"];
+  const pph = POPTS.map((o) => new PrioPhone(document.getElementById("p-" + o), o));
+  const poff = document.createElement("div"); poff.className = "offm"; poff.setAttribute("aria-hidden", "true"); document.body.appendChild(poff);
+  const SCALES = [1, 1.15, 1.3, 1.5, 2];
+  const priorityResults = {};
+  function prioMeasure() {
+    for (const o of POPTS) {
+      const rows = [];
+      for (const pw of [393, 360]) {
+        const cells = SCALES.map((k) => {
+          poff.innerHTML = `<div class="phone" style="--k:${k};--pw:${pw}px;--ph:200px"><div class="dpage"><div class="dcard"><div class="pslot">${prioHTML(o, 2)}</div></div></div></div>`;
+          const st = prioLadder(poff.querySelector(".prio"), o);
+          const needFull = pw === 393 && k <= 1.3;
+          const pass = st.ok && (!needFull || !st.short);
+          const why = !st.ok ? (st.lines.some((n) => n > 1) ? `${Math.max(...st.lines)} lines` : st.cut ? "cut" : !st.oneRow ? "2 rows" : "overflows") : st.short ? "Med" : "full";
+          return { k, pass, why, minT: st.minT };
+        });
+        rows.push({ pw, cells });
+      }
+      priorityResults[o] = rows;
+      const allPass = rows.every((r) => r.cells.every((c) => c.pass));
+      const cur = pph[POPTS.indexOf(o)].state;
+      document.getElementById("pm-" + o).innerHTML =
+        `<span class="chipr ${allPass ? "ok" : "bad"}">${allPass ? "PASS" : "FAIL"}</span> one line, full words at 393 dp ≤ 1.3, never wrapped above · on this phone now: ${cur.ok ? "one line" : "WRAPS"}${cur.short ? ", short form" : ", full words"}, smallest target ${Math.round(cur.minT)} dp` +
+        `<div class="tbl"><table class="mt"><thead><tr><th>width</th>${SCALES.map((k) => `<th>${k.toFixed(k === 1.15 ? 2 : 1)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr><td>${r.pw} dp</td>${r.cells.map((c) => `<td class="${c.pass ? "ok" : "bad"}" title="smallest target ${Math.round(c.minT)} dp">${c.why}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    }
+    poff.innerHTML = "";
+    window.__prio = priorityResults;
+  }
+
+  /* =====================================================================
+     2. HEADER + DAY/WEEK SWITCH
+     ===================================================================== */
+  const SCFG = {
+    now: { place: "ctx", style: "ring", set: null },
+    wa: { place: "ctx", style: "pill", set: "sq" },
+    wb: { place: "entry", style: "bare", set: "sun" },
+    wc: { place: "ctx", style: "lett", set: null },
+    wd: { place: "lead", style: "under", set: "card" },
+    we: { place: "ctx", style: "pill", set: null, letters: true },
+  };
+  const switchHTML = (c) => {
+    const g = c.set ? GSETS[c.set] : { d: "cal1", w: "cal7" };
+    const b = (v, k, lab) => `<button role="tab" data-v="${v}" aria-label="${lab}" aria-selected="false">${c.style === "lett" || c.letters ? `<span class="lt">${v === "day" ? "D" : "W"}</span>` : svg(k)}</button>`;
+    return `<div class="sv ${c.style}${c.place === "lead" ? " lead" : ""}" role="tablist" aria-label="View">${c.style === "pill" ? '<span class="thumb" aria-hidden="true"></span>' : ""}${b("day", g.d, "Day view")}${b("week", g.w, "Week view")}</div>`;
+  };
+  const STATES = [
+    ["dayToday", "Day · today", { view: "day", shown: 0 }],
+    ["dayAway", "Day · Wed 30 Dec", { view: "day", shown: 8 }],
+    ["dayYear", "Day · 5 Feb 2027", { view: "day", shown: offOf(2027, 1, 5) }],
+    ["weekThis", "Week · this week", { view: "week", shown: 0 }],
+    ["weekCross", "Week · 28 Dec – 3 Jan", { view: "week", shown: 7 }],
+  ];
+  class HeadPhone {
+    /* the Today screen with the shipped H-B header; c = switch config; static = no list taps */
+    constructor(el, c, opts = {}) { this.el = el; this.c = c; this.opts = opts; this.m = { view: "day", shown: 0 }; this.build(); }
+    build() {
+      const c = this.c, sw = switchHTML(c), nav = (d) => `<button class="navb ${d}" aria-label="${d === "l" ? "Previous day" : "Next day"}">${svg(d === "l" ? "back" : "fwd", 16)}</button>`;
+      this.el.innerHTML = `<div class="status-bar"><span>9:41</span><span>5G ▮▮▮</span></div>
+        <div class="head"><div class="r0">${c.place === "lead" ? sw : ""}<span class="ctx"></span>${c.place === "ctx" ? sw : ""}<button class="syncg" aria-label="Synced. Sync settings">${svg("sync", 16)}</button></div>
+          <div class="r1"><button class="dateb" aria-expanded="false"><span class="lbl"></span><span class="car">${svg("caret")}</span></button><div class="navg"><button class="ticon go0" aria-label="Go to today">${svg("today")}</button>${nav("l")}${nav("r")}</div></div>
+          <div class="r2"><div class="counts"></div>${c.place === "counts" ? sw : ""}</div></div>
+        <div class="scroll"><div class="pane"></div></div>
+        <div class="entry"><span class="plus">${svg("plus")}</span><input placeholder="New task" aria-label="New task" tabindex="-1">${c.place === "entry" ? sw : ""}</div><div class="gesture"></div>`;
+      this.head = this.el.querySelector(".head"); this.pane = this.el.querySelector(".pane");
+      if (!this.opts.static) this.el.addEventListener("click", (e) => this.onClick(e));
+    }
+    setSet(set) { this.c = { ...this.c, set }; const old = this.el.querySelector(".sv"); const t = document.createElement("div"); t.innerHTML = switchHTML(this.c); old.replaceWith(t.firstElementChild); this.render(); }
+    onClick(e) {
+      const q = (s) => e.target.closest(s); let b;
+      if ((b = q("[data-v]"))) { if (b.dataset.v !== this.m.view) { this.m.view = b.dataset.v; this.render(); if (!reduced()) this.pane.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); } }
+      else if ((b = q(".navb"))) { this.m.shown += (this.m.view === "week" ? 7 : 1) * (b.classList.contains("l") ? -1 : 1); this.render(); }
+      else if (q(".go0")) { this.m.shown = 0; this.render(); }
+      else return;
+      if (this.onChange) this.onChange();
+    }
+    render(headOnly) {
+      this.renderHead();
+      if (headOnly || this.opts.noList) return;
+      const m = this.m;
+      if (m.view === "day") {
+        const ts = WEEKSEED.filter((t) => t.day === m.shown);
+        this.pane.innerHTML = `<div class="list"><div class="rows">${ts.map((t) => rowHTML(t)).join("") || '<div style="padding:16px;color:var(--text-faint)">Nothing planned.</div>'}</div></div>`;
+      } else { const s = monday(m.shown); this.pane.innerHTML = weekSecs([0, 1, 2, 3, 4, 5, 6].map((k) => s + k), WEEKSEED, { cls: "now" }) + '<div style="height:16px"></div>'; }
+    }
+    renderHead() {
+      const m = this.m, wk = m.view === "week", D = m.shown, d = dt(D), el = this.el;
+      let ctx, forms;
+      if (wk) {
+        const mo = monday(D), y0 = dt(mo).getUTCFullYear(), y1 = dt(mo + 6).getUTCFullYear();
+        const place = mo === monday(0) ? "This week" : mo === monday(0) + 7 ? "Next week" : mo === monday(0) - 7 ? "Last week" : `Week ${isoWeek(D)}`;
+        const years = y0 === 2026 && y1 === 2026 ? "" : y0 === y1 ? `${y1}` : `${y0}–${String(y1).slice(2)}`;
+        ctx = place + (years ? ` · ${years}` : "");
+        const lab = weekRange(D); forms = [{ l: lab }]; if (lab.includes(" – ")) forms.push({ l: lab.replace(" – ", "–") });
+      } else {
+        const wd = DOWL[d.getUTCDay()], y = d.getUTCFullYear(), dd = d.getUTCDate(), mi = d.getUTCMonth(), ys = y !== 2026 ? ` ${y}` : "";
+        ctx = rel(D) ? `${rel(D)} · ${wd}` : wd;
+        forms = [{ l: `${dd} ${MONL[mi]}${ys}` }, { l: `${dd} ${MON[mi]}${ys}` }]; if (ys) forms.push({ l: `${dd} ${MON[mi]}`, c: `${ctx} · ${y}` });
+      }
+      const last = forms[forms.length - 1]; forms.push({ ...last, f: 0.92 }, { ...last, f: 0.85 });
+      if (wk) { const a = dt(monday(D)), b = dt(monday(D) + 6), nr = `${a.getUTCDate()}/${a.getUTCMonth() + 1} – ${b.getUTCDate()}/${b.getUTCMonth() + 1}`; forms.push({ l: nr }, { l: nr, f: 0.85 }, { l: nr.replace(" – ", "–"), f: 0.85 }); }
+      el.querySelector(".go0").hidden = !(wk ? monday(D) !== monday(0) : D !== 0);
+      el.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.v === m.view)));
+      el.querySelectorAll(".sv").forEach((s) => (s.dataset.v = m.view));
+      const days = wk ? [0, 1, 2, 3, 4, 5, 6].map((k) => monday(D) + k) : [D], all = WEEKSEED.filter((t) => days.includes(t.day)), n = (s) => all.filter((t) => t.s === s).length;
+      el.querySelector(".counts").innerHTML = `<span>${n("todo")} open · ${n("doing")} in progress ·</span><button class="dn" aria-pressed="false" aria-label="Show completed tasks">${n("done")} done</button>`;
+      const lbl = el.querySelector(".lbl"), ctxEl = el.querySelector(".ctx");
+      for (const f of forms) { ctxEl.textContent = f.c || ctx; lbl.textContent = f.l; this.head.style.setProperty("--fit", f.f || 1); if (this.fits()) break; }
+      /* the context line steps down (92 %, 85 %) to stay one line beside the switch and sync (android-polish build) */
+      for (const k of [1, 0.92, 0.85]) { this.head.style.setProperty("--cfit", k); if (lineCount(ctxEl) <= 1) break; }
+      el.querySelector(".dateb").setAttribute("aria-label", `${ctx}, ${wk ? weekRange(D) : full(D)}`);
+    }
+    fits() {
+      const r1 = this.el.querySelector(".r1"), db = this.el.querySelector(".dateb"), lbl = db.querySelector(".lbl");
+      if (!r1.offsetWidth) return true;
+      return lbl.scrollWidth <= lbl.clientWidth + 0.5 && db.getBoundingClientRect().right <= this.el.querySelector(".navg").getBoundingClientRect().left + 0.5;
+    }
+    measure() {
+      const head = this.head, ctrls = [...head.querySelectorAll("button")].filter((b) => !b.hidden && b.offsetWidth > 0);
+      const lbl = head.querySelector(".lbl"), issues = [];
+      if (lbl.scrollWidth > lbl.clientWidth + 1) issues.push("date cut");
+      if (lineCount(head.querySelector(".ctx")) > 1) issues.push("context wraps");
+      ctrls.push(...this.el.querySelectorAll(".sv button"));
+      const small = ctrls.filter((b) => { const r = b.getBoundingClientRect(); return r.width < 47.5 || r.height < 47.5; }).map((b) => b.getAttribute("aria-label") || b.textContent.trim());
+      if (small.length) issues.push("< 48 dp: " + [...new Set(small)].join(", "));
+      return { h: r1(head.getBoundingClientRect().height), issues };
+    }
+    measureAt(st) { const save = this.m; this.m = { ...st }; this.renderHead(); const r = this.measure(); this.m = save; this.renderHead(); return r; }
+  }
+  const SOPTS = ["now", "wa", "wb", "wc", "wd", "we"];
+  const sph = SOPTS.map((o) => new HeadPhone(document.getElementById("s-" + o), { ...SCFG[o] }));
+  const soff = document.getElementById("soff");
+  const sMeasPh = SOPTS.map((o) => { const e = document.createElement("div"); e.className = "phone"; e.style.cssText = "--k:1.5;--pw:360px;--ph:400px"; soff.appendChild(e); return new HeadPhone(e, { ...SCFG[o] }, { static: true, noList: true }); });
+  const switchResults = {};
+  function switchMeasure() {
+    const nowRef = sMeasPh[0].measureAt(STATES[0][2]).h;
+    SOPTS.forEach((o, i) => {
+      const ph = sph[i], mp = sMeasPh[i]; mp.c = { ...ph.c }; mp.setSet(ph.c.set);
+      const hs = STATES.map(([key, lab, st]) => ({ key, lab, ...mp.measureAt(st) }));
+      const base = hs[0].h, maxH = Math.max(...hs.map((x) => x.h)), issues = [...new Set(hs.flatMap((x) => x.issues))];
+      const relOk = maxH <= base + 0.5, lineOk = maxH <= nowRef + 0.5, ok = relOk && lineOk && !issues.length;
+      const cur = ph.measure(), curToday = ph.measureAt(STATES[0][2]);
+      switchResults[o] = { base, maxH, nowRef, relOk, lineOk, issues };
+      document.getElementById("sm-" + o).innerHTML =
+        `<span class="chipr ${ok ? "ok" : "bad"}">${ok ? "PASS" : "FAIL"}</span> at 360 dp / 1.5: Day-today header ${base} dp, tallest state ${maxH} dp ${relOk ? "✓" : "✗ taller"} · vs Now (${nowRef} dp): ${lineOk ? (base < nowRef - 0.5 ? `${r1(nowRef - base)} dp shorter ✓` : "same ✓") : `+${r1(maxH - nowRef)} dp ✗ gains a line`}${issues.length ? " · " + esc(issues.join("; ")) : " · every target ≥ 48 dp, date and context whole"}` +
+        `<br>this phone now: header ${cur.h} dp (Day today ${curToday.h} dp)${cur.issues.length ? " · " + esc(cur.issues.join("; ")) : ""} · TalkBack: “Day view, tab, ${ph.m.view === "day" ? "selected" : "not selected"}” / “Week view, tab, ${ph.m.view === "week" ? "selected" : "not selected"}”`;
+    });
+    window.__switch = switchResults;
+  }
+  const hs = document.getElementById("hstates");
+  hs.insertAdjacentHTML("beforeend", STATES.map(([k, l]) => `<button data-state="${k}" aria-pressed="${k === "dayToday"}">${l}</button>`).join(""));
+  hs.addEventListener("click", (e) => { const b = e.target.closest("[data-state]"); if (!b) return; hs.querySelectorAll("[data-state]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); const st = STATES.find((s) => s[0] === b.dataset.state)[2]; sph.forEach((p) => { p.m = { ...st }; p.render(); }); switchMeasure(); });
+  sph.forEach((p) => (p.onChange = () => { hs.querySelectorAll("[data-state]").forEach((x) => x.setAttribute("aria-pressed", "false")); switchMeasure(); }));
+  document.querySelectorAll("[data-gpick]").forEach((box) => {
+    const o = box.dataset.gpick, ph = sph[SOPTS.indexOf(o)];
+    box.innerHTML = `<span>Glyphs</span>` + Object.entries(GSETS).map(([k, g]) => `<button data-gs="${k}" aria-pressed="${k === ph.c.set}" title="${g.name}">${svg(g.d)}${svg(g.w)}<span>${g.name}</span></button>`).join("");
+    box.addEventListener("click", (e) => { const b = e.target.closest("[data-gs]"); if (!b) return; box.querySelectorAll("[data-gs]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); ph.setSet(b.dataset.gs); switchMeasure(); });
+  });
+  (function glyphSheet() {
+    const sets = [["Now · calendar pages", "cal1", "cal7"], ...Object.values(GSETS).map((g) => [g.name, g.d, g.w])];
+    const cell = (cls, d, w, x) => `<td class="gl"><div class="sw ${cls}"><span class="sel">${svg(d, 14, x)}</span>${svg(w, 14, x)}<i></i>${svg(d, 14, x)}<span class="sel">${svg(w, 14, x)}</span></div></td>`;
+    document.querySelector("#gsheet tbody").innerHTML = sets.map(([n, d, w]) => `<tr><td>${esc(n)}</td>${cell("l", d, w, "x1")}${cell("l", d, w, "x2")}${cell("d", d, w, "x1")}${cell("d", d, w, "x2")}</tr>`).join("");
+  })();
+
+  /* =====================================================================
+     3. DRAG & DROP
+     ===================================================================== */
+  const LONG_MS = 400, THUMB_R = 24, READ_GAP = 32, GAP_H = 36;
+  const DOPT = {
+    GA: { read: "finger", card: "full", big: true, ind: "slot", slot: "room", nest: "outline", scale: 1.02, glide: 180 },
+    GB: { read: "finger", card: "full", ind: "line", nest: "chip", scale: 1, glide: 140 },
+    GC: { read: "finger", card: "tilt", big: true, ind: "slot", slot: "ph", nest: "plus", scale: 1.03, glide: 180 },
+    DA: { read: "snap", clear: READ_GAP - 4, card: "card", ind: "line", nest: "inrow", glideCard: true, scale: 1, glide: 140, above: 40 },
+    DB: { read: "point", card: "side", ind: "line", nest: "inrow", glideCard: true, xhair: true, scale: 1, glide: 140 },
+    DC: { read: "snap", clear: READ_GAP - 4 + GAP_H, card: "chip", ind: "slot", slot: "gap", nest: "gap", glideCard: true, scale: 1, glide: 140, above: 40 + 34 },
+  };
+  let FEEL = null; /* null = each option's own values; else { above, scale, glide, dim } for all */
+  const feelOf = (o) => { const d = DOPT[o]; if (!FEEL) return { above: d.above ?? 40, scale: d.scale, glide: d.glide, dim: 0.35 }; return { above: d.card === "chip" ? FEEL.above + 34 : FEEL.above, scale: FEEL.scale, glide: FEEL.glide, dim: FEEL.dim }; };
+  const ringDy = () => Math.round(24 + 48 * Math.min(S.k, 1.5));
+  const G = { inPlay: false };
+  const SEED_DAY = () => [mk("A", "A · Buy milk", 0, { p: 2 }), mk("B", "B · Call mum", 0, { p: 1 }), mk("C", "C · Pay the electricity bill", 0), mk("D", "D · Water the plants", 0),
+    mk("T", "T · Call the dentist about the appointment", 0, { p: 3 }), mk("T1", "Find the insurance card", 0, { parent: "T" }), mk("T2", "Check the calendar", 0, { parent: "T" }), mk("E", "Book the haircut", 0, { s: "done" })];
+  const SEED_SUB = () => [mk("S1", "Book the restaurant", 0), mk("S2", "Confirm numbers with family", 0, { s: "done" }), mk("S3", "Order the wine", 0), mk("S4", "Print the place cards", 0)];
+  const DLOG = document.getElementById("dlog"), dlog = (m) => (DLOG.textContent = m);
+
+  class DragPhone {
+    constructor(el, kind, opt) { this.el = el; this.kind = kind; this.opt = opt; this.dc = DOPT[opt]; this.stats = { frames: 0, ind: 0, viol: 0 }; this.load(); this.build(); this.render(); }
+    load() { this.tasks = this.kind === "day" ? SEED_DAY() : SEED_SUB(); this.drag = null; this.g = null; }
+    by(id) { return this.tasks.find((t) => t.id === id); }
+    kids(id) { return this.kind === "day" ? this.tasks.filter((t) => t.parent === id) : []; }
+    rows() { if (this.kind === "detail") return this.tasks.map((t) => ({ t, depth: 0 })); const out = []; for (const t of this.tasks.filter((t) => !t.parent)) { out.push({ t, depth: 0 }); for (const c of this.kids(t.id)) out.push({ t: c, depth: 1 }); } return out; }
+    rem() { return this.rows().filter((r) => !this.drag.block.includes(r.t.id)); }
+    build() {
+      const tail = `<div class="nhint"></div><div class="ov"></div><div class="badge" hidden></div>`;
+      if (this.kind === "day") {
+        this.el.innerHTML = `<div class="hp"></div>${tail}`;
+        const hp = this.el.querySelector(".hp"); hp.style.display = "contents";
+        this.hph = new HeadPhone(hp, { ...SCFG.now }, { static: true, noList: true }); this.hph.render(true);
+        this.scroll = this.el.querySelector(".scroll");
+        this.scroll.querySelector(".pane").innerHTML = '<div class="list"><div class="rows"></div></div><div style="height:24px"></div>';
+        this.listEl = this.el.querySelector(".list");
+      } else {
+        this.el.innerHTML = `<div class="status-bar"><span>9:41</span><span>5G ▮▮▮</span></div>
+          <div class="dbar"><button class="back" aria-label="Back">${svg("back", 16)}</button><span class="day">Today</span></div>
+          <div class="scroll"><div class="dpage">
+            <div class="dtitle">Plan the Christmas lunch</div>
+            <div class="dcard"><div class="stat">${check("doing")}<span class="nm">In progress</span><span class="car">${svg("caret")}</span></div></div>
+            <div class="dcard sect"><div class="csec">Notes</div><div class="stub">Twelve people, one vegetarian.</div></div>
+            <div class="dcard sect subcard"><div class="csec">Subtasks</div><div class="rows"></div><div class="addsub">${svg("plus")}Add subtask</div></div>
+            <div class="dcard sect"><div class="csec">Links</div><div class="stub">Blocked by “Wrap the presents”</div></div>
+            <div class="dcard sect"><div class="csec">Repeat</div><div class="stub">Doesn't repeat</div></div>
+          </div></div><div class="gesture"></div>${tail}`;
+        this.scroll = this.el.querySelector(".scroll"); this.listEl = this.el.querySelector(".subcard");
+      }
+      this.rowsEl = this.listEl.querySelector(".rows");
+      this.hintEl = this.el.querySelector(".nhint"); this.ov = this.el.querySelector(".ov"); this.badgeEl = this.el.querySelector(".badge");
+      this.gestures();
+    }
+    rowMarkup(r) {
+      if (this.kind === "day") { const ks = r.depth === 0 ? this.kids(r.t.id) : []; return rowHTML(r.t, r.depth, ks.length ? `<span class="prog">${ks.filter((k) => k.s === "done").length}/${ks.length}</span>` : ""); }
+      const t = r.t; return `<div class="rw" data-id="${t.id}"><div class="srow${t.s === "done" ? " done" : ""}"><span class="hit48">${check(t.s)}</span><span class="title">${esc(t.title)}</span><span class="pen">${svg("pencil")}</span></div></div>`;
+    }
+    render() { this.rowsEl.innerHTML = this.rows().map((r) => this.rowMarkup(r)).join(""); if (this.hph) this.hph.renderHead(); }
+    rowEl(id) { return this.rowsEl.querySelector(`.rw[data-id="${id}"]`); }
+
+    gestures() {
+      const L = this.scroll;
+      L.addEventListener("contextmenu", (e) => e.preventDefault());
+      L.addEventListener("touchmove", (e) => { if (this.drag) e.preventDefault(); }, { passive: false });
+      L.addEventListener("pointerdown", (e) => {
+        const rw = e.target.closest(".rw"); if (!rw || !this.rowsEl.contains(rw) || this.g || this.drag) return;
+        this.g = { id: rw.dataset.id, rw, x: e.clientX, y: e.clientY, pid: e.pointerId, moved: false };
+        try { L.setPointerCapture(e.pointerId); } catch {}
+        this.g.timer = setTimeout(() => this.lift(e), LONG_MS);
+      });
+      L.addEventListener("pointermove", (e) => {
+        const g = this.g; if (!g || e.pointerId !== g.pid) return;
+        if (this.drag) { const o = this.origin(); this.drag.lx = e.clientX - o.x; this.drag.ly = e.clientY - o.y; this.sync(); this.hit(); this.place(); this.check(); this.overlay(); return; }
+        if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 8) { g.moved = true; clearTimeout(g.timer); }
+      });
+      const up = (e, cancel) => { const g = this.g; if (!g || e.pointerId !== g.pid) return; clearTimeout(g.timer); if (this.drag) this.drop(cancel); this.g = null; };
+      L.addEventListener("pointerup", (e) => up(e, false));
+      L.addEventListener("pointercancel", (e) => up(e, true));
+    }
+    /* the finger is kept in phone coordinates, so a page scroll mid-drag never leaves it behind */
+    sync() { const d = this.drag, o = this.origin(); d.x = o.x + d.lx; d.y = o.y + d.ly; }
+    origin() { const r = this.el.getBoundingClientRect(); return { x: r.left + this.el.clientLeft, y: r.top + this.el.clientTop, w: this.el.clientWidth, h: this.el.clientHeight }; }
+    canNest(t, p) { if (this.kind !== "day" || !p || p.id === t.id || p.parent) return false; if (t.parent === p.id) return true; return this.kids(t.id).length === 0 && p.s !== "done"; }
+
+    lift() {
+      const g = this.g; if (!g || g.moved) return;
+      const rows = this.rows(), i0 = rows.findIndex((r) => r.t.id === g.id); if (i0 < 0) return;
+      const r0 = rows[i0], block = [r0.t.id];
+      if (r0.depth === 0) for (let k = i0 + 1; k < rows.length && rows[k].depth === 1; k++) block.push(rows[k].t.id);
+      const dc = this.dc, t = r0.t, n = block.length - 1, rr = g.rw.getBoundingClientRect(), o = this.origin(), lr = this.listEl.getBoundingClientRect();
+      const fe = feelOf(this.opt);
+      const fl = document.createElement("div");
+      const blockEls = block.map((id) => this.rowEl(id)), blockH = blockEls.reduce((a, e) => a + e.offsetHeight, 0);
+      if (dc.card === "full" || dc.card === "tilt") { fl.className = "float full" + (dc.big ? " big" : ""); fl.innerHTML = rows.slice(i0, i0 + block.length).map((r) => this.rowMarkup(r)).join(""); fl.style.width = rr.width + "px"; }
+      else if (dc.card === "card") { fl.className = "float card"; fl.style.width = lr.width - 16 + "px";
+        fl.innerHTML = this.kind === "day" ? `<div class="row"><span class="hit">${check(t.s)}</span><span class="pd" data-p="${t.p}"></span><div class="body"><span class="title one">${esc(t.title)}</span></div>${n ? `<span class="more">+${n} subtask${n > 1 ? "s" : ""}</span>` : ""}</div>` : `<div class="srow"><span class="hit48">${check(t.s)}</span><span class="title one" style="padding-right:12px">${esc(t.title)}</span></div>`; }
+      else { fl.className = "float chip"; fl.innerHTML = `${this.kind === "day" ? `<span class="pd" data-p="${t.p}"></span>` : check(t.s).replace('class="check"', 'class="check" style="transform:scale(.8)"')}<span class="ct">${esc(t.title)}</span>${n ? `<span class="more">+${n}</span>` : ""}`; }
+      this.el.appendChild(fl);
+      const fr = fl.getBoundingClientRect();
+      const d = this.drag = { id: g.id, block, x: g.x, y: g.y, lx: g.x - o.x, ly: g.y - o.y, grabDy: g.y - rr.top, fl, t0: performance.now(), fe,
+        start: { x: (dc.card === "card" ? lr.left + 8 : rr.left) - o.x, y: rr.top - o.y }, listLeft: rr.left - o.x, cardLeft: lr.left - o.x + 8,
+        target: null, key: "null", marks: [], ready: !dc.glideCard || reduced() || fe.glide === 0, sawMore: n && (dc.card === "card" || dc.card === "chip" || dc.card === "side") ? false : null, slot: null, blockH };
+      if (dc.card === "chip" || dc.card === "side") d.start.x = g.x - o.x - fr.width / 2;
+      this.el.style.setProperty("--dim", fe.dim);
+      if (dc.ind === "slot" && dc.slot !== "gap") {
+        /* G-A, G-C: the block leaves the list and a slot of its height takes its place, so nothing jumps */
+        const slot = this.makeSlot(); slot.style.height = (dc.slot === "ph" ? blockH - 8 : blockH) + "px"; slot.textContent = dc.slot === "ph" ? t.title : "";
+        blockEls[0].before(slot); blockEls.forEach((e) => e.remove()); d.slot = slot;
+      } else blockEls.forEach((e) => e.classList.add("dim"));
+      if (dc.xhair) { d.xh = document.createElement("div"); d.xh.className = "xhair"; this.el.appendChild(d.xh); }
+      if (!this.inPlay) this.stats = { frames: 0, ind: 0, viol: 0 };
+      if (this.onLift) this.onLift();
+      this.badgeEl.hidden = !S.debug;
+      this.loop();
+    }
+    makeSlot() { const s = document.createElement("div"); s.className = "slot " + this.dc.slot; s.dataset.slot = "1"; return s; }
+    loop() {
+      const d = this.drag; if (!d) return;
+      this.sync();
+      const sr = this.scroll.getBoundingClientRect(); let v = 0;
+      if (d.y < sr.top + 44 && d.y >= sr.top - 6) v = -Math.ceil((sr.top + 44 - d.y) / 6);
+      else if (d.y > sr.bottom - 44 && d.y < sr.bottom + 70) v = Math.ceil(Math.min(d.y - sr.bottom + 44, 80) / 6);
+      if (v) this.scroll.scrollTop += v;
+      this.hit(); this.place(); this.check(); this.overlay();
+      d.raf = requestAnimationFrame(() => this.loop());
+    }
+    /* logical rows: offsetTop ignores the FLIP transforms, and an open slot is subtracted, so a moving gap never moves the target */
+    slots() {
+      const d = this.drag, base = this.rowsEl.getBoundingClientRect().top, lr = this.listEl.getBoundingClientRect();
+      const slot = d.slot && d.slot.isConnected ? d.slot : null;
+      let sh = 0; if (slot) { const cs = getComputedStyle(slot); sh = slot.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom); }
+      return this.rem().map((r, idx) => { const el = this.rowEl(r.t.id); const dy = slot && slot.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING ? sh : 0; const top = base + el.offsetTop - dy; return { r, idx, depth: r.depth, top, bottom: top + el.offsetHeight, left: lr.left, right: lr.right }; });
+    }
+    gapAt(i, cx, skip) {
+      const rem = this.rem(), t = this.by(this.drag.id), prev = rem[i - 1], next = rem[i]; let tg;
+      if (next && next.depth === 1) {
+        if (this.canNest(t, this.by(next.t.parent))) tg = { depth: 1, parent: next.t.parent };
+        else if (skip) { while (i < rem.length && rem[i].depth === 1) i++; tg = { depth: 0, parent: null }; }
+        else return null;
+      } else if (prev && prev.depth === 1 && cx > 56 && this.canNest(t, this.by(prev.t.parent))) tg = { depth: 1, parent: prev.t.parent };
+      else tg = { depth: 0, parent: null };
+      return { kind: "gap", i, ...tg, after: rem[i - 1] ? rem[i - 1].t.id : null, before: rem[i] ? rem[i].t.id : null };
+    }
+    /* under a point: the finger (G-A/B/C) or the ring above it (D-B) */
+    hitPoint(x, y, noNest) {
+      const S_ = this.slots(); if (!S_.length) return null;
+      const first = S_[0], last = S_[S_.length - 1];
+      if (y < first.top - 40 || y > last.bottom + 60 || x < first.left - 30 || x > first.right + 30) return null;
+      const t = this.by(this.drag.id);
+      if (!noNest) for (const s of S_) { const h = s.bottom - s.top; if (s.depth === 0 && y > s.top + h * 0.2 && y < s.top + h * 0.8 && x - s.left > (s.right - s.left) * 0.55 && this.canNest(t, s.r.t)) return { kind: "child", parent: s.r.t.id }; }
+      let i = 0; while (i < S_.length && S_[i].top + (S_[i].bottom - S_[i].top) / 2 < y) i++;
+      return this.gapAt(i, x - first.left, true);
+    }
+    /* snap (D-A, D-C): whatever sits wholly above the reading line v */
+    hitSnap(x, v) {
+      const sr = this.scroll.getBoundingClientRect(); if (v < sr.top + 2) return null;
+      const S_ = this.slots().filter((s) => s.bottom > sr.top + 4); if (!S_.length) return null;
+      if (x < S_[0].left - 30 || x > S_[0].right + 30) return null;
+      let ei = -1; S_.forEach((s, k) => { if (s.bottom <= v) ei = k; });
+      if (ei < 0) { const f = S_[0]; return f.top <= v && f.top >= sr.top - 1 ? this.gapAt(f.idx, x - f.left, false) : null; }
+      const E = S_[ei], N = S_[ei + 1], t = this.by(this.drag.id);
+      if (!N && v > E.bottom + 64) return null;
+      const frac = N ? Math.max(0, (v - N.top) / (N.bottom - N.top)) : 1, on = frac < 0.6 && E.top >= sr.top - 1;
+      const kidsBelow = N && N.depth === 1;
+      if (on && E.depth === 0 && x - E.left > (E.right - E.left) * 0.55 && this.canNest(t, E.r.t) && !(this.dc.ind === "slot" && kidsBelow)) return { kind: "child", parent: E.r.t.id };
+      return this.gapAt(E.idx + 1, x - E.left, false);
+    }
+    hit() {
+      const d = this.drag, tg = this.hitAt(d.y), key = JSON.stringify(tg);
+      /* 3 dp of one-way hysteresis for the probe options: holding still on a boundary never flickers */
+      if (key !== d.key && d.key !== "null" && this.dc.read !== "finger" && JSON.stringify(this.hitAt(d.y - 3)) === d.key) return;
+      if (key === d.key) return;
+      d.key = key; d.target = tg; this.draw();
+      if (this.onTarget) this.onTarget(tg);
+    }
+    hitAt(y) {
+      const d = this.drag, dc = this.dc, sr = this.scroll.getBoundingClientRect(), pr = this.el.getBoundingClientRect();
+      if (d.x < pr.left || d.x > pr.right) return null;
+      let tg = dc.read === "snap" ? this.hitSnap(d.x, y - dc.clear) : this.hitPoint(d.x, dc.read === "point" ? y - ringDy() : y);
+      if (tg && dc.read === "point") {
+        const lim = y - THUMB_R - 4, lx = d.x - this.listEl.getBoundingClientRect().left;
+        if (tg.kind === "child" && this.indBottom(tg) > lim) tg = this.hitPoint(d.x, y - ringDy(), true);
+        while (tg && tg.kind === "gap" && this.indBottom(tg) > lim) tg = tg.i > 0 ? this.gapAt(tg.i - 1, lx, false) : null;
+        if (tg && this.indBottom(tg) > lim) tg = null;
+      }
+      if (tg && tg.kind === "gap" && dc.read !== "finger") { const ly = this.lineY(tg); if (ly < sr.top + 2 || ly > sr.bottom - 2) tg = null; }
+      return tg;
+    }
+    lineY(tg) {
+      const rem = this.rem(), R = (r) => this.rowEl(r.t.id).getBoundingClientRect();
+      if (this.dc.read === "finger") return tg.i < rem.length ? R(rem[tg.i]).top : rem.length ? R(rem[rem.length - 1]).bottom : this.rowsEl.getBoundingClientRect().top;
+      const first = this.rowsEl.querySelector(".rw"), base = tg.i > 0 ? R(rem[tg.i - 1]).bottom : first ? first.getBoundingClientRect().top : this.rowsEl.getBoundingClientRect().top;
+      const max = tg.i < rem.length ? R(rem[tg.i]).top : base, top = this.scroll.getBoundingClientRect().top + 4;
+      return Math.min(Math.max(base, top), Math.max(base, max));
+    }
+    indBottom(tg) { if (tg.kind === "gap") return this.lineY(tg) + 4; return this.rowEl(tg.parent).getBoundingClientRect().bottom; }
+    clearMarks() {
+      this.el.querySelectorAll(".line, .chipl").forEach((e) => e.remove());
+      this.rowsEl.querySelectorAll(".rw.target").forEach((e) => e.classList.remove("target", "outline", "plus"));
+      this.hintEl.classList.remove("on"); if (this.drag) this.drag.marks = [];
+    }
+    draw() {
+      const d = this.drag, dc = this.dc; this.clearMarks();
+      const tg = d.ready ? d.target : null;
+      const mark = (el, o = {}) => d.marks.push({ el, ...o });
+      if (dc.ind === "slot") this.placeSlot(tg);
+      if (!tg) return;
+      if (tg.kind === "child") {
+        const prw = this.rowEl(tg.parent), title = this.by(tg.parent).title; prw.classList.add("target"); mark(prw);
+        if (dc.nest === "outline") prw.classList.add("outline");
+        else if (dc.nest === "plus") prw.classList.add("plus");
+        else if (dc.nest === "chip") { const c = document.createElement("div"); c.className = "chipl"; c.textContent = `Subtask of ${title}`; c.style.top = prw.offsetTop + 4 + "px"; this.rowsEl.appendChild(c); mark(c); }
+        else if (dc.nest === "inrow") { this.hintEl.textContent = `→ Subtask of ${title}`; this.hintEl.classList.add("on"); this.placeHint(); mark(this.hintEl); }
+        if (d.slot && d.slot.isConnected) mark(d.slot);
+        return;
+      }
+      if (dc.ind === "slot") { if (d.slot && d.slot.isConnected) mark(d.slot); return; }
+      const y = this.lineY(tg) - this.rowsEl.getBoundingClientRect().top, ln = document.createElement("div");
+      ln.className = "line" + (tg.depth === 1 ? " sub" : ""); ln.style.top = y - 1 + "px"; this.rowsEl.appendChild(ln); mark(ln, { line: true });
+    }
+    /* move the one slot to the target, rows sliding (FLIP) over the glide time */
+    placeSlot(tg) {
+      const d = this.drag, dc = this.dc, rem = this.rem();
+      let slot = d.slot;
+      if (!tg) { if (slot && slot.isConnected) this.flip(() => slot.remove()); return; }
+      if (!slot) slot = d.slot = this.makeSlot();
+      const sub = tg.kind === "child" || tg.depth === 1;
+      let ref = null, after = true;
+      if (tg.kind === "child") { const ks = this.kids(tg.parent).filter((k) => !d.block.includes(k.id)); ref = this.rowEl(ks.length ? ks[ks.length - 1].id : tg.parent); }
+      else if (tg.i > 0) ref = this.rowEl(rem[tg.i - 1].t.id);
+      else if (rem.length) { ref = this.rowEl(rem[0].t.id); after = false; }
+      const same = slot.isConnected && (after ? slot.previousElementSibling === ref : slot.nextElementSibling === ref) && slot.classList.contains("sub") === sub;
+      if (dc.slot === "gap") { slot.style.height = GAP_H + "px"; slot.textContent = tg.kind === "child" ? `→ Subtask of ${this.by(tg.parent).title}` : ""; }
+      if (same) return;
+      this.flip(() => { slot.classList.toggle("sub", sub); if (!ref) this.rowsEl.prepend(slot); else if (after) ref.after(slot); else ref.before(slot); });
+    }
+    flip(mut) {
+      const els = [...this.rowsEl.querySelectorAll(".rw")], before = new Map(els.map((e) => [e, e.getBoundingClientRect().top]));
+      els.forEach((e) => e.getAnimations().forEach((a) => a.cancel()));
+      mut();
+      const ms = reduced() ? 0 : this.drag.fe.glide; if (!ms) return;
+      for (const e of els) { if (!e.isConnected) continue; const dy = before.get(e) - e.getBoundingClientRect().top; if (Math.abs(dy) > 0.5) e.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: ms, easing: "cubic-bezier(.2,0,0,1)" }); }
+    }
+    placeHint() {
+      const h = this.hintEl; if (!this.drag || !h.classList.contains("on")) return;
+      const prw = this.rowsEl.querySelector(".rw.target"); if (!prw) return;
+      const o = this.origin(), r = prw.getBoundingClientRect(); h.style.maxWidth = r.width * 0.55 + "px";
+      h.style.left = r.right - o.x - h.offsetWidth - 10 + "px"; h.style.top = r.top - o.y + (r.height - h.offsetHeight) / 2 + "px";
+    }
+    indTop() { let t = null; for (const m of this.drag.marks) { const r = m.el.getBoundingClientRect(); if (r.height > 0) { const v = r.top - (m.line ? 3 : 0); t = t == null ? v : Math.min(t, v); } } return t; }
+    place() {
+      const d = this.drag, dc = this.dc, o = this.origin(), fl = d.fl, fe = d.fe, now = performance.now();
+      const gk = reduced() || !fe.glide ? 1 : Math.min(1, (now - d.t0) / fe.glide);
+      if (!d.ready && gk >= 1) { d.ready = true; this.draw(); if (this.onTarget) this.onTarget(d.target); }
+      const fx = d.x - o.x, fy = d.y - o.y; let L, T;
+      if (dc.card === "full" || dc.card === "tilt") { L = d.listLeft; T = fy - d.grabDy; }
+      else if (dc.card === "side") {
+        let right = fx > o.w / 2; const room = (r) => (r ? fx - 30 : o.w - fx - 30) - 6;
+        if (room(right) < 90) right = !right;
+        fl.style.maxWidth = Math.max(60, Math.min(220, room(right))) + "px";
+        T = fy - fl.offsetHeight / 2; L = right ? fx - 30 - fl.offsetWidth : fx + 30;
+      } else {
+        const it = this.indTop(); let bottom = fy - fe.above; if (it != null) bottom = Math.min(bottom, it - o.y - 6);
+        T = bottom - fl.offsetHeight; if (T < this.scroll.getBoundingClientRect().top - o.y) T = fy + 30;
+        L = dc.card === "card" ? d.cardLeft : Math.max(8, Math.min(o.w - fl.offsetWidth - 8, fx - fl.offsetWidth * 0.35));
+      }
+      if (dc.glideCard && gk < 1) { const e = 1 - Math.pow(1 - gk, 3); L = d.start.x + (L - d.start.x) * e; T = d.start.y + (T - d.start.y) * e; }
+      const sk = 1 + (fe.scale - 1) * (1 - Math.pow(1 - gk, 3));
+      fl.style.left = L + "px"; fl.style.top = T + "px";
+      fl.style.transform = `${dc.card === "tilt" ? `rotate(${-1.2 * gk}deg) ` : ""}scale(${sk})`;
+      if (d.xh) { d.xh.style.left = fx + "px"; d.xh.style.top = fy - ringDy() + "px"; d.xh.style.setProperty("--stem", ringDy() - 26 + "px"); }
+      if (d.sawMore === false && /\+\d/.test(fl.textContent)) d.sawMore = true;
+      this.placeHint();
+    }
+    markRect(m) { const r = m.el.getBoundingClientRect(); return m.line ? { left: r.left - 4, right: r.right, top: r.top - 3, bottom: r.bottom + 3, width: r.width + 4, height: r.height + 6 } : r; }
+    check() {
+      const d = this.drag, st = this.stats; st.frames++;
+      let bad = false;
+      if (d.ready && d.target && d.marks.length) {
+        st.ind++;
+        const card = d.fl.getBoundingClientRect(), sr = this.scroll.getBoundingClientRect();
+        for (const m of d.marks) {
+          const r = this.markRect(m); if (r.width <= 0.5 || r.height <= 0.5) continue;
+          const c = isect(r, sr); if (!c) continue;
+          if (isect(c, card) || circleHit(d.x, d.y, THUMB_R, c)) bad = true;
+        }
+        if (bad) st.viol++;
+      }
+      if (S.debug) { this.badgeEl.hidden = false; this.badgeEl.classList.toggle("bad", bad); this.badgeEl.textContent = !d.target || !d.ready ? "no indicator" : bad ? "overlap" : "clear"; }
+    }
+    overlay() {
+      const d = this.drag; if (!S.debug || !d) { this.ov.innerHTML = ""; return; }
+      const o = this.origin(), box = (r, c) => `<div class="${c}" style="left:${r.left - o.x}px;top:${r.top - o.y}px;width:${r.width}px;height:${r.height}px"></div>`;
+      this.ov.innerHTML = `<div class="th" style="left:${d.x - o.x - 24}px;top:${d.y - o.y - 24}px"></div>` + box(d.fl.getBoundingClientRect(), "cb") + d.marks.map((m) => box(this.markRect(m), "ib")).join("");
+    }
+    drop(cancel) {
+      const d = this.drag; cancelAnimationFrame(d.raf); d.fl.remove(); if (d.xh) d.xh.remove(); this.clearMarks();
+      let msg = "No landing spot showed: nothing changed.";
+      if (!cancel && d.ready && d.target) msg = this.apply(d);
+      if (d.slot) d.slot.remove();
+      this.drag = null; this.render(); this.ov.innerHTML = ""; this.badgeEl.hidden = true;
+      this.lastMsg = msg; this.lastSawMore = d.sawMore; showDragStats(this.opt);
+      if (this.onDrop) this.onDrop(msg);
+      const rw = this.rowEl(d.id); const row = rw && rw.firstElementChild;
+      if (row && !reduced()) row.animate([{ background: "color-mix(in srgb, var(--accent) 16%, var(--surface))" }, { background: "var(--surface)" }], 800);
+    }
+    apply(d) {
+      const t = this.by(d.id), tg = d.target, ids = [t.id, ...this.kids(t.id).map((k) => k.id)], rem = this.rem();
+      const take = () => { const b = ids.map((id) => this.by(id)); this.tasks = this.tasks.filter((x) => !ids.includes(x.id)); return b; };
+      const lastOf = (p) => { const ks = this.kids(p.id); return ks.length ? ks[ks.length - 1] : p; };
+      const putBefore = (ref) => { const b = take(); this.tasks.splice(this.tasks.indexOf(ref), 0, ...b); };
+      const putAfter = (ref) => { const b = take(); this.tasks.splice(this.tasks.indexOf(ref) + 1, 0, ...b); };
+      if (this.kind === "detail") { const nx = rem[tg.i]; if (nx) putBefore(nx.t); else { const b = take(); this.tasks.push(...b); } return `Moved “${t.title}” to position ${tg.i + 1}.`; }
+      if (tg.kind === "child") { const p = this.by(tg.parent); t.parent = p.id; putAfter(lastOf(p)); return `“${t.title}” is now a subtask of “${p.title}”.`; }
+      if (tg.depth === 1) { const p = this.by(tg.parent), next = rem[tg.i]; t.parent = p.id; if (next && next.depth === 1 && next.t.parent === p.id) putBefore(next.t); else putAfter(lastOf(p)); return `Moved “${t.title}” among the subtasks of “${p.title}”.`; }
+      const was = t.parent; t.parent = undefined;
+      let below = null, above = null;
+      for (let k = tg.i; k < rem.length; k++) if (rem[k].depth === 0) { below = rem[k]; break; }
+      for (let k = tg.i - 1; k >= 0; k--) if (rem[k].depth === 0) { above = rem[k]; break; }
+      if (below) putBefore(below.t); else if (above) putAfter(lastOf(above.t)); else { const b = take(); this.tasks.push(...b); }
+      return was ? `“${t.title}” is a task of its own again.` : `Moved “${t.title}”.`;
+    }
+    order() { return this.rows().filter((r) => r.depth === 0).map((r) => r.t.id).join(","); }
+    landText(tg) {
+      if (!tg) return "No landing spot: releasing here changes nothing.";
+      if (tg.kind === "child") return `Landing: subtask of “${this.by(tg.parent).title}”.`;
+      const sub = tg.depth === 1 ? ` among the subtasks of “${this.by(tg.parent).title}”` : "";
+      if (tg.before) return `Landing above “${this.by(tg.before).title}”${sub}.`;
+      return tg.after ? `Landing at the end, below “${this.by(tg.after).title}”${sub}.` : "Landing first.";
+    }
+  }
+  const DOPTS = ["GA", "GB", "GC", "DA", "DB", "DC"];
+  const dph = []; DOPTS.forEach((o) => ["day", "detail"].forEach((k) => dph.push(new DragPhone(document.getElementById(`d-${o}-${k}`), k, o))));
+  function showDragStats(o) {
+    const el = document.getElementById("dm-" + o); if (!el) return;
+    const ps = dph.filter((p) => p.opt === o);
+    el.innerHTML = ps.map((p) => { const s = p.stats; return `${p.kind === "day" ? "Day" : "Subtasks"}: <span class="chipr ${s.viol ? "bad" : "ok"}">${s.viol ? "OVERLAP" : "CLEAR"}</span> ${s.viol} of ${s.ind} indicator frames overlap${p.lastMsg ? " · " + esc(p.lastMsg) : ""}`; }).join("<br>");
+  }
+  DOPTS.forEach(showDragStats);
+
+  /* feel controls */
+  const FI = { above: document.getElementById("f-above"), scale: document.getElementById("f-scale"), glide: document.getElementById("f-glide"), dim: document.getElementById("f-dim") };
+  const showFeel = () => {
+    const v = FEEL || { above: 40, scale: 1, glide: 140, dim: 0.35 };
+    for (const k in FI) { FI[k].value = v[k]; document.getElementById("o-" + k).textContent = k === "above" ? v[k] + " dp" : k === "glide" ? v[k] + " ms" : (+v[k]).toFixed(2); }
+    document.getElementById("feelstate").textContent = FEEL ? "Tuned: the sliders apply to every option (D-C's chip sits 34 dp higher, above its gap)." : "Each option's own values (sliders show the shipped D-A: 40 dp, 1.00, 140 ms, 0.35). Move a slider to apply it to every option.";
+  };
+  for (const k in FI) FI[k].addEventListener("input", () => { FEEL = { above: +FI.above.value, scale: +FI.scale.value, glide: +FI.glide.value, dim: +FI.dim.value }; showFeel(); });
+  document.getElementById("feelreset").onclick = () => { FEEL = null; showFeel(); };
+  showFeel();
+
+  /* drag player: synthetic pointer events with a visible finger dot. Everything is in the phone's own coordinates
+     (re-read from its getBoundingClientRect on every frame), the dot lives inside the phone, and timing is rAF-based,
+     so a page scroll, an iframe or a scaled viewer never moves the finger off its row. */
+  const fire = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 77, pointerType: "touch", isPrimary: true }));
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  class Finger {
+    constructor(ph) { this.ph = ph; this.dot = document.createElement("div"); this.dot.className = "finger"; this.dot.hidden = true; ph.el.appendChild(this.dot); }
+    client() { const o = this.ph.origin(); return [o.x + this.x, o.y + this.y]; }
+    at(x, y) { this.x = x; this.y = y; this.dot.hidden = false; this.dot.style.transform = `translate(${x}px, ${y}px)`; }
+    down(el, x, y) { this.at(x, y); this.dot.classList.add("down", "press"); const [cx, cy] = this.client(); fire(el, "pointerdown", cx, cy); }
+    move(x, y) { this.at(x, y); const [cx, cy] = this.client(); fire(this.ph.scroll, "pointermove", cx, cy); }
+    async glide(x, y, ms) { const x0 = this.x, y0 = this.y, t0 = performance.now(); for (;;) { await nextFrame(); const k = Math.min(1, (performance.now() - t0) / ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; this.move(x0 + (x - x0) * e, y0 + (y - y0) * e); if (k >= 1) break; } }
+    up() { const [cx, cy] = this.client(); fire(this.ph.scroll, "pointerup", cx, cy); this.dot.classList.remove("down", "press"); }
+    remove() { this.dot.remove(); }
+  }
+  const gap = (a, b) => (tg) => tg && tg.kind === "gap" && tg.depth === 0 && tg.after === a && tg.before === b;
+  const fresh = async (ph) => { ph.load(); ph.render(); ph.scroll.scrollTop = 0; await nextFrame(); };
+  const PLAYS = {
+    reorder: { kind: "day", short: "Reorder", name: "Reorder (D → A|B)", id: "D", ref: "B", pred: gap("A", "B"), check: (ph) => { const o = ph.order(); return { ok: o.startsWith("A,D,B,C"), note: o.slice(0, 7) }; } },
+    nest: { kind: "day", short: "Make subtask", name: "Make subtask (B onto A)", id: "B", ref: "A", x: 0.8, pred: (tg) => tg && tg.kind === "child" && tg.parent === "A", check: (ph) => ({ ok: ph.by("B").parent === "A", note: ph.by("B").parent === "A" ? "B under A" : "B top-level" }) },
+    unnest: { kind: "day", short: "Un-nest", name: "Un-nest (T1 → A|B)", id: "T1", ref: "B", pred: gap("A", "B"), check: (ph) => { const o = ph.order(); return { ok: !ph.by("T1").parent && o.startsWith("A,T1,B"), note: o.slice(0, 8) }; } },
+    block: { kind: "day", short: "With subtasks", name: "Task with subtasks (T → A|B)", id: "T", ref: "B", pred: gap("A", "B"), check: (ph) => { const o = ph.order(); return { ok: o.startsWith("A,T,B") && ph.kids("T").length === 2 && ph.lastSawMore !== false, note: `${o.slice(0, 5)} · card ${ph.lastSawMore ? "+2" : "rows"}` }; } },
+    sreorder: { kind: "detail", short: "Subtask reorder", name: "Subtask reorder (S3 → S1|S2)", id: "S3", ref: "S2", pred: gap("S1", "S2"), check: (ph) => { const o = ph.order(); return { ok: o === "S1,S3,S2,S4", note: o }; } },
+    sfirst: { kind: "detail", short: "Subtask to first", name: "Subtask to first (S4 → top)", id: "S4", ref: "S1", pred: gap(null, "S1"), check: (ph) => { const o = ph.order(); return { ok: o === "S4,S1,S2,S3", note: o }; } },
+    slast: { kind: "detail", short: "Subtask to last", name: "Subtask to last (S1 → end)", id: "S1", ref: "S4", pred: gap("S4", null), check: (ph) => { const o = ph.order(); return { ok: o === "S2,S3,S4,S1", note: o }; } },
+  };
+  const FREEZE = location.hash.includes("-freeze");
+  const cap = (ph, t) => { if (ph.capEl) ph.capEl.textContent = t; };
+  /* captions name the step, for plays and for real mouse drags alike */
+  dph.forEach((ph) => {
+    const c = document.createElement("div"); c.className = "cap"; c.setAttribute("aria-live", "polite"); c.textContent = "Ready: press a play button above, or hold a row for 400 ms."; ph.el.after(c); ph.capEl = c;
+    ph.onLift = () => cap(ph, "Lifted. Gliding into place…");
+    ph.onTarget = (tg) => { if (ph.drag) cap(ph, ph.drag.ready ? ph.landText(tg) : "Lifted. Gliding into place…"); };
+    ph.onDrop = (msg) => cap(ph, "Dropped. " + msg);
+  });
+  async function runPlay(opt, key, slow) {
+    const P_ = PLAYS[key], ph = dph.find((p) => p.opt === opt && p.kind === P_.kind), T = (ms) => ms * (slow ? 2 : 1);
+    ph.inPlay = true; ph.stats = { frames: 0, ind: 0, viol: 0 };
+    await fresh(ph);
+    /* the list (not the page) scrolls so the row and its target are both in view */
+    const s0 = ph.scroll.getBoundingClientRect(), rs = [ph.rowEl(P_.id), ph.rowEl(P_.ref)].map((e) => e.getBoundingClientRect());
+    const top = Math.min(...rs.map((r) => r.top)), bot = Math.max(...rs.map((r) => r.bottom));
+    if (top < s0.top + 70 || bot > s0.bottom - 120) ph.scroll.scrollTop += top - s0.top - 70;
+    await nextFrame();
+    const o = ph.origin(), src = ph.rowEl(P_.id), rr = src.getBoundingClientRect(), lr = ph.listEl.getBoundingClientRect();
+    const X = lr.left - o.x + lr.width * (P_.x ?? 0.3);
+    const f = new Finger(ph);
+    cap(ph, `${P_.name}: long-press…`);
+    f.down(src, rr.left - o.x + rr.width * 0.3, rr.top - o.y + Math.min(26, rr.height / 2));
+    await wait(LONG_MS + T(150));
+    await wait(T(350));
+    const pred = () => !!(ph.drag && ph.drag.ready && P_.pred(ph.drag.target));
+    /* when the target is off the list's view (large fonts), hold at the edge so the list autoscrolls to it */
+    const sc = ph.scroll, maxTop = () => sc.scrollHeight - sc.clientHeight - 1;
+    for (let k = 0; k < 3; k++) {
+      const rr2 = ph.rowEl(P_.ref).getBoundingClientRect(), s2 = sc.getBoundingClientRect(), oo = ph.origin();
+      if (rr2.top < s2.top + 60 && sc.scrollTop > 0) { await f.glide(X, s2.top - oo.y + 14, T(500)); const t1 = performance.now(); while (ph.rowEl(P_.ref).getBoundingClientRect().top < sc.getBoundingClientRect().top + 110 && sc.scrollTop > 0 && performance.now() - t1 < 4000) await nextFrame(); await f.glide(X, s2.top - oo.y + 140, T(300)); }
+      else if (rr2.bottom > s2.bottom - 60 && sc.scrollTop < maxTop()) { await f.glide(X, s2.bottom - oo.y - 10, T(500)); const t1 = performance.now(); while (ph.rowEl(P_.ref).getBoundingClientRect().bottom > sc.getBoundingClientRect().bottom - 130 && sc.scrollTop < maxTop() && performance.now() - t1 < 4000) await nextFrame(); await f.glide(X, s2.bottom - oo.y - 140, T(300)); }
+      else break;
+    }
+    const r = ph.rowEl(P_.ref).getBoundingClientRect(), s = sc.getBoundingClientRect(), o2 = ph.origin();
+    /* stay out of the 44 dp autoscroll bands while aiming, unless the list can't scroll that way anyway */
+    const lo = Math.max(s.top + (sc.scrollTop > 0 ? 50 : 4), r.top - 110) - o2.y, hi = Math.min(s.bottom + (sc.scrollTop < maxTop() ? -50 : 40), r.bottom + 170) - o2.y;
+    cap(ph, ph.drag && ph.drag.ready ? ph.landText(ph.drag.target) : "Lifted. Moving…");
+    /* one slow, even move from the row toward the target, stopping as soon as the landing spot shows;
+       if it went past, creep back the other way. About 1.5 s for a 250 dp move. */
+    const creep = async (to, msPerDp) => { const y0 = f.y, x0 = f.x, dist = Math.abs(to - y0), ms = Math.max(T(500), dist * msPerDp), t0 = performance.now();
+      while (!pred()) { await nextFrame(); const k = Math.min(1, (performance.now() - t0) / ms); f.move(x0 + (X - x0) * Math.min(1, k * 3), y0 + (to - y0) * k); if (k >= 1) break; } };
+    /* find where the landing spot will show (the engine's own hit test, at the target x), then glide there in ~1.5 s */
+    const d = ph.drag, oy = o2.y, sx = d.x; d.x = o2.x + X;
+    const down = f.y < (r.top - oy); let goal = null;
+    for (let y = f.y; down ? y <= hi : y >= lo; y += down ? 1 : -1) if (P_.pred(ph.hitAt(oy + y))) { goal = y + (down ? 4 : -4); break; }
+    d.x = sx;
+    if (goal != null) await f.glide(X, goal, T(1500));
+    if (!pred()) { await creep(down ? hi : lo, T(6)); if (!pred()) await creep(down ? lo : hi, T(6)); }
+    const found = pred();
+    if (FREEZE) return;
+    if (ph.drag) cap(ph, ph.landText(ph.drag.target) + " Holding, then releasing…");
+    await wait(T(600));
+    const held = pred();
+    f.up();
+    await wait(T(1000));
+    f.remove();
+    const res = P_.check(ph);
+    (results[key] = results[key] || {})[opt] = { ...ph.stats, ...res, ok: found && held && res.ok };
+    renderResults();
+    await wait(T(400));
+    await fresh(ph); ph.inPlay = false; cap(ph, `${P_.short}: ${res.ok && found ? "✓" : "✗"} ${res.note}. Reset.`);
+    return res.ok;
+  }
+  const results = {};
+  function renderResults() {
+    document.querySelector("#dres tbody").innerHTML = Object.keys(PLAYS).filter((k) => results[k]).map((k) => `<tr><td>${esc(PLAYS[k].name)}</td>${DOPTS.map((o) => { const r = results[k][o]; return r ? `<td class="${r.viol || !r.ok ? "bad" : "ok"}">${r.viol} / ${r.ind} · ${r.ok ? "✓" : "✗"} ${esc(r.note)}</td>` : "<td>–</td>"; }).join("")}</tr>`).join("");
+    window.__results = results;
+  }
+  /* per-option controls: clicking never moves focus or the page (mousedown is cancelled, nothing changes size) */
+  const busy = {}, lastPlay = {}, slowOn = {};
+  const optBtns = (o) => document.querySelectorAll(`.oplay[data-opt="${o}"] button[data-p]`);
+  async function playOpt(o, keys) {
+    if (busy[o]) return; busy[o] = true; optBtns(o).forEach((b) => (b.disabled = true));
+    try { for (const k of keys) { lastPlay[o] = keys; await runPlay(o, k, slowOn[o]); } }
+    catch (e) { window.__errs.push(String(e && e.stack)); }
+    finally { busy[o] = false; optBtns(o).forEach((b) => (b.disabled = false)); }
+  }
+  document.querySelectorAll(".oplay").forEach((bar) => {
+    const o = bar.dataset.opt;
+    bar.innerHTML = `<span class="lbl">Play here</span>` + Object.entries(PLAYS).map(([k, p]) => `<button type="button" data-p="${k}" title="${esc(p.name)}">▶ ${esc(p.short)}</button>`).join("") +
+      `<button type="button" data-p="all">▶ All 7</button><button type="button" data-p="replay">↻ Replay</button><button type="button" data-slow aria-pressed="false">Slow ×0.5</button>`;
+    bar.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+    bar.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return; e.preventDefault();
+      if (b.hasAttribute("data-slow")) { slowOn[o] = !slowOn[o]; b.setAttribute("aria-pressed", String(slowOn[o])); return; }
+      const k = b.dataset.p; playOpt(o, k === "all" ? Object.keys(PLAYS) : k === "replay" ? lastPlay[o] || ["reorder"] : [k]);
+    });
+  });
+  async function play(name) {
+    const keys = name === "all" ? Object.keys(PLAYS) : [name];
+    dlog(`Playing ${keys.length > 1 ? "all seven gestures" : PLAYS[name].name} on every option…`);
+    await Promise.all(DOPTS.map((o) => playOpt(o, keys)));
+    dlog("Done. See the table below the phones."); window.__playDone = true;
+  }
+  document.getElementById("plays").addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+  document.getElementById("plays").addEventListener("click", (e) => { const b = e.target.closest("[data-play]"); if (b) play(b.dataset.play); });
+  document.getElementById("reset").onclick = () => { dph.forEach((p) => { if (p.inPlay) return; p.load(); p.render(); p.lastMsg = ""; cap(p, "Ready."); }); DOPTS.forEach(showDragStats); dlog("Lists reset. Press and hold a row, then drag."); };
+
+  /* =====================================================================
+     4. TODAY PILL
+     ===================================================================== */
+  const TOPTS = [["now", null], ["s10", "s10"], ["s105", "s105"], ["s11", "s11"]];
+  let pillFill = "filled";
+  const TOK = { light: { accent: "#f2541b", on: "#ffffff", bg: "#f4f4f5" }, dark: { accent: "#ff7a45", on: "#141416", bg: "#141416" } };
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const mix = (a, b, t) => a.map((v, i) => v * t + b[i] * (1 - t));
+  const pillContrast = (th, fill) => { const T = TOK[th], acc = hex(T.accent), bg = hex(T.bg); if (fill === "filled") return ratio(hex(T.on), acc); if (fill === "tint") return ratio(acc, mix(acc, bg, 0.14)); return ratio(acc, bg); };
+  function renderPills() {
+    for (const [o, size] of TOPTS) {
+      const pill = { cls: size ? `pill ${size} ${pillFill}` : "now" };
+      const strip = (th) => `<figure><figcaption>${th}</figcaption><div class="strip th-${th}">${weekSecs([-1, 0, 1], WEEKSEED.filter((t) => t.id !== "R" && t.id !== "E"), pill)}</div></figure>`;
+      document.getElementById("t-" + o).innerHTML = strip("light") + strip("dark");
+      const box = document.getElementById("t-" + o), m = box.querySelector(".tmark"), heads = [...box.querySelector(".strip").querySelectorAll(".dh")];
+      const mr = m.getBoundingClientRect(), h = r1(mr.height), rad = parseFloat(getComputedStyle(m).borderTopLeftRadius), sp = r1(parseFloat(getComputedStyle(m).fontSize) / S.k);
+      const th = r1(heads[1].getBoundingClientRect().height), oh = r1(heads[0].getBoundingClientRect().height);
+      const round = Math.min(rad, h / 2) >= h / 2 - 0.25, small = sp < 12, sameH = th <= oh + 0.25;
+      const fill = size ? pillFill : "filled", cl = pillContrast("light", fill), cd = pillContrast("dark", fill);
+      const ok = round && small && sameH && (size ? h < (24 * S.k + 4) : false);
+      document.getElementById("tm-" + o).innerHTML = `<span class="chipr ${ok ? "ok" : "bad"}">${ok ? "PASS" : "FAIL"}</span> ${sp} sp text ${small ? "✓" : "✗ (not < 12 sp)"} · ${h} dp tall · radius ${r1(Math.min(rad, h / 2))} ${round ? "= h/2 ✓" : `≠ h/2 (${r1(h / 2)}) ✗`} · today's heading ${th} dp vs other days ${oh} dp ${sameH ? "✓" : "✗ taller"}<br>text contrast: light ${cl.toFixed(2)}:1, dark ${cd.toFixed(2)}:1 (${cl >= 4.5 && cd >= 4.5 ? "AA for small text in both" : "under 4.5:1 in " + [cl < 4.5 ? "light" : "", cd < 4.5 ? "dark" : ""].filter(Boolean).join(" and ")})`;
+    }
+  }
+  const fp = document.getElementById("fillpick");
+  fp.addEventListener("click", (e) => { const b = e.target.closest("[data-fill]"); if (!b) return; pillFill = b.dataset.fill; fp.querySelectorAll("[data-fill]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); renderPills(); });
+
+  /* =====================================================================
+     page wiring
+     ===================================================================== */
+  const tabs = ["priority", "switch", "drag", "pill"];
+  let cur = "priority";
+  function showSec(name) {
+    cur = name;
+    tabs.forEach((t) => { document.getElementById("tab-" + t).setAttribute("aria-selected", String(t === name)); document.getElementById("sec-" + t).hidden = t !== name; });
+    refresh();
+  }
+  document.querySelector(".stabs").addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) { showSec(b.id.slice(4)); try { history.replaceState(null, "", "#" + b.id.slice(4)); } catch {} } });
+  function refresh() {
+    if (cur === "priority") { pph.forEach((p) => p.render()); prioMeasure(); }
+    if (cur === "switch") { sph.forEach((p) => p.render()); switchMeasure(); }
+    if (cur === "drag") { dph.forEach((p) => { if (!p.drag) p.render(); }); DOPTS.forEach(showDragStats); }
+    if (cur === "pill") renderPills();
+  }
+  const setTheme = (v) => { if (v === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", v); document.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.themeSet === v))); try { localStorage.setItem("uit-theme", v); } catch {} };
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.themeSet)));
+  const setK = (k) => { S.k = k; root.style.setProperty("--k", k); document.querySelectorAll("[data-k]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.k === k))); refresh(); };
+  const setPw = (w) => { S.pw = w; root.style.setProperty("--pw", w + "px"); document.querySelectorAll("[data-pw]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.pw === w))); refresh(); };
+  document.querySelectorAll("[data-k]").forEach((b) => (b.onclick = () => setK(+b.dataset.k)));
+  document.querySelectorAll("[data-pw]").forEach((b) => (b.onclick = () => setPw(+b.dataset.pw)));
+  const tog = (id, fn) => { const b = document.getElementById(id); b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); fn(on); }; };
+  tog("motion", (on) => root.classList.toggle("reduced", on));
+  tog("debug", (on) => { S.debug = on; });
+
+  /* hash: #priority | #switch | #drag | #pill, plus tokens joined by "-": dark, light, f13, f15, f20, w360, week, reduced, debug, autoplay[-<play>] */
+  const tok = location.hash.slice(1).split("-");
+  try { const t = localStorage.getItem("uit-theme"); if (t && !tok.includes("dark") && !tok.includes("light")) setTheme(t); } catch {}
+  if (tok.includes("dark")) setTheme("dark"); if (tok.includes("light")) setTheme("light");
+  if (tok.includes("f13")) S.k = 1.3; if (tok.includes("f15")) S.k = 1.5; if (tok.includes("f20")) S.k = 2;
+  root.style.setProperty("--k", S.k); document.querySelectorAll("[data-k]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.k === S.k)));
+  if (tok.includes("w360")) { S.pw = 360; root.style.setProperty("--pw", "360px"); document.querySelectorAll("[data-pw]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.pw === 360))); }
+  if (tok.includes("reduced")) document.getElementById("motion").click();
+  if (tok.includes("debug")) document.getElementById("debug").click();
+  if (tok.includes("week")) sph.forEach((p) => (p.m.view = "week"));
+  showSec(tabs.find((t) => tok.includes(t)) || "priority");
+  if (document.fonts) document.fonts.ready.then(() => refresh());
+  if (tok.includes("autoplay")) { if (cur !== "drag") showSec("drag"); setTimeout(() => play(tok.find((t) => PLAYS[t]) || "all"), 500); }
+  /* #…-report: write the measurements into the page (for headless checks) */
+  if (tok.includes("report")) { const out = () => { let pre = document.getElementById("report"); if (!pre) { pre = document.createElement("pre"); pre.id = "report"; pre.style.cssText = "font:11px var(--mono);white-space:pre-wrap"; document.querySelector(".wrap").appendChild(pre); } pre.textContent = JSON.stringify({ errs: window.__errs, prio: window.__prio, sw: window.__switch, res: window.__results, done: !!window.__playDone }); }; setInterval(out, 500); }
+})();
+</script>

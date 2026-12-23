@@ -5,3 +5,9 @@
 - [spec] Drag options are the earlier prototypes' options re-presented (android-gestures, android-polish, android-details, android-calendar), not new ones — user (handoff)
 - [spec] Day/Week switch: placement, shape and size are open, as long as it stays a visible one-tap two-way control and the header takes no more lines; options with new glyphs plus one with the letters D / W — user choice
 - [spec] Spec approved as written — user
+- [design] Priority: P-C dot scale (four dots across the full card width, labels under, 56 dp targets; full words up to 1.5 at 393 dp, "Med" at 2.0) — user choice
+- [design] Day/Week switch: W-A sliding pill with the letters D / W instead of glyphs (mix of W-A and W-C) — user choice
+- [design] Today pill: T-11 filled (11 sp, 20 dp tall, fully rounded, filled accent) — user choice
+- [design] Drag: no pick yet; prototype v1's drag tab didn't render the animations clearly in place and the play controls were far from the options. v2: fix the in-place rendering and put play controls on every option — user
+- [design] Drag: D-C gap opens (picked from prototype v2) — user choice
+- [design] Design approved, incl. the T-11 pill on a deeper light-mode fill (pillFill 0xFFC2410C, 5.2:1) instead of primary — user
