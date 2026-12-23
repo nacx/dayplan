@@ -92,6 +92,20 @@ type ReminderPreset struct {
 // Presets are the quick reminder choices at now, in now's location, in PresetKind order; Later
 // today is left out from LaterTodayUntil on. It mirrors ui/src/lib/time.ts quickChoices: both read
 // test/fixtures/reminder-presets.json.
-func Presets(_ time.Time) []ReminderPreset {
-	return nil // contract stub (slice 2)
+func Presets(now time.Time) []ReminderPreset {
+	y, m, d := now.Date()
+	at := func(days, hour int) time.Time { return time.Date(y, m, d+days, hour, 0, 0, 0, now.Location()) }
+	out := []ReminderPreset{{Kind: PresetHour, At: SnoozeAt(now, SnoozeOneHour)}}
+	if now.Hour() < LaterTodayUntil {
+		out = append(out, ReminderPreset{Kind: PresetLaterToday, At: at(0, LaterTodayHour)})
+	}
+	// Monday is 1 day after Sunday and 7 after Monday: (8 - weekday) mod 7, or 7.
+	toMonday := (8 - int(now.Weekday())) % 7
+	if toMonday == 0 {
+		toMonday = 7
+	}
+	return append(out,
+		ReminderPreset{Kind: PresetTomorrow, At: SnoozeAt(now, SnoozeTomorrow)},
+		ReminderPreset{Kind: PresetNextWeek, At: at(toMonday, TomorrowMorning)},
+	)
 }

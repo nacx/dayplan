@@ -15,6 +15,10 @@
 package domain
 
 import (
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -95,6 +99,56 @@ func TestSnoozeAt(t *testing.T) {
 			}
 			if tt.s == SnoozeTomorrow && got.Location() != madrid {
 				t.Errorf("SnoozeAt tomorrow location = %v, want %v", got.Location(), madrid)
+			}
+		})
+	}
+}
+
+// presetsFixture is the shared quick-choice cases (test/fixtures/reminder-presets.json, ADR
+// 0045), read by ui/src/lib/time.test.ts too, so the Mac's quickChoices and Presets agree.
+type presetsFixture struct {
+	Cases []struct {
+		Name string            `json:"name"`
+		Zone string            `json:"zone"`
+		Now  string            `json:"now"`
+		Want map[string]string `json:"want"`
+	} `json:"cases"`
+}
+
+func TestPresets(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "test", "fixtures", "reminder-presets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f presetsFixture
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	keys := map[PresetKind]string{PresetHour: "hour", PresetLaterToday: "later", PresetTomorrow: "tomorrow", PresetNextWeek: "week"}
+	for _, tt := range f.Cases {
+		t.Run(tt.Name, func(t *testing.T) {
+			loc, err := time.LoadLocation(tt.Zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now, err := time.ParseInLocation("2006-01-02T15:04:05", tt.Now, loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			last := PresetKind(-1)
+			for _, p := range Presets(now) {
+				if p.Kind <= last {
+					t.Errorf("kinds out of order: %v after %v", p.Kind, last)
+				}
+				last = p.Kind
+				if p.At.Location() != loc {
+					t.Errorf("%s in %v, want %v", keys[p.Kind], p.At.Location(), loc)
+				}
+				got[keys[p.Kind]] = p.At.Format("2006-01-02T15:04")
+			}
+			if !maps.Equal(got, tt.Want) {
+				t.Errorf("Presets(%s) = %v, want %v", tt.Now, got, tt.Want)
 			}
 		})
 	}
