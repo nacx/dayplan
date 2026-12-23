@@ -4,7 +4,7 @@ title: Unified task filters (priority + state) on mac and Android
 source: free text (see handoff.md)
 size: medium
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: unified-filters
 target: main
@@ -44,3 +44,4 @@ updated: 2026-12-23
 - 2026-12-23 review: base moved to origin/main b35c95cb04398db30536a4dc15e47f29a62ff72a (merged into the branch at 170908e2), so the review range holds only this feature
 - 2026-12-24 review: round 1 (combined + ux + ui) verdict DONE; 10 minor deferred, 1 rejected; no blocking/major
 - 2026-12-24 review: round 2 verdict DONE; summary in review/summary.md; phase learn
+- 2026-12-24 learn: promoted to learnings.md (3 new entries + device-run hygiene merged into 'Long device runs'), abstractions.md (TaskFilters, filter-rules, FilterStrip/StatusCounter/StatusCheck, filters.json, PriorityCounter props), architecture.md (Android filters row, UI recipe); global learnings and factory feedback declined by the user; learnings.md is 387 lines (over the ~300 budget)

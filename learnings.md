@@ -9,6 +9,24 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Source: features/<slug> (<YYYY-MM-DD>)
 -->
 
+## Leave diffs settle before render; scopes, not resets; one choke point <!-- confirmed: unified-filters learn 2026-12-24 -->
+- **Design/build:** a grace derived by diffing state (rows that stop matching a filter, by any route) settles before the DOM update: mac in the view's `$effect.pre`, declared above the rows, with a pending baseline in the predicate so the first render keeps the row's node; Android as `onEach` before `stateIn` (a `viewModelScope` collector pins the `WhileSubscribed` WatchDay stream forever; an in-combine write feeds back into its own inputs). The baseline is keyed by a scope holding every input whose change isn't a "leave" (mode, day/period, the selection), never an imperative reset racing a conflated flow; keep no baseline while the filter is off. A centralised diff still needs each view's own `onhide` (moving the selection only if the row still doesn't show). "Forget on navigation" lives in the one place a scope change is seen, not in each route (Android sets `shownDay` from ~6 routes; two missed it).
+- Why: unified-filters design critique r1 ARCH-1/2/3, r2 ARCH-1/2/3/7; review r1 PRAC-1/PRAC-2.
+- Applies to: design, build, review
+- Source: features/unified-filters (2026-12-24)
+
+## Kotlin presentation rules read the predicted DayTask; specs name the phone's undo <!-- confirmed: unified-filters learn 2026-12-24 -->
+- **Spec/design:** a Kotlin filter or count over a view runs on the predicted `DayTask`s (with `blocked_by_prerequisite`), never on `RowUi` (already show-completed-filtered, lazily cached, missing collapsed subtasks); new `rows()` parameters are appended after the existing ones (positional callers, tests). The phone has no undo for a status or priority change (only for delete): a spec's "undo" on Android says it means setting the value back. A rule written in TS and Kotlin is pinned by one shared fixture (`filters.json`, like `drops.json`).
+- Why: unified-filters design critique r1 ARCH-4/ARCH-8; the test writer flagged AC-10's Android undo.
+- Applies to: spec, design
+- Source: features/unified-filters (2026-12-24)
+
+## Review hygiene: ranges after a merge, failing regression tests, every occurrence <!-- confirmed: unified-filters learn 2026-12-24 -->
+- **Review:** after merging the target into the branch, the review range starts at the new merge base (set `state.md` `base` to it), or the round reviews the merged branch too (114 files instead of 59). A regression test for a fix is checked to fail with the fix removed (a later call reset the same state, so the new test passed either way). A wording fix in comments greps every occurrence, not only the cited ones.
+- Why: unified-filters review r1 restart; r2 TEST-1 and CONS-1.
+- Applies to: review, build
+- Source: features/unified-filters (2026-12-24)
+
 ## Bridge watchers drain after the call; don't clear an effect's key inside it; trace each listed log event <!-- confirmed: android-alarms learn 2026-12-21 (branch: android-alarms → mobile) -->
 - **Build:** a watcher around a bridge call (`withdrawDuring` around `SyncNow`) keeps draining after the call returns, counting quiet from the call's end: the bridge delivers stream messages asynchronously. Clearing a `LaunchedEffect`'s key inside it cancels the effect mid-work: call the "done" callback in `finally` after the suspending work.
 - **Design:** a bounded consumer of a stream that consumes on send (`WatchReminders`) never stops on another stream's signal alone (the next instant arrives first): margin plus quiet drain. Feature packages meet only through `core/` seams; a value written to storage is never computed by a Kotlin mirror.
@@ -355,7 +373,8 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 
 ## Long device runs: detached, watched, run once after the last shared change <!-- confirmed: android-ui-tweaks learn 2026-12-23 (branch: android-ui-tweaks → mobile) -->
 - Run full `make android-test-device` / `android-perf` detached from any Monitor (a Monitor's 30-minute limit kills its child: the suite died at 200/229), with a stall watchdog on `TestRunner` `started:` lines, and tell the user what runs and its ETA. Run them in full only after the last change to shared code (drag, list items); a killed run still counts once checks.md records where it stopped and the unfinished class has run in full. Compare any failure against a base worktree before calling it a regression or a pre-existing flake.
-- Why: android-ui-tweaks' user had to ask "running or stuck?" several times; one perf test hung 12 min unnoticed; review r1/r2 returned FIX only because the full suite hadn't run at HEAD.
+- Before the suite: check who owns the test-peer ports 7543/7544 (`lsof`): a stale `androidpeer` from another worktree answers silently (`make android-peer` only fails with "address already in use"); uninstall any hand-installed APK (`adb uninstall dev.nacx.dayplan.debug`) or the notification-access tests (`AccessTest`, `AccessDetailsTest`) fail their fresh-install fixture. `ReminderSyncTest` sleeps through real reminder times (~6 min a test): set the stall threshold above it, not at 4 min. <!-- confirmed: unified-filters learn 2026-12-24 -->
+- Why: android-ui-tweaks' user had to ask "running or stuck?" several times; one perf test hung 12 min unnoticed; review r1/r2 returned FIX only because the full suite hadn't run at HEAD. unified-filters cancelled a full run over a "stall" that was ReminderSyncTest's designed length, and lost 3 notification tests to a hand-installed APK.
 - Applies to: build, review
 - Source: features/android-ui-tweaks (2026-12-23)
 
