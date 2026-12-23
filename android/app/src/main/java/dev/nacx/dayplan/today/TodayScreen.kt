@@ -14,6 +14,12 @@
 
 package dev.nacx.dayplan.today
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.SideEffect
 import android.animation.ValueAnimator
@@ -740,60 +746,70 @@ private fun DateRow(date: @Composable () -> Unit, controls: @Composable () -> Un
 }
 
 /**
- * The Day/Week switch (android-polish): two 48 dp segments with calendar-page glyphs (one filled
- * cell, a filled week row) in a hairline box; the selected one ringed in accent with an accent glyph.
- * Two selectable tabs for TalkBack ("Day view" / "Week view"); no animation, so nothing to snap.
+ * The Day/Week switch (android-ui-tweaks W-E): a sliding pill with the letters D and W, a raised
+ * thumb under the selected one. Two 48 dp selectable tabs for TalkBack ("Day view" / "Week view");
+ * the letters themselves aren't read. The thumb slides, or jumps when animations are off.
  */
 @Composable
 private fun ViewSwitch(week: Boolean, onShow: (ViewMode) -> Unit) {
-    val box = MaterialTheme.colorScheme.outlineVariant
-    Row(
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    val animate = ValueAnimator.areAnimatorsEnabled()
+    val thumbX by animateDpAsState(if (week) SWITCH_SEGMENT else 0.dp, if (animate) tween(SWITCH_SLIDE_MS) else snap(), label = "view-thumb")
+    Box(
         modifier = Modifier
             .selectableGroup()
             .drawBehind {
-                val inset = Offset(2.dp.toPx(), 7.dp.toPx())
+                val inset = Offset(SWITCH_INSET_X.toPx(), (size.height - SWITCH_TRACK.toPx()) / 2)
                 drawRoundRect(
-                    color = box,
+                    color = track,
                     topLeft = inset,
-                    size = Size(size.width - 2 * inset.x, size.height - 2 * inset.y),
-                    cornerRadius = CornerRadius(10.dp.toPx()),
-                    style = Stroke(1.dp.toPx()),
+                    size = Size(size.width - 2 * inset.x, SWITCH_TRACK.toPx()),
+                    cornerRadius = CornerRadius(SWITCH_TRACK.toPx() / 2),
                 )
             },
     ) {
-        ViewSegment(Glyphs.DayView, stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) { onShow(ViewMode.DAY) }
-        ViewSegment(Glyphs.WeekView, stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) { onShow(ViewMode.WEEK) }
+        // The thumb: one segment wide inside the track, 2 dp in from its edges.
+        Box(
+            Modifier
+                .offset { IntOffset((thumbX + SWITCH_INSET_X + 2.dp).roundToPx(), ((SWITCH_SEGMENT - SWITCH_TRACK) / 2 + 2.dp).roundToPx()) }
+                .size(SWITCH_SEGMENT - SWITCH_INSET_X - 4.dp, SWITCH_TRACK - 4.dp)
+                .shadow(1.dp, CircleShape)
+                .background(MaterialTheme.colorScheme.surface, CircleShape),
+        )
+        Row {
+            ViewSegment(stringResource(R.string.view_day_letter), stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) { onShow(ViewMode.DAY) }
+            ViewSegment(stringResource(R.string.view_week_letter), stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) { onShow(ViewMode.WEEK) }
+        }
     }
 }
 
-/** One segment of [ViewSwitch]. */
+/** One segment of [ViewSwitch]: its letter, named [label] to TalkBack. */
 @Composable
-private fun ViewSegment(glyph: ImageVector, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
+private fun ViewSegment(letter: String, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(48.dp)
-            .drawBehind {
-                if (selected) {
-                    val inset = Offset(2.dp.toPx(), 7.dp.toPx())
-                    drawRoundRect(
-                        color = accent,
-                        topLeft = inset,
-                        size = Size(size.width - 2 * inset.x, size.height - 2 * inset.y),
-                        cornerRadius = CornerRadius(10.dp.toPx()),
-                        style = Stroke(1.5.dp.toPx()),
-                    )
-                }
-            }
-            .clip(RoundedCornerShape(10.dp))
+            .size(SWITCH_SEGMENT)
+            .clip(CircleShape)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag(tag),
     ) {
-        Icon(glyph, contentDescription = null, tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+        Text(
+            text = letter,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }
+
+/** The switch's segments (touch targets), its track's height and side inset, and the thumb's slide. */
+private val SWITCH_SEGMENT = 48.dp
+private val SWITCH_TRACK = 32.dp
+private val SWITCH_INSET_X = 4.dp
+private const val SWITCH_SLIDE_MS = 160
 
 /** The Today control (android-polish H-B): a 48 dp calendar-with-dot button, "Go to today". */
 @Composable

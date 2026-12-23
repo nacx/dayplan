@@ -14,6 +14,8 @@
 
 package dev.nacx.dayplan.today
 
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -360,12 +362,20 @@ private fun DayHeading(s: DaySection, locale: java.util.Locale, drop: Boolean = 
         )
         if (s.today) {
             Spacer(Modifier.width(8.dp))
+            // The Today pill (android-ui-tweaks T-11): fully rounded, with its own line height so it
+            // never makes today's heading taller than another day's.
             Text(
                 stringResource(R.string.today),
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
+                lineHeight = 14.sp,
+                style = LocalTextStyle.current.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)),
                 color = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.extras.pillFill)
+                    .testTag(TodayTags.WEEK_TODAY_BADGE)
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
             )
         }
         Spacer(Modifier.weight(1f))
