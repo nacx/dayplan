@@ -58,6 +58,12 @@ const val MAX_TITLE = 1000
 /** The characters the core treats as line breaks (domain.LineBreaks): titles and status notes refuse them. */
 private const val LINE_BREAKS = "\r\n\u000B\u000C\u0085\u2028\u2029"
 
+/**
+ * A title as typed into any title field (the entry bar, the detail's title, a subtask's rename,
+ * "Add subtask"): on one line and capped at [MAX_TITLE] code points, the core's limit.
+ */
+fun titleInput(text: String): String = singleLine(text).takeCodePoints(MAX_TITLE)
+
 /** [text] on one line: every line break the core refuses becomes a space. */
 fun singleLine(text: String): String =
     if (text.none { it in LINE_BREAKS }) text else text.map { if (it in LINE_BREAKS) ' ' else it }.joinToString("")
@@ -81,7 +87,7 @@ fun EntryBar(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Uni
             BasicTextField(
                 value = value,
                 // A paste longer than the core's limit keeps its first MAX_TITLE characters (spec).
-                onValueChange = { onValueChange(singleLine(it).take(MAX_TITLE)) },
+                onValueChange = { onValueChange(titleInput(it)) },
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

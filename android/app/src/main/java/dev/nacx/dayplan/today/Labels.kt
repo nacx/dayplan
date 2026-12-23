@@ -93,8 +93,16 @@ fun isSoon(at: Instant, now: Instant): Boolean {
     return ms > 0 && ms <= SOON_MINUTES * 60_000
 }
 
-/** A reminder's full date and time, "Tue, 8 Dec at 09:00" (24 h, the locale's names; time.ts reminderWhen). */
-fun reminderWhen(at: java.time.Instant, zone: java.time.ZoneId, locale: java.util.Locale = java.util.Locale.getDefault()): String = TODO()
+/**
+ * A reminder's full date and time, "Tue, 8 Dec at 09:00": 24 h like the chip, the locale's short
+ * names in the app's day-month order (dayLabel); the detail's Reminder section (time.ts reminderWhen).
+ */
+fun reminderWhen(at: Instant, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
+    val day = at.atZone(zone).toLocalDate()
+    val weekday = day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+    return "$weekday, ${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.SHORT, locale)} at ${shortTime(at, zone)}"
+}
 
-/** The first [n] code points of this string (never splitting a surrogate pair). */
-fun String.takeCodePoints(n: Int): String = TODO()
+/** The first [n] code points of this string (never splitting a surrogate pair): the core's limits count code points. */
+fun String.takeCodePoints(n: Int): String =
+    if (codePointCount(0, length) <= n) this else substring(0, offsetByCodePoints(0, n.coerceAtLeast(0)))

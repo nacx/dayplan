@@ -13,13 +13,18 @@
 // limitations under the License.
 package dev.nacx.dayplan.today
 
+import com.google.protobuf.Timestamp
 import com.google.type.Date
 import dev.nacx.dayplan.proto.dayplan.v1.DayTask
+import dev.nacx.dayplan.proto.dayplan.v1.LinkKind
+import dev.nacx.dayplan.proto.dayplan.v1.LinkRole
 import dev.nacx.dayplan.proto.dayplan.v1.Phase
+import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
+import dev.nacx.dayplan.proto.dayplan.v1.Series
 import dev.nacx.dayplan.proto.dayplan.v1.Task
+import dev.nacx.dayplan.proto.dayplan.v1.TaskLink
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDayResponse
 import dev.nacx.dayplan.proto.dayplan.v1.WatchTaskResponse
-import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
 
 // The phone's prediction mirror of the core's per-task rules (ADR 0025, 0041): what an edit does to
 // the edited task only. Cascades and counts come from the confirming view (ADR 0028); a pending
@@ -38,6 +43,7 @@ private val Edit.day: java.time.LocalDate?
 fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
     if (edits.isEmpty()) return view
     val tasks = view.tasksList.toMutableList()
+    var series = view.seriesList
     val day = if (view.hasDay()) view.day.toLocalDate() else null
     for (e in edits) {
         // An add, an undone delete or a drop shows only in its own day's view (ADR 0043); a move
@@ -55,11 +61,19 @@ fun predict(view: WatchDayResponse, edits: List<Edit>): WatchDayResponse {
             is Edit.Delete -> remove(tasks, e.id)
             is Edit.Restore -> if (find(tasks, e.id) == null) restore(tasks, e)
             is Edit.Move -> drop(tasks, e, view.day)
-            // Detail edits (ADR 0045): predicted in slice 3.
-            is Edit.Rename, is Edit.Notes, is Edit.AddSub, is Edit.Link, is Edit.Unlink, is Edit.Repeat, is Edit.Remind -> Unit
+            is Edit.Rename -> update(tasks, e.id) { it.toBuilder().setTitle(e.title).build() }
+            is Edit.Notes -> updateDay(tasks, e.id) { it.toBuilder().setHasNotes(e.notes.isNotBlank()).build() }
+            is Edit.AddSub -> addSub(tasks, e)
+            is Edit.Link -> link(tasks, e.id, e.other, e.kind)
+            is Edit.Unlink -> unlink(tasks, e.id, e.other)
+            is Edit.Remind -> update(tasks, e.id) { withReminder(it, e.atMs) }
+            is Edit.Repeat -> {
+                series = repeat(series, find(tasks, e.id)?.let { (i, j) -> if (j < 0) tasks[i].task else null }, e)
+                update(tasks, e.id) { withSeries(it, e) }
+            }
         }
     }
-    return view.toBuilder().clearTasks().addAllTasks(tasks).build()
+    return view.toBuilder().clearTasks().addAllTasks(tasks).clearSeries().addAllSeries(series).build()
 }
 
 /**
@@ -167,8 +181,13 @@ fun predictTask(view: WatchDayResponse, edits: List<Edit>, id: String): Task? {
             is Edit.Delete -> null
             is Edit.Restore -> t ?: e.snapshot.task
             is Edit.Move -> t // the order and the parent come from predict; the task itself is unchanged
-            // Detail edits (ADR 0045): predicted in slice 3.
-            is Edit.Rename, is Edit.Notes, is Edit.AddSub, is Edit.Link, is Edit.Unlink, is Edit.Repeat, is Edit.Remind -> t
+            is Edit.Rename -> t?.toBuilder()?.setTitle(e.title)?.build()
+            is Edit.Notes -> t?.toBuilder()?.setNotes(e.notes)?.build()
+            is Edit.AddSub -> t ?: Task.newBuilder().setId(e.id).setTitle(e.title).setParentId(e.parent).setPhase(Phase.PHASE_TODO).build()
+            is Edit.Link -> t?.let { withLink(it, e.other, if (e.kind == LinkKind.LINK_KIND_BLOCKED_BY) LinkRole.LINK_ROLE_BLOCKED_BY else LinkRole.LINK_ROLE_DEPENDS_ON) }
+            is Edit.Unlink -> t?.let { withoutLink(it, e.other) }
+            is Edit.Remind -> t?.let { withReminder(it, e.atMs) }
+            is Edit.Repeat -> t?.let { withSeries(it, e) }
         }
     }
     return t
@@ -337,5 +356,171 @@ private fun restore(tasks: MutableList<DayTask>, e: Edit.Restore) {
     tasks[i] = p.toBuilder().addSubtasks(e.index.coerceIn(0, p.subtasksCount), e.snapshot).build()
 }
 
-/** [view] (a task's detail) with every edit in [edits] applied, in order (ADR 0045; slice 3). */
-fun predictDetail(view: WatchTaskResponse, edits: List<Edit>): WatchTaskResponse = view
+/**
+ * [view] (a task's detail) with every edit in [edits] applied, in order (ADR 0045): the task's own
+ * fields, its subtasks (status, title, adds, reorders, deletes and undos), its links on both ends
+ * (the related tasks too), its series and its reminder. The confirming view wins.
+ */
+fun predictDetail(view: WatchTaskResponse, edits: List<Edit>): WatchTaskResponse {
+    if (edits.isEmpty() || view.deleted) return view
+    val id = view.task.id
+    var task = view.task
+    var blocked = view.blockedByPrerequisite
+    val subs = view.subtasksList.toMutableList()
+    val related = view.relatedList.toMutableList()
+    var series = view.seriesList
+    val known = { other: String -> related.firstOrNull { it.id == other } }
+    for (e in edits) {
+        when {
+            e.id == id -> when (e) {
+                is Edit.Delete -> return WatchTaskResponse.newBuilder().setRevision(view.revision).setDeleted(true).build()
+                is Edit.Link -> {
+                    task = withLink(task, e.other, if (e.kind == LinkKind.LINK_KIND_BLOCKED_BY) LinkRole.LINK_ROLE_BLOCKED_BY else LinkRole.LINK_ROLE_DEPENDS_ON)
+                    known(e.other)?.let { o -> related[related.indexOf(o)] = withLink(o, id, if (e.kind == LinkKind.LINK_KIND_BLOCKED_BY) LinkRole.LINK_ROLE_BLOCKS else LinkRole.LINK_ROLE_NEEDED_BY) }
+                    blocked = blockedBy(task, related)
+                }
+                is Edit.Unlink -> {
+                    task = withoutLink(task, e.other)
+                    known(e.other)?.let { o -> related[related.indexOf(o)] = withoutLink(o, id) }
+                    blocked = blockedBy(task, related)
+                }
+                is Edit.Repeat -> {
+                    series = repeat(series, task, e)
+                    task = withSeries(task, e)
+                }
+                is Edit.Move -> if (e.drop == Drop()) task = task.toBuilder().setDay(e.day.toProtoDate()).build()
+                else -> task = predictOne(task, e)
+            }
+            // A link made from the other end (the other task's detail, or the Mac's predicted
+            // side): this task's side follows.
+            e is Edit.Link && e.other == id -> {
+                task = withLink(task, e.id, if (e.kind == LinkKind.LINK_KIND_BLOCKED_BY) LinkRole.LINK_ROLE_BLOCKS else LinkRole.LINK_ROLE_NEEDED_BY)
+            }
+            e is Edit.Unlink && e.other == id -> task = withoutLink(task, e.id)
+            e is Edit.AddSub && e.parent == id -> if (subs.none { it.task.id == e.id }) {
+                subs += DayTask.newBuilder().setTask(
+                    Task.newBuilder().setId(e.id).setTitle(e.title).setParentId(id).setDay(task.day).setPhase(Phase.PHASE_TODO),
+                ).build()
+            }
+            e is Edit.Restore && e.snapshot.task.parentId == id -> if (subs.none { it.task.id == e.id }) {
+                subs.add(e.index.coerceIn(0, subs.size), e.snapshot)
+            }
+            e is Edit.Move && e.drop.parent == id -> moveSub(subs, e)
+            subs.any { it.task.id == e.id } -> {
+                val i = subs.indexOfFirst { it.task.id == e.id }
+                when (e) {
+                    is Edit.Delete -> subs.removeAt(i)
+                    is Edit.Notes -> subs[i] = subs[i].toBuilder().setHasNotes(e.notes.isNotBlank()).build()
+                    else -> subs[i] = subs[i].toBuilder().setTask(predictOne(subs[i].task, e)).build()
+                }
+            }
+            known(e.id) != null -> {
+                val o = known(e.id)!!
+                related[related.indexOf(o)] = predictOne(o, e)
+                if (e is Edit.SetStatus) blocked = blockedBy(task, related)
+            }
+        }
+    }
+    return view.toBuilder()
+        .setTask(task)
+        .setBlockedByPrerequisite(blocked)
+        .clearSubtasks().addAllSubtasks(subs)
+        .clearRelated().addAllRelated(related)
+        .clearSeries().addAllSeries(series)
+        .build()
+}
+
+/** [t] after edit [e] of its own fields (status, priority, title, notes, reminder, collapse). */
+private fun predictOne(t: Task, e: Edit): Task = when (e) {
+    is Edit.SetStatus -> withStatus(t, e.status, e.note)
+    is Edit.SetPriority -> t.toBuilder().setPriority(e.priority.toProto()).build()
+    is Edit.Rename -> t.toBuilder().setTitle(e.title).build()
+    is Edit.Notes -> t.toBuilder().setNotes(e.notes).build()
+    is Edit.Remind -> withReminder(t, e.atMs)
+    is Edit.Collapse -> t.toBuilder().setCollapsed(e.collapsed).build()
+    else -> t
+}
+
+/** Whether [t] is blocked by an unfinished prerequisite among [related] (domain.Blocked over the known ends). */
+private fun blockedBy(t: Task, related: List<Task>): Boolean = t.linksList.any { l ->
+    l.role == LinkRole.LINK_ROLE_BLOCKED_BY && related.firstOrNull { it.id == l.taskId }?.let { it.phase != Phase.PHASE_DONE } == true
+}
+
+/** Moves subtask [e] (a drop under its parent) between the named subtasks of [subs]. */
+private fun moveSub(subs: MutableList<DayTask>, e: Edit.Move) {
+    val i = subs.indexOfFirst { it.task.id == e.id }
+    if (i < 0) return
+    val moving = subs.removeAt(i)
+    val at = when {
+        e.drop.above != null -> subs.indexOfFirst { it.task.id == e.drop.above } + 1
+        e.drop.below != null -> subs.indexOfFirst { it.task.id == e.drop.below }.takeIf { it >= 0 } ?: subs.size
+        else -> subs.size
+    }.coerceIn(0, subs.size)
+    subs.add(at, moving)
+}
+
+/** [t] with its link to [other] (if any) replaced by one with [role], in the core's order (links.ts withLink). */
+private fun withLink(t: Task, other: String, role: LinkRole): Task {
+    val links = t.linksList.filter { it.taskId != other } + TaskLink.newBuilder().setTaskId(other).setRole(role).build()
+    return t.toBuilder().clearLinks().addAllLinks(links.sortedWith(compareBy({ it.roleValue }, { it.taskId }))).build()
+}
+
+/** [t] without its link to [other]. */
+private fun withoutLink(t: Task, other: String): Task =
+    if (t.linksList.none { it.taskId == other }) t else t.toBuilder().clearLinks().addAllLinks(t.linksList.filter { it.taskId != other }).build()
+
+/** [t] with its reminder at [atMs] (Unix ms), or none. */
+private fun withReminder(t: Task, atMs: Long?): Task =
+    if (atMs == null) t.toBuilder().clearRemindAt().build() else t.toBuilder().setRemindAt(timestampOf(atMs)).build()
+
+/** [t] after cadence edit [e]: a new series takes its client-made ID; a stop leaves the ID (its series is no longer listed). */
+private fun withSeries(t: Task, e: Edit.Repeat): Task =
+    if (e.rule != null && t.seriesId.isEmpty() && e.seriesId != null) t.toBuilder().setSeriesId(e.seriesId).build() else t
+
+/** The listed series after cadence edit [e] of [t] (null when the task isn't known): set or replaced, or removed on a stop. */
+private fun repeat(series: List<Series>, t: Task?, e: Edit.Repeat): List<Series> {
+    val sid = t?.seriesId?.ifEmpty { null } ?: e.seriesId ?: return series
+    val rest = series.filter { it.id != sid }
+    return if (e.rule == null) rest else rest + Series.newBuilder().setId(sid).setRecurrence(e.rule).build()
+}
+
+/** Links [id] to [other] in a day view, on whichever ends it shows (links.ts predictLink, per side). */
+private fun link(tasks: MutableList<DayTask>, id: String, other: String, kind: LinkKind) {
+    val hard = kind == LinkKind.LINK_KIND_BLOCKED_BY
+    update(tasks, id) { withLink(it, other, if (hard) LinkRole.LINK_ROLE_BLOCKED_BY else LinkRole.LINK_ROLE_DEPENDS_ON) }
+    update(tasks, other) { withLink(it, id, if (hard) LinkRole.LINK_ROLE_BLOCKS else LinkRole.LINK_ROLE_NEEDED_BY) }
+    val prereq = find(tasks, other)?.let { (i, j) -> if (j < 0) tasks[i].task else tasks[i].getSubtasks(j).task }
+    if (hard && prereq != null && prereq.phase != Phase.PHASE_DONE) updateDay(tasks, id) { it.toBuilder().setBlockedByPrerequisite(true).build() }
+}
+
+/** Unlinks [id] and [other] in a day view (links.ts predictUnlink); a task left with no Blocked by link isn't blocked. */
+private fun unlink(tasks: MutableList<DayTask>, id: String, other: String) {
+    for ((a, b) in listOf(id to other, other to id)) {
+        update(tasks, a) { withoutLink(it, b) }
+        updateDay(tasks, a) { d ->
+            if (d.task.linksList.none { it.role == LinkRole.LINK_ROLE_BLOCKED_BY }) d.toBuilder().setBlockedByPrerequisite(false).build() else d
+        }
+    }
+}
+
+/** Adds subtask [e] at the end of its parent's subtasks, when the parent is in the view. */
+private fun addSub(tasks: MutableList<DayTask>, e: Edit.AddSub) {
+    if (find(tasks, e.id) != null) return
+    val i = tasks.indexOfFirst { it.task.id == e.parent }
+    if (i < 0) return
+    val p = tasks[i]
+    val sub = DayTask.newBuilder().setCarriedOver(p.carriedOver).setTask(
+        Task.newBuilder().setId(e.id).setTitle(e.title).setParentId(e.parent).setDay(p.task.day).setPhase(Phase.PHASE_TODO),
+    ).build()
+    tasks[i] = p.toBuilder().addSubtasks(sub).build()
+}
+
+/** Changes the day-view entry of [id] (its flags, not only its task). */
+private fun updateDay(tasks: MutableList<DayTask>, id: String, change: (DayTask) -> DayTask) {
+    val (i, j) = find(tasks, id) ?: return
+    tasks[i] = if (j < 0) change(tasks[i]) else tasks[i].toBuilder().setSubtasks(j, change(tasks[i].getSubtasks(j))).build()
+}
+
+/** The protobuf timestamp of [ms] (Unix milliseconds). */
+internal fun timestampOf(ms: Long): Timestamp =
+    Timestamp.newBuilder().setSeconds(Math.floorDiv(ms, 1000L)).setNanos((Math.floorMod(ms, 1000L) * 1_000_000).toInt()).build()

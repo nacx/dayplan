@@ -101,7 +101,7 @@ class TodayViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val calls: CoroutineDispatcher = Dispatchers.Default,
     private val status: ReminderStatus = NoReminderStatus,
-) : ViewModel() {
+) : ViewModel(), EditSink {
     private val pending = Pending()
 
     /** Rows of the last state, reused for entries a prediction didn't change (used only by the state's flow). */
@@ -242,7 +242,7 @@ class TodayViewModel(
                     day = v.day.toLocalDate(),
                     counts = Counts(v.counts.open, v.counts.inProgress, v.counts.done),
                     showCompleted = shown,
-                    rows = memo(listOf(v, edits, shown, keep, now)) { rows(predict(v, edits), shown, keep, now, clock.zone, rowCache) },
+                    rows = memo(listOf(v, edits, shown, keep, now)) { rows(predict(v, pending.pendingFor(ViewKey.List, v.revision)), shown, keep, now, clock.zone, rowCache) },
                     omitted = v.omitted,
                     notice = said,
                     reminderNote = reminderNote,
@@ -255,7 +255,7 @@ class TodayViewModel(
                 val w = (view as Shown.Week).week
                 val today = now.atZone(clock.zone).toLocalDate()
                 val locale = java.util.Locale.getDefault()
-                val sections = memo(listOf(w, edits, shown, keep, now)) { predictWeek(w.daysList, edits, today).mapIndexed { i, d ->
+                val sections = memo(listOf(w, edits, shown, keep, now)) { predictWeek(w.daysList, pending.pendingFor(ViewKey.List, w.revision), today).mapIndexed { i, d ->
                     val cache = weekCaches.getOrElse(i) { RowCache() }
                     cache.reset(w.daysList[i], now, clock.zone)
                     val day = d.day.toLocalDate()
@@ -302,6 +302,10 @@ class TodayViewModel(
             },
         )
     }
+
+    override fun edit(e: Edit, send: suspend (PlannerServiceClientInterface) -> Long): Long? = edit(e, onFail = {}, send = send)
+
+    override fun notify(notice: Notice) = say(notice, FAILED_MS)
 
     /**
      * Makes intent edit [e]: shown at once, sent in order by the writer ([send] returns the
@@ -661,12 +665,22 @@ class TodayViewModel(
         // predicted delete removes every copy of it (Edit.Delete applies to every view).
         val view = viewWith(id)?.let { v -> pending.edits.value.let { if (it.isEmpty()) v else predict(v, it) } } ?: return
         val (snapshot, index) = locate(view, id) ?: return
+        delete(snapshot, index, view.day.toLocalDate())
+    }
+
+    /**
+     * Deletes [snapshot]'s task (at [index] among its siblings in the view of [day]) with the Undo
+     * offer: the list's delete, and the detail's (EditSink, ADR 0045), which reads the snapshot from
+     * the task's own view.
+     */
+    override fun delete(snapshot: DayTask, index: Int, day: LocalDate) {
+        val id = snapshot.task.id
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
-        val u = DeleteUndo(id, snapshot, index, view.day.toLocalDate())
+        val u = DeleteUndo(id, snapshot, index, day)
         endOffer()
         offer = u
         // The row goes first, then the snackbar: one recomputation of the rows carries the delete.
-        val token = pending.add(Edit.Delete(id, snapshot, index, view.day.toLocalDate()))
+        val token = pending.add(Edit.Delete(id, snapshot, index, day))
         say(Notice.Deleted(snapshot.task.title, snapshot.subtasksCount), DELETE_MS)
         holder.writer.submit(
             send = { planner.deleteTask(DeleteTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).build()).getOrThrow().revision },

@@ -88,9 +88,11 @@ sealed interface ViewKey {
 
 /**
  * The pending edits, in the order they were made, each with a token and, once the core answered,
- * the answer's revision. An edit is dropped once a view at or past its revision arrives (it is
- * then in the view), or when it fails. Thread-safe: taps add from the main thread, answers and
- * views settle from others.
+ * the answer's revision. An answered edit stays until every live view (the list, and the detail's
+ * task while it is open: ADR 0045) has reached its revision, so a view predicts it until that view
+ * shows it ([pendingFor]); a failed edit is dropped at once. A Notes edit replaces the same task
+ * and session's earlier one while that one is pending (one per autosave run). Thread-safe: taps
+ * add from the main thread, answers and views settle from others.
  */
 class Pending {
     private class Entry(val edit: Edit, val token: Long, val revision: Long?)
@@ -98,55 +100,77 @@ class Pending {
     private var entries = emptyList<Entry>()
     private var tokens = 0L
 
-    /** The revision of the last view received, to settle an answer that arrives after it. */
-    private var lastRevision = -1L
+    /** The views that settle edits; the list's alone until a detail opens. */
+    private var views: Set<ViewKey> = setOf(ViewKey.List)
+
+    /** The revision of the last view of each kind received, to settle answers that arrive after it. */
+    private val seen = HashMap<ViewKey, Long>()
     private val mutable = MutableStateFlow<List<Edit>>(emptyList())
 
     /** The pending edits, oldest first. */
     val edits: StateFlow<List<Edit>> get() = mutable
 
-    /** Adds [edit] (shown at once) and returns its token. */
+    /** Adds [edit] (shown at once) and returns its token; a Notes edit replaces its session's pending one. */
     fun add(edit: Edit): Long = synchronized(this) {
         val token = ++tokens
-        publish(entries + Entry(edit, token, null))
+        val kept = if (edit is Edit.Notes) {
+            entries.filterNot { (it.edit as? Edit.Notes)?.let { n -> n.id == edit.id && n.session == edit.session } == true }
+        } else {
+            entries
+        }
+        publish(kept + Entry(edit, token, null))
         token
     }
 
-    /** The core answered edit [token] at [revision]: dropped now if a view at [revision] already arrived. */
+    /** The core answered edit [token] at [revision]: dropped now if every live view already reached it. */
     fun settle(token: Long, revision: Long): Unit = synchronized(this) {
         if (entries.none { it.token == token }) return
         publish(
-            if (lastRevision >= revision) {
-                entries.filter { it.token != token }
-            } else {
-                entries.map { if (it.token == token) Entry(it.edit, token, revision) else it }
+            entries.mapNotNull {
+                when {
+                    it.token != token -> it
+                    reached(revision) -> null
+                    else -> Entry(it.edit, token, revision)
+                }
             },
         )
     }
 
-    /** A view at [viewRevision] arrived: drops every edit answered at or before it. */
-    fun received(viewRevision: Long): Unit = synchronized(this) {
-        lastRevision = viewRevision
-        publish(entries.filter { it.revision == null || viewRevision < it.revision })
-    }
-
     /** The views now live: an answered edit is dropped once each of them reached its revision. */
     fun live(views: Set<ViewKey>): Unit = synchronized(this) {
-        // Contract (slice 0): per-view settling comes in slice 3.
+        this.views = views
+        seen.keys.retainAll(views)
+        prune()
     }
 
-    /** A view of [view] at [viewRevision] arrived (per-view settling, slice 3). */
-    fun received(view: ViewKey, viewRevision: Long) {
-        if (view == ViewKey.List) received(viewRevision)
+    /** The list's view at [viewRevision] arrived (see the per-view [received]). */
+    fun received(viewRevision: Long) = received(ViewKey.List, viewRevision)
+
+    /** A view of [view] at [viewRevision] arrived: drops every edit each live view has now reached. */
+    fun received(view: ViewKey, viewRevision: Long): Unit = synchronized(this) {
+        // A view never moves a settled revision back (a late view of an older revision).
+        seen[view] = maxOf(seen[view] ?: -1L, viewRevision)
+        prune()
     }
 
-    /** The edits [view] at [viewRevision] still has to predict (slice 3: those it hasn't confirmed). */
-    fun pendingFor(view: ViewKey, viewRevision: Long): List<Edit> = edits.value
+    /**
+     * The edits [view] at [viewRevision] still predicts: unanswered, or answered after that
+     * revision (the revision alone decides: [view] names the caller).
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun pendingFor(view: ViewKey, viewRevision: Long): List<Edit> = synchronized(this) {
+        entries.filter { it.revision == null || it.revision > viewRevision }.map { it.edit }
+    }
 
     /** Drops edit [token] (it failed, or it is no longer wanted). */
     fun drop(token: Long): Unit = synchronized(this) {
         publish(entries.filter { it.token != token })
     }
+
+    /** Whether every live view has reached [revision]. */
+    private fun reached(revision: Long): Boolean = views.all { (seen[it] ?: -1L) >= revision }
+
+    private fun prune() = publish(entries.filter { it.revision == null || !reached(it.revision) })
 
     private fun publish(next: List<Entry>) {
         if (next.size == entries.size && next.zip(entries).all { (a, b) -> a === b }) return

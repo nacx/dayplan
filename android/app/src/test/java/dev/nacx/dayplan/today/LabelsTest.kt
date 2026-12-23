@@ -95,4 +95,23 @@ class LabelsTest {
         // Names follow the locale.
         assertEquals("mié 23 dic", dayLabel(today.plusDays(2), today, Locale.forLanguageTag("es-ES")).replace(".", ""))
     }
+
+    @Test
+    fun reminderWhenIsTheFullDateAndTime() {
+        val zone = java.time.ZoneId.of("Europe/Madrid")
+        val at = java.time.ZonedDateTime.of(2026, 12, 8, 9, 0, 0, 0, zone).toInstant()
+        assertEquals("Tue, 8 Dec at 09:00", reminderWhen(at, zone, java.util.Locale.UK))
+    }
+
+    @Test
+    fun takeCodePointsNeverSplitsAPair() {
+        val face = "\uD83D\uDE00" // one code point, two UTF-16 units
+        assertEquals("ab", "abc".takeCodePoints(2))
+        assertEquals("a$face", "a${face}b".takeCodePoints(2))
+        assertEquals("a${face}b", "a${face}b".takeCodePoints(5))
+        assertEquals("", "abc".takeCodePoints(0))
+        assertEquals(MAX_TITLE, titleInput("x".repeat(MAX_TITLE + 5)).length)
+        assertEquals(MAX_TITLE, titleInput(face.repeat(MAX_TITLE + 1)).codePointCount(0, MAX_TITLE * 2))
+        assertEquals("a b", titleInput("a\nb"))
+    }
 }
