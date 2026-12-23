@@ -12,7 +12,7 @@ base: b35c95cb04398db30536a4dc15e47f29a62ff72a
 slice: 7
 review_round: 2
 max_rounds: 5
-pr:
+pr: https://github.com/nacx/dayplan/pull/96
 created: 2026-12-23
 updated: 2026-12-23
 ---
@@ -45,3 +45,4 @@ updated: 2026-12-23
 - 2026-12-24 review: round 1 (combined + ux + ui) verdict DONE; 10 minor deferred, 1 rejected; no blocking/major
 - 2026-12-24 review: round 2 verdict DONE; summary in review/summary.md; phase learn
 - 2026-12-24 learn: promoted to learnings.md (3 new entries + device-run hygiene merged into 'Long device runs'), abstractions.md (TaskFilters, filter-rules, FilterStrip/StatusCounter/StatusCheck, filters.json, PriorityCounter props), architecture.md (Android filters row, UI recipe); global learnings and factory feedback declined by the user; learnings.md is 387 lines (over the ~300 budget)
+- 2026-12-24 pr: opened https://github.com/nacx/dayplan/pull/96 (feat: priority and status filters on mac and Android)
