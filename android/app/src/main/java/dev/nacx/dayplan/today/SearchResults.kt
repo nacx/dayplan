@@ -14,6 +14,7 @@
 
 package dev.nacx.dayplan.today
 
+import dev.nacx.dayplan.proto.dayplan.v1.Phase
 import dev.nacx.dayplan.proto.dayplan.v1.SearchTasksResponse
 import java.time.LocalDate
 import java.util.Locale
@@ -41,11 +42,43 @@ data class ResultUi(
 
 /**
  * The ranges of [text] that match [query] (trimmed, compared in lower case), in order and not
- * overlapping; none for a blank query. Presentation only: the core decides what matches.
+ * overlapping; none for a blank query. Presentation only: the core decides what matches. Characters
+ * are lower-cased one by one, so the ranges index [text] itself.
  */
-@Suppress("UnusedParameter")
-fun highlight(text: String, query: String): List<IntRange> = emptyList()
+fun highlight(text: String, query: String): List<IntRange> {
+    val q = fold(query.trim())
+    if (q.isEmpty()) return emptyList()
+    val t = fold(text)
+    val out = ArrayList<IntRange>()
+    var from = 0
+    while (true) {
+        val at = t.indexOf(q, from)
+        if (at < 0) return out
+        out += at until at + q.length
+        from = at + q.length
+    }
+}
+
+/** [s] lower-cased character by character (same length, so indexes hold). */
+private fun fold(s: String): String = String(CharArray(s.length) { s[it].lowercaseChar() })
 
 /** The rows of a page of SearchTasks for [query], as of [today]. */
-@Suppress("UnusedParameter")
-fun resultRows(resp: SearchTasksResponse, query: String, today: LocalDate, locale: Locale = Locale.getDefault()): List<ResultUi> = emptyList()
+fun resultRows(resp: SearchTasksResponse, query: String, today: LocalDate, locale: Locale = Locale.getDefault()): List<ResultUi> =
+    resp.matchesList.map { m ->
+        val t = m.task
+        val day = t.day.toLocalDate()
+        val excerpt = m.notesExcerpt.ifEmpty { null }
+        ResultUi(
+            id = t.id,
+            title = t.title,
+            day = day,
+            dayText = dayLabel(day, today, locale, withYear = true),
+            priority = t.priority.toPriority(),
+            status = t.phase.toStatus(),
+            done = t.phase == Phase.PHASE_DONE,
+            parentTitle = m.parentTitle.ifEmpty { null },
+            excerpt = excerpt,
+            titleMatches = highlight(t.title, query),
+            excerptMatches = excerpt?.let { highlight(it, query) }.orEmpty(),
+        )
+    }

@@ -62,15 +62,18 @@ fun cadenceText(r: Recurrence): String? = when (r.cadenceCase) {
 
 /**
  * The day header's label: "Today", "Yesterday", "Tomorrow", else the locale's short weekday and date
- * ("Mon 22 Dec"). The header reads the three near days from string resources; these English words
- * are their JVM-testable stand-ins.
+ * ("Mon 22 Dec"), with the year when [withYear] and it isn't [today]'s ("Mon 22 Dec 2025", a search
+ * result). The header reads the three near days from string resources; these English words are their
+ * JVM-testable stand-ins.
  */
-@Suppress("UnusedParameter")
 fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault(), withYear: Boolean = false): String = when (day) {
     today -> "Today"
     today.minusDays(1) -> "Yesterday"
     today.plusDays(1) -> "Tomorrow"
-    else -> "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} ${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.SHORT, locale)}"
+    else -> {
+        val date = "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} ${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.SHORT, locale)}"
+        if (withYear && day.year != today.year) "$date ${day.year}" else date
+    }
 }
 
 /**
