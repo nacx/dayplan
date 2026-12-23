@@ -17,13 +17,13 @@ name: CI
 
 on:
   push:
-    branches: [main, mobile]
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
-# A new push to a pull request supersedes its running checks; pushes to the main branches all run.
+# A new push to a pull request supersedes its running checks; pushes to main all run.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -31,7 +31,7 @@ concurrency:
 jobs:
   # Each check is its own job so it can be re-run independently. All run on Linux, where runners
   # are cheaper and rarely queue; the macOS build of the desktop app (docs/adr/0001) is
-  # macos.yml, which runs on the main branches and on PRs that touch macOS-only code.
+  # macos.yml, which runs on main and on PRs that touch macOS-only code.
   #
   # On Linux, the `purego` build tag excludes all of Wails' cgo GUI code (GTK/WebKit),
   # so jobs that compile the main package need no extra system packages.
