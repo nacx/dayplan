@@ -60,8 +60,10 @@ const NEXT: Record<Status, Status> = { open: "doing", doing: "done", done: "open
 
 /**
  * onhide runs when a completed row's grace ends, so the view can move its selection. `prio` is
- * the priority and status filters (their grace is the re-prioritise grace), the view's blocked
- * test, and the hide that ends a re-prioritise grace. Each action reads
+ * the priority and status filters, the view's blocked test, and the view's hide of a row whose
+ * filter grace ends. The filters' match diff (TaskFilters.track) starts that grace for a row that
+ * stops matching by any route; an action on a row already in it restarts it, so several quick
+ * changes keep the row. Each action reads
  * the task's current state from the store, and does nothing if it is gone.
  */
 export function rowActions(
@@ -80,6 +82,7 @@ export function rowActions(
   function transition(task: Task, send: () => void, nextIsDone: boolean) {
     grace.cancel(task.id);
     send();
+    touch(task.id);
     const parent = task.parentId && store.tasks.get(task.parentId);
     if (parent && !isDone(parent)) grace.cancel(parent.id);
     if (!nextIsDone || store.showCompleted) return;
@@ -108,6 +111,11 @@ export function rowActions(
     );
   }
 
+  /** Restarts task `id`'s filter grace if it is in one (it changed again while leaving). */
+  function touch(id: string) {
+    if (prio.filters.grace.leaving.has(id)) prio.filters.grace.start(id, prio.onhide);
+  }
+
   function remove(t: Task) {
     store.remove(t.id);
   }
@@ -134,13 +142,7 @@ export function rowActions(
       if (!task) return;
       const next = nextPriority(task.priority, dir);
       store.setPriority(t.id, next);
-      // Only a row shown as a match keeps showing for the grace: a context parent (its priority
-      // never matched) would otherwise briefly show its non-matching subtasks.
-      const { filters, blocked } = prio;
-      const shown = filters.matches(task, blocked) || filters.grace.leaving.has(t.id);
-      const after = filters.matches({ ...task, priority: next }, blocked);
-      if (shown && filters.active && !after) filters.grace.start(t.id, prio.onhide);
-      else filters.grace.cancel(t.id);
+      touch(t.id);
     },
     remove,
     commit(t, title) {

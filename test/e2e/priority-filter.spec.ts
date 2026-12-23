@@ -317,43 +317,38 @@ test("AC-11: p on a context parent shows no other subtasks", async ({ page }) =>
   await expectTitles(listRows(page), ["Release", "Tag build"]);
 });
 
-// AC-12: with medium active, a task added with `n` gets medium and stays shown; with none active,
-// a new task gets no priority. One Cmd+Z removes the last new task.
-test("AC-12: a task added while filtered takes the level", async ({ page }) => {
+// AC-12, revised by unified-filters (AC-11 there): with medium active, a task added with `n`
+// gets no priority and stays shown, past any grace period, until the filter changes. One Cmd+Z
+// removes it.
+test("AC-12: a task added while filtered stays shown without the level", async ({ page }) => {
   await seedMix(page);
   await open(page);
 
-  /** Types `t` into the new-task line opened with `n`, and leaves it once the core saved it. */
-  const add = async (t: string) => {
-    await page.keyboard.press("n");
-    await expect(bar(page)).toBeFocused();
-    const saved = page.waitForResponse((r) => r.url().endsWith("/AddTask") && r.ok());
-    await page.keyboard.type(t);
-    await page.keyboard.press("Enter");
-    await saved;
-    // The bar is empty: Esc there would clear the level too (AC-13), so it just loses focus.
-    await bar(page).blur();
-  };
-
   await page.keyboard.press("2");
-  await add("Book the venue");
+  await page.keyboard.press("n");
+  await expect(bar(page)).toBeFocused();
+  const saved = page.waitForResponse((r) => r.url().endsWith("/AddTask") && r.ok());
+  await page.keyboard.type("Book the venue");
+  await page.keyboard.press("Enter");
+  await saved;
+  // The bar is empty: Esc there would clear the level too (AC-13), so it just loses focus.
+  await bar(page).blur();
   await expectTitles(listRows(page), [...MEDIUM, "Book the venue"]);
-  await expect(dot(page, "Book the venue")).toHaveAccessibleName("Priority: medium");
-  expect(await corePriority(page, "Book the venue")).toBe("PRIORITY_MEDIUM");
+  await expect(dot(page, "Book the venue")).toHaveAccessibleName("Priority: none");
+  expect(await corePriority(page, "Book the venue")).toBeUndefined();
+  await page.clock.runFor(2000); // well past any grace period: it stays
+  await expectTitles(listRows(page), [...MEDIUM, "Book the venue"]);
 
-  await page.keyboard.press("2"); // off: the filter is multi-select
+  // A filter change forgets it: with medium again, it is hidden (it has no priority).
+  await page.keyboard.press("2");
+  await page.keyboard.press("2");
+  await expectTitles(listRows(page), MEDIUM);
+
+  // One undo step removes the task.
   await page.keyboard.press("0");
-  await add("Sort the photos");
-  await expectTitles(listRows(page), [...NONE, "Sort the photos"]);
-  await expect(dot(page, "Sort the photos")).toHaveAccessibleName("Priority: none");
-  expect(await corePriority(page, "Sort the photos")).toBeUndefined();
-
-  // One undo step removes the task; the one added before stays.
+  await expect(listRow(page, "Book the venue")).toHaveCount(1);
   await page.keyboard.press("Meta+z");
-  await expectTitles(listRows(page), NONE);
-  await page.keyboard.press("0");
-  await page.keyboard.press("2");
-  await expectTitles(listRows(page), [...MEDIUM, "Book the venue"]);
+  await expect(listRow(page, "Book the venue")).toHaveCount(0);
 });
 
 // AC-14: a digit typed in the new-task bar, the `/` filter or a title edit is text: the priority
@@ -752,9 +747,10 @@ test("AC-13: Esc in the bar clears both filters", async ({ page }) => {
   await expectPressed(page, "high");
 });
 
-// AC-12 in the week: with medium active, a task added from the bar, with `n` on the focused day's
-// line, or by a click on another cell's empty area takes medium and stays in its filtered cell.
-test("AC-12: a task added in the week takes the level", async ({ page }) => {
+// AC-12 in the week, revised by unified-filters (AC-11 there): with medium active, a task added
+// from the bar, with `n` on the focused day's line, or by a click on another cell's empty area gets
+// no priority and stays in its filtered cell.
+test("AC-12: a task added in the week stays shown without the level", async ({ page }) => {
   await seedWith(page, "Review the PR", "medium", TUE);
   await seedWith(page, "Pay the rent", "high", TUE);
   await seedWith(page, "Wed medium", "medium", WED);
@@ -776,8 +772,8 @@ test("AC-12: a task added in the week takes the level", async ({ page }) => {
   await done;
   await bar(page).blur();
   await expectTitles(cellRows(page, TUE), ["Review the PR", "From the bar"]);
-  await expect(cellDot(TUE, "From the bar")).toHaveAccessibleName("Priority: medium");
-  expect(await corePriority(page, "From the bar")).toBe("PRIORITY_MEDIUM");
+  await expect(cellDot(TUE, "From the bar")).toHaveAccessibleName("Priority: none");
+  expect(await corePriority(page, "From the bar")).toBeUndefined();
 
   // `n`: the focused day's new-task line.
   await page.keyboard.press("n");
@@ -790,8 +786,8 @@ test("AC-12: a task added in the week takes the level", async ({ page }) => {
   await page.keyboard.press("Escape"); // closes the line
   await expect(line).toHaveCount(0);
   await expectTitles(cellRows(page, TUE), ["Review the PR", "From the bar", "With n"]);
-  await expect(cellDot(TUE, "With n")).toHaveAccessibleName("Priority: medium");
-  expect(await corePriority(page, "With n")).toBe("PRIORITY_MEDIUM");
+  await expect(cellDot(TUE, "With n")).toHaveAccessibleName("Priority: none");
+  expect(await corePriority(page, "With n")).toBeUndefined();
 
   // A click on Wednesday's empty area.
   const box = (await cell(page, WED).boundingBox())!;
@@ -805,9 +801,13 @@ test("AC-12: a task added in the week takes the level", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(wedLine).toHaveCount(0);
   await expectTitles(cellRows(page, WED), ["Wed medium", "From a click"]);
-  await expect(cellDot(WED, "From a click")).toHaveAccessibleName("Priority: medium");
-  expect(await corePriority(page, "From a click", WED)).toBe("PRIORITY_MEDIUM");
+  await expect(cellDot(WED, "From a click")).toHaveAccessibleName("Priority: none");
+  expect(await corePriority(page, "From a click", WED)).toBeUndefined();
   await expectPressed(page, "medium");
+  // They stay past any grace period, while the period and the filter stay.
+  await page.clock.runFor(2000);
+  await expectTitles(cellRows(page, TUE), ["Review the PR", "From the bar", "With n"]);
+  await expectTitles(cellRows(page, WED), ["Wed medium", "From a click"]);
 });
 
 // AC-13 from the bar in the week: with the low filter and `/plants` on and a cell row selected,

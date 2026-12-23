@@ -15,11 +15,11 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { Browser, Events, Window } from "@wailsio/runtime";
   import { createPlannerClient } from "./lib/api/client";
   import { createSyncClient } from "./lib/api/sync";
-  import { addDays, monthParts } from "./lib/day";
+  import { addDays, dayKey, monthParts, toPbDate } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
   import { TaskFilters } from "./lib/task-filters.svelte";
@@ -88,6 +88,15 @@
   const day = $derived(view.focused);
   const offset = $derived(view.offset);
   const grid = $derived(view.mode !== "list");
+  // What a task added while filtered stays shown for: the list's day, or the grid's period. When it
+  // changes, the filters forget the tasks added under it.
+  const shownSpan = $derived(
+    grid ? `${view.mode}|${dayKey(toPbDate(view.period.days[0]))}` : dayKey(toPbDate(day)),
+  );
+  $effect(() => {
+    void shownSpan;
+    untrack(() => filters.forgetAdded());
+  });
   const short = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString(undefined, o);
   /** The list's header: "Tue, Dec 1", with "Yesterday" or "Tomorrow" in place of the weekday. */
   const heading = $derived(

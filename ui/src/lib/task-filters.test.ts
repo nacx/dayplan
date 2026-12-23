@@ -15,7 +15,7 @@
  */
 
 import { create } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Phase, Priority, TaskSchema } from "../gen/dayplan/v1/planner_pb";
 import { Grace } from "./grace.svelte";
 import { TaskFilters } from "./task-filters.svelte";
@@ -90,5 +90,74 @@ describe("TaskFilters", () => {
     f.noteAdded("n");
     f.togglePriority(Priority.HIGH);
     expect(f.shows(task("n", Priority.UNSPECIFIED), none)).toBe(false);
+  });
+});
+
+describe("TaskFilters.track (the match diff)", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => vi.useRealTimers());
+
+  const ids = (...x: string[]) => new Set(x);
+
+  /** Filters with high selected and a baseline of {a, b} seeded on scope "s". */
+  function seeded() {
+    const f = new TaskFilters(new Grace());
+    f.togglePriority(Priority.HIGH);
+    const onhide = vi.fn();
+    f.track("s", ids("a", "b", "c"), ids("a", "b"), onhide);
+    return { f, onhide };
+  }
+
+  // AC-10: a row that stops matching stays for the grace, pending until the diff runs.
+  it("keeps a row that stopped matching, then hides it after the grace", async () => {
+    const { f, onhide } = seeded();
+    const a = task("a", Priority.LOW); // re-prioritised out of high
+    expect(f.shows(a, none)).toBe(true); // pending: in the baseline, not diffed yet
+    f.track("s", ids("a", "b", "c"), ids("b"), onhide);
+    expect(f.grace.leaving.has("a")).toBe(true);
+    expect(f.shows(a, none)).toBe(true);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(onhide).toHaveBeenCalledExactlyOnceWith("a");
+    expect(f.shows(a, none)).toBe(false);
+  });
+
+  it("cancels the grace when the row matches again (undo)", async () => {
+    const { f, onhide } = seeded();
+    f.track("s", ids("a", "b", "c"), ids("b"), onhide);
+    f.track("s", ids("a", "b", "c"), ids("a", "b"), onhide);
+    expect(f.grace.leaving.has("a")).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(onhide).not.toHaveBeenCalled();
+  });
+
+  it("starts no grace for a row that left the view (deleted, moved away)", () => {
+    const { f, onhide } = seeded();
+    f.track("s", ids("b", "c"), ids("b"), onhide);
+    expect(f.grace.leaving.size).toBe(0);
+  });
+
+  it("only seeds the baseline on a new scope, and clears the grace", () => {
+    const { f, onhide } = seeded();
+    f.track("s", ids("a", "b", "c"), ids("b"), onhide);
+    expect(f.grace.leaving.has("a")).toBe(true);
+    f.track("t", ids("x", "y"), ids("x"), onhide);
+    expect(f.grace.leaving.size).toBe(0);
+    f.track("t", ids("x", "y"), ids(), onhide);
+    expect(f.grace.leaving.has("x")).toBe(true);
+    f.grace.dispose();
+  });
+
+  it("starts nothing when no filter is active", () => {
+    const f = new TaskFilters(new Grace());
+    const onhide = vi.fn();
+    f.track("s", ids("a"), ids("a"), onhide);
+    f.track("s", ids("a"), ids(), onhide);
+    expect(f.grace.leaving.size).toBe(0);
+  });
+
+  it("forgets the baseline on a selection change, so the old matches don't linger", () => {
+    const { f } = seeded();
+    f.toggleStatus("blocked"); // high AND blocked: a (high, To do) no longer matches
+    expect(f.shows(task("a", Priority.HIGH), none)).toBe(false);
   });
 });

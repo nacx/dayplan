@@ -34,7 +34,7 @@
 -->
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from "svelte";
-  import { Priority, type Task } from "../../gen/dayplan/v1/planner_pb";
+  import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
   import { dayKey, isoWeek, startOfWeek, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
@@ -110,6 +110,27 @@
    * while filtered.
    */
   const prioHit = (t: Task) => filters.shows(t, blocked);
+  /** The period's tasks, subtasks included, whatever is shown: the filters' match diff reads them. */
+  const periodAll = $derived(
+    view.period.days.flatMap((d) =>
+      store.dayOrder(d, today).flatMap((t) => [t, ...store.childrenOf(t.id)]),
+    ),
+  );
+  const presentIds = $derived(new Set(periodAll.map((t) => t.id)));
+  const matchedIds = $derived(
+    new Set(periodAll.filter((t) => filters.matches(t, blocked)).map((t) => t.id)),
+  );
+  // The match diff, before the DOM updates (see TaskList): a row that stops matching keeps its
+  // place for the filter grace, by any route.
+  $effect.pre(() => {
+    const days = view.period.days;
+    filters.track(
+      `${view.mode}|${dayKey(toPbDate(days[0]))}|${days.length}|${filters.selectionKey}`,
+      presentIds,
+      matchedIds,
+      hideFiltered,
+    );
+  });
   /**
    * The cells of `days`, in grid order: each day, its key, its rows after the `/` filter
    * (`textRows`: the counts read these) and the rows shown (`rows`: the priority filter too).
@@ -524,13 +545,18 @@
     if (task && isDone(task) && !store.showCompleted) leave(id);
   }
 
-  /** A row's re-prioritise grace ends; if the priority filter hides it, the selection moves on. */
-  function hidePrio(id: string) {
+  /**
+   * A row's filter grace ends (it stopped matching): if it still doesn't show (matching again, or
+   * added while filtered, keeps it), the selection and any edit move off it.
+   */
+  function hideFiltered(id: string) {
     const task = focusedRows.find((t) => t.id === id);
-    if (task && filters.active && !filters.matches(task, blocked)) leave(id);
+    if (task && !filters.matches(task, blocked) && !filters.wasAdded(id)) leave(id);
   }
 
-  const actions = $derived(rowActions(store, grace, hide, { filters, blocked, onhide: hidePrio }));
+  const actions = $derived(
+    rowActions(store, grace, hide, { filters, blocked, onhide: hideFiltered }),
+  );
 
   /** A day's full order, for planMove: another day's block shows only part of it. */
   const dayTasks: DayTasks = (d) => store.dayTasks(d);
@@ -638,14 +664,11 @@
     }),
   );
 
-  /** The priority a new task gets: the selected one when exactly one is selected, else none. */
-  const level = () =>
-    filters.priorities.size === 1 ? [...filters.priorities][0] : Priority.UNSPECIFIED;
-
   /** Adds a task to the end of the focused day (the bar). */
   function add(title: string) {
     const trimmed = title.trim();
-    if (trimmed) store.add(trimmed, view.focused, undefined, undefined, level());
+    // Never takes the filters' values: added while filtered, it stays shown for the period.
+    if (trimmed) filters.noteAdded(store.add(trimmed, view.focused));
   }
 
   /** Opens the focused day's new-task line, below row `after` (null: at the end of the day). */
@@ -668,7 +691,9 @@
     const trimmed = title.trim();
     if (!trimmed || !adding) return;
     const after = adding.after ?? undefined;
-    adding = { ...adding, after: store.add(trimmed, day, after, undefined, level()) };
+    const id = store.add(trimmed, day, after);
+    filters.noteAdded(id);
+    adding = { ...adding, after: id };
   }
 
   /**

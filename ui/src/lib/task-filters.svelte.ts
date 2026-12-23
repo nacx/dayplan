@@ -19,6 +19,7 @@
 // baseline. App owns one, so it persists across views and navigation, like Filter. It replaces
 // PriorityFilter. The rule itself is filter-rules.ts.
 
+import { untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import type { Priority, Task } from "../gen/dayplan/v1/planner_pb";
 import { filterMatches, type Blocked, type FilterSel } from "./filter-rules";
@@ -33,6 +34,10 @@ export class TaskFilters implements FilterSel {
   readonly #priorities = new SvelteSet<Priority>();
   readonly #statuses = new SvelteSet<StatusKey>();
   readonly #added = new SvelteSet<string>();
+  /** The ids that matched at the last diff of the current scope (track). */
+  #baseline = $state.raw<ReadonlySet<string>>(new Set());
+  /** The scope of #baseline: the mounted view's mode, day or period, and the selection. */
+  #scope = "";
 
   /** `grace` is the filter grace (rows that stop matching), never the completion grace. */
   constructor(grace: Grace) {
@@ -99,7 +104,17 @@ export class TaskFilters implements FilterSel {
    * pending (in the baseline of the current scope, not yet diffed). Never un-hides a done row.
    */
   shows(t: Task, blocked: Blocked): boolean {
-    return this.matches(t, blocked) || this.#grace.leaving.has(t.id) || this.#added.has(t.id);
+    return (
+      this.matches(t, blocked) ||
+      this.#grace.leaving.has(t.id) ||
+      this.#added.has(t.id) ||
+      this.#baseline.has(t.id)
+    );
+  }
+
+  /** Whether task `id` was added while filtered (it stays shown until forgetAdded). */
+  wasAdded(id: string): boolean {
+    return this.#added.has(id);
   }
 
   /** Task `id` was added while filtered: it stays shown until forgetAdded. */
@@ -118,17 +133,34 @@ export class TaskFilters implements FilterSel {
    * grace with `onhide`, each id back in `matched` cancels its grace; then baseline = matched.
    */
   track(
-    _scope: string,
-    _present: ReadonlySet<string>,
-    _matched: ReadonlySet<string>,
-    _onhide: OnHide,
+    scope: string,
+    present: ReadonlySet<string>,
+    matched: ReadonlySet<string>,
+    onhide: OnHide,
   ): void {
-    throw new Error("not implemented");
+    // The effect depends on its arguments only: the baseline and the grace it writes are read
+    // untracked, so it converges in one run.
+    untrack(() => {
+      if (scope !== this.#scope) {
+        this.#scope = scope;
+        this.#grace.clear();
+      } else if (this.active) {
+        for (const id of this.#baseline) {
+          if (present.has(id) && !matched.has(id)) this.#grace.start(id, onhide);
+        }
+        for (const id of matched) if (this.#grace.leaving.has(id)) this.#grace.cancel(id);
+      }
+      this.#baseline = matched;
+    });
   }
 
-  /** A selection change: rows kept by the old selection and tasks added under it are forgotten. */
+  /**
+   * A selection change: rows kept by the old selection, tasks added under it and its baseline are
+   * forgotten (the next track seeds the new scope's baseline).
+   */
   #changed(): void {
     this.#grace.clear();
     this.forgetAdded();
+    this.#baseline = new Set();
   }
 }
