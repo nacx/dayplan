@@ -17,7 +17,14 @@ package core
 import (
 	"context"
 	"errors"
+	"strings"
 )
+
+// containsFold reports whether s contains lq, a query already lower-cased with strings.ToLower,
+// ignoring case: the match rule of every text search in the core.
+func containsFold(s, lq string) bool {
+	return strings.Contains(strings.ToLower(s), lq)
+}
 
 // SearchTasks implements Planner.
 func (s *Service) SearchTasks(_ context.Context, _ SearchQuery) (SearchPage, error) {
