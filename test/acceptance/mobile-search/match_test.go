@@ -67,7 +67,7 @@ func TestAC4_StatusNoteAndDeletedTasksDontMatch(t *testing.T) {
 	c := harness.NewClient(t)
 	noted := add(t, c, "Checkup", nil)
 	harness.SetPhase(t, c, seed, noted, dayplanv1.Phase_PHASE_BLOCKED)
-	setStatusNote(t, c, noted, "dentist")
+	harness.SetStatusNote(t, c, seed, noted, "dentist")
 	gone := add(t, c, "dentist visit", harness.DayOffset(2))
 	harness.Remove(t, c, seed, gone)
 	deletedSub := sub(t, c, "dentist reminder", add(t, c, "Errands", nil))

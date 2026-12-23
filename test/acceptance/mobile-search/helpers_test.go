@@ -152,13 +152,3 @@ func wantEmpty(t *testing.T, what string, res *dayplanv1.SearchTasksResponse) {
 			what, titles(res.GetMatches()), res.GetTotalCount(), res.GetNextPageToken())
 	}
 }
-
-// setStatusNote sets a task's status note for seed.
-func setStatusNote(t *testing.T, c dayplanv1connect.PlannerServiceClient, id, note string) {
-	t.Helper()
-	if _, err := c.SetStatusNote(context.Background(), connect.NewRequest(&dayplanv1.SetStatusNoteRequest{
-		ClientId: seed, TaskId: id, Note: &note,
-	})); err != nil {
-		t.Fatalf("SetStatusNote(%q): %v", note, err)
-	}
-}
