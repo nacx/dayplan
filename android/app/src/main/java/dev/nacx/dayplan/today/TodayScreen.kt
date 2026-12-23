@@ -107,6 +107,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -779,7 +781,18 @@ private fun Header(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                            Text(stringResource(R.string.counts_open, counts.open, counts.inProgress), fontSize = 14.sp, color = muted)
+                            // "N in progress" in the accent while something is in progress, as on the desktop.
+                            val line = stringResource(R.string.counts_open, counts.open, counts.inProgress)
+                            val doing = stringResource(R.string.counts_in_progress, counts.inProgress)
+                            val accent = MaterialTheme.colorScheme.primary
+                            val text = remember(line, doing, accent, counts.inProgress) {
+                                buildAnnotatedString {
+                                    append(line)
+                                    val at = line.indexOf(doing)
+                                    if (counts.inProgress > 0 && at >= 0) addStyle(SpanStyle(color = accent), at, at + doing.length)
+                                }
+                            }
+                            Text(text, fontSize = 14.sp, color = muted)
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.counts_done, counts.done), fontSize = 14.sp, color = muted)
                         }

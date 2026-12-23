@@ -49,7 +49,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nacx.dayplan.R
@@ -85,7 +89,19 @@ internal fun FilterButton(filters: TaskFilters, onClick: () -> Unit) {
                 modifier = Modifier.size(18.dp).clip(CircleShape).background(colors.primary),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(filters.count.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.onPrimary)
+                // Centred in the circle: no font padding, the line box trimmed to the glyphs.
+                Text(
+                    text = filters.count.toString(),
+                    color = colors.onPrimary,
+                    style = TextStyle(
+                        fontSize = 11.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                    ),
+                )
             }
         }
     }

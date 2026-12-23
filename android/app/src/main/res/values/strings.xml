@@ -20,6 +20,8 @@
     <!-- Today: the header counts ("4 open · 1 in progress · " then the "2 done" toggle). -->
     <string name="counts_open">%1$d open · %2$d in progress ·</string>
     <string name="counts_done">%d done</string>
+    <!-- The in-progress part of counts_open, coloured in the accent when > 0. -->
+    <string name="counts_in_progress">%d in progress</string>
     <string name="show_completed">Show completed tasks</string>
     <string name="nothing_today">Nothing planned for today.</string>
     <!-- unified-filters: the filter button, its sheet and the summary chips. -->

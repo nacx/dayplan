@@ -83,7 +83,7 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    margin-left: auto;
+    margin-left: 6px;
     padding: 2px 6px;
     border-radius: var(--radius);
     font-size: var(--text-xs);
