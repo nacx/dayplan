@@ -23,8 +23,8 @@ straight between them.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="website/static/img/screenshots/mac/today-dark.png">
-    <img src="website/static/img/screenshots/mac/today-light.png" height="440" alt="Dayplan on the Mac: today's tasks, with priorities, statuses, subtasks and a reminder">
+    <source media="(prefers-color-scheme: dark)" srcset="website/static/img/screenshots/mac/notes-dark.png">
+    <img src="website/static/img/screenshots/mac/notes-light.png" height="440" alt="Dayplan on the Mac: a task expanded in place, with its Markdown notes, a linked task and a reminder">
   </picture>
   &nbsp;
   <picture>
