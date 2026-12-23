@@ -12,7 +12,7 @@ base: 656161a858affb12574980f60cc20c4e0201e742
 slice:
 review_round: 3
 max_rounds: 5
-pr:
+pr: https://github.com/nacx/dayplan/pull/88
 created: 2026-12-23
 updated: 2026-12-23
 ---
@@ -31,3 +31,4 @@ updated: 2026-12-23
 - 2026-12-23 review: r2 FIX (checks only: full device + perf at HEAD; indent nit)
 - 2026-12-23 review: r3 DONE; AC-6 human check open
 - 2026-12-23 learn: promoted drag/slide/animation rules and Compose text facts (conventions), DragVisuals/PriorityLabels (abstractions), long device runs (learnings), review-waits-for-checks (factory feedback)
+- 2026-12-23 done: PR https://github.com/nacx/dayplan/pull/88
