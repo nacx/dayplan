@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 
 	"connectrpc.com/connect"
@@ -421,8 +422,23 @@ func (s *Server) SearchLinkCandidates(ctx context.Context, req *connect.Request[
 }
 
 // SearchTasks implements dayplanv1connect.PlannerServiceHandler.
-func (s *Server) SearchTasks(_ context.Context, _ *connect.Request[dayplanv1.SearchTasksRequest]) (*connect.Response[dayplanv1.SearchTasksResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SearchTasks is not implemented"))
+func (s *Server) SearchTasks(ctx context.Context, req *connect.Request[dayplanv1.SearchTasksRequest]) (*connect.Response[dayplanv1.SearchTasksResponse], error) {
+	page, err := s.planner.SearchTasks(ctx, core.SearchQuery{
+		Query:     req.Msg.GetQuery(),
+		Limit:     int(req.Msg.GetPageSize()),
+		PageToken: req.Msg.GetPageToken(),
+	})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	if page.Total < 0 || page.Total > math.MaxInt32 {
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("search: %d matches overflow total_count", page.Total))
+	}
+	return connect.NewResponse(&dayplanv1.SearchTasksResponse{
+		Matches:       matchesToProto(page.Hits),
+		TotalCount:    int32(page.Total),
+		NextPageToken: page.NextPageToken,
+	}), nil
 }
 
 // GetPendingCount implements dayplanv1connect.PlannerServiceHandler.
