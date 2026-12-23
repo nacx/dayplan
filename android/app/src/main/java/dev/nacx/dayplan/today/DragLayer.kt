@@ -107,11 +107,23 @@ class DragState(private val listState: LazyListState) {
     private fun gapFits(top: Int): Boolean = top >= 0 && top + gapPx <= finger.y - thumbClear
 
     /** Shows [got] with its gap at [spot]: the rows after it slide down (the lifted block's [blockKeys] included). */
-    private fun show(got: Pair<Drop, DropLine>, spot: GapSpot?, blockKeys: Set<Any>) {
+    private fun show(got: Pair<Drop, DropLine>, spot: GapSpot?, blockKeys: Set<Any>, order: List<Any>) {
         target = got
         gapAfter = spot?.after
         gapTop = spot?.top
-        slide.retarget(if (spot == null) emptySet() else gapShift(gapItems.map { it.key }, spot.after, blockKeys))
+        slide.retarget(if (spot == null) emptySet() else shiftedFor(spot, blockKeys, order))
+    }
+
+    /**
+     * The keys that slide for [spot], over the whole list's [order] (not only the shown items): the set
+     * stays the same while the gap does, so an autoscroll that brings new rows in doesn't restart the
+     * slide every frame. A gap before the first shown item slides that item and everything after it.
+     */
+    private fun shiftedFor(spot: GapSpot, blockKeys: Set<Any>, order: List<Any>): Set<Any> {
+        if (spot.after != null) return gapShift(order, spot.after, blockKeys)
+        val first = gapItems.firstOrNull { it.key !in blockKeys }?.key ?: return emptySet()
+        val i = order.indexOf(first)
+        return if (i < 0) emptySet() else order.subList(i, order.size).toSet()
     }
 
     /** Whether [day]'s heading shows and ends above the thumb zone (its tint marks the end of the day). */
@@ -242,7 +254,7 @@ class DragState(private val listState: LazyListState) {
             if (gap == null && !end) continue
             if (end && !headingFits(day)) continue
             if (day == from && dropInPlace(rows, task.id, drop)) continue
-            show(got, gap, lifted)
+            show(got, gap, lifted, weekKeys(sections))
             targetDay = day
             endOfDay = end
             return
@@ -289,7 +301,7 @@ class DragState(private val listState: LazyListState) {
             val spot = gapSpot(gapItems, block, got.second.rowId, got.second.edge) ?: continue
             if (!gapFits(spot.top)) continue
             if (dropInPlace(dropRows, l.taskId, got.first)) continue
-            show(got, spot, block)
+            show(got, spot, block, rows.map { it.id } + "omitted")
             return
         }
         clearTarget()

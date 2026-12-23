@@ -115,7 +115,7 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
     drag.slide.gapPx = with(density) { GAP_HEIGHT.toPx() }
     drag.thumbClear = with(density) { GAP_THUMB_CLEAR.toPx() }
     // The landing gap's slide (as the list's): each new gap slides the subtasks from where they are.
-    LaunchedEffect(drag.slide.generation) { drag.slide.run() }
+    LaunchedEffect(drag) { drag.slide.follow() }
     val subtasks by rememberUpdatedState(ui.subtasks)
     val onReorder by rememberUpdatedState(actions.reorder)
     Box {

@@ -46,3 +46,15 @@ there is no Go acceptance test here:
 | AC-8 | The list drag has the chosen look, and the landing stays visible | Given a drag in Day or Week (reorder, nest, another day's section, a month cell) / When the finger moves, holds still or auto-scrolls / Then the chip and the gap follow D-C (the gap opens where it lands, the rows after it slide down, it holds still), and the android-polish landing ACs still pass | device `UiTweaksTest.ac8_dayGapOpensWhereItLands`, `ac8_weekGapOpensOnAnotherDay`, `ac8_theNestGapIsIndentedAndLabelled` (Day and Week), `ac8_noGapMeansNoChangeAndNoSlide`, `ac8_theChipOfACollapsedParentCountsItsSubtasks` (edge case), `ac8_ac9_reducedMotionStillShowsTheChipAndTheGap` (edge case); the month cell, end of day, auto-scroll and tall blocks are `PolishTest.ac5`–`ac11` (aim and look assertions updated by the build); JVM `UiTweaksAcceptanceTest.ac8_*` (`gapShift`, `GapSlide`) and the build's `GapTest` (the drawn-gap guard) |
 | AC-9 | The subtask drag matches the list's drag | Given a task with three subtasks in its detail / When one is long-pressed and dragged between the other two / Then the chip and gap match the list's (same heights, the same gap and slide), clear of the chip and thumb zone every frame, and the drop lands where shown; with no gap shown, the order stays | device `UiTweaksTest.ac9_theSubtaskDragMatchesTheListsDrag`, `ac9_releasedWithNoGapTheOrderStays`, `ac9_aSingleSubtaskHasNowhereToGo` (edge case), `ac8_ac9_reducedMotionStillShowsTheChipAndTheGap` (edge case); `DetailsTest.ac8_subtasksCompleteReorderDelete`; the build's `GapTest` (the subtask reading) |
 | AC-10 | Drops behave as before | Given the drag, drop, nesting and other-day behaviours of android-gestures, android-calendar, android-polish and android-details / When their acceptance and instrumented tests run / Then they pass unchanged, except for assertions on the drag's look that this feature replaces | the existing suites: JVM `GesturesAcceptanceTest`, `CalendarAcceptanceTest`, `PolishAcceptanceTest`, `DetailsAcceptanceTest`, `DropsTest`, `WeekDropTest`, `SnapTargetTest`, `DropInPlaceTest`, `LandingTest`, `MonthTargetsTest`; device `GesturesTest`, `GesturesA11yTest`, `CalendarViewsTest`, `CalendarA11yTest`, `PolishTest`, `PolishA11yTest`, `DetailsTest`, `DetailsA11yTest`; `@Perf` `GesturesPerfTest`, `CalendarPerfTest`, `PolishPerfTest`, `DetailsPerfTest` (`make android-perf`) |
+
+## Look assertions this feature replaced (AC-10)
+
+The drop behaviour is unchanged; these android-polish checks were about the old drag's look and now read the
+landing gap instead:
+
+- `GesturesSupport.landingIndicators`: the landing gap (`DROP_LINE` tags the whole gap) and the nest label
+  inside it; the nest target row is no longer tinted.
+- `PolishTest.assertLineAt`: the gap's bottom sits on the slid row below it (its top for the last gap).
+- `PolishTest.ac6`: the nest label sits inside an indented gap under the parent, instead of the parent's tint.
+- `PolishTest.ac7`: the end of Friday is read at Foxtrot's laid-out place (an open gap above has slid it down
+  on screen), and its gap, when shown, opens under Foxtrot.

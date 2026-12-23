@@ -13,6 +13,8 @@
 // limitations under the License.
 package dev.nacx.dayplan.today
 
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.offset
@@ -171,6 +173,14 @@ internal class GapSlide {
         from = emptyMap()
         to = emptyMap()
         progress = 1f
+    }
+
+    /**
+     * Runs every slide as the gap moves, until cancelled: the lists start it once per drag state, so a
+     * retarget never recomposes them (the generation is read in a snapshot flow, not in composition).
+     */
+    suspend fun follow() {
+        snapshotFlow { generation }.collectLatest { run() }
     }
 
     /** Slides the rows to their place over [GAP_SLIDE_MS], or at once when animations are off. */

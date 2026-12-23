@@ -241,7 +241,7 @@ internal fun WeekAgenda(
         }
     }
     // The landing gap's slide (android-ui-tweaks D-C): each new gap slides the rows from where they are.
-    LaunchedEffect(drag.slide.generation) { drag.slide.run() }
+    LaunchedEffect(drag) { drag.slide.follow() }
     val lifted = drag.lifted
     // Autoscroll while the finger is near the list's top or bottom edge: any day of the week can be reached.
     LaunchedEffect(lifted?.taskId) {
