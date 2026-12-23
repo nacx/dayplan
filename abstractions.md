@@ -141,7 +141,7 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 
 | Name | Location | Use for |
 |------|----------|---------|
-| `Pending` / `Edit` | `android/.../today/Pending.kt` | Any screen's optimistic writes (ADR 0039, 0041): `add` → token, `settle(token, revision)`, `received(viewRevision)`, `drop(token)`; never one coroutine per tap |
+| `Pending` / `Edit` / `ViewKey` | `android/.../today/Pending.kt` | Any screen's optimistic writes (ADR 0039, 0041, 0045): `add` → token, `settle(token, revision)`, `received(view, viewRevision)`, `pendingFor(view, rev)`, `live(views)`, `drop(token)`; a Notes edit replaces its session's pending one; never one coroutine per tap |
 | `predict` / `predictTask` / `predictedNote` / `Status.toPhase` / `Priority.toProto` | `today/Predict.kt` | The Kotlin prediction mirror of the core's per-task rules; `predictTask` for a tap (it misses a subtask brought back by a pending parent Restore: fall back to `predict` when that matters) |
 | `RowCache` | `today/TodayRows.kt` | Reuse rows by `DayTask` identity between predictions; `reset(coreView, now, zone)` per state |
 | `EditWriter` | `android/.../core/EditWriter.kt`, `CoreHolder.writer` | The serial, process-scoped send queue for every edit |
@@ -203,6 +203,16 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 - `dateForms(day, mode, today, context, locale)` (`today/DateLadder.kt`) + `shortDayDate`/`numericWeek` (`Calendar.kt`): the header's label ladder; the header picks the first form that fits.
 - `LandingState` + pure `landingTarget(...)` + composable `landingText(...)` (`today/Landing.kt`): a drag's landing in words for the header.
 - `HapticTrace.perform(haptic, type)` (`today/HapticTrace.kt`): every list vibration, recorded for tests (the `EditTiming` pattern).
+
+## Android task detail (Kotlin + core) <!-- confirmed: android-details learn 2026-12-23 (branch: android-details → mobile) -->
+- `today/Intents.kt` `statusIntent` / `cycleIntent` / `priorityIntent` / `dropIntent` (+ `TODAY_CLIENT`, `NOTED`): a task edit's predicted `Edit` and its RPC, shared by Today's VM and the detail — never copy send logic.
+- `EditSink` (`today/EditSink.kt`, implemented by `TodayViewModel`): `edit`, `delete(snapshot, index, day)` (index -1: Today resolves it), `notify` — a screen that edits over Today sends through it.
+- `DetailModel` (`today/DetailModel.kt`): the detail's stack (`open`/`follow`/`back`/`clear`), `detail` (held across stack changes, `WhileSubscribed(5 s)`), `typingTitle` + notes autosave flushed on navigation.
+- `TaskControls.kt` (status list + note field, priority, Move to day / Delete rows) and `Swipe.kt` (`SwipeState.follow/finish`, `SwipeBackground`): reused by Day, Week and the detail.
+- `Notes.kt`: `noteBlocks`/`renderNotes` (commonmark-java + GFM task lists + autolink, each checkbox mapped to its source line), `allowedLink` (http/https/mailto), `openNotesLink` (browsable VIEW, new task, no crash without a handler), `MAX_NOTES`.
+- `titleInput(text)` (`EntryBar.kt`) + `String.takeCodePoints(n)` (`Labels.kt`): every title field; `reminderWhen` (`Labels.kt`); `timestampOf(ms)` (`Predict.kt`; a copy lives in `remind/`).
+- Go: `core.TaskView` / `WatchTask` (`internal/core/taskview.go`), `domain.Presets`, `domain.ToggleTaskLine`, `bridge.ReminderPresets` / `ToggleTaskLine`; fixtures `test/fixtures/reminder-presets.json`, `notes.json` (Go, vitest, Kotlin).
+- Test helpers: `MiniJson` (`src/test/.../today/DropsTest.kt`, internal) is the one JVM fixture JSON reader; `androidTest/.../today/DetailsSupport.kt` (`openDetail`, `field`/`fieldText`, `textIn`, `tapTag`, `unfold`, `addSubtask`, `subtaskOrder`, `merged`/`enabled`, `timeIn`); JVM `DetailsAcceptanceTest` `TaskCore` (WatchTask per id) + recording `EditSink`.
 
 ## Test helpers & fixtures
 

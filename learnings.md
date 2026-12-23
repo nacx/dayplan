@@ -68,7 +68,7 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Source: features/apply-remote (2026-12-19)
 
 ## Sync specs: link registers are pairs; test budgets name -race <!-- confirmed: apply-remote learn 2026-12-19 (branch: apply-remote → mobile) -->
-- A link's register is its unordered pair (direction in the value), so a two-task "A blocks B / B blocks A" conflict converges on the newer link and never forms a cycle: cycle ACs across replicas need three or more tasks. A property-test budget ("N histories in ~10 s") says whether it assumes the race detector: `make test` runs `-race`, about 20× slower here (12 histories fit, not hundreds).
+- A link's register is its unordered pair (direction in the value), so a two-task "A blocks B / B blocks A" conflict converges on the newer link and never forms a cycle: cycle ACs need three or more tasks, on one device too (a pair holds one link: linking B→A when A→B exists replaces it; android-details AC-12 was amended at build). A property-test budget ("N histories in ~10 s") says whether it assumes the race detector: `make test` runs `-race`, about 20× slower here (12 histories fit, not hundreds).
 - Why: apply-remote AC-21's two-task case was untestable and amended at build; AC-27's "a few hundred" became 12 (review r1 TEST-1, deferred).
 - Applies to: spec, plan
 - Source: features/apply-remote (2026-12-19)
@@ -328,7 +328,7 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 ## Wire perf helpers; check minSdk; cheap predictors cover structure; specs name how perf is measured <!-- confirmed: android-editing learn 2026-12-21 (branch: android-editing → mobile) -->
 - **Build/review:** a perf slice's done check greps that production calls its new helpers (caches, cheap predictors): their unit tests prove nothing about the hot path. Platform calls above `minSdk` 26 need an `SDK_INT` guard, and `make lint` doesn't run Android lint (NewApi): check each new platform call or run `:app:lintDebug`.
 - **Design/review:** a cheap single-entity predictor (`predictTask`) covers its container's structural edits (a parent's Restore or Delete brings back or hides its children), or falls back to the full prediction.
-- **Spec/design:** a perf AC names how it is measured (the Compose test API floors end-to-end timings at ~50 ms, and waits for the core's round trip: ~110 ms for a drop; frame budgets are timed in-app). Write a frame budget as "the next frame (≤ 16.7 ms at 60 Hz)" — a release on a vsync composes one frame later — and name the in-app timing hook in the design (android-gestures `EditTiming`). A design that narrows a spec AC (priority shown for top-level tasks only) says so at the gate, not silently. <!-- extended: android-gestures learn 2026-12-21 -->
+- **Spec/design:** a perf AC names how it is measured (the Compose test API floors end-to-end timings at ~50 ms, and waits for the core's round trip: ~110 ms for a drop; frame budgets are timed in-app). Write a frame budget as "the next frame (≤ 16.7 ms at 60 Hz)" — a release on a vsync composes one frame later — and name the in-app timing hook in the design (android-gestures `EditTiming`). Budgets are asserted **in-app** (EditTiming from the intent to the composition that shows it) with looser end-to-end guards; the test API's idle wait also covers progressive rendering, so an e2e guard there measures the full render, not the open (android-details AC-25, confirmed: android-details learn 2026-12-23 (branch: android-details → mobile)). A design that narrows a spec AC (priority shown for top-level tasks only) says so at the gate, not silently. <!-- extended: android-gestures learn 2026-12-21 -->
 - Why: android-editing r1 PRAC-1 (RowCache/predictTask committed unwired), r1 PRAC-2 (`getRecommendedTimeoutMillis`, API 29, would crash Android 8–9), r2 PRAC-1 (deferred), AC-22 re-negotiated at build (16 ms test vs ~50 ms floor), AC-8 subtask priority caught by the test writer.
 - Applies to: spec, design, build, review
 - Source: features/android-editing (2026-12-21)
@@ -347,4 +347,9 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Why: android-calendar design critique r2 ARCH-1/2/3, review r1 PRAC-1/2/3 + SPEC-1, slice 4/7 runs.
 - Applies to: design, build, review
 - Source: features/android-calendar (2026-12-22)
+
+## Overlays host the notices; second live views settle the same edits <!-- confirmed: android-details learn 2026-12-23 (branch: android-details → mobile) -->
+- **Design/build:** a full-page overlay over a screen that shows app-wide notices hosts them itself, docked under its content (a floating snackbar covers the page's bottom controls, e.g. Delete). Visibility is tested with a real touch (`onRoot().performTouchInput { click(...) }`): semantics actions ignore occlusion. A second view stream live alongside the list (the detail over Today) states how the one `Pending` settles against both; a screen showing tasks of other days takes every intent from the task's own view, never `shownTask`/`lastView`. A design's Security bullet that names intent flags or categories is traced to code like an Observability line.
+- Why: android-details review r1 SPEC-1 (blocking: every snackbar under the detail page; the device tests passed on semantics), the first fix covered the page's Delete row (EditingTest ac14), design critique ARCH-1/ARCH-4, r1 SEC-1 (links opened without CATEGORY_BROWSABLE).
+- Applies to: design, build, review
 

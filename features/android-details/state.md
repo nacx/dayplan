@@ -5,7 +5,7 @@ source: mobile roadmap feature 16; earlier android deferrals; user polish reques
 size: large
 max_rounds: 5
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-details
 target: mobile
@@ -37,3 +37,4 @@ updated: 2026-12-22
 - 2026-12-23 build: slice 11 docs/wrap-up done (0768116, 9584705); full toolchain green; device 205/211 (6: pre-existing/flaky, not this feature); real app checked → review.
 - 2026-12-23 review: round 1 FIX (SPEC-1 blocking; PRAC-2, PRAC-1, ARCH-1, SPEC-2 major; SEC-1; checks baseline) — conductor fixing.
 - 2026-12-23 review: round 2 DONE (fixes 001886f); summary written → learn.
+- 2026-12-23 learn: promoted architecture (entity view), conventions (streams, stored-value rule, device-test rules), abstractions (task detail section), project learnings (cycle ACs, perf in-app, overlays/notices), global (Compose stacks/typed fields) → done.
