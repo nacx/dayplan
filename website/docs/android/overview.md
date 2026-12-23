@@ -28,7 +28,21 @@ You change days by tapping. The header doesn't respond to swipes.
 
 ### Show or hide completed tasks
 
-The **N done** part of the counts line is underlined because it is a switch. Tap it to show completed tasks; tap it again to hide them. It is highlighted while completed tasks are shown, and Dayplan remembers the setting.
+### Filters
+
+The funnel button at the end of the counts line opens the filters:
+
+- **Show completed** shows or hides completed tasks. Dayplan remembers it.
+- **Priority** and **Status** chips show only the tasks you pick, each chip with its count. Tap a
+  chip to add it and tap it again to remove it, so you can pick several: a task shows when it
+  matches any chip you picked in a group, and every group you used. **Blocked** also shows tasks
+  waiting on an unfinished task they are linked to; **Done** shows completed tasks.
+- **Clear** removes every priority and status filter.
+
+While a filter is on, the funnel shows how many values you picked, and chips under the counts
+name them: tap one to remove it. A task you change so that it no longer matches stays for two
+seconds, then hides. A task you add while filtering stays visible until you move to another day.
+The filters reset when Dayplan restarts.
 
 With completed tasks hidden, a task you just completed stays in place for 2 seconds, so you can tap its check again to reopen it if you made a mistake.
 

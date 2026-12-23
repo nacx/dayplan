@@ -20,7 +20,7 @@ Single-letter keys work when you are not typing in a field.
 | <Kbd>t</Kbd> | Back to today |
 | <Kbd>h</Kbd> | Show or hide completed tasks |
 | <Kbd>/</Kbd> | Filter by text |
-| <Kbd>3</Kbd> <Kbd>2</Kbd> <Kbd>1</Kbd> <Kbd>0</Kbd> | Show only high, medium, low or no-priority tasks (again to clear) |
+| <Kbd>3</Kbd> <Kbd>2</Kbd> <Kbd>1</Kbd> <Kbd>0</Kbd> | Toggle the high, medium, low or no-priority filter (several can be on) |
 | <Kbd>n</Kbd> | New task |
 | <Kbd>?</Kbd> | Show or hide the shortcuts |
 | <Kbd>⌘</Kbd><Kbd>Z</Kbd> | Undo |

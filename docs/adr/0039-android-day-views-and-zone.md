@@ -16,7 +16,7 @@
 
 # 39. Android reads screen views from the core; the bridge sets the process time zone
 
-**Status:** accepted (2026-12-20); amended by [0044](0044-android-calendar-period-views.md): period views (`WatchDays`, `WatchDayCounts`); amended by [0045](0045-android-task-detail.md): an entity view (`WatchTask`), bounded by one task's fan-out; refines [0028](0028-android-shell.md) (what the Android store
+**Status:** accepted (2026-12-20); amended by [0044](0044-android-calendar-period-views.md): period views (`WatchDays`, `WatchDayCounts`); amended by [0045](0045-android-task-detail.md): an entity view (`WatchTask`), bounded by one task's fan-out; refined by [0047](0047-unified-task-filters.md): in-memory presentation filters and their counts computed in Kotlin; refines [0028](0028-android-shell.md) (what the Android store
 holds), amends [0011](0011-api-pagination-and-intent-rpcs.md) and
 [0014](0014-optimistic-overlay-client-ids.md) (how a view stream is bounded; a view preference's
 rollback) and [0038](0038-android-composition-and-build.md) (`Open` takes the zone); refined by
