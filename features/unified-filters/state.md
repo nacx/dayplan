@@ -4,7 +4,7 @@ title: Unified task filters (priority + state) on mac and Android
 source: free text (see handoff.md)
 size: medium
 mode: lean
-phase: done
+phase: build
 gates: { spec: approved, design: approved, plan: approved }
 branch: unified-filters
 target: main
@@ -46,3 +46,6 @@ updated: 2026-12-23
 - 2026-12-24 review: round 2 verdict DONE; summary in review/summary.md; phase learn
 - 2026-12-24 learn: promoted to learnings.md (3 new entries + device-run hygiene merged into 'Long device runs'), abstractions.md (TaskFilters, filter-rules, FilterStrip/StatusCounter/StatusCheck, filters.json, PriorityCounter props), architecture.md (Android filters row, UI recipe); global learnings and factory feedback declined by the user; learnings.md is 387 lines (over the ~300 budget)
 - 2026-12-24 pr: opened https://github.com/nacx/dayplan/pull/96 (feat: priority and status filters on mac and Android)
+- 2026-12-24 build: reopened after the PR — user changes (mac strip hidden behind a filter icon, in-progress count always, Android badge circle) and the CI drag regression
+- 2026-12-24 build: user changes shipped to PR #96: bf553832 (mac strip behind a header filter icon, in-progress always shown, Clear always present; Android badge circle beside the funnel) and 5e1edbdc (Clear beside the filters, Android in-progress accent, centred badge digit). Checks: lint, test, check, e2e 432, android-check, device FiltersTest/TodayTest/TodayA11yTest 28/28 (emulator only; the user's phone stayed untouched).
+- 2026-12-24 build: CI drag regression root-caused in a Linux WebKit container: with the filter strip open, the month bottom-edge drag autoscroll fails on WebKitGTK only (height alone passes; removing the priority group from layout passes; macOS WebKit passes 9/9). With the strip hidden by default the drag suite is 65/65 on Linux like main. Follow-up: find the WebKitGTK interaction (priority group layout in the strip) in a separate PR.

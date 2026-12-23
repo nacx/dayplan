@@ -186,10 +186,12 @@ tasks take the active priority" rule.
   Given a `/` query, a priority filter and a status filter are active, and no row is selected,
   When the user presses Esc on the rows, Then all three are cleared and show completed is
   unchanged.
-- **AC-13** mac: priority filter keeps its speed
-  Given the mac day list, When the user presses `3` (or clicks the high option), Then the high
-  filter toggles at once with no menu or popover. Each status option is also a single click from
-  the header, with no menu to open first.
+- **AC-13** mac: priority filter keeps its speed; the strip opens from the header
+  (revised 2026-12-24 by the user) Given the mac day list, When the user presses `3`, Then the
+  high filter toggles at once with no menu or popover. The filter strip is hidden at start; one
+  click on the filter icon next to "N done" shows it, and then each priority and status option is
+  a single click. While a filter is on, the icon shows the number of active values, whether the
+  strip is open or not.
 - **AC-14** Filters are not persisted, show completed is
   Given a priority and a status filter are active and show completed is on, When the app is
   restarted, Then no priority or status filter is active and show completed is still on, on mac and

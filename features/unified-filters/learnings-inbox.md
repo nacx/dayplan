@@ -12,3 +12,5 @@
 - [review] [project] A review range must start at the merge base with the target after merging the target in (else the range includes the merged branch: 114 files vs 59). — evidence: unified-filters r1 restart.
 - [review] [project] Check that a regression test fails with its fix removed: a later call (`#changed`) reset the same state, so the new test was green either way. — evidence: unified-filters r2 TEST-1.
 - [review] [project] A comment-wording fix greps every occurrence, not only the cited ones. — evidence: unified-filters r2 CONS-1.
+- [build] [project] Reproduce Linux-only CI e2e failures in mcr.microsoft.com/playwright:v1.65.1-noble with `git archive` copies (never the macOS node_modules), Go 1.27.4 pre-built, a shared GOCACHE volume and CI=1; bisect layout causes with addStyleTag probes (height-only vs element hidden). — evidence: unified-filters calendar-drag regression (WebKitGTK only).
+- [build] [project] With a phone connected over USB, every adb/gradle device command must pin ANDROID_SERIAL / `-s emulator-5554`, or connected tests install and run on the user's phone. — evidence: unified-filters 2026-12-24.
