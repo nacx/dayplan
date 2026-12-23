@@ -26,6 +26,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performScrollToNode
@@ -117,7 +118,8 @@ fun ComposeTestRule.resultNode(title: String): SemanticsNode? =
 
 /** Scrolls the result list until the row of [title] is composed. */
 fun ComposeTestRule.scrollToResult(title: String) {
-    runCatching { onNode(hasTestTag(SearchTags.LIST), useUnmergedTree = true).performScrollToNode(hasTestTag(SearchTags.RESULT) and hasText(title)) }
+    // In the unmerged tree the row's tag and its title's text are on different nodes.
+    runCatching { onNode(hasTestTag(SearchTags.LIST), useUnmergedTree = true).performScrollToNode(hasTestTag(SearchTags.RESULT) and hasAnyDescendant(hasText(title))) }
 }
 
 /** Waits until a result row shows [title] ([shown]) or none does. */

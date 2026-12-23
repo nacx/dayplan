@@ -85,8 +85,8 @@ class SearchTest {
     /** Adds [n] tasks "[prefix] 01".."[prefix] n" on [day] and returns their titles. */
     private fun fill(prefix: String, n: Int, day: LocalDate): List<String> = (1..n).map { "$prefix %02d".format(it) }.onEach { add(it, day) }
 
-    /** Waits until Today's list is on screen. */
-    private fun waitForList() = compose.waitFor("Today's list") { compose.hasTag(TodayTags.LIST) }
+    /** Waits until Today's screen is ready (its counts show; an empty day composes no list). */
+    private fun waitForList() = compose.waitFor("Today's screen") { compose.counts() != null }
 
     private fun tapToday(tag: String) = compose.onNodeWithTagUnmerged(tag).performSemanticsAction(SemanticsActions.OnClick)
 
