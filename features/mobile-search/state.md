@@ -8,6 +8,7 @@ gates: { spec: approved, design: approved, plan: approved }
 branch: mobile-search
 target:
 base: 057fcc88ca3d3a0f240618472280fca7cd10f7af
+slice: 3
 created: 2026-12-23
 updated: 2026-12-23
 mode: lean
@@ -20,3 +21,7 @@ max_rounds: 5
 - 2026-12-23 design: approved (option B, SearchTasks RPC, ADR 0046 to be committed in docs/adr at slice 0 per repo convention) → plan
 - 2026-12-23 plan: approved (7 slices, lean)
 - 2026-12-23 build: synced base 62a2642 → 057fcc8 (#92 UI polish; TodayScreen 3-line month-grid change, no design impact)
+- 2026-12-23 build: slice 0 contracts ba3b2fe
+- 2026-12-23 build: E1 c60e3fa, slice 1 core SearchTasks a1049e0 (bench: 4 ms all-title, 7 ms notes-only, RPC 4.2 ms for 200 matches)
+- 2026-12-23 build: acceptance tests 0a4453a; slice 2 Android model d26a1f3; AC-13 parent-look settled (expanded)
+- 2026-12-23 build: slice 3 overlay a1e5151 (device: AC-1,2,8,9,10,15 green); test helper fix a52ee36

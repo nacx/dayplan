@@ -10,3 +10,6 @@
 - [spec] Jumping from the week view stays in the week view (week containing the task's day, row flashed); from the day view it lands on the task's day in the day view. This refines the earlier "jump to its day in the day view" answer.
 - [design] Visual option B (search in the entry bar: magnifier at the start of the bottom bar, field docked at the bottom above the keyboard, results above, count + close at the top) chosen by the user over A (header magnifier) and C (pull down).
 - [design] Search files live in today/ (like DetailModel/DetailOverlay), not a new search/ package (package rule, critique ARCH-1); last query in a process-scoped core/LastSearch (ARCH-6).
+- [build] AC-13: a revealed subtask under a collapsed parent draws the parent row as expanded (chevron/progress open) for that visit, with only the revealed subtask beneath it; the stored collapse never changes and the parent's other subtasks stay hidden. Overrides design.md's "parent keeps its collapsed look" (user, slice 4 prep).
+- [build] AC-15 "restart": a real process restart can't be driven by instrumentation; the device test checks a new activity keeps the query, nothing persists it, and a fresh LastSearch opens empty. A cold-start check is part of the human step.
+- [build] AC-10 "done tasks dimmed": tested as the row's done state (not visible alpha) in JVM and device tests.

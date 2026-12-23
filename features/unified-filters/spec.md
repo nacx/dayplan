@@ -9,9 +9,9 @@ in different ways (mac: header counters and digit keys; Android: one toggle), so
 build on one app don't carry over to the other.
 
 ## Goals
-- **Status filter on both apps**: show only the tasks in one open status (or in several, see
-  Selection mode): To do, In progress, Waiting for feedback, Waiting for review, Needs follow-up, or
-  Blocked.
+- **Status filter on both apps**: show only the tasks in the chosen statuses: To do, In progress,
+  Waiting for feedback, Waiting for review, Needs follow-up, Blocked or Done (Done added at the
+  design gate).
 - **Priority filter on Android**, with the same levels and rules as mac (high, medium, low, none).
 - **One filter model** on both apps:
   - the same dimensions (priority, status, show completed);
@@ -28,7 +28,6 @@ build on one app don't carry over to the other.
 ## Non-goals
 - Persisting the priority or status filter across app restarts. Both stay in memory, as the mac
   filters do today. "Show completed" stays persisted, as it is today on both apps.
-- A Done option in the status filter. Done tasks stay under "show completed".
 - A keyboard route for the status filter on mac. It is click-only. The digit keys keep filtering
   priority.
 - A text filter or search on Android, and status or priority syntax in mac's `/` filter.
@@ -42,37 +41,35 @@ build on one app don't carry over to the other.
 
 **Dimensions.** A task is shown when it passes every active filter (AND across dimensions):
 - **Priority:** high, medium, low, or none (no priority). These are mac's four levels today.
-- **Status:** To do, In progress, Waiting for feedback, Waiting for review, Needs follow-up, Blocked.
+- **Status:** To do, In progress, Waiting for feedback, Waiting for review, Needs follow-up, Blocked,
+  Done.
   - **Blocked** matches every task drawn as blocked: tasks whose status is Blocked, and tasks blocked
     by an unfinished prerequisite link, whatever their own status. So a To do task waiting on a
     prerequisite matches both To do and Blocked.
-  - Done tasks never match a status option.
-- **Show completed:** unchanged. When it is off, done rows are hidden, except during their grace
-  period after completion. When it is on, done rows show, dimmed, if they pass the priority filter.
-  While a status filter is active, done rows are hidden whatever show completed is, because no
-  status option matches Done.
+  - **Done** matches completed tasks. A done task matches no other status option.
+- **Show completed:** unchanged as a control. When it is off, done rows are hidden, except during
+  their grace period after completion, **unless the Done status is selected**: selecting Done shows
+  the done rows that pass the other filters, whatever show completed is. When it is on, done rows
+  show, dimmed, if they pass the filters. While a status filter without Done is active, done rows
+  are hidden whatever show completed is, because they match none of the selected statuses.
 - **mac text filter `/`:** unchanged, and ANDed with the other filters.
 
-**Selection mode.** Design decides between two modes, after the user has seen the proposals. The
-same mode applies to priority and status, on both apps:
-- **Single-select:**
-  - Choosing an option makes it that dimension's active value and replaces the previous one.
-  - Choosing the active option again clears that dimension.
-  - This is mac's priority behaviour today.
-- **Multi-select:**
-  - Choosing an option toggles it in or out of that dimension's selected set.
-  - A task matches the dimension when it matches any selected value (OR within a dimension).
-  - An empty set means the dimension is off.
+**Selection mode: multi-select** (chosen at the design gate), the same for priority and status, on
+both apps:
+- Choosing an option toggles it in or out of that dimension's selected set.
+- A task matches the dimension when it matches any selected value (OR within a dimension).
+- An empty set means the dimension is off.
+- This changes mac's priority filter, where choosing a second level used to replace the first.
 
-On mac, the digit keys `3`/`2`/`1`/`0` keep toggling high, medium, low and none under whichever mode
-design picks.
+On mac, the digit keys `3`/`2`/`1`/`0` toggle high, medium, low and none in or out of the set.
 
 **Counts.** Every priority and status option shows how many open tasks it would match in the current
 view. Like mac's priority counter today, a dimension's counts ignore that dimension's own filter but
 apply every other active filter: the `/` text, and the other dimension. For example, while Needs
 follow-up is active, the priority counts say how many follow-ups are high, medium, low or none.
-Counts are of open (not done) tasks. A task can count under both To do and Blocked (see Blocked
-above).
+Counts are of open (not done) tasks, except Done's own count, which counts completed tasks. While
+Done is selected, the priority counts include the done tasks it shows. A task can count under both
+To do and Blocked (see Blocked above).
 
 **Where filters apply.**
 - mac: the day list, and every week and month cell, including the rows behind a month cell's
@@ -93,7 +90,7 @@ above).
 **Rows that stop matching.** When a shown row's priority or status changes so that it no longer
 matches the active filters (by `p`, a dot click, the status picker, Space, `s`, `x`, the Android
 action sheet, a check tap or any other route), it stays visible with its new state for the same
-grace period as a completed task (~600 ms), then hides. Several changes within the grace keep it
+grace period as a completed task on that platform (600 ms on mac, 2 s on Android), then hides. Several changes within the grace keep it
 visible. Undo restores the old value, and the row shows again. This is mac's priority rule today,
 extended to status and to Android.
 
@@ -161,16 +158,22 @@ tasks take the active priority" rule.
   task, When no filter is active, Then the Blocked option shows 2, To do shows 1, and high shows 2.
   When Blocked is then made active, high shows 1 and low shows 1, and Blocked still shows 2. This
   holds on mac and on Android.
-- **AC-8** Done is not a status option, and a status filter hides done rows
-  Given show completed is on and a done task exists, When any status filter is active, Then the done
-  task is hidden. When the status filter is cleared, Then the done task shows again, dimmed.
+- **AC-8** A status filter without Done hides done rows
+  Given show completed is on and a done task exists, When a status filter without Done is active
+  (e.g. Blocked), Then the done task is hidden. When the status filter is cleared, Then the done
+  task shows again, dimmed.
+- **AC-25** Done status filter
+  Given show completed is off, a done task D and an open Blocked task B, When the user selects Done,
+  Then only done tasks show, D included, dimmed. When the user then also selects Blocked, Then D and
+  B both show. The Done option's count is the number of completed tasks. This holds on mac and on
+  Android.
 - **AC-9** Show completed under a priority filter
   Given show completed is on, When the high filter is active, Then done high tasks show (dimmed) and
   done low tasks don't, on mac and on Android.
 - **AC-10** Row that stops matching hides after a grace period
   Given the Needs follow-up filter is active and a Needs follow-up task is shown, When the user
-  changes its status to In progress, Then the row stays visible with its new status for about
-  600 ms and then hides. When the user then undoes, Then it shows again as Needs follow-up. The
+  changes its status to In progress, Then the row stays visible with its new status for the
+  platform's completion grace (600 ms on mac, 2 s on Android) and then hides. When the user then undoes, Then it shows again as Needs follow-up. The
   same holds for a priority change under a priority filter, on mac and on Android.
 - **AC-11** Adding while filtered does not inherit
   Given the high and Blocked filters are active, When the user adds a task, Then it is created as
@@ -214,10 +217,10 @@ tasks take the active priority" rule.
   active, Then the parent shows as a context row with only the Blocked subtask under it, on mac (day
   list) and on Android (day list and week agenda).
 - **AC-22** Same selection mode for both dimensions
-  Given the selection mode design picks, When the user selects two options of the same dimension in
-  turn (two priorities, or two statuses), Then the result is the same rule for both dimensions and
-  on both apps. Single-select: the second replaces the first. Multi-select: both are selected, and
-  tasks matching either show.
+  Given multi-select, When the user selects two options of the same dimension in turn (two
+  priorities, or two statuses), Then both are selected and tasks matching either show. When the
+  user chooses one of them again, Then only the other stays selected. The rule is the same for both
+  dimensions and on both apps, and on mac the digit keys follow it.
 - **AC-23** Empty result
   Given no task matches the active filters, Then the mac day list shows "No matches." and the
   Android day list shows "No matching tasks".
@@ -239,5 +242,4 @@ tasks take the active priority" rule.
 - No error paths: filtering is local and makes no requests.
 
 ## Open questions
-- Single- or multi-select (one mode for both dimensions, AC-22): decided at the design gate from the
-  visual proposals. Owner: user.
+None. Selection mode (multi) and the Done option were settled at the design gate.
