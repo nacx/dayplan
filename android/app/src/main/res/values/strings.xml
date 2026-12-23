@@ -22,6 +22,16 @@
     <string name="counts_done">%d done</string>
     <string name="show_completed">Show completed tasks</string>
     <string name="nothing_today">Nothing planned for today.</string>
+    <!-- unified-filters: the filter button, its sheet and the summary chips. -->
+    <string name="filters">Filters</string>
+    <string name="filters_chosen">Filters, %d chosen</string>
+    <string name="filters_open">open the filters</string>
+    <string name="filters_remove">Remove the %s filter</string>
+    <string name="filters_clear">Clear</string>
+    <string name="filters_show_completed">Show completed</string>
+    <string name="filters_priority">Priority</string>
+    <string name="filters_status">Status</string>
+    <string name="no_matching">No matching tasks</string>
     <string name="nothing_planned">Nothing planned.</string>
     <string name="today">Today</string>
     <string name="yesterday">Yesterday</string>

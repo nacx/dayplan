@@ -24,6 +24,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -236,18 +237,39 @@ fun ComposeTestRule.tapChevron(title: String, known: Collection<String>) {
     }
 }
 
-/** Matches the header's done count ("K done"), a control (toggle or click). */
-val doneToggle = SemanticsMatcher("the done count toggle") { node ->
-    val control = node.config.contains(SemanticsProperties.ToggleableState) || node.config.contains(SemanticsActions.OnClick)
-    control && node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { Regex("(^|\\s)\\d+ done$").containsMatchIn(norm(it.text)) }
+/** The show-completed switch: in the filter sheet since unified-filters (the header's "K done" is plain text). */
+val doneToggle = SemanticsMatcher("the show completed switch") { node ->
+    node.config.getOrNull(SemanticsProperties.TestTag) == TodayTags.FILTER_SHOW_COMPLETED &&
+        node.config.contains(SemanticsProperties.ToggleableState)
 }
 
-/** Taps the done count. */
-fun ComposeTestRule.tapDone() = onNode(doneToggle).performClick()
+/** Opens the filter sheet from the count line's filter button and waits for it. */
+fun ComposeTestRule.openFilterSheet() {
+    onNodeWithTag(TodayTags.FILTER_BUTTON).performClick()
+    waitUntil(5_000) { onAllNodes(doneToggle).fetchSemanticsNodes().isNotEmpty() }
+}
 
-/** The done toggle's state, when it exposes one. */
-fun ComposeTestRule.doneState(): ToggleableState? =
-    onNode(doneToggle).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ToggleableState)
+/** Closes the filter sheet with Back and waits until it is gone. */
+fun ComposeTestRule.closeFilterSheet() {
+    waitForIdle()
+    pressBack()
+    waitUntil(5_000) { onAllNodes(hasTestTag(TodayTags.FILTER_SHEET)).fetchSemanticsNodes().isEmpty() }
+}
+
+/** Toggles show completed: the filter sheet's switch (open, tap, close). */
+fun ComposeTestRule.tapDone() {
+    openFilterSheet()
+    onNode(doneToggle).performClick()
+    closeFilterSheet()
+}
+
+/** The show-completed switch's state (read in the filter sheet). */
+fun ComposeTestRule.doneState(): ToggleableState? {
+    openFilterSheet()
+    val state = onNode(doneToggle).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ToggleableState)
+    closeFilterSheet()
+    return state
+}
 
 /** The layout of the text node whose text contains [text] (unmerged tree). */
 fun ComposeTestRule.layoutOf(text: String): TextLayoutResult {

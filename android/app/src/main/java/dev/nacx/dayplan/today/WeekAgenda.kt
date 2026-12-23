@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -290,7 +291,16 @@ internal fun WeekAgenda(
                     }
                 }
                 item(key = "a:${s.day}", contentType = WeekItem.ADD) {
-                    Box(Modifier.gapSlid(drag.slide, "a:${s.day}")) {
+                    Column(Modifier.gapSlid(drag.slide, "a:${s.day}")) {
+                    // A day the filters leave empty (unified-filters AC-19).
+                    if (s.filtered && s.rows.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.no_matching),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
                     AddRow(
                         day = s.day,
                         short = s.day.dayOfWeek.getDisplayName(DateStyle.SHORT, locale),
