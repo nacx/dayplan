@@ -1,0 +1,502 @@
+<title>Dayplan Phone Search</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a control strip, then three phone frames side by side (stacked on narrow screens), each a
+   working Dayplan Android Today screen with one search option. Colors are the app's Color.kt tokens. */
+:root{
+  --primary:#F2541B; --on-primary:#fff; --bg:#F4F4F5; --fg:#18181B; --surface:#fff; --muted:#71717A;
+  --faint:#A1A1AA; --sep:#EBEBEB; --chip:rgba(0,0,0,.05); --done:#C55E3C; --p-low:#A1A1AA; --p-med:#D99A0B;
+  --p-high:#D33A2C; --sync:#3F8F5A; --pill:#C2410C; --page:#E7E7EA; --frame:#1d1d20; --key:#d4d4d8; --kbd:#c9c9ce;
+  --hl:rgba(242,84,27,.22);
+  --ui:system-ui,-apple-system,"Roboto","Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --primary:#FF7A45; --on-primary:#141416; --bg:#141416; --fg:#F4F4F5; --surface:#202024; --muted:#8B8B94;
+  --faint:#55555C; --sep:#323235; --chip:rgba(255,255,255,.07); --done:#D68061; --p-low:#6B6B73; --p-med:#F2B33D;
+  --p-high:#FF6B5E; --sync:#6CC08B; --pill:#FF7A45; --page:#0c0c0e; --frame:#000; --key:#3a3a3f; --kbd:#2a2a2e;
+  --hl:rgba(255,122,69,.30); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --primary:#FF7A45; --on-primary:#141416; --bg:#141416; --fg:#F4F4F5; --surface:#202024; --muted:#8B8B94;
+  --faint:#55555C; --sep:#323235; --chip:rgba(255,255,255,.07); --done:#D68061; --p-low:#6B6B73; --p-med:#F2B33D;
+  --p-high:#FF6B5E; --sync:#6CC08B; --pill:#FF7A45; --page:#0c0c0e; --frame:#000; --key:#3a3a3f; --kbd:#2a2a2e;
+  --hl:rgba(255,122,69,.30); color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--page);color:var(--fg);font-family:var(--ui);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+h1{font-size:22px;margin:0 0 4px;text-wrap:balance}
+.lede{color:var(--muted);max-width:70ch;margin:0 0 14px;line-height:1.45}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:18px}
+.bar .grp{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-right:10px;border-right:1px solid var(--sep)}
+.bar .grp:last-child{border:0}
+.bar label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
+button.ctl{font:inherit;font-size:13px;padding:7px 11px;border-radius:999px;border:1px solid var(--sep);background:var(--surface);color:var(--fg);cursor:pointer}
+button.ctl:hover{border-color:var(--primary)}
+button.ctl[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.phones{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:22px;align-items:start}
+.col{min-width:0;display:flex;flex-direction:column;gap:10px}
+.col h2{font-size:16px;margin:0}
+.col .tag{font-size:12px;color:var(--muted)}
+.notes{font-size:13px;line-height:1.45;color:var(--fg);background:var(--surface);border-radius:12px;padding:12px 14px}
+.notes b{font-weight:600}
+.notes ul{margin:6px 0 0;padding-left:18px}
+.notes li{margin:3px 0}
+.notes .pro{color:var(--sync)} .notes .con{color:var(--p-high)}
+
+/* ---- phone ---- */
+.phone{width:360px;max-width:100%;height:740px;border-radius:38px;background:var(--frame);padding:10px;margin:0 auto;position:relative}
+.screen{position:relative;width:100%;height:100%;border-radius:30px;overflow:hidden;background:var(--bg);display:flex;flex-direction:column;font-size:14px}
+.status{height:26px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:12px;color:var(--fg);font-weight:600}
+.hdr{flex:none;padding:4px 20px 6px}
+.ctx{display:flex;align-items:center;min-height:40px}
+.ctx .t{flex:1;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:44px;height:44px;border:0;background:none;color:var(--fg);display:grid;place-items:center;border-radius:50%;cursor:pointer;padding:0}
+.ib:hover{background:var(--chip)}
+.ib svg{width:20px;height:20px}
+.vs{position:relative;display:flex;height:32px;border-radius:16px;background:var(--chip);margin:0 2px}
+.vs button{width:40px;border:0;background:none;color:var(--muted);font:600 13px var(--ui);cursor:pointer;position:relative;z-index:1}
+.vs button[aria-selected="true"]{color:var(--fg)}
+.vs .thumb{position:absolute;top:3px;left:3px;width:34px;height:26px;border-radius:13px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.18);transition:transform .2s}
+.vs.w .thumb{transform:translateX(40px)}
+.date{display:flex;align-items:center;gap:2px}
+.date .d{font-size:26px;font-weight:600;letter-spacing:-.01em;flex:1;white-space:nowrap}
+.pill{font:600 12px var(--ui);background:var(--pill);color:#fff;border:0;border-radius:999px;padding:5px 10px;cursor:pointer}
+:root[data-theme="dark"] .pill{color:#141416}
+.counts{font-size:12.5px;color:var(--muted);height:20px;display:flex;align-items:center;justify-content:space-between}
+.main{flex:1;position:relative;overflow:hidden}
+.list{position:absolute;inset:0;overflow:auto;padding:4px 12px 12px;scroll-behavior:smooth}
+.card{background:var(--surface);border-radius:14px;overflow:hidden}
+.row{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 14px;border-bottom:1px solid var(--sep);position:relative;cursor:pointer}
+.row:last-child{border-bottom:0}
+.row.sub{padding-left:46px}
+.row .ttl{flex:1;min-width:0;font-size:16px;line-height:1.25}
+.row.done .ttl{color:var(--muted);text-decoration:line-through}
+.row .fl{position:absolute;inset:0;background:var(--primary);opacity:0;pointer-events:none}
+.row.flash .fl{animation:flash 1.2s ease-out}
+@keyframes flash{0%{opacity:.18}100%{opacity:0}}
+.row.revealed::after{content:"revealed";position:absolute;right:8px;top:3px;font-size:9px;color:var(--faint);letter-spacing:.05em;text-transform:uppercase}
+.chk{width:20px;height:20px;flex:none;border-radius:50%;border:1.6px solid var(--faint);display:grid;place-items:center}
+.chk.done{background:var(--done);border-color:var(--done);color:#fff}
+.chk.prog{border-color:var(--primary)} .chk.prog::after{content:"";width:8px;height:8px;border-radius:2px;background:var(--primary)}
+.chk.blk{border-color:var(--p-high)}
+.chk svg{width:12px;height:12px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.dot.p0{border:1.4px solid var(--faint)} .dot.p1{background:var(--p-low)} .dot.p2{background:var(--p-med)} .dot.p3{background:var(--p-high)}
+.wsec{margin-bottom:10px}
+.wsec h3{font-size:12.5px;font-weight:600;color:var(--muted);margin:10px 4px 6px;display:flex;gap:8px;align-items:center}
+.wsec h3 .tp{font-size:11px;background:var(--pill);color:#fff;border-radius:999px;padding:1px 7px}
+.empty{color:var(--faint);font-size:13px;padding:12px 14px}
+.entry{flex:none;display:flex;align-items:center;gap:6px;padding:8px 12px 14px;background:var(--bg)}
+.entry .f{flex:1;height:44px;border-radius:22px;background:var(--surface);display:flex;align-items:center;padding:0 16px;color:var(--faint);font-size:15px}
+.entry .ib{background:var(--surface)}
+.kbd{flex:none;height:0;background:var(--kbd);transition:height .22s ease;overflow:hidden;display:flex;flex-direction:column;gap:6px;padding:0 4px}
+.kbd.on{height:208px;padding:8px 4px}
+.kbd .kr{display:flex;gap:5px;justify-content:center}
+.kbd .k{flex:0 0 28px;height:40px;border-radius:6px;background:var(--key);color:var(--fg);display:grid;place-items:center;font-size:15px;cursor:pointer;user-select:none;border:0;font-family:var(--ui)}
+.kbd .k.w{flex-basis:150px} .kbd .k.m{flex-basis:44px;font-size:12px}
+
+/* search overlay (shared parts) */
+.sov{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column;z-index:5}
+.sov[hidden]{display:none!important}
+.sfield{display:flex;align-items:center;gap:4px;padding:6px 8px}
+.sfield .in{flex:1;height:44px;border-radius:12px;background:var(--surface);display:flex;align-items:center;gap:8px;padding:0 12px;min-width:0}
+.sfield .in svg{width:16px;height:16px;color:var(--faint);flex:none}
+.sfield input{flex:1;min-width:0;border:0;background:none;color:var(--fg);font:16px var(--ui);outline:none;caret-color:var(--primary)}
+.sfield input::placeholder{color:var(--faint)}
+.sfield .clr{width:32px;height:32px}
+.sfield .clr svg{width:14px;height:14px}
+.sres{flex:1;overflow:auto;padding:2px 12px 12px}
+.scount{font-size:12.5px;color:var(--muted);padding:6px 6px 8px}
+.shint{color:var(--muted);font-size:14px;line-height:1.45;padding:28px 18px;text-align:center}
+.shint svg{width:28px;height:28px;color:var(--faint);display:block;margin:0 auto 10px}
+.rrow{display:flex;gap:10px;padding:9px 14px;border-bottom:1px solid var(--sep);cursor:pointer;align-items:flex-start}
+.rrow:last-child{border-bottom:0}
+.rrow:hover{background:var(--chip)}
+.rrow .chk{margin-top:1px}
+.rrow .body{flex:1;min-width:0}
+.rrow .rt{font-size:15.5px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rrow .meta{font-size:12.5px;color:var(--muted);margin-top:2px;display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden}
+.rrow .meta .par{overflow:hidden;text-overflow:ellipsis}
+.rrow .ex{font-size:12.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow .side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none;font-size:12.5px;color:var(--muted);padding-top:2px}
+.rrow.done .rt{color:var(--muted);text-decoration:line-through}
+.rrow.done{opacity:.72}
+mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
+.more{display:block;width:100%;border:0;background:none;color:var(--primary);font:600 14px var(--ui);padding:14px;cursor:pointer}
+.toast{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);background:var(--fg);color:var(--bg);font-size:13px;padding:9px 14px;border-radius:10px;z-index:9;white-space:nowrap}
+.sec{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:10px 6px 6px}
+
+/* Option B: bottom-docked field */
+.optB .sov{flex-direction:column-reverse}
+.optB .sov .sres{display:flex;flex-direction:column}
+.optB .sov .shead{display:flex;align-items:center;justify-content:space-between;padding:4px 8px 0 18px}
+.optB .sov .shead .scount{padding:6px 0}
+
+/* Option C: pull-down band */
+.pullband{position:absolute;left:0;right:0;top:0;height:0;overflow:hidden;display:flex;align-items:flex-end;justify-content:center;color:var(--muted);font-size:12.5px;z-index:2;pointer-events:none}
+.pullband .pb{display:flex;align-items:center;gap:8px;padding-bottom:10px}
+.pullband svg{width:16px;height:16px;transition:transform .15s}
+.pullband.armed{color:var(--primary)}
+.pullband.armed svg{transform:scale(1.2)}
+.optC .sov{top:0}
+.cfield{display:flex;align-items:center;gap:4px;padding:0 8px 4px}
+.finger{position:absolute;width:34px;height:34px;border-radius:50%;background:rgba(242,84,27,.35);border:2px solid var(--primary);pointer-events:none;z-index:20;transform:translate(-50%,-50%);transition:opacity .2s}
+@media (prefers-reduced-motion: reduce){.row.flash .fl{animation:none;opacity:.14}.kbd{transition:none}.vs .thumb{transition:none}.list{scroll-behavior:auto}}
+:root.rm .row.flash .fl{animation:none;opacity:.14} :root.rm .kbd{transition:none} :root.rm .list{scroll-behavior:auto}
+</style>
+
+<h1>Phone search: three entry options</h1>
+<p class="lede">Each phone is a working Today screen (Wed 23 Dec 2026) with the search the spec describes. The difference between them is how search opens and where its field sits. Type in a field (or tap the on-screen keys), tap a result to jump to its day and flash the row, try <b>Show more</b> with "item", and switch D/W first to see the week-view jump. "Show completed" is off, so a done result is revealed on its own.</p>
+
+<div class="bar">
+  <div class="grp"><label>Play on all</label>
+    <button class="ctl" id="p-open">1 · Open search</button>
+    <button class="ctl" id="p-type">2 · Type “dentist”</button>
+    <button class="ctl" id="p-tap">3 · Tap 2nd result</button>
+    <button class="ctl" id="p-done">Jump to a done task</button>
+    <button class="ctl" id="p-more">Show more (“item”)</button>
+    <button class="ctl" id="p-back">Back</button>
+  </div>
+  <div class="grp"><label>View</label>
+    <button class="ctl" id="v-day" aria-pressed="true">Day</button>
+    <button class="ctl" id="v-week" aria-pressed="false">Week</button>
+  </div>
+  <div class="grp"><label>Theme</label>
+    <button class="ctl" data-th="system" aria-pressed="true">System</button>
+    <button class="ctl" data-th="light" aria-pressed="false">Light</button>
+    <button class="ctl" data-th="dark" aria-pressed="false">Dark</button>
+    <button class="ctl" id="rm" aria-pressed="false">Reduced motion</button>
+  </div>
+</div>
+
+<div class="phones" id="phones"></div>
+
+<script>
+(() => {
+const TODAY = new Date(2026, 11, 23);
+const DAY = 864e5;
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const key = d => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+const diff = (a, b) => Math.round((Date.UTC(a.getFullYear(), a.getMonth(), a.getDate()) - Date.UTC(b.getFullYear(), b.getMonth(), b.getDate())) / DAY);
+const WD = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], MO = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const WDL = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+function dayLabel(d, withYear) {
+  const n = diff(d, TODAY);
+  if (n === 0) return "Today"; if (n === -1) return "Yesterday"; if (n === 1) return "Tomorrow";
+  let s = `${WD[d.getDay()]} ${d.getDate()} ${MO[d.getMonth()]}`;
+  if (withYear && d.getFullYear() !== TODAY.getFullYear()) s += ` ${d.getFullYear()}`;
+  return s;
+}
+
+// ---- sample data (illustrative) ----
+let id = 0; const T = [];
+function add(off, title, o = {}) {
+  const t = { id: "t" + (++id), day: addDays(TODAY, off), title, notes: o.notes || "", pr: o.pr ?? 0, ph: o.ph || "todo",
+    parent: o.parent || null, rank: o.rank ?? id, completed: o.completed != null ? addDays(TODAY, o.completed) : null };
+  T.push(t); return t;
+}
+add(0, "Call Dentist", { pr: 3 });
+add(0, "Groceries", { notes: "milk, eggs, coffee beans" });
+add(0, "Review sync PR", { ph: "prog", pr: 2, notes: "Check the outbox chunking and the watchdog." });
+const pw = add(10, "Paperwork", { pr: 1 });
+add(10, "dentist form", { parent: pw.id, ph: "prog", pr: 3 });
+add(10, "insurance claim", { parent: pw.id });
+add(-40, "Pay rent", { ph: "done", completed: -40, notes: "Transfer done. Also ask the DENTIST about the bill from November, it looks doubled." });
+add(-1, "Book flights", { ph: "done", completed: -1, pr: 2 });
+add(-1, "Water plants");
+add(1, "Team retro", { pr: 2, notes: "Bring the notes from the planning session." });
+add(1, "Buy rent car insurance", { pr: 1 });
+add(3, "Dentist appointment 10:30", { pr: 2, notes: "Clinic on Carrer Mallorca." });
+add(-3, "Renew passport", { ph: "blk", pr: 3, notes: "Blocked: waiting for photos." });
+add(-360, "Call dentist about whitening", { ph: "done", completed: -358 });
+add(5, "Christmas dinner shopping", { pr: 2, notes: "turkey, wine, turrón" });
+add(2, "Rent the cabin for January", { notes: "Ask about the dentist-friendly... no, about pets." });
+add(-7, "Rental contract review", { ph: "done", completed: -6 });
+for (let i = 1; i <= 120; i++) add(((i * 7) % 61) - 30, `Inventory item ${i}`, { pr: i % 4, ph: i % 9 === 0 ? "done" : "todo", completed: i % 9 === 0 ? -((i * 3) % 50) : null });
+const byId = Object.fromEntries(T.map(t => [t.id, t]));
+
+// ---- the core's rules, as the design specifies (SearchTasks) ----
+function excerpt(notes, q) {
+  const one = notes.replace(/\s+/g, " "); const i = one.toLowerCase().indexOf(q);
+  if (i < 0) return "";
+  const start = Math.max(0, i - 30); let s = one.slice(start, start + 118);
+  return (start > 0 ? "…" : "") + s + (start + 118 < one.length ? "…" : "");
+}
+function topOf(t) { return t.parent ? byId[t.parent] : t; }
+function search(raw, offset, limit) {
+  const q = raw.trim().toLowerCase();
+  if (!q) return { hits: [], total: 0, next: null };
+  const m = T.filter(t => t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q));
+  m.sort((a, b) => {
+    const ad = a.ph === "done", bd = b.ph === "done";
+    if (ad !== bd) return ad ? 1 : -1;
+    if (ad) return b.completed - a.completed || a.id.localeCompare(b.id);
+    const da = Math.abs(diff(a.day, TODAY)), db = Math.abs(diff(b.day, TODAY));
+    if (da !== db) return da - db;
+    if (key(a.day) !== key(b.day)) return key(b.day) - key(a.day);
+    const ta = topOf(a), tb = topOf(b);
+    return ta.rank - tb.rank || (a.parent ? 1 : 0) - (b.parent ? 1 : 0) || a.rank - b.rank;
+  });
+  const hits = m.slice(offset, offset + limit).map(t => ({ t, parent: t.parent ? byId[t.parent].title : "", ex: t.title.toLowerCase().includes(q) ? "" : excerpt(t.notes, q) }));
+  return { hits, total: m.length, next: offset + limit < m.length ? offset + limit : null };
+}
+
+// ---- glyphs (14/16 stroke, currentColor) ----
+const G = {
+  search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 13.6 13.6"/></svg>',
+  sync: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 6.2A5.4 5.4 0 0 1 12.6 4.6"/><path d="M12.9 2.2v2.6h-2.6"/><path d="M13.2 9.8A5.4 5.4 0 0 1 3.4 11.4"/><path d="M3.1 13.8v-2.6h2.6"/></svg>',
+  back: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>',
+  prev: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>',
+  next: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
+  x: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg>',
+  plus: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 2.5v9M2.5 7h9"/></svg>',
+  tick: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2 6 9.5l4.5-5"/></svg>',
+  pull: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 13.6 13.6"/></svg>',
+};
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function hl(text, q) {
+  q = q.trim().toLowerCase(); if (!q) return esc(text);
+  const lo = text.toLowerCase(); let out = "", i = 0, j;
+  while ((j = lo.indexOf(q, i)) >= 0) { out += esc(text.slice(i, j)) + "<mark>" + esc(text.slice(j, j + q.length)) + "</mark>"; i = j + q.length; }
+  return out + esc(text.slice(i));
+}
+const chk = t => t.ph === "done" ? `<span class="chk done">${G.tick}</span>` : `<span class="chk ${t.ph === "prog" ? "prog" : t.ph === "blk" ? "blk" : ""}"></span>`;
+const PHASE = { todo: "To do", prog: "In progress", blk: "Blocked", done: "Done" };
+
+// ---- options ----
+const OPTIONS = [
+  { k: "A", name: "A · Header magnifier", tag: "Glyph on the context line, full-screen search with the field on top",
+    notes: `<b>How it opens:</b> a magnifier beside D/W and Sync. The screen slides to a search page with ← and the field at the top, so it reads like the task detail page.
+      <ul><li class="pro">Discoverable at a glance, the standard Android place for search.</li>
+      <li class="pro">Same top-bar shape as the detail (back + title), one consistent pattern.</li>
+      <li class="con">One more 48dp icon on the context line: the context text gets narrower (the width budget goes from 3 to 4 icons) and steps down sooner.</li>
+      <li class="con">The field is at the top, far from the thumb.</li></ul>` },
+  { k: "B", name: "B · Search in the entry bar", tag: "Magnifier beside the add field; field docked at the bottom above the keyboard",
+    notes: `<b>How it opens:</b> a magnifier at the left of the bottom entry bar. The add field turns into the search field in place, the keyboard rises, and results fill the space above it. The count sits at the top with ✕.
+      <ul><li class="pro">Thumb reach: the field and the nearest results are where your thumb already is. Typing to add and typing to find share one place (in place, as the tenets ask).</li>
+      <li class="pro">No header change: the context line keeps its width.</li>
+      <li class="con">The entry bar is "add a task" today, and a second role there may surprise you at first.</li>
+      <li class="con">With the keyboard up, fewer results fit than in A.</li></ul>` },
+  { k: "C", name: "C · Pull down to search", tag: "Pull the list down past its top to reveal the field under the header",
+    notes: `<b>How it opens:</b> pull the day or week list down past its top. A band with a magnifier arms after 72dp, and releasing opens the field right under the header. Results replace the list in place, and the header stays.
+      <ul><li class="pro">Zero chrome: nothing is added to the header or the entry bar.</li>
+      <li class="pro">Fast once learned, one gesture from any list.</li>
+      <li class="con">Hidden: there's no visible control, so it needs a hint, and TalkBack needs an extra action for it.</li>
+      <li class="con">It must coexist with the drag's top-edge autoscroll and the month grid. The list has no pull gesture today.</li></ul>` },
+];
+
+const phones = [];
+const host = document.getElementById("phones");
+for (const o of OPTIONS) {
+  const col = document.createElement("div"); col.className = "col";
+  col.innerHTML = `<h2>${o.name}</h2><div class="tag">${o.tag}</div><div class="phone opt${o.k}"><div class="screen"></div></div><div class="notes">${o.notes}</div>`;
+  host.appendChild(col);
+  phones.push(makePhone(o.k, col.querySelector(".phone"), col.querySelector(".screen")));
+}
+
+function makePhone(k, phone, scr) {
+  const st = { k, mode: "day", day: TODAY, query: "", open: false, pages: 1, revealed: null, flash: null };
+  scr.innerHTML = `
+    <div class="status"><span>9:41</span><span>▴ ▮</span></div>
+    <div class="hdr">
+      <div class="ctx"><span class="t"></span>
+        <div class="vs" role="tablist"><span class="thumb"></span><button role="tab" data-m="day">D</button><button role="tab" data-m="week">W</button></div>
+        ${k === "A" ? `<button class="ib sopen" aria-label="Search tasks">${G.search}</button>` : ""}
+        <button class="ib" aria-label="Sync" style="color:var(--sync)">${G.sync}</button>
+      </div>
+      <div class="date"><span class="d"></span><button class="pill" hidden>Today</button>
+        <button class="ib prev" aria-label="Previous">${G.prev}</button><button class="ib nextb" aria-label="Next">${G.next}</button></div>
+      <div class="counts"><span class="c"></span></div>
+    </div>
+    <div class="main"><div class="pullband"><span class="pb">${G.pull}<span class="pbt">Pull to search</span></span></div><div class="list"></div></div>
+    <div class="entry">
+      ${k === "B" ? `<button class="ib sopen" aria-label="Search tasks">${G.search}</button>` : ""}
+      <div class="f">Add a task</div><button class="ib" aria-label="Add">${G.plus}</button></div>
+    <div class="sov" hidden></div>
+    <div class="kbd"></div>`;
+  const $ = s => scr.querySelector(s);
+  const list = $(".list"), sov = $(".sov"), kbd = $(".kbd");
+  // keyboard
+  const rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+  kbd.innerHTML = rows.map(r => `<div class="kr">${[...r].map(c => `<button class="k" data-c="${c}">${c}</button>`).join("")}</div>`).join("") +
+    `<div class="kr"><button class="k m" data-c="⌫">⌫</button><button class="k w" data-c=" ">space</button><button class="k m" data-c="⏎">search</button></div>`;
+  kbd.addEventListener("pointerdown", e => { const b = e.target.closest(".k"); if (!b) return; e.preventDefault(); const c = b.dataset.c;
+    if (c === "⌫") setQuery(st.query.slice(0, -1)); else if (c === "⏎") kbd.classList.remove("on"); else setQuery(st.query + c); });
+
+  function renderHeader() {
+    const d = st.day;
+    $(".ctx .t").textContent = st.mode === "day" ? `${WDL[d.getDay()]} · ${diff(d, TODAY) === 0 ? "today" : dayLabel(d, true)}` : `Week of ${dayLabel(monday(d), true)}`;
+    $(".vs").classList.toggle("w", st.mode === "week");
+    scr.querySelectorAll(".vs button").forEach(b => b.setAttribute("aria-selected", b.dataset.m === st.mode));
+    $(".date .d").textContent = st.mode === "day" ? `${d.getDate()} ${MO[d.getMonth()]}` + (d.getFullYear() !== TODAY.getFullYear() ? ` ${d.getFullYear()}` : "") : `${monday(d).getDate()}–${addDays(monday(d), 6).getDate()} ${MO[addDays(monday(d), 6).getMonth()]}`;
+    const onToday = st.mode === "day" ? diff(d, TODAY) === 0 : key(monday(d)) === key(monday(TODAY));
+    $(".pill").hidden = onToday;
+  }
+  function monday(d) { const w = (d.getDay() + 6) % 7; return addDays(d, -w); }
+  function dayTasks(d) {
+    const top = T.filter(t => !t.parent && key(t.day) === key(d)).sort((a, b) => a.rank - b.rank);
+    const out = [];
+    for (const t of top) {
+      const subs = T.filter(s => s.parent === t.id).sort((a, b) => a.rank - b.rank);
+      const keepParent = subs.some(s => s.id === st.revealed);
+      if (t.ph === "done" && t.id !== st.revealed && !keepParent) continue;
+      out.push([t, 0]);
+      for (const s of subs) if (s.ph !== "done" || s.id === st.revealed) out.push([s, 1]);
+    }
+    return out;
+  }
+  function rowHtml([t, depth]) {
+    return `<div class="row ${depth ? "sub" : ""} ${t.ph === "done" ? "done" : ""} ${t.id === st.revealed ? "revealed" : ""} ${t.id === st.flash ? "flash" : ""}" data-id="${t.id}"><span class="fl"></span>${chk(t)}<span class="ttl">${esc(t.title)}</span>${depth ? "" : `<span class="dot p${t.pr}"></span>`}</div>`;
+  }
+  function renderList() {
+    renderHeader();
+    if (st.mode === "day") {
+      const rs = dayTasks(st.day);
+      $(".counts .c").textContent = `${rs.filter(r => r[0].ph !== "done").length} open`;
+      list.innerHTML = `<div class="card">${rs.length ? rs.map(rowHtml).join("") : `<div class="empty">Nothing planned</div>`}</div>`;
+    } else {
+      const m = monday(st.day); let h = "", open = 0;
+      for (let i = 0; i < 7; i++) { const d = addDays(m, i); const rs = dayTasks(d); open += rs.filter(r => r[0].ph !== "done").length;
+        h += `<div class="wsec" data-day="${key(d)}"><h3>${WD[d.getDay()]} ${d.getDate()}${diff(d, TODAY) === 0 ? ' <span class="tp">Today</span>' : ""}</h3><div class="card">${rs.length ? rs.map(rowHtml).join("") : `<div class="empty">—</div>`}</div></div>`; }
+      $(".counts .c").textContent = `${open} open this week`;
+      list.innerHTML = h;
+    }
+  }
+  // ---- search overlay ----
+  function sovShell() {
+    const field = `<div class="${k === "C" ? "cfield" : "sfield"}">
+        ${k !== "B" ? `<button class="ib sclose" aria-label="Close search">${G.back}</button>` : ""}
+        <label class="in">${G.search}<input id="q-${k}" type="search" placeholder="Search tasks" autocomplete="off" enterkeyhint="search"></label>
+        <button class="ib clr" aria-label="Clear" hidden>${G.x}</button></div>`;
+    if (k === "B") sov.innerHTML = `${field}<div class="sres"></div><div class="shead"><span class="scount"></span><button class="ib sclose" aria-label="Close search">${G.x}</button></div>`;
+    else if (k === "C") sov.innerHTML = `<div class="status"><span>9:41</span><span>▴ ▮</span></div><div class="hdr" style="padding-bottom:0"><div class="ctx"><span class="t" style="color:var(--fg);font-weight:600">Search</span></div></div>${field}<div class="sres"></div>`;
+    else sov.innerHTML = `<div class="status"><span>9:41</span><span>▴ ▮</span></div>${field}<div class="sres"></div>`;
+    const inp = sov.querySelector("input");
+    inp.addEventListener("input", () => setQuery(inp.value));
+    inp.addEventListener("focus", () => kbd.classList.add("on"));
+    inp.addEventListener("keydown", e => { if (e.key === "Escape") closeSearch(); });
+    sov.querySelector(".clr").addEventListener("click", () => { setQuery(""); inp.focus(); });
+    sov.querySelectorAll(".sclose").forEach(b => b.addEventListener("click", closeSearch));
+    sov.addEventListener("click", e => {
+      const r = e.target.closest(".rrow"); if (r) choose(r.dataset.id);
+      if (e.target.closest(".more")) { st.pages++; renderResults(); }
+    });
+  }
+  sovShell();
+  function renderResults() {
+    const inp = sov.querySelector("input"); if (inp.value !== st.query) inp.value = st.query;
+    sov.querySelector(".clr").hidden = !st.query;
+    const res = sov.querySelector(".sres"), cnt = sov.querySelector(".shead .scount");
+    const q = st.query.trim();
+    let html = "", count = "";
+    if (!q) html = `<div class="shint">${G.search}Find any task by words in its title or notes, on any day.</div>`;
+    else {
+      const { hits, total, next } = search(st.query, 0, 50 * st.pages);
+      if (!total) html = `<div class="shint">No tasks match “${esc(q)}”</div>`;
+      else {
+        count = `${total} result${total === 1 ? "" : "s"}`;
+        let firstDone = true, body = "";
+        for (const h of hits) {
+          const t = h.t;
+          if (t.ph === "done" && firstDone) { firstDone = false; body += `</div><div class="sec">Done</div><div class="card">`; }
+          body += `<div class="rrow ${t.ph === "done" ? "done" : ""}" data-id="${t.id}">${chk(t)}<div class="body"><div class="rt">${hl(t.title, q)}</div>
+            ${h.parent || t.ph !== "todo" ? `<div class="meta">${t.ph !== "todo" ? `<span>${PHASE[t.ph]}</span>` : ""}${h.parent && t.ph !== "todo" ? "·" : ""}${h.parent ? `<span class="par">in ${esc(h.parent)}</span>` : ""}</div>` : ""}
+            ${h.ex ? `<div class="ex">${hl(h.ex, q)}</div>` : ""}</div>
+            <div class="side"><span>${dayLabel(t.day, true)}</span><span class="dot p${t.pr}"></span></div></div>`;
+        }
+        html = (k === "B" ? "" : `<div class="scount">${count}</div>`) + `<div class="card">${body}</div>` + (next != null ? `<button class="more">Show more</button>` : "");
+      }
+    }
+    res.innerHTML = html; if (cnt) cnt.textContent = count || (q ? "" : "Search");
+  }
+  function setQuery(q) { st.query = q; st.pages = 1; renderResults(); }
+  function openSearch() {
+    st.open = true; sov.hidden = false; renderResults();
+    const inp = sov.querySelector("input"); inp.focus({ preventScroll: true }); kbd.classList.add("on");
+  }
+  function closeSearch() { st.open = false; sov.hidden = true; kbd.classList.remove("on"); }
+  let toastT;
+  function toast(msg) { let t = scr.querySelector(".toast"); if (!t) { t = document.createElement("div"); t.className = "toast"; scr.appendChild(t); } t.textContent = msg; clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 1800); }
+  function choose(tid) {
+    const t = byId[tid]; if (!t) { toast("Task no longer exists"); return; }
+    closeSearch(); st.day = t.day; st.revealed = tid; st.flash = tid; renderList();
+    const el = list.querySelector(`[data-id="${tid}"]`);
+    if (el) { const top = el.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop - list.clientHeight / 3; list.scrollTop = Math.max(0, top); }
+    setTimeout(() => { if (st.flash === tid) { st.flash = null; const e = list.querySelector(".flash"); if (e) e.classList.remove("flash"); } }, 1300);
+  }
+  // ---- header + list interactions ----
+  scr.querySelectorAll(".vs button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.m)));
+  function setMode(m) { st.mode = m; st.revealed = null; renderList(); }
+  const step = n => { st.day = addDays(st.day, st.mode === "day" ? n : 7 * n); st.revealed = null; renderList(); };
+  $(".prev").addEventListener("click", () => step(-1)); $(".nextb").addEventListener("click", () => step(1));
+  $(".pill").addEventListener("click", () => { st.day = TODAY; st.revealed = null; renderList(); });
+  scr.querySelectorAll(".sopen").forEach(b => b.addEventListener("click", openSearch));
+  list.addEventListener("click", e => { const r = e.target.closest(".row"); if (r) toast(`Opens “${byId[r.dataset.id].title}” details`); });
+  // option C: pull gesture
+  const band = $(".pullband");
+  if (k === "C") {
+    let y0 = null, pulled = 0;
+    const start = y => { if (list.scrollTop > 0) return; y0 = y; pulled = 0; };
+    const move = y => { if (y0 == null) return; pulled = Math.max(0, Math.min(120, (y - y0) * .6)); band.style.height = pulled + "px"; list.style.transform = `translateY(${pulled}px)`; band.classList.toggle("armed", pulled >= 72); band.querySelector(".pbt").textContent = pulled >= 72 ? "Release to search" : "Pull to search"; };
+    const end = () => { if (y0 == null) return; const go = pulled >= 72; y0 = null; band.style.height = "0"; list.style.transform = ""; band.classList.remove("armed"); if (go) openSearch(); };
+    list.addEventListener("pointerdown", e => start(e.clientY));
+    window.addEventListener("pointermove", e => move(e.clientY));
+    window.addEventListener("pointerup", end);
+    st.pull = async (finger) => { // synthetic pull, with a visible finger
+      const r = list.getBoundingClientRect(); list.scrollTop = 0; start(r.top + 40); finger.show(phone, r.left + r.width / 2, r.top + 40);
+      for (let i = 0; i <= 20; i++) { move(r.top + 40 + i * 7); finger.move(r.left + r.width / 2, r.top + 40 + i * 7); await sleep(16); }
+      await sleep(250); end(); finger.hide();
+    };
+  }
+  renderList();
+  return { st, phone, scr, openSearch, closeSearch, setQuery, choose, setMode, renderResults,
+    more() { if (st.open) { st.pages++; renderResults(); } },
+    resultId(n) { const r = sov.querySelectorAll(".rrow")[n]; return r && r.dataset.id; },
+    rowEl(n) { return sov.querySelectorAll(".rrow")[n]; }, opener() { return scr.querySelector(".sopen"); } };
+}
+
+// ---- play controls: run on every option at once, with a finger dot ----
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function mkFinger() {
+  const f = document.createElement("div"); f.className = "finger"; f.style.opacity = 0; document.body.appendChild(f);
+  return { show(_, x, y) { f.style.left = x + scrollX + "px"; f.style.top = y + scrollY + "px"; f.style.opacity = 1; }, move(x, y) { f.style.left = x + scrollX + "px"; f.style.top = y + scrollY + "px"; }, hide() { f.style.opacity = 0; } };
+}
+const fingers = phones.map(mkFinger);
+fingers.forEach(f => {}); document.querySelectorAll(".finger").forEach(f => f.style.position = "absolute");
+async function tapEl(i, el) { if (!el) return; const r = el.getBoundingClientRect(); fingers[i].show(null, r.left + r.width / 2, r.top + r.height / 2); await sleep(380); fingers[i].hide(); }
+async function playOpen() {
+  await Promise.all(phones.map(async (p, i) => {
+    if (p.st.open) return;
+    if (p.st.k === "C") return p.st.pull(fingers[i]);
+    await tapEl(i, p.opener()); p.openSearch();
+  }));
+}
+async function playType(word) {
+  await playOpen(); phones.forEach(p => p.setQuery(""));
+  for (const c of word) { phones.forEach(p => p.setQuery(p.st.query + c)); await sleep(90); }
+}
+document.getElementById("p-open").onclick = playOpen;
+document.getElementById("p-type").onclick = () => playType("dentist");
+document.getElementById("p-tap").onclick = async () => {
+  if (!phones[0].st.open || !phones[0].st.query) await playType("dentist");
+  await Promise.all(phones.map(async (p, i) => { const el = p.rowEl(1); await tapEl(i, el); const id = p.resultId(1); if (id) p.choose(id); }));
+};
+document.getElementById("p-done").onclick = async () => {
+  await playType("pay rent");
+  await Promise.all(phones.map(async (p, i) => { const el = p.rowEl(0); await tapEl(i, el); const id = p.resultId(0); if (id) p.choose(id); }));
+};
+document.getElementById("p-more").onclick = async () => {
+  await playType("item"); await sleep(250);
+  for (let n = 0; n < 2; n++) { phones.forEach(p => p.more()); await sleep(400); }
+};
+document.getElementById("p-back").onclick = () => phones.forEach(p => p.closeSearch());
+const vday = document.getElementById("v-day"), vweek = document.getElementById("v-week");
+function setAll(m) { phones.forEach(p => p.setMode(m)); vday.setAttribute("aria-pressed", m === "day"); vweek.setAttribute("aria-pressed", m === "week"); }
+vday.onclick = () => setAll("day"); vweek.onclick = () => setAll("week");
+document.querySelectorAll("[data-th]").forEach(b => b.onclick = () => {
+  const v = b.dataset.th; if (v === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = v;
+  document.querySelectorAll("[data-th]").forEach(x => x.setAttribute("aria-pressed", x === b));
+});
+const rm = document.getElementById("rm");
+rm.onclick = () => { const on = rm.getAttribute("aria-pressed") !== "true"; rm.setAttribute("aria-pressed", on); document.documentElement.classList.toggle("rm", on); };
+})();
+</script>
