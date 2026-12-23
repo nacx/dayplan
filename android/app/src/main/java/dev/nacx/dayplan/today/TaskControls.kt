@@ -14,6 +14,15 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,9 +42,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -207,35 +213,71 @@ internal fun NoteField(status: Status, current: String, onSet: (String) -> Unit)
     }
 }
 
-/** None, Low, Medium, High as a segmented control, the current one selected. */
+/**
+ * None, Low, Medium, High as a scale of four dots across the card (android-ui-tweaks P-C), each with
+ * its label under it and the current one selected. Every label stays one line: when one full word
+ * doesn't fit its cell (a large font or display size), the scale shows the short forms; TalkBack
+ * always reads the full name.
+ */
 @Composable
 internal fun PriorityChoice(current: Priority, onPriority: (Priority) -> Unit) {
     val all = Priority.entries
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(fontSize = PRIORITY_LABEL_SIZE, fontWeight = FontWeight.Medium)
+    // A cell's label width, from the window (the detail's page and card insets are fixed).
+    val window = LocalWindowInfo.current.containerSize.width
+    val insets = PAGE_INSET * 2 + PRIORITY_INSET * 2 + PRIORITY_LABEL_PAD * 8
+    val cellPx = (window - with(density) { insets.toPx() }) / 4f
+    val names = all.map { stringResource(priorityName(it)) }
+    val shorts = all.map { stringResource(priorityShort(it)) }
+    val full = labelsFit(names.map { measurer.measure(it, style).size.width.toFloat() }, cellPx)
+    val accent = MaterialTheme.colorScheme.primary
+    Row(Modifier.fillMaxWidth().padding(horizontal = PRIORITY_INSET).selectableGroup()) {
         all.forEachIndexed { i, p ->
-            SegmentedButton(
-                selected = current == p,
-                onClick = { onPriority(p) },
-                shape = SegmentedButtonDefaults.itemShape(i, all.size),
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                    activeContentColor = MaterialTheme.colorScheme.onSurface,
-                    activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    inactiveContainerColor = MaterialTheme.colorScheme.surface,
-                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
-                icon = {},
-                modifier = Modifier.testTag(TodayTags.sheetPriority(p)),
+            val selected = current == p
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 56.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) accent.copy(alpha = 0.10f) else Color.Transparent)
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onPriority(p) })
+                    .semantics { contentDescription = names[i] }
+                    .testTag(TodayTags.sheetPriority(p))
+                    .padding(horizontal = PRIORITY_LABEL_PAD, vertical = 8.dp),
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PriorityDot(p)
-                    Text(stringResource(priorityName(p)), fontSize = 13.sp)
-                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .then(if (selected) Modifier.border(1.5.dp, accent, CircleShape) else Modifier),
+                ) { PriorityDot(p, 12.dp) }
+                Text(
+                    text = if (full) names[i] else shorts[i],
+                    style = style,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    // The whole cell: its text layout reports its true width (a narrower box would read as overflow).
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
 }
+
+/** The priority scale's inset inside its card, and each label's side padding inside its cell. */
+private val PRIORITY_INSET = 4.dp
+private val PRIORITY_LABEL_PAD = 2.dp
+
+/** The task detail page's side padding (TaskDetail's scrolling column). */
+private val PAGE_INSET = 16.dp
+
+/** The priority labels' size. */
+private val PRIORITY_LABEL_SIZE = 13.sp
 
 /** The most characters a status note takes (the core's limit). */
 internal const val MAX_NOTE = 200

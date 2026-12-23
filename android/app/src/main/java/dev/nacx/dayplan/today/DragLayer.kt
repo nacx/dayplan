@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -54,13 +53,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.invisibleToUser
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Row
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import android.animation.ValueAnimator
@@ -82,6 +76,54 @@ class DragState(private val listState: LazyListState) {
     var target by mutableStateOf<Pair<Drop, DropLine>?>(null)
         private set
 
+    /** Where the drawn gap's top is (px in the list), or null with no target. */
+    var gapTop by mutableStateOf<Int?>(null)
+        private set
+
+    /** The gap's slide; the rows read slide.shiftOf(key) inside graphicsLayer only. */
+    internal val slide = GapSlide()
+
+    /** One gap's height (px), set by the list like [inset]. */
+    var gapPx: Float
+        get() = slide.gapPx
+        set(v) {
+            slide.gapPx = v
+        }
+
+    /** How far the drawn gap's bottom stays above the finger (GAP_THUMB_CLEAR, px), set by the list like [inset]. */
+    var thumbClear = 0f
+
+    /** The shown items as the last reading saw them (the gap's placement and its slid set). */
+    private var gapItems: List<GapItem> = emptyList()
+
+    /** Whether a gap with its top at [top] shows in the viewport and ends above the thumb zone. */
+    private fun gapFits(top: Int): Boolean = top >= 0 && top + gapPx <= finger.y - thumbClear
+
+    /** Shows [got] with its gap at [spot]: the rows after it slide down (the lifted block's [blockKeys] included). */
+    private fun show(got: Pair<Drop, DropLine>, spot: GapSpot?, blockKeys: Set<Any>, order: List<Any>) {
+        target = got
+        gapTop = spot?.top
+        slide.retarget(if (spot == null) emptySet() else shiftedFor(spot, blockKeys, order))
+    }
+
+    /**
+     * The keys that slide for [spot], over the whole list's [order] (not only the shown items): the set
+     * stays the same while the gap does, so an autoscroll that brings new rows in doesn't restart the
+     * slide every frame. A gap before the first shown item slides that item and everything after it.
+     */
+    private fun shiftedFor(spot: GapSpot, blockKeys: Set<Any>, order: List<Any>): Set<Any> {
+        if (spot.after != null) return gapShift(order, spot.after, blockKeys)
+        val first = gapItems.firstOrNull { it.key !in blockKeys }?.key ?: return emptySet()
+        val i = order.indexOf(first)
+        return if (i < 0) emptySet() else order.subList(i, order.size).toSet()
+    }
+
+    /** Whether [day]'s heading shows and ends above the thumb zone (its tint marks the end of the day). */
+    private fun headingFits(day: LocalDate): Boolean {
+        val h = gapItems.firstOrNull { it.key == "h:$day" } ?: return false
+        return h.top >= 0 && h.top + h.size <= probe.y
+    }
+
     /** The left inset of the list's viewport in the gesture area (the card's margin), in px. */
     var inset = 0f
 
@@ -91,14 +133,13 @@ class DragState(private val listState: LazyListState) {
     /** Where the target is read: [readGap] above the finger. */
     val probe: Offset get() = finger - Offset(0f, readGap)
 
-    /** How far an insertion line's dot reaches below the line (px), for the "ends above the probe" check. */
-    var lineExtent = 0f
-
     /** A month cell is hovered (android-polish): the list shows no target meanwhile. */
     fun clearTarget() {
         target = null
         targetDay = null
         endOfDay = false
+        gapTop = null
+        slide.retarget(emptySet())
     }
 
     /** In Week (android-polish): the target is the end of [targetDay], shown on its heading. */
@@ -134,9 +175,7 @@ class DragState(private val listState: LazyListState) {
         lifted = Lifted(rowId, block, at.y - top)
         liftedDay = day
         finger = at
-        target = null
-        targetDay = null
-        endOfDay = false
+        clearTarget()
     }
 
     /**
@@ -178,6 +217,11 @@ class DragState(private val listState: LazyListState) {
             }
         }
         val lifted = l.block.map { weekRowKey(from, it) }.toSet()
+        gapItems = info.visibleItemsInfo.map { i ->
+            val id = weekRowId(i.key)
+            val sub = id != null && byDay[weekItemDay(i.key)]?.rows?.firstOrNull { it.id == id }?.depth == 1
+            GapItem(i.key, i.offset, i.size, sub)
+        }
         val p = probe
         val moved = task.copy(done = done || task.done)
         for (read in snapTargetAt(items, lifted, p.y, p.x - inset, info.viewportSize.width.toFloat())) {
@@ -193,16 +237,27 @@ class DragState(private val listState: LazyListState) {
                 weekDrop(rows, day, from, moved, null, null)
             } ?: continue
             val (drop, line) = got
-            // The end of a day shows on its heading; any other line must end above the probe.
-            val shown = if (end) fits("h:$day", LineEdge.BOTTOM, p.y, 0f) else fits(line.rowId, line.edge, p.y, lineExtent)
-            if (!shown) continue
+            // The gap opens where the task will be: the end of a day under its last row (or heading).
+            val spot = if (end) endOfDaySpot(day, lifted) else gapSpot(gapItems, lifted, line.rowId, line.edge)
+            // The end of a day always shows on its heading's tint (read above the probe), so it stays
+            // a target; its gap opens only where it clears the thumb (a busy day's end is further down).
+            val gap = spot?.takeIf { gapFits(it.top) }
+            if (gap == null && !end) continue
+            if (end && !headingFits(day)) continue
             if (day == from && dropInPlace(rows, task.id, drop)) continue
-            target = got
+            show(got, gap, lifted, weekKeys(sections))
             targetDay = day
             endOfDay = end
             return
         }
         clearTarget()
+    }
+
+    /** Where the gap opens for the end of [day]: under its last shown row that isn't lifted, or under its heading. */
+    private fun endOfDaySpot(day: LocalDate, lifted: Set<Any>): GapSpot? {
+        val i = gapItems.indexOfFirst { it.key == "h:$day" }
+        if (i < 0) return null
+        return gapAfterRun(gapItems, lifted, i) { weekRowId(it.key) != null && weekItemDay(it.key) == day }
     }
 
     /** The finger moved to [at]: reads the row edge under it into a drop point (null: nothing lands there). */
@@ -226,37 +281,31 @@ class DragState(private val listState: LazyListState) {
             SnapItem(id, item.offset, item.size, nestZone = d == 0)
         }
         val task = dropRows.firstOrNull { it.id == l.taskId }
+        gapItems = info.visibleItemsInfo.map { GapItem(it.key, it.offset, it.size, depth[it.key] == 1) }
+        val block = l.block.toSet<Any>()
         val p = probe
         for (read in snapTargetAt(items, l.block, p.y, p.x - inset, info.viewportSize.width.toFloat())) {
             if (read !is SnapRead.RowEdge) continue
             val got = dragDrop(dropRows, l.taskId, read.rowId, read.edge) { parent -> task != null && mayNest(task, dropRows.firstOrNull { it.id == parent }) } ?: continue
-            if (!fits(got.second.rowId, got.second.edge, p.y, lineExtent)) continue
+            // The guard checks the gap where it is drawn, not the edge read (a nest under an expanded
+            // parent opens after its last subtask, which can sit under the thumb).
+            val spot = gapSpot(gapItems, block, got.second.rowId, got.second.edge) ?: continue
+            if (!gapFits(spot.top)) continue
             if (dropInPlace(dropRows, l.taskId, got.first)) continue
-            target = got
+            show(got, spot, block, rows.map { it.id } + "omitted")
             return
         }
-        target = null
-    }
-
-    /**
-     * Whether the indicator drawn for [rowId]'s [edge] shows in the viewport and ends at or above
-     * [probeY] ([extent]: how far the line's dot reaches below it): the snap rule's guard against a
-     * drop line dragDrop moves elsewhere (AFTER a block, a first subtask's TOP).
-     */
-    private fun fits(rowId: String, edge: LineEdge, probeY: Float, extent: Float): Boolean {
-        val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == rowId } ?: return false
-        val y = if (edge == LineEdge.TOP) item.offset else item.offset + item.size
-        return y >= 0 && y + extent <= probeY
+        clearTarget()
     }
 
     /** Ends the drag: the drop point to send, or null for no change. */
     fun release(): Drop? {
         val drop = target?.first
+        clearTarget()
+        // The drop lays the rows out anew: they don't slide back from the gap.
+        slide.clear()
         lifted = null
-        target = null
         liftedDay = null
-        targetDay = null
-        endOfDay = false
         return drop
     }
 
@@ -327,61 +376,30 @@ fun DragLayer(
     val info = listState.layoutInfo
     val viewportWidth = info.viewportSize.width
     Box(modifier) {
-        // Where the indicator starts (its top), for the card to stay above it.
+        // Where the indicator starts (its top), for the chip to stay above it.
         var indicatorTop: Int? = null
         val target = drag.target
-        if (target != null && !drag.endOfDay) {
+        val gapTop = drag.gapTop
+        // The end of a day also tints its heading, which the chip stays above as well.
+        val headTop = if (target != null && drag.endOfDay) info.visibleItemsInfo.firstOrNull { it.key == "h:${drag.targetDay}" }?.offset else null
+        if (target != null && gapTop != null) {
             val (drop, line) = target
-            val item = info.visibleItemsInfo.firstOrNull { it.key == line.rowId }
-            if (item != null) {
-                if (line.edge == LineEdge.CHILD) {
-                    indicatorTop = item.offset
-                    // The nest target: tinted, with "→ Subtask of …" inside it, on its right.
-                    Box(
-                        Modifier
-                            .offset { IntOffset(drag.inset.roundToInt(), item.offset) }
-                            .size(with(density) { viewportWidth.toDp() }, with(density) { item.size.toDp() })
-                            .background(accent.copy(alpha = 0.10f)),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.subtask_of, titleOf(line.rowId).orEmpty()),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .padding(end = 10.dp)
-                                .widthIn(max = with(density) { (viewportWidth / 2).toDp() })
-                                .background(accent, RoundedCornerShape(9.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                .testTag(TodayTags.DROP_CHIP),
-                        )
-                    }
-                } else {
-                    val y = if (line.edge == LineEdge.TOP) item.offset else item.offset + item.size
-                    indicatorTop = y - with(density) { LINE_DOT_REACH.roundToPx() }
-                    // Indented for a gap in a subtask list.
-                    val indent = with(density) { (if (!drop.parent.isNullOrEmpty()) 42.dp else 10.dp).roundToPx() }
-                    val lineWidth = viewportWidth - indent - with(density) { 10.dp.roundToPx() }
-                    Box(
-                        Modifier
-                            .offset { IntOffset(drag.inset.roundToInt() + indent, y - with(density) { 1.dp.roundToPx() }) }
-                            .size(with(density) { lineWidth.toDp() }, 2.dp)
-                            .background(accent, RoundedCornerShape(1.dp))
-                            .testTag(TodayTags.DROP_LINE),
-                    )
-                    Box(
-                        Modifier
-                            .offset { IntOffset(drag.inset.roundToInt() + indent - with(density) { 4.dp.roundToPx() }, y - with(density) { 4.dp.roundToPx() }) }
-                            .size(8.dp)
-                            .background(accent, CircleShape),
-                    )
-                }
-            }
-        } else if (target != null) {
-            // The end of a day (Week): shown on its heading, which the card stays above.
-            indicatorTop = info.visibleItemsInfo.firstOrNull { it.key == "h:${drag.targetDay}" }?.offset
+            indicatorTop = headTop?.let { minOf(it, gapTop) } ?: gapTop
+            // The landing gap (android-ui-tweaks D-C): where the task will be, the rows after it slid
+            // down; indented in a subtask list, and labelled for a nest.
+            val nest = line.edge == LineEdge.CHILD
+            val indent = if (nest || !drop.parent.isNullOrEmpty()) GAP_INDENT else 0.dp
+            val label = if (nest) stringResource(R.string.subtask_of, titleOf(line.rowId).orEmpty()) else null
+            LandingGap(
+                label = label,
+                indent = indent,
+                modifier = Modifier
+                    .offset { IntOffset(drag.inset.roundToInt(), gapTop) }
+                    .size(with(density) { viewportWidth.toDp() }, GAP_HEIGHT),
+            )
+        } else if (target != null && drag.endOfDay) {
+            // The end of a busy day (Week): shown on its heading's tint, which the chip stays above.
+            indicatorTop = headTop
         }
         // The lifted task as a compact card: its title on one line, and how many subtasks move with it.
         val task = rows.firstOrNull { it.id == l.taskId }
@@ -394,50 +412,25 @@ fun DragLayer(
         val clear = with(density) { CARD_CLEAR.toPx() }
         val flip = with(density) { CARD_FLIP.toPx() }
         val margin = with(density) { 8.dp.roundToPx() }
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            shadowElevation = 8.dp,
-            color = MaterialTheme.colorScheme.surface,
+        LiftedChip(
+            title = task?.title.orEmpty(),
+            subtasks = subtasks,
             modifier = Modifier
                 .offset {
                     var bottom = drag.finger.y - above
                     indicatorTop?.let { bottom = minOf(bottom, it - clear) }
                     var top = bottom - cardHeight
-                    if (belowFinger || top < 0f) top = drag.finger.y + flip
-                    // From the row it was lifted from to its place, over CARD_GLIDE_MS.
+                    val flipped = belowFinger || top < 0f
+                    if (flipped) top = drag.finger.y + flip
+                    // From the row it was lifted from to its place, over CARD_GLIDE_MS; while gliding it
+                    // already stays above the indicator, so it never covers it, not even for a frame.
                     val from = drag.finger.y - l.grabDy
-                    IntOffset(drag.inset.roundToInt() + margin, (from + (top - from) * glide.value).roundToInt())
+                    var y = from + (top - from) * glide.value
+                    if (!flipped) indicatorTop?.let { y = minOf(y, it - clear - cardHeight) }
+                    IntOffset(drag.inset.roundToInt() + margin, y.roundToInt())
                 }
-                .width(with(density) { (viewportWidth - 2 * margin).coerceAtLeast(0).toDp() })
-                .alpha(0.92f)
-                .onSizeChanged { cardHeight = it.height }
-                .testTag(TodayTags.DRAG_FLOAT)
-                // A picture of the task: TalkBack reads the rows themselves (tests read its texts).
-                .semantics { invisibleToUser() },
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 52.dp).padding(start = 14.dp, end = 10.dp)) {
-                Text(
-                    text = task?.title.orEmpty(),
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (subtasks > 0) {
-                    Text(
-                        text = pluralStringResource(R.plurals.subtasks_moving, subtasks, subtasks),
-                        fontSize = 12.sp,
-                        color = accent,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                            .testTag(TodayTags.DRAG_CARD_MORE),
-                    )
-                }
-            }
-        }
+                .widthIn(max = with(density) { ((viewportWidth - 2 * margin) * CHIP_MAX_WIDTH).coerceAtLeast(0f).toDp() })
+                .onSizeChanged { cardHeight = it.height },
+        )
     }
 }

@@ -14,6 +14,12 @@
 
 package dev.nacx.dayplan.today
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.SideEffect
 import android.animation.ValueAnimator
@@ -103,6 +109,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -158,6 +165,8 @@ object TodayTags {
     const val DATE_BUTTON = "date-button"
     const val VIEW_DAY = "view-day"
     const val VIEW_WEEK = "view-week"
+    const val VIEW_SWITCH = "view-switch"
+    const val VIEW_THUMB = "view-thumb"
     const val DROP_LINE = "drop-line"
     const val DROP_CHIP = "drop-chip"
     const val DRAG_FLOAT = "drag-float"
@@ -165,6 +174,7 @@ object TodayTags {
     const val LANDING = "landing"
     const val DRAG_CARD_MORE = "drag-more"
     const val DROP_HEAD = "drop-head"
+    const val WEEK_TODAY_BADGE = "week-today-badge"
     const val SWIPE_DONE = "swipe-done"
     const val SWIPE_DELETE = "swipe-delete"
 
@@ -738,60 +748,73 @@ private fun DateRow(date: @Composable () -> Unit, controls: @Composable () -> Un
 }
 
 /**
- * The Day/Week switch (android-polish): two 48 dp segments with calendar-page glyphs (one filled
- * cell, a filled week row) in a hairline box; the selected one ringed in accent with an accent glyph.
- * Two selectable tabs for TalkBack ("Day view" / "Week view"); no animation, so nothing to snap.
+ * The Day/Week switch (android-ui-tweaks W-E): a sliding pill with the letters D and W, a raised
+ * thumb under the selected one. Two 48 dp selectable tabs for TalkBack ("Day view" / "Week view");
+ * the letters themselves aren't read. The thumb slides, or jumps when animations are off.
  */
 @Composable
 private fun ViewSwitch(week: Boolean, onShow: (ViewMode) -> Unit) {
-    val box = MaterialTheme.colorScheme.outlineVariant
-    Row(
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    val animate = ValueAnimator.areAnimatorsEnabled()
+    val thumbX by animateDpAsState(if (week) SWITCH_SEGMENT else 0.dp, if (animate) tween(SWITCH_SLIDE_MS) else snap(), label = "view-thumb")
+    Box(
         modifier = Modifier
             .selectableGroup()
+            .testTag(TodayTags.VIEW_SWITCH)
             .drawBehind {
-                val inset = Offset(2.dp.toPx(), 7.dp.toPx())
+                val inset = Offset(SWITCH_INSET_X.toPx(), (size.height - SWITCH_TRACK.toPx()) / 2)
                 drawRoundRect(
-                    color = box,
+                    color = track,
                     topLeft = inset,
-                    size = Size(size.width - 2 * inset.x, size.height - 2 * inset.y),
-                    cornerRadius = CornerRadius(10.dp.toPx()),
-                    style = Stroke(1.dp.toPx()),
+                    size = Size(size.width - 2 * inset.x, SWITCH_TRACK.toPx()),
+                    cornerRadius = CornerRadius(SWITCH_TRACK.toPx() / 2),
                 )
             },
     ) {
-        ViewSegment(Glyphs.DayView, stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) { onShow(ViewMode.DAY) }
-        ViewSegment(Glyphs.WeekView, stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) { onShow(ViewMode.WEEK) }
+        // The thumb: centred on its segment's letter in both states, and 2 dp inside the track's ends
+        // (6..42 dp for Day, 54..90 dp for Week in a 4..92 dp track).
+        Box(
+            Modifier
+                .offset { IntOffset((SWITCH_INSET_X + 2.dp + thumbX).roundToPx(), ((SWITCH_SEGMENT - SWITCH_TRACK) / 2 + 2.dp).roundToPx()) }
+                .size(SWITCH_SEGMENT - (SWITCH_INSET_X + 2.dp) * 2, SWITCH_TRACK - 4.dp)
+                .shadow(1.dp, CircleShape)
+                .background(MaterialTheme.colorScheme.surface, CircleShape)
+                .testTag(TodayTags.VIEW_THUMB),
+        )
+        Row {
+            ViewSegment(stringResource(R.string.view_day_letter), stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) { onShow(ViewMode.DAY) }
+            ViewSegment(stringResource(R.string.view_week_letter), stringResource(R.string.view_week_a11y), week, TodayTags.VIEW_WEEK) { onShow(ViewMode.WEEK) }
+        }
     }
 }
 
-/** One segment of [ViewSwitch]. */
+/** One segment of [ViewSwitch]: its letter, named [label] to TalkBack. */
 @Composable
-private fun ViewSegment(glyph: ImageVector, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
+private fun ViewSegment(letter: String, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(48.dp)
-            .drawBehind {
-                if (selected) {
-                    val inset = Offset(2.dp.toPx(), 7.dp.toPx())
-                    drawRoundRect(
-                        color = accent,
-                        topLeft = inset,
-                        size = Size(size.width - 2 * inset.x, size.height - 2 * inset.y),
-                        cornerRadius = CornerRadius(10.dp.toPx()),
-                        style = Stroke(1.5.dp.toPx()),
-                    )
-                }
-            }
-            .clip(RoundedCornerShape(10.dp))
+            .size(SWITCH_SEGMENT)
+            .clip(CircleShape)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag(tag),
     ) {
-        Icon(glyph, contentDescription = null, tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+        Text(
+            text = letter,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }
+
+/** The switch's segments (touch targets), its track's height and side inset, and the thumb's slide. */
+private val SWITCH_SEGMENT = 48.dp
+private val SWITCH_TRACK = 32.dp
+private val SWITCH_INSET_X = 4.dp
+private const val SWITCH_SLIDE_MS = 160
 
 /** The Today control (android-polish H-B): a 48 dp calendar-with-dot button, "Go to today". */
 @Composable
@@ -851,7 +874,8 @@ private fun TaskList(
     val density = LocalDensity.current
     drag.inset = with(density) { LIST_INSET.toPx() }
     drag.readGap = with(density) { READ_GAP.toPx() }
-    drag.lineExtent = with(density) { LINE_DOT_REACH.toPx() }
+    drag.gapPx = with(density) { GAP_HEIGHT.toPx() }
+    drag.thumbClear = with(density) { GAP_THUMB_CLEAR.toPx() }
     val gridSlack = with(density) { GRID_SLACK.toPx() }
     val haptics = LocalHapticFeedback.current
     val current by rememberUpdatedState(rows)
@@ -942,6 +966,8 @@ private fun TaskList(
             EditTiming.composed()
         }
     }
+    // The landing gap's slide (android-ui-tweaks D-C): each new gap slides the rows from where they are.
+    LaunchedEffect(drag) { drag.slide.follow() }
     val lifted = drag.lifted
     // Autoscroll while the finger is near the list's top or bottom edge.
     LaunchedEffect(lifted?.taskId) {
@@ -964,27 +990,31 @@ private fun TaskList(
                 .background(MaterialTheme.colorScheme.surface),
         ) {
             itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
-                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                 val swiping = swipe.rowId == row.id
-                Box {
-                    if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
-                    TaskRow(
-                        row, onToggleCollapsed, actions, onOpen,
-                        flash = row.id == flashing,
-                        dimmed = lifted != null && row.id in lifted.block,
-                        moves = { rowMoves(dropRows, row.id, day) },
-                        titleOf = { id -> titles[id] },
-                        modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
-                    )
+                // The divider slides with its row (one placeable per item root child: a divider left
+                // outside would stay put and cross the slid row above it).
+                Column(Modifier.gapSlid(drag.slide, row.id)) {
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                    Box {
+                        if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
+                        TaskRow(
+                            row, onToggleCollapsed, actions, onOpen,
+                            flash = row.id == flashing,
+                            dimmed = lifted != null && row.id in lifted.block,
+                            moves = { rowMoves(dropRows, row.id, day) },
+                            titleOf = { id -> titles[id] },
+                            modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
+                        )
+                    }
                 }
             }
             if (omitted > 0) {
                 item(key = "omitted") {
                     Text(
+                        modifier = Modifier.gapSlid(drag.slide, "omitted").padding(horizontal = 14.dp, vertical = 14.dp),
                         text = pluralStringResource(R.plurals.more_tasks, omitted, omitted),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                     )
                 }
             }
@@ -1235,9 +1265,9 @@ internal fun StatusCheck(status: Status) {
 }
 
 @Composable
-internal fun PriorityDot(priority: Priority) {
+internal fun PriorityDot(priority: Priority, size: Dp = 9.dp) {
     val extras = MaterialTheme.extras
-    val dot = Modifier.size(9.dp)
+    val dot = Modifier.size(size)
     when (priority) {
         Priority.NONE -> Box(dot.border(1.5.dp, extras.faint.copy(alpha = 0.55f), CircleShape))
         Priority.LOW -> Box(dot.clip(CircleShape).background(extras.priorityLow))
@@ -1340,30 +1370,8 @@ internal val LIST_INSET = 12.dp
 internal val AUTOSCROLL_EDGE = 48.dp
 internal val AUTOSCROLL_MAX = 14.dp
 
-/**
- * The drag's landing (android-polish D-A): the target is read this far above the finger, so its
- * indicator (line and dot included) ends above the 48 dp thumb zone with ≥ 4 dp to spare.
- */
-internal val READ_GAP = 32.dp
-
-/** The lifted card's bottom sits this far above the finger, and this far above the indicator's top. */
-internal val CARD_ABOVE = 40.dp
-internal val CARD_CLEAR = 6.dp
-
-/** Where the card goes when there's no room above: this far below the finger. */
-internal val CARD_FLIP = 30.dp
-
-/** How long the card glides from the row to its place above the finger. */
-internal const val CARD_GLIDE_MS = 140
-
 /** How far below the month grid the probe still reads a cell. */
 internal val GRID_SLACK = 24.dp
-
-/** How far the insertion line's dot reaches below the line (its 8 dp dot is centred on it). */
-internal val LINE_DOT_REACH = 4.dp
-
-/** A lifted block's rows in the list (option B: the source dims while its copy floats). */
-private const val DIMMED_ALPHA = 0.35f
 
 /** A day change slides the list this far (dp) and back (option A). */
 private const val SLIDE_DP = 48

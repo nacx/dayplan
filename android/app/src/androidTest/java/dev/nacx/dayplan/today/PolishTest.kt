@@ -399,10 +399,15 @@ class PolishTest {
         return Offset(x, r.top + r.height * 0.8f)
     }
 
-    /** Fails unless the insertion line is shown at [y] (within 4 dp). */
-    private fun assertLineAt(where: String, y: Float) {
-        val line = compose.lineBounds() ?: throw AssertionError("$where: no insertion line: \"${compose.screenText()}\"")
-        assertTrue("$where: the line (y ${line.center.y}) isn't at y $y", abs(line.center.y - y) <= compose.px(4.dp))
+    /**
+     * Fails unless the landing gap opens at the edge [y] (within 4 dp; android-ui-tweaks D-C replaced the
+     * line). [y] is read from the rows as they show now, and the row below the gap has slid down by it,
+     * so the gap's bottom sits on that row's top; with nothing below ([slid] false) its top is at [y].
+     */
+    private fun assertLineAt(where: String, y: Float, slid: Boolean = true) {
+        val line = compose.lineBounds() ?: throw AssertionError("$where: no landing gap: \"${compose.screenText()}\"")
+        val at = if (slid) line.bottom else line.top
+        assertTrue("$where: the gap (${line.top}..${line.bottom}) isn't at y $y", abs(at - y) <= compose.px(4.dp))
     }
 
     /**
@@ -474,8 +479,6 @@ class PolishTest {
                 }
                 val ra = compose.rowBounds("Alpha", known)
                 val rb = compose.rowBounds("Bravo", known)
-                val tintArea = Rect(ra.left + ra.width * 0.05f, ra.top + 2f, ra.left + ra.width * 0.4f, ra.bottom - 2f)
-                val untinted = compose.meanColor(tintArea)
                 // B's own (lifted) space on its right part: the nest zone of the row above it, A.
                 val zone = compose.fingerFor(Offset(rb.left + rb.width * 0.85f, rb.top + rb.height * 0.3f))
                 val gap = compose.fingerFor(Offset(ra.left + ra.width * 0.3f, ra.top + ra.height * 0.8f))
@@ -485,7 +488,10 @@ class PolishTest {
                     hold(60)
                     val hint = compose.hintBounds() ?: throw AssertionError("$mode: no nest hint over Alpha's zone: \"${compose.screenText()}\"")
                     assertTrue("$mode: the hint doesn't name Alpha", compose.onAllNodes(androidx.compose.ui.test.hasText("Subtask of Alpha", substring = true), useUnmergedTree = true).fetchSemanticsNodes().any { it.boundsInRoot == hint })
-                    assertTrue("$mode: Alpha's row isn't tinted", colorDistance(untinted, compose.meanColor(tintArea)) > 4f)
+                    // android-ui-tweaks D-C: the nest shows as an indented, labelled gap under Alpha (no row tint).
+                    val gapBox = compose.lineBounds() ?: throw AssertionError("$mode: no landing gap for the nest")
+                    assertTrue("$mode: the hint $hint isn't inside the gap $gapBox", gapBox.contains(hint.center))
+                    assertTrue("$mode: the nest gap $gapBox isn't under Alpha ${ra}", gapBox.top >= ra.bottom - 2f)
                     moveTo(gap, 12)
                     hold(20)
                     assertNull("$mode: the hint still shows over a gap", compose.hintBounds())
@@ -532,13 +538,20 @@ class PolishTest {
                     assertLineAt("$where: the gap between P and Q", compose.rowBounds("Quebec", known).top)
                     if (endOfFriday) {
                         reach("Foxtrot", known)
-                        val f = compose.rowBounds("Foxtrot", known)
+                        // The target is read from the rows' laid-out places: an open gap above Foxtrot has
+                        // slid it down on screen by its height (android-ui-tweaks D-C).
+                        val shown = compose.rowBounds("Foxtrot", known)
+                        val slid = compose.lineBounds()?.takeIf { it.bottom <= shown.top + 1f }?.height ?: 0f
+                        val f = shown.translate(0f, -slid)
                         moveTo(compose.fingerFor(Offset(x, f.top + f.height * 0.25f)), 20)
                         hold(30)
                         val head = compose.dropHeadBounds() ?: throw AssertionError("$where: no end-of-day indicator on Friday's heading: \"${compose.screenText()}\"")
                         val friday = compose.heading(fri)?.boundsInRoot ?: throw AssertionError("$where: Friday's heading isn't on screen")
                         assertTrue("$where: the end indicator $head isn't on Friday's heading $friday", head.overlapsStrictly(friday))
-                        assertNull("$where: a line shows with the end of Friday", compose.lineBounds())
+                        // Its gap, when it clears the thumb, opens under Friday's last row (Foxtrot).
+                        compose.lineBounds()?.let { g ->
+                            assertTrue("$where: the end of Friday's gap $g isn't under Foxtrot $f", abs(g.top - f.bottom) <= compose.px(4.dp))
+                        }
                     }
                 }
                 if (endOfFriday) {
@@ -665,7 +678,7 @@ class PolishTest {
                 val last = compose.rowBounds("Row 40", titles)
                 moveTo(compose.fingerFor(Offset(x, last.bottom + compose.px(4.dp))), 12)
                 hold(30)
-                assertLineAt("Day, the last gap", compose.rowBounds("Row 40", titles).bottom)
+                assertLineAt("Day, the last gap", compose.rowBounds("Row 40", titles).bottom, slid = false)
             }
             waitOrder(today, titles.filter { it != moved } + moved)
 

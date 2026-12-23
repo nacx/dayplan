@@ -14,6 +14,8 @@
 
 package dev.nacx.dayplan.today
 
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -151,7 +153,8 @@ internal fun WeekAgenda(
     val drag = remember(listState) { DragState(listState) }
     drag.inset = with(density) { LIST_INSET.toPx() }
     drag.readGap = with(density) { READ_GAP.toPx() }
-    drag.lineExtent = with(density) { LINE_DOT_REACH.toPx() }
+    drag.gapPx = with(density) { GAP_HEIGHT.toPx() }
+    drag.thumbClear = with(density) { GAP_THUMB_CLEAR.toPx() }
     val gridSlack = with(density) { GRID_SLACK.toPx() }
     /** Publishes the drag's landing for the header (an equal value doesn't recompose it). */
     fun publishLanding() {
@@ -237,6 +240,8 @@ internal fun WeekAgenda(
             EditTiming.composed()
         }
     }
+    // The landing gap's slide (android-ui-tweaks D-C): each new gap slides the rows from where they are.
+    LaunchedEffect(drag) { drag.slide.follow() }
     val lifted = drag.lifted
     // Autoscroll while the finger is near the list's top or bottom edge: any day of the week can be reached.
     LaunchedEffect(lifted?.taskId) {
@@ -260,11 +265,13 @@ internal fun WeekAgenda(
             modifier = Modifier.testTag(TodayTags.LIST).padding(horizontal = LIST_INSET),
         ) {
             for (s in sections) {
-                item(key = "h:${s.day}", contentType = WeekItem.HEADING) { DayHeading(s, locale, drop = drag.endOfDay && drag.targetDay == s.day) }
+                item(key = "h:${s.day}", contentType = WeekItem.HEADING) {
+                    Box(Modifier.gapSlid(drag.slide, "h:${s.day}")) { DayHeading(s, locale, drop = drag.endOfDay && drag.targetDay == s.day) }
+                }
                 s.rows.forEachIndexed { i, row ->
                     item(key = weekRowKey(s.day, row.id), contentType = row.depth) {
                         val swiping = swipe.rowId == weekRowKey(s.day, row.id)
-                        Box(Modifier.cardPart(top = i == 0, bottom = false)) {
+                        Box(Modifier.gapSlid(drag.slide, weekRowKey(s.day, row.id)).cardPart(top = i == 0, bottom = false)) {
                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                             Box(Modifier.padding(top = if (i > 0) 1.dp else 0.dp)) {
                                 if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
@@ -283,6 +290,7 @@ internal fun WeekAgenda(
                     }
                 }
                 item(key = "a:${s.day}", contentType = WeekItem.ADD) {
+                    Box(Modifier.gapSlid(drag.slide, "a:${s.day}")) {
                     AddRow(
                         day = s.day,
                         short = s.day.dayOfWeek.getDisplayName(DateStyle.SHORT, locale),
@@ -292,6 +300,7 @@ internal fun WeekAgenda(
                         onClose = { if (adding == s.day.toString()) adding = null },
                         onAdd = { title -> currentActions.addTo(title, s.day) },
                     )
+                    }
                 }
             }
         }
@@ -353,12 +362,20 @@ private fun DayHeading(s: DaySection, locale: java.util.Locale, drop: Boolean = 
         )
         if (s.today) {
             Spacer(Modifier.width(8.dp))
+            // The Today pill (android-ui-tweaks T-11): fully rounded, with its own line height so it
+            // never makes today's heading taller than another day's.
             Text(
                 stringResource(R.string.today),
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
+                lineHeight = 14.sp,
+                style = LocalTextStyle.current.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)),
                 color = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.extras.pillFill)
+                    .testTag(TodayTags.WEEK_TODAY_BADGE)
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
             )
         }
         Spacer(Modifier.weight(1f))
