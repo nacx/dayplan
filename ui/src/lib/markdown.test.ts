@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { hasNotes, NOTES_TAGS, renderNotes, toggleTask } from "./markdown";
 import { linkTarget } from "./openurl";
@@ -340,56 +342,33 @@ describe("renderNotes timing", () => {
   });
 });
 
+/** The shared task-list cases (test/fixtures/notes.json, ADR 0045), read by the Go port too. */
+const notesFixture = JSON.parse(
+  readFileSync(resolve(process.cwd(), "../test/fixtures/notes.json"), "utf8"),
+) as {
+  toggle: { name: string; md: string; line: number; want: string }[];
+  lines: { name: string; md: string; lines: number[]; checked: boolean[] }[];
+};
+
 describe("toggleTask", () => {
-  const tests: { name: string; src: string; line: number; want: string }[] = [
-    { name: "ticks", src: "- [ ] a", line: 0, want: "- [x] a" },
-    { name: "unticks", src: "- [x] a", line: 0, want: "- [ ] a" },
-    { name: "unticks X", src: "- [X] a", line: 0, want: "- [ ] a" },
-    { name: "other markers", src: "* [ ] a\n+ [ ] b", line: 1, want: "* [ ] a\n+ [x] b" },
-    { name: "nested", src: "- [ ] a\n  - [ ] b", line: 1, want: "- [ ] a\n  - [x] b" },
-    { name: "tab indent", src: "- a\n\t- [x] b", line: 1, want: "- a\n\t- [ ] b" },
-    { name: "ordered 1)", src: "1) [ ] a\n2) [ ] b", line: 1, want: "1) [ ] a\n2) [x] b" },
-    { name: "ordered 1.", src: "10. [x] a", line: 0, want: "10. [ ] a" },
-    { name: "blockquote", src: "> - [ ] a", line: 0, want: "> - [x] a" },
-    { name: "nested blockquote", src: "> > 1. [ ] a", line: 0, want: "> > 1. [x] a" },
-    {
-      name: "duplicate lines flip only the given one",
-      src: "- [ ] a\n- [ ] a\n- [ ] a",
-      line: 1,
-      want: "- [ ] a\n- [x] a\n- [ ] a",
-    },
-    { name: "keeps CRLF", src: "x\r\n- [ ] a\r\ny", line: 1, want: "x\r\n- [x] a\r\ny" },
-    { name: "keeps CR", src: "x\r- [x] a\ry", line: 1, want: "x\r- [ ] a\ry" },
-    { name: "mixed newlines", src: "a\r\nb\n- [ ] c", line: 2, want: "a\r\nb\n- [x] c" },
-    { name: "only the box changes", src: "- [ ] [ ] a [x]", line: 0, want: "- [x] [ ] a [x]" },
-    { name: "out of range", src: "- [ ] a", line: 1, want: "- [ ] a" },
-    { name: "negative line", src: "- [ ] a", line: -1, want: "- [ ] a" },
-    { name: "fractional line", src: "- [ ] a\n- [ ] b", line: 0.5, want: "- [ ] a\n- [ ] b" },
-    { name: "not a task line", src: "- a\n- [ ] b", line: 0, want: "- a\n- [ ] b" },
-    { name: "plain text", src: "[ ] a", line: 0, want: "[ ] a" },
-    {
-      name: "reference definition",
-      src: "[x]: https://example.com",
-      line: 0,
-      want: "[x]: https://example.com",
-    },
-    { name: "no space after the marker", src: "-[ ] a", line: 0, want: "-[ ] a" },
-    { name: "empty notes", src: "", line: 0, want: "" },
-  ];
-  for (const tt of tests) {
+  for (const tt of notesFixture.toggle) {
     it(tt.name, () => {
-      expect(toggleTask(tt.src, tt.line)).toBe(tt.want);
+      expect(toggleTask(tt.md, tt.line)).toBe(tt.want);
     });
   }
 
-  it("flips the line a rendered checkbox carries", () => {
-    // The renderer's data-line and toggleTask agree, through blockquotes, nesting and CRLF.
-    const src = "intro\r\n\r\n> 1. [ ] a\r\n>    - [x] b\r\n\r\n- [ ] c";
-    const lines = [...renderNotes(src).querySelectorAll("input")].map((i) => +i.dataset.line!);
-    expect(lines).toEqual([2, 3, 5]);
-    const next = lines.reduce(toggleTask, src);
-    expect(next).toBe("intro\r\n\r\n> 1. [x] a\r\n>    - [ ] b\r\n\r\n- [x] c");
+  it("ignores a fractional line", () => {
+    expect(toggleTask("- [ ] a\n- [ ] b", 0.5)).toBe("- [ ] a\n- [ ] b");
   });
+
+  for (const tt of notesFixture.lines) {
+    it(`flips the line a rendered checkbox carries: ${tt.name}`, () => {
+      // The renderer's data-line and toggleTask agree, through blockquotes, nesting and CRLF.
+      const boxes = [...renderNotes(tt.md).querySelectorAll("input")];
+      expect(boxes.map((i) => +i.dataset.line!)).toEqual(tt.lines);
+      expect(boxes.map((i) => i.checked)).toEqual(tt.checked);
+    });
+  }
 });
 
 describe("hasNotes", () => {

@@ -32,7 +32,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.connectrpc.getOrThrow
 import dev.nacx.dayplan.context
@@ -86,22 +86,38 @@ fun ComposeTestRule.onRow(title: String, known: Collection<String>): SemanticsNo
     return onNode(SemanticsMatcher("the row \"$title\"") { it.id == id }, useUnmergedTree = true)
 }
 
-/** Opens the action sheet of [title] by a tap on its row (outside the check and the chevron), or a long-press. */
+/**
+ * Opens what the action sheet was, the task's detail (android-details: the detail replaced the
+ * sheet, its controls unchanged), by a tap on its row (outside the check and the chevron) or a
+ * long-press, with its status list unfolded as the sheet showed it.
+ */
 fun ComposeTestRule.openSheet(title: String, known: Collection<String>, longPress: Boolean = false) {
     val r = onRow(title, known)
     if (longPress) r.performTouchInput { longClick() } else r.performClick()
-    waitFor("the sheet of \"$title\" open") { sheetShown() }
+    waitFor("the detail of \"$title\" open") { sheetShown() }
+    unfoldStatuses()
 }
 
-/** Whether the action sheet shows. */
-fun ComposeTestRule.sheetShown(): Boolean = hasTag(TodayTags.SHEET)
+/** Unfolds the detail's status list (its chip) unless it shows. */
+fun ComposeTestRule.unfoldStatuses() {
+    if (Status.entries.none { hasTag(TodayTags.sheetStatus(it)) }) onNodeWithTagUnmerged(DetailTags.STATUS_CHIP).performClick()
+    waitFor("the status list") { Status.entries.all { hasTag(TodayTags.sheetStatus(it)) } }
+}
+
+/** Whether the action sheet (now the task's detail page) shows. */
+fun ComposeTestRule.sheetShown(): Boolean = hasTag(DetailTags.PAGE)
 
 /** Waits until the action sheet is gone. */
-fun ComposeTestRule.waitForSheetClosed() = waitFor("the sheet closed") { !sheetShown() }
+fun ComposeTestRule.waitForSheetClosed() {
+    // The sheet closed on a choice; the detail that replaced it stays open (android-details AC-2):
+    // leaving it with its Back is the user's next step either way.
+    if (sheetShown()) runCatching { onNodeWithTagUnmerged(DetailTags.BACK).performClick() }
+    waitFor("the sheet closed") { !sheetShown() }
+}
 
 /** Whether the sheet shows [text] (exactly, as a text of a node inside it). */
 fun ComposeTestRule.sheetShowsText(text: String): Boolean =
-    onAllNodes(hasText(text) and hasAnyAncestor(hasTestTag(TodayTags.SHEET)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    onAllNodes(hasText(text) and hasAnyAncestor(hasTestTag(DetailTags.PAGE)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
 /** The node of a selectable sheet item tagged [tag], merged (what TalkBack reads). */
 fun ComposeTestRule.sheetItem(tag: String): SemanticsNode = onNode(hasTestTag(tag)).fetchSemanticsNode()
@@ -115,14 +131,20 @@ fun ComposeTestRule.selectedStatuses(): List<Status> = Status.entries.filter { s
 /** The sheet's priority items marked selected. */
 fun ComposeTestRule.selectedPriorities(): List<Priority> = Priority.entries.filter { selected(TodayTags.sheetPriority(it)) == true }
 
-/** Picks [status] in the open sheet. */
-fun ComposeTestRule.pickStatus(status: Status) = onNodeWithTagUnmerged(TodayTags.sheetStatus(status)).performClick()
+/** Picks [status] in the open detail's status list (unfolding it first). */
+fun ComposeTestRule.pickStatus(status: Status) {
+    unfoldStatuses()
+    onNodeWithTagUnmerged(TodayTags.sheetStatus(status)).performClick()
+}
 
 /** Picks [priority] in the open sheet. */
 fun ComposeTestRule.pickPriority(priority: Priority) = onNodeWithTagUnmerged(TodayTags.sheetPriority(priority)).performClick()
 
 /** Picks Delete in the open sheet. */
-fun ComposeTestRule.pickDelete() = onNodeWithTagUnmerged(TodayTags.SHEET_DELETE).performClick()
+fun ComposeTestRule.pickDelete() {
+    onNodeWithTagUnmerged(DetailTags.DELETE).performScrollTo()
+    onNodeWithTagUnmerged(DetailTags.DELETE).performClick()
+}
 
 /** The sheet's note field (the editable node tagged [TodayTags.NOTE_FIELD], or inside it). */
 fun ComposeTestRule.noteField(): SemanticsNodeInteraction = onNode(inTag(TodayTags.NOTE_FIELD) and hasSetTextAction(), useUnmergedTree = true)
@@ -149,17 +171,14 @@ fun ComposeTestRule.backOutOfSheet() {
     pressBack()
     waitForIdle()
     Thread.sleep(300)
-    if (hasTag(TodayTags.SHEET)) pressBack()
+    if (hasTag(DetailTags.PAGE)) pressBack()
 }
 
-/** Closes the open sheet with a swipe down on it. */
-fun ComposeTestRule.swipeSheetDown() = onNodeWithTagUnmerged(TodayTags.SHEET).performTouchInput { swipeDown() }
+/** Closes the open sheet (the detail page) with the page's own Back, as a swipe down closed the sheet. */
+fun ComposeTestRule.swipeSheetDown() = onNodeWithTagUnmerged(DetailTags.BACK).performClick()
 
-/** Closes the open sheet with a tap outside it (the top of the screen, above the sheet). */
-fun tapOutsideSheet() {
-    val m = context.resources.displayMetrics
-    shell("input tap ${m.widthPixels / 2} ${m.heightPixels / 10}")
-}
+/** Closes the open sheet (the detail page, a full page: nothing is outside it) with its Back. */
+fun ComposeTestRule.tapOutsideSheet() = onNodeWithTagUnmerged(DetailTags.BACK).performClick()
 
 /** Every text of the snackbar (unmerged tree), normalized (typographic quotes made plain); null when none shows. */
 fun ComposeTestRule.snackbarText(): String? {

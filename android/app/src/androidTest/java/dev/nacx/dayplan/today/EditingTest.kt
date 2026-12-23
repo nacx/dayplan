@@ -267,13 +267,13 @@ class EditingTest {
             assertTrue("the sheet doesn't show the title", compose.sheetShowsText("Report"))
             for (s in Status.entries) assertTrue("the sheet lacks status $s", compose.hasTag(TodayTags.sheetStatus(s)))
             for (p in Priority.entries) assertTrue("the sheet lacks priority $p", compose.hasTag(TodayTags.sheetPriority(p)))
-            assertTrue("the sheet lacks Delete", compose.hasTag(TodayTags.SHEET_DELETE))
+            assertTrue("the sheet lacks Delete", compose.hasTag(DetailTags.DELETE))
             assertEquals("the statuses marked", listOf(Status.FEEDBACK), compose.selectedStatuses())
             assertEquals("the priorities marked", listOf(Priority.MEDIUM), compose.selectedPriorities())
 
             val closers = linkedMapOf<String, () -> Unit>(
                 "back" to { pressBack() },
-                "a tap outside" to { tapOutsideSheet() },
+                "a tap outside" to { compose.tapOutsideSheet() },
                 "a swipe down" to { compose.swipeSheetDown() },
             )
             for ((how, close) in closers) {
@@ -301,7 +301,7 @@ class EditingTest {
             compose.openSheet("Child", known)
             assertTrue("the sheet doesn't show the subtask's title", compose.sheetShowsText("Child"))
             for (s in Status.entries) assertTrue("the sheet lacks status $s", compose.hasTag(TodayTags.sheetStatus(s)))
-            assertTrue("the sheet lacks Delete", compose.hasTag(TodayTags.SHEET_DELETE))
+            assertTrue("the sheet lacks Delete", compose.hasTag(DetailTags.DELETE))
             // Settled at build: a subtask's sheet offers the priority too.
             for (p in Priority.entries) assertTrue("the sheet lacks priority $p", compose.hasTag(TodayTags.sheetPriority(p)))
             assertEquals("the statuses marked", listOf(Status.DOING), compose.selectedStatuses())

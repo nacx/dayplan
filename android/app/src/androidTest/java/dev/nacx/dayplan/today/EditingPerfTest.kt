@@ -100,7 +100,7 @@ class EditingPerfTest {
 
     /** What the list row of [title] says in the merged tree (outside the sheet, which shows the title too). */
     private fun rowSays(title: String): String =
-        compose.onAllNodes(hasText(title, substring = true) and !hasAnyAncestor(hasTestTag(TodayTags.SHEET)) and !hasTestTag(TodayTags.SHEET))
+        compose.onAllNodes(hasText(title, substring = true) and !hasAnyAncestor(hasTestTag(DetailTags.PAGE)) and !hasTestTag(DetailTags.PAGE))
             .fetchSemanticsNodes().joinToString(" · ") { n ->
                 norm((n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }).joinToString(" "))
             }

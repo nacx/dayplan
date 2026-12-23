@@ -55,7 +55,12 @@ import dev.nacx.dayplan.sync.SyncScreen
 import dev.nacx.dayplan.sync.SyncViewModel
 import dev.nacx.dayplan.sync.hasLanAccess
 import dev.nacx.dayplan.sync.needsLanRequest
+import dev.nacx.dayplan.today.DetailActions
 import dev.nacx.dayplan.today.EditActions
+import dev.nacx.dayplan.today.LinkActions
+import dev.nacx.dayplan.today.ReminderActions
+import dev.nacx.dayplan.today.RepeatActions
+import dev.nacx.dayplan.today.SubtaskActions
 import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
 import dev.nacx.dayplan.ui.theme.DayplanTheme
@@ -103,6 +108,41 @@ class MainActivity : ComponentActivity() {
             nestIn = today::nest,
             unnestIn = today::unnest,
             moveToDay = today::moveToDay,
+            pickerMonth = today::pickerMonth,
+            openDetail = today.detail::open,
+        )
+    }
+
+    /** The task detail's intents (android-details). */
+    private val detailActions by lazy {
+        val d = today.detail
+        DetailActions(
+            back = {
+                today.pickerMonth(null)
+                d.back()
+            },
+            follow = d::follow,
+            rename = { id, title -> d.rename(id, title) },
+            typingTitle = d::typingTitle,
+            setStatus = d::setStatus,
+            setPriority = d::setPriority,
+            moveToDay = d::moveToDay,
+            delete = d::delete,
+            notes = d::notes,
+            toggleChecklist = d::toggleChecklist,
+            subtasks = SubtaskActions(
+                open = d::follow,
+                cycle = d::cycleSubtask,
+                toggleDone = d::toggleSubtaskDone,
+                rename = d::renameSubtask,
+                typing = d::typingTitle,
+                add = d::addSubtask,
+                reorder = d::reorderSubtask,
+                delete = d::deleteSubtask,
+            ),
+            links = LinkActions(follow = d::follow, link = d::link, unlink = d::unlink, search = d::search),
+            repeat = RepeatActions(set = d::setRepeat, stop = d::stopRepeat),
+            reminder = ReminderActions(presets = d::presets, set = d::setReminder, clear = d::clearReminder),
             pickerMonth = today::pickerMonth,
         )
     }
@@ -179,6 +219,10 @@ class MainActivity : ComponentActivity() {
                             revealIndex = today::revealOnToday,
                             onNoteAction = ::openNoteSettings,
                             onNoteDismiss = today::dismissReminderNote,
+                            detail = today.detail.detail,
+                            detailActions = detailActions,
+                            candidates = today.detail.candidates,
+                            detailStack = today.detail.open,
                         )
                     }
                     Screen.SYNC -> {
@@ -298,7 +342,11 @@ class MainActivity : ComponentActivity() {
         val next by app.reminderStatus.next.collectAsStateWithLifecycle()
         // Assumed asked until the stored value arrives, so nothing is asked twice.
         val asked by app.prefs.notificationsAsked.collectAsStateWithLifecycle(initialValue = true)
-        val prompt = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { accessChanged() }
+        val prompt = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            // The prompt's outcome, once (spec Observability; no task data).
+            Log.i(LogcatSink.TAG, "notification permission ${if (granted) "granted" else "denied"}")
+            accessChanged()
+        }
         LaunchedEffect(next, asked) {
             val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             if (shouldAskNotifications(Build.VERSION.SDK_INT, granted, asked, next)) {

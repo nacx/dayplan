@@ -21,37 +21,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -67,115 +60,79 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
 
+// The task's edit controls, shared by the action sheet and the detail page (ADR 0045).
+
 /** The statuses in the sheet's order (the desktop picker's). */
-private val ORDER = listOf(Status.TODO, Status.DOING, Status.FEEDBACK, Status.REVIEW, Status.FOLLOW_UP, Status.BLOCKED, Status.DONE)
+internal val STATUS_ORDER = listOf(Status.TODO, Status.DOING, Status.FEEDBACK, Status.REVIEW, Status.FOLLOW_UP, Status.BLOCKED, Status.DONE)
 
 /** Statuses that ask for an optional note before they are set. */
-private val NOTED = setOf(Status.FEEDBACK, Status.REVIEW, Status.FOLLOW_UP, Status.BLOCKED)
+internal val NOTED_STATUSES = setOf(Status.FEEDBACK, Status.REVIEW, Status.FOLLOW_UP, Status.BLOCKED)
 
 /**
- * The action sheet of [row] (design option A): its title, the seven statuses (a waiting status or
- * Blocked first asks for an optional note), the priority, and Delete. Choosing
- * closes it; back, a tap outside or a swipe down closes it with nothing written ([onDismiss]).
+ * The seven statuses as a radio group, [current] ticked; a waiting status or Blocked first unfolds
+ * its optional note field ([noting], pre-filled with [note]) and sets on its Set or Done.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TaskSheet(
-    row: RowUi,
-    onStatus: (Status, String?) -> Unit,
-    onPriority: (Priority) -> Unit,
-    onDelete: () -> Unit,
-    onDismiss: () -> Unit,
-    /** "Move to day…" (android-calendar): opens the grid, or null when it doesn't apply (a completed task). */
-    onMoveToDay: (() -> Unit)? = null,
-    /** The sheet's month grid while "Move to day…" is open: the body shows it instead of the actions. */
-    picker: MonthUi? = null,
-    onPick: (java.time.LocalDate) -> Unit = {},
-    onPage: (Int) -> Unit = {},
-) {
-    // The status waiting for its note (null: none chosen yet). Dismissing then sets nothing.
-    var noting by rememberSaveable(row.id) { mutableStateOf<Status?>(null) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        // The app's surface, not Material's tinted container (tokens.css has no tint).
-        containerColor = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.testTag(TodayTags.SHEET),
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(bottom = 12.dp)) {
-            Text(
-                text = row.title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).semantics { heading() },
-            )
-            if (picker != null) {
-                // "Move to day…": the month grid in place of the actions; a picked day moves the task.
-                Section(stringResource(R.string.move_to_day))
-                MonthGrid(picker, onPick = onPick, onPage = onPage, arrows = true, modifier = Modifier.padding(bottom = 8.dp))
-            } else {
-                Section(stringResource(R.string.sheet_status))
-                Column(Modifier.selectableGroup()) {
-                    for (s in ORDER) {
-                        StatusOption(s, selected = row.status == s) {
-                            if (s in NOTED) noting = if (noting == s) null else s else onStatus(s, null)
-                        }
-                        if (noting == s) NoteField(s, row.statusNote.orEmpty()) { note -> onStatus(s, note) }
-                    }
-                }
-                // Subtasks too (settled at build): their rows show no priority, but it is stored.
-                Section(stringResource(R.string.sheet_priority))
-                PriorityChoice(row.priority, onPriority)
-                HorizontalDivider(Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                if (onMoveToDay != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Glyphs.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(14.dp))
-                        // The label is the control: it fills the rest of the row.
-                        Text(
-                            stringResource(R.string.move_to_day),
-                            fontSize = 15.5.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable(role = Role.Button, onClick = onMoveToDay)
-                                .defaultMinSize(minHeight = 52.dp)
-                                .wrapContentHeight(Alignment.CenterVertically),
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 52.dp)
-                        .clickable(role = Role.Button, onClick = onDelete)
-                        .testTag(TodayTags.SHEET_DELETE)
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Glyphs.Trash, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(14.dp))
-                    Text(stringResource(R.string.sheet_delete), fontSize = 15.5.sp, color = MaterialTheme.colorScheme.error)
-                }
+internal fun StatusList(current: Status, note: String, noting: Status?, onNoting: (Status?) -> Unit, onStatus: (Status, String?) -> Unit) {
+    Column(Modifier.selectableGroup()) {
+        for (s in STATUS_ORDER) {
+            StatusOption(s, selected = current == s) {
+                if (s in NOTED_STATUSES) onNoting(if (noting == s) null else s) else onStatus(s, null)
             }
+            if (noting == s) NoteField(s, note) { n -> onStatus(s, n) }
         }
     }
 }
 
+/** "Move to day…" (android-calendar): the forward glyph and its label, the label being the control. */
 @Composable
-private fun Section(text: String) {
+internal fun MoveToDayRow(onMoveToDay: () -> Unit, tag: String? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(14.dp))
+        // The label is the control: it fills the rest of the row.
+        Text(
+            stringResource(R.string.move_to_day),
+            fontSize = 15.5.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .weight(1f)
+                .clickable(role = Role.Button, onClick = onMoveToDay)
+                .defaultMinSize(minHeight = 52.dp)
+                .wrapContentHeight(Alignment.CenterVertically)
+                .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        )
+    }
+}
+
+/** The red Delete row. */
+@Composable
+internal fun DeleteRow(onDelete: () -> Unit, tag: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .clickable(role = Role.Button, onClick = onDelete)
+            .testTag(tag)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.Trash, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(stringResource(R.string.sheet_delete), fontSize = 15.5.sp, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+internal fun ControlSection(text: String) {
     Text(
         text = text.uppercase(),
         fontSize = 12.sp,
@@ -188,7 +145,7 @@ private fun Section(text: String) {
 
 /** One status row: its check glyph, its name, and a tick on the current one. */
 @Composable
-private fun StatusOption(status: Status, selected: Boolean, onClick: () -> Unit) {
+internal fun StatusOption(status: Status, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -213,7 +170,7 @@ private fun StatusOption(status: Status, selected: Boolean, onClick: () -> Unit)
 
 /** The optional note for [status], pre-filled with [current]; Set (or the keyboard's Done) sets both. */
 @Composable
-private fun NoteField(status: Status, current: String, onSet: (String) -> Unit) {
+internal fun NoteField(status: Status, current: String, onSet: (String) -> Unit) {
     var text by rememberSaveable(status) { mutableStateOf(current) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(status) { focus.requestFocus() }
@@ -229,7 +186,7 @@ private fun NoteField(status: Status, current: String, onSet: (String) -> Unit) 
     ) {
         BasicTextField(
             value = text,
-            onValueChange = { text = singleLine(it).take(MAX_NOTE) },
+            onValueChange = { text = singleLine(it).takeCodePoints(MAX_NOTE) },
             singleLine = true,
             textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -252,7 +209,7 @@ private fun NoteField(status: Status, current: String, onSet: (String) -> Unit) 
 
 /** None, Low, Medium, High as a segmented control, the current one selected. */
 @Composable
-private fun PriorityChoice(current: Priority, onPriority: (Priority) -> Unit) {
+internal fun PriorityChoice(current: Priority, onPriority: (Priority) -> Unit) {
     val all = Priority.entries
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         all.forEachIndexed { i, p ->
@@ -281,9 +238,9 @@ private fun PriorityChoice(current: Priority, onPriority: (Priority) -> Unit) {
 }
 
 /** The most characters a status note takes (the core's limit). */
-private const val MAX_NOTE = 200
+internal const val MAX_NOTE = 200
 
-private fun sheetName(status: Status): Int = when (status) {
+internal fun sheetName(status: Status): Int = when (status) {
     Status.TODO -> R.string.status_todo
     Status.DOING -> R.string.status_doing
     Status.FEEDBACK -> R.string.tag_feedback
@@ -293,7 +250,7 @@ private fun sheetName(status: Status): Int = when (status) {
     Status.DONE -> R.string.status_done
 }
 
-private fun priorityName(p: Priority): Int = when (p) {
+internal fun priorityName(p: Priority): Int = when (p) {
     Priority.NONE -> R.string.sheet_priority_none
     Priority.LOW -> R.string.sheet_priority_low
     Priority.MEDIUM -> R.string.sheet_priority_medium

@@ -150,7 +150,7 @@ fun Phase.toStatus(): Status = when (this) {
     else -> Status.TODO
 }
 
-private fun ProtoPriority.toPriority(): Priority = when (this) {
+internal fun ProtoPriority.toPriority(): Priority = when (this) {
     ProtoPriority.PRIORITY_LOW -> Priority.LOW
     ProtoPriority.PRIORITY_MEDIUM -> Priority.MEDIUM
     ProtoPriority.PRIORITY_HIGH -> Priority.HIGH

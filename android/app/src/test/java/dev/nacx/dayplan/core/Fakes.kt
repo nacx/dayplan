@@ -74,6 +74,12 @@ class FakeHandle : CoreHandle {
         snoozes += "$choice@$nowMs@$zone"
         return onSnoozeAt(choice, nowMs, zone)
     }
+    /** What reminderPresets answers (default: none offered). */
+    @Volatile var onReminderPresets: (Long, String) -> ReminderPresets = { _, _ -> ReminderPresets(null, null, null, null) }
+    override fun reminderPresets(nowMs: Long, zone: String): ReminderPresets = onReminderPresets(nowMs, zone)
+    /** What toggleTaskLine answers (default: the notes unchanged). */
+    @Volatile var onToggleTaskLine: (String, Int) -> String = { md, _ -> md }
+    override fun toggleTaskLine(md: String, line: Int): String = onToggleTaskLine(md, line)
     override fun close() {
         closes++
     }

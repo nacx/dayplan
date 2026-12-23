@@ -16,7 +16,7 @@
 
 # 41. Android editing: an ordered pending-edit overlay, and undo of a named step
 
-**Status:** accepted (2026-12-21); amends [0013](0013-undo-steps.md) (each undo step knows its
+**Status:** accepted (2026-12-21); amended by [0045](0045-android-task-detail.md): pending edits settle per live view; amends [0013](0013-undo-steps.md) (each undo step knows its
 commit revision, and an undo can name the step it reverts) and refines
 [0039](0039-android-day-views-and-zone.md) (what the Android overlay holds and how its writes are
 sent); amended by [0043](0043-android-gestures-drops-and-day-views.md): the overlay predicts a pending

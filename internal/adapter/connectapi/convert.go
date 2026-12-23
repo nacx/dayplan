@@ -435,3 +435,34 @@ func dayTaskToProto(t core.DayTask) *dayplanv1.DayTask {
 		Subtasks:              subtasks,
 	}
 }
+
+// taskViewToProto converts the view of one task (ADR 0045): the task keeps its notes; its
+// subtasks and related tasks leave theirs out, as a day view and a snapshot's related tasks do.
+func taskViewToProto(v core.TaskView) *dayplanv1.WatchTaskResponse {
+	if v.Deleted {
+		return &dayplanv1.WatchTaskResponse{Revision: v.Revision, Deleted: true}
+	}
+	var subtasks []*dayplanv1.DayTask
+	if len(v.Subtasks) > 0 {
+		subtasks = make([]*dayplanv1.DayTask, len(v.Subtasks))
+		for i, c := range v.Subtasks {
+			subtasks[i] = dayTaskToProto(c)
+		}
+	}
+	var related []*dayplanv1.Task
+	if len(v.Related) > 0 {
+		related = make([]*dayplanv1.Task, len(v.Related))
+		for i, t := range v.Related {
+			related[i] = taskToProto(t, v.RelatedRelations[i])
+			related[i].Notes = ""
+		}
+	}
+	return &dayplanv1.WatchTaskResponse{
+		Revision:              v.Revision,
+		Task:                  taskToProto(v.Task, v.Relations),
+		BlockedByPrerequisite: v.BlockedByPrerequisite,
+		Subtasks:              subtasks,
+		Related:               related,
+		Series:                seriesToProto(v.Series),
+	}
+}

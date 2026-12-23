@@ -15,8 +15,6 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.foundation.border
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -51,8 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.positionInRoot
@@ -88,10 +84,8 @@ import androidx.compose.ui.unit.sp
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.TextStyle as DateStyle
-import kotlin.math.abs
 
 // The week agenda (android-calendar, option B): a card per day, its heading above it ("Tuesday
 // 22 Dec · Today · 8 open"), the day's rows as Day shows them, and a faint "+ Add to Thu" row that
@@ -226,24 +220,11 @@ internal fun WeekAgenda(
                     }
                 }
             },
-            onSwipe = { key, dx ->
-                swipe.threshold = listState.layoutInfo.viewportSize.width / 3f
-                if (swipe.rowId != key) swipe.start(key)
-                swipe.dx = dx
-                val armed = abs(dx) > swipe.threshold
-                if (armed && !swipe.armed) HapticTrace.perform(haptics, HapticFeedbackType.GestureThresholdActivate)
-                swipe.armed = armed
-            },
+            onSwipe = { key, dx -> swipe.follow(key, dx, listState.layoutInfo.viewportSize.width.toFloat(), haptics) },
             onSwipeEnd = { key, dx, cancelled ->
                 val id = weekRowId(key)
-                if (id != null && !cancelled && abs(dx) > swipe.threshold) {
-                    EditTiming.released()
-                    if (dx > 0) currentActions.toggleDone(id) else currentActions.delete(id)
-                }
-                scope.launch {
-                    val back = Animatable(dx)
-                    back.animateTo(0f, tween(SWIPE_BACK_MS)) { swipe.dx = value }
-                    swipe.end()
+                swipe.finish(scope, dx, cancelled || id == null) { right ->
+                    if (id != null) if (right) currentActions.toggleDone(id) else currentActions.delete(id)
                 }
             },
         )

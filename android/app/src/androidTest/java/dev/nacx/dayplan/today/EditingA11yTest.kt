@@ -107,7 +107,8 @@ class EditingA11yTest {
         }
     }
 
-    // AC-21: the row (one node with its facts) offers an "Edit task" action that opens the sheet.
+    // AC-21: the row (one node with its facts) offers the action that opens its editor: the detail,
+    // read "Open details" since android-details (its AC-23), as the sheet's "Edit task" was.
     @Test
     fun ac21_theRowOffersEditTask() {
         runBlocking { planner.add("Write report") }
@@ -117,13 +118,13 @@ class EditingA11yTest {
             assertEquals("nodes holding the title in the merged tree (want one TalkBack item)", 1, rows.size)
             val row = rows.single()
             val click = row.config.getOrNull(SemanticsActions.OnClick)
-            val custom = row.config.getOrNull(SemanticsActions.CustomActions).orEmpty().firstOrNull { it.label == "Edit task" }
+            val custom = row.config.getOrNull(SemanticsActions.CustomActions).orEmpty().firstOrNull { it.label == OPEN_LABEL }
             assertTrue(
-                "the row offers no \"Edit task\" action (click label \"${click?.label}\", custom ${row.config.getOrNull(SemanticsActions.CustomActions)?.map { it.label }})",
-                click?.label == "Edit task" || custom != null,
+                "the row offers no \"$OPEN_LABEL\" action (click label \"${click?.label}\", custom ${row.config.getOrNull(SemanticsActions.CustomActions)?.map { it.label }})",
+                click?.label == OPEN_LABEL || custom != null,
             )
             val target = compose.onNode(SemanticsMatcher("the row") { it.id == row.id })
-            if (click?.label == "Edit task") target.performSemanticsAction(SemanticsActions.OnClick) else compose.runOnUiThread { custom!!.action() }
+            if (click?.label == OPEN_LABEL) target.performSemanticsAction(SemanticsActions.OnClick) else compose.runOnUiThread { custom!!.action() }
             compose.waitFor("the sheet open") { compose.sheetShown() }
         }
     }
@@ -241,3 +242,6 @@ class EditingA11yTest {
         val hasLiveRegion = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
     }
 }
+
+/** The row's click label: it opens the task's detail (android-details AC-23; was the sheet's "Edit task"). */
+private const val OPEN_LABEL = "Open details"

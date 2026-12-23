@@ -33,6 +33,11 @@ class GoCore(private val core: Core) : CoreHandle {
         null
     }
     override fun snoozeAt(choice: String, nowMs: Long, zone: String): Long = Bridge.snoozeAt(choice, nowMs, zone)
+    override fun reminderPresets(nowMs: Long, zone: String): ReminderPresets =
+        Bridge.reminderPresets(nowMs, zone).let { p ->
+            ReminderPresets(p.hour.orNull(), p.later.orNull(), p.tomorrow.orNull(), p.week.orNull())
+        }
+    override fun toggleTaskLine(md: String, line: Int): String = Bridge.toggleTaskLine(md, line.toLong())
     override fun close() = core.close()
 }
 
@@ -54,3 +59,6 @@ val NSD_SERVICE_TYPE: String get() = Bridge.NsdServiceType
 
 /** The TXT key of the hub's certificate fingerprint (the bridge's NsdTXTFingerprint). */
 val NSD_TXT_FINGERPRINT: String get() = Bridge.NsdTXTFingerprint
+
+/** The bridge's 0 for "not offered" as null. */
+private fun Long.orNull(): Long? = takeIf { it != 0L }

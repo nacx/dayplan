@@ -472,6 +472,27 @@ public class PlannerServiceClient(
 
 
   /**
+   *  WatchTask streams the view of one task for a detail screen: the task with its notes, its live
+   *  subtasks, the tasks at the other end of its links, and the series of all of them. The current
+   *  view comes first, then the latest whenever any client's change (or a sync merge) changes it; a
+   *  change that doesn't alter the view sends nothing. A slow reader gets the latest view: the stream
+   *  is never aborted for falling behind. A task that doesn't exist or is deleted is sent as deleted,
+   *  from the first message on; the stream keeps running, and an undo or a sync merge that brings the
+   *  task back sends it again. It ends when the client cancels or the connection closes.
+   *  Errors: INVALID_ARGUMENT for a malformed task_id; INTERNAL on an unexpected core failure.
+   */
+  override suspend fun watchTask(headers: Headers): ServerOnlyStreamInterface<WatchTaskRequest, WatchTaskResponse> = client.serverStream(
+    headers,
+    MethodSpec(
+    "dayplan.v1.PlannerService/WatchTask",
+      dev.nacx.dayplan.proto.dayplan.v1.WatchTaskRequest::class,
+      dev.nacx.dayplan.proto.dayplan.v1.WatchTaskResponse::class,
+      StreamType.SERVER,
+    ),
+  )
+
+
+  /**
    *  DropTask places a task where a person dropped it in the view of day: at the drop point
    *  between the visible rows above_task_id and below_task_id (either empty at a list end), in the
    *  subtask list of parent_task_id (empty: the top level); with no row and no parent, at the end

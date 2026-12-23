@@ -15,22 +15,15 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
 import android.animation.ValueAnimator
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -55,7 +48,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -132,10 +124,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.platform.LocalConfiguration
 import java.time.format.TextStyle
+import androidx.compose.foundation.layout.imePadding
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Test tags of the Today screen's fixed texts. */
 object TodayTags {
@@ -146,8 +143,6 @@ object TodayTags {
     const val LIST = "today-list"
     const val ENTRY = "entry"
     const val SEND = "entry-send"
-    const val SHEET = "sheet"
-    const val SHEET_DELETE = "sheet-delete"
     const val NOTE_FIELD = "sheet-note"
     const val NOTE_SET = "sheet-note-set"
     const val SNACKBAR = "snackbar"
@@ -181,6 +176,68 @@ object TodayTags {
 
     /** The sheet's button for [priority]. */
     fun sheetPriority(priority: Priority) = "sheet-priority-${priority.name}"
+}
+
+/** Test tags of the task detail page (ADR 0045, option B). */
+object DetailTags {
+    const val PAGE = "detail"
+    const val BACK = "detail-back"
+    const val DAY = "detail-day"
+    const val TITLE = "detail-title"
+    const val STATUS_CHIP = "detail-status"
+    const val NOTES = "detail-notes"
+    const val NOTES_FIELD = "detail-notes-field"
+    const val SAVED = "detail-saved"
+    const val SUBTASKS = "detail-subtasks"
+    const val ADD_SUBTASK = "detail-add-subtask"
+    const val LINKS = "detail-links"
+    const val ADD_LINK = "detail-add-link"
+    const val LINK_SEARCH = "detail-link-search"
+    const val LINK_KIND_BLOCKED = "detail-link-kind-blocked"
+    const val LINK_KIND_DEPENDS = "detail-link-kind-depends"
+    const val REPEAT = "detail-repeat"
+    const val REPEAT_STOP = "detail-repeat-stop"
+    const val REPEAT_SET = "detail-repeat-set"
+    const val REPEAT_N = "detail-repeat-n"
+    const val REMINDER = "detail-reminder"
+    const val REMINDER_SET = "detail-reminder-set"
+    const val REMINDER_REMOVE = "detail-reminder-remove"
+    const val REMINDER_TIME = "detail-reminder-time"
+    const val REMINDER_EARLIER = "detail-reminder-earlier"
+    const val REMINDER_LATER = "detail-reminder-later"
+    const val REMINDER_PAST = "detail-reminder-past"
+    const val MOVE = "detail-move"
+    const val DELETE = "detail-delete"
+
+    /** A subtask row. */
+    fun subtask(id: String) = "detail-subtask-$id"
+
+    /** A subtask's check. */
+    fun subtaskCheck(id: String) = "detail-subtask-check-$id"
+
+    /** A subtask's rename control. */
+    fun subtaskRename(id: String) = "detail-subtask-rename-$id"
+
+    /** A link to task [id]. */
+    fun link(id: String) = "detail-link-$id"
+
+    /** A link's unlink control. */
+    fun unlink(id: String) = "detail-unlink-$id"
+
+    /** A link picker candidate. */
+    fun candidate(id: String) = "detail-candidate-$id"
+
+    /** A repeat kind in the editor (its LinkGroup-like name: DAILY, WEEKDAYS, WEEKLY, DAYS, WEEKS, MONTHLY). */
+    fun repeatKind(kind: String) = "detail-repeat-$kind"
+
+    /** A weekday toggle in the Weekly editor (1 = Monday … 7 = Sunday). */
+    fun weekday(day: Int) = "detail-weekday-$day"
+
+    /** A reminder preset (HOUR, LATER, TOMORROW, WEEK). */
+    fun preset(kind: String) = "detail-preset-$kind"
+
+    /** A checkbox of the rendered notes, on source [line]. */
+    fun checkbox(line: Int) = "detail-checkbox-$line"
 }
 
 /** What the Today screen's edit controls do: the view model's intents (android-editing). */
@@ -220,6 +277,8 @@ class EditActions(
     val moveToDay: (String, LocalDate) -> Unit = { _, _ -> },
     /** The "Move to day…" grid's month (null: closed). */
     val pickerMonth: (YearMonth?) -> Unit = {},
+    /** Opens a task's detail (android-details): a row's tap, or a long-press released without moving. */
+    val openDetail: (String) -> Unit = {},
 )
 
 /**
@@ -240,9 +299,20 @@ fun TodayScreen(
     revealIndex: suspend (String) -> Int? = { null },
     onNoteAction: (ReminderNoteKind) -> Unit = {},
     onNoteDismiss: () -> Unit = {},
+    /** The open task detail (android-details), shown over the list; null when none is open. */
+    detail: StateFlow<DetailUi?> = NO_DETAIL,
+    detailActions: DetailActions = DetailActions(),
+    /** The detail's link picker candidates. */
+    candidates: StateFlow<List<LinkCandidateUi>> = NO_CANDIDATES,
+    /** Whether a detail is open (its stack isn't empty). */
+    detailStack: StateFlow<Boolean> = NOT_OPEN,
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
+    // Whether a detail page covers the list (only its opening and closing recompose this screen).
+    val detailShown by remember(detail) { detail.map { it != null }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
+    val stacked by detailStack.collectAsStateWithLifecycle()
+    val detailOpen = detailShown || stacked
     // The entry bar's text; a failed add puts its title back when the bar is empty.
     var entry by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(actions.restoreTitle) { actions.restoreTitle.collect { if (entry.isEmpty()) entry = it } }
@@ -307,104 +377,87 @@ fun TodayScreen(
     // The drag's landing for the header's pinned label (android-polish): written by the lists.
     val landing = remember { LandingState() }
     val lastMonth = remember { arrayOfNulls<MonthUi>(1) }
-    // The task whose action sheet is open; it closes when the task leaves the list.
-    var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
-    val sheetRow = (state as? TodayUiState.Ready)?.let { r -> r.week?.firstNotNullOfOrNull { s -> s.rows.firstOrNull { it.id == sheetFor } } ?: r.rows.firstOrNull { it.id == sheetFor } }
-    val gone = sheetFor != null && state is TodayUiState.Ready && sheetRow == null
-    LaunchedEffect(gone) {
-        if (gone) {
-            sheetFor = null
-            actions.pickerMonth(null) // its "Move to day…" grid (and counts stream) closes with it
-        }
-    }
-    if (sheetRow != null) {
-        val ready = state as? TodayUiState.Ready
-        val close = { sheetFor = null; actions.pickerMonth(null) }
-        TaskSheet(
-            row = sheetRow,
-            onStatus = { s, note -> close(); actions.setStatus(sheetRow.id, s, note) },
-            onPriority = { p -> close(); actions.setPriority(sheetRow.id, p) },
-            onDelete = { close(); actions.delete(sheetRow.id) },
-            onDismiss = close,
-            // "Move to day…" (android-calendar): any task that isn't completed; the grid opens on its day's month.
-            onMoveToDay = if (sheetRow.status == Status.DONE) null else {
-                { actions.pickerMonth(YearMonth.from(sheetRow.day ?: ready?.day ?: LocalDate.now())) }
-            },
-            picker = ready?.picker,
-            onPick = { d -> close(); actions.moveToDay(sheetRow.id, d) },
-            onPage = { delta -> ready?.picker?.month?.let { actions.pickerMonth(it.plusMonths(delta.toLong())) } },
-        )
-    }
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
-            when (state) {
-                // Core failed: only why, nothing else (the date would suggest a usable day).
-                is TodayUiState.Failed -> Failed(state.reason)
-                // Starting: the date alone, no spinner (tenet: never wait).
-                is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions, landing)
-                is TodayUiState.Ready -> {
-                    Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions, landing)
-                    // The month grid unfolded under the header (android-calendar), pushing the list down.
-                    // With "Remove animations" on it unfolds and folds at once (AC-23).
-                    val motion = ValueAnimator.areAnimatorsEnabled()
-                    AnimatedVisibility(
-                        visible = state.month != null,
-                        enter = if (motion) expandVertically() else EnterTransition.None,
-                        exit = if (motion) shrinkVertically() else ExitTransition.None,
-                    ) {
-                        val shownMonth = state.month ?: lastMonth[0]
-                        if (shownMonth != null) {
-                            lastMonth[0] = shownMonth
-                            MonthGrid(shownMonth, onPick = actions.pick, onPage = actions.pageMonth, targets = monthTargets, modifier = Modifier.padding(bottom = 8.dp))
-                        }
-                    }
-                    if (state.month == null) LaunchedEffect(Unit) { monthTargets.cells.clear() }
-                    state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
-                    // The list fills the room above the entry bar; the snackbar floats over its
-                    // bottom, just above the bar (editing option A).
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        val week = state.week
-                        if (state.mode == ViewMode.WEEK && week != null) {
-                            // The week agenda (android-calendar): a card per day.
-                            WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
-                        } else if (state.rows.isEmpty() && state.omitted == 0) {
-                            Text(
-                                text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
-                            )
-                        } else {
-                            Box(
-                                Modifier.fillMaxSize().graphicsLayer {
-                                    translationX = slide.value
-                                    alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
-                                },
-                            ) {
-                                TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, { sheetFor = it }, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
+    Box(Modifier.fillMaxSize()) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+                when (state) {
+                    // Core failed: only why, nothing else (the date would suggest a usable day).
+                    is TodayUiState.Failed -> Failed(state.reason)
+                    // Starting: the date alone, no spinner (tenet: never wait).
+                    is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions, landing)
+                    is TodayUiState.Ready -> {
+                        Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions, landing)
+                        // The month grid unfolded under the header (android-calendar), pushing the list down.
+                        // With "Remove animations" on it unfolds and folds at once (AC-23).
+                        val motion = ValueAnimator.areAnimatorsEnabled()
+                        AnimatedVisibility(
+                            visible = state.month != null,
+                            enter = if (motion) expandVertically() else EnterTransition.None,
+                            exit = if (motion) shrinkVertically() else ExitTransition.None,
+                        ) {
+                            val shownMonth = state.month ?: lastMonth[0]
+                            if (shownMonth != null) {
+                                lastMonth[0] = shownMonth
+                                MonthGrid(shownMonth, onPick = actions.pick, onPage = actions.pageMonth, targets = monthTargets, modifier = Modifier.padding(bottom = 8.dp))
                             }
                         }
-                        state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
-                    }
-                    EntryBar(entry, { entry = it }, onSubmit = {
-                        val title = entry.trim()
-                        if (actions.add(entry)) {
-                            entry = ""
-                            revealAdded = true
-                            added = title
+                        if (state.month == null) LaunchedEffect(Unit) { monthTargets.cells.clear() }
+                        state.reminderNote?.let { kind -> ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) }
+                        // The list fills the room above the entry bar; the snackbar floats over its
+                        // bottom, just above the bar (editing option A).
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            val week = state.week
+                            if (state.mode == ViewMode.WEEK && week != null) {
+                                // The week agenda (android-calendar): a card per day.
+                                WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
+                            } else if (state.rows.isEmpty() && state.omitted == 0) {
+                                Text(
+                                    text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                                )
+                            } else {
+                                Box(
+                                    Modifier.fillMaxSize().graphicsLayer {
+                                        translationX = slide.value
+                                        alpha = 1f - (abs(slide.value) / (SLIDE_DP * density.density)).coerceIn(0f, 1f)
+                                    },
+                                ) {
+                                    TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
+                                }
+                            }
+                            if (!detailOpen) state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
                         }
-                    })
-                    // TalkBack hears "Added <title>" (a polite live region; announceForAccessibility
-                    // is deprecated).
-                    val addedText = if (added.isEmpty()) "" else stringResource(R.string.added, added)
-                    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = addedText })
-                    LaunchedEffect(state.rows.size) {
-                        if (revealAdded && state.rows.isNotEmpty() && state.mode == ViewMode.DAY) listState.animateScrollToItem(state.rows.lastIndex)
-                        revealAdded = false
+                        EntryBar(entry, { entry = it }, onSubmit = {
+                            val title = entry.trim()
+                            if (actions.add(entry)) {
+                                entry = ""
+                                revealAdded = true
+                                added = title
+                            }
+                        })
+                        // TalkBack hears "Added <title>" (a polite live region; announceForAccessibility
+                        // is deprecated).
+                        val addedText = if (added.isEmpty()) "" else stringResource(R.string.added, added)
+                        Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = addedText })
+                        LaunchedEffect(state.rows.size) {
+                            if (revealAdded && state.rows.isNotEmpty() && state.mode == ViewMode.DAY) listState.animateScrollToItem(state.rows.lastIndex)
+                            revealAdded = false
+                        }
                     }
                 }
             }
         }
+        DetailOverlay(detail, detailStack, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker,
+            detailActions,
+            candidates,
+            (state as? TodayUiState.Ready)?.reminderNote?.let { kind -> { ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) } },
+            // While a detail is open its page covers the list, so the snackbar (a subtask's Undo,
+            // "Couldn't save", "This task was deleted") docks at the page's bottom, under its content:
+            // shown above everything, covering none of the page's controls.
+            notice = (state as? TodayUiState.Ready)?.notice?.takeIf { detailOpen }?.let { n -> { NoticeBar(n, actions) } },
+        )
     }
 }
 
@@ -420,6 +473,7 @@ private fun NoticeBar(notice: Notice, actions: EditActions, modifier: Modifier =
         }
         Notice.CantUndo -> stringResource(R.string.cant_undo)
         Notice.MoveRefused -> stringResource(R.string.move_refused)
+        Notice.TaskDeleted -> stringResource(R.string.task_deleted_elsewhere)
         is Notice.Failed -> stringResource(R.string.couldnt_save, notice.reason)
     }
     Snackbar(
@@ -871,23 +925,11 @@ private fun TaskList(
             },
             onSwipe = { id, dx ->
                 // Read here, not in composition: layoutInfo changes on every scroll frame.
-                swipe.threshold = listState.layoutInfo.viewportSize.width / 3f
-                if (swipe.rowId != id) swipe.start(id)
-                swipe.dx = dx
-                val armed = abs(dx) > swipe.threshold
-                if (armed && !swipe.armed) HapticTrace.perform(haptics, HapticFeedbackType.GestureThresholdActivate)
-                swipe.armed = armed
+                swipe.follow(id, dx, listState.layoutInfo.viewportSize.width.toFloat(), haptics)
             },
             onSwipeEnd = { id, dx, cancelled ->
-                // A committed swipe acts at once (its result shows the next frame); the row slides back.
-                if (!cancelled && abs(dx) > swipe.threshold) {
-                    EditTiming.released()
-                    if (dx > 0) currentActions.toggleDone(id) else currentActions.delete(id)
-                }
-                scope.launch {
-                    val back = Animatable(dx)
-                    back.animateTo(0f, tween(SWIPE_BACK_MS)) { swipe.dx = value }
-                    swipe.end()
+                swipe.finish(scope, dx, cancelled) { right ->
+                    if (right) currentActions.toggleDone(id) else currentActions.delete(id)
                 }
             },
         )
@@ -981,7 +1023,7 @@ internal fun TaskRow(
     val extras = MaterialTheme.extras
     val done = row.status == Status.DONE
     val description = rowDescription(row)
-    val editLabel = stringResource(R.string.edit_task)
+    val editLabel = stringResource(R.string.open_details) // a tap opens the detail (android-details)
     val res = LocalContext.current.resources
     Row(
         modifier = modifier
@@ -1136,60 +1178,6 @@ private fun moveToDayAction(row: RowUi, res: Resources, actions: EditActions, on
             },
         )
     }
-
-/** A row swipe in progress: which row, how far, and whether it is past the threshold. */
-@Stable
-internal class SwipeState {
-    var rowId by mutableStateOf<String?>(null)
-        private set
-    var dx by mutableFloatStateOf(0f)
-    var armed by mutableStateOf(false)
-
-    /** The commit threshold in px: a third of the row's width. */
-    var threshold = Float.MAX_VALUE
-
-    fun start(id: String) {
-        rowId = id
-        armed = false
-    }
-
-    fun end() {
-        rowId = null
-        dx = 0f
-        armed = false
-    }
-}
-
-/**
- * What a swipe reveals behind the row (option A): a full-width green layer with ✓ Done (↺ Not done
- * on a done task) when swiping right, red with Delete when swiping left; the icon pops past the
- * threshold.
- */
-@Composable
-internal fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
-    val right = swipe.dx > 0
-    // On-colours from the theme: ≥ 4.5:1 in both themes (white on these fills isn't).
-    val color = if (right) MaterialTheme.extras.swipeDone else MaterialTheme.colorScheme.error
-    val onColor = if (right) MaterialTheme.extras.onSwipeDone else MaterialTheme.colorScheme.onError
-    val scale by animateFloatAsState(if (swipe.armed) 1.25f else 1f, label = "swipe-icon")
-    val label = stringResource(if (!right) R.string.delete_task else if (done) R.string.swipe_not_done else R.string.swipe_done)
-    val icon = if (!right) Glyphs.Trash else if (done) Glyphs.Reopen else Glyphs.Tick
-    Row(
-        modifier = modifier
-            .background(color)
-            .padding(horizontal = 22.dp)
-            .testTag(if (right) TodayTags.SWIPE_DONE else TodayTags.SWIPE_DELETE),
-        horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val content = @Composable {
-            Icon(icon, contentDescription = null, tint = onColor, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale })
-        }
-        if (right) content()
-        Text(label, color = onColor, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp))
-        if (!right) content()
-    }
-}
 
 /** The status check as a 48 dp control: a tap cycles the status (start, complete, reopen). */
 @Composable
@@ -1377,9 +1365,6 @@ internal val LINE_DOT_REACH = 4.dp
 /** A lifted block's rows in the list (option B: the source dims while its copy floats). */
 private const val DIMMED_ALPHA = 0.35f
 
-/** How long a released row slides back into place. */
-internal const val SWIPE_BACK_MS = 160
-
 /** A day change slides the list this far (dp) and back (option A). */
 private const val SLIDE_DP = 48
 
@@ -1388,3 +1373,12 @@ private const val SLIDE_MS = 220
 
 /** The flash's starting accent alpha (the desktop's 18 % highlight). */
 private const val FLASH_ALPHA = 0.18f
+
+/** No detail (screens and tests without one). */
+private val NO_DETAIL: StateFlow<DetailUi?> = MutableStateFlow(null)
+
+/** No detail open. */
+private val NOT_OPEN: StateFlow<Boolean> = MutableStateFlow(false)
+
+/** No link candidates. */
+private val NO_CANDIDATES: StateFlow<List<LinkCandidateUi>> = MutableStateFlow(emptyList())

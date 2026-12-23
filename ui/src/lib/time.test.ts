@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   addMinutes,
@@ -88,63 +90,30 @@ describe("combine", () => {
   });
 });
 
-describe("quickChoices", () => {
-  /** The choices at now as "key at", the instants in local "YYYY-MM-DD HH:MM". */
-  const at = (now: Date) =>
-    quickChoices(now).map((c) => {
-      const d = c.at;
-      const p = (n: number) => String(n).padStart(2, "0");
-      return `${c.key} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${hhmm(d)}`;
-    });
+/** The shared quick-choice cases (test/fixtures/reminder-presets.json, ADR 0045), read by Go too. */
+const presetCases = (
+  JSON.parse(
+    readFileSync(resolve(process.cwd(), "../test/fixtures/reminder-presets.json"), "utf8"),
+  ) as {
+    cases: { name: string; zone: string; now: string; want: Record<string, string> }[];
+  }
+).cases;
 
-  it.each([
-    [
-      "Tue 14:20",
-      dec1(14, 20),
-      [
-        "hour 2026-12-01 15:20",
-        "later 2026-12-01 18:00",
-        "tomorrow 2026-12-02 09:00",
-        "week 2026-12-07 09:00",
-      ],
-    ],
-    [
-      "16:59: later still offered",
-      dec1(16, 59),
-      [
-        "hour 2026-12-01 17:59",
-        "later 2026-12-01 18:00",
-        "tomorrow 2026-12-02 09:00",
-        "week 2026-12-07 09:00",
-      ],
-    ],
-    [
-      "17:00: no later",
-      dec1(17),
-      ["hour 2026-12-01 18:00", "tomorrow 2026-12-02 09:00", "week 2026-12-07 09:00"],
-    ],
-    [
-      "a Monday: next week is a week later",
-      new Date(2026, 10, 30, 9),
-      [
-        "hour 2026-11-30 10:00",
-        "later 2026-11-30 18:00",
-        "tomorrow 2026-12-01 09:00",
-        "week 2026-12-07 09:00",
-      ],
-    ],
-    [
-      "a Sunday: next week is the next day",
-      new Date(2026, 11, 6, 20, 30),
-      ["hour 2026-12-06 21:30", "tomorrow 2026-12-07 09:00", "week 2026-12-07 09:00"],
-    ],
-    [
-      "the month's (and year's) end",
-      new Date(2026, 11, 31, 23, 30),
-      ["hour 2027-01-01 00:30", "tomorrow 2027-01-01 09:00", "week 2027-01-04 09:00"],
-    ],
-  ])("%s", (_, now, want) => {
-    expect(at(now)).toEqual(want);
+describe("quickChoices", () => {
+  /** The choices at now as { key: local "YYYY-MM-DDTHH:MM" }. */
+  const at = (now: Date) =>
+    Object.fromEntries(
+      quickChoices(now).map((c) => {
+        const d = c.at;
+        const p = (n: number) => String(n).padStart(2, "0");
+        return [c.key, `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${hhmm(d)}`];
+      }),
+    );
+
+  it.each(presetCases.map((c) => [c.name, c] as const))("%s", (_, c) => {
+    // vitest runs in Europe/Madrid (vite.config.ts): the fixture's wall times are read there.
+    expect(c.zone).toBe("Europe/Madrid");
+    expect(at(new Date(c.now))).toEqual(c.want);
   });
 
   it("drops the seconds of in an hour", () => {

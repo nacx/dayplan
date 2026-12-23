@@ -41,9 +41,25 @@ interface CoreHandle {
      */
     fun snoozeAt(choice: String, nowMs: Long, zone: String): Long
 
+    /**
+     * The quick reminder choices at [nowMs] in [zone] (an IANA name): Go's rule (the bridge's
+     * ReminderPresets), since the instant is stored and synced (docs/adr/0045).
+     */
+    fun reminderPresets(nowMs: Long, zone: String): ReminderPresets
+
+    /**
+     * [md] with the task-list checkbox on its 0-based source [line] flipped: Go's rule (the bridge's
+     * ToggleTaskLine), since the notes are stored and synced; [md] unchanged when that line isn't a
+     * task-list item.
+     */
+    fun toggleTaskLine(md: String, line: Int): String
+
     /** Closes the core: ends every stream and closes the database. */
     fun close()
 }
+
+/** The quick reminder choices' instants in Unix ms, in the order offered; null when not offered. */
+data class ReminderPresets(val hour: Long?, val laterToday: Long?, val tomorrow: Long?, val nextWeek: Long?)
 
 /** What opening the core yields: its transport and its handle. */
 class Opened(val transport: Transport, val handle: CoreHandle)

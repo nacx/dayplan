@@ -1,0 +1,190 @@
+{
+ "about": [
+  "Shared task-list cases (ADR 0045). toggle: ui/src/lib/markdown.ts toggleTask (markdown.test.ts) and its Go port internal/domain/notes.go ToggleTaskLine read them; line is the 0-based source line (\\r\\n, \\r and \\n each end one), want the notes after the toggle (unchanged when the line isn't a task item).",
+  "lines: the source line of each rendered checkbox, in document order: markdown.test.ts checks the Mac's renderer (data-line) and the phone's renderer (android today/Notes.kt) checks its checkbox map against the same cases, so a tap flips the line the box shows."
+ ],
+ "toggle": [
+  {
+   "name": "ticks",
+   "md": "- [ ] a",
+   "line": 0,
+   "want": "- [x] a"
+  },
+  {
+   "name": "unticks",
+   "md": "- [x] a",
+   "line": 0,
+   "want": "- [ ] a"
+  },
+  {
+   "name": "unticks X",
+   "md": "- [X] a",
+   "line": 0,
+   "want": "- [ ] a"
+  },
+  {
+   "name": "other markers",
+   "md": "* [ ] a\n+ [ ] b",
+   "line": 1,
+   "want": "* [ ] a\n+ [x] b"
+  },
+  {
+   "name": "nested",
+   "md": "- [ ] a\n  - [ ] b",
+   "line": 1,
+   "want": "- [ ] a\n  - [x] b"
+  },
+  {
+   "name": "tab indent",
+   "md": "- a\n\t- [x] b",
+   "line": 1,
+   "want": "- a\n\t- [ ] b"
+  },
+  {
+   "name": "ordered 1)",
+   "md": "1) [ ] a\n2) [ ] b",
+   "line": 1,
+   "want": "1) [ ] a\n2) [x] b"
+  },
+  {
+   "name": "ordered 1.",
+   "md": "10. [x] a",
+   "line": 0,
+   "want": "10. [ ] a"
+  },
+  {
+   "name": "blockquote",
+   "md": "> - [ ] a",
+   "line": 0,
+   "want": "> - [x] a"
+  },
+  {
+   "name": "nested blockquote",
+   "md": "> > 1. [ ] a",
+   "line": 0,
+   "want": "> > 1. [x] a"
+  },
+  {
+   "name": "duplicate lines flip only the given one",
+   "md": "- [ ] a\n- [ ] a\n- [ ] a",
+   "line": 1,
+   "want": "- [ ] a\n- [x] a\n- [ ] a"
+  },
+  {
+   "name": "keeps CRLF",
+   "md": "x\r\n- [ ] a\r\ny",
+   "line": 1,
+   "want": "x\r\n- [x] a\r\ny"
+  },
+  {
+   "name": "keeps CR",
+   "md": "x\r- [x] a\ry",
+   "line": 1,
+   "want": "x\r- [ ] a\ry"
+  },
+  {
+   "name": "mixed newlines",
+   "md": "a\r\nb\n- [ ] c",
+   "line": 2,
+   "want": "a\r\nb\n- [x] c"
+  },
+  {
+   "name": "only the box changes",
+   "md": "- [ ] [ ] a [x]",
+   "line": 0,
+   "want": "- [x] [ ] a [x]"
+  },
+  {
+   "name": "out of range",
+   "md": "- [ ] a",
+   "line": 1,
+   "want": "- [ ] a"
+  },
+  {
+   "name": "negative line",
+   "md": "- [ ] a",
+   "line": -1,
+   "want": "- [ ] a"
+  },
+  {
+   "name": "not a task line",
+   "md": "- a\n- [ ] b",
+   "line": 0,
+   "want": "- a\n- [ ] b"
+  },
+  {
+   "name": "plain text",
+   "md": "[ ] a",
+   "line": 0,
+   "want": "[ ] a"
+  },
+  {
+   "name": "reference definition",
+   "md": "[x]: https://example.com",
+   "line": 0,
+   "want": "[x]: https://example.com"
+  },
+  {
+   "name": "no space after the marker",
+   "md": "-[ ] a",
+   "line": 0,
+   "want": "-[ ] a"
+  },
+  {
+   "name": "empty notes",
+   "md": "",
+   "line": 0,
+   "want": ""
+  },
+  {
+   "name": "unicode before the box",
+   "md": "- [ ] café ☕",
+   "line": 0,
+   "want": "- [x] café ☕"
+  },
+  {
+   "name": "ten-digit ordinal is not a list",
+   "md": "1234567890. [ ] a",
+   "line": 0,
+   "want": "1234567890. [ ] a"
+  }
+ ],
+ "lines": [
+  {
+   "name": "blockquote, nesting and CRLF",
+   "md": "intro\r\n\r\n> 1. [ ] a\r\n>    - [x] b\r\n\r\n- [ ] c",
+   "lines": [
+    2,
+    3,
+    5
+   ],
+   "checked": [
+    false,
+    true,
+    false
+   ]
+  },
+  {
+   "name": "a list after a heading",
+   "md": "# Plan\n- [ ] call\n- [x] book\n\n**bold** [site](https://example.com)",
+   "lines": [
+    1,
+    2
+   ],
+   "checked": [
+    false,
+    true
+   ]
+  },
+  {
+   "name": "a box not at the item's start isn't a checkbox",
+   "md": "- a [ ] b\n- [ ] c",
+   "lines": [
+    1
+   ],
+   "checked": [
+    false
+   ]
+  }
+ ]
+}
