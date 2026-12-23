@@ -156,6 +156,17 @@ android-aar: android-env $(GOBIND) ## Build the Go core as an Android library (g
 android-apk: android-aar ## Assemble the debug APK
 	$(GRADLE) :app:assembleDebug
 
+# The sideload release, signed with your own key (android/README.md, Release (sideload)).
+.PHONY: android-release
+android-release: android-env ## Build the signed release APK (dev.nacx.dayplan) for sideloading
+	$(ANDROID)/scripts/release-apk.sh --check
+	$(MAKE) --no-print-directory android-aar
+	$(ANDROID)/scripts/release-apk.sh
+
+.PHONY: android-install
+android-install: android-release ## Build the release APK and install it on the connected phone (adb)
+	$(ANDROID)/scripts/install-apk.sh $(ANDROID)/app/build/outputs/apk/release/app-release.apk
+
 .PHONY: android-test
 android-test: android-check ## Run the bridge's Go tests, the Android unit tests and the APK checks
 	go test $(RACE) ./mobile/...
