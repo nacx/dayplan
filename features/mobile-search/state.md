@@ -3,12 +3,12 @@ slug: mobile-search
 title: Search in the mobile app
 source: free-text idea (user request)
 size: medium
-phase: build
+phase: review
 gates: { spec: approved, design: approved, plan: approved }
 branch: mobile-search
 target:
 base: 057fcc88ca3d3a0f240618472280fca7cd10f7af
-slice: 3
+slice: 5
 created: 2026-12-23
 updated: 2026-12-23
 mode: lean
@@ -25,3 +25,6 @@ max_rounds: 5
 - 2026-12-23 build: E1 c60e3fa, slice 1 core SearchTasks a1049e0 (bench: 4 ms all-title, 7 ms notes-only, RPC 4.2 ms for 200 matches)
 - 2026-12-23 build: acceptance tests 0a4453a; slice 2 Android model d26a1f3; AC-13 parent-look settled (expanded)
 - 2026-12-23 build: slice 3 overlay a1e5151 (device: AC-1,2,8,9,10,15 green); test helper fix a52ee36
+- 2026-12-23 build: slice 4 reveal 0ff0b67 (device SearchTest 16/16, RevealTest 3/3; JVM all green); test setup fixes 43c9824
+- 2026-12-23 build: slice 5 docs 66ec5d6; make lint/test/check green, android-test green; full device suite running
+- 2026-12-23 review: start (full device suite still running; its result is folded into round 1)

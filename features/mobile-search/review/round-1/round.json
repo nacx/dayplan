@@ -1,0 +1,51 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-mobile-search",
+  "range": "057fcc88ca3d3a0f240618472280fca7cd10f7af..66ec5d69cf2f9d338223d34343b836fb91590480",
+  "full_range": "057fcc88ca3d3a0f240618472280fca7cd10f7af..66ec5d69cf2f9d338223d34343b836fb91590480",
+  "head": "66ec5d69cf2f9d338223d34343b836fb91590480",
+  "stats": {
+    "files": 54,
+    "added": 6474,
+    "deleted": 93,
+    "tier": "large"
+  },
+  "triggers": {
+    "api": [
+      "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    ],
+    "security": [
+      "added code uses chmod"
+    ],
+    "ux": [
+      "added code prints output, defines flags or returns user-facing errors"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "security",
+      "agent": "factory:security-reviewer",
+      "why": "added code uses chmod"
+    },
+    {
+      "name": "api",
+      "agent": "factory:api-reviewer",
+      "why": "API contract files: api/dayplan/v1/planner.proto, api/gen/openapi/dayplan.v1.openapi.yaml"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "added code prints output, defines flags or returns user-facing errors"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/mobile-search/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/mobile-search/review/round-1/diff.patch"
+}

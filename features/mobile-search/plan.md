@@ -142,20 +142,20 @@ Commands used below:
 ## Expected-failing tracker
 | AC | Turned green in slice |
 |----|----------------------|
-| AC-1 open from day/week | 3 |
-| AC-2 close unchanged | 3 |
-| AC-3 title/notes, case, all days | 1 |
-| AC-4 status note / deleted excluded | 1 |
-| AC-5 trim, blank → hint | 1 (API), 2 (Hint) |
-| AC-6 live, latest wins | 2 |
-| AC-7 order | 1 |
-| AC-8 paging + count | 1 (API), 2 (model), 3 (UI) |
-| AC-9 no matches | 1 (API), 2 (model), 3 (UI) |
-| AC-10 row content | 1 (data), 2 (rows), 3 (UI) |
-| AC-11 choose from day view | 4 |
-| AC-12 choose from week view | 4 |
-| AC-13 reveal hidden row | 4 |
-| AC-14 reopen keeps query, refreshed | 2 |
-| AC-15 clear / restart empty | 2 (clear), 3 (restart) |
-| AC-16 revealed row opens details | 4 |
-| AC-17 gone / moved | 1 (API: deleted no longer matches), 4 (UI) |
+| AC-1 open from day/week | 3 ✓ |
+| AC-2 close unchanged | 3 ✓ |
+| AC-3 title/notes, case, all days | 1 ✓ |
+| AC-4 status note / deleted excluded | 1 ✓ |
+| AC-5 trim, blank → hint | 1 (API), 2 (Hint) ✓ |
+| AC-6 live, latest wins | 2 ✓ |
+| AC-7 order | 1 ✓ |
+| AC-8 paging + count | 1 (API), 2 (model), 3 (UI) ✓ |
+| AC-9 no matches | 1 (API), 2 (model), 3 (UI) ✓ |
+| AC-10 row content | 1 (data), 2 (rows), 3 (UI) ✓ |
+| AC-11 choose from day view | 4 ✓ |
+| AC-12 choose from week view | 4 ✓ |
+| AC-13 reveal hidden row | 4 ✓ |
+| AC-14 reopen keeps query, refreshed | 2 ✓ |
+| AC-15 clear / restart empty | 2 (clear), 3 (restart) ✓ |
+| AC-16 revealed row opens details | 4 ✓ |
+| AC-17 gone / moved | 1 (API: deleted no longer matches), 4 (UI) ✓ |
