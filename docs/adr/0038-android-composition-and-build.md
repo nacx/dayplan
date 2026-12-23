@@ -95,6 +95,10 @@ Go change for that. The app also needs a build anyone can run, and CI.
     `android-test-device` and `android-perf` build on it.
   - Only these targets need a JDK, the Android SDK and NDK r30. compileSdk is 37.2, which Compose
     1.13 needs; targetSdk is 37.
+  - `android-release` and `android-install` build and sideload the release (`dev.nacx.dayplan`),
+    signed with a local keystore whose password is in the macOS Keychain. Without that password the
+    release build stays unsigned, so CI needs no key. versionCode is the HEAD commit's time in
+    minutes: it rises with every commit and needs no tags. R8 stays off.
 - **x/mobile is an app dependency** (amends ADR 0012). `gomobile bind` requires
   `golang.org/x/mobile` in the bound module, because its `bind/seq` runtime is linked into the AAR. A
   `tools`-tagged blank import in `mobile/bridge` keeps it in `go.mod`, without building it into

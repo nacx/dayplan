@@ -31,14 +31,37 @@ android {
         applicationId = "dev.nacx.dayplan"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // make android-release passes the commit time and sha; other builds keep these defaults.
+        versionCode = providers.gradleProperty("dayplan.versionCode").map(String::toInt).getOrElse(1)
+        versionName = providers.gradleProperty("dayplan.versionName").getOrElse("0.1.0")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The Go core is built for arm64 only (docs/adr/0028-android-shell.md).
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    // The sideload release key (android/README.md, Release). Only make android-release sets the
+    // password, from the macOS Keychain; without it the release build stays unsigned, so CI and
+    // make android-test need no key.
+    val releasePassword = providers.environmentVariable("DAYPLAN_KEYSTORE_PASSWORD").orNull
+    signingConfigs {
+        if (releasePassword != null) {
+            create("release") {
+                storeFile = file(
+                    providers.environmentVariable("DAYPLAN_KEYSTORE").getOrElse(
+                        "${System.getProperty("user.home")}/Library/Application Support/dayplan/release.jks",
+                    ),
+                )
+                storePassword = releasePassword
+                keyAlias = providers.environmentVariable("DAYPLAN_KEY_ALIAS").getOrElse("dayplan")
+                keyPassword = releasePassword
+            }
+        }
+    }
+
     buildTypes {
+        release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
         debug {
             // Installs beside a release build.
             applicationIdSuffix = ".debug"
