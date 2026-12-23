@@ -28,6 +28,7 @@ import dev.nacx.dayplan.proto.dayplan.v1.LinkKind
 import dev.nacx.dayplan.proto.dayplan.v1.LinkRole
 import dev.nacx.dayplan.proto.dayplan.v1.LinkTasksRequest
 import dev.nacx.dayplan.proto.dayplan.v1.Phase
+import dev.nacx.dayplan.proto.dayplan.v1.PlannerServiceClientInterface
 import dev.nacx.dayplan.proto.dayplan.v1.Recurrence
 import dev.nacx.dayplan.proto.dayplan.v1.SearchLinkCandidatesRequest
 import dev.nacx.dayplan.proto.dayplan.v1.SetRecurrenceRequest
@@ -121,7 +122,9 @@ class DetailModel(
             val shown = predictDetail(v, pending.pendingFor(ViewKey.Task(id), v.revision))
             if (shown.deleted) null else detailUi(shown, stack.size - 1, completed)
         }
-    }.flowOn(calls).stateIn(scope, SharingStarted.Eagerly, null)
+        // Predicted where it is collected (the page's main thread): an edit shows on the next frame
+        // without a hop to another dispatcher and back (AC-25). Only the core's stream runs on [calls].
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private val found = MutableStateFlow<List<LinkCandidateUi>>(emptyList())
 
@@ -137,6 +140,12 @@ class DetailModel(
 
     @Volatile private var saveJob: Job? = null
 
+    /** Sends edit [e] through the sink, timing it from here to the page's composition (AC-25, EditTiming). */
+    private fun edit(e: Edit, send: suspend (PlannerServiceClientInterface) -> Long): Long? {
+        EditTiming.released()
+        return sink.edit(e, send)
+    }
+
     /** Task [id]'s view arrived: it settles the pending edits; a deleted task leaves the stack. */
     private fun received(id: String, v: WatchTaskResponse) {
         pending.received(ViewKey.Task(id), v.revision)
@@ -149,6 +158,7 @@ class DetailModel(
 
     /** Opens task [id]'s detail from the list (the stack starts over). */
     fun open(id: String) {
+        EditTiming.released() // AC-25: tap to the detail's first composition, in-app
         flush()
         ids.value = listOf(id)
     }
@@ -189,7 +199,7 @@ class DetailModel(
     private fun renameTask(id: String, title: String, current: String) {
         val clean = titleInput(title).trim()
         if (clean.isEmpty() || clean == current) return
-        sink.edit(Edit.Rename(id, clean)) { p ->
+        edit(Edit.Rename(id, clean)) { p ->
             p.updateTask(
                 UpdateTaskRequest.newBuilder().setClientId(TODAY_CLIENT)
                     .setTask(Task.newBuilder().setId(id).setTitle(clean))
@@ -225,7 +235,7 @@ class DetailModel(
         if (sendNotes(t.edit) == null) pending.drop(t.token)
     }
 
-    private fun sendNotes(e: Edit.Notes): Long? = sink.edit(e) { p ->
+    private fun sendNotes(e: Edit.Notes): Long? = edit(e) { p ->
         p.updateTask(
             UpdateTaskRequest.newBuilder().setClientId(TODAY_CLIENT)
                 .setTask(Task.newBuilder().setId(e.id).setNotes(e.notes))
@@ -246,20 +256,20 @@ class DetailModel(
     /** Sets the shown task's status, with [note] for the statuses that take one. */
     fun setStatus(status: Status, note: String = "") {
         val t = shown()?.task ?: return
-        statusIntent(t, status, note).let { sink.edit(it.edit, it.send) }
+        statusIntent(t, status, note).let { edit(it.edit, it.send) }
     }
 
     /** Sets the shown task's priority. */
     fun setPriority(priority: Priority) {
         val t = shown()?.task ?: return
-        priorityIntent(t.id, priority).let { sink.edit(it.edit, it.send) }
+        priorityIntent(t.id, priority).let { edit(it.edit, it.send) }
     }
 
     /** Moves the shown task to the end of [day]; nothing for its own day or a completed task. */
     fun moveToDay(day: LocalDate) {
         val t = shown()?.task ?: return
         if (t.day.toLocalDate() == day || t.phase == Phase.PHASE_DONE) return
-        dropIntent(t.id, day, Drop()).let { sink.edit(it.edit, it.send) }
+        dropIntent(t.id, day, Drop()).let { edit(it.edit, it.send) }
     }
 
     /** Deletes the shown task (with Undo), closing every detail first so its own delete shows no notice. */
@@ -271,6 +281,7 @@ class DetailModel(
             .addAllSubtasks(v.subtasksList).build()
         clear()
         // Its index among its siblings isn't in its view: Today finds it in its list (-1).
+        EditTiming.released()
         sink.delete(snapshot, -1, v.task.day.toLocalDate())
     }
 
@@ -280,7 +291,7 @@ class DetailModel(
         val clean = titleInput(title).trim()
         if (clean.isEmpty() || p.parentId.isNotEmpty() || p.phase == Phase.PHASE_DONE) return
         val id = UUID.randomUUID().toString() // client-made, so the pending row is the confirmed one (ADR 0014)
-        sink.edit(Edit.AddSub(id, p.id, clean)) { planner ->
+        edit(Edit.AddSub(id, p.id, clean)) { planner ->
             planner.addTask(
                 AddTaskRequest.newBuilder().setClientId(TODAY_CLIENT).setTaskId(id).setTitle(clean)
                     .setParentTaskId(p.id).setDay(p.day).build(),
@@ -304,7 +315,7 @@ class DetailModel(
     /** Cycles subtask [id]'s status (To do → In progress → Done → back), as the row's check. */
     fun cycleSubtask(id: String) {
         val (v, i) = subtask(id) ?: return
-        cycleIntent(v.getSubtasks(i).task).let { sink.edit(it.edit, it.send) }
+        cycleIntent(v.getSubtasks(i).task).let { edit(it.edit, it.send) }
     }
 
     /** A swipe right on subtask [id]: Done, or back to To do when done (the row's swipe). */
@@ -312,18 +323,19 @@ class DetailModel(
         val (v, i) = subtask(id) ?: return
         val t = v.getSubtasks(i).task
         val to = if (t.phase == Phase.PHASE_DONE) Status.TODO else Status.DONE
-        statusIntent(t, to, null).let { sink.edit(it.edit, it.send) }
+        statusIntent(t, to, null).let { edit(it.edit, it.send) }
     }
 
     /** Moves subtask [id] between [above] and [below] (null: an end) under the shown task, on its day. */
     fun reorderSubtask(id: String, above: String?, below: String?) {
         val (v, _) = subtask(id) ?: return
-        dropIntent(id, v.task.day.toLocalDate(), Drop(above, below, v.task.id)).let { sink.edit(it.edit, it.send) }
+        dropIntent(id, v.task.day.toLocalDate(), Drop(above, below, v.task.id)).let { edit(it.edit, it.send) }
     }
 
     /** Deletes subtask [id] (with Undo), its snapshot and index taken from the task view. */
     fun deleteSubtask(id: String) {
         val (v, i) = subtask(id) ?: return
+        EditTiming.released()
         sink.delete(v.getSubtasks(i), i, v.task.day.toLocalDate())
     }
 
@@ -331,7 +343,7 @@ class DetailModel(
     fun link(other: String, kind: LinkKind) {
         val t = shown()?.task ?: return
         if (other == t.id) return
-        sink.edit(Edit.Link(t.id, other, kind)) { p ->
+        edit(Edit.Link(t.id, other, kind)) { p ->
             p.linkTasks(
                 LinkTasksRequest.newBuilder().setClientId(TODAY_CLIENT).setTaskId(t.id).setPrerequisiteTaskId(other).setKind(kind).build(),
             ).getOrThrow().revision
@@ -341,7 +353,7 @@ class DetailModel(
     /** Removes the link between the shown task and [other]. */
     fun unlink(other: String) {
         val t = shown()?.task ?: return
-        sink.edit(Edit.Unlink(t.id, other)) { p ->
+        edit(Edit.Unlink(t.id, other)) { p ->
             p.unlinkTasks(UnlinkTasksRequest.newBuilder().setClientId(TODAY_CLIENT).setTaskId(t.id).setOtherTaskId(other).build()).getOrThrow().revision
         }
     }
@@ -355,6 +367,7 @@ class DetailModel(
         val t = shown()?.task ?: return
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return
         searchJob?.cancel()
+        EditTiming.released() // AC-25: keystroke to the candidates composed, in-app
         searchJob = scope.launch(calls) {
             val req = SearchLinkCandidatesRequest.newBuilder().setTaskId(t.id).setQuery(query).setDay(t.day).setPageSize(SEARCH_SIZE).build()
             val answer = runCatching { planner.searchLinkCandidates(req).getOrThrow() }.getOrElse { e ->
@@ -380,7 +393,7 @@ class DetailModel(
     fun setRepeat(rule: Recurrence) {
         val t = shown()?.task ?: return
         val sid = t.seriesId.ifEmpty { UUID.randomUUID().toString() }
-        sink.edit(Edit.Repeat(t.id, rule, sid)) { p ->
+        edit(Edit.Repeat(t.id, rule, sid)) { p ->
             val req = SetRecurrenceRequest.newBuilder().setClientId(TODAY_CLIENT).setTaskId(t.id).setRecurrence(rule)
             if (t.seriesId.isEmpty()) req.setSeriesId(sid)
             p.setRecurrence(req.build()).getOrThrow().revision
@@ -390,7 +403,7 @@ class DetailModel(
     /** Stops the shown task's series. */
     fun stopRepeat() {
         val t = shown()?.task ?: return
-        sink.edit(Edit.Repeat(t.id, null, null)) { p ->
+        edit(Edit.Repeat(t.id, null, null)) { p ->
             p.stopRecurrence(StopRecurrenceRequest.newBuilder().setClientId(TODAY_CLIENT).setTaskId(t.id).build()).getOrThrow().revision
         }
     }
@@ -404,7 +417,7 @@ class DetailModel(
     /** Sets the shown task's reminder at [atMs] (Unix ms). */
     fun setReminder(atMs: Long) {
         val t = shown()?.task ?: return
-        sink.edit(Edit.Remind(t.id, atMs)) { p ->
+        edit(Edit.Remind(t.id, atMs)) { p ->
             p.setReminder(
                 SetReminderRequest.newBuilder().setClientId(TODAY_CLIENT).setTaskId(t.id).setRemindAt(timestampOf(atMs)).build(),
             ).getOrThrow().revision
@@ -414,7 +427,7 @@ class DetailModel(
     /** Clears the shown task's reminder. */
     fun clearReminder() {
         val t = shown()?.task ?: return
-        sink.edit(Edit.Remind(t.id, null)) { p ->
+        edit(Edit.Remind(t.id, null)) { p ->
             p.clearReminder(ClearReminderRequest.newBuilder().setClientId(TODAY_CLIENT).setTaskId(t.id).build()).getOrThrow().revision
         }
     }

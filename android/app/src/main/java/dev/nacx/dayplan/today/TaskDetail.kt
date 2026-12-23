@@ -54,11 +54,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,19 +82,23 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.YearMonth
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 /** What the detail page's controls do: [DetailModel]'s intents, and the "Move to day…" grid's month. */
 class DetailActions(
@@ -135,6 +142,14 @@ fun TaskDetail(
     /** Today's quiet note that reminders won't notify on this phone, shown in the Reminder card. */
     reminderNote: @Composable (() -> Unit)? = null,
 ) {
+    // AC-25's in-app timing: an edit's result is composed once a new state reaches the page (tests only).
+    val seen = remember { arrayOfNulls<DetailUi>(1) }
+    SideEffect {
+        if (seen[0] !== ui) {
+            seen[0] = ui
+            EditTiming.composed()
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -328,13 +343,16 @@ internal fun DetailCard(tag: String, title: Int, content: @Composable ColumnScop
  */
 @Composable
 fun DetailOverlay(
-    detail: DetailUi?,
+    details: StateFlow<DetailUi?>,
     today: LocalDate,
     picker: MonthUi?,
     actions: DetailActions,
-    candidates: List<LinkCandidateUi> = emptyList(),
+    candidateFlow: StateFlow<List<LinkCandidateUi>>,
     reminderNote: @Composable (() -> Unit)? = null,
 ) {
+    // Read here, not by Today: an edit in the detail recomposes the page, never the list behind it.
+    val detail by details.collectAsStateWithLifecycle()
+    val candidates by candidateFlow.collectAsStateWithLifecycle()
     BackHandler(enabled = detail != null) { actions.back() }
     val motion = ValueAnimator.areAnimatorsEnabled()
     AnimatedContent(
@@ -387,7 +405,16 @@ private fun NotesSection(ui: DetailUi, actions: DetailActions) {
         if (blocks.isEmpty()) {
             Text(stringResource(R.string.detail_add_notes), fontSize = 15.sp, color = MaterialTheme.extras.faint)
         }
-        for (b in blocks) NoteLine(b, colors, actions.toggleChecklist)
+        // Long notes compose progressively: a screenful at once, the rest over the next frames, so
+        // the page shows within its budget whatever the notes' length (AC-25).
+        var shown by remember(blocks) { mutableIntStateOf(minOf(blocks.size, FIRST_BLOCKS)) }
+        LaunchedEffect(blocks) {
+            while (shown < blocks.size) {
+                withFrameNanos { }
+                shown = minOf(blocks.size, shown + MORE_BLOCKS)
+            }
+        }
+        for (i in 0 until shown) NoteLine(blocks[i], colors, actions.toggleChecklist)
     }
 }
 
@@ -434,7 +461,9 @@ private fun NoteLine(b: NoteBlock, colors: NotesColors, onToggle: (Int) -> Unit)
  */
 @Composable
 private fun NotesField(ui: DetailUi, actions: DetailActions, onDone: () -> Unit) {
-    var text by rememberSaveable(ui.id) { mutableStateOf(ui.notes) }
+    // The caret starts at the end of the notes, where typing continues them.
+    var field by remember(ui.id) { mutableStateOf(TextFieldValue(ui.notes, TextRange(ui.notes.length))) }
+    val text = field.text
     val session = rememberSaveable(ui.id) { UUID.randomUUID().toString() }
     var saved by remember { mutableStateOf(true) }
     var focused by remember { mutableStateOf(false) }
@@ -448,13 +477,12 @@ private fun NotesField(ui: DetailUi, actions: DetailActions, onDone: () -> Unit)
     BackHandler { onDone() }
     val label = stringResource(R.string.detail_notes)
     BasicTextField(
-        value = text,
+        value = field,
         onValueChange = { v ->
-            val next = v.takeCodePoints(MAX_NOTES)
-            if (next != text) {
-                text = next
-                actions.notes(next, session)
-            }
+            val next = v.text.takeCodePoints(MAX_NOTES)
+            val changed = next != field.text
+            field = if (next == v.text) v else v.copy(text = next, selection = TextRange(minOf(v.selection.end, next.length)))
+            if (changed) actions.notes(next, session)
         },
         textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -483,3 +511,9 @@ private fun NotesField(ui: DetailUi, actions: DetailActions, onDone: () -> Unit)
 
 /** How long after the last keystroke the field says "Saved" (the model's autosave pause, and a bit). */
 private const val SAVED_AFTER_MS = 400L
+
+/** How many note blocks compose with the page (more than a screenful); the rest follow per frame. */
+private const val FIRST_BLOCKS = 80
+
+/** How many more note blocks compose each following frame. */
+private const val MORE_BLOCKS = 400

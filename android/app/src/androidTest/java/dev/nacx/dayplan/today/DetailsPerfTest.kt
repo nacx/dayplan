@@ -25,6 +25,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.nacx.dayplan.Perf
 import dev.nacx.dayplan.addSub
 import dev.nacx.dayplan.awaitReady
+import dev.nacx.dayplan.remind.grantNotifications
 import dev.nacx.dayplan.setNotes
 import dev.nacx.dayplan.shell.MainActivity
 import kotlinx.coroutines.runBlocking
@@ -52,6 +53,14 @@ class DetailsPerfTest {
         private const val OPEN_LONG_MS = 300.0
         private const val FRAME_MS = 16.7
         private const val SEARCH_MS = 100.0
+
+        // End-to-end guards through the Compose test API, which alone adds ~80–130 ms (settled at
+        // build, as android-gestures AC-30): the spec's budgets above are asserted in-app.
+        private const val OPEN_E2E_MS = 200.0
+        // At 100,000 characters the test API's idle wait also covers the notes composing over the
+        // frames after the page shows (TaskDetail's progressive notes): the full render, not the open.
+        private const val OPEN_LONG_E2E_MS = 600.0
+        private const val SEARCH_E2E_MS = 200.0
 
         private fun median(xs: List<Double>): Double = xs.sorted()[xs.size / 2]
 
@@ -95,6 +104,23 @@ class DetailsPerfTest {
         assertTrue("$what median ${median(runs)} ms (runs $runs), want ≤ $budget ms", median(runs) <= budget)
     }
 
+    /**
+     * Runs [block] with the in-app timing on (EditTiming: from the intent to the composition that
+     * shows its result) and asserts its median against [budget], AC-25's budget; returns [block]'s
+     * end-to-end runs for their looser guard.
+     */
+    private fun <T> inApp(what: String, budget: Double, block: () -> T): T {
+        EditTiming.samples.clear()
+        EditTiming.enabled = true
+        val result = try {
+            block()
+        } finally {
+            EditTiming.enabled = false
+        }
+        report("$what (in-app)", EditTiming.samples.toList(), budget)
+        return result
+    }
+
     private fun openTimes(title: String): List<Double> = (1..RUNS).map {
         val t = timed("$title's detail with rendered notes", { compose.onRow(title, listOf(title)).performSemanticsAction(SemanticsActions.OnClick) }) {
             compose.hasTag(DetailTags.checkbox(1))
@@ -114,9 +140,9 @@ class DetailsPerfTest {
         }
         launch {
             compose.scrollToRow("Notes 10k")
-            report("open with 10,000 characters", openTimes("Notes 10k"), OPEN_MS)
+            report("open with 10,000 characters", inApp("open with 10,000 characters", OPEN_MS) { openTimes("Notes 10k") }, OPEN_E2E_MS)
             compose.scrollToRow("Notes 100k")
-            report("open with 100,000 characters", openTimes("Notes 100k"), OPEN_LONG_MS)
+            report("open with 100,000 characters", inApp("open with 100,000 characters", OPEN_LONG_MS) { openTimes("Notes 100k") }, OPEN_LONG_E2E_MS)
         }
     }
 
@@ -124,6 +150,8 @@ class DetailsPerfTest {
     // an unlink, a repeat change, a reminder set and clear) composes within one frame, timed in-app.
     @Test
     fun ac25_eachDetailEditComposesWithinOneFrame() {
+        // Its reminder step makes the app ask for notifications: granted first, as every test that sets one.
+        grantNotifications()
         lateinit var id: String
         seed(1_000) { p ->
             id = p.addOnDay("Edited", today).id
@@ -163,15 +191,15 @@ class DetailsPerfTest {
             compose.openDetail("Searcher", listOf("Searcher"))
             compose.tapTag(DetailTags.ADD_LINK)
             compose.waitFor("the search field") { compose.hasField(DetailTags.LINK_SEARCH) }
-            val runs = (1..RUNS).map { i ->
+            val runs = inApp("link search", SEARCH_MS) { (1..RUNS).map { i ->
                 val query = "Perf 0${i}1"
                 compose.field(DetailTags.LINK_SEARCH).performTextReplacement(query.dropLast(1))
                 compose.waitForIdle()
                 timed("results for \"$query\"", { compose.field(DetailTags.LINK_SEARCH).performTextInput(query.last().toString()) }) {
                     compose.onAllNodes(hasText(query, substring = true) and inDetailTag(DetailTags.LINKS), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
                 }
-            }
-            report("link search at 10,000 tasks", runs, SEARCH_MS)
+            } }
+            report("link search at 10,000 tasks", runs, SEARCH_E2E_MS)
         }
     }
 

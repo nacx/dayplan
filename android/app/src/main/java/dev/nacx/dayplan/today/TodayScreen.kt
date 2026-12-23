@@ -127,6 +127,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.platform.LocalConfiguration
 import java.time.format.TextStyle
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Test tags of the Today screen's fixed texts. */
 object TodayTags {
@@ -294,10 +296,10 @@ fun TodayScreen(
     onNoteAction: (ReminderNoteKind) -> Unit = {},
     onNoteDismiss: () -> Unit = {},
     /** The open task detail (android-details), shown over the list; null when none is open. */
-    detail: DetailUi? = null,
+    detail: StateFlow<DetailUi?> = NO_DETAIL,
     detailActions: DetailActions = DetailActions(),
     /** The detail's link picker candidates. */
-    candidates: List<LinkCandidateUi> = emptyList(),
+    candidates: StateFlow<List<LinkCandidateUi>> = NO_CANDIDATES,
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
@@ -1357,3 +1359,9 @@ private const val SLIDE_MS = 220
 
 /** The flash's starting accent alpha (the desktop's 18 % highlight). */
 private const val FLASH_ALPHA = 0.18f
+
+/** No detail (screens and tests without one). */
+private val NO_DETAIL: StateFlow<DetailUi?> = MutableStateFlow(null)
+
+/** No link candidates. */
+private val NO_CANDIDATES: StateFlow<List<LinkCandidateUi>> = MutableStateFlow(emptyList())

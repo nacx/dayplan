@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -120,6 +121,9 @@ internal fun LinksCard(ui: DetailUi, today: LocalDate, candidates: List<LinkCand
 private fun LinkRow(group: LinkGroup, l: LinkUi, today: LocalDate, actions: LinkActions) {
     val groupName = stringResource(groupName(group))
     val open = stringResource(R.string.detail_open_named, l.title)
+    // TalkBack: "Blocked by: Buy paint, To do, Thursday 24 December" (its day only when not the detail's).
+    val status = stringResource(sheetName(l.status))
+    val spoken = listOfNotNull("$groupName: ${l.title}", status, l.day?.let(::spokenDay)).joinToString(", ")
     val color = when {
         l.blocking -> MaterialTheme.extras.linkBlocked
         l.done -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -130,7 +134,7 @@ private fun LinkRow(group: LinkGroup, l: LinkUi, today: LocalDate, actions: Link
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clickable(onClickLabel = open) { actions.follow(l.id) }
-            .semantics(mergeDescendants = true) { contentDescription = "$groupName: ${l.title}" }
+            .semantics(mergeDescendants = true) { contentDescription = spoken }
             .testTag(DetailTags.link(l.id))
             .padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -178,6 +182,14 @@ private fun LinkPicker(today: LocalDate, candidates: List<LinkCandidateUi>, acti
     LaunchedEffect(query, kind) { actions.search(query, kind) }
     LaunchedEffect(Unit) { focus.requestFocus() }
     BackHandler { onClose() }
+    // AC-25's in-app timing: a search's results are composed once a new list reaches the picker (tests only).
+    val seen = remember { arrayOfNulls<List<LinkCandidateUi>>(1) }
+    SideEffect {
+        if (seen[0] !== candidates) {
+            seen[0] = candidates
+            EditTiming.composed()
+        }
+    }
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier
@@ -296,3 +308,9 @@ private fun groupName(g: LinkGroup): Int = when (g) {
 
 /** The longest search the core takes (SearchLinkCandidatesRequest.query). */
 private const val MAX_QUERY = 1000
+
+/** A day as TalkBack reads it: "Thursday 24 December". */
+private fun spokenDay(day: LocalDate): String {
+    val locale = java.util.Locale.getDefault()
+    return "${day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, locale)} ${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.FULL, locale)}"
+}

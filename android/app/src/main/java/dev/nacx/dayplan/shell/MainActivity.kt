@@ -206,8 +206,6 @@ class MainActivity : ComponentActivity() {
                     Screen.TODAY -> {
                         val state by today.state.collectAsStateWithLifecycle()
                         val entry by sync.entry.collectAsStateWithLifecycle()
-                        val shownDetail by today.detail.detail.collectAsStateWithLifecycle()
-                        val candidates by today.detail.candidates.collectAsStateWithLifecycle()
                         TodayScreen(
                             state,
                             today::toggleCollapsed,
@@ -219,9 +217,9 @@ class MainActivity : ComponentActivity() {
                             revealIndex = today::revealOnToday,
                             onNoteAction = ::openNoteSettings,
                             onNoteDismiss = today::dismissReminderNote,
-                            detail = shownDetail,
+                            detail = today.detail.detail,
                             detailActions = detailActions,
-                            candidates = candidates,
+                            candidates = today.detail.candidates,
                         )
                     }
                     Screen.SYNC -> {

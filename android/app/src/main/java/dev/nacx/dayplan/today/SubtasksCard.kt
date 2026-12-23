@@ -65,7 +65,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -150,8 +152,13 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
                         },
                 ) {
                     if (swipe.rowId == s.id) SwipeBackground(swipe, s.done, Modifier.matchParentSize())
+                    val i = ui.subtasks.indexOf(s)
                     SubtaskRow(
                         s,
+                        ui.subtasks.getOrNull(i - 1)?.id,
+                        ui.subtasks.getOrNull(i + 1)?.id,
+                        ui.subtasks.getOrNull(i + 2)?.id,
+                        ui.subtasks.getOrNull(i - 2)?.id,
                         actions,
                         Modifier
                             .background(MaterialTheme.colorScheme.surface)
@@ -195,9 +202,28 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
 
 /** One subtask: its check, its title (opens its detail) or the rename field, and the pencil. */
 @Composable
-private fun SubtaskRow(s: SubtaskUi, actions: SubtaskActions, modifier: Modifier) {
+private fun SubtaskRow(
+    s: SubtaskUi,
+    previous: String?,
+    next: String?,
+    afterNext: String?,
+    beforePrevious: String?,
+    actions: SubtaskActions,
+    modifier: Modifier,
+) {
     var renaming by rememberSaveable(s.id) { mutableStateOf(false) }
     val name = stringResource(statusLabel(s.status))
+    // TalkBack's alternatives to the pencil, the swipe and the drag (AC-23).
+    val renameLabel = stringResource(R.string.detail_rename)
+    val deleteLabel = stringResource(R.string.delete_task)
+    val upLabel = stringResource(R.string.detail_move_up)
+    val downLabel = stringResource(R.string.detail_move_down)
+    val custom = listOfNotNull(
+        CustomAccessibilityAction(renameLabel) { renaming = true; true },
+        CustomAccessibilityAction(deleteLabel) { actions.delete(s.id); true },
+        previous?.let { p -> CustomAccessibilityAction(upLabel) { actions.reorder(s.id, beforePrevious, p); true } },
+        next?.let { n -> CustomAccessibilityAction(downLabel) { actions.reorder(s.id, n, afterNext); true } },
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -205,6 +231,7 @@ private fun SubtaskRow(s: SubtaskUi, actions: SubtaskActions, modifier: Modifier
             // A tap on the row opens the subtask's detail, as a row of the day list; the check and
             // the pencil are their own controls.
             .clickable(enabled = !renaming, onClickLabel = stringResource(R.string.detail_open_named, s.title)) { actions.open(s.id) }
+            .semantics { customActions = custom }
             .testTag(DetailTags.subtask(s.id)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
