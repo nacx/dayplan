@@ -66,9 +66,26 @@
   --dp-kbd-bg: #2a2a2f;
 }
 
+/*
+  The blur sits on a pseudo-element: backdrop-filter on .navbar itself would make it the containing
+  block of the fixed mobile menu (.navbar-sidebar), clipping the menu to the navbar's height.
+*/
 .navbar {
-  backdrop-filter: saturate(180%) blur(12px);
   box-shadow: 0 1px 0 var(--dp-separator);
+}
+
+.navbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  backdrop-filter: saturate(180%) blur(12px);
+  -webkit-backdrop-filter: saturate(180%) blur(12px);
+}
+
+/* The mobile menu takes the navbar's colour, which is translucent: keep the page from showing through. */
+.navbar-sidebar {
+  background-color: var(--ifm-background-color);
 }
 
 .navbar__logo img {

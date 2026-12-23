@@ -19,15 +19,8 @@ import Link from "@docusaurus/Link";
 import Layout from "@theme/Layout";
 import ThemedImage from "@theme/ThemedImage";
 import useBaseUrl from "@docusaurus/useBaseUrl";
-import { Phone } from "@site/src/components/Screenshots";
+import { Phone, useShot } from "@site/src/components/Screenshots";
 import styles from "./index.module.css";
-
-function useMac(name: string) {
-  return {
-    light: useBaseUrl(`/img/screenshots/mac/${name}-light.png`),
-    dark: useBaseUrl(`/img/screenshots/mac/${name}-dark.png`),
-  };
-}
 
 function Hero(): ReactNode {
   return (
@@ -51,7 +44,7 @@ function Hero(): ReactNode {
       <div className={styles.heroShots}>
         <ThemedImage
           className={styles.heroMac}
-          sources={useMac("today")}
+          {...useShot("mac", "today")}
           alt="Dayplan on the Mac: today's tasks for an engineer, with priorities, statuses and a reminder"
         />
         <Phone
@@ -124,7 +117,7 @@ const features: Feature[] = [
 ];
 
 function FeatureRow({ feature, flip }: { feature: Feature; flip: boolean }): ReactNode {
-  const sources = useMac(feature.shot);
+  const shot = useShot("mac", feature.shot);
   return (
     <section className={`${styles.feature} ${flip ? styles.flip : ""}`}>
       <div className={styles.featureText}>
@@ -133,7 +126,7 @@ function FeatureRow({ feature, flip }: { feature: Feature; flip: boolean }): Rea
         <Link to={feature.to}>Learn more →</Link>
       </div>
       <div className={styles.featureShot}>
-        <ThemedImage sources={sources} alt={feature.alt} />
+        <ThemedImage {...shot} alt={feature.alt} />
       </div>
     </section>
   );

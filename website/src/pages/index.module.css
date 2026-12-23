@@ -55,7 +55,8 @@
 }
 
 .heroMac {
-  display: block;
+  /* No display here: ThemedImage hides the other colour mode's image with display: none. */
+  vertical-align: top;
   width: 100%;
   height: auto;
 }
@@ -107,7 +108,7 @@
 }
 
 .featureShot img {
-  display: block;
+  vertical-align: top;
   width: 100%;
   height: auto;
 }

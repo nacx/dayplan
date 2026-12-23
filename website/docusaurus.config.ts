@@ -42,6 +42,9 @@ const config: Config = {
 
   i18n: { defaultLocale: "en", locales: ["en"] },
 
+  // Gives the screenshot components each image's size, so pages do not reflow as images load.
+  plugins: ["./plugins/screenshot-sizes.ts"],
+
   presets: [
     [
       "classic",
@@ -62,7 +65,7 @@ const config: Config = {
     colorMode: { respectPrefersColorScheme: true },
     navbar: {
       title: "Dayplan",
-      logo: { alt: "Dayplan", src: "img/logo.png" },
+      logo: { alt: "Dayplan", src: "img/logo.png", width: 32, height: 32 },
       items: [
         { type: "docSidebar", sidebarId: "guide", position: "left", label: "Guide" },
         { to: "/docs/mac/keyboard-shortcuts", label: "Shortcuts", position: "left" },

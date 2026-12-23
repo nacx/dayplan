@@ -20,12 +20,28 @@ import type { ReactNode } from "react";
 import clsx from "clsx";
 import ThemedImage from "@theme/ThemedImage";
 import useBaseUrl from "@docusaurus/useBaseUrl";
+import { usePluginData } from "@docusaurus/useGlobalData";
+import type { ScreenshotSizes } from "@site/plugins/screenshot-sizes";
 import styles from "./styles.module.css";
 
-function useShot(platform: "mac" | "android", name: string) {
+/**
+ * The scene's light and dark sources, plus its pixel size (from plugins/screenshot-sizes) as the
+ * <img> width and height, so the page reserves the screenshot's space before it loads instead of
+ * reflowing when it arrives. CSS still sizes the image; only the aspect ratio comes from these.
+ */
+export function useShot(platform: "mac" | "android", name: string) {
+  const sizes = usePluginData("screenshot-sizes") as ScreenshotSizes;
+  const size = sizes[`${platform}/${name}-light.png`];
+  if (!size) {
+    throw new Error(`missing screenshot: img/screenshots/${platform}/${name}-light.png`);
+  }
   return {
-    light: useBaseUrl(`/img/screenshots/${platform}/${name}-light.png`),
-    dark: useBaseUrl(`/img/screenshots/${platform}/${name}-dark.png`),
+    sources: {
+      light: useBaseUrl(`/img/screenshots/${platform}/${name}-light.png`),
+      dark: useBaseUrl(`/img/screenshots/${platform}/${name}-dark.png`),
+    },
+    width: size.width,
+    height: size.height,
   };
 }
 
@@ -41,10 +57,10 @@ type ShotProps = {
 
 /** A Mac window screenshot (with its shadow), in the site's colour mode. */
 export function Shot({ name, alt, caption, width = 640, className }: ShotProps): ReactNode {
-  const sources = useShot("mac", name);
+  const shot = useShot("mac", name);
   return (
     <figure className={clsx(styles.figure, className)}>
-      <ThemedImage className={styles.mac} sources={sources} alt={alt} style={{ width }} />
+      <ThemedImage className={styles.mac} {...shot} alt={alt} style={{ width }} />
       {caption && <figcaption className={styles.caption}>{caption}</figcaption>}
     </figure>
   );
@@ -60,12 +76,12 @@ type PhoneProps = {
 
 /** An Android screenshot inside a drawn phone frame, in the site's colour mode. */
 export function Phone({ name, alt, caption, className }: PhoneProps): ReactNode {
-  const sources = useShot("android", name);
+  const shot = useShot("android", name);
   return (
     <figure className={clsx(styles.figure, styles.phoneFigure, className)}>
       <div className={styles.phone}>
         <span className={styles.camera} aria-hidden="true" />
-        <ThemedImage className={styles.screen} sources={sources} alt={alt} />
+        <ThemedImage className={styles.screen} {...shot} alt={alt} />
       </div>
       {caption && <figcaption className={styles.caption}>{caption}</figcaption>}
     </figure>
