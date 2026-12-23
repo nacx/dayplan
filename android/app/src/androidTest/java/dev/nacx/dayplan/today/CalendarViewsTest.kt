@@ -375,15 +375,18 @@ class CalendarViewsTest {
         }
     }
 
-    /** A day of the current week that is neither [a] nor [b] nor today, latest first. */
+    /** A day of the current week that is neither [a] nor today, latest first. */
     private fun otherDay(a: LocalDate): LocalDate = (6L downTo 0L).map { monday.plusDays(it) }.first { it != a && it != today }
 
     // AC-9: unfinished X from earlier this week shows under its day and, carried, under today;
-    // either copy dropped on another day's heading leaves X only under that day.
+    // either copy dropped on another day's heading leaves X only under that day. The other day is
+    // a later one: X dropped on an earlier day would be carried into today again.
     @Test
     fun ac9_aCarriedTaskDroppedOnAnotherDayTakesIt() {
         assumeTrue("needs a day before today in this week (today is Monday)", today.dayOfWeek != DayOfWeek.MONDAY)
-        val own = monday
+        val later = laterDaysThisWeek()
+        assumeTrue("needs a day after today in this week to drop on (today is Sunday)", later.isNotEmpty())
+        val own = today.minusDays(1)
         for (copy in listOf("its own day's", "today's carried")) {
             runBlocking { planner.freshStart() }
             val x = add("Xray", own)
@@ -393,8 +396,8 @@ class CalendarViewsTest {
                 showWeek()
                 val from = if (copy == "today's carried") today else own
                 compose.waitFor("Xray under $own") { runCatching { compose.scrollToHeading(own) }.isSuccess && grabIn("Xray", own) != null }
-                // Both points are read after the last scroll: the copy in [from]'s section and another day's heading.
-                val (grab, drop) = onScreenWith("Xray", from, exclude = setOf(own, today))
+                // Both points are read after the last scroll: the copy in [from]'s section and a later day's heading.
+                val (grab, drop) = onScreenWith("Xray", from, targets = later)
                 val (target, to) = drop
                 compose.drag(grab, to)
                 waitStored("Xray stored on $target ($copy copy)", x) { it?.day == dev.nacx.dayplan.day(offsetOf(target)) }
@@ -419,18 +422,18 @@ class CalendarViewsTest {
     }
 
     /**
-     * Scrolls the list so that the copy of [title] in [from]'s section and the heading of another
-     * day of this week (not in [exclude]) are both on screen, and returns the grab point and that
-     * day with its heading's middle, all read after the last scroll.
+     * Scrolls the list so that the copy of [title] in [from]'s section and the heading of one of
+     * [targets] (days of this week, the first on screen wins) are both on screen, and returns the
+     * grab point and that day with its heading's middle, all read after the last scroll.
      */
-    private fun onScreenWith(title: String, from: LocalDate, exclude: Set<LocalDate>): Pair<Offset, Pair<LocalDate, Offset>> {
+    private fun onScreenWith(title: String, from: LocalDate, targets: List<LocalDate>): Pair<Offset, Pair<LocalDate, Offset>> {
         val week = (0L..6L).map { monday.plusDays(it) }
         for (anchor in listOf(from, from.minusDays(1), from.minusDays(2)).filter { it in week }) {
             compose.scrollToHeading(anchor)
             compose.waitForIdle()
             val grab = grabIn(title, from) ?: continue
             val list = compose.listBounds()
-            val target = week.filter { it != from && it !in exclude }.firstNotNullOfOrNull { d ->
+            val target = targets.filter { it != from }.firstNotNullOfOrNull { d ->
                 // Read just under the heading (android-polish snap rule), with the finger still in the list.
                 compose.heading(d)?.boundsInRoot
                     ?.takeIf { it.top >= list.top && it.bottom + compose.px(12.dp) + compose.px(READ_GAP) <= list.bottom - compose.px(AUTOSCROLL_EDGE) }
@@ -438,7 +441,7 @@ class CalendarViewsTest {
             } ?: continue
             return grab to target
         }
-        throw AssertionError("no other day's heading on screen with \"$title\" under $from: \"${compose.screenText()}\"")
+        throw AssertionError("no heading of $targets on screen with \"$title\" under $from: \"${compose.screenText()}\"")
     }
 
     // AC-9: a completed task dragged over another day's section shows no drop line, and released
@@ -456,7 +459,7 @@ class CalendarViewsTest {
             compose.waitInSection("Kilo", today)
             val list = compose.onNodeWithTagUnmerged(TodayTags.LIST)
             // Both points are read after the last scroll.
-            val (from, drop) = onScreenWith("Kilo", today, exclude = setOf(today))
+            val (from, drop) = onScreenWith("Kilo", today, targets = (0L..6L).map { monday.plusDays(it) }.filter { it != today })
             val to = drop.second
             val origin = compose.listBounds().topLeft
             list.performTouchInput {
@@ -479,9 +482,12 @@ class CalendarViewsTest {
     // within a day, and an add to a day's section are each saved and show in Day for that date.
     @Test
     fun ac10_weekRowsAreFullyEditable() {
+        // A later day: Foxtrot added on an earlier one would also show on today's Day (carried).
+        val later = laterDaysThisWeek()
+        assumeTrue("needs a day after today in this week to add to (today is Sunday)", later.isNotEmpty())
+        val addDay = later.last()
         val known = listOf("Alpha", "Bravo", "Charlie", "Delta", "Echo")
         val ids = known.associateWith { add(it) }
-        val addDay = otherDay(today)
         launch {
             compose.waitForRow("Echo")
             showWeek()

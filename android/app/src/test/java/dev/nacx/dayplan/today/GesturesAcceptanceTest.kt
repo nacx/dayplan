@@ -13,7 +13,6 @@
 // limitations under the License.
 package dev.nacx.dayplan.today
 
-import androidx.lifecycle.viewModelScope
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.FakeHandle
 import dev.nacx.dayplan.core.Opened
@@ -22,6 +21,7 @@ import dev.nacx.dayplan.core.Transport
 import dev.nacx.dayplan.core.TransportListener
 import dev.nacx.dayplan.core.TransportResponse
 import dev.nacx.dayplan.core.envelope
+import dev.nacx.dayplan.core.resetMainAfter
 import dev.nacx.dayplan.proto.dayplan.v1.AddTaskRequest
 import dev.nacx.dayplan.proto.dayplan.v1.AddTaskResponse
 import dev.nacx.dayplan.proto.dayplan.v1.CompleteTaskRequest
@@ -61,7 +61,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -114,11 +113,7 @@ class GesturesAcceptanceTest {
     @After
     fun tearDown() {
         collectors.forEach { it.cancel() }
-        vms.forEach { it.viewModelScope.cancel() }
-        scope.cancel()
-        runBlocking(main) {}
-        Dispatchers.resetMain()
-        main.close()
+        resetMainAfter(main, vms, scope)
     }
 
     /** One unary call the fake core received; [revision] is its answer's, once answered OK. */

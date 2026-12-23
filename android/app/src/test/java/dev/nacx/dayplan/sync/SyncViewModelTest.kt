@@ -13,7 +13,6 @@
 // limitations under the License.
 package dev.nacx.dayplan.sync
 
-import androidx.lifecycle.viewModelScope
 import com.google.protobuf.Timestamp
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.FakeHandle
@@ -25,6 +24,7 @@ import dev.nacx.dayplan.core.StreamHandle
 import dev.nacx.dayplan.core.TransportListener
 import dev.nacx.dayplan.core.TransportResponse
 import dev.nacx.dayplan.core.envelope
+import dev.nacx.dayplan.core.resetMainAfter
 import dev.nacx.dayplan.proto.dayplan.v1.JoinWorkerResponse
 import dev.nacx.dayplan.proto.dayplan.v1.ResetSyncResponse
 import dev.nacx.dayplan.proto.dayplan.v1.SyncRole
@@ -42,7 +42,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -81,11 +80,7 @@ class SyncViewModelTest {
     @After
     fun tearDown() {
         collectors.forEach { it.cancel() }
-        vms.forEach { it.viewModelScope.cancel() }
-        scope.cancel()
-        runBlocking(main) {}
-        Dispatchers.resetMain()
-        main.close()
+        resetMainAfter(main, vms, scope)
     }
 
     /** One WatchSyncStatus stream the fake core opened. */
@@ -233,7 +228,8 @@ class SyncViewModelTest {
         core.stream().send(status(SyncState.SYNC_STATE_UNAUTHORIZED) { attention = true })
         val r = vm.state.await("removed") { it is SyncUiState.Removed } as SyncUiState.Removed
         assertEquals("This device was removed from sync", r.status.line)
-        assertTrue(vm.entry.value!!.attention)
+        // The entry is derived from the state on its own: it may not have caught up yet.
+        vm.entry.await("the entry asks for attention") { it?.attention == true }
         vm.pairAgain()
         val deadline = System.currentTimeMillis() + 5_000
         while (core.resets.get() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(5)
@@ -258,9 +254,18 @@ class SyncViewModelTest {
         release.countDown()
         vm.state.await("done") { (it as? SyncUiState.Paired)?.syncing == false }
         assertEquals(listOf("now:${SyncViewModel.SYNC_NOW_MS}"), core.handle.syncCalls.toList())
-        core.handle.onSyncNow = { throw Exception("sync pass timed out") }
+        // The failing pass is held until it shows: waiting for syncing == false right away could
+        // read the state from before the press, and true then false can be conflated into no change.
+        val fail = CountDownLatch(1)
+        core.handle.onSyncNow = {
+            fail.await(5, TimeUnit.SECONDS)
+            throw Exception("sync pass timed out")
+        }
         vm.syncNow()
-        vm.state.await("a failed pass ends too") { (it as? SyncUiState.Paired)?.syncing == false && core.handle.syncCalls.size == 2 }
+        vm.state.await("the second pass in progress") { (it as? SyncUiState.Paired)?.syncing == true }
+        fail.countDown()
+        vm.state.await("a failed pass ends too") { (it as? SyncUiState.Paired)?.syncing == false }
+        assertEquals(listOf("now:${SyncViewModel.SYNC_NOW_MS}", "now:${SyncViewModel.SYNC_NOW_MS}"), core.handle.syncCalls.toList())
     }
 
     // AC-27: Unpair asks in place; Cancel changes nothing; confirming calls ResetSync.

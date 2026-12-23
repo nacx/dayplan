@@ -14,7 +14,6 @@
 
 package dev.nacx.dayplan.today
 
-import androidx.lifecycle.viewModelScope
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.FakeHandle
 import dev.nacx.dayplan.core.FakeTransport
@@ -26,6 +25,7 @@ import dev.nacx.dayplan.core.ReminderStatus
 import dev.nacx.dayplan.core.StreamHandle
 import dev.nacx.dayplan.core.TransportListener
 import dev.nacx.dayplan.core.envelope
+import dev.nacx.dayplan.core.resetMainAfter
 import dev.nacx.dayplan.proto.dayplan.v1.DayCounts
 import dev.nacx.dayplan.proto.dayplan.v1.DayTask
 import dev.nacx.dayplan.proto.dayplan.v1.Task
@@ -43,7 +43,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -86,11 +85,7 @@ class ReminderNoteTest {
     @After
     fun tearDown() {
         collectors.forEach { it.cancel() }
-        vms.forEach { it.viewModelScope.cancel() }
-        scope.cancel()
-        runBlocking(main) {}
-        Dispatchers.resetMain()
-        main.close()
+        resetMainAfter(main, vms, scope)
     }
 
     private val t: Instant = Instant.parse("2026-12-01T15:04:00Z")
