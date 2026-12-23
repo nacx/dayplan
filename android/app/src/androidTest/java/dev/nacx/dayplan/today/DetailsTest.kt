@@ -555,6 +555,8 @@ class DetailsTest {
 
             compose.field(DetailTags.LINK_SEARCH).performTextReplacement("Yankee")
             compose.waitFor("Yankee found again") { compose.hasTag(DetailTags.candidate(y)) }
+            // Picking it again with its own kind unlinks it (spec; with the other kind it would replace it).
+            compose.tapTag(DetailTags.LINK_KIND_BLOCKED)
             compose.tapTag(DetailTags.candidate(y))
             waitStored("the link to Yankee removed", t) { task -> task?.linksList?.none { it.taskId == y } == true }
 

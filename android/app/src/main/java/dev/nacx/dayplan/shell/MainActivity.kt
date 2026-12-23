@@ -57,6 +57,7 @@ import dev.nacx.dayplan.sync.hasLanAccess
 import dev.nacx.dayplan.sync.needsLanRequest
 import dev.nacx.dayplan.today.DetailActions
 import dev.nacx.dayplan.today.EditActions
+import dev.nacx.dayplan.today.LinkActions
 import dev.nacx.dayplan.today.SubtaskActions
 import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
@@ -135,6 +136,7 @@ class MainActivity : ComponentActivity() {
                 reorder = d::reorderSubtask,
                 delete = d::deleteSubtask,
             ),
+            links = LinkActions(follow = d::follow, link = d::link, unlink = d::unlink, search = d::search),
             pickerMonth = today::pickerMonth,
         )
     }
@@ -201,6 +203,7 @@ class MainActivity : ComponentActivity() {
                         val state by today.state.collectAsStateWithLifecycle()
                         val entry by sync.entry.collectAsStateWithLifecycle()
                         val shownDetail by today.detail.detail.collectAsStateWithLifecycle()
+                        val candidates by today.detail.candidates.collectAsStateWithLifecycle()
                         TodayScreen(
                             state,
                             today::toggleCollapsed,
@@ -214,6 +217,7 @@ class MainActivity : ComponentActivity() {
                             onNoteDismiss = today::dismissReminderNote,
                             detail = shownDetail,
                             detailActions = detailActions,
+                            candidates = candidates,
                         )
                     }
                     Screen.SYNC -> {

@@ -106,6 +106,8 @@ class DetailActions(
     val toggleChecklist: (Int) -> Unit = {},
     /** The subtasks card's intents. */
     val subtasks: SubtaskActions = SubtaskActions(),
+    /** The links card's intents. */
+    val links: LinkActions = LinkActions(),
     /** The "Move to day…" grid's month (null: closed): Today's picker, shared with the list. */
     val pickerMonth: (YearMonth?) -> Unit = {},
 )
@@ -123,6 +125,8 @@ fun TaskDetail(
     picker: MonthUi?,
     actions: DetailActions,
     modifier: Modifier = Modifier,
+    /** The link picker's candidates for its last search. */
+    candidates: List<LinkCandidateUi> = emptyList(),
 ) {
     Column(
         modifier = modifier
@@ -147,17 +151,7 @@ fun TaskDetail(
             if (!ui.isSubtask) {
                 DetailCard(DetailTags.SUBTASKS, R.string.detail_subtasks) { SubtasksCard(ui, actions.subtasks) }
             }
-            DetailCard(DetailTags.LINKS, R.string.detail_links) {
-                for (g in ui.links) {
-                    for (l in g.links) {
-                        Text(
-                            l.title,
-                            fontSize = 15.sp,
-                            modifier = Modifier.fillMaxWidth().clickable { actions.follow(l.id) }.padding(horizontal = 16.dp, vertical = 8.dp).testTag(DetailTags.link(l.id)),
-                        )
-                    }
-                }
-            }
+            DetailCard(DetailTags.LINKS, R.string.detail_links) { LinksCard(ui, today, candidates, actions.links) }
             if (!ui.isSubtask) {
                 DetailCard(DetailTags.REPEAT, R.string.detail_repeat) {
                     Text(ui.repeat?.text ?: stringResource(R.string.repeat_none), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -330,7 +324,7 @@ internal fun DetailCard(tag: String, title: Int, content: @Composable ColumnScop
  * (system or gesture) pops one page while a detail is open.
  */
 @Composable
-fun DetailOverlay(detail: DetailUi?, today: LocalDate, picker: MonthUi?, actions: DetailActions) {
+fun DetailOverlay(detail: DetailUi?, today: LocalDate, picker: MonthUi?, actions: DetailActions, candidates: List<LinkCandidateUi> = emptyList()) {
     BackHandler(enabled = detail != null) { actions.back() }
     val motion = ValueAnimator.areAnimatorsEnabled()
     AnimatedContent(
@@ -347,7 +341,7 @@ fun DetailOverlay(detail: DetailUi?, today: LocalDate, picker: MonthUi?, actions
         label = "detail",
         modifier = Modifier.fillMaxSize(),
     ) { d ->
-        if (d != null) TaskDetail(d, today, picker, actions, Modifier.windowInsetsPadding(WindowInsets.safeDrawing))
+        if (d != null) TaskDetail(d, today, picker, actions, Modifier.windowInsetsPadding(WindowInsets.safeDrawing), candidates)
     }
 }
 

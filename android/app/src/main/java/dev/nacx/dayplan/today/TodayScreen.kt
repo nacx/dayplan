@@ -296,6 +296,8 @@ fun TodayScreen(
     /** The open task detail (android-details), shown over the list; null when none is open. */
     detail: DetailUi? = null,
     detailActions: DetailActions = DetailActions(),
+    /** The detail's link picker candidates. */
+    candidates: List<LinkCandidateUi> = emptyList(),
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
@@ -435,7 +437,7 @@ fun TodayScreen(
                 }
             }
         }
-        DetailOverlay(detail, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker, detailActions)
+        DetailOverlay(detail, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker, detailActions, candidates)
     }
 }
 

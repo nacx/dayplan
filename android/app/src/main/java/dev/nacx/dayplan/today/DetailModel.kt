@@ -476,9 +476,13 @@ private fun LinkRole.group(): LinkGroup? = when (this) {
     else -> null
 }
 
-/** The kind of the link this role reads (either direction). */
+/**
+ * The kind this task is linked to the other with, read from its own side (the Mac's LinkPopover
+ * roleOf): Blocked by or Depends on; a link the other way (Blocks, Needed by) is none, so a pick
+ * replaces it rather than unlinking.
+ */
 private fun LinkRole.kind(): LinkKind? = when (this) {
-    LinkRole.LINK_ROLE_BLOCKED_BY, LinkRole.LINK_ROLE_BLOCKS -> LinkKind.LINK_KIND_BLOCKED_BY
-    LinkRole.LINK_ROLE_DEPENDS_ON, LinkRole.LINK_ROLE_NEEDED_BY -> LinkKind.LINK_KIND_DEPENDS_ON
+    LinkRole.LINK_ROLE_BLOCKED_BY -> LinkKind.LINK_KIND_BLOCKED_BY
+    LinkRole.LINK_ROLE_DEPENDS_ON -> LinkKind.LINK_KIND_DEPENDS_ON
     else -> null
 }
