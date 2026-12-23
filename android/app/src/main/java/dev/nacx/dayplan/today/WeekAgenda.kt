@@ -121,6 +121,8 @@ internal fun WeekAgenda(
     onOpen: (String) -> Unit,
     flashing: String? = null,
     modifier: Modifier = Modifier,
+    /** The section the flash is in (a chosen search result's day, mobile-search); null: today's. */
+    flashDay: LocalDate? = null,
     /** The open month grid's cells (android-calendar): a row dropped on one moves to that day. */
     monthTargets: MonthTargets? = null,
     /** Where the drag would land, for the header's pinned label (android-polish). */
@@ -277,7 +279,7 @@ internal fun WeekAgenda(
                                 if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
                                 TaskRow(
                                     row, onToggleCollapsed, actions, onOpen,
-                                    flash = row.id == flashing && s.today,
+                                    flash = row.id == flashing && (if (flashDay != null) s.day == flashDay else s.today),
                                     dimmed = lifted != null && row.id in lifted.block && drag.liftedDay == s.day,
                                     // TalkBack's moves within the row's own day (as on Day).
                                     moves = { rowMoves(s.rows.map { it.dropRow(s.day) }, row.id, s.day) },

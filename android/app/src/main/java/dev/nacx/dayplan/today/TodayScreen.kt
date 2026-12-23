@@ -14,6 +14,8 @@
 
 package dev.nacx.dayplan.today
 
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.ui.draw.shadow
@@ -339,6 +341,8 @@ fun TodayScreen(
     // A tapped reminder (android-alarms AC-10): once the list is there, scroll its row (or its
     // collapsed parent's) into view and flash it once; a task not on Today scrolls nowhere.
     var flashing by remember { mutableStateOf<String?>(null) }
+    // In Week, the section the flash is in (a chosen search result's day; null: today's).
+    var flashDay by remember { mutableStateOf<LocalDate?>(null) }
     val current by rememberUpdatedState(state)
     LaunchedEffect(reveal) {
         if (reveal == null) return@LaunchedEffect
@@ -359,10 +363,21 @@ fun TodayScreen(
     LaunchedEffect(chosen) {
         val (id, i) = chosen ?: return@LaunchedEffect
         try {
+            // The screen recomposes onto the task's day after the view model shows it: wait for the
+            // row at i to be this task, then let the day change scroll to the top first (two frames).
+            if (i != null) {
+                withTimeoutOrNull(CHOSEN_WAIT_MS) {
+                    snapshotFlow { (current as? TodayUiState.Ready)?.let { r -> r.week?.let { w -> weekRowId(weekKeys(w).getOrNull(i)) } ?: r.rows.getOrNull(i)?.id } }
+                        .first { it == id }
+                }
+                withFrameNanos {}
+                withFrameNanos {}
+            }
             if (i != null) {
                 snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > i }
                 listState.animateScrollToItem(i, scrollOffset = -listState.layoutInfo.viewportSize.height / 3)
             }
+            flashDay = (current as? TodayUiState.Ready)?.week?.let { w -> i?.let { weekItemDay(weekKeys(w).getOrNull(it)) } }
             flashing = id
         } finally {
             chosen = null
@@ -390,6 +405,7 @@ fun TodayScreen(
         if (flashing != null) {
             delay(FLASH_MS)
             flashing = null
+            flashDay = null
         }
     }
     // Leaving the foreground ends the delete's Undo (spec).
@@ -439,7 +455,7 @@ fun TodayScreen(
                             val week = state.week
                             if (state.mode == ViewMode.WEEK && week != null) {
                                 // The week agenda (android-calendar): a card per day.
-                                WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
+                                WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing, flashDay = flashDay)
                             } else if (state.rows.isEmpty() && state.omitted == 0) {
                                 Text(
                                     text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
@@ -1387,6 +1403,9 @@ private fun rowDescription(row: RowUi): String {
     row.reminder?.let { parts += stringResource(R.string.reminder_at, it.label) }
     return parts.joinToString(", ")
 }
+
+/** How long a chosen search result waits for its day's rows before scrolling anyway. */
+private const val CHOSEN_WAIT_MS = 3_000L
 
 /** How long the reveal's flash lasts. */
 private const val FLASH_MS = 1_200L
