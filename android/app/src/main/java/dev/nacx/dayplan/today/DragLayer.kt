@@ -373,61 +373,30 @@ fun DragLayer(
     val info = listState.layoutInfo
     val viewportWidth = info.viewportSize.width
     Box(modifier) {
-        // Where the indicator starts (its top), for the card to stay above it.
+        // Where the indicator starts (its top), for the chip to stay above it.
         var indicatorTop: Int? = null
         val target = drag.target
-        if (target != null && !drag.endOfDay) {
+        val gapTop = drag.gapTop
+        // The end of a day also tints its heading, which the chip stays above as well.
+        val headTop = if (target != null && drag.endOfDay) info.visibleItemsInfo.firstOrNull { it.key == "h:${drag.targetDay}" }?.offset else null
+        if (target != null && gapTop != null) {
             val (drop, line) = target
-            val item = info.visibleItemsInfo.firstOrNull { it.key == line.rowId }
-            if (item != null) {
-                if (line.edge == LineEdge.CHILD) {
-                    indicatorTop = item.offset
-                    // The nest target: tinted, with "→ Subtask of …" inside it, on its right.
-                    Box(
-                        Modifier
-                            .offset { IntOffset(drag.inset.roundToInt(), item.offset) }
-                            .size(with(density) { viewportWidth.toDp() }, with(density) { item.size.toDp() })
-                            .background(accent.copy(alpha = 0.10f)),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.subtask_of, titleOf(line.rowId).orEmpty()),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .padding(end = 10.dp)
-                                .widthIn(max = with(density) { (viewportWidth / 2).toDp() })
-                                .background(accent, RoundedCornerShape(9.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                .testTag(TodayTags.DROP_CHIP),
-                        )
-                    }
-                } else {
-                    val y = if (line.edge == LineEdge.TOP) item.offset else item.offset + item.size
-                    indicatorTop = y - with(density) { LINE_DOT_REACH.roundToPx() }
-                    // Indented for a gap in a subtask list.
-                    val indent = with(density) { (if (!drop.parent.isNullOrEmpty()) 42.dp else 10.dp).roundToPx() }
-                    val lineWidth = viewportWidth - indent - with(density) { 10.dp.roundToPx() }
-                    Box(
-                        Modifier
-                            .offset { IntOffset(drag.inset.roundToInt() + indent, y - with(density) { 1.dp.roundToPx() }) }
-                            .size(with(density) { lineWidth.toDp() }, 2.dp)
-                            .background(accent, RoundedCornerShape(1.dp))
-                            .testTag(TodayTags.DROP_LINE),
-                    )
-                    Box(
-                        Modifier
-                            .offset { IntOffset(drag.inset.roundToInt() + indent - with(density) { 4.dp.roundToPx() }, y - with(density) { 4.dp.roundToPx() }) }
-                            .size(8.dp)
-                            .background(accent, CircleShape),
-                    )
-                }
-            }
-        } else if (target != null) {
-            // The end of a day (Week): shown on its heading, which the card stays above.
-            indicatorTop = info.visibleItemsInfo.firstOrNull { it.key == "h:${drag.targetDay}" }?.offset
+            indicatorTop = headTop?.let { minOf(it, gapTop) } ?: gapTop
+            // The landing gap (android-ui-tweaks D-C): where the task will be, the rows after it slid
+            // down; indented in a subtask list, and labelled for a nest.
+            val nest = line.edge == LineEdge.CHILD
+            val indent = if (nest || !drop.parent.isNullOrEmpty()) GAP_INDENT else 0.dp
+            val label = if (nest) stringResource(R.string.subtask_of, titleOf(line.rowId).orEmpty()) else null
+            LandingGap(
+                label = label,
+                indent = indent,
+                modifier = Modifier
+                    .offset { IntOffset(drag.inset.roundToInt(), gapTop) }
+                    .size(with(density) { viewportWidth.toDp() }, GAP_HEIGHT),
+            )
+        } else if (target != null && drag.endOfDay) {
+            // The end of a busy day (Week): shown on its heading's tint, which the chip stays above.
+            indicatorTop = headTop
         }
         // The lifted task as a compact card: its title on one line, and how many subtasks move with it.
         val task = rows.firstOrNull { it.id == l.taskId }
@@ -448,12 +417,16 @@ fun DragLayer(
                     var bottom = drag.finger.y - above
                     indicatorTop?.let { bottom = minOf(bottom, it - clear) }
                     var top = bottom - cardHeight
-                    if (belowFinger || top < 0f) top = drag.finger.y + flip
-                    // From the row it was lifted from to its place, over CARD_GLIDE_MS.
+                    val flipped = belowFinger || top < 0f
+                    if (flipped) top = drag.finger.y + flip
+                    // From the row it was lifted from to its place, over CARD_GLIDE_MS; while gliding it
+                    // already stays above the indicator, so it never covers it, not even for a frame.
                     val from = drag.finger.y - l.grabDy
-                    IntOffset(drag.inset.roundToInt() + margin, (from + (top - from) * glide.value).roundToInt())
+                    var y = from + (top - from) * glide.value
+                    if (!flipped) indicatorTop?.let { y = minOf(y, it - clear - cardHeight) }
+                    IntOffset(drag.inset.roundToInt() + margin, y.roundToInt())
                 }
-                .width(with(density) { (viewportWidth - 2 * margin).coerceAtLeast(0).toDp() })
+                .widthIn(max = with(density) { ((viewportWidth - 2 * margin) * CHIP_MAX_WIDTH).coerceAtLeast(0f).toDp() })
                 .onSizeChanged { cardHeight = it.height },
         )
     }

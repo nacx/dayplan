@@ -971,7 +971,7 @@ private fun TaskList(
             itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                 val swiping = swipe.rowId == row.id
-                Box {
+                Box(Modifier.gapSlid(drag.slide, row.id)) {
                     if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
                     TaskRow(
                         row, onToggleCollapsed, actions, onOpen,
@@ -986,10 +986,10 @@ private fun TaskList(
             if (omitted > 0) {
                 item(key = "omitted") {
                     Text(
+                        modifier = Modifier.gapSlid(drag.slide, "omitted").padding(horizontal = 14.dp, vertical = 14.dp),
                         text = pluralStringResource(R.plurals.more_tasks, omitted, omitted),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                     )
                 }
             }
@@ -1347,9 +1347,6 @@ internal val AUTOSCROLL_MAX = 14.dp
 
 /** How far below the month grid the probe still reads a cell. */
 internal val GRID_SLACK = 24.dp
-
-/** How far the insertion line's dot reaches below the line (its 8 dp dot is centred on it). */
-internal val LINE_DOT_REACH = 4.dp
 
 /** A day change slides the list this far (dp) and back (option A). */
 private const val SLIDE_DP = 48

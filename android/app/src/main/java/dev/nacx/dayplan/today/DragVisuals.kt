@@ -35,7 +35,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.invisibleToUser
@@ -190,19 +197,18 @@ internal fun LiftedChip(title: String, subtasks: Int, modifier: Modifier = Modif
         shadowElevation = 8.dp,
         color = MaterialTheme.colorScheme.surface,
         modifier = modifier
-            .alpha(0.92f)
             .testTag(TodayTags.DRAG_FLOAT)
             // A picture of the task: TalkBack reads the rows themselves (tests read its texts).
             .semantics { invisibleToUser() },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 52.dp).padding(start = 14.dp, end = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = CHIP_HEIGHT).padding(start = 12.dp, end = 10.dp)) {
             Text(
                 text = title,
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
             )
             if (subtasks > 0) {
                 Text(
@@ -221,8 +227,47 @@ internal fun LiftedChip(title: String, subtasks: Int, modifier: Modifier = Modif
     }
 }
 
+/** The lifted chip's height, and the widest it gets (a share of the list's width): it shows the title's start. */
+internal val CHIP_HEIGHT = 40.dp
+internal const val CHIP_MAX_WIDTH = 0.75f
+
 /** The dashed landing gap; [label] ("→ Subtask of X") for a nest, [indent] for a subtask list. Tag DROP_LINE. */
 @Composable
 internal fun LandingGap(label: String?, indent: Dp, modifier: Modifier = Modifier) {
-    Box(modifier)
+    val accent = MaterialTheme.colorScheme.primary
+    Box(modifier.padding(start = indent).testTag(TodayTags.DROP_LINE)) {
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier
+                .matchParentSize()
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .drawBehind {
+                    val r = CornerRadius(8.dp.toPx())
+                    drawRoundRect(accent.copy(alpha = 0.06f), cornerRadius = r)
+                    val w = 1.5.dp.toPx()
+                    drawRoundRect(
+                        accent,
+                        topLeft = Offset(w / 2, w / 2),
+                        size = Size(size.width - w, size.height - w),
+                        cornerRadius = r,
+                        style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
+                    )
+                },
+        ) {
+            if (label != null) {
+                Text(
+                    text = label,
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp).testTag(TodayTags.DROP_CHIP),
+                )
+            }
+        }
+    }
 }
+
+/** Slides an item down by its share of the landing gap (draw phase only: the layout and the hit test keep its place). */
+internal fun Modifier.gapSlid(slide: GapSlide, key: Any): Modifier = graphicsLayer { translationY = slide.shiftOf(key) }

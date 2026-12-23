@@ -231,16 +231,16 @@ fun ComposeTestRule.dropHeadBounds(): Rect? =
     onAllNodes(hasTestTag(TodayTags.DROP_HEAD), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
 
 /**
- * Every landing indicator on screen now, by name: the insertion line with its dot, the nest hint
- * with its target row's tinted area (the row of [nestRow] among [known]), and Week's highlighted
- * heading. The month cell has no semantics of its own: its tests add it.
+ * Every landing indicator on screen now, by name: the landing gap (tagged DROP_LINE; android-ui-tweaks
+ * D-C), the nest label inside it, and Week's highlighted heading. The nest target row is no longer
+ * tinted ([nestRow] and [known] are kept for the callers). The month cell has no semantics of its own:
+ * its tests add it.
  */
 fun ComposeTestRule.landingIndicators(nestRow: String? = null, known: Collection<String> = emptyList()): List<Pair<String, Rect>> {
     val hint = hintBounds()
     return listOfNotNull(
         lineBounds()?.let { "the insertion line" to it },
         hint?.let { "the nest hint" to it },
-        if (hint != null && nestRow != null) "the tinted row \"$nestRow\"" to rowBounds(nestRow, known) else null,
         dropHeadBounds()?.let { "the highlighted heading" to it },
     )
 }
