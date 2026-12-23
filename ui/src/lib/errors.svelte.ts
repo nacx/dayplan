@@ -94,9 +94,25 @@ class Errors {
 
 export const errors = new Errors();
 
+/**
+ * WebKit's notice that a resize observer saw an element change size again in the pass that
+ * delivered its last size (two updates of a popover's content landing in one frame). Nothing
+ * threw and nothing is lost: the browser delivers the new size on the next frame. It comes as a
+ * bare message, with no error object behind it.
+ */
+function isResizeObserverNotice(e: ErrorEvent): boolean {
+  return e.error == null && /^ResizeObserver loop\b/.test(e.message);
+}
+
 /** Reports uncaught errors and unhandled rejections from now on. */
 export function catchUncaught(target: Window = window): void {
-  target.addEventListener("error", (e) => errors.report(e.error ?? e.message));
+  target.addEventListener("error", (e) => {
+    if (isResizeObserverNotice(e)) {
+      e.preventDefault(); // not an error: kept out of the console and the report
+      return;
+    }
+    errors.report(e.error ?? e.message);
+  });
   target.addEventListener("unhandledrejection", (e) => errors.report(e.reason));
   target.addEventListener("pagehide", () => (errors.unloading = true));
   target.addEventListener("beforeunload", () => (errors.unloading = true));

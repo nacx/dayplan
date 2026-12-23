@@ -114,7 +114,9 @@
   /**
    * A size change places the popover on the next frame: placing it inside the observer's
    * callback can resize it again in the same pass, which WebKit reports as an uncaught
-   * "ResizeObserver loop completed with undelivered notifications" error.
+   * "ResizeObserver loop completed with undelivered notifications" error. Two content updates
+   * landing in one frame (a view switching as a status arrives) still raise that notice; it is
+   * harmless and catchUncaught (errors.svelte.ts) leaves it out.
    */
   let resizeFrame = 0;
   function resized() {
