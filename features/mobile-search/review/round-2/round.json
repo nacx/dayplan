@@ -1,0 +1,26 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-mobile-search",
+  "range": "66ec5d69cf2f9d338223d34343b836fb91590480..9df8678b895659dfe5538f6859d0b41d5f05a201",
+  "full_range": "057fcc88ca3d3a0f240618472280fca7cd10f7af..9df8678b895659dfe5538f6859d0b41d5f05a201",
+  "head": "9df8678b895659dfe5538f6859d0b41d5f05a201",
+  "stats": {
+    "files": 4,
+    "added": 40,
+    "deleted": 19,
+    "tier": "small"
+  },
+  "triggers": {},
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/mobile-search/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/mobile-search/review/round-2/diff.patch"
+}

@@ -4,12 +4,12 @@ title: Unified task filters (priority + state) on mac and Android
 source: free text (see handoff.md)
 size: medium
 mode: lean
-phase: plan
+phase: build
 gates: { spec: approved, design: approved, plan: approved }
 branch: unified-filters
 target: main
 base: 057fcc88ca3d3a0f240618472280fca7cd10f7af
-slice:
+slice: 0
 review_round: 0
 max_rounds: 5
 pr:
@@ -24,3 +24,5 @@ updated: 2026-12-23
 - 2026-12-23 design: options prototype (3 mac, 3 Android, single/multi switch) published https://claude.ai/artifact/62xEoyVopUBZnpdN2mswpq
 - 2026-12-23 design: gate approved (rev 3; ADR 0047 to be committed in docs/adr during build, per project convention — BRAIN/decisions unused)
 - 2026-12-23 plan: gate approved (slices 0, E1, 1-7; lean)
+- 2026-12-23 build: base in sync with origin/main (057fcc8); build starts
+- 2026-12-23 build: slice 0 contracts done (bb37929); make lint/test-unit/check/android-check green

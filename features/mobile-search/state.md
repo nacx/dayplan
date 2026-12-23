@@ -3,12 +3,13 @@ slug: mobile-search
 title: Search in the mobile app
 source: free-text idea (user request)
 size: medium
-phase: review
+phase: learn
 gates: { spec: approved, design: approved, plan: approved }
 branch: mobile-search
 target:
 base: 057fcc88ca3d3a0f240618472280fca7cd10f7af
 slice: 5
+review_round: 2
 created: 2026-12-23
 updated: 2026-12-23
 mode: lean
@@ -28,3 +29,7 @@ max_rounds: 5
 - 2026-12-23 build: slice 4 reveal 0ff0b67 (device SearchTest 16/16, RevealTest 3/3; JVM all green); test setup fixes 43c9824
 - 2026-12-23 build: slice 5 docs 66ec5d6; make lint/test/check green, android-test green; full device suite running
 - 2026-12-23 review: start (full device suite still running; its result is folded into round 1)
+- 2026-12-23 review r1: FIX (FX-1 harness SetStatusNote, FX-2 deterministic AC-6 test); 9 minors deferred
+- 2026-12-23 review r1 fix 9df8678
+- 2026-12-23 review r2: DONE; KDoc nit fixed 9ac9a20; summary written; waiting for the full device suite before learn
+- 2026-12-23 learn: start (full device suite still running, ETA ~40 min; a failure reopens review)

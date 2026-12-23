@@ -1,0 +1,119 @@
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/today/SearchAcceptanceTest.kt b/android/app/src/test/java/dev/nacx/dayplan/today/SearchAcceptanceTest.kt
+index c659b4c..598e8bf 100644
+--- a/android/app/src/test/java/dev/nacx/dayplan/today/SearchAcceptanceTest.kt
++++ b/android/app/src/test/java/dev/nacx/dayplan/today/SearchAcceptanceTest.kt
+@@ -163,7 +163,13 @@ class SearchAcceptanceTest {
+             if (name != "SearchTasks") return error(501, "unimplemented", "not faked: $name")
+             val req = SearchTasksRequest.parseFrom(body)
+             searches += req
+-            holds[req.query.trim()]?.await(10, TimeUnit.SECONDS)
++            try {
++                holds[req.query.trim()]?.await(10, TimeUnit.SECONDS)
++            } catch (e: InterruptedException) {
++                // The client cancelled the call (a newer query): it is over, with no answer.
++                synchronized(this) { answered++ }
++                throw e
++            }
+             return search(req).also { synchronized(this) { answered++ } }
+         }
+ 
+@@ -273,6 +279,15 @@ class SearchAcceptanceTest {
+         }
+ 
+     /** Waits for the results of [query] satisfying [ok]. */
++    /** Waits until [core] has received a SearchTasks request for [q] among those after the first [from]. */
++    private fun awaitRequested(core: SearchCore, q: String, from: Int, timeoutMs: Long = 10_000) {
++        val deadline = System.currentTimeMillis() + timeoutMs
++        while (core.searches.drop(from).none { it.query.trim() == q }) {
++            if (System.currentTimeMillis() > deadline) fail("SearchTasks for \"$q\" never requested: ${core.searches.map { it.query }}")
++            Thread.sleep(5)
++        }
++    }
++
+     private suspend fun SearchModel.results(query: String, ok: (SearchState.Results) -> Boolean = { true }): SearchState.Results =
+         await("the results of \"$query\"") { it is SearchState.Results && it.query == query && ok(it) } as SearchState.Results
+ 
+@@ -351,21 +366,27 @@ class SearchAcceptanceTest {
+         onMain { m.setQuery("re") }
+         assertEquals(listOf("read", "prep", "renew", "rent", "van"), m.results("re").ids())
+ 
+-        // Typed quickly; the earlier prefixes' answers are held until "rent" has shown.
++        // Typed quickly; the earlier prefixes' answers are held until "rent" has shown. Each prefix
++        // reaches the core before the next is typed (a StateFlow conflates values set together),
++        // so the stale requests are really in flight when "rent" is asked.
+         val release = CountDownLatch(1)
+         for (q in listOf("r", "re", "ren")) core.holds[q] = release
+         val before = core.searches.size
+-        onMain {
+-            m.setQuery("r")
+-            m.setQuery("re")
+-            m.setQuery("ren")
+-            m.setQuery("rent")
++        for (q in listOf("r", "re", "ren")) {
++            onMain { m.setQuery(q) }
++            awaitRequested(core, q, before)
+         }
++        onMain { m.setQuery("rent") }
+         val rent = m.results("rent")
+         assertEquals("the results of \"rent\"", listOf("rent", "van"), rent.ids())
++        assertEquals(
++            "the stale queries were sent before \"rent\"",
++            listOf("r", "re", "ren", "rent"),
++            core.searches.drop(before).map { it.query.trim() }.distinct().take(4),
++        )
+         val shownAt = seen.indexOfFirst { it is SearchState.Results && it.query == "rent" }
+         release.countDown()
+-        core.awaitAnswered(before + 1)
++        core.awaitAnswered(before + 4)
+ 
+         // A marker query: anything the stale answers could do happens before its results.
+         onMain { m.setQuery("rent a") }
+diff --git a/test/acceptance/harness/helpers.go b/test/acceptance/harness/helpers.go
+index 8058d67..1446b8c 100644
+--- a/test/acceptance/harness/helpers.go
++++ b/test/acceptance/harness/helpers.go
+@@ -951,3 +951,13 @@ func (w *TaskWatcher) Err() error {
+ 	}
+ 	return w.stream.Err()
+ }
++
++// SetStatusNote sets task id's status note as client.
++func SetStatusNote(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id, note string) {
++	t.Helper()
++	if _, err := c.SetStatusNote(context.Background(), connect.NewRequest(&dayplanv1.SetStatusNoteRequest{
++		ClientId: client, TaskId: id, Note: &note,
++	})); err != nil {
++		t.Fatalf("SetStatusNote(%q): %v", note, err)
++	}
++}
+diff --git a/test/acceptance/mobile-search/helpers_test.go b/test/acceptance/mobile-search/helpers_test.go
+index 1ee461e..6d6faaf 100644
+--- a/test/acceptance/mobile-search/helpers_test.go
++++ b/test/acceptance/mobile-search/helpers_test.go
+@@ -152,13 +152,3 @@ func wantEmpty(t *testing.T, what string, res *dayplanv1.SearchTasksResponse) {
+ 			what, titles(res.GetMatches()), res.GetTotalCount(), res.GetNextPageToken())
+ 	}
+ }
+-
+-// setStatusNote sets a task's status note for seed.
+-func setStatusNote(t *testing.T, c dayplanv1connect.PlannerServiceClient, id, note string) {
+-	t.Helper()
+-	if _, err := c.SetStatusNote(context.Background(), connect.NewRequest(&dayplanv1.SetStatusNoteRequest{
+-		ClientId: seed, TaskId: id, Note: &note,
+-	})); err != nil {
+-		t.Fatalf("SetStatusNote(%q): %v", note, err)
+-	}
+-}
+diff --git a/test/acceptance/mobile-search/match_test.go b/test/acceptance/mobile-search/match_test.go
+index 5c053a8..7a3bd63 100644
+--- a/test/acceptance/mobile-search/match_test.go
++++ b/test/acceptance/mobile-search/match_test.go
+@@ -67,7 +67,7 @@ func TestAC4_StatusNoteAndDeletedTasksDontMatch(t *testing.T) {
+ 	c := harness.NewClient(t)
+ 	noted := add(t, c, "Checkup", nil)
+ 	harness.SetPhase(t, c, seed, noted, dayplanv1.Phase_PHASE_BLOCKED)
+-	setStatusNote(t, c, noted, "dentist")
++	harness.SetStatusNote(t, c, seed, noted, "dentist")
+ 	gone := add(t, c, "dentist visit", harness.DayOffset(2))
+ 	harness.Remove(t, c, seed, gone)
+ 	deletedSub := sub(t, c, "dentist reminder", add(t, c, "Errands", nil))
