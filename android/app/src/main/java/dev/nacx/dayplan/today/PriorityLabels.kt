@@ -13,12 +13,14 @@
 // limitations under the License.
 package dev.nacx.dayplan.today
 
+import dev.nacx.dayplan.R
+
 /**
  * Whether every full priority label fits its cell (android-ui-tweaks P-C): [widths] are the four
  * full labels' measured widths and [cellPx] a cell's content width, both in px. When one doesn't fit,
  * the scale shows the short forms ([priorityShort]), so a label never wraps or gets cut.
  */
-internal fun labelsFit(widths: List<Float>, cellPx: Float): Boolean = true
+internal fun labelsFit(widths: List<Float>, cellPx: Float): Boolean = widths.all { it <= cellPx }
 
 /** The short label of [p]: the full name ([priorityName]) except Medium, which shortens to "Med". */
-internal fun priorityShort(p: Priority): Int = priorityName(p)
+internal fun priorityShort(p: Priority): Int = if (p == Priority.MEDIUM) R.string.sheet_priority_medium_short else priorityName(p)

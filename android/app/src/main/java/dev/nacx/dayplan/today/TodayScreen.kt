@@ -103,6 +103,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -1239,9 +1240,9 @@ internal fun StatusCheck(status: Status) {
 }
 
 @Composable
-internal fun PriorityDot(priority: Priority) {
+internal fun PriorityDot(priority: Priority, size: Dp = 9.dp) {
     val extras = MaterialTheme.extras
-    val dot = Modifier.size(9.dp)
+    val dot = Modifier.size(size)
     when (priority) {
         Priority.NONE -> Box(dot.border(1.5.dp, extras.faint.copy(alpha = 0.55f), CircleShape))
         Priority.LOW -> Box(dot.clip(CircleShape).background(extras.priorityLow))
