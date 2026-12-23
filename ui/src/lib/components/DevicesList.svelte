@@ -105,6 +105,7 @@
   }
   .dev {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     padding: 6px;
@@ -132,6 +133,10 @@
     font-variant: all-small-caps;
     letter-spacing: 0.04em;
     color: var(--text-faint);
+  }
+  /* Asked to remove, the confirmation takes its own line under the name, not beside it. */
+  .dev :global(.confirm) {
+    flex-basis: 100%;
   }
   /* Remove shows on hover or focus only (quiet controls). */
   .dev :global(.trigger) {

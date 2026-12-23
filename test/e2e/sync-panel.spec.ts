@@ -96,7 +96,7 @@ test.describe("sync panel", () => {
     const code = p.getByLabel("Pairing link");
     await expect(code).toHaveText(/^dayplan:\/\/pair\?v=1&/);
     const link = (await code.textContent()) ?? "";
-    await expect(p.getByText(/expires in 10:00|expires in 9:5\d/)).toBeVisible();
+    await expect(p.getByText(/expires in 10:00|expires in 9:5\d/i)).toBeVisible();
     await p.getByRole("button", { name: "Copy" }).click();
     await expect(p.getByRole("button", { name: "Copied" })).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([

@@ -14,6 +14,18 @@
 
 package dev.nacx.dayplan.today
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -142,6 +154,7 @@ fun MonthGrid(
     }
     val threshold = with(LocalDensity.current) { 56.dp.toPx() }
     var drag by remember { mutableFloatStateOf(0f) }
+    val slide = remember { monthSlide(ValueAnimator.areAnimatorsEnabled()) }
     Column(
         modifier
             .fillMaxWidth()
@@ -168,15 +181,17 @@ fun MonthGrid(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(40.dp)) {
             if (arrows) PageButton(Glyphs.Back, stringResource(R.string.previous_month)) { onPage(-1) }
-            Text(
-                ui.label,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = if (arrows) TextAlign.Center else TextAlign.Start,
-                // TalkBack hears the month when it pages (AC-22).
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            AnimatedContent(ui, transitionSpec = slide, contentKey = { it.month }, label = "month-title", modifier = Modifier.weight(1f)) { shown ->
+                Text(
+                    shown.label,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = if (arrows) TextAlign.Center else TextAlign.Start,
+                    // TalkBack hears the month when it pages (AC-22).
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             if (arrows) PageButton(Glyphs.Forward, stringResource(R.string.next_month)) { onPage(1) }
         }
         Row(Modifier.fillMaxWidth()) {
@@ -190,13 +205,37 @@ fun MonthGrid(
                 )
             }
         }
-        for (week in ui.cells.chunked(7)) {
-            Row(Modifier.fillMaxWidth()) {
-                for (c in week) Cell(c, locale, targets, onPick, Modifier.weight(1f))
+        AnimatedContent(ui, transitionSpec = slide, contentKey = { it.month }, label = "month-cells") { shown ->
+            Column(Modifier.fillMaxWidth()) {
+                for (week in shown.cells.chunked(7)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        for (c in week) Cell(c, locale, targets, onPick, Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
 }
+
+/**
+ * The month's title and cells slide in from the side it was paged towards (the next month from the
+ * right), the old month sliding out the other way, so a page reads as movement. A change within the
+ * same month (a dot, the ringed day) doesn't slide; with "Remove animations" on it swaps at once.
+ */
+private fun monthSlide(motion: Boolean): AnimatedContentTransitionScope<MonthUi>.() -> ContentTransform = {
+    val from = initialState.month
+    val to = targetState.month
+    if (!motion || from == to) {
+        EnterTransition.None togetherWith ExitTransition.None
+    } else {
+        val dir = if (to > from) 1 else -1
+        val spec = tween<androidx.compose.ui.unit.IntOffset>(MONTH_SLIDE_MS)
+        (slideInHorizontally(spec) { dir * it } + fadeIn(tween(MONTH_SLIDE_MS))) togetherWith
+            (slideOutHorizontally(spec) { -dir * it } + fadeOut(tween(MONTH_SLIDE_MS)))
+    }
+}
+
+private const val MONTH_SLIDE_MS = 240
 
 /** One day of the grid: a 48 dp tap target with the number, the dots and its description. */
 @Composable
