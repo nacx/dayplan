@@ -88,6 +88,8 @@ class SubtaskActions(
     val cycle: (String) -> Unit = {},
     val toggleDone: (String) -> Unit = {},
     val rename: (String, String) -> Unit = { _, _ -> },
+    /** A subtask's title as typed so far (committed when the page is left). */
+    val typing: (String, String) -> Unit = { _, _ -> },
     val add: (String) -> Unit = {},
     val reorder: (String, String?, String?) -> Unit = { _, _, _ -> },
     val delete: (String) -> Unit = {},
@@ -245,7 +247,7 @@ private fun SubtaskRow(
             contentAlignment = Alignment.Center,
         ) { StatusCheck(s.status) }
         if (renaming) {
-            RenameField(s.title, Modifier.weight(1f)) { title ->
+            RenameField(s.title, Modifier.weight(1f), { actions.typing(s.id, it) }) { title ->
                 renaming = false
                 actions.rename(s.id, title)
             }
@@ -275,14 +277,17 @@ private fun SubtaskRow(
 
 /** A title edited in place: Done (or leaving it) renames; an empty title keeps the old one. */
 @Composable
-private fun RenameField(title: String, modifier: Modifier, onDone: (String) -> Unit) {
+private fun RenameField(title: String, modifier: Modifier, onTyping: (String) -> Unit, onDone: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(title) }
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     BasicTextField(
         value = text,
-        onValueChange = { text = titleInput(it) },
+        onValueChange = {
+            text = titleInput(it)
+            onTyping(text)
+        },
         singleLine = true,
         textStyle = TextStyle(fontSize = 15.5.sp, color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

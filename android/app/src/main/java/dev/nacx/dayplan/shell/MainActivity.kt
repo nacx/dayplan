@@ -122,7 +122,8 @@ class MainActivity : ComponentActivity() {
                 d.back()
             },
             follow = d::follow,
-            rename = d::rename,
+            rename = { id, title -> d.rename(id, title) },
+            typingTitle = d::typingTitle,
             setStatus = d::setStatus,
             setPriority = d::setPriority,
             moveToDay = d::moveToDay,
@@ -134,6 +135,7 @@ class MainActivity : ComponentActivity() {
                 cycle = d::cycleSubtask,
                 toggleDone = d::toggleSubtaskDone,
                 rename = d::renameSubtask,
+                typing = d::typingTitle,
                 add = d::addSubtask,
                 reorder = d::reorderSubtask,
                 delete = d::deleteSubtask,
@@ -220,6 +222,7 @@ class MainActivity : ComponentActivity() {
                             detail = today.detail.detail,
                             detailActions = detailActions,
                             candidates = today.detail.candidates,
+                            detailStack = today.detail.open,
                         )
                     }
                     Screen.SYNC -> {
@@ -339,7 +342,11 @@ class MainActivity : ComponentActivity() {
         val next by app.reminderStatus.next.collectAsStateWithLifecycle()
         // Assumed asked until the stored value arrives, so nothing is asked twice.
         val asked by app.prefs.notificationsAsked.collectAsStateWithLifecycle(initialValue = true)
-        val prompt = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { accessChanged() }
+        val prompt = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            // The prompt's outcome, once (spec Observability; no task data).
+            Log.i(LogcatSink.TAG, "notification permission ${if (granted) "granted" else "denied"}")
+            accessChanged()
+        }
         LaunchedEffect(next, asked) {
             val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             if (shouldAskNotifications(Build.VERSION.SDK_INT, granted, asked, next)) {

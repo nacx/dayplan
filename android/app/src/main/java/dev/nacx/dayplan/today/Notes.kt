@@ -16,6 +16,7 @@ package dev.nacx.dayplan.today
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
@@ -85,10 +86,10 @@ data class NoteBlock(
  * [md] rendered as Compose text: [noteBlocks] joined by line breaks, each checkbox drawn as a box
  * character (its offset recorded). Only [allowedLink] links are annotated, so only they open.
  */
-fun renderNotes(md: String, colors: NotesColors): RenderedNotes {
+fun renderNotes(md: String, colors: NotesColors, onLink: ((String) -> Unit)? = null): RenderedNotes {
     val boxes = mutableListOf<NoteCheckbox>()
     val text = buildAnnotatedString {
-        noteBlocks(md, colors).forEachIndexed { i, b ->
+        noteBlocks(md, colors, onLink).forEachIndexed { i, b ->
             if (i > 0) append('\n')
             append("  ".repeat(b.indent))
             when {
@@ -105,11 +106,11 @@ fun renderNotes(md: String, colors: NotesColors): RenderedNotes {
 }
 
 /** The line-level blocks of [md] (see [NoteBlock]), in document order. */
-fun noteBlocks(md: String, colors: NotesColors): List<NoteBlock> {
+fun noteBlocks(md: String, colors: NotesColors, onLink: ((String) -> Unit)? = null): List<NoteBlock> {
     val out = mutableListOf<NoteBlock>()
     // A lone CR ends a line for the Mac and Go (CommonMark), not for this parser: as LF, the
     // source lines (each checkbox's) stay the same.
-    Blocks(colors, out).block(parser.parse(md.replace(LONE_CR, "\n")), indent = 0, quote = false)
+    Blocks(colors, out, onLink).block(parser.parse(md.replace(LONE_CR, "\n")), indent = 0, quote = false)
     return out
 }
 
@@ -136,7 +137,7 @@ private val parser: Parser by lazy {
 }
 
 /** Walks the document's blocks into [out]. */
-private class Blocks(private val colors: NotesColors, private val out: MutableList<NoteBlock>) {
+private class Blocks(private val colors: NotesColors, private val out: MutableList<NoteBlock>, private val onLink: ((String) -> Unit)?) {
     fun block(node: Node, indent: Int, quote: Boolean) {
         var c = node.firstChild
         while (c != null) {
@@ -222,7 +223,9 @@ private class Blocks(private val colors: NotesColors, private val out: MutableLi
             is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { children(n) }
             is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { children(n) }
             is Link -> if (allowedLink(n.destination)) {
-                withLink(LinkAnnotation.Url(n.destination, TextLinkStyles(SpanStyle(color = colors.link, textDecoration = TextDecoration.Underline)))) { children(n) }
+                val url = n.destination
+                val listener = onLink?.let { open -> LinkInteractionListener { open(url) } }
+                withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = colors.link, textDecoration = TextDecoration.Underline)), listener)) { children(n) }
             } else {
                 children(n)
             }
@@ -231,5 +234,22 @@ private class Blocks(private val colors: NotesColors, private val out: MutableLi
             is TaskListItemMarker -> Unit
             else -> children(n)
         }
+    }
+}
+
+/**
+ * Opens a notes link outside the app (design: an explicit browsable VIEW intent): only an
+ * [allowedLink], as a CATEGORY_BROWSABLE ACTION_VIEW in a new task, so it reaches only apps that
+ * accept links from a browser; nothing happens when no app takes it (a mailto with no mail app).
+ */
+fun openNotesLink(context: android.content.Context, url: String) {
+    if (!allowedLink(url)) return
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: android.content.ActivityNotFoundException) {
+        // No app takes it: the tap does nothing.
     }
 }

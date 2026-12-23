@@ -127,6 +127,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.platform.LocalConfiguration
 import java.time.format.TextStyle
+import androidx.compose.foundation.layout.imePadding
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -300,9 +304,15 @@ fun TodayScreen(
     detailActions: DetailActions = DetailActions(),
     /** The detail's link picker candidates. */
     candidates: StateFlow<List<LinkCandidateUi>> = NO_CANDIDATES,
+    /** Whether a detail is open (its stack isn't empty). */
+    detailStack: StateFlow<Boolean> = NOT_OPEN,
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
+    // Whether a detail page covers the list (only its opening and closing recompose this screen).
+    val detailShown by remember(detail) { detail.map { it != null }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
+    val stacked by detailStack.collectAsStateWithLifecycle()
+    val detailOpen = detailShown || stacked
     // The entry bar's text; a failed add puts its title back when the bar is empty.
     var entry by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(actions.restoreTitle) { actions.restoreTitle.collect { if (entry.isEmpty()) entry = it } }
@@ -417,7 +427,7 @@ fun TodayScreen(
                                     TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
                                 }
                             }
-                            state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
+                            if (!detailOpen) state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
                         }
                         EntryBar(entry, { entry = it }, onSubmit = {
                             val title = entry.trim()
@@ -439,10 +449,14 @@ fun TodayScreen(
                 }
             }
         }
-        DetailOverlay(detail, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker,
+        DetailOverlay(detail, detailStack, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker,
             detailActions,
             candidates,
             (state as? TodayUiState.Ready)?.reminderNote?.let { kind -> { ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) } },
+            // While a detail is open its page covers the list, so the snackbar (a subtask's Undo,
+            // "Couldn't save", "This task was deleted") docks at the page's bottom, under its content:
+            // shown above everything, covering none of the page's controls.
+            notice = (state as? TodayUiState.Ready)?.notice?.takeIf { detailOpen }?.let { n -> { NoticeBar(n, actions) } },
         )
     }
 }
@@ -1362,6 +1376,9 @@ private const val FLASH_ALPHA = 0.18f
 
 /** No detail (screens and tests without one). */
 private val NO_DETAIL: StateFlow<DetailUi?> = MutableStateFlow(null)
+
+/** No detail open. */
+private val NOT_OPEN: StateFlow<Boolean> = MutableStateFlow(false)
 
 /** No link candidates. */
 private val NO_CANDIDATES: StateFlow<List<LinkCandidateUi>> = MutableStateFlow(emptyList())

@@ -21,6 +21,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onRoot
+import org.junit.Assert.assertNotNull
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performImeAction
@@ -335,7 +337,11 @@ class DetailsTest {
         val id = add("Planned")
         runBlocking { planner.setNotes(id, "$planNotes\n[bad](javascript:alert(1)) [disk](file:///etc/hosts)") }
         val monitor: Instrumentation.ActivityMonitor = InstrumentationRegistry.getInstrumentation().addMonitor(
-            IntentFilter(Intent.ACTION_VIEW).apply { addDataScheme("https") },
+            // The link goes out as a browsable VIEW (design; review r1 FX-6): the filter takes that category.
+            IntentFilter(Intent.ACTION_VIEW).apply {
+                addDataScheme("https")
+                addCategory(Intent.CATEGORY_BROWSABLE)
+            },
             null,
             true,
         )
@@ -747,6 +753,8 @@ class DetailsTest {
     // action.
     @Test
     fun ac19_liveUpdatesWhileOpen() {
+        // Another client's reminder makes the app ask for notifications: granted first, as every test that sets one.
+        grantNotifications()
         val id = add("Water plants")
         val at = Instant.now().truncatedTo(ChronoUnit.MINUTES).plus(26, ChronoUnit.HOURS)
         launch {
@@ -861,4 +869,83 @@ class DetailsTest {
     /** Asserts two floats are within [delta]. */
     private fun assertEquals(what: String, want: Float, got: Float, delta: Float) =
         org.junit.Assert.assertEquals(what, want.toDouble(), got.toDouble(), delta.toDouble())
+
+    // ---- Review round 1 (FX-1, FX-2, FX-6) ----
+
+    // AC-8/AC-21 (review r1 FX-1): with a detail open, the snackbar is drawn above the page: a real
+    // touch on Undo's spot (not a semantics action, which ignores what covers it) restores the
+    // swiped-away subtask.
+    @Test
+    fun r1_theSnackbarShowsAboveAnOpenDetail() {
+        val p = add("P")
+        val a = sub(p, "A")
+        val b = sub(p, "B")
+        launch {
+            compose.waitForRow("B")
+            compose.openDetail("P", listOf("P", "A", "B"))
+            compose.waitFor("the subtasks") { compose.hasTag(DetailTags.subtask(b)) }
+            compose.onNodeWithTagUnmerged(DetailTags.subtask(b)).performTouchInput { swipeLeft() }
+            waitStored("B deleted", b) { it == null }
+            compose.waitFor("the Undo snackbar") { compose.snackbarShown() }
+            val undo = compose.onNodeWithTagUnmerged(TodayTags.UNDO).fetchSemanticsNode().boundsInRoot
+            compose.onRoot().performTouchInput { click(Offset(undo.center.x, undo.center.y)) }
+            waitStored("B back after a real tap on Undo (the snackbar isn't covered)", b) { it != null }
+            assertTrue("the detail closed", compose.detailShown())
+            assertNotNull("A was touched", stored(a))
+        }
+    }
+
+    // AC-3 (review r1 FX-2): a title typed and left with Back, without Done, is saved to its own task.
+    @Test
+    fun r1_aTitleLeftWithoutDoneIsSaved() {
+        val id = add("Buy pant")
+        launch {
+            compose.waitForRow("Buy pant")
+            compose.openDetail("Buy pant", listOf("Buy pant"))
+            compose.field(DetailTags.TITLE).performTextReplacement("Buy paint")
+            while (compose.detailShown()) {
+                pressBack()
+                compose.waitForIdle()
+            }
+            waitStored("the title saved without Done", id) { it?.title == "Buy paint" }
+        }
+    }
+
+    // AC-6 (review r1 FX-6): a notes link opens as an explicit browsable VIEW intent in a new task.
+    @Test
+    fun r1_aNotesLinkOpensAsABrowsableIntent() {
+        val id = add("Planned")
+        runBlocking { planner.setNotes(id, "[site](https://example.com)") }
+        val seen = java.util.concurrent.atomic.AtomicReference<Intent?>(null)
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action == Intent.ACTION_VIEW && intent.dataString == "https://example.com") {
+                    seen.set(intent)
+                    return Instrumentation.ActivityResult(0, null) // don't leave the app
+                }
+                return null
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().addMonitor(monitor)
+        try {
+            launch {
+                compose.waitForRow("Planned")
+                compose.openDetail("Planned", listOf("Planned"))
+                val site = compose.onAllNodes(inDetailTag(DetailTags.NOTES) and SemanticsMatcher("text with the site link") { n ->
+                    n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.contains("site") }
+                }, useUnmergedTree = true).fetchSemanticsNodes().first()
+                val word = site.config.getOrNull(SemanticsProperties.Text)!!.first { it.text.contains("site") }
+                val box = compose.layoutOf("site").getBoundingBox(word.text.indexOf("site") + 1)
+                compose.onNode(SemanticsMatcher("the site link") { it.id == site.id }, useUnmergedTree = true)
+                    .performTouchInput { click(Offset(box.center.x, box.center.y)) }
+                compose.waitFor("the link's intent") { seen.get() != null }
+                val intent = seen.get()!!
+                assertTrue("not browsable: ${intent.categories}", intent.hasCategory(Intent.CATEGORY_BROWSABLE))
+                assertTrue("not a new task", intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().removeMonitor(monitor)
+        }
+    }
+
 }

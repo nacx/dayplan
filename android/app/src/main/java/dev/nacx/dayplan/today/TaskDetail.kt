@@ -71,6 +71,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -104,7 +105,9 @@ import kotlinx.coroutines.flow.StateFlow
 class DetailActions(
     val back: () -> Unit = {},
     val follow: (String) -> Unit = {},
-    val rename: (String) -> Unit = {},
+    /** Renames a task (the shown one) by ID; and its title as typed so far, committed when the page is left. */
+    val rename: (String, String) -> Unit = { _, _ -> },
+    val typingTitle: (String, String) -> Unit = { _, _ -> },
     val setStatus: (Status, String) -> Unit = { _, _ -> },
     val setPriority: (Priority) -> Unit = {},
     val moveToDay: (LocalDate) -> Unit = {},
@@ -141,6 +144,8 @@ fun TaskDetail(
     candidates: List<LinkCandidateUi> = emptyList(),
     /** Today's quiet note that reminders won't notify on this phone, shown in the Reminder card. */
     reminderNote: @Composable (() -> Unit)? = null,
+    /** The snackbar, docked under the page's content while it shows. */
+    notice: @Composable (() -> Unit)? = null,
 ) {
     // AC-25's in-app timing: an edit's result is composed once a new state reaches the page (tests only).
     val seen = remember { arrayOfNulls<DetailUi>(1) }
@@ -161,13 +166,14 @@ fun TaskDetail(
         DetailBar(dayLabel(ui.day, today), actions.back)
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .imePadding()
                 .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TitleField(ui, actions.rename)
+            TitleField(ui, { actions.rename(ui.id, it) }, { actions.typingTitle(ui.id, it) })
             Card { StatusSection(ui, actions) }
             DetailCard(DetailTags.NOTES, R.string.detail_notes) { NotesSection(ui, actions) }
             if (!ui.isSubtask) {
@@ -197,6 +203,7 @@ fun TaskDetail(
                 DeleteRow(actions.delete, tag = DetailTags.DELETE)
             }
         }
+        notice?.invoke()
     }
 }
 
@@ -233,18 +240,26 @@ private fun DetailBar(day: String, onBack: () -> Unit) {
  * view says (spec: a field being edited keeps the user's text); otherwise it follows the view.
  */
 @Composable
-private fun TitleField(ui: DetailUi, onRename: (String) -> Unit) {
+private fun TitleField(ui: DetailUi, onRename: (String) -> Unit, onTyping: (String) -> Unit) {
     var text by rememberSaveable(ui.id) { mutableStateOf(ui.title) }
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(ui.title, focused) { if (!focused) text = ui.title }
     val focus = LocalFocusManager.current
     val label = stringResource(R.string.detail_title)
     val commit = {
-        if (text.isBlank()) text = ui.title else onRename(text)
+        if (text.isBlank()) {
+            text = ui.title
+            onTyping(ui.title) // nothing left to commit
+        } else {
+            onRename(text)
+        }
     }
     BasicTextField(
         value = text,
-        onValueChange = { text = titleInput(it) },
+        onValueChange = {
+            text = titleInput(it)
+            onTyping(text)
+        },
         singleLine = true,
         textStyle = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -344,16 +359,20 @@ internal fun DetailCard(tag: String, title: Int, content: @Composable ColumnScop
 @Composable
 fun DetailOverlay(
     details: StateFlow<DetailUi?>,
+    open: StateFlow<Boolean>,
     today: LocalDate,
     picker: MonthUi?,
     actions: DetailActions,
     candidateFlow: StateFlow<List<LinkCandidateUi>>,
     reminderNote: @Composable (() -> Unit)? = null,
+    /** The snackbar while the page is open, docked at its bottom. */
+    notice: @Composable (() -> Unit)? = null,
 ) {
     // Read here, not by Today: an edit in the detail recomposes the page, never the list behind it.
     val detail by details.collectAsStateWithLifecycle()
+    val opened by open.collectAsStateWithLifecycle()
     val candidates by candidateFlow.collectAsStateWithLifecycle()
-    BackHandler(enabled = detail != null) { actions.back() }
+    BackHandler(enabled = opened || detail != null) { actions.back() }
     val motion = ValueAnimator.areAnimatorsEnabled()
     AnimatedContent(
         targetState = detail,
@@ -369,7 +388,7 @@ fun DetailOverlay(
         label = "detail",
         modifier = Modifier.fillMaxSize(),
     ) { d ->
-        if (d != null) TaskDetail(d, today, picker, actions, Modifier.windowInsetsPadding(WindowInsets.safeDrawing), candidates, reminderNote)
+        if (d != null) TaskDetail(d, today, picker, actions, Modifier.windowInsetsPadding(WindowInsets.safeDrawing), candidates, reminderNote, notice)
     }
 }
 
@@ -393,7 +412,8 @@ private fun NotesSection(ui: DetailUi, actions: DetailActions) {
         link = MaterialTheme.colorScheme.primary,
         codeBackground = MaterialTheme.extras.chip,
     )
-    val blocks = remember(ui.notes, colors) { noteBlocks(ui.notes, colors) }
+    val context = LocalContext.current
+    val blocks = remember(ui.notes, colors) { noteBlocks(ui.notes, colors) { url -> openNotesLink(context, url) } }
     Column(
         modifier = Modifier
             .fillMaxWidth()

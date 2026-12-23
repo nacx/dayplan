@@ -87,6 +87,9 @@ class DetailModel(
     /** The open details' task IDs, the shown one last (empty: closed). */
     val stack: StateFlow<List<String>> get() = ids
 
+    /** Whether a detail is open (the stack isn't empty): Back belongs to the detail while it is. */
+    val open: StateFlow<Boolean> = ids.map { it.isNotEmpty() }.stateIn(scope, SharingStarted.Eagerly, false)
+
     /** The shown task's last core view (null while closed or before its first view). */
     @Volatile private var lastView: WatchTaskResponse? = null
 
@@ -113,18 +116,30 @@ class DetailModel(
         }
     }.flowOn(calls)
 
-    /** The shown detail, or null when closed (or its first view hasn't arrived). */
+    /** The last page shown, kept while the stack changes until the new top's view arrives. */
+    @Volatile private var held: DetailUi? = null
+
+    /**
+     * The shown detail, or null when closed (or before the first page's view). While the stack
+     * changes (a link followed, Back) the previous page stays until the new top's view arrives, so
+     * the page never passes through "closed": follows push, Backs pop, and Back stays handled.
+     * Collected only while the page is (the stream and the core's watcher stop in the background);
+     * a task deleted meanwhile is the stream's first message when it resumes.
+     */
     val detail: StateFlow<DetailUi?> = combine(views, ids, pending.edits, showCompleted) { v, stack, _, completed ->
         val id = stack.lastOrNull()
-        if (v == null || id == null || v.deleted || v.task.id != id) {
-            null
-        } else {
-            val shown = predictDetail(v, pending.pendingFor(ViewKey.Task(id), v.revision))
-            if (shown.deleted) null else detailUi(shown, stack.size - 1, completed)
+        val next = when {
+            id == null -> null
+            v == null || v.deleted || v.task.id != id -> held
+            else -> predictDetail(v, pending.pendingFor(ViewKey.Task(id), v.revision)).let { shown ->
+                if (shown.deleted) held else detailUi(shown, stack.size - 1, completed)
+            }
         }
+        held = next
+        next
         // Predicted where it is collected (the page's main thread): an edit shows on the next frame
         // without a hop to another dispatcher and back (AC-25). Only the core's stream runs on [calls].
-    }.stateIn(scope, SharingStarted.Eagerly, null)
+    }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), null)
 
     private val found = MutableStateFlow<List<LinkCandidateUi>>(emptyList())
 
@@ -139,6 +154,9 @@ class DetailModel(
     @Volatile private var typed: Typed? = null
 
     @Volatile private var saveJob: Job? = null
+
+    /** Titles typed but not committed yet (the detail's title, a subtask's rename), by task. */
+    private val titles = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** Sends edit [e] through the sink, timing it from here to the page's composition (AC-25, EditTiming). */
     private fun edit(e: Edit, send: suspend (PlannerServiceClientInterface) -> Long): Long? {
@@ -193,10 +211,30 @@ class DetailModel(
     /** Renames the shown task (one line, trimmed; an empty title changes nothing). */
     fun rename(title: String) {
         val t = shown()?.task ?: return
-        renameTask(t.id, title, t.title)
+        rename(t.id, title)
     }
 
-    private fun renameTask(id: String, title: String, current: String) {
+    /** Renames task [id] (the detail's or one of its subtasks) to [title]; a blank title changes nothing. */
+    fun rename(id: String, title: String) {
+        titles.remove(id)
+        renameTask(id, title, knownTitle(id))
+    }
+
+    /**
+     * Task [id]'s title as typed so far, not committed (no Done, the field still focused): committed
+     * for that task when the page is left (back, a link, a reveal), whichever task shows then.
+     */
+    fun typingTitle(id: String, title: String) {
+        titles[id] = title
+    }
+
+    /** Task [id]'s title in the shown view (itself or a subtask), or null when it isn't there. */
+    private fun knownTitle(id: String): String? {
+        val v = shown() ?: return null
+        return if (v.task.id == id) v.task.title else v.subtasksList.firstOrNull { it.task.id == id }?.task?.title
+    }
+
+    private fun renameTask(id: String, title: String, current: String?) {
         val clean = titleInput(title).trim()
         if (clean.isEmpty() || clean == current) return
         edit(Edit.Rename(id, clean)) { p ->
@@ -226,8 +264,9 @@ class DetailModel(
         }
     }
 
-    /** Sends the notes being typed now (leaving the detail, or the autosave's pause). */
+    /** Sends what is typed but not committed: the notes, and any title (leaving the detail, or the autosave's pause). */
     private fun flush() {
+        for ((id, title) in titles.toMap()) rename(id, title)
         saveJob?.cancel()
         val t = typed ?: return
         typed = null
@@ -307,10 +346,7 @@ class DetailModel(
     }
 
     /** Renames subtask [id]. */
-    fun renameSubtask(id: String, title: String) {
-        val (v, i) = subtask(id) ?: return
-        renameTask(id, title, v.getSubtasks(i).task.title)
-    }
+    fun renameSubtask(id: String, title: String) = rename(id, title)
 
     /** Cycles subtask [id]'s status (To do → In progress → Done → back), as the row's check. */
     fun cycleSubtask(id: String) {
@@ -477,6 +513,9 @@ class DetailModel(
 
         /** The most link candidates a search lists (the core's cap). */
         const val SEARCH_SIZE = 20
+
+        /** How long the page's stream outlives its last collector (a rotation, a short trip away). */
+        const val STOP_MS = 5_000L
     }
 }
 
