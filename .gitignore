@@ -19,3 +19,7 @@ playwright/.cache/
 .DS_Store
 .idea/
 .vscode/
+
+# Documentation site (website/)
+/website/build/
+/website/.docusaurus/

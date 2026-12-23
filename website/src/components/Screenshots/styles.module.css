@@ -1,0 +1,98 @@
+/*
+  Copyright 2026 Ignasi Barrera
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+*/
+
+.figure {
+  margin: 1.5rem 0 2rem;
+  text-align: center;
+}
+
+/* The captures already carry the window's shadow and rounded corners. */
+.mac {
+  max-width: 100%;
+  height: auto;
+}
+
+.caption {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--ifm-color-emphasis-700);
+}
+
+.phones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.5rem 2rem;
+  margin: 1.5rem 0 2rem;
+}
+
+.phones .figure {
+  margin: 0;
+}
+
+.phoneFigure {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* A drawn phone: a slim dark bezel and a small punch-hole camera. */
+.phone {
+  --bezel: #1c1c1f;
+  --bezel-edge: #3a3a40;
+  --phone-shadow: rgb(24 24 27 / 22%);
+  position: relative;
+  /* A flex box, so the screenshot (an inline image) leaves no line gap below it. */
+  display: flex;
+  flex-direction: column;
+  width: 260px;
+  max-width: 78vw;
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--bezel);
+  box-shadow:
+    0 0 0 1px var(--bezel-edge),
+    0 18px 36px -18px var(--phone-shadow);
+}
+
+[data-theme="dark"] .phone {
+  --bezel: #0b0b0d;
+  --bezel-edge: #4a4a52;
+  --phone-shadow: rgb(0 0 0 / 55%);
+}
+
+.screen {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+
+.camera {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: #000;
+  z-index: 1;
+}
+
+.phones .phone {
+  width: 230px;
+}

@@ -1,0 +1,118 @@
+/*
+  Copyright 2026 Ignasi Barrera
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+*/
+
+/*
+  The site uses the app's own palette (ui/src/styles/tokens.css): graphite neutrals and one
+  orange accent, #f2541b in light and #ff7a45 in dark.
+*/
+:root {
+  --ifm-color-primary: #e04a14;
+  --ifm-color-primary-dark: #ca4312;
+  --ifm-color-primary-darker: #bf3f11;
+  --ifm-color-primary-darkest: #9d340e;
+  --ifm-color-primary-light: #ec5a24;
+  --ifm-color-primary-lighter: #ee6633;
+  --ifm-color-primary-lightest: #f1835a;
+  --ifm-font-family-base:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+  --ifm-heading-font-weight: 650;
+  --ifm-code-font-size: 92%;
+  --ifm-background-color: #fafafa;
+  --ifm-navbar-background-color: rgb(250 250 250 / 85%);
+  --ifm-footer-background-color: #f2f2f3;
+  --ifm-color-content: #18181b;
+  --ifm-color-content-secondary: #52525b;
+  --ifm-toc-border-color: rgb(0 0 0 / 8%);
+  --docusaurus-highlighted-code-line-bg: rgb(0 0 0 / 6%);
+  --dp-surface: #ffffff;
+  --dp-muted: #71717a;
+  --dp-separator: rgb(0 0 0 / 8%);
+  --dp-kbd-bg: #ffffff;
+}
+
+[data-theme="dark"] {
+  --ifm-color-primary: #ff7a45;
+  --ifm-color-primary-dark: #ff6324;
+  --ifm-color-primary-darker: #ff5714;
+  --ifm-color-primary-darkest: #e23f00;
+  --ifm-color-primary-light: #ff9166;
+  --ifm-color-primary-lighter: #ff9d76;
+  --ifm-color-primary-lightest: #ffbfa6;
+  --ifm-background-color: #141416;
+  --ifm-background-surface-color: #1b1b1e;
+  --ifm-navbar-background-color: rgb(20 20 22 / 85%);
+  --ifm-footer-background-color: #1b1b1e;
+  --ifm-color-content: #f4f4f5;
+  --ifm-color-content-secondary: #a1a1aa;
+  --ifm-toc-border-color: rgb(255 255 255 / 8%);
+  --docusaurus-highlighted-code-line-bg: rgb(255 255 255 / 8%);
+  --dp-surface: #202024;
+  --dp-muted: #8b8b94;
+  --dp-separator: rgb(255 255 255 / 8%);
+  --dp-kbd-bg: #2a2a2f;
+}
+
+.navbar {
+  backdrop-filter: saturate(180%) blur(12px);
+  box-shadow: 0 1px 0 var(--dp-separator);
+}
+
+.navbar__logo img {
+  border-radius: 7px;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--dp-separator);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--dp-kbd-bg);
+  box-shadow: none;
+  color: var(--ifm-color-content);
+  font-family: var(--ifm-font-family-base);
+  font-size: 0.85em;
+  line-height: 1.5;
+  text-align: center;
+  vertical-align: 0.05em;
+}
+
+/* Tables of keys and options read better without zebra stripes. */
+.markdown table {
+  display: table;
+  width: 100%;
+  font-size: 0.95rem;
+}
+
+.markdown table tr:nth-child(2n) {
+  background-color: transparent;
+}
+
+.markdown table th {
+  text-align: left;
+}
+
+.theme-admonition {
+  border-left-width: 3px;
+}
+
+/* The footer's copyright line: small and quiet. */
+.footer__copyright {
+  font-size: 0.75rem;
+  color: var(--dp-muted);
+}

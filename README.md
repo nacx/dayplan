@@ -18,6 +18,9 @@
 It is designed to stay out of your way, so you can spend your time on the work rather than on the tool.
 Everything is stored locally on your Mac.
 
+**[Read the documentation](https://nacx.github.io/dayplan/)** for a guide to every feature, the
+keyboard shortcuts, the Android app and sync.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/list-notes-dark.png">
