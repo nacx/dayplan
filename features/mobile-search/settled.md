@@ -1,0 +1,10 @@
+- [spec] Global search across every task on every day (past and future), shown as a result list; not an in-place filter like desktop's `/` — a phone can't scroll days quickly.
+- [spec] Match rule: case-insensitive substring on title OR notes (same as the desktop filter); status note not matched.
+- [spec] Results include every task and subtask: open first (nearest day to today first), then done tasks dimmed, most recently completed first.
+- [spec] Tapping a result closes search, shows the task's day in the day view, scrolls to the row and flashes it; details open by tapping the row as usual.
+- [spec] Entry point (where/how search opens) is NOT decided in the spec: the user wants several visual proposals in the design phase to choose from. The spec only requires it be reachable from the day and the week view.
+- [spec] Results update live as you type (no submit); the first 50 show, a "Show more" row loads the next 50; the total match count is shown.
+- [spec] Result row: title with the match highlighted, the task's day (relative words for yesterday/today/tomorrow), priority and phase, the parent's title for a subtask, and a one-line notes excerpt when the match is only in the notes.
+- [spec] The last query and its results are kept when search is reopened (until cleared or the app restarts), re-run against current data.
+- [spec] Jumping to a result the view would hide (done task with "show completed" off, subtask under a collapsed parent) reveals only that row and flashes it; settings and other collapsed parents unchanged.
+- [spec] Jumping from the week view stays in the week view (week containing the task's day, row flashed); from the day view it lands on the task's day in the day view. This refines the earlier "jump to its day in the day view" answer.
