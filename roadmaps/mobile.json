@@ -117,12 +117,6 @@
       "slug": "e2e-encryption",
       "name": "End-to-end encryption",
       "group": "hardening"
-    },
-    {
-      "n": 18,
-      "slug": "cloud-worker",
-      "name": "Cloud deployment",
-      "group": "hardening"
     }
   ]
 }
