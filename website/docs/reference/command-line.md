@@ -89,7 +89,8 @@ Dayplan is installed from source. Run these from the folder where you cloned the
 | `make install INSTALL_DIR=/Applications` | The same, for all users of the Mac. |
 | `make uninstall` | Quits Dayplan and removes the app. Your tasks stay. Pass the same `INSTALL_DIR` if you used one. |
 | `make build-sync` | Builds the standalone sync server into `bin/dayplan-sync`. |
-| `make android-apk` | Builds the Android app (debug build) into `android/app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r` followed by that path. |
+| `make android-install` | Builds the Android app, signs it with your key, installs it on the connected phone (keeping its data) and opens it. Run it again to update. `ANDROID_SERIAL` picks a phone when several are connected. |
+| `make android-release` | Only builds the signed app, into `android/app/build/outputs/apk/release/app-release.apk`. |
 | `make help` | Lists every target, including the ones for development. |
 
 For development targets such as tests and hot reload, see [Contributing](../contributing.md).

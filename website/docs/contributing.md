@@ -65,6 +65,9 @@ make docs-screenshots-android   # the Android app, on a running emulator
   emulator -avd <name> -read-only -no-snapshot -no-window
   ```
 
+  It also redraws the framed phone in the README (`readme-phone.mjs`), since GitHub can't apply the
+  site's styles there.
+
 Pass scene names to take only some, for example `website/screenshots/mac.sh week month`. The
 scenes are listed at the end of each script.
 

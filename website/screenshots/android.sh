@@ -70,6 +70,10 @@ demo() {
 finish() {
 	demo exit
 	sh am force-stop "$PKG"
+	# The README's framed phone, from the new Today shots.
+	make -C "$ROOT" e2e-deps >/dev/null
+	node "$ROOT/website/screenshots/readme-phone.mjs"
+	log "readme/android-today-light.png, android-today-dark.png"
 }
 
 # launch starts the app on a fresh copy of the seeded database.
