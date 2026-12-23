@@ -157,3 +157,47 @@ func TestPeriodValidation(t *testing.T) {
 		})
 	}
 }
+
+// TestWatchTaskValidation checks WatchTask's request rule (ADR 0045): task_id is a UUID. A
+// well-formed ID opens the stream and sends the current view, even for a task that doesn't exist
+// (it reads as deleted, never NOT_FOUND).
+func TestWatchTaskValidation(t *testing.T) {
+	p, err := core.New(context.Background(), nopStore{}, testutil.Fixed(benchNow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, h := connectapi.NewHandler(p)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	client := dayplanv1connect.NewPlannerServiceClient(srv.Client(), srv.URL)
+
+	tests := []struct {
+		name    string
+		id      string
+		invalid bool
+	}{
+		{"unknown task", "0193b0a6-5d3c-7a1e-9f00-000000000001", false},
+		{"empty", "", true},
+		{"not a UUID", "task-1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			s, err := client.WatchTask(ctx, connect.NewRequest(&dayplanv1.WatchTaskRequest{TaskId: tt.id}))
+			if err == nil && !s.Receive() {
+				err = s.Err()
+			}
+			if tt.invalid {
+				checkInvalid(t, err, true)
+				return
+			}
+			if err != nil {
+				t.Fatalf("got %v, want the current view", err)
+			}
+			if !s.Msg().GetDeleted() {
+				t.Errorf("an unknown task: got %v, want deleted", s.Msg())
+			}
+		})
+	}
+}
