@@ -18,8 +18,8 @@
   The header's per-priority counter, and the priority filter's control (spec priority-filter): the
   open tasks the view shows, high, medium, low and none, as dots with numbers. All four levels show
   (0 included) so they keep their places; nothing shows when all are 0, unless a level is active.
-  Each level is a button that selects its level, or clears it when it is the active one; the
-  active level is a quiet pill and the others fade.
+  Each level is a button that toggles its level in or out of the filter (multi-select,
+  unified-filters); the active levels are quiet pills and the others fade.
 -->
 <script lang="ts">
   import { Priority } from "../../gen/dayplan/v1/planner_pb";
@@ -31,9 +31,9 @@
     ontoggle,
   }: {
     counts: PriorityCounts;
-    /** The active level, null when the filter is off. */
-    active: Priority | null;
-    /** A level was clicked (or activated from the keyboard). */
+    /** The active levels; empty when the filter is off. */
+    active: ReadonlySet<Priority>;
+    /** A level was clicked (or activated from the keyboard): toggle it. */
     ontoggle: (p: Priority) => void;
   } = $props();
 
@@ -52,10 +52,10 @@
   }
 </script>
 
-{#if total > 0 || active !== null}
+{#if total > 0 || active.size > 0}
   <span
     class="priorities"
-    class:active={active !== null}
+    class:active={active.size > 0}
     role="group"
     aria-label="Filter by priority"
   >
@@ -64,7 +64,7 @@
         type="button"
         class="level"
         data-priority={l.level}
-        aria-pressed={active === l.priority}
+        aria-pressed={active.has(l.priority)}
         aria-label={name(l)}
         title={`${l.title} priority (${l.key})`}
         onclick={() => ontoggle(l.priority)}

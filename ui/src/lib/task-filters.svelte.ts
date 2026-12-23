@@ -19,8 +19,9 @@
 // baseline. App owns one, so it persists across views and navigation, like Filter. It replaces
 // PriorityFilter. The rule itself is filter-rules.ts.
 
+import { SvelteSet } from "svelte/reactivity";
 import type { Priority, Task } from "../gen/dayplan/v1/planner_pb";
-import type { Blocked, FilterSel } from "./filter-rules";
+import { filterMatches, type Blocked, type FilterSel } from "./filter-rules";
 import type { Grace } from "./grace.svelte";
 import type { StatusKey } from "./status";
 
@@ -29,6 +30,9 @@ export type OnHide = (id: string) => void;
 
 export class TaskFilters implements FilterSel {
   readonly #grace: Grace;
+  readonly #priorities = new SvelteSet<Priority>();
+  readonly #statuses = new SvelteSet<StatusKey>();
+  readonly #added = new SvelteSet<string>();
 
   /** `grace` is the filter grace (rows that stop matching), never the completion grace. */
   constructor(grace: Grace) {
@@ -41,64 +45,71 @@ export class TaskFilters implements FilterSel {
   }
 
   get priorities(): ReadonlySet<Priority> {
-    throw new Error("not implemented");
+    return this.#priorities;
   }
 
   get statuses(): ReadonlySet<StatusKey> {
-    throw new Error("not implemented");
+    return this.#statuses;
   }
 
   /** Some value is selected. */
   get active(): boolean {
-    throw new Error("not implemented");
+    return this.#priorities.size > 0 || this.#statuses.size > 0;
   }
 
   /** Done is selected: done rows show whatever show completed is. */
   get showsDone(): boolean {
-    throw new Error("not implemented");
+    return this.#statuses.has("done");
   }
 
   /** A stable key of the selection, part of every view's track scope. */
   get selectionKey(): string {
-    throw new Error("not implemented");
+    const p = [...this.#priorities].sort((a, b) => a - b).join(",");
+    const s = [...this.#statuses].sort().join(",");
+    return `${p}|${s}`;
   }
 
-  /** Toggles `p` in or out (multi-select); clears the added set. */
-  togglePriority(_p: Priority): void {
-    throw new Error("not implemented");
+  /** Toggles `p` in or out (multi-select); clears the added set and the filter grace. */
+  togglePriority(p: Priority): void {
+    if (!this.#priorities.delete(p)) this.#priorities.add(p);
+    this.#changed();
   }
 
-  /** Toggles `s` in or out (multi-select); clears the added set. */
-  toggleStatus(_s: StatusKey): void {
-    throw new Error("not implemented");
+  /** Toggles `s` in or out (multi-select); clears the added set and the filter grace. */
+  toggleStatus(s: StatusKey): void {
+    if (!this.#statuses.delete(s)) this.#statuses.add(s);
+    this.#changed();
   }
 
   /** Clears both dimensions (Esc, Clear, a reveal); a no-op when nothing is selected. */
   clear(): void {
-    throw new Error("not implemented");
+    if (!this.active) return;
+    this.#priorities.clear();
+    this.#statuses.clear();
+    this.#changed();
   }
 
   /** Whether `t` passes the selection (no keep). */
-  matches(_t: Task, _blocked: Blocked): boolean {
-    throw new Error("not implemented");
+  matches(t: Task, blocked: Blocked): boolean {
+    return filterMatches(t, this, blocked);
   }
 
   /**
    * The views' `also`: `t` matches, or is in the filter grace, or was added while filtered, or is
    * pending (in the baseline of the current scope, not yet diffed). Never un-hides a done row.
    */
-  shows(_t: Task, _blocked: Blocked): boolean {
-    throw new Error("not implemented");
+  shows(t: Task, blocked: Blocked): boolean {
+    return this.matches(t, blocked) || this.#grace.leaving.has(t.id) || this.#added.has(t.id);
   }
 
   /** Task `id` was added while filtered: it stays shown until forgetAdded. */
-  noteAdded(_id: string): void {
-    throw new Error("not implemented");
+  noteAdded(id: string): void {
+    if (this.active) this.#added.add(id);
   }
 
   /** Forgets the tasks added while filtered (navigation, a mode change, a selection change). */
   forgetAdded(): void {
-    throw new Error("not implemented");
+    if (this.#added.size > 0) this.#added.clear();
   }
 
   /**
@@ -113,5 +124,11 @@ export class TaskFilters implements FilterSel {
     _onhide: OnHide,
   ): void {
     throw new Error("not implemented");
+  }
+
+  /** A selection change: rows kept by the old selection and tasks added under it are forgotten. */
+  #changed(): void {
+    this.#grace.clear();
+    this.forgetAdded();
   }
 }

@@ -91,10 +91,14 @@ const ALL = [LOW[1], ...HIGH, ...MEDIUM, LOW[0], ...NONE];
 /** The rows of `want`, kept in ALL's order. */
 const only = (...want: string[][]) => ALL.filter((t) => want.flat().includes(t));
 
-/** Asserts that `active` is the one pressed level (none pressed for null). */
-async function expectPressed(page: Page, active: Level | null): Promise<void> {
+/**
+ * Asserts that exactly the `active` levels are pressed (none for null). The filter is
+ * multi-select (unified-filters), so several can be.
+ */
+async function expectPressed(page: Page, active: Level | Level[] | null): Promise<void> {
+  const on = active === null ? [] : Array.isArray(active) ? active : [active];
   for (const l of LEVELS) {
-    await expect(counterLevel(page, l), l).toHaveAttribute("aria-pressed", String(l === active));
+    await expect(counterLevel(page, l), l).toHaveAttribute("aria-pressed", String(on.includes(l)));
   }
 }
 
@@ -136,25 +140,26 @@ test("AC-1: clicking a counter filters the day list", async ({ page }) => {
   await expectTitles(listRows(page), HIGH);
   await expectPressed(page, "high");
 
-  // Another level replaces it.
+  // Another level adds to it (multi-select, unified-filters).
   await counterLevel(page, "low").click();
-  await expectTitles(listRows(page), only(LOW));
-  await expectPressed(page, "low");
+  await expectTitles(listRows(page), only(HIGH, LOW));
+  await expectPressed(page, ["high", "low"]);
 });
 
-// AC-2: with focus on the rows, 2, 1, 0 and 3 each show only that level's rows and press its
-// counter; the shortcuts panel lists them.
+// AC-2: with focus on the rows, 2, 1, 0 and 3 each add their level (multi-select since
+// unified-filters): the rows of every pressed level show and their counters are pressed; the
+// shortcuts panel lists them.
 test("AC-2: digit keys mirror the counters", async ({ page }) => {
   await seedMix(page);
   await open(page);
   await selectRow(page, HIGH[0]); // focus on the rows
   expect(await shortcuts(page)).toContain("3210 filter priority");
 
-  const steps: [string, Level, string[]][] = [
-    ["2", "medium", MEDIUM],
-    ["1", "low", only(LOW)],
-    ["0", "none", NONE],
-    ["3", "high", HIGH],
+  const steps: [string, Level[], string[]][] = [
+    ["2", ["medium"], MEDIUM],
+    ["1", ["medium", "low"], only(MEDIUM, LOW)],
+    ["0", ["medium", "low", "none"], only(MEDIUM, LOW, NONE)],
+    ["3", ["high", "medium", "low", "none"], ALL],
   ];
   for (const [key, l, rows] of steps) {
     await page.keyboard.press(key);
@@ -335,6 +340,7 @@ test("AC-12: a task added while filtered takes the level", async ({ page }) => {
   await expect(dot(page, "Book the venue")).toHaveAccessibleName("Priority: medium");
   expect(await corePriority(page, "Book the venue")).toBe("PRIORITY_MEDIUM");
 
+  await page.keyboard.press("2"); // off: the filter is multi-select
   await page.keyboard.press("0");
   await add("Sort the photos");
   await expectTitles(listRows(page), [...NONE, "Sort the photos"]);
@@ -344,6 +350,7 @@ test("AC-12: a task added while filtered takes the level", async ({ page }) => {
   // One undo step removes the task; the one added before stays.
   await page.keyboard.press("Meta+z");
   await expectTitles(listRows(page), NONE);
+  await page.keyboard.press("0");
   await page.keyboard.press("2");
   await expectTitles(listRows(page), [...MEDIUM, "Book the venue"]);
 });
@@ -462,6 +469,7 @@ test("the swipe preview shows the filtered rows", async ({ page }) => {
   await swipeIdle(page);
 
   // A neighbour with nothing at the level shows "No matches.", as it will once it settles.
+  await page.keyboard.press("3"); // off: the filter is multi-select
   await counterLevel(page, "medium").click();
   await shortSwipe(page, 1);
   await expect(peek).toHaveText("No matches.");

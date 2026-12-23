@@ -22,7 +22,7 @@
   import { addDays, monthParts } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
-  import { PriorityFilter } from "./lib/priority-filter.svelte";
+  import { TaskFilters } from "./lib/task-filters.svelte";
   import { isTextField } from "./lib/keys";
   import { setOpener } from "./lib/openurl";
   import { Pager } from "./lib/pager.svelte";
@@ -64,10 +64,9 @@
   // switch of view.
   const grace = new Grace();
   const filter = new Filter();
-  // The counter's priority filter, with its own grace periods: a row re-prioritised out of the
-  // active level stays a moment. A level change ends them.
-  const prioGrace = new Grace();
-  const prio = new PriorityFilter(() => prioGrace.clear());
+  // The priority and status filters, with their own grace periods: a row that stops matching
+  // stays a moment. A selection change ends them.
+  const filters = new TaskFilters(new Grace());
   // The desktop shell's events (a notification click, the notification permission), behind a
   // seam the views get.
   const shell = wailsShell(Events);
@@ -173,7 +172,7 @@
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "h") store.showCompleted = !store.showCompleted;
-    else if (Object.hasOwn(PRIORITY_KEYS, e.key)) prio.toggle(PRIORITY_KEYS[e.key]);
+    else if (Object.hasOwn(PRIORITY_KEYS, e.key)) filters.togglePriority(PRIORITY_KEYS[e.key]);
     else if (e.key === "ArrowLeft" && !e.shiftKey) pager.go(-1);
     else if (e.key === "ArrowRight" && !e.shiftKey) pager.go(1);
     else if (e.key === "t") view.home();
@@ -217,7 +216,7 @@
       sync.stop();
       store.stop();
       grace.dispose();
-      prioGrace.dispose();
+      filters.grace.dispose();
       theme.destroy();
     };
   });
@@ -237,8 +236,7 @@
         {pager}
         {grace}
         {filter}
-        {prio}
-        {prioGrace}
+        {filters}
         {shell}
         today={today.date}
         now={minute.date}
@@ -257,8 +255,7 @@
         dayName={dayName(day, offset)}
         {grace}
         {filter}
-        {prio}
-        {prioGrace}
+        {filters}
         {shell}
       >
         {#snippet header(counts: StatusCounts, priorities: PriorityCounts)}
@@ -361,7 +358,11 @@
       </button>
     </span>
     <!-- The priority filter. -->
-    <PriorityCounter counts={priorities} active={prio.level} ontoggle={(p) => prio.toggle(p)} />
+    <PriorityCounter
+      counts={priorities}
+      active={filters.priorities}
+      ontoggle={(p) => filters.togglePriority(p)}
+    />
     <div class="views"><ViewTabs {view} /></div>
   </header>
 {/snippet}

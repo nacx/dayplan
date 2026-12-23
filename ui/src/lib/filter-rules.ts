@@ -20,9 +20,9 @@
 // filter STATE (task-filters.svelte.ts). Android's Filters.kt is its twin; both read
 // test/fixtures/filters.json.
 
-import type { Priority, Task } from "../gen/dayplan/v1/planner_pb";
+import { Priority, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { PriorityCounts } from "./priority";
-import type { StatusKey } from "./status";
+import { STATUSES, statusInfo, type StatusKey } from "./status";
 
 /** Whether an unfinished BLOCKED_BY prerequisite blocks `t` (bound to TaskStore.blocked). */
 export type Blocked = (t: Task) => boolean;
@@ -40,24 +40,53 @@ export type FilterCounts = { priority: PriorityCounts; status: Record<StatusKey,
  * Whether `t` is in status `s`. Blocked also matches an open task blocked by a link; Done matches
  * only done tasks, and a done task matches no other status.
  */
-export function statusMatches(_t: Task, _s: StatusKey, _blocked: Blocked): boolean {
-  throw new Error("not implemented");
+export function statusMatches(t: Task, s: StatusKey, blocked: Blocked): boolean {
+  const own = statusInfo(t.phase).key;
+  if (s === "done" || own === "done") return own === s;
+  return own === s || (s === "blocked" && blocked(t));
+}
+
+/** Whether `t` passes the priority selection (none selected passes). */
+function priorityPasses(t: Task, f: FilterSel): boolean {
+  return f.priorities.size === 0 || f.priorities.has(t.priority);
+}
+
+/** Whether `t` passes the status selection (none selected passes). */
+function statusPasses(t: Task, f: FilterSel, blocked: Blocked): boolean {
+  if (f.statuses.size === 0) return true;
+  for (const s of f.statuses) if (statusMatches(t, s, blocked)) return true;
+  return false;
 }
 
 /** Both dimensions: OR within a dimension, AND across; true when nothing is selected. */
-export function filterMatches(_t: Task, _f: FilterSel, _blocked: Blocked): boolean {
-  throw new Error("not implemented");
+export function filterMatches(t: Task, f: FilterSel, blocked: Blocked): boolean {
+  return priorityPasses(t, f) && statusPasses(t, f, blocked);
 }
 
+const PRIORITY_KEY: Record<Priority, keyof PriorityCounts> = {
+  [Priority.UNSPECIFIED]: "none",
+  [Priority.LOW]: "low",
+  [Priority.MEDIUM]: "medium",
+  [Priority.HIGH]: "high",
+};
+
 /**
- * Counts over top-level `tasks`, done ones included (the caller applies only `/`). Priority:
- * open tasks (and done ones while Done is selected) passing the status selection. Status: open
- * tasks in that status (done tasks for Done) passing the priority selection.
+ * Counts over top-level `tasks`, done ones included (the caller applies only `/`; it passes each
+ * task once). Priority: open tasks (and done ones while Done is selected) passing the status
+ * selection. Status: open tasks in that status (done tasks for Done) passing the priority
+ * selection.
  */
-export function filterCounts(
-  _tasks: Iterable<Task>,
-  _f: FilterSel,
-  _blocked: Blocked,
-): FilterCounts {
-  throw new Error("not implemented");
+export function filterCounts(tasks: Iterable<Task>, f: FilterSel, blocked: Blocked): FilterCounts {
+  const priority: PriorityCounts = { high: 0, medium: 0, low: 0, none: 0 };
+  const status = Object.fromEntries(STATUSES.map((s) => [s.key, 0])) as Record<StatusKey, number>;
+  const withDone = f.statuses.has("done");
+  for (const t of tasks) {
+    const done = statusInfo(t.phase).key === "done";
+    if ((!done || withDone) && statusPasses(t, f, blocked)) {
+      priority[PRIORITY_KEY[t.priority] ?? "none"]++;
+    }
+    if (!priorityPasses(t, f)) continue;
+    for (const s of STATUSES) if (statusMatches(t, s.key, blocked)) status[s.key]++;
+  }
+  return { priority, status };
 }

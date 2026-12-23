@@ -20,7 +20,8 @@
 import { Phase, type Task } from "../gen/dayplan/v1/planner_pb";
 import type { Grace } from "./grace.svelte";
 import { nextPriority } from "./priority";
-import type { PriorityFilter } from "./priority-filter.svelte";
+import type { Blocked } from "./filter-rules";
+import type { TaskFilters } from "./task-filters.svelte";
 import { isDoing, isDone, type TaskStore } from "./stores/tasks.svelte";
 
 /** What a row can do to its task. */
@@ -59,14 +60,15 @@ const NEXT: Record<Status, Status> = { open: "doing", doing: "done", done: "open
 
 /**
  * onhide runs when a completed row's grace ends, so the view can move its selection. `prio` is
- * the priority filter with its re-prioritise grace and the hide that ends it. Each action reads
+ * the priority and status filters (their grace is the re-prioritise grace), the view's blocked
+ * test, and the hide that ends a re-prioritise grace. Each action reads
  * the task's current state from the store, and does nothing if it is gone.
  */
 export function rowActions(
   store: TaskStore,
   grace: Grace,
   onhide: (id: string) => void,
-  prio: { filter: PriorityFilter; grace: Grace; onhide: (id: string) => void },
+  prio: { filters: TaskFilters; blocked: Blocked; onhide: (id: string) => void },
 ): RowActions {
   /**
    * Sends one status change of `task` (`send`), `nextIsDone` when it leaves the task done. With
@@ -134,10 +136,11 @@ export function rowActions(
       store.setPriority(t.id, next);
       // Only a row shown as a match keeps showing for the grace: a context parent (its priority
       // never matched) would otherwise briefly show its non-matching subtasks.
-      const { level } = prio.filter;
-      const shown = task.priority === level || prio.grace.leaving.has(t.id);
-      if (shown && level !== null && next !== level) prio.grace.start(t.id, prio.onhide);
-      else prio.grace.cancel(t.id);
+      const { filters, blocked } = prio;
+      const shown = filters.matches(task, blocked) || filters.grace.leaving.has(t.id);
+      const after = filters.matches({ ...task, priority: next }, blocked);
+      if (shown && filters.active && !after) filters.grace.start(t.id, prio.onhide);
+      else filters.grace.cancel(t.id);
     },
     remove,
     commit(t, title) {
