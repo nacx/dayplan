@@ -77,8 +77,8 @@ class DropsTest {
     }
 }
 
-/** A minimal JSON reader for test fixtures: objects → Map, arrays → List, numbers → Double. */
-private class MiniJson(private val s: String) {
+/** A minimal JSON reader for test fixtures: objects → Map, arrays → List, numbers → Double (DropsTest, DetailsAcceptanceTest). */
+internal class MiniJson(private val s: String) {
     private var i = 0
 
     fun value(): Any? {
