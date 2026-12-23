@@ -8,3 +8,5 @@
 - [spec] The last query and its results are kept when search is reopened (until cleared or the app restarts), re-run against current data.
 - [spec] Jumping to a result the view would hide (done task with "show completed" off, subtask under a collapsed parent) reveals only that row and flashes it; settings and other collapsed parents unchanged.
 - [spec] Jumping from the week view stays in the week view (week containing the task's day, row flashed); from the day view it lands on the task's day in the day view. This refines the earlier "jump to its day in the day view" answer.
+- [design] Visual option B (search in the entry bar: magnifier at the start of the bottom bar, field docked at the bottom above the keyboard, results above, count + close at the top) chosen by the user over A (header magnifier) and C (pull down).
+- [design] Search files live in today/ (like DetailModel/DetailOverlay), not a new search/ package (package rule, critique ARCH-1); last query in a process-scoped core/LastSearch (ARCH-6).

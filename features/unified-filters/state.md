@@ -2,7 +2,7 @@
 slug: unified-filters
 title: Unified task filters (priority + state) on mac and Android
 source: free text (see handoff.md)
-size:
+size: medium
 mode: lean
 phase: spec
 gates: { spec: pending, design: pending, plan: pending }
@@ -19,3 +19,4 @@ updated: 2026-12-23
 ## Log
 - 2026-12-23 spec: feature created from free-text idea, worktree at /Users/nacx/src/git-worktrees/dayplan-unified-filters (base 057fcc8)
 - 2026-12-23 spec: mode unset → lean (flag)
+- 2026-12-23 spec: sized medium → lean spec format
