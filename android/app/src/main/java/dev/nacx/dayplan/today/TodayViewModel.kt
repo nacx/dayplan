@@ -21,6 +21,7 @@ import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.getOrThrow
 import dev.nacx.dayplan.core.CoreHolder
+import dev.nacx.dayplan.core.LastSearch
 import dev.nacx.dayplan.core.CoreState
 import dev.nacx.dayplan.core.LogcatSink
 import dev.nacx.dayplan.core.NoReminderStatus
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDaysResponse
 import dev.nacx.dayplan.proto.dayplan.v1.WatchDaysRequest
+import dev.nacx.dayplan.proto.dayplan.v1.WatchTaskRequest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -74,6 +76,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.LocalDate
@@ -86,6 +89,15 @@ private sealed interface Shown {
     data class Day(val view: WatchDayResponse) : Shown
 
     data class Week(val week: WatchDaysResponse) : Shown
+}
+
+/** The outcome of choosing a search result ([TodayViewModel.revealOn]). */
+sealed interface RevealOutcome {
+    /** Shown: the row's index in the list (or the week agenda's items), null when it can't be found. */
+    data class Shown(val index: Int?) : RevealOutcome
+
+    /** The task no longer exists. */
+    data object Gone : RevealOutcome
 }
 
 /**
@@ -101,6 +113,7 @@ class TodayViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val calls: CoroutineDispatcher = Dispatchers.Default,
     private val status: ReminderStatus = NoReminderStatus,
+    lastSearch: LastSearch = LastSearch(),
 ) : ViewModel(), EditSink {
     private val pending = Pending()
 
@@ -133,8 +146,17 @@ class TodayViewModel(
      */
     val detail = DetailModel(viewModelScope, holder, pending, this, clock, calls, prefs.showCompleted)
 
+    /** Task search (mobile-search): its query outlives this view model through [LastSearch]. */
+    val search = SearchModel(viewModelScope, holder, lastSearch, clock, calls)
+
     /** Tasks completed by a check tap while completed tasks are hidden: shown for [GRACE_MS]. */
     private val grace = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * The search result shown on its day (mobile-search AC-13): shown even where the view would hide
+     * it, until the view leaves its day (Day) or week (Week).
+     */
+    private val revealed = MutableStateFlow<Revealed?>(null)
     private val graceJobs = ConcurrentHashMap<String, Job>()
     @Volatile private var noticeJob: Job? = null
 
@@ -176,6 +198,14 @@ class TodayViewModel(
     }
 
     init {
+        // A revealed search result stays shown until the view leaves its day (Day) or week (Week).
+        viewModelScope.launch {
+            combine(mode, shownDay) { m, d -> m to (d ?: LocalDate.now(clock)) }.collect { (m, d) ->
+                val r = revealed.value ?: return@collect
+                val keep = if (m == ViewMode.WEEK) d.weekStart() == r.day.weekStart() else d == r.day
+                if (!keep) revealed.value = null
+            }
+        }
         // The stored view first (the screen shows Starting until it is read), then the user's choices.
         viewModelScope.launch(calls) { mode.compareAndSet(null, prefs.view.first()) }
         refreshAccess()
@@ -232,9 +262,9 @@ class TodayViewModel(
         holder.state,
         views,
         prefs.showCompleted.onEach { showCompleted = it },
-        combine(pending.edits, grace, notice, note, ::Overlay),
+        combine(pending.edits, grace, notice, note, revealed, ::Overlay),
         combine(minutes(clock), grid(month), grid(picker)) { now, m, p -> Triple(now, m, p) },
-    ) { core, view, shown, (edits, keep, said, reminderNote), (now, monthGrid, pickerGrid) ->
+    ) { core, view, shown, (edits, keep, said, reminderNote, rev), (now, monthGrid, pickerGrid) ->
         val today0 = now.atZone(clock.zone).toLocalDate()
         val shownOn = shownDay.value ?: today0
         val gridUi = { g: Pair<YearMonth, WatchDayCountsResponse?>? -> g?.let { (ym, counts) -> monthUi(ym, counts, today0, shownOn) } }
@@ -248,7 +278,9 @@ class TodayViewModel(
                     day = v.day.toLocalDate(),
                     counts = Counts(v.counts.open, v.counts.inProgress, v.counts.done),
                     showCompleted = shown,
-                    rows = memo(listOf(v, edits, shown, keep, now)) { rows(predict(v, pending.pendingFor(ViewKey.List, v.revision)), shown, keep, now, clock.zone, rowCache) },
+                    rows = memo(listOf(v, edits, shown, keep, now, rev)) {
+                        rows(predict(v, pending.pendingFor(ViewKey.List, v.revision)), shown, keep, now, clock.zone, rowCache, rev?.on(v.day.toLocalDate()))
+                    },
                     omitted = v.omitted,
                     notice = said,
                     reminderNote = reminderNote,
@@ -261,11 +293,11 @@ class TodayViewModel(
                 val w = (view as Shown.Week).week
                 val today = now.atZone(clock.zone).toLocalDate()
                 val locale = java.util.Locale.getDefault()
-                val sections = memo(listOf(w, edits, shown, keep, now)) { predictWeek(w.daysList, pending.pendingFor(ViewKey.List, w.revision), today).mapIndexed { i, d ->
+                val sections = memo(listOf(w, edits, shown, keep, now, rev)) { predictWeek(w.daysList, pending.pendingFor(ViewKey.List, w.revision), today).mapIndexed { i, d ->
                     val cache = weekCaches.getOrElse(i) { RowCache() }
                     cache.reset(w.daysList[i], now, clock.zone)
                     val day = d.day.toLocalDate()
-                    DaySection(day, longDay(day, locale), day == today, d.counts.open + d.counts.inProgress, rows(d, shown, keep, now, clock.zone, cache))
+                    DaySection(day, longDay(day, locale), day == today, d.counts.open + d.counts.inProgress, rows(d, shown, keep, now, clock.zone, cache, rev?.on(day)))
                 } }
                 TodayUiState.Ready(
                     day = shownDay.value?.takeIf { it.weekStart() == w.from.toLocalDate() } ?: w.from.toLocalDate().let { if (today.weekStart() == it) today else it },
@@ -723,20 +755,55 @@ class TodayViewModel(
     val restoreTitle: Flow<String> get() = restore
 
     /**
-     * The index in the last state's rows to scroll to for [taskId] (a tapped reminder): its own row,
-     * else its parent's row (a subtask of a collapsed parent); null when it isn't on Today.
+     * Shows task [taskId] where it lives now (a chosen search result, mobile-search): reads it with
+     * the first WatchTask message ([RevealOutcome.Gone] when deleted), moves the current mode's view
+     * to its day, marks it revealed (shown even when completed tasks are hidden or its parent is
+     * collapsed, until the shown day or week changes), waits for that view and returns its index.
      */
-    fun revealIndex(taskId: String): Int? {
+    suspend fun revealOn(taskId: String): RevealOutcome {
+        val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return RevealOutcome.Shown(null)
+        val view = withContext(calls) {
+            withTimeoutOrNull(REVEAL_WAIT_MS) {
+                keptStream("reveal", WatchTaskRequest.newBuilder().setTaskId(taskId).build()) { planner.watchTask() }.first()
+            }
+        } ?: return RevealOutcome.Shown(null)
+        if (view.deleted) return RevealOutcome.Gone
+        val day = view.task.day.toLocalDate()
+        detail.clear()
+        picker.value = null
+        month.value = null
+        revealed.value = Revealed(taskId, day)
+        pick(day)
+        withTimeoutOrNull(REVEAL_WAIT_MS) {
+            state.first { s -> s is TodayUiState.Ready && shows(s, day) && revealIndex(taskId, day) != null }
+        }
+        return RevealOutcome.Shown(revealIndex(taskId, day))
+    }
+
+    /** Whether [s] is the view of [day]: the Day view of it, or the Week view of its week. */
+    private fun shows(s: TodayUiState.Ready, day: LocalDate): Boolean = s.week?.let { w -> w.any { it.day == day } }
+        ?: (s.day == day && lastView?.day?.toLocalDate() == day)
+
+    /**
+     * The index in the last state's rows to scroll to for [taskId] on [day] (null: today, a tapped
+     * reminder): its own row, else its parent's row (a subtask of a collapsed parent); null when it
+     * isn't shown.
+     */
+    fun revealIndex(taskId: String, day: LocalDate? = null): Int? {
         val ready = state.value as? TodayUiState.Ready ?: return null
         ready.week?.let { week ->
-            // In Week: the item of its row (or its collapsed parent's) in today's section.
-            val today = week.firstOrNull { it.today } ?: return null
+            // In Week: the item of its row (or its collapsed parent's) in its day's section (today's
+            // for a reminder).
+            val section = week.firstOrNull { if (day == null) it.today else it.day == day } ?: return null
             val keys = weekKeys(week)
-            val id = today.rows.firstOrNull { it.id == taskId }?.id
-                ?: lastView?.tasksList?.firstOrNull { t -> t.subtasksList.any { it.task.id == taskId } }?.task?.id
+            val id = section.rows.firstOrNull { it.id == taskId }?.id
+                ?: lastWeek?.daysList?.firstOrNull { it.day.toLocalDate() == section.day }?.tasksList
+                    ?.firstOrNull { t -> t.subtasksList.any { it.task.id == taskId } }?.task?.id
+                    ?.takeIf { p -> section.rows.any { it.id == p } }
                 ?: return null
-            return keys.indexOf(weekRowKey(today.day, id)).takeIf { it >= 0 }
+            return keys.indexOf(weekRowKey(section.day, id)).takeIf { it >= 0 }
         }
+        if (day != null && ready.day != day) return null
         val rows = ready.rows
         rows.indexOfFirst { it.id == taskId }.takeIf { it >= 0 }?.let { return it }
         // A subtask hidden under a collapsed parent: the parent's row (the collapse is kept).
@@ -825,4 +892,10 @@ class TodayViewModel(
 }
 
 /** What the screen shows over the view: pending edits, the grace set, the snackbar and the reminder note. */
-private data class Overlay(val edits: List<Edit>, val grace: Set<String>, val notice: Notice?, val note: ReminderNoteKind?)
+private data class Overlay(val edits: List<Edit>, val grace: Set<String>, val notice: Notice?, val note: ReminderNoteKind?, val revealed: Revealed?)
+
+/** A search result shown on its [day] although the view may hide it (mobile-search). */
+private data class Revealed(val id: String, val day: LocalDate) {
+    /** The task to reveal in the view of [shown], if it is this one's day. */
+    fun on(shown: LocalDate): String? = id.takeIf { shown == day }
+}

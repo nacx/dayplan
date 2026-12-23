@@ -50,7 +50,7 @@ const sidebars: SidebarsConfig = {
     {
       type: "category",
       label: "Dayplan on Android",
-      items: ["android/overview", "android/task-detail", "android/gestures", "android/reminders"],
+      items: ["android/overview", "android/task-detail", "android/search", "android/gestures", "android/reminders"],
     },
     {
       type: "category",

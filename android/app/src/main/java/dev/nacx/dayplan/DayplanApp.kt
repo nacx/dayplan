@@ -25,6 +25,7 @@ import androidx.work.Configuration
 import dev.nacx.dayplan.core.BackgroundHooks
 import dev.nacx.dayplan.core.CoreHolder
 import dev.nacx.dayplan.core.EXTRA_REVEAL
+import dev.nacx.dayplan.core.LastSearch
 import dev.nacx.dayplan.core.NoHooks
 import dev.nacx.dayplan.core.NSD_SERVICE_TYPE
 import dev.nacx.dayplan.core.NSD_TXT_FINGERPRINT
@@ -67,6 +68,9 @@ class DayplanApp : Application(), Configuration.Provider {
     /** The background sync job (WorkManager, initialized on first use off the main thread). */
     lateinit var syncJobs: SyncJobs
         private set
+
+    /** The last search query, for the process's life (mobile-search). */
+    val lastSearch = LastSearch()
 
     /** The phone's display preferences (read and written off the main thread). */
     lateinit var prefs: LocalPrefs

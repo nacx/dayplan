@@ -191,6 +191,15 @@ func candidatesToProto(cs []core.Candidate) []*dayplanv1.LinkCandidate {
 	return out
 }
 
+// matchesToProto maps a page of search matches; their notes are already cleared.
+func matchesToProto(hs []core.SearchHit) []*dayplanv1.TaskMatch {
+	out := make([]*dayplanv1.TaskMatch, len(hs))
+	for i, h := range hs {
+		out[i] = &dayplanv1.TaskMatch{Task: taskToProto(h.Task, h.Relations), ParentTitle: h.ParentTitle, NotesExcerpt: h.Excerpt}
+	}
+	return out
+}
+
 func idsToProto(ids []domain.ID) []string {
 	out := make([]string, len(ids))
 	for i, id := range ids {

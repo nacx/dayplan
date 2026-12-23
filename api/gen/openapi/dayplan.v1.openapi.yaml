@@ -1890,6 +1890,60 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dayplan.v1.UnnestTaskResponse'
+  /v1/tasks:search:
+    get:
+      tags:
+        - dayplan.v1.PlannerService
+      summary: SearchTasks
+      description: |-
+        SearchTasks finds tasks by text: the live tasks and subtasks whose title or notes contain the
+         query, ignoring case, on every day and in every phase. Open tasks come first, nearest day to
+         today first (the later day on a tie; within a day in the day view's order), then done tasks,
+         most recently completed first. A blank query matches nothing. It pages with page_token, and
+         total_count counts every match at the time of that page. Each page is computed afresh: a change
+         between pages (or a new day) can skip or repeat a match, so clients de-duplicate by task id.
+         Results carry no series.
+         Errors: INVALID_ARGUMENT for a query over 1000 characters, a negative page_size, or a page_token
+         that is malformed or was issued for another query.
+      operationId: dayplan.v1.PlannerService.SearchTasks
+      parameters:
+        - name: query
+          in: query
+          description: |-
+            Text to find in titles and notes (at most 1000 characters). Leading and trailing spaces are
+             ignored; a blank query matches nothing.
+          schema:
+            type: string
+            title: query
+            maxLength: 1000
+        - name: pageSize
+          in: query
+          description: Maximum number of matches in the page; 0 means 50, and larger values are clamped to 200.
+          schema:
+            type: integer
+            title: page_size
+            minimum: 0
+            format: int32
+        - name: pageToken
+          in: query
+          description: next_page_token of the previous page of the same query; empty for the first page.
+          schema:
+            type: string
+            title: page_token
+            maxLength: 2048
+      responses:
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.rpc.Status'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dayplan.v1.SearchTasksResponse'
 components:
   schemas:
     dayplan.v1.AddTaskRequest:
@@ -3079,6 +3133,51 @@ components:
       title: SearchLinkCandidatesResponse
       additionalProperties: false
       description: SearchLinkCandidatesResponse is the outcome of SearchLinkCandidates.
+    dayplan.v1.SearchTasksRequest:
+      type: object
+      properties:
+        query:
+          type: string
+          title: query
+          maxLength: 1000
+          description: |-
+            Text to find in titles and notes (at most 1000 characters). Leading and trailing spaces are
+             ignored; a blank query matches nothing.
+        pageSize:
+          type: integer
+          title: page_size
+          minimum: 0
+          format: int32
+          description: Maximum number of matches in the page; 0 means 50, and larger values are clamped to 200.
+        pageToken:
+          type: string
+          title: page_token
+          maxLength: 2048
+          description: next_page_token of the previous page of the same query; empty for the first page.
+      title: SearchTasksRequest
+      additionalProperties: false
+      description: SearchTasksRequest asks for one page of the tasks matching query.
+    dayplan.v1.SearchTasksResponse:
+      type: object
+      properties:
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/dayplan.v1.TaskMatch'
+          title: matches
+          description: The page's matches, in search order.
+        totalCount:
+          type: integer
+          title: total_count
+          format: int32
+          description: Number of matches over every page, counted when this page was computed.
+        nextPageToken:
+          type: string
+          title: next_page_token
+          description: Token for the next page; empty on the last page.
+      title: SearchTasksResponse
+      additionalProperties: false
+      description: SearchTasksResponse is one page of SearchTasks.
     dayplan.v1.Series:
       type: object
       properties:
@@ -3868,6 +3967,30 @@ components:
       title: TaskLink
       additionalProperties: false
       description: TaskLink is one live link as seen from a task.
+    dayplan.v1.TaskMatch:
+      type: object
+      properties:
+        task:
+          title: task
+          description: |-
+            The matching task, with links, blocked, collapsed, remind_at and status_note. Its notes are
+             always empty here, to keep each keystroke's response small; WatchTask reads a task's notes.
+          $ref: '#/components/schemas/dayplan.v1.Task'
+        parentTitle:
+          type: string
+          title: parent_title
+          description: Title of the task's parent when it is a subtask; empty for a top-level task.
+        notesExcerpt:
+          type: string
+          title: notes_excerpt
+          description: |-
+            One line of the task's notes around the first match, when the query matches the notes but not
+             the title; empty otherwise. Line breaks and tabs read as single spaces (one for one, so the match
+             is intact), up to 30 characters of context come before the match, and it is at most 120
+             characters, or the match plus 60 when the match is longer; "…" marks a cut.
+      title: TaskMatch
+      additionalProperties: false
+      description: TaskMatch is a task that matches a search.
     dayplan.v1.UncompleteTaskRequest:
       type: object
       properties:
@@ -4601,7 +4724,7 @@ tags:
            of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
            command's response carries its own tasks, the subtasks or parent it changed with them and
            a generated next occurrence, plus the repeating series of those tasks (series) and the
-           series it stopped (removed_series_ids). SearchLinkCandidates carries no series.
+           series it stopped (removed_series_ids). SearchLinkCandidates and SearchTasks carry no series.
          - A task repeats while its series is listed: clients keep series by id beside tasks, add or
            replace the ones in series and drop the ones in removed_series_ids. A task keeps its
            series_id after its series stops, and then reads as a plain task.

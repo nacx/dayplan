@@ -39,7 +39,46 @@ jobs:
   # Every job restores its own Go build cache (./.github/actions/setup) and, on pushes to the
   # main branches, saves it again (./.github/actions/save-go-cache).
 
+  # Whether the change touches the app at all. A change made only of the documentation site
+  # (website/, built and checked by docs.yml) skips the app's lint, tests and builds; `check`
+  # still runs, since license headers cover website/ too. The jobs are skipped rather than the
+  # workflow filtered by paths, so the required ci-checks still reports. Anything unexpected
+  # (no diff, an unknown base) counts as an app change.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            range="HEAD^1 HEAD" # a PR checks out its merge commit; the first parent is the base
+          else
+            range="$BEFORE HEAD"
+          fi
+          if files="$(git diff --name-only $range 2>/dev/null)" && [ -n "$files" ]; then
+            echo "Changed files:"; echo "$files" | sed 's/^/  /'
+            if echo "$files" | grep -qvE '^(website/|\.github/workflows/docs\.yml$)'; then
+              app=true
+            else
+              app=false
+            fi
+          else
+            echo "No diff for $range: running everything"
+            app=true
+          fi
+          echo "app=$app" | tee -a "$GITHUB_OUTPUT"
+
   lint:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     env:
@@ -56,6 +95,8 @@ jobs:
 
   unit:
     name: unit tests
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     env:
@@ -72,6 +113,8 @@ jobs:
 
   acceptance:
     name: acceptance tests
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     steps:
@@ -87,6 +130,8 @@ jobs:
 
   e2e:
     name: end-to-end tests (WebKit, ${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     strategy:
@@ -177,7 +222,8 @@ jobs:
 
   breaking:
     name: no breaking API changes
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     steps:
@@ -195,6 +241,8 @@ jobs:
   # and run locally only (make android-test-device). The runner's preinstalled SDK provides
   # sdkmanager.
   android:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20 # a hung step fails fast instead of holding the run for 6 h
     env:
@@ -239,6 +287,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs:
+      - changes
       - lint
       - unit
       - acceptance
@@ -248,7 +297,7 @@ jobs:
       - android
     # Run always to force-fail (and not skip) if any needed job has failed or was cancelled.
     # Otherwise, a skipped job would not fail the workflow. Skipped jobs (e.g. `breaking` on
-    # push) are fine.
+    # push, or the app's jobs on a website-only change) are fine.
     if: always()
     steps:
       - run: |

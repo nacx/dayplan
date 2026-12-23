@@ -64,6 +64,8 @@ The keyboard stays up, so you can type the next task right away. A few details:
 - A blank title adds nothing.
 - If adding fails, the title goes back into the bar so you don't lose it.
 
+The magnifier at the start of the bar opens [search](search.md): find any task by words in its title or notes, on any day.
+
 ## The Week agenda
 
 Switch to **Week view** to see the whole week as a list of day cards, Monday first.
