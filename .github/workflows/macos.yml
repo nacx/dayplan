@@ -21,6 +21,8 @@ name: macOS
 on:
   push:
     branches: [main]
+    # The documentation site alone (docs.yml) needs no app build.
+    paths-ignore: ["website/**", ".github/workflows/docs.yml"]
   pull_request:
     paths:
       - "**/*_darwin*.go"
