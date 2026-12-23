@@ -1,0 +1,605 @@
+diff --git a/android/app/src/androidTest/java/dev/nacx/dayplan/today/DetailsTest.kt b/android/app/src/androidTest/java/dev/nacx/dayplan/today/DetailsTest.kt
+index 2e9b599..e13fcde 100644
+--- a/android/app/src/androidTest/java/dev/nacx/dayplan/today/DetailsTest.kt
++++ b/android/app/src/androidTest/java/dev/nacx/dayplan/today/DetailsTest.kt
+@@ -21,6 +21,8 @@ import androidx.compose.ui.semantics.SemanticsActions
+ import androidx.compose.ui.semantics.SemanticsProperties
+ import androidx.compose.ui.semantics.getOrNull
+ import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.onRoot
++import org.junit.Assert.assertNotNull
+ import androidx.compose.ui.test.junit4.createEmptyComposeRule
+ import androidx.compose.ui.test.onNodeWithTag
+ import androidx.compose.ui.test.performImeAction
+@@ -335,7 +337,11 @@ class DetailsTest {
+         val id = add("Planned")
+         runBlocking { planner.setNotes(id, "$planNotes\n[bad](javascript:alert(1)) [disk](file:///etc/hosts)") }
+         val monitor: Instrumentation.ActivityMonitor = InstrumentationRegistry.getInstrumentation().addMonitor(
+-            IntentFilter(Intent.ACTION_VIEW).apply { addDataScheme("https") },
++            // The link goes out as a browsable VIEW (design; review r1 FX-6): the filter takes that category.
++            IntentFilter(Intent.ACTION_VIEW).apply {
++                addDataScheme("https")
++                addCategory(Intent.CATEGORY_BROWSABLE)
++            },
+             null,
+             true,
+         )
+@@ -747,6 +753,8 @@ class DetailsTest {
+     // action.
+     @Test
+     fun ac19_liveUpdatesWhileOpen() {
++        // Another client's reminder makes the app ask for notifications: granted first, as every test that sets one.
++        grantNotifications()
+         val id = add("Water plants")
+         val at = Instant.now().truncatedTo(ChronoUnit.MINUTES).plus(26, ChronoUnit.HOURS)
+         launch {
+@@ -861,4 +869,83 @@ class DetailsTest {
+     /** Asserts two floats are within [delta]. */
+     private fun assertEquals(what: String, want: Float, got: Float, delta: Float) =
+         org.junit.Assert.assertEquals(what, want.toDouble(), got.toDouble(), delta.toDouble())
++
++    // ---- Review round 1 (FX-1, FX-2, FX-6) ----
++
++    // AC-8/AC-21 (review r1 FX-1): with a detail open, the snackbar is drawn above the page: a real
++    // touch on Undo's spot (not a semantics action, which ignores what covers it) restores the
++    // swiped-away subtask.
++    @Test
++    fun r1_theSnackbarShowsAboveAnOpenDetail() {
++        val p = add("P")
++        val a = sub(p, "A")
++        val b = sub(p, "B")
++        launch {
++            compose.waitForRow("B")
++            compose.openDetail("P", listOf("P", "A", "B"))
++            compose.waitFor("the subtasks") { compose.hasTag(DetailTags.subtask(b)) }
++            compose.onNodeWithTagUnmerged(DetailTags.subtask(b)).performTouchInput { swipeLeft() }
++            waitStored("B deleted", b) { it == null }
++            compose.waitFor("the Undo snackbar") { compose.snackbarShown() }
++            val undo = compose.onNodeWithTagUnmerged(TodayTags.UNDO).fetchSemanticsNode().boundsInRoot
++            compose.onRoot().performTouchInput { click(Offset(undo.center.x, undo.center.y)) }
++            waitStored("B back after a real tap on Undo (the snackbar isn't covered)", b) { it != null }
++            assertTrue("the detail closed", compose.detailShown())
++            assertNotNull("A was touched", stored(a))
++        }
++    }
++
++    // AC-3 (review r1 FX-2): a title typed and left with Back, without Done, is saved to its own task.
++    @Test
++    fun r1_aTitleLeftWithoutDoneIsSaved() {
++        val id = add("Buy pant")
++        launch {
++            compose.waitForRow("Buy pant")
++            compose.openDetail("Buy pant", listOf("Buy pant"))
++            compose.field(DetailTags.TITLE).performTextReplacement("Buy paint")
++            while (compose.detailShown()) {
++                pressBack()
++                compose.waitForIdle()
++            }
++            waitStored("the title saved without Done", id) { it?.title == "Buy paint" }
++        }
++    }
++
++    // AC-6 (review r1 FX-6): a notes link opens as an explicit browsable VIEW intent in a new task.
++    @Test
++    fun r1_aNotesLinkOpensAsABrowsableIntent() {
++        val id = add("Planned")
++        runBlocking { planner.setNotes(id, "[site](https://example.com)") }
++        val seen = java.util.concurrent.atomic.AtomicReference<Intent?>(null)
++        val monitor = object : Instrumentation.ActivityMonitor() {
++            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
++                if (intent.action == Intent.ACTION_VIEW && intent.dataString == "https://example.com") {
++                    seen.set(intent)
++                    return Instrumentation.ActivityResult(0, null) // don't leave the app
++                }
++                return null
++            }
++        }
++        InstrumentationRegistry.getInstrumentation().addMonitor(monitor)
++        try {
++            launch {
++                compose.waitForRow("Planned")
++                compose.openDetail("Planned", listOf("Planned"))
++                val site = compose.onAllNodes(inDetailTag(DetailTags.NOTES) and SemanticsMatcher("text with the site link") { n ->
++                    n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.contains("site") }
++                }, useUnmergedTree = true).fetchSemanticsNodes().first()
++                val word = site.config.getOrNull(SemanticsProperties.Text)!!.first { it.text.contains("site") }
++                val box = compose.layoutOf("site").getBoundingBox(word.text.indexOf("site") + 1)
++                compose.onNode(SemanticsMatcher("the site link") { it.id == site.id }, useUnmergedTree = true)
++                    .performTouchInput { click(Offset(box.center.x, box.center.y)) }
++                compose.waitFor("the link's intent") { seen.get() != null }
++                val intent = seen.get()!!
++                assertTrue("not browsable: ${intent.categories}", intent.hasCategory(Intent.CATEGORY_BROWSABLE))
++                assertTrue("not a new task", intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
++            }
++        } finally {
++            InstrumentationRegistry.getInstrumentation().removeMonitor(monitor)
++        }
++    }
++
+ }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt b/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
+index 7845378..670acd5 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/shell/MainActivity.kt
+@@ -122,7 +122,8 @@ class MainActivity : ComponentActivity() {
+                 d.back()
+             },
+             follow = d::follow,
+-            rename = d::rename,
++            rename = { id, title -> d.rename(id, title) },
++            typingTitle = d::typingTitle,
+             setStatus = d::setStatus,
+             setPriority = d::setPriority,
+             moveToDay = d::moveToDay,
+@@ -134,6 +135,7 @@ class MainActivity : ComponentActivity() {
+                 cycle = d::cycleSubtask,
+                 toggleDone = d::toggleSubtaskDone,
+                 rename = d::renameSubtask,
++                typing = d::typingTitle,
+                 add = d::addSubtask,
+                 reorder = d::reorderSubtask,
+                 delete = d::deleteSubtask,
+@@ -220,6 +222,7 @@ class MainActivity : ComponentActivity() {
+                             detail = today.detail.detail,
+                             detailActions = detailActions,
+                             candidates = today.detail.candidates,
++                            detailStack = today.detail.open,
+                         )
+                     }
+                     Screen.SYNC -> {
+@@ -339,7 +342,11 @@ class MainActivity : ComponentActivity() {
+         val next by app.reminderStatus.next.collectAsStateWithLifecycle()
+         // Assumed asked until the stored value arrives, so nothing is asked twice.
+         val asked by app.prefs.notificationsAsked.collectAsStateWithLifecycle(initialValue = true)
+-        val prompt = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { accessChanged() }
++        val prompt = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
++            // The prompt's outcome, once (spec Observability; no task data).
++            Log.i(LogcatSink.TAG, "notification permission ${if (granted) "granted" else "denied"}")
++            accessChanged()
++        }
+         LaunchedEffect(next, asked) {
+             val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+             if (shouldAskNotifications(Build.VERSION.SDK_INT, granted, asked, next)) {
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/DetailModel.kt b/android/app/src/main/java/dev/nacx/dayplan/today/DetailModel.kt
+index dec31ed..1daa44d 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/DetailModel.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/DetailModel.kt
+@@ -87,6 +87,9 @@ class DetailModel(
+     /** The open details' task IDs, the shown one last (empty: closed). */
+     val stack: StateFlow<List<String>> get() = ids
+ 
++    /** Whether a detail is open (the stack isn't empty): Back belongs to the detail while it is. */
++    val open: StateFlow<Boolean> = ids.map { it.isNotEmpty() }.stateIn(scope, SharingStarted.Eagerly, false)
++
+     /** The shown task's last core view (null while closed or before its first view). */
+     @Volatile private var lastView: WatchTaskResponse? = null
+ 
+@@ -113,18 +116,30 @@ class DetailModel(
+         }
+     }.flowOn(calls)
+ 
+-    /** The shown detail, or null when closed (or its first view hasn't arrived). */
++    /** The last page shown, kept while the stack changes until the new top's view arrives. */
++    @Volatile private var held: DetailUi? = null
++
++    /**
++     * The shown detail, or null when closed (or before the first page's view). While the stack
++     * changes (a link followed, Back) the previous page stays until the new top's view arrives, so
++     * the page never passes through "closed": follows push, Backs pop, and Back stays handled.
++     * Collected only while the page is (the stream and the core's watcher stop in the background);
++     * a task deleted meanwhile is the stream's first message when it resumes.
++     */
+     val detail: StateFlow<DetailUi?> = combine(views, ids, pending.edits, showCompleted) { v, stack, _, completed ->
+         val id = stack.lastOrNull()
+-        if (v == null || id == null || v.deleted || v.task.id != id) {
+-            null
+-        } else {
+-            val shown = predictDetail(v, pending.pendingFor(ViewKey.Task(id), v.revision))
+-            if (shown.deleted) null else detailUi(shown, stack.size - 1, completed)
++        val next = when {
++            id == null -> null
++            v == null || v.deleted || v.task.id != id -> held
++            else -> predictDetail(v, pending.pendingFor(ViewKey.Task(id), v.revision)).let { shown ->
++                if (shown.deleted) held else detailUi(shown, stack.size - 1, completed)
++            }
+         }
++        held = next
++        next
+         // Predicted where it is collected (the page's main thread): an edit shows on the next frame
+         // without a hop to another dispatcher and back (AC-25). Only the core's stream runs on [calls].
+-    }.stateIn(scope, SharingStarted.Eagerly, null)
++    }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), null)
+ 
+     private val found = MutableStateFlow<List<LinkCandidateUi>>(emptyList())
+ 
+@@ -140,6 +155,9 @@ class DetailModel(
+ 
+     @Volatile private var saveJob: Job? = null
+ 
++    /** Titles typed but not committed yet (the detail's title, a subtask's rename), by task. */
++    private val titles = java.util.concurrent.ConcurrentHashMap<String, String>()
++
+     /** Sends edit [e] through the sink, timing it from here to the page's composition (AC-25, EditTiming). */
+     private fun edit(e: Edit, send: suspend (PlannerServiceClientInterface) -> Long): Long? {
+         EditTiming.released()
+@@ -193,10 +211,30 @@ class DetailModel(
+     /** Renames the shown task (one line, trimmed; an empty title changes nothing). */
+     fun rename(title: String) {
+         val t = shown()?.task ?: return
+-        renameTask(t.id, title, t.title)
++        rename(t.id, title)
+     }
+ 
+-    private fun renameTask(id: String, title: String, current: String) {
++    /** Renames task [id] (the detail's or one of its subtasks) to [title]; a blank title changes nothing. */
++    fun rename(id: String, title: String) {
++        titles.remove(id)
++        renameTask(id, title, knownTitle(id))
++    }
++
++    /**
++     * Task [id]'s title as typed so far, not committed (no Done, the field still focused): committed
++     * for that task when the page is left (back, a link, a reveal), whichever task shows then.
++     */
++    fun typingTitle(id: String, title: String) {
++        titles[id] = title
++    }
++
++    /** Task [id]'s title in the shown view (itself or a subtask), or null when it isn't there. */
++    private fun knownTitle(id: String): String? {
++        val v = shown() ?: return null
++        return if (v.task.id == id) v.task.title else v.subtasksList.firstOrNull { it.task.id == id }?.task?.title
++    }
++
++    private fun renameTask(id: String, title: String, current: String?) {
+         val clean = titleInput(title).trim()
+         if (clean.isEmpty() || clean == current) return
+         edit(Edit.Rename(id, clean)) { p ->
+@@ -226,8 +264,9 @@ class DetailModel(
+         }
+     }
+ 
+-    /** Sends the notes being typed now (leaving the detail, or the autosave's pause). */
++    /** Sends what is typed but not committed: the notes, and any title (leaving the detail, or the autosave's pause). */
+     private fun flush() {
++        for ((id, title) in titles.toMap()) rename(id, title)
+         saveJob?.cancel()
+         val t = typed ?: return
+         typed = null
+@@ -307,10 +346,7 @@ class DetailModel(
+     }
+ 
+     /** Renames subtask [id]. */
+-    fun renameSubtask(id: String, title: String) {
+-        val (v, i) = subtask(id) ?: return
+-        renameTask(id, title, v.getSubtasks(i).task.title)
+-    }
++    fun renameSubtask(id: String, title: String) = rename(id, title)
+ 
+     /** Cycles subtask [id]'s status (To do → In progress → Done → back), as the row's check. */
+     fun cycleSubtask(id: String) {
+@@ -477,6 +513,9 @@ class DetailModel(
+ 
+         /** The most link candidates a search lists (the core's cap). */
+         const val SEARCH_SIZE = 20
++
++        /** How long the page's stream outlives its last collector (a rotation, a short trip away). */
++        const val STOP_MS = 5_000L
+     }
+ }
+ 
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/Notes.kt b/android/app/src/main/java/dev/nacx/dayplan/today/Notes.kt
+index 17a6416..70654ff 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/Notes.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/Notes.kt
+@@ -16,6 +16,7 @@ package dev.nacx.dayplan.today
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.text.AnnotatedString
+ import androidx.compose.ui.text.LinkAnnotation
++import androidx.compose.ui.text.LinkInteractionListener
+ import androidx.compose.ui.text.SpanStyle
+ import androidx.compose.ui.text.TextLinkStyles
+ import androidx.compose.ui.text.buildAnnotatedString
+@@ -85,10 +86,10 @@ data class NoteBlock(
+  * [md] rendered as Compose text: [noteBlocks] joined by line breaks, each checkbox drawn as a box
+  * character (its offset recorded). Only [allowedLink] links are annotated, so only they open.
+  */
+-fun renderNotes(md: String, colors: NotesColors): RenderedNotes {
++fun renderNotes(md: String, colors: NotesColors, onLink: ((String) -> Unit)? = null): RenderedNotes {
+     val boxes = mutableListOf<NoteCheckbox>()
+     val text = buildAnnotatedString {
+-        noteBlocks(md, colors).forEachIndexed { i, b ->
++        noteBlocks(md, colors, onLink).forEachIndexed { i, b ->
+             if (i > 0) append('\n')
+             append("  ".repeat(b.indent))
+             when {
+@@ -105,11 +106,11 @@ fun renderNotes(md: String, colors: NotesColors): RenderedNotes {
+ }
+ 
+ /** The line-level blocks of [md] (see [NoteBlock]), in document order. */
+-fun noteBlocks(md: String, colors: NotesColors): List<NoteBlock> {
++fun noteBlocks(md: String, colors: NotesColors, onLink: ((String) -> Unit)? = null): List<NoteBlock> {
+     val out = mutableListOf<NoteBlock>()
+     // A lone CR ends a line for the Mac and Go (CommonMark), not for this parser: as LF, the
+     // source lines (each checkbox's) stay the same.
+-    Blocks(colors, out).block(parser.parse(md.replace(LONE_CR, "\n")), indent = 0, quote = false)
++    Blocks(colors, out, onLink).block(parser.parse(md.replace(LONE_CR, "\n")), indent = 0, quote = false)
+     return out
+ }
+ 
+@@ -136,7 +137,7 @@ private val parser: Parser by lazy {
+ }
+ 
+ /** Walks the document's blocks into [out]. */
+-private class Blocks(private val colors: NotesColors, private val out: MutableList<NoteBlock>) {
++private class Blocks(private val colors: NotesColors, private val out: MutableList<NoteBlock>, private val onLink: ((String) -> Unit)?) {
+     fun block(node: Node, indent: Int, quote: Boolean) {
+         var c = node.firstChild
+         while (c != null) {
+@@ -222,7 +223,9 @@ private class Blocks(private val colors: NotesColors, private val out: MutableLi
+             is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { children(n) }
+             is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { children(n) }
+             is Link -> if (allowedLink(n.destination)) {
+-                withLink(LinkAnnotation.Url(n.destination, TextLinkStyles(SpanStyle(color = colors.link, textDecoration = TextDecoration.Underline)))) { children(n) }
++                val url = n.destination
++                val listener = onLink?.let { open -> LinkInteractionListener { open(url) } }
++                withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = colors.link, textDecoration = TextDecoration.Underline)), listener)) { children(n) }
+             } else {
+                 children(n)
+             }
+@@ -233,3 +236,20 @@ private class Blocks(private val colors: NotesColors, private val out: MutableLi
+         }
+     }
+ }
++
++/**
++ * Opens a notes link outside the app (design: an explicit browsable VIEW intent): only an
++ * [allowedLink], as a CATEGORY_BROWSABLE ACTION_VIEW in a new task, so it reaches only apps that
++ * accept links from a browser; nothing happens when no app takes it (a mailto with no mail app).
++ */
++fun openNotesLink(context: android.content.Context, url: String) {
++    if (!allowedLink(url)) return
++    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
++        .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
++        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
++    try {
++        context.startActivity(intent)
++    } catch (_: android.content.ActivityNotFoundException) {
++        // No app takes it: the tap does nothing.
++    }
++}
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt b/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt
+index 458c2e2..bd58a80 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/SubtasksCard.kt
+@@ -88,6 +88,8 @@ class SubtaskActions(
+     val cycle: (String) -> Unit = {},
+     val toggleDone: (String) -> Unit = {},
+     val rename: (String, String) -> Unit = { _, _ -> },
++    /** A subtask's title as typed so far (committed when the page is left). */
++    val typing: (String, String) -> Unit = { _, _ -> },
+     val add: (String) -> Unit = {},
+     val reorder: (String, String?, String?) -> Unit = { _, _, _ -> },
+     val delete: (String) -> Unit = {},
+@@ -245,7 +247,7 @@ private fun SubtaskRow(
+             contentAlignment = Alignment.Center,
+         ) { StatusCheck(s.status) }
+         if (renaming) {
+-            RenameField(s.title, Modifier.weight(1f)) { title ->
++            RenameField(s.title, Modifier.weight(1f), { actions.typing(s.id, it) }) { title ->
+                 renaming = false
+                 actions.rename(s.id, title)
+             }
+@@ -275,14 +277,17 @@ private fun SubtaskRow(
+ 
+ /** A title edited in place: Done (or leaving it) renames; an empty title keeps the old one. */
+ @Composable
+-private fun RenameField(title: String, modifier: Modifier, onDone: (String) -> Unit) {
++private fun RenameField(title: String, modifier: Modifier, onTyping: (String) -> Unit, onDone: (String) -> Unit) {
+     var text by rememberSaveable { mutableStateOf(title) }
+     var focused by remember { mutableStateOf(false) }
+     val focus = remember { FocusRequester() }
+     LaunchedEffect(Unit) { focus.requestFocus() }
+     BasicTextField(
+         value = text,
+-        onValueChange = { text = titleInput(it) },
++        onValueChange = {
++            text = titleInput(it)
++            onTyping(text)
++        },
+         singleLine = true,
+         textStyle = TextStyle(fontSize = 15.5.sp, color = MaterialTheme.colorScheme.onSurface),
+         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TaskDetail.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TaskDetail.kt
+index c2a986b..859a64c 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TaskDetail.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TaskDetail.kt
+@@ -71,6 +71,7 @@ import androidx.compose.ui.focus.focusRequester
+ import androidx.compose.ui.focus.onFocusChanged
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.SolidColor
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalFocusManager
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
+@@ -104,7 +105,9 @@ import kotlinx.coroutines.flow.StateFlow
+ class DetailActions(
+     val back: () -> Unit = {},
+     val follow: (String) -> Unit = {},
+-    val rename: (String) -> Unit = {},
++    /** Renames a task (the shown one) by ID; and its title as typed so far, committed when the page is left. */
++    val rename: (String, String) -> Unit = { _, _ -> },
++    val typingTitle: (String, String) -> Unit = { _, _ -> },
+     val setStatus: (Status, String) -> Unit = { _, _ -> },
+     val setPriority: (Priority) -> Unit = {},
+     val moveToDay: (LocalDate) -> Unit = {},
+@@ -141,6 +144,8 @@ fun TaskDetail(
+     candidates: List<LinkCandidateUi> = emptyList(),
+     /** Today's quiet note that reminders won't notify on this phone, shown in the Reminder card. */
+     reminderNote: @Composable (() -> Unit)? = null,
++    /** The snackbar, docked under the page's content while it shows. */
++    notice: @Composable (() -> Unit)? = null,
+ ) {
+     // AC-25's in-app timing: an edit's result is composed once a new state reaches the page (tests only).
+     val seen = remember { arrayOfNulls<DetailUi>(1) }
+@@ -161,13 +166,14 @@ fun TaskDetail(
+         DetailBar(dayLabel(ui.day, today), actions.back)
+         Column(
+             modifier = Modifier
+-                .fillMaxSize()
++                .fillMaxWidth()
++                .weight(1f)
+                 .verticalScroll(rememberScrollState())
+                 .imePadding()
+                 .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+             verticalArrangement = Arrangement.spacedBy(12.dp),
+         ) {
+-            TitleField(ui, actions.rename)
++            TitleField(ui, { actions.rename(ui.id, it) }, { actions.typingTitle(ui.id, it) })
+             Card { StatusSection(ui, actions) }
+             DetailCard(DetailTags.NOTES, R.string.detail_notes) { NotesSection(ui, actions) }
+             if (!ui.isSubtask) {
+@@ -197,6 +203,7 @@ fun TaskDetail(
+                 DeleteRow(actions.delete, tag = DetailTags.DELETE)
+             }
+         }
++        notice?.invoke()
+     }
+ }
+ 
+@@ -233,18 +240,26 @@ private fun DetailBar(day: String, onBack: () -> Unit) {
+  * view says (spec: a field being edited keeps the user's text); otherwise it follows the view.
+  */
+ @Composable
+-private fun TitleField(ui: DetailUi, onRename: (String) -> Unit) {
++private fun TitleField(ui: DetailUi, onRename: (String) -> Unit, onTyping: (String) -> Unit) {
+     var text by rememberSaveable(ui.id) { mutableStateOf(ui.title) }
+     var focused by remember { mutableStateOf(false) }
+     LaunchedEffect(ui.title, focused) { if (!focused) text = ui.title }
+     val focus = LocalFocusManager.current
+     val label = stringResource(R.string.detail_title)
+     val commit = {
+-        if (text.isBlank()) text = ui.title else onRename(text)
++        if (text.isBlank()) {
++            text = ui.title
++            onTyping(ui.title) // nothing left to commit
++        } else {
++            onRename(text)
++        }
+     }
+     BasicTextField(
+         value = text,
+-        onValueChange = { text = titleInput(it) },
++        onValueChange = {
++            text = titleInput(it)
++            onTyping(text)
++        },
+         singleLine = true,
+         textStyle = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground),
+         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+@@ -344,16 +359,20 @@ internal fun DetailCard(tag: String, title: Int, content: @Composable ColumnScop
+ @Composable
+ fun DetailOverlay(
+     details: StateFlow<DetailUi?>,
++    open: StateFlow<Boolean>,
+     today: LocalDate,
+     picker: MonthUi?,
+     actions: DetailActions,
+     candidateFlow: StateFlow<List<LinkCandidateUi>>,
+     reminderNote: @Composable (() -> Unit)? = null,
++    /** The snackbar while the page is open, docked at its bottom. */
++    notice: @Composable (() -> Unit)? = null,
+ ) {
+     // Read here, not by Today: an edit in the detail recomposes the page, never the list behind it.
+     val detail by details.collectAsStateWithLifecycle()
++    val opened by open.collectAsStateWithLifecycle()
+     val candidates by candidateFlow.collectAsStateWithLifecycle()
+-    BackHandler(enabled = detail != null) { actions.back() }
++    BackHandler(enabled = opened || detail != null) { actions.back() }
+     val motion = ValueAnimator.areAnimatorsEnabled()
+     AnimatedContent(
+         targetState = detail,
+@@ -369,7 +388,7 @@ fun DetailOverlay(
+         label = "detail",
+         modifier = Modifier.fillMaxSize(),
+     ) { d ->
+-        if (d != null) TaskDetail(d, today, picker, actions, Modifier.windowInsetsPadding(WindowInsets.safeDrawing), candidates, reminderNote)
++        if (d != null) TaskDetail(d, today, picker, actions, Modifier.windowInsetsPadding(WindowInsets.safeDrawing), candidates, reminderNote, notice)
+     }
+ }
+ 
+@@ -393,7 +412,8 @@ private fun NotesSection(ui: DetailUi, actions: DetailActions) {
+         link = MaterialTheme.colorScheme.primary,
+         codeBackground = MaterialTheme.extras.chip,
+     )
+-    val blocks = remember(ui.notes, colors) { noteBlocks(ui.notes, colors) }
++    val context = LocalContext.current
++    val blocks = remember(ui.notes, colors) { noteBlocks(ui.notes, colors) { url -> openNotesLink(context, url) } }
+     Column(
+         modifier = Modifier
+             .fillMaxWidth()
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+index 5253b06..278ef57 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+@@ -127,6 +127,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
+ import androidx.compose.foundation.layout.wrapContentHeight
+ import androidx.compose.ui.platform.LocalConfiguration
+ import java.time.format.TextStyle
++import androidx.compose.foundation.layout.imePadding
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.MutableStateFlow
+ 
+@@ -300,9 +304,15 @@ fun TodayScreen(
+     detailActions: DetailActions = DetailActions(),
+     /** The detail's link picker candidates. */
+     candidates: StateFlow<List<LinkCandidateUi>> = NO_CANDIDATES,
++    /** Whether a detail is open (its stack isn't empty). */
++    detailStack: StateFlow<Boolean> = NOT_OPEN,
+ ) {
+     // Hoisted, so the scroll position outlives any state the list isn't shown in.
+     val listState = rememberLazyListState()
++    // Whether a detail page covers the list (only its opening and closing recompose this screen).
++    val detailShown by remember(detail) { detail.map { it != null }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
++    val stacked by detailStack.collectAsStateWithLifecycle()
++    val detailOpen = detailShown || stacked
+     // The entry bar's text; a failed add puts its title back when the bar is empty.
+     var entry by rememberSaveable { mutableStateOf("") }
+     LaunchedEffect(actions.restoreTitle) { actions.restoreTitle.collect { if (entry.isEmpty()) entry = it } }
+@@ -417,7 +427,7 @@ fun TodayScreen(
+                                     TaskList(state.rows, state.day, state.omitted, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
+                                 }
+                             }
+-                            state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
++                            if (!detailOpen) state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
+                         }
+                         EntryBar(entry, { entry = it }, onSubmit = {
+                             val title = entry.trim()
+@@ -439,10 +449,14 @@ fun TodayScreen(
+                 }
+             }
+         }
+-        DetailOverlay(detail, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker,
++        DetailOverlay(detail, detailStack, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker,
+             detailActions,
+             candidates,
+             (state as? TodayUiState.Ready)?.reminderNote?.let { kind -> { ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) } },
++            // While a detail is open its page covers the list, so the snackbar (a subtask's Undo,
++            // "Couldn't save", "This task was deleted") docks at the page's bottom, under its content:
++            // shown above everything, covering none of the page's controls.
++            notice = (state as? TodayUiState.Ready)?.notice?.takeIf { detailOpen }?.let { n -> { NoticeBar(n, actions) } },
+         )
+     }
+ }
+@@ -1363,5 +1377,8 @@ private const val FLASH_ALPHA = 0.18f
+ /** No detail (screens and tests without one). */
+ private val NO_DETAIL: StateFlow<DetailUi?> = MutableStateFlow(null)
+ 
++/** No detail open. */
++private val NOT_OPEN: StateFlow<Boolean> = MutableStateFlow(false)
++
+ /** No link candidates. */
+ private val NO_CANDIDATES: StateFlow<List<LinkCandidateUi>> = MutableStateFlow(emptyList())

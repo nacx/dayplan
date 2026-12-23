@@ -5,13 +5,13 @@ source: mobile roadmap feature 16; earlier android deferrals; user polish reques
 size: large
 max_rounds: 5
 mode: lean
-phase: review
+phase: learn
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-details
 target: mobile
 base: c163f38bd6e793ae21182a5a8677b3e6279edd5f
 slice: 11
-review_round: 0
+review_round: 2
 pr:
 created: 2026-12-22
 updated: 2026-12-22
@@ -35,3 +35,5 @@ updated: 2026-12-22
 - 2026-12-23 build: slice 9 reminders committed (AC-15..19, 21, 22 device green).
 - 2026-12-23 build: slice 10 a11y/motion/perf committed (AC-23..25 green, perf in-app); side PR #84 opened for pre-existing flakes.
 - 2026-12-23 build: slice 11 docs/wrap-up done (0768116, 9584705); full toolchain green; device 205/211 (6: pre-existing/flaky, not this feature); real app checked → review.
+- 2026-12-23 review: round 1 FIX (SPEC-1 blocking; PRAC-2, PRAC-1, ARCH-1, SPEC-2 major; SEC-1; checks baseline) — conductor fixing.
+- 2026-12-23 review: round 2 DONE (fixes 001886f); summary written → learn.
