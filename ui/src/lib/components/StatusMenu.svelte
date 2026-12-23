@@ -37,7 +37,7 @@
   import { STATUSES, statusInfo } from "../status";
   import { MAX_STATUS_NOTE_LEN } from "../stores/tasks.svelte";
   import Popover from "./Popover.svelte";
-  import StatusGlyph from "./StatusGlyph.svelte";
+  import StatusCheck from "./StatusCheck.svelte";
 
   let {
     task,
@@ -178,9 +178,7 @@
         onclick={() => choose(i)}
       >
         <span class="num" aria-hidden="true">{i + 1}</span>
-        <span class="check" data-status={s.key} aria-hidden="true">
-          <StatusGlyph status={s.key} />
-        </span>
+        <StatusCheck status={s.key} />
         <span class="name">{s.name}</span>
         <span class="mark" aria-hidden="true">{i === current ? "✓" : ""}</span>
       </div>
@@ -235,51 +233,6 @@
     font-family: var(--font-mono);
     color: var(--text-muted);
     text-align: right;
-  }
-  /*
-    The row check's looks, inert: To do, In progress, waiting (dashed, its glyph), Blocked (dashed
-    rose, the circle-slash) and Done. A copy
-    of TaskRow's `.check` rules (the row's button keeps its own border, which AC-17 reads): change
-    both together.
-  */
-  .check {
-    display: grid;
-    place-items: center;
-    width: 17px;
-    height: 17px;
-    box-sizing: border-box;
-    border: var(--glyph-stroke) solid var(--text-faint);
-    border-radius: 5px;
-    color: transparent;
-  }
-  .check[data-status="done"] {
-    background: var(--done-check);
-    border-color: var(--done-check);
-    color: var(--surface);
-  }
-  .check[data-status="doing"] {
-    border-color: var(--accent);
-    border-width: 1.75px;
-  }
-  .check[data-status="doing"] :global(svg) {
-    display: none;
-  }
-  .check[data-status="doing"]::after {
-    content: "";
-    width: 7px;
-    height: 7px;
-    border-radius: 2px;
-    background: var(--accent);
-  }
-  .check:is([data-status="feedback"], [data-status="review"], [data-status="followup"]) {
-    border-style: dashed;
-    border-color: var(--text-muted);
-    color: var(--text-muted);
-  }
-  .check[data-status="blocked"] {
-    border-style: dashed;
-    border-color: var(--link-blocked);
-    color: var(--link-blocked);
   }
   .name {
     flex: 1;
