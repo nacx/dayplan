@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -54,13 +53,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.invisibleToUser
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Row
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import android.animation.ValueAnimator
@@ -407,10 +401,9 @@ fun DragLayer(
         val clear = with(density) { CARD_CLEAR.toPx() }
         val flip = with(density) { CARD_FLIP.toPx() }
         val margin = with(density) { 8.dp.roundToPx() }
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            shadowElevation = 8.dp,
-            color = MaterialTheme.colorScheme.surface,
+        LiftedChip(
+            title = task?.title.orEmpty(),
+            subtasks = subtasks,
             modifier = Modifier
                 .offset {
                     var bottom = drag.finger.y - above
@@ -422,35 +415,7 @@ fun DragLayer(
                     IntOffset(drag.inset.roundToInt() + margin, (from + (top - from) * glide.value).roundToInt())
                 }
                 .width(with(density) { (viewportWidth - 2 * margin).coerceAtLeast(0).toDp() })
-                .alpha(0.92f)
-                .onSizeChanged { cardHeight = it.height }
-                .testTag(TodayTags.DRAG_FLOAT)
-                // A picture of the task: TalkBack reads the rows themselves (tests read its texts).
-                .semantics { invisibleToUser() },
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 52.dp).padding(start = 14.dp, end = 10.dp)) {
-                Text(
-                    text = task?.title.orEmpty(),
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (subtasks > 0) {
-                    Text(
-                        text = pluralStringResource(R.plurals.subtasks_moving, subtasks, subtasks),
-                        fontSize = 12.sp,
-                        color = accent,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                            .testTag(TodayTags.DRAG_CARD_MORE),
-                    )
-                }
-            }
-        }
+                .onSizeChanged { cardHeight = it.height },
+        )
     }
 }

@@ -13,15 +13,51 @@
 // limitations under the License.
 package dev.nacx.dayplan.today
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.nacx.dayplan.R
+
+/**
+ * The drag's landing (android-polish D-A): the target is read this far above the finger, so its
+ * indicator (line and dot included) ends above the 48 dp thumb zone with ≥ 4 dp to spare.
+ */
+internal val READ_GAP = 32.dp
+
+/** The lifted card's bottom sits this far above the finger, and this far above the indicator's top. */
+internal val CARD_ABOVE = 40.dp
+internal val CARD_CLEAR = 6.dp
+
+/** Where the card goes when there's no room above: this far below the finger. */
+internal val CARD_FLIP = 30.dp
+
+/** How long the card glides from the row to its place above the finger. */
+internal const val CARD_GLIDE_MS = 140
+
+/** A lifted block's source rows, in the list and in the subtasks: they dim while the copy floats. */
+internal const val DIMMED_ALPHA = 0.35f
 
 /** The landing gap's height (android-ui-tweaks D-C): the rows after it slide down this far. */
 internal val GAP_HEIGHT = 36.dp
@@ -64,7 +100,41 @@ internal class GapSlide {
 /** The lifted task: its title on one line and, for a parent, "+N subtasks". Invisible to TalkBack. Tag DRAG_FLOAT. */
 @Composable
 internal fun LiftedChip(title: String, subtasks: Int, modifier: Modifier = Modifier) {
-    Box(modifier)
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        shadowElevation = 8.dp,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier
+            .alpha(0.92f)
+            .testTag(TodayTags.DRAG_FLOAT)
+            // A picture of the task: TalkBack reads the rows themselves (tests read its texts).
+            .semantics { invisibleToUser() },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 52.dp).padding(start = 14.dp, end = 10.dp)) {
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (subtasks > 0) {
+                Text(
+                    text = pluralStringResource(R.plurals.subtasks_moving, subtasks, subtasks),
+                    fontSize = 12.sp,
+                    color = accent,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .testTag(TodayTags.DRAG_CARD_MORE),
+                )
+            }
+        }
+    }
 }
 
 /** The dashed landing gap; [label] ("→ Subtask of X") for a nest, [indent] for a subtask list. Tag DROP_LINE. */

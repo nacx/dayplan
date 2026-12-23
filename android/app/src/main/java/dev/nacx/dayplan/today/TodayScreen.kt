@@ -1341,30 +1341,11 @@ internal val LIST_INSET = 12.dp
 internal val AUTOSCROLL_EDGE = 48.dp
 internal val AUTOSCROLL_MAX = 14.dp
 
-/**
- * The drag's landing (android-polish D-A): the target is read this far above the finger, so its
- * indicator (line and dot included) ends above the 48 dp thumb zone with ≥ 4 dp to spare.
- */
-internal val READ_GAP = 32.dp
-
-/** The lifted card's bottom sits this far above the finger, and this far above the indicator's top. */
-internal val CARD_ABOVE = 40.dp
-internal val CARD_CLEAR = 6.dp
-
-/** Where the card goes when there's no room above: this far below the finger. */
-internal val CARD_FLIP = 30.dp
-
-/** How long the card glides from the row to its place above the finger. */
-internal const val CARD_GLIDE_MS = 140
-
 /** How far below the month grid the probe still reads a cell. */
 internal val GRID_SLACK = 24.dp
 
 /** How far the insertion line's dot reaches below the line (its 8 dp dot is centred on it). */
 internal val LINE_DOT_REACH = 4.dp
-
-/** A lifted block's rows in the list (option B: the source dims while its copy floats). */
-private const val DIMMED_ALPHA = 0.35f
 
 /** A day change slides the list this far (dp) and back (option A). */
 private const val SLIDE_DP = 48

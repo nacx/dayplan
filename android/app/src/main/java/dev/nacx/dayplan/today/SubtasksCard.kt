@@ -120,7 +120,7 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .onGloballyPositioned { drag.bounds[s.id] = it.boundsInRoot() }
-                        .graphicsLayer { alpha = if (lifted) LIFTED_ALPHA else 1f }
+                        .graphicsLayer { alpha = if (lifted) DIMMED_ALPHA else 1f }
                         .pointerInput(s.id) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { at ->
@@ -425,9 +425,6 @@ private class SubtaskDrag {
         landing = null
     }
 }
-
-/** A lifted subtask's source row dims while its card floats (Today's drag). */
-private const val LIFTED_ALPHA = 0.35f
 
 private fun statusLabel(status: Status): Int = when (status) {
     Status.TODO -> R.string.status_todo
