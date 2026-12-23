@@ -994,18 +994,18 @@ private fun TaskList(
                 // The divider slides with its row (one placeable per item root child: a divider left
                 // outside would stay put and cross the slid row above it).
                 Column(Modifier.gapSlid(drag.slide, row.id)) {
-                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-                Box {
-                    if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
-                    TaskRow(
-                        row, onToggleCollapsed, actions, onOpen,
-                        flash = row.id == flashing,
-                        dimmed = lifted != null && row.id in lifted.block,
-                        moves = { rowMoves(dropRows, row.id, day) },
-                        titleOf = { id -> titles[id] },
-                        modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
-                    )
-                }
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                    Box {
+                        if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
+                        TaskRow(
+                            row, onToggleCollapsed, actions, onOpen,
+                            flash = row.id == flashing,
+                            dimmed = lifted != null && row.id in lifted.block,
+                            moves = { rowMoves(dropRows, row.id, day) },
+                            titleOf = { id -> titles[id] },
+                            modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
+                        )
+                    }
                 }
             }
             if (omitted > 0) {
