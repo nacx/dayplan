@@ -362,6 +362,8 @@ define bundle
 	rm -rf "$(BIN)/$(1)"
 	mkdir -p "$(BIN)/$(1)/Contents/MacOS" "$(BIN)/$(1)/Contents/Resources"
 	cp build/darwin/icons.icns "$(BIN)/$(1)/Contents/Resources/"
+	@# The About panel shows Credits.rtf under the copyright: the link to the docs site.
+	cp build/darwin/Credits.rtf "$(BIN)/$(1)/Contents/Resources/"
 	cp "$(BIN)/$(APP)" "$(BIN)/$(1)/Contents/MacOS/"
 	cp "build/darwin/$(2)" "$(BIN)/$(1)/Contents/Info.plist"
 	codesign --force --deep --sign - "$(BIN)/$(1)" 2>/dev/null

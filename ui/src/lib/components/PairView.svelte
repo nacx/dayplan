@@ -119,7 +119,7 @@
       {/if}
     </div>
     {#if !expired}
-      <p class="expires">Scan with dayplan on your phone · expires in <span>{left}</span></p>
+      <p class="expires">Scan with dayplan on your phone<br />Expires in <span>{left}</span></p>
     {/if}
     <div class="linkbox">
       <code title={expired ? "" : link} aria-label="Pairing link">{expired ? "" : link}</code>
@@ -175,6 +175,7 @@
   }
   .expires {
     margin: 0;
+    text-align: center;
     font-size: var(--text-xs);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;

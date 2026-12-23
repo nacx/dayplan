@@ -3,11 +3,11 @@
 version: '3'
 
 info:
-  companyName: "dayplan"
+  companyName: "Ignasi Barrera"
   productName: "Dayplan"
   productIdentifier: "dev.nacx.dayplan"
   description: "A minimalist day planner"
-  copyright: "(c) 2026, dayplan authors"
+  copyright: "© 2026 Ignasi Barrera"
   comments: ""
   version: "0.1.0"
 
