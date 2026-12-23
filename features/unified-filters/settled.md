@@ -1,0 +1,8 @@
+- [spec] Status filter offers each open status individually (To do, In progress, Waiting for feedback, Waiting for review, Needs follow-up, Blocked); Done stays under "show completed". Single- vs multi-select is decided at the design gate from the visual proposals — user wants to see designs first.
+- [spec] Priority and status always use the same selection mode, on both apps (if status goes multi-select, mac priority does too) — one rule to learn.
+- [spec] The Blocked filter matches tasks with status Blocked OR blocked by an unfinished prerequisite link (everything drawn as blocked) — matches what the user sees.
+- [spec] Priority and status filters live in memory on both apps (not persisted); "show completed" stays persisted as today.
+- [spec] Tasks created while any filter is active never inherit the filter: To do, no priority, and stay visible (until leaving the day/period or clearing the filter). Applies to mac AND Android; this removes the mac priority-filter rule that gave new tasks the active priority (priority-filter AC-16).
+- [spec] Mac status filter is click-only (no keyboard route); the digit keys for priority stay as they are.
+- [spec] Every priority and status option shows its count of open tasks, on both apps.
+- [spec] Android consolidates its filters (show completed, priority, status) in one place — conductor agreed with the user's leaning; mac favours speed (one click, all on screen) over consolidation. Exact placement is design's (several proposals per platform).
