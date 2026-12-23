@@ -15,22 +15,15 @@
 package dev.nacx.dayplan.today
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
 import android.animation.ValueAnimator
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -55,7 +48,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -132,7 +124,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.platform.LocalConfiguration
 import java.time.format.TextStyle
@@ -934,23 +925,11 @@ private fun TaskList(
             },
             onSwipe = { id, dx ->
                 // Read here, not in composition: layoutInfo changes on every scroll frame.
-                swipe.threshold = listState.layoutInfo.viewportSize.width / 3f
-                if (swipe.rowId != id) swipe.start(id)
-                swipe.dx = dx
-                val armed = abs(dx) > swipe.threshold
-                if (armed && !swipe.armed) HapticTrace.perform(haptics, HapticFeedbackType.GestureThresholdActivate)
-                swipe.armed = armed
+                swipe.follow(id, dx, listState.layoutInfo.viewportSize.width.toFloat(), haptics)
             },
             onSwipeEnd = { id, dx, cancelled ->
-                // A committed swipe acts at once (its result shows the next frame); the row slides back.
-                if (!cancelled && abs(dx) > swipe.threshold) {
-                    EditTiming.released()
-                    if (dx > 0) currentActions.toggleDone(id) else currentActions.delete(id)
-                }
-                scope.launch {
-                    val back = Animatable(dx)
-                    back.animateTo(0f, tween(SWIPE_BACK_MS)) { swipe.dx = value }
-                    swipe.end()
+                swipe.finish(scope, dx, cancelled) { right ->
+                    if (right) currentActions.toggleDone(id) else currentActions.delete(id)
                 }
             },
         )
@@ -1200,60 +1179,6 @@ private fun moveToDayAction(row: RowUi, res: Resources, actions: EditActions, on
         )
     }
 
-/** A row swipe in progress: which row, how far, and whether it is past the threshold. */
-@Stable
-internal class SwipeState {
-    var rowId by mutableStateOf<String?>(null)
-        private set
-    var dx by mutableFloatStateOf(0f)
-    var armed by mutableStateOf(false)
-
-    /** The commit threshold in px: a third of the row's width. */
-    var threshold = Float.MAX_VALUE
-
-    fun start(id: String) {
-        rowId = id
-        armed = false
-    }
-
-    fun end() {
-        rowId = null
-        dx = 0f
-        armed = false
-    }
-}
-
-/**
- * What a swipe reveals behind the row (option A): a full-width green layer with ✓ Done (↺ Not done
- * on a done task) when swiping right, red with Delete when swiping left; the icon pops past the
- * threshold.
- */
-@Composable
-internal fun SwipeBackground(swipe: SwipeState, done: Boolean, modifier: Modifier = Modifier) {
-    val right = swipe.dx > 0
-    // On-colours from the theme: ≥ 4.5:1 in both themes (white on these fills isn't).
-    val color = if (right) MaterialTheme.extras.swipeDone else MaterialTheme.colorScheme.error
-    val onColor = if (right) MaterialTheme.extras.onSwipeDone else MaterialTheme.colorScheme.onError
-    val scale by animateFloatAsState(if (swipe.armed) 1.25f else 1f, label = "swipe-icon")
-    val label = stringResource(if (!right) R.string.delete_task else if (done) R.string.swipe_not_done else R.string.swipe_done)
-    val icon = if (!right) Glyphs.Trash else if (done) Glyphs.Reopen else Glyphs.Tick
-    Row(
-        modifier = modifier
-            .background(color)
-            .padding(horizontal = 22.dp)
-            .testTag(if (right) TodayTags.SWIPE_DONE else TodayTags.SWIPE_DELETE),
-        horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val content = @Composable {
-            Icon(icon, contentDescription = null, tint = onColor, modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale })
-        }
-        if (right) content()
-        Text(label, color = onColor, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp))
-        if (!right) content()
-    }
-}
-
 /** The status check as a 48 dp control: a tap cycles the status (start, complete, reopen). */
 @Composable
 private fun CheckButton(row: RowUi, onClick: () -> Unit) {
@@ -1439,9 +1364,6 @@ internal val LINE_DOT_REACH = 4.dp
 
 /** A lifted block's rows in the list (option B: the source dims while its copy floats). */
 private const val DIMMED_ALPHA = 0.35f
-
-/** How long a released row slides back into place. */
-internal const val SWIPE_BACK_MS = 160
 
 /** A day change slides the list this far (dp) and back (option A). */
 private const val SLIDE_DP = 48
