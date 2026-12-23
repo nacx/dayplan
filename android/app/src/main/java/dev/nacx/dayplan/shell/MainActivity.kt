@@ -58,6 +58,7 @@ import dev.nacx.dayplan.sync.needsLanRequest
 import dev.nacx.dayplan.today.DetailActions
 import dev.nacx.dayplan.today.EditActions
 import dev.nacx.dayplan.today.LinkActions
+import dev.nacx.dayplan.today.ReminderActions
 import dev.nacx.dayplan.today.RepeatActions
 import dev.nacx.dayplan.today.SubtaskActions
 import dev.nacx.dayplan.today.TodayScreen
@@ -139,6 +140,7 @@ class MainActivity : ComponentActivity() {
             ),
             links = LinkActions(follow = d::follow, link = d::link, unlink = d::unlink, search = d::search),
             repeat = RepeatActions(set = d::setRepeat, stop = d::stopRepeat),
+            reminder = ReminderActions(presets = d::presets, set = d::setReminder, clear = d::clearReminder),
             pickerMonth = today::pickerMonth,
         )
     }

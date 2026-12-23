@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.ui.theme.extras
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.YearMonth
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -110,6 +111,8 @@ class DetailActions(
     val links: LinkActions = LinkActions(),
     /** The repeat card's intents. */
     val repeat: RepeatActions = RepeatActions(),
+    /** The reminder card's intents. */
+    val reminder: ReminderActions = ReminderActions(),
     /** The "Move to day…" grid's month (null: closed): Today's picker, shared with the list. */
     val pickerMonth: (YearMonth?) -> Unit = {},
 )
@@ -129,6 +132,8 @@ fun TaskDetail(
     modifier: Modifier = Modifier,
     /** The link picker's candidates for its last search. */
     candidates: List<LinkCandidateUi> = emptyList(),
+    /** Today's quiet note that reminders won't notify on this phone, shown in the Reminder card. */
+    reminderNote: @Composable (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -157,9 +162,7 @@ fun TaskDetail(
             if (!ui.isSubtask) {
                 DetailCard(DetailTags.REPEAT, R.string.detail_repeat) { RepeatCard(ui, actions.repeat) }
             }
-            DetailCard(DetailTags.REMINDER, R.string.detail_reminder) {
-                Text(ui.reminder?.text ?: stringResource(R.string.reminder_none), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            }
+            DetailCard(DetailTags.REMINDER, R.string.detail_reminder) { ReminderCard(ui, today, ZoneId.systemDefault(), reminderNote, actions.reminder) }
             Card {
                 if (!ui.done) {
                     MoveToDayRow({ actions.pickerMonth(if (picker == null) YearMonth.from(ui.day) else null) }, tag = DetailTags.MOVE)
@@ -324,7 +327,14 @@ internal fun DetailCard(tag: String, title: Int, content: @Composable ColumnScop
  * (system or gesture) pops one page while a detail is open.
  */
 @Composable
-fun DetailOverlay(detail: DetailUi?, today: LocalDate, picker: MonthUi?, actions: DetailActions, candidates: List<LinkCandidateUi> = emptyList()) {
+fun DetailOverlay(
+    detail: DetailUi?,
+    today: LocalDate,
+    picker: MonthUi?,
+    actions: DetailActions,
+    candidates: List<LinkCandidateUi> = emptyList(),
+    reminderNote: @Composable (() -> Unit)? = null,
+) {
     BackHandler(enabled = detail != null) { actions.back() }
     val motion = ValueAnimator.areAnimatorsEnabled()
     AnimatedContent(
@@ -341,7 +351,7 @@ fun DetailOverlay(detail: DetailUi?, today: LocalDate, picker: MonthUi?, actions
         label = "detail",
         modifier = Modifier.fillMaxSize(),
     ) { d ->
-        if (d != null) TaskDetail(d, today, picker, actions, Modifier.windowInsetsPadding(WindowInsets.safeDrawing), candidates)
+        if (d != null) TaskDetail(d, today, picker, actions, Modifier.windowInsetsPadding(WindowInsets.safeDrawing), candidates, reminderNote)
     }
 }
 

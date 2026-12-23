@@ -437,7 +437,11 @@ fun TodayScreen(
                 }
             }
         }
-        DetailOverlay(detail, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker, detailActions, candidates)
+        DetailOverlay(detail, (state as? TodayUiState.Ready)?.let { it.today } ?: LocalDate.now(), (state as? TodayUiState.Ready)?.picker,
+            detailActions,
+            candidates,
+            (state as? TodayUiState.Ready)?.reminderNote?.let { kind -> { ReminderNoteCard(kind, onAction = { onNoteAction(kind) }, onDismiss = onNoteDismiss) } },
+        )
     }
 }
 
@@ -1003,7 +1007,7 @@ internal fun TaskRow(
     val extras = MaterialTheme.extras
     val done = row.status == Status.DONE
     val description = rowDescription(row)
-    val editLabel = stringResource(R.string.edit_task)
+    val editLabel = stringResource(R.string.open_details) // a tap opens the detail (android-details)
     val res = LocalContext.current.resources
     Row(
         modifier = modifier
