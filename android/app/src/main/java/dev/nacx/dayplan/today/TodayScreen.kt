@@ -316,6 +316,8 @@ fun TodayScreen(
     candidates: StateFlow<List<LinkCandidateUi>> = NO_CANDIDATES,
     /** Whether a detail is open (its stack isn't empty). */
     detailStack: StateFlow<Boolean> = NOT_OPEN,
+    /** Task search (mobile-search), opened from the entry bar's magnifier; null: no search. */
+    search: SearchUi? = null,
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
@@ -326,6 +328,10 @@ fun TodayScreen(
     // The entry bar's text; a failed add puts its title back when the bar is empty.
     var entry by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(actions.restoreTitle) { actions.restoreTitle.collect { if (entry.isEmpty()) entry = it } }
+    // Task search (mobile-search): whether its overlay covers the screen, and the result chosen last
+    // (its row's index once the view shows it), which the list scrolls to and flashes.
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf<Pair<String, Int?>?>(null) }
     // The last task added, for TalkBack's announcement.
     var added by remember { mutableStateOf("") }
     // Set by an add: the next list change scrolls the new row into view.
@@ -348,6 +354,18 @@ fun TodayScreen(
             }
         } finally {
             onRevealed()
+        }
+    }
+    LaunchedEffect(chosen) {
+        val (id, i) = chosen ?: return@LaunchedEffect
+        try {
+            if (i != null) {
+                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > i }
+                listState.animateScrollToItem(i, scrollOffset = -listState.layoutInfo.viewportSize.height / 3)
+            }
+            flashing = id
+        } finally {
+            chosen = null
         }
     }
     // A day change slides the list in from the side it came from and starts it at the top
@@ -388,7 +406,9 @@ fun TodayScreen(
     val landing = remember { LandingState() }
     val lastMonth = remember { arrayOfNulls<MonthUi>(1) }
     Box(Modifier.fillMaxSize()) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // While search covers the screen, TalkBack reaches only search, not the list under it.
+        val covered = search != null && searchOpen
+        Surface(modifier = Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics {} else Modifier), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
                 when (state) {
                     // Core failed: only why, nothing else (the date would suggest a usable day).
@@ -439,7 +459,7 @@ fun TodayScreen(
                             }
                             if (!detailOpen) state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
                         }
-                        EntryBar(entry, { entry = it }, onSubmit = {
+                        EntryBar(entry, { entry = it }, onSearch = search?.let { { searchOpen = true } }, onSubmit = {
                             val title = entry.trim()
                             if (actions.add(entry)) {
                                 entry = ""
@@ -468,6 +488,12 @@ fun TodayScreen(
             // shown above everything, covering none of the page's controls.
             notice = (state as? TodayUiState.Ready)?.notice?.takeIf { detailOpen }?.let { n -> { NoticeBar(n, actions) } },
         )
+        if (search != null && searchOpen) {
+            SearchOverlay(search, onClose = { searchOpen = false }, onChosen = { id, i ->
+                searchOpen = false
+                chosen = id to i
+            })
+        }
     }
 }
 
@@ -1311,7 +1337,7 @@ private fun Reminder(reminder: ReminderUi) {
 }
 
 /** The status's name, as TalkBack reads the check. */
-private fun statusName(status: Status): Int = when (status) {
+internal fun statusName(status: Status): Int = when (status) {
     Status.TODO -> R.string.status_todo
     Status.DOING -> R.string.status_doing
     Status.FEEDBACK -> R.string.status_feedback
@@ -1319,6 +1345,14 @@ private fun statusName(status: Status): Int = when (status) {
     Status.FOLLOW_UP -> R.string.status_followup
     Status.BLOCKED -> R.string.status_blocked
     Status.DONE -> R.string.status_done
+}
+
+/** The priority's name, as TalkBack reads the dot. */
+internal fun priorityDescription(priority: Priority): Int = when (priority) {
+    Priority.NONE -> R.string.priority_none
+    Priority.LOW -> R.string.priority_low
+    Priority.MEDIUM -> R.string.priority_medium
+    Priority.HIGH -> R.string.priority_high
 }
 
 /** The status tag shown on the row; none for To do and Done. */
@@ -1342,14 +1376,7 @@ private fun rowDescription(row: RowUi): String {
     val parts = mutableListOf(row.title, stringResource(statusName(row.status)))
     row.statusNote?.let { parts += it }
     if (row.depth == 0) {
-        parts += stringResource(
-            when (row.priority) {
-                Priority.NONE -> R.string.priority_none
-                Priority.LOW -> R.string.priority_low
-                Priority.MEDIUM -> R.string.priority_medium
-                Priority.HIGH -> R.string.priority_high
-            },
-        )
+        parts += stringResource(priorityDescription(row.priority))
     }
     if (row.carriedOver) parts += stringResource(R.string.carried_over)
     if (row.blockedByPrerequisite) parts += stringResource(R.string.link_blocked)
