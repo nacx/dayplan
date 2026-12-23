@@ -5,12 +5,12 @@ source: mobile roadmap feature 16; earlier android deferrals; user polish reques
 size: large
 max_rounds: 5
 mode: lean
-phase: plan
+phase: build
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-details
 target: mobile
 base: c163f38bd6e793ae21182a5a8677b3e6279edd5f
-slice:
+slice: 10
 review_round: 0
 pr:
 created: 2026-12-22
@@ -23,3 +23,14 @@ updated: 2026-12-22
 - 2026-12-22 spec: gate approved (26 ACs, full format, size large) → design.
 - 2026-12-22 design: gate approved (option B full page; WatchTask; ADR 0045 to write in build) → plan.
 - 2026-12-22 plan: gate approved in lean mode (13 slices: 0, E1, 1–11).
+- 2026-12-22 build: base up to date (c163f38) → build.
+- 2026-12-23 build: slice 0 contracts committed f200990.
+- 2026-12-23 build: slice 1 task view in the core committed df44c0b; AC-12 amended to three tasks (user).
+- 2026-12-23 build: slice 2 presets + checklist toggle committed d2126ad.
+- 2026-12-23 build: E1 599a949, slice 3 pending/predict 468e8b4; side PR agent fixing 3 pre-existing Android test flakes (user).
+- 2026-12-23 build: slices 4+5 (detail page, notes) committed 8da6a67; AAR rebuild lesson logged.
+- 2026-12-23 build: slice 6 subtasks committed 0a86fb5 (AC-7/8/9 device green); completed subtasks follow the list toggle (user).
+- 2026-12-23 build: slice 7 links committed (AC-10..13 device green).
+- 2026-12-23 build: slice 8 repeat committed (AC-14 device green).
+- 2026-12-23 build: slice 9 reminders committed (AC-15..19, 21, 22 device green).
+- 2026-12-23 build: slice 10 a11y/motion/perf committed (AC-23..25 green, perf in-app); side PR #84 opened for pre-existing flakes.

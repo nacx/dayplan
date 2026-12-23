@@ -259,7 +259,8 @@ reminder.
   is tapped and changed to "A1", Then the subtask reads "A1". Given a completed P, Then no "Add subtask" is
   offered.
 - **AC-8** Subtasks: complete, reorder, delete
-  Given P with subtasks A, B, C in its detail, When A's check is tapped twice, Then A is Done and P shows
+  Given P with subtasks A, B, C in its detail (completed tasks shown; amended at build: the detail's
+  subtasks follow the list's "show completed" choice), When A's check is tapped twice, Then A is Done and P shows
   "1/3". When C is dragged above B, Then the order is A, C, B in the detail and in the day list. When B is
   swiped left, Then B is deleted and Undo restores it in place. A drag can't move a subtask outside P.
 - **AC-9** Subtask detail
@@ -275,9 +276,10 @@ reminder.
   by Y, the picker stays open, and T's row shows the blocked glyph. When U is picked with Depends on, Then T
   depends on U. When Y is picked again, Then the link is removed. When a link's unlink control is tapped,
   Then that link is gone at once and after a restart.
-- **AC-12** Cycles are refused in the picker
-  Given A blocked by B, When B's detail opens "Add link" and searches "A" with Blocked by selected, Then A is
-  listed disabled with "would create a loop" (B blocked by A closes a cycle), and picking it does nothing.
+- **AC-12** Cycles are refused in the picker (amended at build: a pair has one link, so a loop needs three tasks)
+  Given A blocked by B and B blocked by C, When C's detail opens "Add link" and searches "A" with Blocked by
+  selected, Then A is listed disabled with "would create a loop" (C blocked by A closes A ← B ← C ← A), and
+  picking it does nothing. Picking a task already linked the other way replaces that link (the core's rule).
 - **AC-13** Following links
   Given T blocked by U, and U blocked by V, When U is tapped in T's detail, Then U's detail shows. When V is
   tapped there, Then V's detail shows. Back shows U, Back shows T, and Back closes the detail.
