@@ -100,7 +100,7 @@ func TestAC19_ASyncMergeShowsInTheOpenDetail(t *testing.T) {
 }
 
 // AC-21: refused edits leave the task view at the core's state: a link that became a cycle
-// meanwhile (FAILED_PRECONDITION), a reminder whose minute passed (INVALID_ARGUMENT) and a subtask
+// meanwhile (T blocked by U, after another client made U ← V ← T: FAILED_PRECONDITION), a reminder whose minute passed (INVALID_ARGUMENT) and a subtask
 // added to a parent completed meanwhile (FAILED_PRECONDITION). The phone shows "Couldn't save:
 // <reason>" from the error and the view it then reads.
 func TestAC21_RefusedEditsLeaveTheCoresState(t *testing.T) {
@@ -108,7 +108,9 @@ func TestAC21_RefusedEditsLeaveTheCoresState(t *testing.T) {
 	c := harness.NewClientWith(t, clock)
 	task := add(t, c, "T", nil)
 	u := add(t, c, "U", nil)
-	harness.Link(t, c, other, u, task, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY) // made meanwhile elsewhere
+	v := add(t, c, "V", nil)
+	harness.Link(t, c, other, u, v, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY)    // U blocked by V
+	harness.Link(t, c, other, v, task, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY) // made meanwhile elsewhere: V blocked by T
 	harness.SetReminder(t, c, seed, task, harness.Now.Add(2*time.Hour))
 	before := current(t, c, task)
 

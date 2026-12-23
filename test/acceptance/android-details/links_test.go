@@ -99,32 +99,49 @@ func TestAC11_PickingTheOtherKindReplacesTheLink(t *testing.T) {
 	}
 }
 
-// AC-12: with A blocked by B, B's picker searching "A" lists A as creating a cycle, and linking B as
-// blocked by A is refused (FAILED_PRECONDITION) and changes nothing; a free task links.
+// AC-12: with A blocked by B and B blocked by C, C's picker searching "A" lists A as creating a
+// cycle (C blocked by A closes A ← B ← C ← A), and linking C as blocked by A is refused
+// (FAILED_PRECONDITION) and changes nothing; a free task links. Picking a task already linked the
+// other way isn't a cycle: it replaces that link (one link per pair).
 func TestAC12_CyclesAreRefused(t *testing.T) {
 	c := harness.NewClient(t)
 	a := add(t, c, "A", nil)
 	b := add(t, c, "B", nil)
+	cc := add(t, c, "C", nil)
 	free := add(t, c, "Another", nil)
 	harness.Link(t, c, seed, a, b, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY)
+	harness.Link(t, c, seed, b, cc, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY)
 
-	found := search(t, c, b, "A", today)
+	found := search(t, c, cc, "A", today)
 	if cand := candidate(found, a); cand == nil {
-		t.Fatalf("searching \"A\" from B doesn't list A: %v", candidateIDs(found))
+		t.Fatalf("searching \"A\" from C doesn't list A: %v", candidateIDs(found))
 	} else if !cand.GetCreatesCycle() {
-		t.Errorf("A isn't marked as creating a cycle in B's picker")
+		t.Errorf("A isn't marked as creating a cycle in C's picker")
 	}
-	if cand := candidate(found, free); cand != nil && cand.GetCreatesCycle() {
-		t.Errorf("a free task reads as creating a cycle")
+	if cand := candidate(search(t, c, cc, "Another", today), free); cand == nil || cand.GetCreatesCycle() {
+		t.Errorf("a free task isn't listed, or reads as creating a cycle: %v", cand)
 	}
 
-	before := current(t, c, b)
-	_, err := harness.LinkErr(c, phone, b, a, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY)
-	harness.WantCode(t, "B blocked by A", err, connect.CodeFailedPrecondition)
-	if after := current(t, c, b); after.GetRevision() != before.GetRevision() {
-		t.Errorf("a refused cycle changed B's view (revision %d → %d)", before.GetRevision(), after.GetRevision())
+	before := current(t, c, cc)
+	_, err := harness.LinkErr(c, phone, cc, a, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY)
+	harness.WantCode(t, "C blocked by A", err, connect.CodeFailedPrecondition)
+	if after := current(t, c, cc); after.GetRevision() != before.GetRevision() {
+		t.Errorf("a refused cycle changed C's view (revision %d → %d)", before.GetRevision(), after.GetRevision())
 	}
 
 	// Control: a link that closes no cycle is accepted.
-	harness.Link(t, c, phone, b, free, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY)
+	harness.Link(t, c, phone, cc, free, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY)
+
+	// B's picker: A is already linked the other way (A blocked by B); picking it replaces the link.
+	if cand := candidate(search(t, c, b, "A", today), a); cand == nil || cand.GetCreatesCycle() {
+		t.Errorf("A in B's picker is missing or reads as a cycle (it would replace A's link): %v", cand)
+	}
+	harness.Link(t, c, phone, b, a, dayplanv1.LinkKind_LINK_KIND_BLOCKED_BY)
+	v := current(t, c, b)
+	if got := harness.LinksOf(v.GetTask())[a]; got != dayplanv1.LinkRole_LINK_ROLE_BLOCKED_BY {
+		t.Errorf("B's link to A = %s, want BLOCKED_BY (replaced)", got)
+	}
+	if n := len(current(t, c, a).GetTask().GetLinks()); n != 1 {
+		t.Errorf("A has %d links, want only the replaced one", n)
+	}
 }
