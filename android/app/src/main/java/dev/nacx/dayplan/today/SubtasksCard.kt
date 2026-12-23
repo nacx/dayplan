@@ -75,6 +75,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,6 +111,11 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
     val density = LocalDensity.current
     val read = with(density) { READ_GAP.toPx() }
     val above = with(density) { CARD_ABOVE.toPx() }
+    val clear = with(density) { CARD_CLEAR.toPx() }
+    drag.slide.gapPx = with(density) { GAP_HEIGHT.toPx() }
+    drag.thumbClear = with(density) { GAP_THUMB_CLEAR.toPx() }
+    // The landing gap's slide (as the list's): each new gap slides the subtasks from where they are.
+    LaunchedEffect(drag.slide.generation) { drag.slide.run() }
     val subtasks by rememberUpdatedState(ui.subtasks)
     val onReorder by rememberUpdatedState(actions.reorder)
     Box {
@@ -120,7 +126,11 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .onGloballyPositioned { drag.bounds[s.id] = it.boundsInRoot() }
-                        .graphicsLayer { alpha = if (lifted) DIMMED_ALPHA else 1f }
+                        // Inside the bounds above, so the hit test keeps the un-gapped place (android-ui-tweaks).
+                        .graphicsLayer {
+                            alpha = if (lifted) DIMMED_ALPHA else 1f
+                            translationY = drag.slide.shiftOf(s.id)
+                        }
                         .pointerInput(s.id) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { at ->
@@ -170,34 +180,34 @@ internal fun SubtasksCard(ui: DetailUi, actions: SubtaskActions) {
             }
             if (!ui.done) AddSubtaskLine(actions.add)
         }
-        // The landing line and the lifted card (android-polish's drag: the card floats CARD_ABOVE the
-        // finger, the line sits between it and the finger, so neither the card nor the thumb covers it).
+        // The landing gap and the lifted chip (the list's drag): the chip floats above the gap, and the
+        // gap ends above the thumb, so neither the chip nor the thumb covers it.
         val lifted = drag.id?.let { id -> ui.subtasks.firstOrNull { it.id == id } }
         val origin = drag.origin
         if (lifted != null && origin != null) {
-            drag.lineY?.let { y ->
-                Box(
+            val gapTop = drag.gapTop
+            if (gapTop != null) {
+                LandingGap(
+                    label = null,
+                    indent = 0.dp,
                     modifier = Modifier
-                        .offset { IntOffset(0, (y - origin.top).roundToInt()) }
+                        .offset { IntOffset(0, (gapTop - origin.top).roundToInt()) }
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp)
-                        .height(2.dp)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .testTag(TodayTags.DROP_LINE),
+                        .height(GAP_HEIGHT),
                 )
             }
-            val h = drag.bounds[lifted.id]?.height ?: 0f
-            Box(
+            var chipHeight by remember { mutableStateOf(0) }
+            LiftedChip(
+                title = lifted.title,
+                subtasks = 0,
                 modifier = Modifier
-                    .offset { IntOffset(0, (drag.finger - above - h - origin.top).roundToInt()) }
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .testTag(TodayTags.DRAG_FLOAT),
-            ) {
-                Text(lifted.title, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp))
-            }
+                    .offset {
+                        var bottom = drag.finger - above
+                        gapTop?.let { bottom = minOf(bottom, it - clear) }
+                        IntOffset(with(density) { 8.dp.roundToPx() }, (bottom - chipHeight - origin.top).roundToInt())
+                    }
+                    .onSizeChanged { chipHeight = it.height },
+            )
         }
     }
 }
@@ -368,47 +378,80 @@ private class SubtaskDrag {
         private set
 
     /** The subtask the landing gap opens under (null: before the first); null too when a drop would change nothing. */
-    val gapAfter: String? get() = null
+    var gapAfter by mutableStateOf<String?>(null)
+        private set
+
+    /** Where the drawn gap's top is (root y), or null with no landing. */
+    var gapTop by mutableStateOf<Float?>(null)
+        private set
 
     /** The gap's slide; the rows read slide.shiftOf(id) inside their graphicsLayer. */
     val slide = GapSlide()
 
+    /** How far the gap's bottom stays above the finger (GAP_THUMB_CLEAR, px), set by the card. */
+    var thumbClear = 0f
+
     /** The card's top-left in root coordinates, to place the floating layers (the first row's). */
     val origin: Rect? get() = bounds.values.minByOrNull { it.top }
 
-    /** Where the landing line is drawn (root y), or null when the read point is outside the list. */
-    var lineY by mutableStateOf<Float?>(null)
-        private set
     private var landing: Pair<String?, String?>? = null
 
     fun start(id: String, at: Float) {
         this.id = id
         finger = at
-        lineY = null
-        landing = null
+        clearLanding()
+        slide.clear()
     }
 
-    /** The finger moved by [dy]: the gap under the read point among the other subtasks ([order]). */
+    /**
+     * The finger moved by [dy]: reads the gap among the other subtasks ([order]) at the probe [read]
+     * above the finger with the list's snap rule (never a nest), and keeps the first candidate whose
+     * drawn gap clears the thumb and that would move the subtask (android-ui-tweaks AC-9).
+     */
     fun move(dy: Float, read: Float, order: List<String>) {
         val lifted = id ?: return
         finger += dy
         val y = finger - read
-        val others = order.filter { it != lifted }.mapNotNull { o -> bounds[o]?.let { o to it } }
-        val first = others.firstOrNull()?.second ?: return
+        val shown = order.mapNotNull { o -> bounds[o]?.let { o to it } }
+        val others = shown.filter { it.first != lifted }
+        val first = others.firstOrNull()?.second ?: return clearLanding()
         val last = others.last().second
         // Outside the subtasks (beyond half a row): no landing, and a release changes nothing.
-        if (y < first.top - first.height / 2 || y > last.bottom + last.height / 2) {
-            lineY = null
-            landing = null
+        if (y < first.top - first.height / 2 || y > last.bottom + last.height / 2) return clearLanding()
+        val items = shown.map { (o, b) -> SnapItem(o, b.top.roundToInt(), b.height.roundToInt(), nestZone = false) }
+        val gapItems = shown.map { (o, b) -> GapItem(o, b.top.roundToInt(), b.height.roundToInt()) }
+        val block = setOf<Any>(lifted)
+        val here = order.indexOf(lifted)
+        for (r in snapTargetAt(items, setOf(lifted), y, 0f, 1f)) {
+            if (r !is SnapRead.RowEdge || r.edge == Edge.CHILD) continue
+            val k = order.indexOf(r.rowId)
+            val a: String?
+            val b: String?
+            if (r.edge == Edge.BOTTOM) {
+                a = r.rowId
+                b = order.drop(k + 1).firstOrNull { it != lifted }
+            } else {
+                a = order.take(k).lastOrNull { it != lifted }
+                b = r.rowId
+            }
+            // Next to its own place: a release would change nothing, so no gap shows there.
+            if (order.getOrNull(here - 1) == a && order.getOrNull(here + 1) == b) continue
+            val spot = gapSpot(gapItems, block, r.rowId, if (r.edge == Edge.BOTTOM) LineEdge.BOTTOM else LineEdge.TOP) ?: continue
+            if (spot.top + slide.gapPx > finger - thumbClear) continue
+            landing = a to b
+            gapAfter = spot.after as String?
+            gapTop = spot.top.toFloat()
+            slide.retarget(gapShift(order, spot.after, block))
             return
         }
-        val i = others.indexOfFirst { (_, b) -> y < b.center.y }.let { if (it < 0) others.size else it }
-        val a = others.getOrNull(i - 1)
-        val b = others.getOrNull(i)
-        lineY = a?.second?.bottom ?: b?.second?.top
-        val here = order.indexOf(lifted)
-        val same = order.getOrNull(here - 1) == a?.first && order.getOrNull(here + 1) == b?.first
-        landing = if (same) null else a?.first to b?.first
+        clearLanding()
+    }
+
+    private fun clearLanding() {
+        landing = null
+        gapAfter = null
+        gapTop = null
+        slide.retarget(emptySet())
     }
 
     /** Ends the drag: the move to make (the subtask, above, below), or null for none. */
@@ -421,8 +464,9 @@ private class SubtaskDrag {
 
     fun cancel() {
         id = null
-        lineY = null
-        landing = null
+        clearLanding()
+        // The drop lays the subtasks out anew: they don't slide back from the gap.
+        slide.clear()
     }
 }
 
