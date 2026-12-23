@@ -358,3 +358,11 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Why: android-ui-tweaks' user had to ask "running or stuck?" several times; one perf test hung 12 min unnoticed; review r1/r2 returned FIX only because the full suite hadn't run at HEAD.
 - Applies to: build, review
 - Source: features/android-ui-tweaks (2026-12-23)
+
+## Device-test setups that fail before the feature; reveals wait for the screen <!-- confirmed: mobile-search learn 2026-12-23 (branch: mobile-search → main) -->
+- **Test writing:** an empty day composes no `TodayTags.LIST` (wait on the header counts); in the unmerged tree a merged row's test tag and its title's text are different nodes (`hasTestTag(X) and hasAnyDescendant(hasText(t))`); open tasks of past days carry over to today and push today's own rows below the fold; `MoveTask` onto a day with tasks must name a neighbour (else FAILED_PRECONDITION); a Week heading scrolls off above a row deep in its section (check the agenda's `IndexForKey(weekRowKey(day, id))`). A flash is asserted on the paused clock (sample the row's mean colour vs. its resting colour; skip when animators are off); process-scoped state is tested without a restart (two activities, nothing in shared_prefs, reset holder) and a real cold start is the human check.
+- **Build:** after a view-model navigation returns, the screen recomposes later: an effect that scrolls to/flashes the target waits until the composed state holds that row, then lets the day change's own scroll-to-top run (frames), or it scrolls the old day's list.
+- Why: mobile-search's test writer shipped five setup bugs found only on the device (a52ee36, 43c9824); AC-12/16 first scrolled the previous day's list.
+- Applies to: build, review
+- Source: features/mobile-search (2026-12-23)
+

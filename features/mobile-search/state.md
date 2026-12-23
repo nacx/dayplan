@@ -33,3 +33,4 @@ max_rounds: 5
 - 2026-12-23 review r1 fix 9df8678
 - 2026-12-23 review r2: DONE; KDoc nit fixed 9ac9a20; summary written; waiting for the full device suite before learn
 - 2026-12-23 learn: start (full device suite still running, ETA ~40 min; a failure reopens review)
+- 2026-12-23 learn: promoted architecture (package rule, search, ADR 0046 page exception), conventions (offset tokens, setStatusNote do-not-imitate), abstractions (Search section), project learnings (device-test setups, reveal waits), global learnings (latest-wins tests), factory feedback

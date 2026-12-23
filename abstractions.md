@@ -215,6 +215,11 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 - Go: `core.TaskView` / `WatchTask` (`internal/core/taskview.go`), `domain.Presets`, `domain.ToggleTaskLine`, `bridge.ReminderPresets` / `ToggleTaskLine`; fixtures `test/fixtures/reminder-presets.json`, `notes.json` (Go, vitest, Kotlin).
 - Test helpers: `MiniJson` (`src/test/.../today/DropsTest.kt`, internal) is the one JVM fixture JSON reader; `androidTest/.../today/DetailsSupport.kt` (`openDetail`, `field`/`fieldText`, `textIn`, `tapTag`, `unfold`, `addSubtask`, `subtaskOrder`, `merged`/`enabled`, `timeIn`); JVM `DetailsAcceptanceTest` `TaskCore` (WatchTask per id) + recording `EditSink`.
 
+## Search (Go + Kotlin) <!-- confirmed: mobile-search learn 2026-12-23 (branch: mobile-search → main) -->
+- Go: `core.containsFold(s, lowerQuery)` (`internal/core/search.go`) is the one case-insensitive text match (link candidates and `SearchTasks` use it); `Planner.SearchTasks(SearchQuery)` → `SearchPage{Hits, Total, NextPageToken}` with `searchToken` (offset bound to the query's FNV hash) and `excerpt`; `harness.SetStatusNote` in the acceptance harness.
+- Kotlin: `ui/SearchField` (one-line search field: placeholder, fill, `onSearch`, leading/trailing slots; the caller shapes text and puts focus/tags on `modifier`) — the link picker and search use it; `core/LastSearch` (process-scoped value); `today/SearchModel` + `SearchUi`/`SearchOverlay`; `highlight(text, query)` and `resultRows` (`today/SearchResults.kt`); `dayLabel(…, withYear)`; `priorityDescription` (a11y "High priority"; `priorityName` is the sheet's "High").
+- Reveal on any day: `TodayViewModel.revealOn(id)` (WatchTask's first message → `Gone` or move the current mode's view, mark `revealed`), `rows(…, reveal)` (shows a hidden done row or a collapsed parent's subtask, bypasses `RowCache`), `revealIndex(id, day)`, `WeekAgenda(flashDay)`. `revealOnToday` stays the reminder path.
+
 ## Test helpers & fixtures
 
 | Name | Location | Use for |

@@ -26,3 +26,4 @@ updated: 2026-12-23
 - 2026-12-23 plan: gate approved (slices 0, E1, 1-7; lean)
 - 2026-12-23 build: base in sync with origin/main (057fcc8); build starts
 - 2026-12-23 build: slice 0 contracts done (bb37929); make lint/test-unit/check/android-check green
+- 2026-12-23 build: slice E1 StatusCheck extracted (3acff88); lint + task-statuses/blocker-reason e2e green
