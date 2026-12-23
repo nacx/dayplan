@@ -74,8 +74,8 @@
   --phone-shadow: rgb(0 0 0 / 55%);
 }
 
+/* No display here: ThemedImage hides the other colour mode's image with display: none. */
 .screen {
-  display: block;
   width: 100%;
   height: auto;
   border-radius: 14px;

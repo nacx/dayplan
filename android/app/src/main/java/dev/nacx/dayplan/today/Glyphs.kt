@@ -83,6 +83,12 @@ object Glyphs {
         viewport = 16f,
     )
 
+    /** Close and clear: a cross (14 grid, mobile-search). */
+    val Close = glyph("close", "M3.5 3.5l7 7M10.5 3.5l-7 7", stroke = 1.6f)
+
+    /** Search: a magnifier (16 grid, mobile-search). */
+    val Search = glyph("search", circle(7f, 7f, 4.6f), "M10.4 10.4 13.6 13.6", stroke = 1.6f, viewport = 16f)
+
     /** Scan: a QR code's finder squares (16 grid). */
     val Qr = glyph(
         "qr",

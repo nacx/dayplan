@@ -91,6 +91,10 @@ class LabelsTest {
         assertEquals("Tomorrow", dayLabel(today.plusDays(1), today, Locale.UK))
         assertEquals("Wed 23 Dec", dayLabel(today.plusDays(2), today, Locale.UK))
         assertEquals("Mon 14 Dec", dayLabel(today.minusDays(7), today, Locale.UK))
+        // A search result's day carries the year when it isn't this year's; near days never do.
+        assertEquals("Mon 14 Dec", dayLabel(today.minusDays(7), today, Locale.UK, withYear = true))
+        assertEquals("Mon 22 Dec 2025", dayLabel(LocalDate.of(2025, 12, 22), today, Locale.UK, withYear = true))
+        assertEquals("Mon 22 Dec", dayLabel(LocalDate.of(2025, 12, 22), today, Locale.UK))
         assertEquals("Fri 1 Jan", dayLabel(LocalDate.of(2027, 1, 1), today, Locale.UK))
         // Names follow the locale.
         assertEquals("mié 23 dic", dayLabel(today.plusDays(2), today, Locale.forLanguageTag("es-ES")).replace(".", ""))

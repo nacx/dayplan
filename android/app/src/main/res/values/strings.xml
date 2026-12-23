@@ -244,4 +244,21 @@
     <string name="reminder_past">That time is in the past</string>
     <string name="reminder_earlier">15 minutes earlier</string>
     <string name="reminder_later">15 minutes later</string>
+
+    <!-- Feature: search (mobile-search) -->
+    <string name="search_open">Search tasks</string>
+    <string name="search_placeholder">Search tasks</string>
+    <string name="search_close">Close search</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_hint">Find any task by words in its title or notes, on any day.</string>
+    <string name="search_no_match">No tasks match “%1$s”</string>
+    <plurals name="search_results">
+        <item quantity="one">%d result</item>
+        <item quantity="other">%d results</item>
+    </plurals>
+    <string name="search_show_more">Show more</string>
+    <string name="search_done">Done</string>
+    <string name="search_in_parent">in %1$s</string>
+    <string name="search_subtask_of">Subtask of %1$s</string>
+    <string name="search_gone">Task no longer exists</string>
 </resources>

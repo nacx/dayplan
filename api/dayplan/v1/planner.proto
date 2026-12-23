@@ -37,7 +37,7 @@ import "google/type/dayofweek.proto";
 //     of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
 //     command's response carries its own tasks, the subtasks or parent it changed with them and
 //     a generated next occurrence, plus the repeating series of those tasks (series) and the
-//     series it stopped (removed_series_ids). SearchLinkCandidates carries no series.
+//     series it stopped (removed_series_ids). SearchLinkCandidates and SearchTasks carry no series.
 //   - A task repeats while its series is listed: clients keep series by id beside tasks, add or
 //     replace the ones in series and drop the ones in removed_series_ids. A task keeps its
 //     series_id after its series stops, and then reads as a plain task.
@@ -387,6 +387,20 @@ service PlannerService {
   rpc SearchLinkCandidates(SearchLinkCandidatesRequest) returns (SearchLinkCandidatesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
     option (google.api.http) = {get: "/v1/tasks/{task_id}/linkCandidates"};
+  }
+
+  // SearchTasks finds tasks by text: the live tasks and subtasks whose title or notes contain the
+  // query, ignoring case, on every day and in every phase. Open tasks come first, nearest day to
+  // today first (the later day on a tie; within a day in the day view's order), then done tasks,
+  // most recently completed first. A blank query matches nothing. It pages with page_token, and
+  // total_count counts every match at the time of that page. Each page is computed afresh: a change
+  // between pages (or a new day) can skip or repeat a match, so clients de-duplicate by task id.
+  // Results carry no series.
+  // Errors: INVALID_ARGUMENT for a query over 1000 characters, a negative page_size, or a page_token
+  // that is malformed or was issued for another query.
+  rpc SearchTasks(SearchTasksRequest) returns (SearchTasksResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {get: "/v1/tasks:search"};
   }
 
   // NestTask makes a top-level task the last subtask of another top-level task. The task takes
@@ -1592,6 +1606,41 @@ message LinkCandidate {
 message SearchLinkCandidatesResponse {
   // Matching candidates, closest to the requested day first.
   repeated LinkCandidate candidates = 1;
+}
+
+// SearchTasksRequest asks for one page of the tasks matching query.
+message SearchTasksRequest {
+  // Text to find in titles and notes (at most 1000 characters). Leading and trailing spaces are
+  // ignored; a blank query matches nothing.
+  string query = 1 [(buf.validate.field).string.max_len = 1000];
+  // Maximum number of matches in the page; 0 means 50, and larger values are clamped to 200.
+  int32 page_size = 2 [(buf.validate.field).int32.gte = 0];
+  // next_page_token of the previous page of the same query; empty for the first page.
+  string page_token = 3 [(buf.validate.field).string.max_len = 2048];
+}
+
+// TaskMatch is a task that matches a search.
+message TaskMatch {
+  // The matching task, with links, blocked, collapsed, remind_at and status_note. Its notes are
+  // always empty here, to keep each keystroke's response small; WatchTask reads a task's notes.
+  Task task = 1;
+  // Title of the task's parent when it is a subtask; empty for a top-level task.
+  string parent_title = 2;
+  // One line of the task's notes around the first match, when the query matches the notes but not
+  // the title; empty otherwise. Line breaks and tabs read as single spaces (one for one, so the match
+  // is intact), up to 30 characters of context come before the match, and it is at most 120
+  // characters, or the match plus 60 when the match is longer; "…" marks a cut.
+  string notes_excerpt = 3;
+}
+
+// SearchTasksResponse is one page of SearchTasks.
+message SearchTasksResponse {
+  // The page's matches, in search order.
+  repeated TaskMatch matches = 1;
+  // Number of matches over every page, counted when this page was computed.
+  int32 total_count = 2;
+  // Token for the next page; empty on the last page.
+  string next_page_token = 3;
 }
 
 // NestTaskRequest makes task_id the last subtask of parent_task_id.

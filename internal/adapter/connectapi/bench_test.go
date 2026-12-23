@@ -152,6 +152,16 @@ func BenchmarkSnapshotRPC(b *testing.B) {
 	b.ReportMetric(float64(pages)/float64(b.N), "pages/op")
 }
 
+// BenchmarkSearchTasksRPC: one keystroke of task search over 10k tasks, every title matching, the
+// largest page (200 matches): the scan, the mapping and the encoding (budget: well under 16ms).
+func BenchmarkSearchTasksRPC(b *testing.B) {
+	prefix, h := benchHandler(b, 10_000)
+	body := marshal(b, &dayplanv1.SearchTasksRequest{Query: "task", PageSize: 200})
+	for b.Loop() {
+		call(b, h, prefix+"SearchTasks", body)
+	}
+}
+
 // BenchmarkCompleteTaskRPC: one complete or uncomplete round trip (alternating, so every call
 // changes the task, records an undo step and publishes).
 func BenchmarkCompleteTaskRPC(b *testing.B) {

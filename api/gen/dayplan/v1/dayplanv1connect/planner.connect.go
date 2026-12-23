@@ -114,6 +114,9 @@ const (
 	// PlannerServiceSearchLinkCandidatesProcedure is the fully-qualified name of the PlannerService's
 	// SearchLinkCandidates RPC.
 	PlannerServiceSearchLinkCandidatesProcedure = "/dayplan.v1.PlannerService/SearchLinkCandidates"
+	// PlannerServiceSearchTasksProcedure is the fully-qualified name of the PlannerService's
+	// SearchTasks RPC.
+	PlannerServiceSearchTasksProcedure = "/dayplan.v1.PlannerService/SearchTasks"
 	// PlannerServiceNestTaskProcedure is the fully-qualified name of the PlannerService's NestTask RPC.
 	PlannerServiceNestTaskProcedure = "/dayplan.v1.PlannerService/NestTask"
 	// PlannerServiceUnnestTaskProcedure is the fully-qualified name of the PlannerService's UnnestTask
@@ -370,6 +373,16 @@ type PlannerServiceClient interface {
 	// no series: candidates don't show whether they repeat.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
+	// SearchTasks finds tasks by text: the live tasks and subtasks whose title or notes contain the
+	// query, ignoring case, on every day and in every phase. Open tasks come first, nearest day to
+	// today first (the later day on a tie; within a day in the day view's order), then done tasks,
+	// most recently completed first. A blank query matches nothing. It pages with page_token, and
+	// total_count counts every match at the time of that page. Each page is computed afresh: a change
+	// between pages (or a new day) can skip or repeat a match, so clients de-duplicate by task id.
+	// Results carry no series.
+	// Errors: INVALID_ARGUMENT for a query over 1000 characters, a negative page_size, or a page_token
+	// that is malformed or was issued for another query.
+	SearchTasks(context.Context, *connect.Request[v1.SearchTasksRequest]) (*connect.Response[v1.SearchTasksResponse], error)
 	// NestTask makes a top-level task the last subtask of another top-level task. The task takes
 	// its parent's day; a collapsed parent is expanded. Undoable as one step.
 	// Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
@@ -605,6 +618,13 @@ func NewPlannerServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		searchTasks: connect.NewClient[v1.SearchTasksRequest, v1.SearchTasksResponse](
+			httpClient,
+			baseURL+PlannerServiceSearchTasksProcedure,
+			connect.WithSchema(plannerServiceMethods.ByName("SearchTasks")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		nestTask: connect.NewClient[v1.NestTaskRequest, v1.NestTaskResponse](
 			httpClient,
 			baseURL+PlannerServiceNestTaskProcedure,
@@ -689,6 +709,7 @@ type plannerServiceClient struct {
 	linkTasks            *connect.Client[v1.LinkTasksRequest, v1.LinkTasksResponse]
 	unlinkTasks          *connect.Client[v1.UnlinkTasksRequest, v1.UnlinkTasksResponse]
 	searchLinkCandidates *connect.Client[v1.SearchLinkCandidatesRequest, v1.SearchLinkCandidatesResponse]
+	searchTasks          *connect.Client[v1.SearchTasksRequest, v1.SearchTasksResponse]
 	nestTask             *connect.Client[v1.NestTaskRequest, v1.NestTaskResponse]
 	unnestTask           *connect.Client[v1.UnnestTaskRequest, v1.UnnestTaskResponse]
 	setCollapsed         *connect.Client[v1.SetCollapsedRequest, v1.SetCollapsedResponse]
@@ -823,6 +844,11 @@ func (c *plannerServiceClient) UnlinkTasks(ctx context.Context, req *connect.Req
 // SearchLinkCandidates calls dayplan.v1.PlannerService.SearchLinkCandidates.
 func (c *plannerServiceClient) SearchLinkCandidates(ctx context.Context, req *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error) {
 	return c.searchLinkCandidates.CallUnary(ctx, req)
+}
+
+// SearchTasks calls dayplan.v1.PlannerService.SearchTasks.
+func (c *plannerServiceClient) SearchTasks(ctx context.Context, req *connect.Request[v1.SearchTasksRequest]) (*connect.Response[v1.SearchTasksResponse], error) {
+	return c.searchTasks.CallUnary(ctx, req)
 }
 
 // NestTask calls dayplan.v1.PlannerService.NestTask.
@@ -1098,6 +1124,16 @@ type PlannerServiceHandler interface {
 	// no series: candidates don't show whether they repeat.
 	// Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
 	SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error)
+	// SearchTasks finds tasks by text: the live tasks and subtasks whose title or notes contain the
+	// query, ignoring case, on every day and in every phase. Open tasks come first, nearest day to
+	// today first (the later day on a tie; within a day in the day view's order), then done tasks,
+	// most recently completed first. A blank query matches nothing. It pages with page_token, and
+	// total_count counts every match at the time of that page. Each page is computed afresh: a change
+	// between pages (or a new day) can skip or repeat a match, so clients de-duplicate by task id.
+	// Results carry no series.
+	// Errors: INVALID_ARGUMENT for a query over 1000 characters, a negative page_size, or a page_token
+	// that is malformed or was issued for another query.
+	SearchTasks(context.Context, *connect.Request[v1.SearchTasksRequest]) (*connect.Response[v1.SearchTasksResponse], error)
 	// NestTask makes a top-level task the last subtask of another top-level task. The task takes
 	// its parent's day; a collapsed parent is expanded. Undoable as one step.
 	// Errors: INVALID_ARGUMENT (malformed IDs, task_id equal to parent_task_id); NOT_FOUND for an
@@ -1329,6 +1365,13 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	plannerServiceSearchTasksHandler := connect.NewUnaryHandler(
+		PlannerServiceSearchTasksProcedure,
+		svc.SearchTasks,
+		connect.WithSchema(plannerServiceMethods.ByName("SearchTasks")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	plannerServiceNestTaskHandler := connect.NewUnaryHandler(
 		PlannerServiceNestTaskProcedure,
 		svc.NestTask,
@@ -1435,6 +1478,8 @@ func NewPlannerServiceHandler(svc PlannerServiceHandler, opts ...connect.Handler
 			plannerServiceUnlinkTasksHandler.ServeHTTP(w, r)
 		case PlannerServiceSearchLinkCandidatesProcedure:
 			plannerServiceSearchLinkCandidatesHandler.ServeHTTP(w, r)
+		case PlannerServiceSearchTasksProcedure:
+			plannerServiceSearchTasksHandler.ServeHTTP(w, r)
 		case PlannerServiceNestTaskProcedure:
 			plannerServiceNestTaskHandler.ServeHTTP(w, r)
 		case PlannerServiceUnnestTaskProcedure:
@@ -1560,6 +1605,10 @@ func (UnimplementedPlannerServiceHandler) UnlinkTasks(context.Context, *connect.
 
 func (UnimplementedPlannerServiceHandler) SearchLinkCandidates(context.Context, *connect.Request[v1.SearchLinkCandidatesRequest]) (*connect.Response[v1.SearchLinkCandidatesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SearchLinkCandidates is not implemented"))
+}
+
+func (UnimplementedPlannerServiceHandler) SearchTasks(context.Context, *connect.Request[v1.SearchTasksRequest]) (*connect.Response[v1.SearchTasksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dayplan.v1.PlannerService.SearchTasks is not implemented"))
 }
 
 func (UnimplementedPlannerServiceHandler) NestTask(context.Context, *connect.Request[v1.NestTaskRequest]) (*connect.Response[v1.NestTaskResponse], error) {

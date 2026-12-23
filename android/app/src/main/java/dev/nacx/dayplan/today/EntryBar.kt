@@ -71,17 +71,24 @@ fun singleLine(text: String): String =
 /**
  * The "New task" bar docked at the bottom of Today (design option A): a faint plus, the field
  * ([value], capped at [MAX_TITLE]) and a send arrow while it has text. The keyboard's Done, or the
- * arrow, calls [onSubmit]; the field keeps the focus.
+ * arrow, calls [onSubmit]; the field keeps the focus. With [onSearch], a magnifier at its start opens
+ * task search (mobile-search).
  */
 @Composable
-fun EntryBar(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit, modifier: Modifier = Modifier) {
+fun EntryBar(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit, modifier: Modifier = Modifier, onSearch: (() -> Unit)? = null) {
     val label = stringResource(R.string.new_task)
     Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
-            modifier = Modifier.defaultMinSize(minHeight = 56.dp).padding(start = 18.dp, end = 4.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 56.dp).padding(start = if (onSearch == null) 18.dp else 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Task search opens from here (mobile-search option B): where the thumb already is.
+            if (onSearch != null) {
+                IconButton(onClick = onSearch, modifier = Modifier.testTag(SearchTags.OPEN)) {
+                    Icon(Glyphs.Search, stringResource(R.string.search_open), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                }
+            }
             Icon(Glyphs.Plus, null, tint = MaterialTheme.extras.faint, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(12.dp))
             BasicTextField(

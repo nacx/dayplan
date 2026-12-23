@@ -951,3 +951,13 @@ func (w *TaskWatcher) Err() error {
 	}
 	return w.stream.Err()
 }
+
+// SetStatusNote sets task id's status note as client.
+func SetStatusNote(t testing.TB, c dayplanv1connect.PlannerServiceClient, client, id, note string) {
+	t.Helper()
+	if _, err := c.SetStatusNote(context.Background(), connect.NewRequest(&dayplanv1.SetStatusNoteRequest{
+		ClientId: client, TaskId: id, Note: &note,
+	})); err != nil {
+		t.Fatalf("SetStatusNote(%q): %v", note, err)
+	}
+}
