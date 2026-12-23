@@ -4,7 +4,8 @@ dayplan is a macOS desktop app (Linux later) made of a **headless Go core** and 
 that talks to it through a **Protobuf/Connect API**. The window is a Wails shell. An Android app
 runs the same core on the phone, bound with gomobile, behind the same API in process
 ([ADR 0028](adr/0028-android-shell.md), [0038](adr/0038-android-composition-and-build.md)). The design
-follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/).
+follows [tenets.md](tenets.md); the decisions behind it are in [adr/](adr/). How devices sync
+and find each other is explained in [sync.md](sync.md).
 
 ## Layers
 
