@@ -12,7 +12,7 @@ target: mobile
 base: c163f38bd6e793ae21182a5a8677b3e6279edd5f
 slice: 11
 review_round: 2
-pr:
+pr: https://github.com/nacx/dayplan/pull/85
 created: 2026-12-22
 updated: 2026-12-22
 ---
@@ -38,3 +38,4 @@ updated: 2026-12-22
 - 2026-12-23 review: round 1 FIX (SPEC-1 blocking; PRAC-2, PRAC-1, ARCH-1, SPEC-2 major; SEC-1; checks baseline) — conductor fixing.
 - 2026-12-23 review: round 2 DONE (fixes 001886f); summary written → learn.
 - 2026-12-23 learn: promoted architecture (entity view), conventions (streams, stored-value rule, device-test rules), abstractions (task detail section), project learnings (cycle ACs, perf in-app, overlays/notices), global (Compose stacks/typed fields) → done.
+- 2026-12-23 pr: opened https://github.com/nacx/dayplan/pull/85 (android-details → mobile).
