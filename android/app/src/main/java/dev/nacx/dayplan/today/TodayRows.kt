@@ -46,21 +46,35 @@ fun rows(
     val today = view.day.toLocalDate()
     val cadences = view.seriesList.associate { it.id to cadenceText(it.recurrence) }
     val out = ArrayList<RowUi>(view.tasksCount)
+    val shownDone = showCompleted || filters.showsDone
+    val visible = { t: DayTask -> shownDone || !t.isDone() || t.task.id in keep }
+    val hit = { t: DayTask ->
+        filters.matches(t) || t.task.id in filterKeep || t.task.id in pending || t.task.id in added
+    }
+    val build = { t: DayTask, depth: Int, progress: Progress?, cadence: String? ->
+        cache?.get(t) ?: row(t, depth, progress, cadence, today, now, zone).also { cache?.put(t, it) }
+    }
     for (t in view.tasksList) {
-        if (!showCompleted && t.isDone() && t.task.id !in keep) continue
+        if (!visible(t)) continue
         val expanded = !t.task.collapsed
         val progress = if (t.subtasksCount > 0) {
             Progress(t.subtasksList.count { it.isDone() }, t.subtasksCount, expanded)
         } else {
             null
         }
-        out += cache?.get(t) ?: row(t, 0, progress, cadences[t.task.seriesId], today, now, zone).also { cache?.put(t, it) }
-        if (!expanded) continue
-        for (c in t.subtasksList) {
-            if (showCompleted || !c.isDone() || c.task.id in keep) {
-                out += cache?.get(c) ?: row(c, 1, null, null, today, now, zone).also { cache?.put(c, it) }
-            }
+        if (hit(t)) {
+            out += build(t, 0, progress, cadences[t.task.seriesId])
+            if (!expanded) continue
+            for (c in t.subtasksList) if (visible(c)) out += build(c, 1, null, null)
+            continue
         }
+        // A parent that doesn't match, shown dimmed for its matching subtasks only (even collapsed);
+        // the flag is set on a copy, never in the cache.
+        if (!filters.active) continue
+        val hits = t.subtasksList.filter { visible(it) && hit(it) }
+        if (hits.isEmpty()) continue
+        out += build(t, 0, progress, cadences[t.task.seriesId]).copy(context = true)
+        for (c in hits) out += build(c, 1, null, null)
     }
     return out
 }

@@ -30,11 +30,17 @@ data class TaskFilters(
     /** How many values are selected (the filter button's badge). */
     val count: Int get() = priorities.size + statuses.size
 
+    /** A stable key of the selection, whatever the toggle order: part of the leave diff's scope. */
+    val key: String get() = priorities.sorted().joinToString(",") + "|" + statuses.sorted().joinToString(",")
+
+    /** Done is selected: done rows show whatever show completed is. */
+    val showsDone: Boolean get() = Status.DONE in statuses
+
     /** [p] toggled in or out. */
-    fun toggle(p: Priority): TaskFilters = TODO("unified-filters slice 4")
+    fun toggle(p: Priority): TaskFilters = copy(priorities = if (p in priorities) priorities - p else priorities + p)
 
     /** [s] toggled in or out. */
-    fun toggle(s: Status): TaskFilters = TODO("unified-filters slice 4")
+    fun toggle(s: Status): TaskFilters = copy(statuses = if (s in statuses) statuses - s else statuses + s)
 }
 
 /** Per-option counts of top-level tasks: each dimension applies only the other one's selection. */
@@ -47,14 +53,32 @@ data class FilterCounts(
  * Whether [t] is in status [s]: Blocked also matches an open task blocked by a prerequisite; Done
  * matches only done tasks, and a done task matches no other status.
  */
-fun statusMatches(t: DayTask, s: Status): Boolean = TODO("unified-filters slice 4")
+fun statusMatches(t: DayTask, s: Status): Boolean {
+    val own = t.task.phase.toStatus()
+    if (s == Status.DONE || own == Status.DONE) return own == s
+    return own == s || (s == Status.BLOCKED && t.blockedByPrerequisite)
+}
+
+private fun TaskFilters.priorityPasses(t: DayTask) = priorities.isEmpty() || t.task.priority.toPriority() in priorities
+
+private fun TaskFilters.statusPasses(t: DayTask) = statuses.isEmpty() || statuses.any { statusMatches(t, it) }
 
 /** Both dimensions: OR within a dimension, AND across; true when nothing is selected. */
-fun TaskFilters.matches(t: DayTask): Boolean = TODO("unified-filters slice 4")
+fun TaskFilters.matches(t: DayTask): Boolean = priorityPasses(t) && statusPasses(t)
 
 /**
  * Counts over top-level [tasks] before the show-completed filter (the week: every day's tasks,
  * deduped by id). Priority: open tasks (and done ones while Done is selected) passing the status
  * selection. Status: open tasks in that status (done tasks for Done) passing the priority selection.
  */
-fun filterCounts(tasks: List<DayTask>, f: TaskFilters): FilterCounts = TODO("unified-filters slice 4")
+fun filterCounts(tasks: List<DayTask>, f: TaskFilters): FilterCounts {
+    val priority = Priority.entries.associateWith { 0 }.toMutableMap()
+    val status = Status.entries.associateWith { 0 }.toMutableMap()
+    for (t in tasks) {
+        val done = t.task.phase.toStatus() == Status.DONE
+        if ((!done || f.showsDone) && f.statusPasses(t)) priority.merge(t.task.priority.toPriority(), 1, Int::plus)
+        if (!f.priorityPasses(t)) continue
+        for (s in Status.entries) if (statusMatches(t, s)) status.merge(s, 1, Int::plus)
+    }
+    return FilterCounts(priority, status)
+}
