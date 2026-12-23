@@ -33,7 +33,7 @@ const VIEW: ShortcutGroup = {
     { keys: ["/"], label: "filter" },
     { keys: ["3", "2", "1", "0"], label: "filter priority" },
     { keys: ["h"], label: "completed" },
-    { keys: ["esc"], label: "back" },
+    { keys: ["esc"], label: "back, clear filters" },
     { keys: ["?"], label: "shortcuts" },
   ],
 };

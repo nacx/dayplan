@@ -361,17 +361,33 @@ class TodayViewModel(
      * The filters' leave diff (unified-filters): a task that matched at the last state of the same
      * scope and is still shown but no longer matches (by any route: an edit, a cascade, a sync)
      * stays for [GRACE_MS], then hides; one that matches again ends its grace. A new scope (the
-     * day, the week, the mode or the selection) only re-seeds the baseline and ends every grace.
+     * day, the week, the mode or the selection) only re-seeds the baseline and ends every grace;
+     * a new day, week or mode also forgets the tasks added while filtered.
      * It runs before stateIn, so it stops with the stream; it writes only [filterState], an input.
      */
     private fun leaveDiff(state: TodayUiState) {
         val r = state as? TodayUiState.Ready ?: return
         val fs = filterState.value
         val (scope, base) = fs.baseline
+        if (!r.filters.active) {
+            // With no filter on nothing leaves, and turning one on is a new scope that seeds afresh:
+            // keep no baseline, so a change doesn't build the state twice.
+            if (fs.keep.isNotEmpty() || scope.isNotEmpty()) {
+                filterJobs.values.forEach { it.cancel() }
+                filterJobs.clear()
+                filterState.update { it.copy(keep = emptySet(), baseline = "" to emptySet(), added = emptySet()) }
+            }
+            return
+        }
         if (r.scope != scope) {
             filterJobs.values.forEach { it.cancel() }
             filterJobs.clear()
-            filterState.update { it.copy(keep = emptySet(), baseline = r.scope to r.matched) }
+            // The one place a new day, week or mode is seen, whatever moved the view (navigation, the
+            // Today control, a reveal, the return to the foreground): tasks added under the old one go.
+            val moved = scope.split('|').take(2) != r.scope.split('|').take(2) // mode | day or week start
+            filterState.update {
+                it.copy(keep = emptySet(), baseline = r.scope to r.matched, added = if (moved) emptySet() else it.added)
+            }
             return
         }
         if (r.filters.active) for (id in base) if (id in r.present && id !in r.matched) startFilterGrace(id)

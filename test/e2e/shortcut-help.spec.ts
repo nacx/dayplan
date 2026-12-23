@@ -61,7 +61,7 @@ const VIEW_GROUP: Item[] = [
   ["/", "filter"],
   ["3210", "filter priority"],
   ["h", "completed"],
-  ["esc", "back"],
+  ["esc", "back, clear filters"],
   ["?", "shortcuts"],
 ];
 

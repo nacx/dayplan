@@ -26,8 +26,6 @@ From top to bottom, the header shows:
 
 You change days by tapping. The header doesn't respond to swipes.
 
-### Show or hide completed tasks
-
 ### Filters
 
 The funnel button at the end of the counts line opens the filters:

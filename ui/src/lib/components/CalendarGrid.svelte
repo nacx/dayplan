@@ -817,7 +817,7 @@
         }
         // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filters
         // stay while a row is selected, so Esc from a match returns to the filter; with no row
-        // selected Esc clears both the `/` and the priority filter.
+        // selected Esc clears the `/`, priority and status filters.
         if (!task) {
           filter.clear();
           filters.clear();

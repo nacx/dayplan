@@ -631,6 +631,27 @@ class FiltersAcceptanceTest {
         assertEquals("the filters kept", TaskFilters(setOf(Priority.HIGH), setOf(Status.BLOCKED)), back.filters)
     }
 
+    // AC-11 (review r1 PRAC-1): a return to the foreground also moves the view, and the task added
+    // on the day it left is forgotten, as with ‹ ›.
+    @Test
+    fun ac11_aReturnToTheForegroundForgetsTheAddedTask() = runBlocking<Unit> {
+        val core = FiltersCore()
+        core.views[tue] = view(tue, entry(task("S", priority = HIGH)))
+        core.views[wed] = view(wed, entry(task("W", priority = HIGH, day = wed)))
+        val vm = vm(core)
+        start(vm, "S")
+        onMain { vm.toggleFilter(Priority.HIGH) }
+        onMain { vm.go(1) }
+        vm.await("Wednesday under high") { it.day == wed && it.ids() == listOf("W") }
+        assertTrue("add refused a title", onMain { vm.add("New idea") })
+        vm.await("the new task shown") { s -> s.rows.any { it.title == "New idea" } }
+
+        onMain { vm.onStopped(); vm.onForeground() }
+        vm.await("today again") { it.day == tue }
+        onMain { vm.go(1) }
+        vm.await("the new task hidden on Wednesday") { it.day == wed && it.ids() == listOf("W") }
+    }
+
     // AC-11 (Week): a task added to Wednesday's section under high stays there; the next week and
     // back hides it.
     @Test

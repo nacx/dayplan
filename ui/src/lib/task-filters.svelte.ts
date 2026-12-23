@@ -150,7 +150,9 @@ export class TaskFilters implements FilterSel {
         }
         for (const id of matched) if (this.#grace.leaving.has(id)) this.#grace.cancel(id);
       }
-      this.#baseline = matched;
+      // With no filter on nothing leaves, and turning one on is a new scope that seeds afresh:
+      // the baseline isn't kept (so rows don't re-derive on every change).
+      if (this.active) this.#baseline = matched;
     });
   }
 

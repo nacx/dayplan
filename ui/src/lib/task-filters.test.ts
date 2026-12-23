@@ -155,6 +155,13 @@ describe("TaskFilters.track (the match diff)", () => {
     expect(f.grace.leaving.size).toBe(0);
   });
 
+  it("keeps no baseline while no filter is on", () => {
+    const f = new TaskFilters(new Grace());
+    f.track("s", ids("a"), ids("a"), vi.fn());
+    f.togglePriority(Priority.HIGH); // a is low: not pending from an inactive baseline
+    expect(f.shows(task("a", Priority.LOW), none)).toBe(false);
+  });
+
   it("forgets the baseline on a selection change, so the old matches don't linger", () => {
     const { f } = seeded();
     f.toggleStatus("blocked"); // high AND blocked: a (high, To do) no longer matches

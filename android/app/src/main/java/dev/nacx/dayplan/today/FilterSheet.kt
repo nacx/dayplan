@@ -37,6 +37,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -116,6 +118,8 @@ private fun SummaryChip(label: String, tag: String, onDrop: () -> Unit, lead: @C
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
+            // A 32 dp chip inside a 48 dp touch target.
+            .minimumInteractiveComponentSize()
             .defaultMinSize(minHeight = 32.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(colors.primary.copy(alpha = 0.10f))
@@ -196,7 +200,8 @@ private fun Section(title: String) {
         fontSize = 12.sp,
         letterSpacing = 0.5.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+        // A heading, so TalkBack can move between the sheet's groups.
+        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
     )
 }
 
