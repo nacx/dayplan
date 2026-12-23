@@ -9,10 +9,6 @@
     {
       "id": "android",
       "label": "Android app"
-    },
-    {
-      "id": "hardening",
-      "label": "Hardening"
     }
   ],
   "features": [
@@ -111,12 +107,6 @@
       "slug": "android-details",
       "name": "Notes, links, subtasks, series",
       "group": "android"
-    },
-    {
-      "n": 17,
-      "slug": "e2e-encryption",
-      "name": "End-to-end encryption",
-      "group": "hardening"
     }
   ]
 }
