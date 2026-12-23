@@ -173,7 +173,8 @@ An entry promoted from a branch that isn't merged yet is marked `(branch: <name>
 | `domain.Task.ShownOn(day, today)` | `internal/domain/task.go` | Which top-level tasks a day's view lists (carry-over only into today); `dayView(day, today)` checks `day == today` once (the hot path) |
 | `test/fixtures/drops.json` | repo root | Shared `planMove` / `keyboardDrop` / `dragDrop` cases for `order.test.ts`, `drop_test.go`, `DropsTest.kt`; add new cases here, not in one suite (`coreOnly` for what the Mac's `mayNest` blocks first) |
 | `DropRow`, `Drop`, `dragDrop`, `keyboardDrop`, `mayNest`, `rowMoves` | `today/Drops.kt` | The phone's row reading (UI policy) and TalkBack moves; `RowUi.dropRow(viewDay)` builds the facts (groups by the task's own day) |
-| `rowTargetAt`, `ItemSpan(nestZone)` | `today/DropTarget.kt` | Finger → row edge over `LazyListState.layoutInfo` |
+| `LiftedChip`, `LandingGap`, `gapShift`/`gapSpot`/`gapAfterRun`, `GapSlide`, `Modifier.gapSlid`, the drag constants (`READ_GAP`, `CARD_*`, `GAP_*`, `DIMMED_ALPHA`) | `today/DragVisuals.kt` | The drag's shared look for the list and the subtasks (android-ui-tweaks D-C): the compact chip, the dashed landing gap, which keys slide and where the gap opens, the slide animation |
+| `labelsFit`, `priorityShort` | `today/PriorityLabels.kt` | Full priority words or short forms, from measured label widths (P-C scale) |
 | `Modifier.listGestures`, `ListGestureCallbacks` | `today/RowGestures.kt` | The list's one detector (long-press drag, horizontal swipe); one per list so a drag survives autoscroll; waits for the down on the Main pass (`clickable` consumes it) |
 | `DragState`, `DragLayer` | `today/DragLayer.kt` | Lifted block, finger, target; the overlay reads finger/target, the list only `lifted` |
 | `Edit.Move`, `predictDrop` | `today/Pending.kt`, `today/Predict.kt` | A pending drop and its next-frame order; `Edit.Add/Restore/Move` carry their view day and apply only to it |

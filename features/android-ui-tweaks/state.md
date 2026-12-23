@@ -4,7 +4,7 @@ title: Android UI tweaks: priority fit, Day/Week switch, drag & drop, Today pill
 source: free text (user request 2026-12-23)
 size: small
 mode: lean
-phase: learn
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: android-ui-tweaks
 target: mobile
@@ -30,3 +30,4 @@ updated: 2026-12-23
 - 2026-12-23 review: r1 FIX (divider slide, switch thumb, full checks, cleanups)
 - 2026-12-23 review: r2 FIX (checks only: full device + perf at HEAD; indent nit)
 - 2026-12-23 review: r3 DONE; AC-6 human check open
+- 2026-12-23 learn: promoted drag/slide/animation rules and Compose text facts (conventions), DragVisuals/PriorityLabels (abstractions), long device runs (learnings), review-waits-for-checks (factory feedback)

@@ -353,3 +353,8 @@ Promoted from feature learnings inboxes. Newest first. Each entry: the rule, why
 - Why: android-details review r1 SPEC-1 (blocking: every snackbar under the detail page; the device tests passed on semantics), the first fix covered the page's Delete row (EditingTest ac14), design critique ARCH-1/ARCH-4, r1 SEC-1 (links opened without CATEGORY_BROWSABLE).
 - Applies to: design, build, review
 
+## Long device runs: detached, watched, run once after the last shared change <!-- confirmed: android-ui-tweaks learn 2026-12-23 (branch: android-ui-tweaks → mobile) -->
+- Run full `make android-test-device` / `android-perf` detached from any Monitor (a Monitor's 30-minute limit kills its child: the suite died at 200/229), with a stall watchdog on `TestRunner` `started:` lines, and tell the user what runs and its ETA. Run them in full only after the last change to shared code (drag, list items); a killed run still counts once checks.md records where it stopped and the unfinished class has run in full. Compare any failure against a base worktree before calling it a regression or a pre-existing flake.
+- Why: android-ui-tweaks' user had to ask "running or stuck?" several times; one perf test hung 12 min unnoticed; review r1/r2 returned FIX only because the full suite hadn't run at HEAD.
+- Applies to: build, review
+- Source: features/android-ui-tweaks (2026-12-23)
