@@ -962,7 +962,7 @@ func (s *Service) SearchLinkCandidates(_ context.Context, q CandidateQuery) ([]C
 			continue
 		}
 		if query == "" && t.InRange(q.Near, q.Near) ||
-			query != "" && strings.Contains(strings.ToLower(t.Title), query) {
+			query != "" && containsFold(t.Title, query) {
 			matches = append(matches, t)
 		}
 	}

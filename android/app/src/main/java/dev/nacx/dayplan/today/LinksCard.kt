@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,15 +53,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nacx.dayplan.R
 import dev.nacx.dayplan.proto.dayplan.v1.LinkKind
+import dev.nacx.dayplan.ui.SearchField
 import dev.nacx.dayplan.ui.theme.extras
 import java.time.LocalDate
 
@@ -205,26 +201,11 @@ private fun LinkPicker(today: LocalDate, candidates: List<LinkCandidateUi>, acti
             }
         }
         val search = stringResource(R.string.link_search)
-        BasicTextField(
+        SearchField(
             value = query,
             onValueChange = { query = singleLine(it).take(MAX_QUERY) },
-            singleLine = true,
-            textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            decorationBox = { inner ->
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                ) {
-                    if (query.isEmpty()) Text(search, fontSize = 15.sp, color = MaterialTheme.extras.faint)
-                    inner()
-                }
-            },
+            placeholder = search,
             modifier = Modifier
-                .fillMaxWidth()
                 .focusRequester(focus)
                 .semantics { contentDescription = search }
                 .testTag(DetailTags.LINK_SEARCH),

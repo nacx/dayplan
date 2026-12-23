@@ -26,8 +26,10 @@ import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
 /**
  * The rows of [view] (pending edits already predicted on it): top-level tasks in the core's order,
  * each followed by its subtasks unless it is collapsed, completed ones only when [showCompleted]
- * or while in [keep] (a completion's grace period). Presentation only: every rule comes from the
- * view (ADR 0028).
+ * or while in [keep] (a completion's grace period). [reveal], a chosen search result
+ * (mobile-search AC-13), shows whatever these would hide: done, or a subtask under a collapsed
+ * parent, which then shows expanded with that one subtask under it. Its rows are never cached, so
+ * no cached row carries a reveal. Presentation only: every rule comes from the view (ADR 0028).
  */
 fun rows(
     view: WatchDayResponse,
@@ -36,23 +38,34 @@ fun rows(
     now: Instant,
     zone: ZoneId,
     cache: RowCache? = null,
+    reveal: String? = null,
 ): List<RowUi> {
     val today = view.day.toLocalDate()
     val cadences = view.seriesList.associate { it.id to cadenceText(it.recurrence) }
     val out = ArrayList<RowUi>(view.tasksCount)
     for (t in view.tasksList) {
-        if (!showCompleted && t.isDone() && t.task.id !in keep) continue
+        val holds = reveal != null && t.subtasksList.any { it.task.id == reveal }
+        val touched = holds || t.task.id == reveal
+        if (!showCompleted && t.isDone() && t.task.id !in keep && !touched) continue
         val expanded = !t.task.collapsed
         val progress = if (t.subtasksCount > 0) {
-            Progress(t.subtasksList.count { it.isDone() }, t.subtasksCount, expanded)
+            Progress(t.subtasksList.count { it.isDone() }, t.subtasksCount, expanded || holds)
         } else {
             null
         }
-        out += cache?.get(t) ?: row(t, 0, progress, cadences[t.task.seriesId], today, now, zone).also { cache?.put(t, it) }
-        if (!expanded) continue
+        out += if (touched) {
+            row(t, 0, progress, cadences[t.task.seriesId], today, now, zone)
+        } else {
+            cache?.get(t) ?: row(t, 0, progress, cadences[t.task.seriesId], today, now, zone).also { cache?.put(t, it) }
+        }
+        if (!expanded && !holds) continue
         for (c in t.subtasksList) {
-            if (showCompleted || !c.isDone() || c.task.id in keep) {
-                out += cache?.get(c) ?: row(c, 1, null, null, today, now, zone).also { cache?.put(c, it) }
+            val revealedSub = c.task.id == reveal
+            when {
+                revealedSub -> out += row(c, 1, null, null, today, now, zone)
+                // Under a collapsed parent, only the revealed subtask shows.
+                !expanded -> Unit
+                showCompleted || !c.isDone() || c.task.id in keep -> out += cache?.get(c) ?: row(c, 1, null, null, today, now, zone).also { cache?.put(c, it) }
             }
         }
     }

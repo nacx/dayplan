@@ -14,6 +14,8 @@
 
 package dev.nacx.dayplan.today
 
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.ui.draw.shadow
@@ -316,6 +318,8 @@ fun TodayScreen(
     candidates: StateFlow<List<LinkCandidateUi>> = NO_CANDIDATES,
     /** Whether a detail is open (its stack isn't empty). */
     detailStack: StateFlow<Boolean> = NOT_OPEN,
+    /** Task search (mobile-search), opened from the entry bar's magnifier; null: no search. */
+    search: SearchUi? = null,
 ) {
     // Hoisted, so the scroll position outlives any state the list isn't shown in.
     val listState = rememberLazyListState()
@@ -326,6 +330,10 @@ fun TodayScreen(
     // The entry bar's text; a failed add puts its title back when the bar is empty.
     var entry by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(actions.restoreTitle) { actions.restoreTitle.collect { if (entry.isEmpty()) entry = it } }
+    // Task search (mobile-search): whether its overlay covers the screen, and the result chosen last
+    // (its row's index once the view shows it), which the list scrolls to and flashes.
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf<Pair<String, Int?>?>(null) }
     // The last task added, for TalkBack's announcement.
     var added by remember { mutableStateOf("") }
     // Set by an add: the next list change scrolls the new row into view.
@@ -333,6 +341,8 @@ fun TodayScreen(
     // A tapped reminder (android-alarms AC-10): once the list is there, scroll its row (or its
     // collapsed parent's) into view and flash it once; a task not on Today scrolls nowhere.
     var flashing by remember { mutableStateOf<String?>(null) }
+    // In Week, the section the flash is in (a chosen search result's day; null: today's).
+    var flashDay by remember { mutableStateOf<LocalDate?>(null) }
     val current by rememberUpdatedState(state)
     LaunchedEffect(reveal) {
         if (reveal == null) return@LaunchedEffect
@@ -348,6 +358,29 @@ fun TodayScreen(
             }
         } finally {
             onRevealed()
+        }
+    }
+    LaunchedEffect(chosen) {
+        val (id, i) = chosen ?: return@LaunchedEffect
+        try {
+            // The screen recomposes onto the task's day after the view model shows it: wait for the
+            // row at i to be this task, then let the day change scroll to the top first (two frames).
+            if (i != null) {
+                withTimeoutOrNull(CHOSEN_WAIT_MS) {
+                    snapshotFlow { (current as? TodayUiState.Ready)?.let { r -> r.week?.let { w -> weekRowId(weekKeys(w).getOrNull(i)) } ?: r.rows.getOrNull(i)?.id } }
+                        .first { it == id }
+                }
+                withFrameNanos {}
+                withFrameNanos {}
+            }
+            if (i != null) {
+                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > i }
+                listState.animateScrollToItem(i, scrollOffset = -listState.layoutInfo.viewportSize.height / 3)
+            }
+            flashDay = (current as? TodayUiState.Ready)?.week?.let { w -> i?.let { weekItemDay(weekKeys(w).getOrNull(it)) } }
+            flashing = id
+        } finally {
+            chosen = null
         }
     }
     // A day change slides the list in from the side it came from and starts it at the top
@@ -372,6 +405,7 @@ fun TodayScreen(
         if (flashing != null) {
             delay(FLASH_MS)
             flashing = null
+            flashDay = null
         }
     }
     // Leaving the foreground ends the delete's Undo (spec).
@@ -388,7 +422,9 @@ fun TodayScreen(
     val landing = remember { LandingState() }
     val lastMonth = remember { arrayOfNulls<MonthUi>(1) }
     Box(Modifier.fillMaxSize()) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // While search covers the screen, TalkBack reaches only search, not the list under it.
+        val covered = search != null && searchOpen
+        Surface(modifier = Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics {} else Modifier), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
                 when (state) {
                     // Core failed: only why, nothing else (the date would suggest a usable day).
@@ -419,7 +455,7 @@ fun TodayScreen(
                             val week = state.week
                             if (state.mode == ViewMode.WEEK && week != null) {
                                 // The week agenda (android-calendar): a card per day.
-                                WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing)
+                                WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing, flashDay = flashDay)
                             } else if (state.rows.isEmpty() && state.omitted == 0) {
                                 Text(
                                     text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
@@ -439,7 +475,7 @@ fun TodayScreen(
                             }
                             if (!detailOpen) state.notice?.let { NoticeBar(it, actions, Modifier.align(Alignment.BottomCenter)) }
                         }
-                        EntryBar(entry, { entry = it }, onSubmit = {
+                        EntryBar(entry, { entry = it }, onSearch = search?.let { { searchOpen = true } }, onSubmit = {
                             val title = entry.trim()
                             if (actions.add(entry)) {
                                 entry = ""
@@ -468,6 +504,12 @@ fun TodayScreen(
             // shown above everything, covering none of the page's controls.
             notice = (state as? TodayUiState.Ready)?.notice?.takeIf { detailOpen }?.let { n -> { NoticeBar(n, actions) } },
         )
+        if (search != null && searchOpen) {
+            SearchOverlay(search, onClose = { searchOpen = false }, onChosen = { id, i ->
+                searchOpen = false
+                chosen = id to i
+            })
+        }
     }
 }
 
@@ -1311,7 +1353,7 @@ private fun Reminder(reminder: ReminderUi) {
 }
 
 /** The status's name, as TalkBack reads the check. */
-private fun statusName(status: Status): Int = when (status) {
+internal fun statusName(status: Status): Int = when (status) {
     Status.TODO -> R.string.status_todo
     Status.DOING -> R.string.status_doing
     Status.FEEDBACK -> R.string.status_feedback
@@ -1319,6 +1361,14 @@ private fun statusName(status: Status): Int = when (status) {
     Status.FOLLOW_UP -> R.string.status_followup
     Status.BLOCKED -> R.string.status_blocked
     Status.DONE -> R.string.status_done
+}
+
+/** The priority's name, as TalkBack reads the dot. */
+internal fun priorityDescription(priority: Priority): Int = when (priority) {
+    Priority.NONE -> R.string.priority_none
+    Priority.LOW -> R.string.priority_low
+    Priority.MEDIUM -> R.string.priority_medium
+    Priority.HIGH -> R.string.priority_high
 }
 
 /** The status tag shown on the row; none for To do and Done. */
@@ -1342,14 +1392,7 @@ private fun rowDescription(row: RowUi): String {
     val parts = mutableListOf(row.title, stringResource(statusName(row.status)))
     row.statusNote?.let { parts += it }
     if (row.depth == 0) {
-        parts += stringResource(
-            when (row.priority) {
-                Priority.NONE -> R.string.priority_none
-                Priority.LOW -> R.string.priority_low
-                Priority.MEDIUM -> R.string.priority_medium
-                Priority.HIGH -> R.string.priority_high
-            },
-        )
+        parts += stringResource(priorityDescription(row.priority))
     }
     if (row.carriedOver) parts += stringResource(R.string.carried_over)
     if (row.blockedByPrerequisite) parts += stringResource(R.string.link_blocked)
@@ -1360,6 +1403,9 @@ private fun rowDescription(row: RowUi): String {
     row.reminder?.let { parts += stringResource(R.string.reminder_at, it.label) }
     return parts.joinToString(", ")
 }
+
+/** How long a chosen search result waits for its day's rows before scrolling anyway. */
+private const val CHOSEN_WAIT_MS = 3_000L
 
 /** How long the reveal's flash lasts. */
 private const val FLASH_MS = 1_200L

@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
@@ -61,6 +62,7 @@ import dev.nacx.dayplan.today.LinkActions
 import dev.nacx.dayplan.today.ReminderActions
 import dev.nacx.dayplan.today.RepeatActions
 import dev.nacx.dayplan.today.SubtaskActions
+import dev.nacx.dayplan.today.SearchUi
 import dev.nacx.dayplan.today.TodayScreen
 import dev.nacx.dayplan.today.TodayViewModel
 import dev.nacx.dayplan.ui.theme.DayplanTheme
@@ -76,7 +78,7 @@ enum class Screen { TODAY, SYNC }
 class MainActivity : ComponentActivity() {
     private val today: TodayViewModel by viewModels {
         viewModelFactory {
-            initializer { (application as DayplanApp).let { TodayViewModel(it.core, it.prefs, status = it.reminderStatus) } }
+            initializer { (application as DayplanApp).let { TodayViewModel(it.core, it.prefs, status = it.reminderStatus, lastSearch = it.lastSearch) } }
         }
     }
 
@@ -223,6 +225,9 @@ class MainActivity : ComponentActivity() {
                             detailActions = detailActions,
                             candidates = today.detail.candidates,
                             detailStack = today.detail.open,
+                            search = remember(today) {
+                                SearchUi(today.search.query, today.search.state, today.search::setQuery, today.search::showMore, today.search::refresh, today::revealOn)
+                            },
                         )
                     }
                     Screen.SYNC -> {
