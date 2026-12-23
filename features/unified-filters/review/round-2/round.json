@@ -1,0 +1,43 @@
+{
+  "round": 2,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-unified-filters",
+  "range": "170908e2110b50803a18a709802da1029786507d..366bbf9030993b865c0cf8237229d6d58785b266",
+  "full_range": "b35c95cb04398db30536a4dc15e47f29a62ff72a..366bbf9030993b865c0cf8237229d6d58785b266",
+  "head": "366bbf9030993b865c0cf8237229d6d58785b266",
+  "stats": {
+    "files": 12,
+    "added": 63,
+    "deleted": 14,
+    "tier": "medium"
+  },
+  "triggers": {
+    "ui": [
+      "frontend UI files: ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/TaskList.svelte"
+    ],
+    "ux": [
+      "a user-facing surface (CLI or UI): ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/TaskList.svelte"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "a user-facing surface (CLI or UI): ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/TaskList.svelte"
+    },
+    {
+      "name": "ui",
+      "agent": "factory:ui-reviewer",
+      "why": "frontend UI files: ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/TaskList.svelte"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/unified-filters/review/round-2/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/unified-filters/review/round-2/diff.patch"
+}

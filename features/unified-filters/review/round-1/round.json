@@ -1,0 +1,43 @@
+{
+  "round": 1,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-unified-filters",
+  "range": "b35c95cb04398db30536a4dc15e47f29a62ff72a..170908e2110b50803a18a709802da1029786507d",
+  "full_range": "b35c95cb04398db30536a4dc15e47f29a62ff72a..170908e2110b50803a18a709802da1029786507d",
+  "head": "170908e2110b50803a18a709802da1029786507d",
+  "stats": {
+    "files": 59,
+    "added": 4914,
+    "deleted": 671,
+    "tier": "large"
+  },
+  "triggers": {
+    "ui": [
+      "frontend UI files: ui/src/App.svelte, ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/FilterStrip.svelte, ui/src/lib/components/PriorityCounter.svelte \u2026"
+    ],
+    "ux": [
+      "a user-facing surface (CLI or UI): ui/src/App.svelte, ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/FilterStrip.svelte, ui/src/lib/components/PriorityCounter.svelte \u2026"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "a user-facing surface (CLI or UI): ui/src/App.svelte, ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/FilterStrip.svelte, ui/src/lib/components/PriorityCounter.svelte \u2026"
+    },
+    {
+      "name": "ui",
+      "agent": "factory:ui-reviewer",
+      "why": "frontend UI files: ui/src/App.svelte, ui/src/lib/components/CalendarGrid.svelte, ui/src/lib/components/FilterStrip.svelte, ui/src/lib/components/PriorityCounter.svelte \u2026"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/unified-filters/review/round-1/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/unified-filters/review/round-1/diff.patch"
+}

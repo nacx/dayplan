@@ -1,0 +1,239 @@
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/FilterSheet.kt b/android/app/src/main/java/dev/nacx/dayplan/today/FilterSheet.kt
+index c9ed3587..e0b1972c 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/FilterSheet.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/FilterSheet.kt
+@@ -37,6 +37,7 @@ import androidx.compose.material3.ModalBottomSheet
+ import androidx.compose.material3.Switch
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
++import androidx.compose.material3.minimumInteractiveComponentSize
+ import androidx.compose.material3.rememberModalBottomSheetState
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Alignment
+@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.Role
+ import androidx.compose.ui.semantics.contentDescription
++import androidx.compose.ui.semantics.heading
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.unit.dp
+@@ -116,6 +118,8 @@ private fun SummaryChip(label: String, tag: String, onDrop: () -> Unit, lead: @C
+         verticalAlignment = Alignment.CenterVertically,
+         horizontalArrangement = Arrangement.spacedBy(6.dp),
+         modifier = Modifier
++            // A 32 dp chip inside a 48 dp touch target.
++            .minimumInteractiveComponentSize()
+             .defaultMinSize(minHeight = 32.dp)
+             .clip(RoundedCornerShape(10.dp))
+             .background(colors.primary.copy(alpha = 0.10f))
+@@ -196,7 +200,8 @@ private fun Section(title: String) {
+         fontSize = 12.sp,
+         letterSpacing = 0.5.sp,
+         color = MaterialTheme.colorScheme.onSurfaceVariant,
+-        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
++        // A heading, so TalkBack can move between the sheet's groups.
++        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
+     )
+ }
+ 
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+index e93f4ad0..3b1ad27a 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayViewModel.kt
+@@ -361,17 +361,33 @@ class TodayViewModel(
+      * The filters' leave diff (unified-filters): a task that matched at the last state of the same
+      * scope and is still shown but no longer matches (by any route: an edit, a cascade, a sync)
+      * stays for [GRACE_MS], then hides; one that matches again ends its grace. A new scope (the
+-     * day, the week, the mode or the selection) only re-seeds the baseline and ends every grace.
++     * day, the week, the mode or the selection) only re-seeds the baseline and ends every grace;
++     * a new day, week or mode also forgets the tasks added while filtered.
+      * It runs before stateIn, so it stops with the stream; it writes only [filterState], an input.
+      */
+     private fun leaveDiff(state: TodayUiState) {
+         val r = state as? TodayUiState.Ready ?: return
+         val fs = filterState.value
+         val (scope, base) = fs.baseline
++        if (!r.filters.active) {
++            // With no filter on nothing leaves, and turning one on is a new scope that seeds afresh:
++            // keep no baseline, so a change doesn't build the state twice.
++            if (fs.keep.isNotEmpty() || scope.isNotEmpty()) {
++                filterJobs.values.forEach { it.cancel() }
++                filterJobs.clear()
++                filterState.update { it.copy(keep = emptySet(), baseline = "" to emptySet(), added = emptySet()) }
++            }
++            return
++        }
+         if (r.scope != scope) {
+             filterJobs.values.forEach { it.cancel() }
+             filterJobs.clear()
+-            filterState.update { it.copy(keep = emptySet(), baseline = r.scope to r.matched) }
++            // The one place a new day, week or mode is seen, whatever moved the view (navigation, the
++            // Today control, a reveal, the return to the foreground): tasks added under the old one go.
++            val moved = scope.split('|').take(2) != r.scope.split('|').take(2) // mode | day or week start
++            filterState.update {
++                it.copy(keep = emptySet(), baseline = r.scope to r.matched, added = if (moved) emptySet() else it.added)
++            }
+             return
+         }
+         if (r.filters.active) for (id in base) if (id in r.present && id !in r.matched) startFilterGrace(id)
+diff --git a/android/app/src/test/java/dev/nacx/dayplan/today/FiltersAcceptanceTest.kt b/android/app/src/test/java/dev/nacx/dayplan/today/FiltersAcceptanceTest.kt
+index 18780dd6..2d8f81ba 100644
+--- a/android/app/src/test/java/dev/nacx/dayplan/today/FiltersAcceptanceTest.kt
++++ b/android/app/src/test/java/dev/nacx/dayplan/today/FiltersAcceptanceTest.kt
+@@ -631,6 +631,27 @@ class FiltersAcceptanceTest {
+         assertEquals("the filters kept", TaskFilters(setOf(Priority.HIGH), setOf(Status.BLOCKED)), back.filters)
+     }
+ 
++    // AC-11 (review r1 PRAC-1): a return to the foreground also moves the view, and the task added
++    // on the day it left is forgotten, as with ‹ ›.
++    @Test
++    fun ac11_aReturnToTheForegroundForgetsTheAddedTask() = runBlocking<Unit> {
++        val core = FiltersCore()
++        core.views[tue] = view(tue, entry(task("S", priority = HIGH)))
++        core.views[wed] = view(wed, entry(task("W", priority = HIGH, day = wed)))
++        val vm = vm(core)
++        start(vm, "S")
++        onMain { vm.toggleFilter(Priority.HIGH) }
++        onMain { vm.go(1) }
++        vm.await("Wednesday under high") { it.day == wed && it.ids() == listOf("W") }
++        assertTrue("add refused a title", onMain { vm.add("New idea") })
++        vm.await("the new task shown") { s -> s.rows.any { it.title == "New idea" } }
++
++        onMain { vm.onStopped(); vm.onForeground() }
++        vm.await("today again") { it.day == tue }
++        onMain { vm.go(1) }
++        vm.await("the new task hidden on Wednesday") { it.day == wed && it.ids() == listOf("W") }
++    }
++
+     // AC-11 (Week): a task added to Wednesday's section under high stays there; the next week and
+     // back hides it.
+     @Test
+diff --git a/docs/adr/0020-calendar-views.md b/docs/adr/0020-calendar-views.md
+index 727aa317..d09190ec 100644
+--- a/docs/adr/0020-calendar-views.md
++++ b/docs/adr/0020-calendar-views.md
+@@ -35,9 +35,9 @@ the keyboard path to another day is scheduling's date popover (#9), which isn't
+   `Grace` and one `Filter`, and mounts exactly one view, list or grid, over them. Only the mounted
+   view registers row keys and a drag monitor. Row intents (`rowActions`), the command bar and the
+   new-task line are shared by the list and the grid cells.
+-  - *Amended by the priority filter (#30):* `App` also owns a `PriorityFilter` and a second
+-    `Grace` (`prioGrace`, the re-prioritise grace period), for the same reason: view-wide state
+-    survives view switches. See [architecture.md](../architecture.md).
++  - *Amended by the priority filter (#30), then by [0047](0047-unified-task-filters.md):* `App`
++    also owns the priority and status filters' `TaskFilters`, with its own filter `Grace`, for the
++    same reason: view-wide state survives view switches. See [architecture.md](../architecture.md).
+ - **Grids.** Weeks start on Monday. The week view shows seven columns; the focused day's column
+   is wide and renders full rows, the others render `compact` rows. The month view shows day cards
+   in full weeks with an ISO week-number column and narrower weekends; a card shows at most 4 rows,
+diff --git a/test/e2e/shortcut-help.spec.ts b/test/e2e/shortcut-help.spec.ts
+index 3bf2678d..c322ef8b 100644
+--- a/test/e2e/shortcut-help.spec.ts
++++ b/test/e2e/shortcut-help.spec.ts
+@@ -61,7 +61,7 @@ const VIEW_GROUP: Item[] = [
+   ["/", "filter"],
+   ["3210", "filter priority"],
+   ["h", "completed"],
+-  ["esc", "back"],
++  ["esc", "back, clear filters"],
+   ["?", "shortcuts"],
+ ];
+ 
+diff --git a/ui/src/lib/components/CalendarGrid.svelte b/ui/src/lib/components/CalendarGrid.svelte
+index 5358c22e..8459c92f 100644
+--- a/ui/src/lib/components/CalendarGrid.svelte
++++ b/ui/src/lib/components/CalendarGrid.svelte
+@@ -817,7 +817,7 @@
+         }
+         // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filters
+         // stay while a row is selected, so Esc from a match returns to the filter; with no row
+-        // selected Esc clears both the `/` and the priority filter.
++        // selected Esc clears the `/`, priority and status filters.
+         if (!task) {
+           filter.clear();
+           filters.clear();
+diff --git a/ui/src/lib/components/TaskList.svelte b/ui/src/lib/components/TaskList.svelte
+index f9f7df36..fc22f781 100644
+--- a/ui/src/lib/components/TaskList.svelte
++++ b/ui/src/lib/components/TaskList.svelte
+@@ -1034,7 +1034,7 @@
+         }
+         // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filters
+         // stay while a row is selected, so Esc from a match returns to the filter; with no row
+-        // selected Esc clears both the `/` and the priority filter.
++        // selected Esc clears the `/`, priority and status filters.
+         if (selected < 0) {
+           filter.clear();
+           filters.clear();
+diff --git a/ui/src/lib/shortcuts.test.ts b/ui/src/lib/shortcuts.test.ts
+index 05d8cb02..07ce18d4 100644
+--- a/ui/src/lib/shortcuts.test.ts
++++ b/ui/src/lib/shortcuts.test.ts
+@@ -46,7 +46,7 @@ describe("shortcutsFor", () => {
+     "/ filter",
+     "3210 filter priority",
+     "h completed",
+-    "esc back",
++    "esc back, clear filters",
+     "? shortcuts",
+   ];
+ 
+diff --git a/ui/src/lib/shortcuts.ts b/ui/src/lib/shortcuts.ts
+index bc5887e3..09573eb1 100644
+--- a/ui/src/lib/shortcuts.ts
++++ b/ui/src/lib/shortcuts.ts
+@@ -33,7 +33,7 @@ const VIEW: ShortcutGroup = {
+     { keys: ["/"], label: "filter" },
+     { keys: ["3", "2", "1", "0"], label: "filter priority" },
+     { keys: ["h"], label: "completed" },
+-    { keys: ["esc"], label: "back" },
++    { keys: ["esc"], label: "back, clear filters" },
+     { keys: ["?"], label: "shortcuts" },
+   ],
+ };
+diff --git a/ui/src/lib/task-filters.svelte.ts b/ui/src/lib/task-filters.svelte.ts
+index 15adf7c2..91002042 100644
+--- a/ui/src/lib/task-filters.svelte.ts
++++ b/ui/src/lib/task-filters.svelte.ts
+@@ -150,7 +150,9 @@ export class TaskFilters implements FilterSel {
+         }
+         for (const id of matched) if (this.#grace.leaving.has(id)) this.#grace.cancel(id);
+       }
+-      this.#baseline = matched;
++      // With no filter on nothing leaves, and turning one on is a new scope that seeds afresh:
++      // the baseline isn't kept (so rows don't re-derive on every change).
++      if (this.active) this.#baseline = matched;
+     });
+   }
+ 
+diff --git a/ui/src/lib/task-filters.test.ts b/ui/src/lib/task-filters.test.ts
+index dab30b63..775cee31 100644
+--- a/ui/src/lib/task-filters.test.ts
++++ b/ui/src/lib/task-filters.test.ts
+@@ -155,6 +155,13 @@ describe("TaskFilters.track (the match diff)", () => {
+     expect(f.grace.leaving.size).toBe(0);
+   });
+ 
++  it("keeps no baseline while no filter is on", () => {
++    const f = new TaskFilters(new Grace());
++    f.track("s", ids("a"), ids("a"), vi.fn());
++    f.togglePriority(Priority.HIGH); // a is low: not pending from an inactive baseline
++    expect(f.shows(task("a", Priority.LOW), none)).toBe(false);
++  });
++
+   it("forgets the baseline on a selection change, so the old matches don't linger", () => {
+     const { f } = seeded();
+     f.toggleStatus("blocked"); // high AND blocked: a (high, To do) no longer matches
+diff --git a/website/docs/android/overview.md b/website/docs/android/overview.md
+index 82060381..6ad3c796 100644
+--- a/website/docs/android/overview.md
++++ b/website/docs/android/overview.md
+@@ -26,8 +26,6 @@ From top to bottom, the header shows:
+ 
+ You change days by tapping. The header doesn't respond to swipes.
+ 
+-### Show or hide completed tasks
+-
+ ### Filters
+ 
+ The funnel button at the end of the counts line opens the filters:

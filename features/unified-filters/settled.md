@@ -13,3 +13,5 @@
 - [build] AC-10 on Android: "undo" means setting the value back within the grace (Android has no undo for status/priority changes); the row stays and shows its old value. No new Android undo feature.
 - [build] AC-15 under multi-select: choosing "none" after "high" adds none (shows high or none); the AC's "only tasks without a priority" holds once high is deselected (test writer's reading, consistent with settled multi-select).
 - [build] AC-13 "at once" is checked as no menu/popover/dialog and every option visible from the start (not timed). AC-8/AC-25 "dimmed" on Android is checked as the row's status being Done (which draws it dimmed).
+- [build] Sync with origin/main (mobile-search merged): merge main into unified-filters (one merge commit), after the device suite; keep both features — a search reveal also clears hiding filters (AC-24 analogue).
+- [review] After r1 DONE the user chose to fix the quick deferred items now: PRAC-1, PRAC-2, CONS-1, UX-1, UX-2, UX-3, UX-4 (one more review round, affected device tests only). PRAC-3, TEST-1, UI-1 stay follow-ups.

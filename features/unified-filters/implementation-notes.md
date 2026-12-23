@@ -15,3 +15,6 @@
 - [slice 3] `TaskFilters` drops the baseline on a selection change (`#changed`) as well as re-seeding on a new scope, so the old selection's matches never show for a frame.
 - [slice 3] `actions.touch(id)` restarts a running filter grace on any action (status/priority) — keeps the old "several presses keep it" behaviour; the diff itself never restarts.
 - [slice 3] App forgets added tasks when `shownSpan` (list day, or grid mode + period start) changes; CalendarGrid's `openLineIn` changes only the focused day, so a cell add keeps its added task.
+- [slice 4] Android filter state is one `MutableStateFlow<FilterState>` (selection, filter keep, scoped baseline, added) joined to the state combine through `Overlay` (5th field); the day/week memo key includes it.
+- [slice 4] `LeaveInputs.of(tops, fs, scope)` computes present/matched/pending in the same memo as the rows (week: tops deduped by id); scope = "day|<date>|<filters.key>" or "week|<from>|<filters.key>".
+- [slice 4] `TaskFilters.key` (sorted) and `showsDone` added to the Kotlin data class (not in the design's contract list; needed for the scope and rows).
