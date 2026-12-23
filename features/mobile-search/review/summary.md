@@ -34,3 +34,9 @@ Reviewers: combined. One minor (an orphaned KDoc), fixed anyway in 9ac9a20.
 ## Final checks (9ac9a20)
 - `make lint`, `make test`, `make check`, `make android-test`, `make docs-build`: green.
 - Device: SearchTest 16/16 and RevealTest 3/3 on the dayplan-spike AVD; the full `make android-test-device` run: see the state log.
+
+## Full device suite (`make android-test-device` at 66ec5d6; later commits touch JVM/Go tests only)
+245 tests, 3 failed, none in search:
+- `CalendarA11yTest.ac22_openRowsOfferMoveToDay` and `CalendarViewsTest.ac18_moveToDayFromTheSheet`: pass when rerun alone (flaky under full-suite load; not known flakes before).
+- `CalendarA11yTest.ac23_withAnimationsOffChangesAreInstant`: fails alone too, and **fails the same way on the base commit 057fcc8** (main after #92 "month slide"), so it is a regression on main, not this feature.
+SearchTest 16/16 and RevealTest 3/3 passed in the full run.

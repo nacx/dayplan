@@ -9,7 +9,7 @@ gates: { spec: approved, design: approved, plan: approved }
 branch: unified-filters
 target: main
 base: 057fcc88ca3d3a0f240618472280fca7cd10f7af
-slice: 0
+slice: 2
 review_round: 0
 max_rounds: 5
 pr:
@@ -27,3 +27,5 @@ updated: 2026-12-23
 - 2026-12-23 build: base in sync with origin/main (057fcc8); build starts
 - 2026-12-23 build: slice 0 contracts done (bb37929); make lint/test-unit/check/android-check green
 - 2026-12-23 build: slice E1 StatusCheck extracted (3acff88); lint + task-statuses/blocker-reason e2e green
+- 2026-12-23 build: slice 1 done (889968f): vitest 1260 green, priority-filter/priority-marker/shortcut-help/list-inline-add e2e green
+- 2026-12-23 build: slice 2 done (ec324c4): vitest 1287, fixture rows+counts, priority-filter/priority-marker/shortcut-help/calendar-views/task-statuses/today-list e2e green; real-app look deferred to slice 3
