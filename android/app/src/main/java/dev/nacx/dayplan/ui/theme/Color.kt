@@ -79,6 +79,8 @@ data class DayplanColors(
     /** A row swiped right for Done: its layer, and the icon and label on it (phone only; ≥ 4.5:1 in both themes). */
     val swipeDone: Color = syncOk,
     val onSwipeDone: Color = Color.White,
+    /** The Week heading's "Today" pill behind onPrimary text (≥ 4.5:1 in both themes). */
+    val pillFill: Color = doneCheck,
 )
 
 /** The light extra colors (tokens.css `:root`). */
@@ -96,6 +98,8 @@ val LightExtras = DayplanColors(
     // --sync-ok darkened so white text reads at 5.05:1 (white on --sync-ok is 3.97:1).
     swipeDone = Color(0xFF2E7D4F),
     onSwipeDone = Color(0xFFFFFFFF),
+    // A deeper accent so white text reads at 5.2:1 (white on primary is 3.47:1).
+    pillFill = Color(0xFFC2410C),
 )
 
 /** The dark extra colors (tokens.css `[data-theme="dark"]`). */
@@ -113,4 +117,6 @@ val DarkExtras = DayplanColors(
     // Dark text on --sync-ok: 8.37:1.
     swipeDone = Color(0xFF6CC08B),
     onSwipeDone = Color(0xFF141416),
+    // The dark primary (dark onPrimary on it: 7.1:1).
+    pillFill = Color(0xFFFF7A45),
 )

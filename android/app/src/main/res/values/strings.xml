@@ -48,6 +48,8 @@
     <string name="view_week">Week</string>
     <string name="view_day_a11y">Day view</string>
     <string name="view_week_a11y">Week view</string>
+    <string name="view_day_letter">D</string>
+    <string name="view_week_letter">W</string>
     <string name="previous_week">Previous week</string>
     <string name="next_week">Next week</string>
     <string name="previous_month">Previous month</string>
@@ -159,6 +161,7 @@
     <string name="sheet_priority_none">None</string>
     <string name="sheet_priority_low">Low</string>
     <string name="sheet_priority_medium">Medium</string>
+    <string name="sheet_priority_medium_short">Med</string>
     <string name="sheet_priority_high">High</string>
     <string name="sheet_delete">Delete</string>
     <string name="note_blocked">What is it blocked on?</string>

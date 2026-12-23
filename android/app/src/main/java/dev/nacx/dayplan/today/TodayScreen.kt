@@ -165,6 +165,7 @@ object TodayTags {
     const val LANDING = "landing"
     const val DRAG_CARD_MORE = "drag-more"
     const val DROP_HEAD = "drop-head"
+    const val WEEK_TODAY_BADGE = "week-today-badge"
     const val SWIPE_DONE = "swipe-done"
     const val SWIPE_DELETE = "swipe-delete"
 

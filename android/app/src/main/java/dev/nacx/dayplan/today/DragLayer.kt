@@ -82,6 +82,19 @@ class DragState(private val listState: LazyListState) {
     var target by mutableStateOf<Pair<Drop, DropLine>?>(null)
         private set
 
+    /** The item the landing gap opens under (null: before the first shown item); meaningless while [target] is null. */
+    var gapAfter by mutableStateOf<Any?>(null)
+        private set
+
+    /** The gap's slide; the rows read slide.shiftOf(key) inside graphicsLayer only. */
+    internal val slide = GapSlide()
+
+    /** Where the drawn gap's top is for [line] (px in the list), for the fits guard. */
+    fun gapTopOf(line: DropLine): Int? {
+        val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == line.rowId } ?: return null
+        return if (line.edge == LineEdge.TOP) item.offset else item.offset + item.size
+    }
+
     /** The left inset of the list's viewport in the gesture area (the card's margin), in px. */
     var inset = 0f
 

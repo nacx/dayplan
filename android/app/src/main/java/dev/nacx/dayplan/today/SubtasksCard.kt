@@ -367,6 +367,12 @@ private class SubtaskDrag {
     var finger by mutableFloatStateOf(0f)
         private set
 
+    /** The subtask the landing gap opens under (null: before the first); null too when a drop would change nothing. */
+    val gapAfter: String? get() = null
+
+    /** The gap's slide; the rows read slide.shiftOf(id) inside their graphicsLayer. */
+    val slide = GapSlide()
+
     /** The card's top-left in root coordinates, to place the floating layers (the first row's). */
     val origin: Rect? get() = bounds.values.minByOrNull { it.top }
 
