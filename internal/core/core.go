@@ -172,6 +172,13 @@ type Planner interface {
 	// q.Query (case-insensitive), closest to q.Near first, or, for an empty query, the tasks of
 	// q.Near (carried-over ones included) in list order.
 	SearchLinkCandidates(ctx context.Context, q CandidateQuery) ([]Candidate, error)
+	// SearchTasks finds the live tasks and subtasks whose title or notes contain q.Query (trimmed,
+	// case-insensitive), on every day and in every phase: open tasks first, nearest day to today
+	// first (the later day on a tie; within a day in the day view's order), then done tasks, most
+	// recently completed first. A blank query matches nothing. It returns one page and the total
+	// number of matches. ErrInvalid for a query over maxQueryLen runes, a negative limit, or a page
+	// token that doesn't parse or was issued for another query.
+	SearchTasks(ctx context.Context, q SearchQuery) (SearchPage, error)
 	// SetReminder sets (or replaces) the reminder of an unfinished task. Setting the instant it
 	// already has is a no-op: no undo step, and the revision stays the same.
 	SetReminder(ctx context.Context, cmd SetReminder) (Result, error)
@@ -547,6 +554,53 @@ const LateAfter = time.Minute
 
 // ReminderClient is the origin of the changes the scheduler makes when it consumes reminders.
 const ReminderClient ClientID = "dayplan.reminders"
+
+// DefaultSearchPage is SearchTasks' page size when SearchQuery.Limit is 0; MaxSearchPage is the
+// largest page it returns (larger limits are clamped, never rejected).
+const (
+	DefaultSearchPage = 50
+	MaxSearchPage     = 200
+)
+
+// ExcerptRunes is the longest SearchHit.Excerpt, in runes ("…" marks included), unless the match
+// itself needs more.
+const ExcerptRunes = 120
+
+// SearchQuery asks SearchTasks for one page of matches.
+type SearchQuery struct {
+	// Query is matched case-insensitively against title and notes after trimming; "" matches
+	// nothing.
+	Query string
+	// Limit is the page size: 0 means DefaultSearchPage, more than MaxSearchPage is clamped, and a
+	// negative Limit is ErrInvalid.
+	Limit int
+	// PageToken is the NextPageToken of the previous page of the same query, "" for the first.
+	PageToken string
+}
+
+// SearchHit is one task SearchTasks found.
+type SearchHit struct {
+	// Task is the task with its notes cleared (they can be large; WatchTask reads them).
+	Task domain.Task
+	// Relations are the task's own links and blocked state.
+	Relations Relations
+	// ParentTitle is the title of a subtask's parent, "" for a top-level task.
+	ParentTitle string
+	// Excerpt is one line of the notes around the first match when the title doesn't match, else
+	// "": each line break or tab replaced by one space (one for one, so the match stays intact),
+	// up to 30 runes of context before the match, at most ExcerptRunes runes (or the match plus 60
+	// when longer, so it always holds the whole match), "…" where cut.
+	Excerpt string
+}
+
+// SearchPage is one page of SearchTasks.
+type SearchPage struct {
+	Hits []SearchHit
+	// Total is the number of matches over every page, counted for this page.
+	Total int
+	// NextPageToken reads the next page; "" on the last one.
+	NextPageToken string
+}
 
 // MaxCandidates is the largest number of candidates SearchLinkCandidates returns.
 const MaxCandidates = 20

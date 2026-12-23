@@ -21,6 +21,7 @@ import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.getOrThrow
 import dev.nacx.dayplan.core.CoreHolder
+import dev.nacx.dayplan.core.LastSearch
 import dev.nacx.dayplan.core.CoreState
 import dev.nacx.dayplan.core.LogcatSink
 import dev.nacx.dayplan.core.NoReminderStatus
@@ -88,6 +89,15 @@ private sealed interface Shown {
     data class Week(val week: WatchDaysResponse) : Shown
 }
 
+/** The outcome of choosing a search result ([TodayViewModel.revealOn]). */
+sealed interface RevealOutcome {
+    /** Shown: the row's index in the list (or the week agenda's items), null when it can't be found. */
+    data class Shown(val index: Int?) : RevealOutcome
+
+    /** The task no longer exists. */
+    data object Gone : RevealOutcome
+}
+
 /**
  * Follows the core's day view (WatchDay) and the local preferences into the Today screen's state,
  * and makes the screen's edits. The view is the core's: this only predicts pending edits on it
@@ -101,6 +111,7 @@ class TodayViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val calls: CoroutineDispatcher = Dispatchers.Default,
     private val status: ReminderStatus = NoReminderStatus,
+    lastSearch: LastSearch = LastSearch(),
 ) : ViewModel(), EditSink {
     private val pending = Pending()
 
@@ -132,6 +143,9 @@ class TodayViewModel(
      * [Pending] and send path (this view model is its [EditSink]).
      */
     val detail = DetailModel(viewModelScope, holder, pending, this, clock, calls, prefs.showCompleted)
+
+    /** Task search (mobile-search): its query outlives this view model through [LastSearch]. */
+    val search = SearchModel(viewModelScope, holder, lastSearch, clock, calls)
 
     /** Tasks completed by a check tap while completed tasks are hidden: shown for [GRACE_MS]. */
     private val grace = MutableStateFlow<Set<String>>(emptySet())
@@ -723,10 +737,21 @@ class TodayViewModel(
     val restoreTitle: Flow<String> get() = restore
 
     /**
-     * The index in the last state's rows to scroll to for [taskId] (a tapped reminder): its own row,
-     * else its parent's row (a subtask of a collapsed parent); null when it isn't on Today.
+     * Shows task [taskId] where it lives now (a chosen search result, mobile-search): reads it with
+     * the first WatchTask message ([RevealOutcome.Gone] when deleted), moves the current mode's view
+     * to its day, marks it revealed (shown even when completed tasks are hidden or its parent is
+     * collapsed, until the shown day or week changes), waits for that view and returns its index.
      */
-    fun revealIndex(taskId: String): Int? {
+    @Suppress("RedundantSuspendModifier", "UnusedParameter")
+    suspend fun revealOn(taskId: String): RevealOutcome = RevealOutcome.Gone
+
+    /**
+     * The index in the last state's rows to scroll to for [taskId] on [day] (null: today, a tapped
+     * reminder): its own row, else its parent's row (a subtask of a collapsed parent); null when it
+     * isn't shown.
+     */
+    @Suppress("UnusedParameter")
+    fun revealIndex(taskId: String, day: LocalDate? = null): Int? {
         val ready = state.value as? TodayUiState.Ready ?: return null
         ready.week?.let { week ->
             // In Week: the item of its row (or its collapsed parent's) in today's section.

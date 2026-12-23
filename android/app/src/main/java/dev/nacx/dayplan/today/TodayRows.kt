@@ -36,6 +36,7 @@ fun rows(
     now: Instant,
     zone: ZoneId,
     cache: RowCache? = null,
+    @Suppress("UnusedParameter") reveal: String? = null,
 ): List<RowUi> {
     val today = view.day.toLocalDate()
     val cadences = view.seriesList.associate { it.id to cadenceText(it.recurrence) }

@@ -23,7 +23,7 @@ import com.connectrpc.ServerOnlyStreamInterface
  *      of a completed, uncompleted or deleted task) are delivered through WatchChanges; a
  *      command's response carries its own tasks, the subtasks or parent it changed with them and
  *      a generated next occurrence, plus the repeating series of those tasks (series) and the
- *      series it stopped (removed_series_ids). SearchLinkCandidates carries no series.
+ *      series it stopped (removed_series_ids). SearchLinkCandidates and SearchTasks carry no series.
  *    - A task repeats while its series is listed: clients keep series by id beside tasks, add or
  *      replace the ones in series and drop the ones in removed_series_ids. A task keeps its
  *      series_id after its series stops, and then reads as a plain task.
@@ -339,6 +339,19 @@ public interface PlannerServiceClientInterface {
    *  Errors: INVALID_ARGUMENT, NOT_FOUND for an unknown or deleted task.
    */
   public suspend fun searchLinkCandidates(request: SearchLinkCandidatesRequest, headers: Headers = emptyMap()): ResponseMessage<SearchLinkCandidatesResponse>
+
+  /**
+   *  SearchTasks finds tasks by text: the live tasks and subtasks whose title or notes contain the
+   *  query, ignoring case, on every day and in every phase. Open tasks come first, nearest day to
+   *  today first (the later day on a tie; within a day in the day view's order), then done tasks,
+   *  most recently completed first. A blank query matches nothing. It pages with page_token, and
+   *  total_count counts every match at the time of that page. Each page is computed afresh: a change
+   *  between pages (or a new day) can skip or repeat a match, so clients de-duplicate by task id.
+   *  Results carry no series.
+   *  Errors: INVALID_ARGUMENT for a query over 1000 characters, a negative page_size, or a page_token
+   *  that is malformed or was issued for another query.
+   */
+  public suspend fun searchTasks(request: SearchTasksRequest, headers: Headers = emptyMap()): ResponseMessage<SearchTasksResponse>
 
   /**
    *  NestTask makes a top-level task the last subtask of another top-level task. The task takes

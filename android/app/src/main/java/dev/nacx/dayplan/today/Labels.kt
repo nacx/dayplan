@@ -65,7 +65,8 @@ fun cadenceText(r: Recurrence): String? = when (r.cadenceCase) {
  * ("Mon 22 Dec"). The header reads the three near days from string resources; these English words
  * are their JVM-testable stand-ins.
  */
-fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String = when (day) {
+@Suppress("UnusedParameter")
+fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault(), withYear: Boolean = false): String = when (day) {
     today -> "Today"
     today.minusDays(1) -> "Yesterday"
     today.plusDays(1) -> "Tomorrow"

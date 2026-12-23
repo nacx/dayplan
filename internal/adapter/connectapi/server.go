@@ -420,6 +420,11 @@ func (s *Server) SearchLinkCandidates(ctx context.Context, req *connect.Request[
 	return connect.NewResponse(&dayplanv1.SearchLinkCandidatesResponse{Candidates: candidatesToProto(cands)}), nil
 }
 
+// SearchTasks implements dayplanv1connect.PlannerServiceHandler.
+func (s *Server) SearchTasks(_ context.Context, _ *connect.Request[dayplanv1.SearchTasksRequest]) (*connect.Response[dayplanv1.SearchTasksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("SearchTasks is not implemented"))
+}
+
 // GetPendingCount implements dayplanv1connect.PlannerServiceHandler.
 func (s *Server) GetPendingCount(ctx context.Context, _ *connect.Request[dayplanv1.GetPendingCountRequest]) (*connect.Response[dayplanv1.GetPendingCountResponse], error) {
 	n, err := s.planner.PendingCount(ctx)

@@ -76,7 +76,7 @@ enum class Screen { TODAY, SYNC }
 class MainActivity : ComponentActivity() {
     private val today: TodayViewModel by viewModels {
         viewModelFactory {
-            initializer { (application as DayplanApp).let { TodayViewModel(it.core, it.prefs, status = it.reminderStatus) } }
+            initializer { (application as DayplanApp).let { TodayViewModel(it.core, it.prefs, status = it.reminderStatus, lastSearch = it.lastSearch) } }
         }
     }
 
