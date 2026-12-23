@@ -13,6 +13,10 @@
 // limitations under the License.
 package dev.nacx.dayplan.today
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -25,7 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,10 +47,10 @@ import androidx.compose.ui.unit.sp
 import dev.nacx.dayplan.R
 
 /**
- * The drag's landing (android-polish D-A): the target is read this far above the finger, so its
- * indicator (line and dot included) ends above the 48 dp thumb zone with ≥ 4 dp to spare.
+ * The drag's landing (android-ui-tweaks D-C): the target is read this far above the finger, so a gap
+ * opened at the read edge (GAP_HEIGHT tall) ends above the 48 dp thumb zone with 4 dp to spare.
  */
-internal val READ_GAP = 32.dp
+internal val READ_GAP = 64.dp
 
 /** The lifted card's bottom sits this far above the finger, and this far above the indicator's top. */
 internal val CARD_ABOVE = 40.dp
@@ -62,6 +68,12 @@ internal const val DIMMED_ALPHA = 0.35f
 /** The landing gap's height (android-ui-tweaks D-C): the rows after it slide down this far. */
 internal val GAP_HEIGHT = 36.dp
 
+/**
+ * How far the drawn gap's bottom stays above the finger: the thumb zone's radius (24 dp, a 48 dp circle
+ * centred on the touch point) plus 4 dp. With READ_GAP 64 dp, a gap whose top is at the probe ends there.
+ */
+internal val GAP_THUMB_CLEAR = 28.dp
+
 /** How long the rows take to slide when the gap opens, moves or closes. */
 internal const val GAP_SLIDE_MS = 120
 
@@ -74,7 +86,47 @@ internal val GAP_INDENT = 42.dp
  * [block] is used only so that [after] and "the first item" skip the lifted keys. With [after] = null
  * the gap opens before the first non-lifted item. Keys not in the result don't move.
  */
-internal fun gapShift(order: List<Any>, after: Any?, block: Set<Any>): Set<Any> = emptySet()
+internal fun gapShift(order: List<Any>, after: Any?, block: Set<Any>): Set<Any> {
+    val from = if (after == null) order.indexOfFirst { it !in block } else order.indexOf(after).let { if (it < 0) -1 else it + 1 }
+    if (from < 0) return emptySet()
+    return order.subList(from, order.size).toSet()
+}
+
+/** A shown list item for placing the gap: its key, its laid-out top and height (px), and whether it is a subtask row. */
+internal data class GapItem(val key: Any, val top: Int, val size: Int, val sub: Boolean = false)
+
+/** Where the gap opens: under [after] (null: before the first shown item that isn't lifted), with its top at [top] (px). */
+internal data class GapSpot(val after: Any?, val top: Int)
+
+/**
+ * Where the gap is drawn for a drop line on [key]'s [edge] over the shown [items] (in list order),
+ * skipping the lifted [block]: under the item for BOTTOM; under the item before it for TOP (the first
+ * gap when there is none); and for CHILD (a nest lands as the last subtask) and AFTER (the end of a
+ * parent's block), under the parent's last shown subtask, or the parent itself. Null when [key] isn't shown.
+ */
+internal fun gapSpot(items: List<GapItem>, block: Set<Any>, key: Any, edge: LineEdge): GapSpot? {
+    val i = items.indexOfFirst { it.key == key }
+    if (i < 0) return null
+    val item = items[i]
+    return when (edge) {
+        LineEdge.BOTTOM -> GapSpot(item.key, item.top + item.size)
+        LineEdge.TOP -> {
+            val prev = items.subList(0, i).lastOrNull { it.key !in block }
+            if (prev == null) GapSpot(null, item.top) else GapSpot(prev.key, prev.top + prev.size)
+        }
+        LineEdge.CHILD, LineEdge.AFTER -> gapAfterRun(items, block, i) { it.sub }
+    }
+}
+
+/** The gap under the last item that isn't lifted in the run of [inRun] items right after items[[start]] (or under items[[start]]). */
+internal fun gapAfterRun(items: List<GapItem>, block: Set<Any>, start: Int, inRun: (GapItem) -> Boolean): GapSpot {
+    var last = items[start]
+    for (it in items.subList(start + 1, items.size)) {
+        if (!inRun(it)) break
+        if (it.key !in block) last = it
+    }
+    return GapSpot(last.key, last.top + last.size)
+}
 
 /**
  * The gap's slide: [retarget] records each key's current shift as `from`, sets the new `to`
@@ -89,12 +141,44 @@ internal class GapSlide {
 
     var generation by mutableIntStateOf(0)
         private set
+    private var from by mutableStateOf<Map<Any, Float>>(emptyMap())
+    private var to by mutableStateOf<Map<Any, Float>>(emptyMap())
+    private var progress by mutableFloatStateOf(1f)
+    private var shifted: Set<Any>? = null
 
-    fun retarget(shifted: Set<Any>) {}
+    /** The gap now shifts [shifted]: the rows start from where they are. The same set again changes nothing. */
+    fun retarget(shifted: Set<Any>) {
+        if (shifted == this.shifted) return
+        this.shifted = shifted
+        from = (from.keys + to.keys).associateWith { shiftOf(it) }.filterValues { it != 0f }
+        to = shifted.associateWith { gapPx }
+        progress = 0f
+        generation++
+    }
 
-    suspend fun run() {}
+    /** Puts every row back at once (a drag ended or started): nothing slides. */
+    fun clear() {
+        shifted = null
+        from = emptyMap()
+        to = emptyMap()
+        progress = 1f
+    }
 
-    fun shiftOf(key: Any): Float = 0f
+    /** Slides the rows to their place over [GAP_SLIDE_MS], or at once when animations are off. */
+    suspend fun run() {
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            progress = 1f
+            return
+        }
+        animate(progress, 1f, animationSpec = tween(GAP_SLIDE_MS, easing = LinearEasing)) { v, _ -> progress = v }
+    }
+
+    /** How far [key] is slid down now (px). */
+    fun shiftOf(key: Any): Float {
+        val a = from[key] ?: 0f
+        val b = to[key] ?: 0f
+        return a + (b - a) * progress
+    }
 }
 
 /** The lifted task: its title on one line and, for a parent, "+N subtasks". Invisible to TalkBack. Tag DRAG_FLOAT. */

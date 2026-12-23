@@ -852,7 +852,8 @@ private fun TaskList(
     val density = LocalDensity.current
     drag.inset = with(density) { LIST_INSET.toPx() }
     drag.readGap = with(density) { READ_GAP.toPx() }
-    drag.lineExtent = with(density) { LINE_DOT_REACH.toPx() }
+    drag.gapPx = with(density) { GAP_HEIGHT.toPx() }
+    drag.thumbClear = with(density) { GAP_THUMB_CLEAR.toPx() }
     val gridSlack = with(density) { GRID_SLACK.toPx() }
     val haptics = LocalHapticFeedback.current
     val current by rememberUpdatedState(rows)
@@ -943,6 +944,8 @@ private fun TaskList(
             EditTiming.composed()
         }
     }
+    // The landing gap's slide (android-ui-tweaks D-C): each new gap slides the rows from where they are.
+    LaunchedEffect(drag.slide.generation) { drag.slide.run() }
     val lifted = drag.lifted
     // Autoscroll while the finger is near the list's top or bottom edge.
     LaunchedEffect(lifted?.taskId) {
