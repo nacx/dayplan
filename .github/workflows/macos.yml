@@ -14,13 +14,13 @@
 
 # The desktop app's macOS build (docs/adr/0001): the .app bundle and the macOS-only code and
 # tests (cgo, mDNS, appearance) that the Linux jobs in ci.yml can't compile. Hosted macOS
-# runners are scarce and often never arrive, so this isn't part of ci-checks: it runs on the
-# main branches, on PRs that touch macOS-only code (as a non-required check), and on demand.
+# runners are scarce and often never arrive, so this isn't part of ci-checks: it runs on
+# pushes to main, on PRs that touch macOS-only code (as a non-required check), and on demand.
 name: macOS
 
 on:
   push:
-    branches: [main, mobile]
+    branches: [main]
   pull_request:
     paths:
       - "**/*_darwin*.go"
