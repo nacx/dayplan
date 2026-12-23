@@ -13,6 +13,9 @@
 // limitations under the License.
 package dev.nacx.dayplan.today
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
@@ -41,7 +44,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -269,5 +271,9 @@ internal fun LandingGap(label: String?, indent: Dp, modifier: Modifier = Modifie
     }
 }
 
-/** Slides an item down by its share of the landing gap (draw phase only: the layout and the hit test keep its place). */
-internal fun Modifier.gapSlid(slide: GapSlide, key: Any): Modifier = graphicsLayer { translationY = slide.shiftOf(key) }
+/**
+ * Slides an item down by its share of the landing gap, at placement only: the list's layout (and so
+ * the drag's hit test on its layout info) keeps the item's place. An offset rather than a layer: a
+ * graphicsLayer here would add an empty node around the row in the semantics tree.
+ */
+internal fun Modifier.gapSlid(slide: GapSlide, key: Any): Modifier = offset { IntOffset(0, slide.shiftOf(key).roundToInt()) }
