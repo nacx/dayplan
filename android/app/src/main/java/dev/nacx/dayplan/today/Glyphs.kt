@@ -60,6 +60,9 @@ object Glyphs {
     val Carried = glyph("carried", "M3 3.5v3.5h7.5M8 4.5 10.5 7 8 9.5")
     val Chevron = glyph("chevron", "M5 3.5 8.5 7 5 10.5")
 
+    /** The filter button's funnel (unified-filters). */
+    val Filter = glyph("filter", "M2.3 3h9.4L8.2 7.1v3.4L5.8 11.8V7.1z")
+
     /** The ▾ after the header's date: it unfolds the month grid (android-calendar). */
     val Caret = glyph("caret", "M4 5.5 7 8.5l3-3")
 

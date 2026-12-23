@@ -1,0 +1,4 @@
+{
+  "//": "Priority/status filter cases (spec unified-filters), read by ui/src/lib/filter-rules.test.ts and android/.../today/FiltersTest.kt. Each case: tasks [{id, priority: PRIORITY_*, phase: PHASE_*, linkBlocked, parent?}] in day order; priorities [PRIORITY_*] and statuses [todo|doing|feedback|review|followup|blocked|done] selected; showCompleted; expectShown: the ids shown, in order (context rows included); expectContext: the ids shown as context rows; expectCounts: {priority: {high, medium, low, none}, status: {todo, doing, feedback, review, followup, blocked, done}} over top-level tasks.",
+  "cases": []
+}

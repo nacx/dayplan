@@ -761,6 +761,15 @@ class TodayViewModel(
         viewModelScope.launch(calls) { prefs.setShowCompleted(next) }
     }
 
+    /** Toggles [p] in or out of the priority filter (unified-filters). */
+    fun toggleFilter(p: Priority) {}
+
+    /** Toggles [s] in or out of the status filter (unified-filters). */
+    fun toggleFilter(s: Status) {}
+
+    /** Clears the priority and status filters; show completed is untouched. */
+    fun clearFilters() {}
+
     /** Drops the pending edits a view at [v]'s revision confirms. */
     private fun received(v: WatchDayResponse) {
         lastView = v

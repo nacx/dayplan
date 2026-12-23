@@ -46,6 +46,16 @@ sealed interface TodayUiState {
         val month: MonthUi? = null,
         /** The month grid of the "Move to day…" sheet; null when it isn't open. */
         val picker: MonthUi? = null,
+        /** The priority and status filters (unified-filters); in memory only. */
+        val filters: TaskFilters = TaskFilters(),
+        /** Each filter option's count over the shown day or week. */
+        val filterCounts: FilterCounts = FilterCounts(),
+        /** The ids of the shown tasks (subtasks included) that match [filters]: the leave diff's input, not rendered. */
+        val matched: Set<String> = emptySet(),
+        /** The ids of every shown task (subtasks included), matching or not: the leave diff's input, not rendered. */
+        val present: Set<String> = emptySet(),
+        /** The leave diff's scope: the mode, the day or week start, and [filters]. */
+        val scope: String = "",
     ) : TodayUiState {
         /** Another day than today is shown. */
         val away: Boolean get() = day != today
@@ -106,6 +116,8 @@ data class RowUi(
     val day: LocalDate? = null,
     /** The task has subtasks (hidden ones count) or repeats: it must stay top-level. */
     val pinned: Boolean = false,
+    /** A parent shown only for its matching subtasks under the active filters (dimmed). */
+    val context: Boolean = false,
 )
 
 /** The row facts the drop ports read (Drops.kt); [fallback] is the view day for a row without [RowUi.day]. */
@@ -122,7 +134,15 @@ data class ReminderUi(val label: String, val soon: Boolean, val at: Instant)
  * One day of the week agenda (android-calendar): its heading [label] (weekday and date), whether it
  * is [today], its unfinished count [open] (open + in progress) and its [rows], as Day shows them.
  */
-data class DaySection(val day: LocalDate, val label: String, val today: Boolean, val open: Int, val rows: List<RowUi>)
+data class DaySection(
+    val day: LocalDate,
+    val label: String,
+    val today: Boolean,
+    val open: Int,
+    val rows: List<RowUi>,
+    /** The filters are active: empty [rows] read "No matching tasks". */
+    val filtered: Boolean = false,
+)
 
 /**
  * One cell of a month grid: [inMonth] false for the neighbouring months' days, [selected] on the

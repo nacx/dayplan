@@ -27,7 +27,9 @@ import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
  * The rows of [view] (pending edits already predicted on it): top-level tasks in the core's order,
  * each followed by its subtasks unless it is collapsed, completed ones only when [showCompleted]
  * or while in [keep] (a completion's grace period). Presentation only: every rule comes from the
- * view (ADR 0028).
+ * view (ADR 0028). [filters] (unified-filters) shows only the matching tasks, plus those in
+ * [filterKeep] (their filter grace), [pending] (left the filters, grace not started yet) and
+ * [added] (added while filtered).
  */
 fun rows(
     view: WatchDayResponse,
@@ -36,6 +38,10 @@ fun rows(
     now: Instant,
     zone: ZoneId,
     cache: RowCache? = null,
+    filters: TaskFilters = TaskFilters(),
+    filterKeep: Set<String> = emptySet(),
+    pending: Set<String> = emptySet(),
+    added: Set<String> = emptySet(),
 ): List<RowUi> {
     val today = view.day.toLocalDate()
     val cadences = view.seriesList.associate { it.id to cadenceText(it.recurrence) }

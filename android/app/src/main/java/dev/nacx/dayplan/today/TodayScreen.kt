@@ -177,6 +177,11 @@ object TodayTags {
     const val WEEK_TODAY_BADGE = "week-today-badge"
     const val SWIPE_DONE = "swipe-done"
     const val SWIPE_DELETE = "swipe-delete"
+    const val FILTER_BUTTON = "filter-button"
+    const val FILTER_SHEET = "filter-sheet"
+    const val FILTER_CLEAR = "filter-clear"
+    const val FILTER_SHOW_COMPLETED = "filter-show-completed"
+    const val NO_MATCHES = "no-matches"
 
     /** A row's status check. */
     fun check(id: String) = "check-$id"
@@ -186,6 +191,18 @@ object TodayTags {
 
     /** The sheet's button for [priority]. */
     fun sheetPriority(priority: Priority) = "sheet-priority-${priority.name}"
+
+    /** The filter sheet's chip for [priority]. */
+    fun filterPriority(priority: Priority) = "filter-priority-${priority.name}"
+
+    /** The filter sheet's chip for [status]. */
+    fun filterStatus(status: Status) = "filter-status-${status.name}"
+
+    /** The summary chip (under the counts) for [priority]. */
+    fun summaryPriority(priority: Priority) = "filter-summary-priority-${priority.name}"
+
+    /** The summary chip (under the counts) for [status]. */
+    fun summaryStatus(status: Status) = "filter-summary-status-${status.name}"
 }
 
 /** Test tags of the task detail page (ADR 0045, option B). */
