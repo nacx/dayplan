@@ -1,6 +1,6 @@
 {
   "title": "dayplan mobile",
-  "target": "mobile",
+  "target": "main",
   "groups": [
     {
       "id": "sync",
