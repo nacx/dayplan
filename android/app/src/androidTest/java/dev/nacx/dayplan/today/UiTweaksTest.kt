@@ -77,7 +77,8 @@ import dev.nacx.dayplan.proto.dayplan.v1.Task as ProtoTask
  * (`DROP_LINE`) and the nest label are clear of the lifted chip (`DRAG_FLOAT`) and of the thumb zone
  * (`indicatorsClear`). A drag aims where the target is read: the finger goes `READ_GAP` below the
  * reading point (`fingerFor`). Rows slid down by the gap are read from their bounds, which include
- * the rows' graphics layer. Dates are the device's.
+ * the slide (a placement offset on the list's rows, a graphics layer on the subtasks). Dates are the
+ * device's.
  */
 @RunWith(AndroidJUnit4::class)
 class UiTweaksTest {
@@ -322,6 +323,21 @@ class UiTweaksTest {
     // AC-4: on Day 8 days ahead, one tap on the Week segment shows that day's week (its section, the
     // week's range); one tap on the Day segment returns to Day on the same date; the segments are
     // named "Day view" / "Week view" with their selection and each takes 48 × 48 dp touches.
+    /**
+     * Fails unless the switch's thumb sits inside its track (the switch less 4 dp at each end), 2 dp in
+     * from the track's ends, and under the selected segment's letter (review r1 FX-2).
+     */
+    private fun checkThumb(where: String, week: Boolean) {
+        compose.waitForIdle()
+        val box = compose.onNode(hasTestTag(TodayTags.VIEW_SWITCH), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val thumb = compose.onNode(hasTestTag(TodayTags.VIEW_THUMB), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val inset = compose.px(6.dp) - 1f
+        assertTrue("$where: the thumb $thumb leaves the track's left end in $box", thumb.left >= box.left + inset)
+        assertTrue("$where: the thumb $thumb leaves the track's right end in $box", thumb.right <= box.right - inset)
+        val letter = segment(if (week) TodayTags.VIEW_WEEK else TodayTags.VIEW_DAY).boundsInRoot
+        assertTrue("$where: the thumb $thumb isn't centred on its segment $letter", abs(thumb.center.x - letter.center.x) <= compose.px(1.dp))
+    }
+
     @Test
     fun ac4_theSwitchIsOneTapAndNamed() {
         val shown = today.plusDays(8)
@@ -333,12 +349,14 @@ class UiTweaksTest {
             compose.waitForRow("Shown one")
             compose.waitForDateNamed(shown)
             checkSegments("Day on $shown", week = false)
+            checkThumb("Day on $shown", week = false)
 
             compose.onNode(hasTestTag(TodayTags.VIEW_WEEK), useUnmergedTree = true).performClick()
             compose.waitFor("the week of $shown") { compose.modeSelected(ViewMode.WEEK) == true && compose.heading(shown) != null }
             compose.waitInSection("Shown one", shown)
             assertTrue("the range doesn't name ${mondayOf(shown)}'s week: \"${compose.dateSays()}\"", compose.dateSays().contains(norm(weekRange(mondayOf(shown)))))
             checkSegments("Week of $shown", week = true)
+            checkThumb("Week of $shown", week = true)
 
             compose.onNode(hasTestTag(TodayTags.VIEW_DAY), useUnmergedTree = true).performClick()
             compose.waitFor("Day on $shown") { compose.modeSelected(ViewMode.DAY) == true && compose.heading(shown) == null }
@@ -538,6 +556,11 @@ class UiTweaksTest {
                 assertGapBetween("Day, the gap above Bravo", "Alpha" to a, "Bravo" to b, known)
                 assertTrue("Charlie didn't slide down with Bravo", abs(compose.rowBounds("Charlie", known).top - (c.top + (gap()?.height ?: 0f))) <= compose.px(4.dp))
                 holdStill("Day, holding over the gap above Bravo", listOf("Alpha", "Bravo", "Charlie"), known)
+                // Review r1 FX-1: Charlie's divider slides with it, so nothing crosses the slid Bravo where
+                // the divider was laid out (Bravo's old bottom): that strip reads as Bravo's background.
+                val stray = Rect(b.left + b.width * 0.7f, b.bottom - 1f, b.left + b.width * 0.9f, b.bottom + 2f)
+                val plain = Rect(stray.left, stray.top - compose.px(5.dp), stray.right, stray.bottom - compose.px(5.dp))
+                assertTrue("a divider crosses the slid Bravo at y ${b.bottom}", colorDistance(compose.meanColor(stray), compose.meanColor(plain)) <= 4f)
                 val g = gap()!!
                 assertTrue("a reorder's gap is indented (${g.left} vs the list's ${list.left})", g.left < list.left + compose.px(GAP_INDENT) / 2)
             }
@@ -750,7 +773,7 @@ class UiTweaksTest {
 
     // ---- The subtask drag (AC-9) ----
 
-    /** The bounds of the subtask row [id] in the detail (unmerged; slid rows include their layer). */
+    /** The bounds of the subtask row [id] in the detail (unmerged; a slid subtask includes its graphics layer). */
     private fun subtaskBox(id: String): Rect = compose.onNodeWithTagUnmerged(DetailTags.subtask(id)).fetchSemanticsNode().boundsInRoot
 
     /** Opens [parent]'s detail and waits for its subtasks [ids], scrolled into view. */

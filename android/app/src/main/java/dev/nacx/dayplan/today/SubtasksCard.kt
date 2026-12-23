@@ -377,10 +377,6 @@ private class SubtaskDrag {
     var finger by mutableFloatStateOf(0f)
         private set
 
-    /** The subtask the landing gap opens under (null: before the first); null too when a drop would change nothing. */
-    var gapAfter by mutableStateOf<String?>(null)
-        private set
-
     /** Where the drawn gap's top is (root y), or null with no landing. */
     var gapTop by mutableStateOf<Float?>(null)
         private set
@@ -439,7 +435,6 @@ private class SubtaskDrag {
             val spot = gapSpot(gapItems, block, r.rowId, if (r.edge == Edge.BOTTOM) LineEdge.BOTTOM else LineEdge.TOP) ?: continue
             if (spot.top + slide.gapPx > finger - thumbClear) continue
             landing = a to b
-            gapAfter = spot.after as String?
             gapTop = spot.top.toFloat()
             slide.retarget(gapShift(order, spot.after, block))
             return
@@ -449,7 +444,6 @@ private class SubtaskDrag {
 
     private fun clearLanding() {
         landing = null
-        gapAfter = null
         gapTop = null
         slide.retarget(emptySet())
     }

@@ -76,10 +76,6 @@ class DragState(private val listState: LazyListState) {
     var target by mutableStateOf<Pair<Drop, DropLine>?>(null)
         private set
 
-    /** The item the landing gap opens under (null: before the first shown item); meaningless while [target] is null. */
-    var gapAfter by mutableStateOf<Any?>(null)
-        private set
-
     /** Where the drawn gap's top is (px in the list), or null with no target. */
     var gapTop by mutableStateOf<Int?>(null)
         private set
@@ -97,11 +93,8 @@ class DragState(private val listState: LazyListState) {
     /** How far the drawn gap's bottom stays above the finger (GAP_THUMB_CLEAR, px), set by the list like [inset]. */
     var thumbClear = 0f
 
-    /** The shown items as the last reading saw them, for [gapTopOf]. */
+    /** The shown items as the last reading saw them (the gap's placement and its slid set). */
     private var gapItems: List<GapItem> = emptyList()
-
-    /** Where the drawn gap's top is for [line] (px in the list) over the last reading's items, for the fits guard. */
-    fun gapTopOf(line: DropLine): Int? = gapSpot(gapItems, lifted?.block.orEmpty().toSet<Any>(), line.rowId, line.edge)?.top
 
     /** Whether a gap with its top at [top] shows in the viewport and ends above the thumb zone. */
     private fun gapFits(top: Int): Boolean = top >= 0 && top + gapPx <= finger.y - thumbClear
@@ -109,7 +102,6 @@ class DragState(private val listState: LazyListState) {
     /** Shows [got] with its gap at [spot]: the rows after it slide down (the lifted block's [blockKeys] included). */
     private fun show(got: Pair<Drop, DropLine>, spot: GapSpot?, blockKeys: Set<Any>, order: List<Any>) {
         target = got
-        gapAfter = spot?.after
         gapTop = spot?.top
         slide.retarget(if (spot == null) emptySet() else shiftedFor(spot, blockKeys, order))
     }
@@ -146,7 +138,6 @@ class DragState(private val listState: LazyListState) {
         target = null
         targetDay = null
         endOfDay = false
-        gapAfter = null
         gapTop = null
         slide.retarget(emptySet())
     }

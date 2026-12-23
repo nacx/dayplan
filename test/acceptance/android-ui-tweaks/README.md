@@ -32,7 +32,7 @@ there is no Go acceptance test here:
   heading's pill by `WEEK_TODAY_BADGE`, with its rounded ends checked in a capture of the screen. Drags run one
   frame at a time on the paused test clock. Every frame checks that the landing gap (`DROP_LINE`) and its
   "Subtask of" label are clear of the lifted chip (`DRAG_FLOAT`) and of the thumb zone (a 48 dp circle around
-  the finger). Rows slid by the gap are read from their bounds, which include their graphics layer.
+  the finger). Rows slid by the gap are read from their bounds, which include the slide (a placement offset on the list's rows, a graphics layer on the subtasks).
 
 | AC | Name | Given / When / Then | Where |
 |----|------|---------------------|-------|

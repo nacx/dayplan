@@ -165,6 +165,8 @@ object TodayTags {
     const val DATE_BUTTON = "date-button"
     const val VIEW_DAY = "view-day"
     const val VIEW_WEEK = "view-week"
+    const val VIEW_SWITCH = "view-switch"
+    const val VIEW_THUMB = "view-thumb"
     const val DROP_LINE = "drop-line"
     const val DROP_CHIP = "drop-chip"
     const val DRAG_FLOAT = "drag-float"
@@ -758,6 +760,7 @@ private fun ViewSwitch(week: Boolean, onShow: (ViewMode) -> Unit) {
     Box(
         modifier = Modifier
             .selectableGroup()
+            .testTag(TodayTags.VIEW_SWITCH)
             .drawBehind {
                 val inset = Offset(SWITCH_INSET_X.toPx(), (size.height - SWITCH_TRACK.toPx()) / 2)
                 drawRoundRect(
@@ -768,13 +771,15 @@ private fun ViewSwitch(week: Boolean, onShow: (ViewMode) -> Unit) {
                 )
             },
     ) {
-        // The thumb: one segment wide inside the track, 2 dp in from its edges.
+        // The thumb: centred on its segment's letter in both states, and 2 dp inside the track's ends
+        // (6..42 dp for Day, 54..90 dp for Week in a 4..92 dp track).
         Box(
             Modifier
-                .offset { IntOffset((thumbX + SWITCH_INSET_X + 2.dp).roundToPx(), ((SWITCH_SEGMENT - SWITCH_TRACK) / 2 + 2.dp).roundToPx()) }
-                .size(SWITCH_SEGMENT - SWITCH_INSET_X - 4.dp, SWITCH_TRACK - 4.dp)
+                .offset { IntOffset((SWITCH_INSET_X + 2.dp + thumbX).roundToPx(), ((SWITCH_SEGMENT - SWITCH_TRACK) / 2 + 2.dp).roundToPx()) }
+                .size(SWITCH_SEGMENT - (SWITCH_INSET_X + 2.dp) * 2, SWITCH_TRACK - 4.dp)
                 .shadow(1.dp, CircleShape)
-                .background(MaterialTheme.colorScheme.surface, CircleShape),
+                .background(MaterialTheme.colorScheme.surface, CircleShape)
+                .testTag(TodayTags.VIEW_THUMB),
         )
         Row {
             ViewSegment(stringResource(R.string.view_day_letter), stringResource(R.string.view_day_a11y), !week, TodayTags.VIEW_DAY) { onShow(ViewMode.DAY) }
@@ -985,9 +990,12 @@ private fun TaskList(
                 .background(MaterialTheme.colorScheme.surface),
         ) {
             itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r.depth }) { i, row ->
-                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                 val swiping = swipe.rowId == row.id
-                Box(Modifier.gapSlid(drag.slide, row.id)) {
+                // The divider slides with its row (one placeable per item root child: a divider left
+                // outside would stay put and cross the slid row above it).
+                Column(Modifier.gapSlid(drag.slide, row.id)) {
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                Box {
                     if (swiping) SwipeBackground(swipe, row.status == Status.DONE, Modifier.matchParentSize())
                     TaskRow(
                         row, onToggleCollapsed, actions, onOpen,
@@ -997,6 +1005,7 @@ private fun TaskList(
                         titleOf = { id -> titles[id] },
                         modifier = if (swiping) Modifier.graphicsLayer { translationX = swipe.dx } else Modifier,
                     )
+                }
                 }
             }
             if (omitted > 0) {
