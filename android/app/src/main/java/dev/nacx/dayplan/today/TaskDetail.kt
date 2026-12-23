@@ -108,6 +108,8 @@ class DetailActions(
     val subtasks: SubtaskActions = SubtaskActions(),
     /** The links card's intents. */
     val links: LinkActions = LinkActions(),
+    /** The repeat card's intents. */
+    val repeat: RepeatActions = RepeatActions(),
     /** The "Move to day…" grid's month (null: closed): Today's picker, shared with the list. */
     val pickerMonth: (YearMonth?) -> Unit = {},
 )
@@ -153,9 +155,7 @@ fun TaskDetail(
             }
             DetailCard(DetailTags.LINKS, R.string.detail_links) { LinksCard(ui, today, candidates, actions.links) }
             if (!ui.isSubtask) {
-                DetailCard(DetailTags.REPEAT, R.string.detail_repeat) {
-                    Text(ui.repeat?.text ?: stringResource(R.string.repeat_none), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                }
+                DetailCard(DetailTags.REPEAT, R.string.detail_repeat) { RepeatCard(ui, actions.repeat) }
             }
             DetailCard(DetailTags.REMINDER, R.string.detail_reminder) {
                 Text(ui.reminder?.text ?: stringResource(R.string.reminder_none), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
