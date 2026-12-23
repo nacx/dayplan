@@ -20,7 +20,7 @@ name: Docs
 
 on:
   push:
-    branches: [mobile]
+    branches: [main]
     paths: ["website/**", ".github/workflows/docs.yml"]
   pull_request:
     paths: ["website/**", ".github/workflows/docs.yml"]

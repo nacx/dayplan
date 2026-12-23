@@ -27,7 +27,7 @@ This site is built with [Docusaurus](https://docusaurus.io/) from the `website` 
 repository. Each page is a Markdown file in `website/docs`.
 
 ```bash
-make docs-serve   # preview with live reload at http://localhost:3000/dayplan/
+make docs-serve   # preview with live reload at http://localhost:3000/
 make docs-build   # build the static site into website/build
 ```
 

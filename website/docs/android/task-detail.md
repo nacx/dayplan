@@ -38,7 +38,7 @@ There are seven statuses:
 
 When you pick **Feedback**, **Review**, **Follow-up** or **Blocked**, a short note field opens first. Write who or what you are waiting on (up to 200 characters), then tap **Set Review** (or the status you picked) or press Done. The note is optional and shows under the task's title in the list. For **Blocked** the field asks "What is it blocked on?".
 
-Under the status, **PRIORITY** has four choices: **None**, **Low**, **Medium** and **High**.
+Under the status, **PRIORITY** is a scale of four dots, each with its label under it: **None**, **Low**, **Medium** and **High**. Tap one to choose it. With a large font or display size, Medium shortens to **Med** so every label stays on one line; TalkBack still reads the full name.
 
 To learn what each status is for, see [Status and priority](../mac/status-and-priority.md). They work the same on the Mac and the phone.
 

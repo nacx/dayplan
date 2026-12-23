@@ -17,7 +17,7 @@ To get the app on your phone first, see [Install on Android](../getting-started/
 From top to bottom, the header shows:
 
 - **The context line.** A small line that says where you are. In Day view it reads "Today · Tuesday", "Yesterday · …", "Tomorrow · …", or just the weekday. In Week view it reads "This week", "Next week", "Last week" or "Week N", plus the year when it isn't the current one.
-- **The Day/Week switch.** Two small tabs at the end of the context line, **Day view** and **Week view**. The selected one has an accent ring. Dayplan remembers your choice.
+- **The Day/Week switch.** A small sliding switch at the end of the context line, with the letters **D** (Day view) and **W** (Week view). Tap a letter and the raised thumb slides under it. Dayplan remembers your choice.
 - **The sync glyph.** At the very end of the context line, after the switch. Its color tells you how sync is doing: green when synced, yellow when waiting or offline, red when something needs your attention, faint when sync is off. Tap it to open the Sync page. See [How sync works](../sync/overview.md).
 - **The date.** The day's date in Day view, or the week's range in Week view. When space is tight it takes a shorter form, but it is never cut off. Tap it to open the [month grid](#the-month-grid).
 - **‹ and ›.** Step one day back or forward (one week in Week view, one month while the month grid is open).
@@ -68,7 +68,7 @@ The keyboard stays up, so you can type the next task right away. A few details:
 
 Switch to **Week view** to see the whole week as a list of day cards, Monday first.
 
-- Each card's heading shows the day ("Tuesday 22 Dec"), a **Today** chip on today's card, and how many tasks are open.
+- Each card's heading shows the day ("Tuesday 22 Dec"), a small **Today** pill on today's card, and how many tasks are open.
 - Rows work just like in Day view.
 - Each card ends with **+ Add to Thu** (with that day's name). Tap it to type a task straight into that day. The field stays open after each task; an empty field closes when you tap elsewhere.
 - **‹** and **›** step whole weeks.

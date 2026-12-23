@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-// Dayplan's documentation site. One version, published to GitHub Pages as a project site
-// (https://nacx.github.io/dayplan/) by .github/workflows/docs.yml. SITE_URL and BASE_URL override
-// the address, e.g. for a custom domain or a fork.
+// Dayplan's documentation site. One version, published to GitHub Pages
+// at https://dayplan.nacx.dev by .github/workflows/docs.yml. SITE_URL and BASE_URL override
+// the address, e.g. for a fork.
 import { themes as prismThemes } from "prism-react-renderer";
 import type { Config } from "@docusaurus/types";
 import type * as Preset from "@docusaurus/preset-classic";
@@ -28,8 +28,8 @@ const config: Config = {
   tagline: "A minimalist day planner. One list, everything edited in place, nothing to wait for.",
   favicon: "img/favicon.png",
 
-  url: process.env.SITE_URL ?? "https://nacx.github.io",
-  baseUrl: process.env.BASE_URL ?? "/dayplan/",
+  url: process.env.SITE_URL ?? "https://dayplan.nacx.dev",
+  baseUrl: process.env.BASE_URL ?? "/",
   organizationName: "nacx",
   projectName: "dayplan",
   trailingSlash: false,
@@ -48,7 +48,7 @@ const config: Config = {
       {
         docs: {
           sidebarPath: "./sidebars.ts",
-          editUrl: `${repo}/tree/mobile/website/`,
+          editUrl: `${repo}/tree/main/website/`,
           showLastUpdateTime: false,
         },
         blog: false,

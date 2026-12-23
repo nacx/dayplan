@@ -25,12 +25,12 @@ The swipe takes effect once you pass about a third of the row's width. At that p
 
 ## Long-press and drag
 
-Press and hold a row for a moment. The phone ticks and the row lifts: a small card with its title floats just above your finger, so your finger doesn't hide the target. A parent lifts with its subtasks, and the card says "+2 subtasks".
+Press and hold a row for a moment. The phone ticks and the row lifts: a small chip with its title floats just above your finger, so your finger doesn't hide the target, and the row itself dims. A parent lifts with its subtasks, and the chip says "+2 subtasks".
 
-Move your finger and Dayplan shows where the task will land:
+Move your finger and Dayplan opens a gap where the task will land:
 
-- An accent line with a dot marks the spot between two rows.
-- A tinted row with a **→ Subtask of …** pill means the task will become a subtask of that row.
+- A dashed gap opens between two rows, and the rows below it slide down to make room. It stays clear of your finger.
+- An indented gap labelled **→ Subtask of …** means the task will become the last subtask of the row above it.
 - In Week view, a highlighted day heading means the end of that day.
 - With the month grid open, the day cell under your finger lights up.
 
@@ -54,7 +54,7 @@ If the list changed while you were dragging (for example, through sync), the mov
 
 ## Make a subtask by dragging
 
-To nest a task under another, drag it just below the row you want as its parent, with your finger on the right half of the screen. When the row tints and the pill reads **→ Subtask of …**, let go. The task becomes the last subtask of that row.
+To nest a task under another, drag it just below the row you want as its parent, with your finger on the right half of the screen. When an indented gap opens under it, labelled **→ Subtask of …**, let go. The task becomes the last subtask of that row.
 
 To take a subtask out of its parent, drag it to a spot between top-level tasks, or use the TalkBack action **Move out of "…"**. Subtasks only go one level deep, so a subtask can't be a parent.
 

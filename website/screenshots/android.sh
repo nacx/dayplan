@@ -54,8 +54,10 @@ prepare() {
 	demo enter
 	demo clock -e hhmm 0941
 	demo battery -e level 100 -e plugged false
-	demo network -e wifi show -e level 4 -e mobile hide
+	demo network -e wifi show -e level 4 -e fully true -e mobile hide
 	demo notifications -e visible false
+	# No banners: the seed's reminders may already be due when the shots are taken.
+	sh settings put global heads_up_notifications_enabled 0
 	demo status -e volume hide -e bluetooth hide -e location hide -e alarm hide -e sync hide \
 		-e tty hide -e eri hide -e mute hide -e speakerphone hide -e managed_profile hide
 	mkdir -p "$OUT"
@@ -69,6 +71,7 @@ demo() {
 
 finish() {
 	demo exit
+	sh settings put global heads_up_notifications_enabled 1
 	sh am force-stop "$PKG"
 	# The README's framed phone, from the new Today shots.
 	make -C "$ROOT" e2e-deps >/dev/null
@@ -123,7 +126,17 @@ theme() {
 	sleep 1
 }
 
+# unnotify snoozes the app's notifications (a seeded reminder that is already due), so the status
+# bar shows no notification icon.
+unnotify() {
+	local key
+	for key in $(sh dumpsys notification --noredact | grep -o "key=0|$PKG|[^ :]*" | sed 's/^key=//' | sort -u); do
+		sh cmd notification snooze --for 3600000 "'$key'" >/dev/null || true
+	done
+}
+
 shoot() {
+	unnotify
 	sleep 0.8
 	"$ADB" exec-out screencap -p >"$OUT/$1.png"
 	log "$1.png"

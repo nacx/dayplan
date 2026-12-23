@@ -34,11 +34,11 @@ straight between them.
 
 ## Documentation
 
-The **[documentation](https://nacx.github.io/dayplan/)** covers installing Dayplan on the
-[Mac](https://nacx.github.io/dayplan/docs/getting-started/install-mac) and on
-[Android](https://nacx.github.io/dayplan/docs/getting-started/install-android), every feature, the
-[keyboard shortcuts](https://nacx.github.io/dayplan/docs/mac/keyboard-shortcuts) and
-[sync](https://nacx.github.io/dayplan/docs/sync/overview).
+The **[documentation](https://dayplan.nacx.dev/)** covers installing Dayplan on the
+[Mac](https://dayplan.nacx.dev/docs/getting-started/install-mac) and on
+[Android](https://dayplan.nacx.dev/docs/getting-started/install-android), every feature, the
+[keyboard shortcuts](https://dayplan.nacx.dev/docs/mac/keyboard-shortcuts) and
+[sync](https://dayplan.nacx.dev/docs/sync/overview).
 
 ## Contributing
 
