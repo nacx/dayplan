@@ -14,6 +14,7 @@ created: 2026-12-23
 updated: 2026-12-23
 mode: lean
 max_rounds: 5
+pr: https://github.com/nacx/dayplan/pull/94
 ---
 ## Log
 - 2026-12-23: worktree created at origin/main 62a2642 (target main)
@@ -36,3 +37,4 @@ max_rounds: 5
 - 2026-12-23 learn: promoted architecture (package rule, search, ADR 0046 page exception), conventions (offset tokens, setStatusNote do-not-imitate), abstractions (Search section), project learnings (device-test setups, reveal waits), global learnings (latest-wins tests), factory feedback
 - 2026-12-23 done: learn complete; full device suite at 66ec5d6 still running (PR question after it lands)
 - 2026-12-23 device suite: 245 tests, 3 failed outside search (ac22/ac18 calendar flaky under load, pass alone; ac23 fails on base 057fcc8 too: regression from #92 on main)
+- 2026-12-23 pr: https://github.com/nacx/dayplan/pull/94

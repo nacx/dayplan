@@ -11,3 +11,7 @@
 - [slice 2] PriorityCounter always renders (zeros included); priority-marker AC-12/AC-14 and priority-filter AC-9 assertions revised accordingly (design: always shown).
 - [slice 2] The views' counts are `optionCounts` (FilterCounts); the header snippet is `Snippet<[StatusCounts, FilterCounts]>`; App passes `options` to FilterStrip.
 - [slice 2] Real-app visual check deferred to the end of slice 3 (one launch for the mac track).
+- [slice 3] `matched` on mac is `filters.matches` only (not the `/` query): a row leaving `/` hides as before; only the priority/status filters get the leave grace.
+- [slice 3] `TaskFilters` drops the baseline on a selection change (`#changed`) as well as re-seeding on a new scope, so the old selection's matches never show for a frame.
+- [slice 3] `actions.touch(id)` restarts a running filter grace on any action (status/priority) — keeps the old "several presses keep it" behaviour; the diff itself never restarts.
+- [slice 3] App forgets added tasks when `shownSpan` (list day, or grid mode + period start) changes; CalendarGrid's `openLineIn` changes only the focused day, so a cell add keeps its added task.

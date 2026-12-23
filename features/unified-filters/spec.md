@@ -173,8 +173,10 @@ tasks take the active priority" rule.
 - **AC-10** Row that stops matching hides after a grace period
   Given the Needs follow-up filter is active and a Needs follow-up task is shown, When the user
   changes its status to In progress, Then the row stays visible with its new status for the
-  platform's completion grace (600 ms on mac, 2 s on Android) and then hides. When the user then undoes, Then it shows again as Needs follow-up. The
-  same holds for a priority change under a priority filter, on mac and on Android.
+  platform's completion grace (600 ms on mac, 2 s on Android) and then hides. When the user then
+  undoes it (on Android, where a status change has no undo: sets it back within the grace), Then
+  it shows again as Needs follow-up. The same holds for a priority change under a priority
+  filter, on mac and on Android.
 - **AC-11** Adding while filtered does not inherit
   Given the high and Blocked filters are active, When the user adds a task, Then it is created as
   To do with no priority, and it stays visible in the current day or period. When the user moves
