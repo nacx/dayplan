@@ -278,7 +278,6 @@ class SearchAcceptanceTest {
             throw AssertionError("$what: never reached; the state is ${state.value}", e)
         }
 
-    /** Waits for the results of [query] satisfying [ok]. */
     /** Waits until [core] has received a SearchTasks request for [q] among those after the first [from]. */
     private fun awaitRequested(core: SearchCore, q: String, from: Int, timeoutMs: Long = 10_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -288,6 +287,7 @@ class SearchAcceptanceTest {
         }
     }
 
+    /** Waits for the results of [query] satisfying [ok]. */
     private suspend fun SearchModel.results(query: String, ok: (SearchState.Results) -> Boolean = { true }): SearchState.Results =
         await("the results of \"$query\"") { it is SearchState.Results && it.query == query && ok(it) } as SearchState.Results
 
