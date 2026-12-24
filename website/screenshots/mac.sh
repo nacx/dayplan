@@ -173,6 +173,11 @@ scene_filter() {
 	type /
 	type "the r"
 }
+scene_filters() {
+	press "Filters" # show the filter strip
+	type 3          # high priority
+	press "Filter by Blocked"
+}
 scene_completed() { type h; }
 scene_week() {
 	type h # show the week's finished work too
@@ -196,6 +201,7 @@ SCENES=(
 	"repeat 784 720"
 	"link 784 720"
 	"filter 784 640"
+	"filters 784 640"
 	"completed 784 760"
 	"week 784 720"
 	"month 784 720"

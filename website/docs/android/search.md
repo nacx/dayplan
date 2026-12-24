@@ -7,6 +7,8 @@ Search finds any task by the words in its title or its notes: today's, last mont
 
 Search covers the screen with its field at the bottom, where the **New task** bar was, and the keyboard opens. As you type, the results follow. There is no search button to press.
 
+<Phone name="search" alt="Nine results for 'the r': today's open tasks first, then done tasks from earlier days under Done, the match highlighted, each with its day and priority" />
+
 ## What matches
 
 A task matches when its title or its notes contain what you typed, in any case: "dentist" finds "Call Dentist" and a task whose notes mention "the DENTIST". Spaces at the start and end are ignored. Subtasks and done tasks match too. The status note under a task's title doesn't.
