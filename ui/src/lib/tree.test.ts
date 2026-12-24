@@ -90,6 +90,12 @@ describe("rows", () => {
       ["P", "  S1", "  S2"],
     ],
     [
+      "the Done filter shows completed rows with show completed off",
+      [task("P"), task("S1", { parentId: "P", done: true }), task("D", { done: true })],
+      { showDone: true },
+      ["P", "  S1", "D"],
+    ],
+    [
       "every subtask done",
       [
         task("P"),

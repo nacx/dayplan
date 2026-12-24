@@ -26,20 +26,18 @@ describe("PriorityCounter", () => {
   const group = () => screen.queryByRole("group", { name: "Filter by priority" });
   const level = (l: string) => document.querySelector<HTMLElement>(`.level[data-priority="${l}"]`)!;
   const ZERO: PriorityCounts = { high: 0, medium: 0, low: 0, none: 0 };
-  const show = (
-    counts: Partial<PriorityCounts>,
-    active: Priority | null = null,
-    ontoggle = vi.fn(),
-  ) => render(PriorityCounter, { counts: { ...ZERO, ...counts }, active, ontoggle });
+  const show = (counts: Partial<PriorityCounts>, active: Priority[] = [], ontoggle = vi.fn()) =>
+    render(PriorityCounter, { counts: { ...ZERO, ...counts }, active: new Set(active), ontoggle });
 
-  it("renders nothing when every level is 0 and no level is active", () => {
+  // unified-filters: the counter always shows in the filter strip, zeros included.
+  it("renders when every level is 0 and no level is active", () => {
     show({});
-    expect(group()).toBeNull();
+    expect(group()).not.toBeNull();
   });
 
   // priority-filter AC-9: the counter stays while filtering, even when every count is 0.
   it("renders with every level 0 while a level is active", () => {
-    show({}, Priority.HIGH);
+    show({}, [Priority.HIGH]);
     expect(group()).not.toBeNull();
   });
 
@@ -69,22 +67,27 @@ describe("PriorityCounter", () => {
   });
 
   it.each([
-    [null, [false, false, false, false]],
-    [Priority.HIGH, [true, false, false, false]],
-    [Priority.LOW, [false, false, true, false]],
-    [Priority.UNSPECIFIED, [false, false, false, true]],
-  ])("with %s active, presses only that level", (active, want) => {
+    [[], [false, false, false, false]],
+    [[Priority.HIGH], [true, false, false, false]],
+    [[Priority.LOW], [false, false, true, false]],
+    [[Priority.UNSPECIFIED], [false, false, false, true]],
+    // unified-filters: multi-select presses every active level.
+    [
+      [Priority.HIGH, Priority.UNSPECIFIED],
+      [true, false, false, true],
+    ],
+  ])("with %j active, presses exactly those levels", (active, want) => {
     show({ high: 1 }, active);
     const pressed = within(group()!)
       .getAllByRole("button")
       .map((b) => b.getAttribute("aria-pressed") === "true");
     expect(pressed).toEqual(want);
-    expect(group()!.classList.contains("active")).toBe(active !== null);
+    expect(group()!.classList.contains("active")).toBe(active.length > 0);
   });
 
   it("toggles the clicked level", async () => {
     const ontoggle = vi.fn();
-    show({ high: 1, none: 1 }, Priority.HIGH, ontoggle);
+    show({ high: 1, none: 1 }, [Priority.HIGH], ontoggle);
     await fireEvent.click(level("high"));
     await fireEvent.click(level("none"));
     expect(ontoggle.mock.calls).toEqual([[Priority.HIGH], [Priority.UNSPECIFIED]]);

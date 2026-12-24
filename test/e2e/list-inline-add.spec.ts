@@ -42,6 +42,7 @@ import {
   THU,
   FRI,
   WED,
+  showFilters,
 } from "./calendar";
 import {
   answers,
@@ -524,12 +525,15 @@ test("AC-9: the text filter blocks the click", async ({ page }) => {
   await expect(listRows(page)).toHaveCount(0);
 });
 
-// AC-10: with the medium filter on, a click below the rows and "N", Enter gives N medium, and it
-// stays in the filtered list.
-test("AC-10: with the priority filter on, the task takes its level", async ({ page }) => {
+// AC-10, revised by unified-filters (AC-11 there): with the medium filter on, a click below the
+// rows and "N", Enter gives N with no priority, and it stays in the filtered list.
+test("AC-10: with the priority filter on, the task stays shown without the level", async ({
+  page,
+}) => {
   await seedWith(page, "Review the PR", "medium", TUE);
   await seedWith(page, "Pay the rent", "high", TUE);
   await open(page);
+  await showFilters(page);
   await page.keyboard.press("2");
   await expect(counterLevel(page, "medium")).toHaveAttribute("aria-pressed", "true");
   await expectTitles(listRows(page), ["Review the PR"]);
@@ -544,8 +548,8 @@ test("AC-10: with the priority filter on, the task takes its level", async ({ pa
   await expectTitles(tasks(page), ["Review the PR", "N"]);
   await expect(
     listRow(page, "N").getByRole("button", { name: /^Priority: / }),
-  ).toHaveAccessibleName("Priority: medium");
-  await expect.poll(async () => (await coreTask(page, "N")).priority).toBe("PRIORITY_MEDIUM");
+  ).toHaveAccessibleName("Priority: none");
+  await expect.poll(async () => (await coreTask(page, "N")).priority).toBeUndefined();
   await page.clock.runFor(2000); // well past any grace period: it stays
   await expectTitles(tasks(page), ["Review the PR", "N"]);
   await expect(counterLevel(page, "medium")).toHaveAttribute("aria-pressed", "true");

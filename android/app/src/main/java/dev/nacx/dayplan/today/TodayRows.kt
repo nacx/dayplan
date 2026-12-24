@@ -27,9 +27,12 @@ import dev.nacx.dayplan.proto.dayplan.v1.Priority as ProtoPriority
  * The rows of [view] (pending edits already predicted on it): top-level tasks in the core's order,
  * each followed by its subtasks unless it is collapsed, completed ones only when [showCompleted]
  * or while in [keep] (a completion's grace period). [reveal], a chosen search result
- * (mobile-search AC-13), shows whatever these would hide: done, or a subtask under a collapsed
- * parent, which then shows expanded with that one subtask under it. Its rows are never cached, so
- * no cached row carries a reveal. Presentation only: every rule comes from the view (ADR 0028).
+ * (mobile-search AC-13), shows whatever these would hide: done, filtered out, or a subtask under a
+ * collapsed parent, which then shows expanded with that one subtask under it. Its rows are never
+ * cached, so no cached row carries a reveal. [filters] (unified-filters) shows only the matching
+ * tasks, plus those in [filterKeep] (their filter grace), [pending] (left the filters, grace not
+ * started yet) and [added] (added while filtered). Presentation only: every rule comes from the view
+ * (ADR 0028, 0047).
  */
 fun rows(
     view: WatchDayResponse,
@@ -39,35 +42,55 @@ fun rows(
     zone: ZoneId,
     cache: RowCache? = null,
     reveal: String? = null,
+    filters: TaskFilters = TaskFilters(),
+    filterKeep: Set<String> = emptySet(),
+    pending: Set<String> = emptySet(),
+    added: Set<String> = emptySet(),
 ): List<RowUi> {
     val today = view.day.toLocalDate()
     val cadences = view.seriesList.associate { it.id to cadenceText(it.recurrence) }
     val out = ArrayList<RowUi>(view.tasksCount)
+    val shownDone = showCompleted || filters.showsDone
+    val visible = { t: DayTask -> shownDone || !t.isDone() || t.task.id in keep }
+    val hit = { t: DayTask ->
+        filters.matches(t) || t.task.id in filterKeep || t.task.id in pending || t.task.id in added
+    }
+    val build = { t: DayTask, depth: Int, progress: Progress?, cadence: String? ->
+        cache?.get(t) ?: row(t, depth, progress, cadence, today, now, zone).also { cache?.put(t, it) }
+    }
     for (t in view.tasksList) {
         val holds = reveal != null && t.subtasksList.any { it.task.id == reveal }
         val touched = holds || t.task.id == reveal
-        if (!showCompleted && t.isDone() && t.task.id !in keep && !touched) continue
+        if (!visible(t) && !touched) continue
         val expanded = !t.task.collapsed
         val progress = if (t.subtasksCount > 0) {
             Progress(t.subtasksList.count { it.isDone() }, t.subtasksCount, expanded || holds)
         } else {
             null
         }
-        out += if (touched) {
-            row(t, 0, progress, cadences[t.task.seriesId], today, now, zone)
-        } else {
-            cache?.get(t) ?: row(t, 0, progress, cadences[t.task.seriesId], today, now, zone).also { cache?.put(t, it) }
-        }
-        if (!expanded && !holds) continue
-        for (c in t.subtasksList) {
-            val revealedSub = c.task.id == reveal
-            when {
-                revealedSub -> out += row(c, 1, null, null, today, now, zone)
-                // Under a collapsed parent, only the revealed subtask shows.
-                !expanded -> Unit
-                showCompleted || !c.isDone() || c.task.id in keep -> out += cache?.get(c) ?: row(c, 1, null, null, today, now, zone).also { cache?.put(c, it) }
+        // A revealed row (or a parent holding one) is built afresh, never from the cache.
+        val parentRow = { if (touched) row(t, 0, progress, cadences[t.task.seriesId], today, now, zone) else build(t, 0, progress, cadences[t.task.seriesId]) }
+        val subRow = { c: DayTask -> if (c.task.id == reveal) row(c, 1, null, null, today, now, zone) else build(c, 1, null, null) }
+        if (hit(t) || touched) {
+            out += parentRow()
+            if (!expanded && !holds) continue
+            for (c in t.subtasksList) {
+                when {
+                    c.task.id == reveal -> out += subRow(c)
+                    // Under a collapsed parent, only the revealed subtask shows.
+                    !expanded -> Unit
+                    visible(c) -> out += subRow(c)
+                }
             }
+            continue
         }
+        // A parent that doesn't match, shown dimmed for its matching subtasks only (even collapsed);
+        // the flag is set on a copy, never in the cache.
+        if (!filters.active) continue
+        val hits = t.subtasksList.filter { visible(it) && hit(it) }
+        if (hits.isEmpty()) continue
+        out += build(t, 0, progress, cadences[t.task.seriesId]).copy(context = true)
+        for (c in hits) out += build(c, 1, null, null)
     }
     return out
 }

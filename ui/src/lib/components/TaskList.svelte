@@ -55,7 +55,7 @@
 
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
-  import { Priority, type Task } from "../../gen/dayplan/v1/planner_pb";
+  import type { Task } from "../../gen/dayplan/v1/planner_pb";
   import { rowActions } from "../actions";
   import { dayKey, fromDayKey, toPbDate } from "../day";
   import { monitorTasks, type DragData, type DropTarget } from "../dnd";
@@ -63,10 +63,10 @@
   import { isTextField } from "../keys";
   import { Linking } from "../linking.svelte";
   import { dragDrop, keyboardDrop, planMove, type DayTasks, type Drop } from "../order";
-  import { priorityCounts, type PriorityCounts } from "../priority";
+  import { filterCounts, type FilterCounts } from "../filter-rules";
   import type { Filter } from "../filter.svelte";
   import type { Grace } from "../grace.svelte";
-  import type { PriorityFilter } from "../priority-filter.svelte";
+  import type { TaskFilters } from "../task-filters.svelte";
   import type { Pager } from "../pager.svelte";
   import { FIRST_ROWS, Reveal } from "../reveal.svelte";
   import type { ShellBridge } from "../shell";
@@ -102,8 +102,7 @@
     dayName,
     grace,
     filter,
-    prio,
-    prioGrace,
+    filters,
     shell,
     header,
   }: {
@@ -122,46 +121,73 @@
     grace: Grace;
     /** The bar's `/` filter, shared by every view. */
     filter: Filter;
-    /** The counter's priority filter, shared by every view. */
-    prio: PriorityFilter;
-    /** The re-prioritise grace periods of the priority filter, shared by every view. */
-    prioGrace: Grace;
+    /** The priority and status filters (with their grace), shared by every view. */
+    filters: TaskFilters;
     /** The desktop shell: the reminder picker asks it whether notifications are on. */
     shell: ShellBridge;
     /**
      * The day's header, shown below the bar; given the day's tasks by status (completed ones
      * included, whatever show completed is), and the open tasks shown per priority.
      */
-    header: Snippet<[StatusCounts, PriorityCounts]>;
+    header: Snippet<[StatusCounts, FilterCounts]>;
   } = $props();
 
   /** The day shown. */
   const day = $derived(view.focused);
-  /** The day's top-level tasks as shown without a filter: the priority counter counts them. */
-  const all = $derived(store.forDay(day, grace.leaving, today));
   /**
    * The day's top-level tasks by status, without a filter and with completed ones whatever show
    * completed is: the header counts them.
    */
   const counts = $derived(statusCounts(store.dayOrder(day, today)));
+  /** Whether an unfinished prerequisite blocks a task (the Blocked status filter reads it). */
+  const blocked = (t: Task) => store.blocked(t.id);
   /**
-   * Whether a task passes the priority filter: its level, or leaving it in its re-prioritise grace.
+   * Whether a task passes the priority and status filters, or is kept by their grace (it stopped
+   * matching a moment ago) or was added while filtered.
    */
-  const prioHit = (t: Task) => prio.matches(t, prioGrace.leaving);
+  const prioHit = (t: Task) => filters.shows(t, blocked);
+  /** The day's tasks, subtasks included, whatever is shown: the filters' match diff reads them. */
+  const dayAll = $derived(
+    store.dayOrder(day, today).flatMap((t) => [t, ...store.childrenOf(t.id)]),
+  );
+  const presentIds = $derived(new Set(dayAll.map((t) => t.id)));
+  const matchedIds = $derived(
+    new Set(dayAll.filter((t) => filters.matches(t, blocked)).map((t) => t.id)),
+  );
+  // The match diff, before the DOM updates: a row that stops matching (by any route: an edit, a
+  // cascade, a sync) keeps its node and gets the filter grace; it is declared above the rows that
+  // read it, so the first render after the change already keeps the row.
+  $effect.pre(() => {
+    filters.track(
+      `list|${dayKey(toPbDate(day))}|${filters.selectionKey}`,
+      presentIds,
+      matchedIds,
+      hideFiltered,
+    );
+  });
   /**
    * The visible rows: each top-level task followed by its visible subtasks, filtered by `/` and
    * by priority.
    */
   const rows = $derived(
-    store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, prioHit),
+    store.rows(
+      toPbDate(day),
+      grace.leaving,
+      toPbDate(today),
+      filter.query,
+      prioHit,
+      filters.showsDone,
+    ),
   );
   const tasks = $derived(rows.map((r) => r.task));
   /**
-   * The open top-level tasks per priority after the `/` filter, for the header's counter, like
-   * the open count: no subtasks, nor a parent shown only as context for its matches. The priority
-   * filter doesn't apply, so each level counts what selecting it would show.
+   * Each filter option's count over the day's top-level tasks after the `/` filter, completed ones
+   * included (Done counts them): no subtasks, nor a parent shown only as context. Each dimension
+   * applies only the other's selection, so an option counts what selecting it would add.
    */
-  const priorities = $derived(priorityCounts(all.filter(filter.matches)));
+  const optionCounts = $derived(
+    filterCounts(store.dayOrder(day, today).filter(filter.matches), filters, blocked),
+  );
   /** Whether a shown task matches both filters (a context row, or a match's subtask, doesn't). */
   const hit = (t: Task) => matches(t, filter.query) && prioHit(t);
   /** How many shown tasks the filters matched (not their context, nor a match's subtasks). */
@@ -182,7 +208,14 @@
   const peekRows = $derived(
     peekDay
       ? store
-          .rows(toPbDate(peekDay), grace.leaving, toPbDate(today), filter.query, prioHit)
+          .rows(
+            toPbDate(peekDay),
+            grace.leaving,
+            toPbDate(today),
+            filter.query,
+            prioHit,
+            filters.showsDone,
+          )
           .slice(0, FIRST_ROWS)
       : [],
   );
@@ -372,18 +405,33 @@
   function hide(id: string) {
     const keep = new Set(grace.leaving);
     keep.delete(id);
-    moveOff(() => store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit));
+    moveOff(() =>
+      store.rows(toPbDate(day), keep, toPbDate(today), filter.query, prioHit, filters.showsDone),
+    );
   }
 
   /**
-   * A row's re-prioritise grace ends (the priority filter): like hide, with the row out of
-   * prioGrace's keep only. prioGrace.leaving is never forDay's keep, which un-hides done tasks.
+   * A row's filter grace ends (it stopped matching the priority or status filter): if it still
+   * doesn't show (matching again, or added while filtered, keeps it), the selection moves off it,
+   * as hide does. The filter grace is never forDay's keep, which un-hides done tasks.
    */
-  function hidePrio(id: string) {
-    const keep = new Set(prioGrace.leaving);
+  function hideFiltered(id: string) {
+    const task = store.tasks.get(id);
+    if (task && (filters.matches(task, blocked) || filters.wasAdded(id))) return;
+    const keep = new Set(filters.grace.leaving);
     keep.delete(id);
-    const also = (t: Task) => prio.matches(t, keep);
-    moveOff(() => store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, also));
+    const also = (t: Task) =>
+      filters.matches(t, blocked) || keep.has(t.id) || filters.wasAdded(t.id);
+    moveOff(() =>
+      store.rows(
+        toPbDate(day),
+        grace.leaving,
+        toPbDate(today),
+        filter.query,
+        also,
+        filters.showsDone,
+      ),
+    );
   }
 
   /**
@@ -413,7 +461,7 @@
   }
 
   const actions = $derived(
-    rowActions(store, grace, hide, { filter: prio, grace: prioGrace, onhide: hidePrio }),
+    rowActions(store, grace, hide, { filters, blocked, onhide: hideFiltered }),
   );
 
   /** A day's full order, for planMove: another day's block shows only part of it. */
@@ -571,8 +619,15 @@
     if (!filter.matches(task)) filter.clear();
     // The priority filter clears only when it hides the row: a subtask shown under a matching
     // parent keeps it (AC-18).
-    const rows = store.rows(toPbDate(day), grace.leaving, toPbDate(today), filter.query, prioHit);
-    if (!rows.some((r) => r.task.id === id)) prio.clear();
+    const rows = store.rows(
+      toPbDate(day),
+      grace.leaving,
+      toPbDate(today),
+      filter.query,
+      prioHit,
+      filters.showsDone,
+    );
+    if (!rows.some((r) => r.task.id === id)) filters.clear();
     const active = document.activeElement;
     if (isTextField(active)) (active as HTMLElement).blur();
     view.selectedId = id;
@@ -754,11 +809,15 @@
 
   /**
    * Adds a task to the day, after task `after` (else at the end), as a subtask of `parent` if
-   * given; returns its ID, if added.
+   * given; returns its ID, if added. It never takes the filters' values: added while filtered, it
+   * stays shown until the day changes or the filters do.
    */
   function add(title: string, after?: string, parent?: string): string | undefined {
     const trimmed = title.trim();
-    if (trimmed) return store.add(trimmed, day, after, parent, prio.level ?? Priority.UNSPECIFIED);
+    if (!trimmed) return;
+    const id = store.add(trimmed, day, after, parent);
+    filters.noteAdded(id);
+    return id;
   }
 
   /**
@@ -975,10 +1034,10 @@
         }
         // Leaving the rows (or nothing at all) goes back to the bar, ready to type. The filters
         // stay while a row is selected, so Esc from a match returns to the filter; with no row
-        // selected Esc clears both the `/` and the priority filter.
+        // selected Esc clears the `/`, priority and status filters.
         if (selected < 0) {
           filter.clear();
-          prio.clear();
+          filters.clear();
         }
         focusNew();
         break;
@@ -1009,10 +1068,10 @@
     closeBelow();
   }}
   onleave={(to) => select(to === "first" ? firstMatch() : tasks.length - 1)}
-  onclear={() => prio.clear()}
+  onclear={() => filters.clear()}
 />
 
-{@render header(counts, priorities)}
+{@render header(counts, optionCounts)}
 
 <!--
   The live page scrolls in its region and holds the selection, the edit, the open notes, the drop
@@ -1043,8 +1102,8 @@
 <!-- An empty day's message, `name` the day as in a sentence ("today", "Fri, Dec 4"). -->
 {#snippet empty(name: string)}
   <p class="empty">
-    {#if filter.filtering || prio.level !== null}No matches.{:else if name === "today"}Nothing here
-      yet. Type above to add your first task.{:else}Nothing planned for {name}.{/if}
+    {#if filter.filtering || filters.active}No matches.{:else if name === "today"}Nothing here yet.
+      Type above to add your first task.{:else}Nothing planned for {name}.{/if}
   </p>
 {/snippet}
 

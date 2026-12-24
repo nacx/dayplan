@@ -1241,7 +1241,8 @@
     flex: none;
     cursor: default;
   }
-  /* StatusMenu's item checks copy these looks (keyed on data-status): change both together. */
+  /* StatusCheck.svelte (the picker's and the status filter's checks) copies these looks (keyed on
+     data-status): change both together. */
   .check {
     display: grid;
     place-items: center;

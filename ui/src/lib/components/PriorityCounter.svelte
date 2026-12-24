@@ -17,9 +17,9 @@
 <!--
   The header's per-priority counter, and the priority filter's control (spec priority-filter): the
   open tasks the view shows, high, medium, low and none, as dots with numbers. All four levels show
-  (0 included) so they keep their places; nothing shows when all are 0, unless a level is active.
-  Each level is a button that selects its level, or clears it when it is the active one; the
-  active level is a quiet pill and the others fade.
+  (0 included) so they keep their places; it always shows, in the filter strip (unified-filters).
+  Each level is a button that toggles its level in or out of the filter (multi-select,
+  unified-filters); the active levels are quiet pills and the others fade.
 -->
 <script lang="ts">
   import { Priority } from "../../gen/dayplan/v1/planner_pb";
@@ -31,9 +31,9 @@
     ontoggle,
   }: {
     counts: PriorityCounts;
-    /** The active level, null when the filter is off. */
-    active: Priority | null;
-    /** A level was clicked (or activated from the keyboard). */
+    /** The active levels; empty when the filter is off. */
+    active: ReadonlySet<Priority>;
+    /** A level was clicked (or activated from the keyboard): toggle it. */
     ontoggle: (p: Priority) => void;
   } = $props();
 
@@ -43,7 +43,6 @@
     { level: "low", priority: Priority.LOW, label: "low", title: "Low", key: "1" },
     { level: "none", priority: Priority.UNSPECIFIED, label: "no", title: "No", key: "0" },
   ] as const;
-  const total = $derived(counts.high + counts.medium + counts.low + counts.none);
 
   /** "Filter by high priority: 2 open tasks", singular for 1. */
   function name(l: (typeof LEVELS)[number]): string {
@@ -52,40 +51,36 @@
   }
 </script>
 
-{#if total > 0 || active !== null}
-  <span
-    class="priorities"
-    class:active={active !== null}
-    role="group"
-    aria-label="Filter by priority"
-  >
-    {#each LEVELS as l (l.level)}
-      <button
-        type="button"
-        class="level"
-        data-priority={l.level}
-        aria-pressed={active === l.priority}
-        aria-label={name(l)}
-        title={`${l.title} priority (${l.key})`}
-        onclick={() => ontoggle(l.priority)}
-      >
-        <!-- None is the rows' empty ring: a stroke inside the same 7px as the dots. -->
-        <svg viewBox="0 0 8 8" aria-hidden="true">
-          <circle cx="4" cy="4" r={l.level === "none" ? 2.75 : 3.5} />
-        </svg>
-        {counts[l.level]}
-      </button>
-    {/each}
-  </span>
-{/if}
+<span
+  class="priorities"
+  class:active={active.size > 0}
+  role="group"
+  aria-label="Filter by priority"
+>
+  {#each LEVELS as l (l.level)}
+    <button
+      type="button"
+      class="level"
+      data-priority={l.level}
+      aria-pressed={active.has(l.priority)}
+      aria-label={name(l)}
+      title={`${l.title} priority (${l.key})`}
+      onclick={() => ontoggle(l.priority)}
+    >
+      <!-- None is the rows' empty ring: a stroke inside the same 7px as the dots. -->
+      <svg viewBox="0 0 8 8" aria-hidden="true">
+        <circle cx="4" cy="4" r={l.level === "none" ? 2.75 : 3.5} />
+      </svg>
+      {counts[l.level]}
+    </button>
+  {/each}
+</span>
 
 <style>
-  /* Pulled back by a level's padding, so the first dot stays where the display-only one was. */
   .priorities {
     display: inline-flex;
     align-items: center;
     gap: 1px;
-    margin-left: -5px;
     font-size: var(--text-sm);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;

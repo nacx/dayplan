@@ -16,7 +16,7 @@
 
 # 28. Android shell: the Go core on the phone behind an in-process Connect transport
 
-**Status:** accepted (2026-12-18); extends [0001](0001-wails-as-shell.md),
+**Status:** accepted (2026-12-18); refined by [0047](0047-unified-task-filters.md) through 0039 (in-memory presentation filters in Kotlin); extends [0001](0001-wails-as-shell.md),
 [0003](0003-headless-core-and-seams.md) and [0004](0004-protobuf-connect-api.md); amended by
 [0038](0038-android-composition-and-build.md): the bridge also wires the sync client and serves the
 sync control, logs through a `LogSink`, its imports are narrower than main's, and the app is

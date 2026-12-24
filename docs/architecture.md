@@ -61,9 +61,17 @@ seams import runtime types only.
 
 `App.svelte` owns the view-wide state and mounts one view, list or grid, over it
 ([ADR 0020](adr/0020-calendar-views.md)): the `ViewState`, the `/` text `Filter`, the
-completion `Grace`, and the priority filter's `PriorityFilter` with its own re-prioritise `Grace`
-(`prioGrace`). So both filters survive day steps and view switches, and every view applies them in
-the same order: show completed and grace, then `/`, then the counter's counts, then the priority.
+completion `Grace`, and the priority and status filters' `TaskFilters` (multi-select, with its own
+filter `Grace`, [ADR 0047](adr/0047-unified-task-filters.md)). So the filters survive day steps and
+view switches, and every view applies them in the same order: show completed and grace (or a
+selected Done), then `/`, then the filter strip's counts (`filterCounts`), then the priority and
+status filters (`filter-rules.ts`). Each view diffs the matching ids in `$effect.pre`
+(`TaskFilters.track`), so a row that stops matching by any route keeps its node for the filter
+grace.
+
+The Android app's Today view model holds the same filters in memory (`today/Filters.kt`) and
+applies them to the views it reads, as presentation ([ADR 0047](adr/0047-unified-task-filters.md),
+refining 0039); both rule copies read `test/fixtures/filters.json`.
 
 ## Seams
 

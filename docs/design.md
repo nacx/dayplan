@@ -11,8 +11,8 @@ components use tokens, never raw values.
   need the width, so they use the whole window.
 - **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
   leading `/` filters the list in place. Below it, a small uppercase date header with the counts
-  ("5 open · 1 in progress · 2 done"), the open tasks per priority (high, medium, low and none,
-  as dots with numbers), then the rows. A click in the space below the rows opens the in-place
+  ("5 open · 1 in progress · 2 done", in progress shown even at 0) and a filter icon, then the
+  rows; the icon opens the filter strip (below) between the header and the rows. A click in the space below the rows opens the in-place
   new-task line at the end of the day, as a click on a week or month cell's empty area does (not
   while the `/` filter is on). Hovering that space, in every view, shows a faint "+ Add a task"
   where the line will open, the plus in the accent. A small round `?` in the window's bottom-right corner (or
@@ -21,11 +21,20 @@ components use tokens, never raw values.
   theme's glyph (half circle, sun or moon) opens the Appearance menu: System, Light or Dark, a tick
   on the current one, and System's row saying what macOS shows now. It takes the keys while open
   (↑↓, Enter, Esc), like the status menu. "N done" is the
-  show-completed toggle: a dotted underline at rest, the accent while completed tasks show. The
-  per-priority counter is also the priority filter: a click on a level (or its key, `3` `2` `1`
-  `0`) shows only that level's rows in every view, and a second one clears it. The active level
-  is a quiet `--surface-selected` pill and the others fade; the counts ignore it, so each tells
-  what selecting it would show.
+  show-completed toggle: a dotted underline at rest, the accent while completed tasks show.
+- **Filter strip** ([ADR 0047](adr/0047-unified-task-filters.md)). Hidden at every start; the
+  filter icon (a funnel) after "N done" shows and hides it, and while a filter is on the icon is the
+  accent with the number of chosen values, so filtering shows even with the strip hidden. The strip,
+  zeros included: the four priority dots, a hairline, then the seven statuses as their 13 px check
+  glyphs (To do … Blocked, Done), each with its count, and "Clear ✕" at the end (disabled while
+  nothing is chosen). A click (or `3` `2` `1` `0` for the priorities) toggles a value in or out:
+  both groups are multi-select, a task matching any chosen value of a group and every group. The
+  chosen values are quiet `--surface-selected` pills and, while a group has one, its others fade.
+  Each count says what choosing that value would add: a group's counts apply only the other
+  group. Blocked also matches a task an unfinished prerequisite blocks; Done shows completed tasks
+  whatever show completed is. A row that stops matching stays for the grace period, then hides; a
+  task added while filtered takes no filter value and stays shown until the day or period
+  changes.
 - **Color.** Graphite neutrals, one orange accent, light and dark themes. The theme follows macOS
   (System, the default) or is forced from the Appearance menu; it applies at once to the content
   and the native window (backdrop, title bar, traffic lights), is remembered, and choosing System
@@ -108,7 +117,7 @@ name the key ("List view (L)"). In a grid, the header shows the period instead o
 week's range ("Nov 30 – Dec 6, 2026") or, in the month, its title at 22 px / 600 with a muted
 year. ‹ › step a whole week or month, and "Today" comes back to it. Every view shows the same
 counts, over its day or period: the top-level tasks open, in progress and done (completed ones
-counted whatever show completed is, the filter ignored).
+counted whatever show completed is, the filters ignored).
 
 - **Swipe paging.** A two-finger horizontal swipe turns one page (a day, a week or a month),
   however long or fast it is. The page follows the fingers, with its neighbour beside it, and
@@ -248,7 +257,7 @@ Everywhere, outside a text field:
 | `t`                         | Back to today                                              |
 | `h`                         | Show or hide completed tasks                               |
 | `?`                         | Show or hide the keyboard shortcuts                        |
-| `3` / `2` / `1` / `0`       | Filter by high / medium / low / no priority (again clears) |
+| `3` / `2` / `1` / `0`       | Toggle the high / medium / low / no priority filter (multi-select) |
 | ⌘Z / ⌘⇧Z                    | Undo / redo                                                |
 
 In the week and month grids, the row keys act on the focused day's cell, as the list's act on its
@@ -272,7 +281,7 @@ rows (the list has a few more, below):
 | `Shift+R`             | Repeat the task: open the repeat popover (top-level tasks)                                                        |
 | ⌘⌫                    | Delete the task                                                                                                   |
 | `/`                   | Filter, across every view                                                                                         |
-| `Esc`                 | Close the keyboard shortcuts if they show (and nothing else), else collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar; with no row selected, also clear the `/` and priority filters (as Esc in the bar does, unless it holds a new task's text) |
+| `Esc`                 | Close the keyboard shortcuts if they show (and nothing else), else collapse the expanded week, else close the notes (from editing: back to the rendered notes), else back to the bar; with no row selected, also clear the `/`, priority and status filters (as Esc in the bar does, unless it holds a new task's text) |
 
 The list also has:
 
@@ -303,6 +312,15 @@ Material's stock parts so it reads as an Android app:
   an optional note line, pre-filled), a segmented None / Low / Medium / High priority for top-level
   tasks, and a red Delete row at the end. A choice closes it; back, a tap outside or a swipe down
   closes it with nothing changed.
+- **Filters** ([ADR 0047](adr/0047-unified-task-filters.md)). The count line ends with a filter
+  button (a funnel; while a filter is on, the accent and the number of chosen values in a small
+  filled circle beside the funnel). It opens a
+  bottom sheet: Show completed (a switch with the done count), then the priorities and the
+  statuses (Done included) as chips with their counts, multi-select as on the desktop, and Clear.
+  Choices apply at once; back, a swipe down or a tap outside closes it. While a filter is on,
+  summary chips under the count line name each chosen value, and a tap on one drops it. A row that
+  stops matching stays 2 s, as a ticked one does; a day the filters leave empty reads "No matching
+  tasks". "N done" in the count line is plain text.
 - **Snackbar.** Material's dark bar, above the entry bar, for deletes only ("Deleted “X” and 2
   subtasks", Undo, 8 s, ended by the next edit or leaving the app) and for failures ("Couldn't
   save: …", "Can't undo: changed on another device"). With TalkBack on, a notice stays until it is

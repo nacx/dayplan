@@ -122,14 +122,17 @@ class TodayA11yTest {
                 .filter { n -> Regex("\\d+ open").containsMatchIn(n.spoken()) && Regex("\\d+ in progress").containsMatchIn(n.spoken()) }
             assertEquals("polite live regions holding the counts (\"${compose.screenText()}\")", 1, live.size)
 
-            val toggle = compose.onAllNodes(hasToggleState).fetchSemanticsNodes().filter { Regex("\\d+ done").containsMatchIn(it.spoken()) }
-            assertEquals("toggles holding the done count", 1, toggle.size)
-            assertEquals("the done toggle's state", ToggleableState.Off, toggle.single().config[SemanticsProperties.ToggleableState])
+            // Show completed is a switch in the filter sheet (unified-filters), named and stateful.
+            compose.openFilterSheet()
+            val toggle = compose.onAllNodes(doneToggle).fetchSemanticsNodes()
+            assertEquals("show completed switches", 1, toggle.size)
+            assertTrue("the switch isn't named: \"${toggle.single().spoken()}\"", toggle.single().spoken().contains("show completed"))
+            assertEquals("the switch's state", ToggleableState.Off, toggle.single().config[SemanticsProperties.ToggleableState])
             compose.onNode(doneToggle).performClick()
-            compose.waitFor("the done toggle on") {
-                compose.onAllNodes(hasToggleState).fetchSemanticsNodes()
-                    .any { Regex("\\d+ done").containsMatchIn(it.spoken()) && it.config[SemanticsProperties.ToggleableState] == ToggleableState.On }
+            compose.waitFor("the switch on") {
+                compose.onAllNodes(doneToggle).fetchSemanticsNodes().any { it.config[SemanticsProperties.ToggleableState] == ToggleableState.On }
             }
+            compose.closeFilterSheet()
         }
     }
 

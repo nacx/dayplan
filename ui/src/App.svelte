@@ -15,19 +15,20 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { Browser, Events, Window } from "@wailsio/runtime";
   import { createPlannerClient } from "./lib/api/client";
   import { createSyncClient } from "./lib/api/sync";
-  import { addDays, monthParts } from "./lib/day";
+  import { addDays, dayKey, monthParts, toPbDate } from "./lib/day";
   import { Filter } from "./lib/filter.svelte";
   import { Grace } from "./lib/grace.svelte";
-  import { PriorityFilter } from "./lib/priority-filter.svelte";
+  import { TaskFilters } from "./lib/task-filters.svelte";
   import { isTextField } from "./lib/keys";
   import { setOpener } from "./lib/openurl";
   import { Pager } from "./lib/pager.svelte";
   import type { StatusCounts } from "./lib/phase";
-  import { PRIORITY_KEYS, type PriorityCounts } from "./lib/priority";
+  import { PRIORITY_KEYS } from "./lib/priority";
+  import type { FilterCounts } from "./lib/filter-rules";
   import { TaskStore } from "./lib/stores/tasks.svelte";
   import { Minute } from "./lib/minute.svelte";
   import { SyncState } from "./lib/sync.svelte";
@@ -42,7 +43,7 @@
   import { REGION } from "./lib/components/ScrollRegion.svelte";
   import TaskList from "./lib/components/TaskList.svelte";
   import ViewTabs from "./lib/components/ViewTabs.svelte";
-  import PriorityCounter from "./lib/components/PriorityCounter.svelte";
+  import FilterStrip from "./lib/components/FilterStrip.svelte";
   import Notice from "./lib/components/Notice.svelte";
   import ErrorPanel from "./lib/components/ErrorPanel.svelte";
   import ShortcutHelp from "./lib/components/ShortcutHelp.svelte";
@@ -64,10 +65,12 @@
   // switch of view.
   const grace = new Grace();
   const filter = new Filter();
-  // The counter's priority filter, with its own grace periods: a row re-prioritised out of the
-  // active level stays a moment. A level change ends them.
-  const prioGrace = new Grace();
-  const prio = new PriorityFilter(() => prioGrace.clear());
+  // The priority and status filters, with their own grace periods: a row that stops matching
+  // stays a moment. A selection change ends them.
+  const filters = new TaskFilters(new Grace());
+  // The filter strip under the header: hidden at start (in memory), shown by the filter icon.
+  let stripOpen = $state(false);
+  const filterCount = $derived(filters.priorities.size + filters.statuses.size);
   // The desktop shell's events (a notification click, the notification permission), behind a
   // seam the views get.
   const shell = wailsShell(Events);
@@ -88,6 +91,15 @@
   const day = $derived(view.focused);
   const offset = $derived(view.offset);
   const grid = $derived(view.mode !== "list");
+  // What a task added while filtered stays shown for: the list's day, or the grid's period. When it
+  // changes, the filters forget the tasks added under it.
+  const shownSpan = $derived(
+    grid ? `${view.mode}|${dayKey(toPbDate(view.period.days[0]))}` : dayKey(toPbDate(day)),
+  );
+  $effect(() => {
+    void shownSpan;
+    untrack(() => filters.forgetAdded());
+  });
   const short = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString(undefined, o);
   /** The list's header: "Tue, Dec 1", with "Yesterday" or "Tomorrow" in place of the weekday. */
   const heading = $derived(
@@ -173,7 +185,7 @@
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "h") store.showCompleted = !store.showCompleted;
-    else if (Object.hasOwn(PRIORITY_KEYS, e.key)) prio.toggle(PRIORITY_KEYS[e.key]);
+    else if (Object.hasOwn(PRIORITY_KEYS, e.key)) filters.togglePriority(PRIORITY_KEYS[e.key]);
     else if (e.key === "ArrowLeft" && !e.shiftKey) pager.go(-1);
     else if (e.key === "ArrowRight" && !e.shiftKey) pager.go(1);
     else if (e.key === "t") view.home();
@@ -217,7 +229,7 @@
       sync.stop();
       store.stop();
       grace.dispose();
-      prioGrace.dispose();
+      filters.grace.dispose();
       theme.destroy();
     };
   });
@@ -237,14 +249,13 @@
         {pager}
         {grace}
         {filter}
-        {prio}
-        {prioGrace}
+        {filters}
         {shell}
         today={today.date}
         now={minute.date}
       >
-        {#snippet header(counts: StatusCounts, priorities: PriorityCounts)}
-          {@render head(counts, priorities)}
+        {#snippet header(counts: StatusCounts, options: FilterCounts)}
+          {@render head(counts, options)}
         {/snippet}
       </CalendarGrid>
     {:else}
@@ -257,12 +268,11 @@
         dayName={dayName(day, offset)}
         {grace}
         {filter}
-        {prio}
-        {prioGrace}
+        {filters}
         {shell}
       >
-        {#snippet header(counts: StatusCounts, priorities: PriorityCounts)}
-          {@render head(counts, priorities)}
+        {#snippet header(counts: StatusCounts, options: FilterCounts)}
+          {@render head(counts, options)}
         {/snippet}
       </TaskList>
     {/if}
@@ -303,9 +313,9 @@
 </main>
 
 <!-- The header: ‹ the day or period ›, Today when away from it, the counts by status (whose
-     "N done" toggles show completed), the open tasks per priority (the priority filter) and the
-     view selector. -->
-{#snippet head(counts: StatusCounts, priorities: PriorityCounts)}
+     "N done" toggles show completed) and the view selector; under it, the filter strip (each
+     priority and status with its count). -->
+{#snippet head(counts: StatusCounts, options: FilterCounts)}
   <header class="head">
     <nav class="days" aria-label="Days">
       <button
@@ -345,9 +355,10 @@
       {/if}
     </nav>
     <span class="count">
-      {counts.open} open{#if counts.doing > 0}&nbsp;· <span class="doing">
-          {counts.doing} in progress
-        </span>{/if}&nbsp;·
+      {counts.open} open&nbsp;·
+      <span class:doing={counts.doing > 0}>
+        {counts.doing} in progress
+      </span>&nbsp;·
       <!-- The done count is the show completed toggle; its name keeps the words. -->
       <button
         type="button"
@@ -360,10 +371,28 @@
         {counts.done} done
       </button>
     </span>
-    <!-- The priority filter. -->
-    <PriorityCounter counts={priorities} active={prio.level} ontoggle={(p) => prio.toggle(p)} />
+    <!-- Shows or hides the filter strip; accented, with how many values, while a filter is on. -->
+    <button
+      type="button"
+      class="filters"
+      class:on={filters.active}
+      aria-pressed={stripOpen}
+      aria-label={filters.active ? `Filters: ${filterCount} on` : "Filters"}
+      title={`${stripOpen ? "Hide" : "Show"} filters`}
+      onclick={() => (stripOpen = !stripOpen)}
+    >
+      <svg viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M2.3 3h9.4L8.2 7.1v3.4L5.8 11.8V7.1z" />
+      </svg>
+      {#if filters.active}<span class="n">{filterCount}</span>{/if}
+    </button>
     <div class="views"><ViewTabs {view} /></div>
   </header>
+  <!-- The priority and status filters, one click per value (unified-filters), hidden until the
+       filter icon shows them. -->
+  {#if stripOpen}
+    <FilterStrip counts={options} {filters} onclear={() => filters.clear()} />
+  {/if}
 {/snippet}
 
 <style>
@@ -406,7 +435,6 @@
     flex-wrap: wrap;
     gap: 4px 10px;
     padding: 0 var(--space-3) var(--space-2);
-    margin-bottom: var(--space-1);
     border-bottom: 1px solid var(--separator);
   }
   .days {
@@ -501,5 +529,33 @@
   .done[aria-pressed="true"] {
     color: var(--accent);
     text-decoration: underline solid currentColor;
+  }
+  /* The filter strip's toggle: a funnel after "N done", the accent and a count while filtering. */
+  .filters {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 22px;
+    padding: 0 5px;
+    margin-left: -4px;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .filters svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5px;
+    stroke-linejoin: round;
+  }
+  .filters[aria-pressed="true"] {
+    background: var(--surface-selected);
+    color: var(--text);
+  }
+  .filters.on {
+    color: var(--accent);
   }
 </style>

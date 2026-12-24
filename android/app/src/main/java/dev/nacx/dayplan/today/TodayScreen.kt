@@ -65,7 +65,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -108,6 +107,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -179,6 +180,11 @@ object TodayTags {
     const val WEEK_TODAY_BADGE = "week-today-badge"
     const val SWIPE_DONE = "swipe-done"
     const val SWIPE_DELETE = "swipe-delete"
+    const val FILTER_BUTTON = "filter-button"
+    const val FILTER_SHEET = "filter-sheet"
+    const val FILTER_CLEAR = "filter-clear"
+    const val FILTER_SHOW_COMPLETED = "filter-show-completed"
+    const val NO_MATCHES = "no-matches"
 
     /** A row's status check. */
     fun check(id: String) = "check-$id"
@@ -188,6 +194,18 @@ object TodayTags {
 
     /** The sheet's button for [priority]. */
     fun sheetPriority(priority: Priority) = "sheet-priority-${priority.name}"
+
+    /** The filter sheet's chip for [priority]. */
+    fun filterPriority(priority: Priority) = "filter-priority-${priority.name}"
+
+    /** The filter sheet's chip for [status]. */
+    fun filterStatus(status: Status) = "filter-status-${status.name}"
+
+    /** The summary chip (under the counts) for [priority]. */
+    fun summaryPriority(priority: Priority) = "filter-summary-priority-${priority.name}"
+
+    /** The summary chip (under the counts) for [status]. */
+    fun summaryStatus(status: Status) = "filter-summary-status-${status.name}"
 }
 
 /** Test tags of the task detail page (ADR 0045, option B). */
@@ -291,6 +309,10 @@ class EditActions(
     val pickerMonth: (YearMonth?) -> Unit = {},
     /** Opens a task's detail (android-details): a row's tap, or a long-press released without moving. */
     val openDetail: (String) -> Unit = {},
+    /** The filters (unified-filters): toggle a priority or a status in or out, or clear both. */
+    val toggleFilterPriority: (Priority) -> Unit = {},
+    val toggleFilterStatus: (Status) -> Unit = {},
+    val clearFilters: () -> Unit = {},
 )
 
 /**
@@ -432,7 +454,10 @@ fun TodayScreen(
                     // Starting: the date alone, no spinner (tenet: never wait).
                     is TodayUiState.Starting -> Header(HeaderUi(state.day, state.today), null, false, onToggleShowCompleted, null, actions, landing)
                     is TodayUiState.Ready -> {
-                        Header(HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted, onToggleShowCompleted, syncEntry, actions, landing)
+                        Header(
+                            HeaderUi(state.day, state.today, state.mode, state.month?.month), state.counts, state.showCompleted,
+                            onToggleShowCompleted, syncEntry, actions, landing, state.filters, state.filterCounts,
+                        )
                         // The month grid unfolded under the header (android-calendar), pushing the list down.
                         // With "Remove animations" on it unfolds and folds at once (AC-23).
                         val motion = ValueAnimator.areAnimatorsEnabled()
@@ -457,11 +482,20 @@ fun TodayScreen(
                                 // The week agenda (android-calendar): a card per day.
                                 WeekAgenda(week, state.day, listState, onToggleCollapsed, actions, actions.openDetail, flashing, monthTargets = monthTargets.takeIf { state.month != null }, landing = landing, flashDay = flashDay)
                             } else if (state.rows.isEmpty() && state.omitted == 0) {
+                                // Filtered to nothing (unified-filters AC-23), or a day with nothing planned.
+                                val filtered = state.filters.active
                                 Text(
-                                    text = stringResource(if (state.away) R.string.nothing_planned else R.string.nothing_today),
+                                    text = stringResource(
+                                        when {
+                                            filtered -> R.string.no_matching
+                                            state.away -> R.string.nothing_planned
+                                            else -> R.string.nothing_today
+                                        },
+                                    ),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp)
+                                        .then(if (filtered) Modifier.testTag(TodayTags.NO_MATCHES) else Modifier),
                                 )
                             } else {
                                 Box(
@@ -601,8 +635,11 @@ private fun Header(
     syncEntry: (@Composable () -> Unit)?,
     actions: EditActions,
     landing: LandingState? = null,
+    filters: TaskFilters = TaskFilters(),
+    filterCounts: FilterCounts = FilterCounts(),
 ) {
     val (day, today, mode, month) = ui
+    var filtersOpen by remember { mutableStateOf(false) }
     val locale = LocalConfiguration.current.locales[0]
     val week = mode == ViewMode.WEEK
     val start = day.weekStart()
@@ -736,26 +773,36 @@ private fun Header(
                         .testTag(TodayTags.LANDING),
                 )
             } else if (counts != null) {
-                // A polite live region: TalkBack announces a change in the counts. The done toggle is
-                // its own control inside it.
-                Row(
-                    modifier = Modifier.defaultMinSize(minHeight = 40.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                    Text(stringResource(R.string.counts_open, counts.open, counts.inProgress), fontSize = 14.sp, color = muted)
-                    Spacer(Modifier.width(4.dp))
-                    // The done count is the show-completed toggle, as on the desktop.
-                    Text(
-                        text = stringResource(R.string.counts_done, counts.done),
-                        fontSize = 14.sp,
-                        color = if (showCompleted) MaterialTheme.colorScheme.primary else muted,
-                        textDecoration = TextDecoration.Underline,
-                        modifier = Modifier
-                            .toggleable(value = showCompleted, role = Role.Switch, onValueChange = { onToggleShowCompleted() })
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .wrapContentHeight(Alignment.CenterVertically),
-                    )
+                Column {
+                    Row(modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // A polite live region: TalkBack announces a change in the counts.
+                        Row(
+                            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                            // "N in progress" in the accent while something is in progress, as on the desktop.
+                            val line = stringResource(R.string.counts_open, counts.open, counts.inProgress)
+                            val doing = stringResource(R.string.counts_in_progress, counts.inProgress)
+                            val accent = MaterialTheme.colorScheme.primary
+                            val text = remember(line, doing, accent, counts.inProgress) {
+                                buildAnnotatedString {
+                                    append(line)
+                                    val at = line.indexOf(doing)
+                                    if (counts.inProgress > 0 && at >= 0) addStyle(SpanStyle(color = accent), at, at + doing.length)
+                                }
+                            }
+                            Text(text, fontSize = 14.sp, color = muted)
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.counts_done, counts.done), fontSize = 14.sp, color = muted)
+                        }
+                        // Every filter, show completed included, sits behind this button (unified-filters).
+                        FilterButton(filters, onClick = { filtersOpen = true })
+                    }
+                    if (filters.active) FilterSummary(filters, actions.toggleFilterPriority, actions.toggleFilterStatus)
+                }
+                if (filtersOpen) {
+                    FilterSheet(filters, filterCounts, showCompleted, counts.done, actions, onToggleShowCompleted, onDismiss = { filtersOpen = false })
                 }
             }
         }
@@ -1113,7 +1160,7 @@ internal fun TaskRow(
             // A tap opens the task's action sheet (android-editing); a long-press lifts the row
             // for a drag, and opens the sheet when released without moving (the list's gestures).
             .clickable(onClickLabel = editLabel, onClick = { onOpen(row.id) })
-            .alpha(if (dimmed) DIMMED_ALPHA else 1f)
+            .alpha(if (dimmed || row.context) DIMMED_ALPHA else 1f)
             .background(colors.primary.copy(alpha = tint.value))
             .defaultMinSize(minHeight = 52.dp)
             .padding(start = if (row.depth == 0) 0.dp else 32.dp, end = 4.dp),

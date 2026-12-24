@@ -1,0 +1,346 @@
+{
+  "//": "Priority/status filter cases (spec unified-filters), read by ui/src/lib/filter-rules.test.ts and android/.../today/FiltersTest.kt. Each case: tasks [{id, priority: PRIORITY_*, phase: PHASE_*, linkBlocked, parent?}] in day order; priorities [PRIORITY_*] and statuses [todo|doing|feedback|review|followup|blocked|done] selected; showCompleted; expectShown: the ids shown, in order (context rows included); expectContext: the ids shown as context rows; expectCounts: {priority: {high, medium, low, none}, status: {todo, doing, feedback, review, followup, blocked, done}} over top-level tasks.",
+  "cases": [
+    {
+      "name": "AC-7: no filter shows every open task; counts are of open tasks, Done counts the completed",
+      "tasks": [
+        {"id": "b1", "priority": "PRIORITY_HIGH", "phase": "PHASE_BLOCKED", "linkBlocked": false},
+        {"id": "b2", "priority": "PRIORITY_LOW", "phase": "PHASE_BLOCKED", "linkBlocked": false},
+        {"id": "t1", "priority": "PRIORITY_HIGH", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "d1", "priority": "PRIORITY_HIGH", "phase": "PHASE_DONE", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": [],
+      "showCompleted": false,
+      "expectShown": ["b1", "b2", "t1"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 2, "medium": 0, "low": 1, "none": 0},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 2, "done": 1}
+      }
+    },
+    {
+      "name": "AC-7: under Blocked the priority counts apply it; the status counts ignore their own filter",
+      "tasks": [
+        {"id": "b1", "priority": "PRIORITY_HIGH", "phase": "PHASE_BLOCKED", "linkBlocked": false},
+        {"id": "b2", "priority": "PRIORITY_LOW", "phase": "PHASE_BLOCKED", "linkBlocked": false},
+        {"id": "t1", "priority": "PRIORITY_HIGH", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "d1", "priority": "PRIORITY_HIGH", "phase": "PHASE_DONE", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": ["blocked"],
+      "showCompleted": false,
+      "expectShown": ["b1", "b2"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 0, "low": 1, "none": 0},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 2, "done": 1}
+      }
+    },
+    {
+      "name": "AC-3: Blocked matches the Blocked status and an open To do task blocked by a link",
+      "tasks": [
+        {"id": "A", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": true},
+        {"id": "B", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "C", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": ["blocked"],
+      "showCompleted": false,
+      "expectShown": ["A", "C"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 0, "medium": 0, "low": 0, "none": 2},
+        "status": {"todo": 2, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 2, "done": 0}
+      }
+    },
+    {
+      "name": "AC-3: a link-blocked To do task also matches To do, and counts under both",
+      "tasks": [
+        {"id": "A", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": true},
+        {"id": "B", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "C", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": ["todo"],
+      "showCompleted": false,
+      "expectShown": ["A", "B"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 0, "medium": 0, "low": 0, "none": 2},
+        "status": {"todo": 2, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 2, "done": 0}
+      }
+    },
+    {
+      "name": "AC-3: an In progress link-blocked task matches Blocked; a done link-blocked task matches only Done",
+      "tasks": [
+        {"id": "D", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_DONE", "linkBlocked": true},
+        {"id": "E", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_DOING", "linkBlocked": true}
+      ],
+      "priorities": [],
+      "statuses": ["blocked"],
+      "showCompleted": true,
+      "expectShown": ["E"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 0, "medium": 0, "low": 0, "none": 1},
+        "status": {"todo": 0, "doing": 1, "feedback": 0, "review": 0, "followup": 0, "blocked": 1, "done": 1}
+      }
+    },
+    {
+      "name": "AC-4: priority and status combine (AND across dimensions)",
+      "tasks": [
+        {"id": "h1", "priority": "PRIORITY_HIGH", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "l1", "priority": "PRIORITY_LOW", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "h2", "priority": "PRIORITY_HIGH", "phase": "PHASE_NEEDS_FOLLOW_UP", "linkBlocked": false},
+        {"id": "l2", "priority": "PRIORITY_LOW", "phase": "PHASE_NEEDS_FOLLOW_UP", "linkBlocked": false}
+      ],
+      "priorities": ["PRIORITY_HIGH"],
+      "statuses": ["followup"],
+      "showCompleted": false,
+      "expectShown": ["h2"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 0, "low": 1, "none": 0},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 1, "blocked": 0, "done": 0}
+      }
+    },
+    {
+      "name": "AC-22: two priorities match either (OR within a dimension)",
+      "tasks": [
+        {"id": "h1", "priority": "PRIORITY_HIGH", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "m1", "priority": "PRIORITY_MEDIUM", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "l1", "priority": "PRIORITY_LOW", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "n1", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false}
+      ],
+      "priorities": ["PRIORITY_HIGH", "PRIORITY_LOW"],
+      "statuses": [],
+      "showCompleted": false,
+      "expectShown": ["h1", "l1"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 1, "low": 1, "none": 1},
+        "status": {"todo": 2, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 0, "done": 0}
+      }
+    },
+    {
+      "name": "AC-22: two statuses match either (OR within a dimension)",
+      "tasks": [
+        {"id": "t", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "r", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_WAITING_FOR_REVIEW", "linkBlocked": false},
+        {"id": "b", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false},
+        {"id": "f", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_WAITING_FOR_FEEDBACK", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": ["review", "blocked"],
+      "showCompleted": false,
+      "expectShown": ["r", "b"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 0, "medium": 0, "low": 0, "none": 2},
+        "status": {"todo": 1, "doing": 0, "feedback": 1, "review": 1, "followup": 0, "blocked": 1, "done": 0}
+      }
+    },
+    {
+      "name": "AC-22: the none priority matches only tasks without a priority",
+      "tasks": [
+        {"id": "h1", "priority": "PRIORITY_HIGH", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "n1", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "n2", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false}
+      ],
+      "priorities": ["PRIORITY_UNSPECIFIED"],
+      "statuses": [],
+      "showCompleted": false,
+      "expectShown": ["n1", "n2"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 0, "low": 0, "none": 2},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 1, "done": 0}
+      }
+    },
+    {
+      "name": "AC-8: a status filter without Done hides done rows, even with show completed on",
+      "tasks": [
+        {"id": "b", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false},
+        {"id": "d", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "t", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": ["blocked"],
+      "showCompleted": true,
+      "expectShown": ["b"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 0, "medium": 0, "low": 0, "none": 1},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 1, "done": 1}
+      }
+    },
+    {
+      "name": "AC-8: with the status filter cleared, show completed shows the done row again",
+      "tasks": [
+        {"id": "b", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false},
+        {"id": "d", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "t", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": [],
+      "showCompleted": true,
+      "expectShown": ["b", "d", "t"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 0, "medium": 0, "low": 0, "none": 2},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 1, "done": 1}
+      }
+    },
+    {
+      "name": "AC-25: Done shows the done tasks with show completed off; the priority counts include them",
+      "tasks": [
+        {"id": "d", "priority": "PRIORITY_HIGH", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "b", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": ["done"],
+      "showCompleted": false,
+      "expectShown": ["d"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 0, "low": 0, "none": 0},
+        "status": {"todo": 0, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 1, "done": 1}
+      }
+    },
+    {
+      "name": "AC-25: Done and Blocked together show both",
+      "tasks": [
+        {"id": "d", "priority": "PRIORITY_HIGH", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "b", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": ["done", "blocked"],
+      "showCompleted": false,
+      "expectShown": ["d", "b"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 0, "low": 0, "none": 1},
+        "status": {"todo": 0, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 1, "done": 1}
+      }
+    },
+    {
+      "name": "AC-25: Done combines with a priority filter",
+      "tasks": [
+        {"id": "d1", "priority": "PRIORITY_HIGH", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "d2", "priority": "PRIORITY_LOW", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "o", "priority": "PRIORITY_LOW", "phase": "PHASE_TODO", "linkBlocked": false}
+      ],
+      "priorities": ["PRIORITY_LOW"],
+      "statuses": ["done"],
+      "showCompleted": false,
+      "expectShown": ["d2"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 0, "low": 1, "none": 0},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 0, "done": 1}
+      }
+    },
+    {
+      "name": "AC-9: with show completed on, a priority filter shows its done tasks and hides the others'",
+      "tasks": [
+        {"id": "dh", "priority": "PRIORITY_HIGH", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "dl", "priority": "PRIORITY_LOW", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "oh", "priority": "PRIORITY_HIGH", "phase": "PHASE_TODO", "linkBlocked": false}
+      ],
+      "priorities": ["PRIORITY_HIGH"],
+      "statuses": [],
+      "showCompleted": true,
+      "expectShown": ["dh", "oh"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 0, "low": 0, "none": 0},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 0, "done": 1}
+      }
+    },
+    {
+      "name": "AC-9: with show completed off, a priority filter hides every done task",
+      "tasks": [
+        {"id": "dh", "priority": "PRIORITY_HIGH", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "dl", "priority": "PRIORITY_LOW", "phase": "PHASE_DONE", "linkBlocked": false},
+        {"id": "oh", "priority": "PRIORITY_HIGH", "phase": "PHASE_TODO", "linkBlocked": false}
+      ],
+      "priorities": ["PRIORITY_HIGH"],
+      "statuses": [],
+      "showCompleted": false,
+      "expectShown": ["oh"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 0, "low": 0, "none": 0},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 0, "done": 1}
+      }
+    },
+    {
+      "name": "AC-21: a non-matching parent is a context row with only its matching subtask; counts are top-level",
+      "tasks": [
+        {"id": "P", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "sb", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false, "parent": "P"},
+        {"id": "st", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false, "parent": "P"},
+        {"id": "Q", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false}
+      ],
+      "priorities": [],
+      "statuses": ["blocked"],
+      "showCompleted": false,
+      "expectShown": ["P", "sb"],
+      "expectContext": ["P"],
+      "expectCounts": {
+        "priority": {"high": 0, "medium": 0, "low": 0, "none": 0},
+        "status": {"todo": 2, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 0, "done": 0}
+      }
+    },
+    {
+      "name": "AC-21: a matching parent shows with all its subtasks",
+      "tasks": [
+        {"id": "P", "priority": "PRIORITY_HIGH", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "s1", "priority": "PRIORITY_LOW", "phase": "PHASE_TODO", "linkBlocked": false, "parent": "P"},
+        {"id": "s2", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_BLOCKED", "linkBlocked": false, "parent": "P"}
+      ],
+      "priorities": ["PRIORITY_HIGH"],
+      "statuses": [],
+      "showCompleted": false,
+      "expectShown": ["P", "s1", "s2"],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 1, "medium": 0, "low": 0, "none": 0},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 0, "done": 0}
+      }
+    },
+    {
+      "name": "AC-21: a link-blocked subtask under a non-matching parent shows under it as context",
+      "tasks": [
+        {"id": "P", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false},
+        {"id": "s", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": true, "parent": "P"},
+        {"id": "u", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false, "parent": "P"}
+      ],
+      "priorities": [],
+      "statuses": ["blocked"],
+      "showCompleted": false,
+      "expectShown": ["P", "s"],
+      "expectContext": ["P"],
+      "expectCounts": {
+        "priority": {"high": 0, "medium": 0, "low": 0, "none": 0},
+        "status": {"todo": 1, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 0, "done": 0}
+      }
+    },
+    {
+      "name": "AC-23: a filter with a zero count selects and shows nothing",
+      "tasks": [
+        {"id": "t", "priority": "PRIORITY_UNSPECIFIED", "phase": "PHASE_TODO", "linkBlocked": false}
+      ],
+      "priorities": ["PRIORITY_HIGH"],
+      "statuses": [],
+      "showCompleted": false,
+      "expectShown": [],
+      "expectContext": [],
+      "expectCounts": {
+        "priority": {"high": 0, "medium": 0, "low": 0, "none": 1},
+        "status": {"todo": 0, "doing": 0, "feedback": 0, "review": 0, "followup": 0, "blocked": 0, "done": 0}
+      }
+    }
+  ]
+}

@@ -146,6 +146,13 @@ class TodayViewModel(
      */
     val detail = DetailModel(viewModelScope, holder, pending, this, clock, calls, prefs.showCompleted)
 
+    /**
+     * The priority and status filters (unified-filters, ADR 0047), in memory only: the selection,
+     * the rows kept by its leave grace, the leave diff's scoped baseline, and the tasks added
+     * while filtered.
+     */
+    private val filterState = MutableStateFlow(FilterState())
+    private val filterJobs = ConcurrentHashMap<String, Job>()
     /** Task search (mobile-search): its query outlives this view model through [LastSearch]. */
     val search = SearchModel(viewModelScope, holder, lastSearch, clock, calls)
 
@@ -262,9 +269,10 @@ class TodayViewModel(
         holder.state,
         views,
         prefs.showCompleted.onEach { showCompleted = it },
-        combine(pending.edits, grace, notice, note, revealed, ::Overlay),
+        combine(pending.edits, grace, notice, note, combine(filterState, revealed, ::Pair), ::Overlay),
         combine(minutes(clock), grid(month), grid(picker)) { now, m, p -> Triple(now, m, p) },
-    ) { core, view, shown, (edits, keep, said, reminderNote, rev), (now, monthGrid, pickerGrid) ->
+    ) { core, view, shown, (edits, keep, said, reminderNote, extra), (now, monthGrid, pickerGrid) ->
+        val (fs, rev) = extra
         val today0 = now.atZone(clock.zone).toLocalDate()
         val shownOn = shownDay.value ?: today0
         val gridUi = { g: Pair<YearMonth, WatchDayCountsResponse?>? -> g?.let { (ym, counts) -> monthUi(ym, counts, today0, shownOn) } }
@@ -274,31 +282,57 @@ class TodayViewModel(
             view is Shown.Day -> {
                 val v = view.view
                 rowCache.reset(v, now, clock.zone)
+                val scope = "day|${v.day.toLocalDate()}|${fs.filters.key}"
+                val built = memo(listOf(v, edits, shown, keep, now, fs, rev)) {
+                    val p = predict(v, pending.pendingFor(ViewKey.List, v.revision))
+                    val leave = LeaveInputs.of(p.tasksList, fs, scope)
+                    Built(
+                        rows(p, shown, keep, now, clock.zone, rowCache, rev?.on(v.day.toLocalDate()), fs.filters, fs.keep, leave.pending, fs.added),
+                        filterCounts(p.tasksList, fs.filters),
+                        leave,
+                    )
+                }
                 TodayUiState.Ready(
                     day = v.day.toLocalDate(),
                     counts = Counts(v.counts.open, v.counts.inProgress, v.counts.done),
                     showCompleted = shown,
-                    rows = memo(listOf(v, edits, shown, keep, now, rev)) {
-                        rows(predict(v, pending.pendingFor(ViewKey.List, v.revision)), shown, keep, now, clock.zone, rowCache, rev?.on(v.day.toLocalDate()))
-                    },
+                    rows = built.value,
                     omitted = v.omitted,
                     notice = said,
                     reminderNote = reminderNote,
                     today = now.atZone(clock.zone).toLocalDate(),
                     month = gridUi(monthGrid),
                     picker = gridUi(pickerGrid),
+                    filters = fs.filters,
+                    filterCounts = built.counts,
+                    matched = built.leave.matched,
+                    present = built.leave.present,
+                    scope = scope,
                 )
             }
             else -> {
                 val w = (view as Shown.Week).week
                 val today = now.atZone(clock.zone).toLocalDate()
                 val locale = java.util.Locale.getDefault()
-                val sections = memo(listOf(w, edits, shown, keep, now, rev)) { predictWeek(w.daysList, pending.pendingFor(ViewKey.List, w.revision), today).mapIndexed { i, d ->
-                    val cache = weekCaches.getOrElse(i) { RowCache() }
-                    cache.reset(w.daysList[i], now, clock.zone)
-                    val day = d.day.toLocalDate()
-                    DaySection(day, longDay(day, locale), day == today, d.counts.open + d.counts.inProgress, rows(d, shown, keep, now, clock.zone, cache, rev?.on(day)))
-                } }
+                val scope = "week|${w.from.toLocalDate()}|${fs.filters.key}"
+                val built = memo(listOf(w, edits, shown, keep, now, fs, rev)) {
+                    val days = predictWeek(w.daysList, pending.pendingFor(ViewKey.List, w.revision), today)
+                    // A carried task shows under its own day and today: each counts once.
+                    val tops = days.flatMap { it.tasksList }.distinctBy { it.task.id }
+                    val leave = LeaveInputs.of(tops, fs, scope)
+                    val sections = days.mapIndexed { i, d ->
+                        val cache = weekCaches.getOrElse(i) { RowCache() }
+                        cache.reset(w.daysList[i], now, clock.zone)
+                        val day = d.day.toLocalDate()
+                        DaySection(
+                            day, longDay(day, locale), day == today, d.counts.open + d.counts.inProgress,
+                            rows(d, shown, keep, now, clock.zone, cache, rev?.on(day), fs.filters, fs.keep, leave.pending, fs.added),
+                            filtered = fs.filters.active,
+                        )
+                    }
+                    Built(sections, filterCounts(tops, fs.filters), leave)
+                }
+                val sections = built.value
                 TodayUiState.Ready(
                     day = shownDay.value?.takeIf { it.weekStart() == w.from.toLocalDate() } ?: w.from.toLocalDate().let { if (today.weekStart() == it) today else it },
                     counts = Counts(w.counts.open, w.counts.inProgress, w.counts.done),
@@ -312,10 +346,73 @@ class TodayViewModel(
                     week = sections,
                     month = gridUi(monthGrid),
                     picker = gridUi(pickerGrid),
+                    filters = fs.filters,
+                    filterCounts = built.counts,
+                    matched = built.leave.matched,
+                    present = built.leave.present,
+                    scope = scope,
                 )
             }
         }
-    }.flowOn(calls).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState.Starting(LocalDate.now(clock)))
+    }.onEach { leaveDiff(it) } // the filters' leave diff: only while the screen collects (ADR 0028)
+        .flowOn(calls).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState.Starting(LocalDate.now(clock)))
+
+    /**
+     * The filters' leave diff (unified-filters): a task that matched at the last state of the same
+     * scope and is still shown but no longer matches (by any route: an edit, a cascade, a sync)
+     * stays for [GRACE_MS], then hides; one that matches again ends its grace. A new scope (the
+     * day, the week, the mode or the selection) only re-seeds the baseline and ends every grace;
+     * a new day, week or mode also forgets the tasks added while filtered.
+     * It runs before stateIn, so it stops with the stream; it writes only [filterState], an input.
+     */
+    private fun leaveDiff(state: TodayUiState) {
+        val r = state as? TodayUiState.Ready ?: return
+        val fs = filterState.value
+        val (scope, base) = fs.baseline
+        if (!r.filters.active) {
+            // With no filter on nothing leaves, and turning one on is a new scope that seeds afresh:
+            // keep no baseline, so a change doesn't build the state twice.
+            if (fs.keep.isNotEmpty() || scope.isNotEmpty()) {
+                filterJobs.values.forEach { it.cancel() }
+                filterJobs.clear()
+                filterState.update { it.copy(keep = emptySet(), baseline = "" to emptySet(), added = emptySet()) }
+            }
+            return
+        }
+        if (r.scope != scope) {
+            filterJobs.values.forEach { it.cancel() }
+            filterJobs.clear()
+            // The one place a new day, week or mode is seen, whatever moved the view (navigation, the
+            // Today control, a reveal, the return to the foreground): tasks added under the old one go.
+            val moved = scope.split('|').take(2) != r.scope.split('|').take(2) // mode | day or week start
+            filterState.update {
+                it.copy(keep = emptySet(), baseline = r.scope to r.matched, added = if (moved) emptySet() else it.added)
+            }
+            return
+        }
+        if (r.filters.active) for (id in base) if (id in r.present && id !in r.matched) startFilterGrace(id)
+        val back = r.matched.filter { it in fs.keep }
+        back.forEach { filterJobs.remove(it)?.cancel() }
+        if (base != r.matched || back.isNotEmpty()) {
+            filterState.update { it.copy(keep = it.keep - back.toSet(), baseline = r.scope to r.matched) }
+        }
+    }
+
+    /** Keeps [id] shown for [GRACE_MS] (it stopped matching the filters), restarting a running grace. */
+    private fun startFilterGrace(id: String) {
+        filterState.update { it.copy(keep = it.keep + id) }
+        filterJobs.put(id, viewModelScope.launch { delay(GRACE_MS); endFilterGrace(id) })?.cancel()
+    }
+
+    private fun endFilterGrace(id: String) {
+        filterJobs.remove(id)?.cancel()
+        filterState.update { it.copy(keep = it.keep - id) }
+    }
+
+    /** Forgets the tasks added while filtered (the shown day, week or mode changed). */
+    private fun forgetAdded() {
+        filterState.update { if (it.added.isEmpty()) it else it.copy(added = emptySet()) }
+    }
 
     /**
      * Collapses or expands parent [id]'s subtasks at once, and stores it through the core. A view
@@ -358,6 +455,8 @@ class TodayViewModel(
         val planner = (holder.state.value as? CoreState.Ready)?.planner ?: return null
         endOffer() // another edit ends the delete's Undo (spec)
         val token = pending.add(e)
+        // A task in its filter grace changed again: the grace restarts, so quick changes keep it.
+        if (e.id in filterState.value.keep) startFilterGrace(e.id)
         holder.writer.submit(
             send = { send(planner) },
             onDone = { r ->
@@ -434,6 +533,8 @@ class TodayViewModel(
         if (clean.isEmpty()) return false
         val id = UUID.randomUUID().toString() // client-made, so the pending row is the confirmed one (ADR 0014)
         val date = day.toProtoDate()
+        // Added while filtered, it takes none of the filters' values and stays shown (unified-filters).
+        filterState.update { if (it.filters.active) it.copy(added = it.added + id) else it }
         return edit(Edit.Add(id, clean, day), onFail = { restore.tryEmit(clean) }) { p ->
             p.addTask(AddTaskRequest.newBuilder().setClientId(CLIENT_ID).setTaskId(id).setTitle(clean).setDay(date).build())
                 .getOrThrow().revision
@@ -477,6 +578,7 @@ class TodayViewModel(
         val today = LocalDate.now(clock)
         val days = if (mode.value == ViewMode.WEEK) 7L * delta else delta.toLong()
         shownDay.update { d -> (d ?: today).plusDays(days).takeIf { it != today } }
+        forgetAdded()
     }
 
     /**
@@ -490,6 +592,7 @@ class TodayViewModel(
             month.value = current
             return
         }
+        if (shownDay.value != null) forgetAdded()
         shownDay.value = null
     }
 
@@ -497,6 +600,7 @@ class TodayViewModel(
     fun showMode(mode: ViewMode) {
         if (this.mode.value == mode) return
         this.mode.value = mode
+        forgetAdded()
         if (mode == ViewMode.DAY) lastWeek = null
         viewModelScope.launch(calls) { prefs.setView(mode) }
     }
@@ -514,7 +618,9 @@ class TodayViewModel(
     /** Picks [day] in the month grid: folds it and shows that day (its week in Week). */
     fun pick(day: LocalDate) {
         month.value = null
-        shownDay.value = day.takeIf { it != LocalDate.now(clock) }
+        val next = day.takeIf { it != LocalDate.now(clock) }
+        if (next != shownDay.value) forgetAdded()
+        shownDay.value = next
     }
 
     /**
@@ -588,9 +694,14 @@ class TodayViewModel(
         picker.value = null
         month.value = null
         shownDay.value = null
-        withTimeoutOrNull(REVEAL_WAIT_MS) {
+        val shown = withTimeoutOrNull(REVEAL_WAIT_MS) {
             state.first { it is TodayUiState.Ready && !it.away && lastView?.day?.toLocalDate() == it.day }
-        } ?: return null
+        } as TodayUiState.Ready? ?: return null
+        // The filters clear when they hide the task (unified-filters AC-24), as for the desktop.
+        if (shown.filters.active && taskId in shown.present && !shown.shows(taskId)) {
+            clearFilters()
+            withTimeoutOrNull(REVEAL_WAIT_MS) { state.first { it is TodayUiState.Ready && !it.filters.active && !it.away } } ?: return null
+        }
         return revealIndex(taskId)
     }
 
@@ -772,6 +883,9 @@ class TodayViewModel(
         detail.clear()
         picker.value = null
         month.value = null
+        // The filters clear when they would hide the result (unified-filters), as for a reminder.
+        val f = filterState.value.filters
+        if (f.active && !f.matches(DayTask.newBuilder().setTask(view.task).setBlockedByPrerequisite(view.blockedByPrerequisite).build())) clearFilters()
         revealed.value = Revealed(taskId, day)
         pick(day)
         withTimeoutOrNull(REVEAL_WAIT_MS) {
@@ -826,6 +940,25 @@ class TodayViewModel(
     fun toggleShowCompleted() {
         val next = !showCompleted
         viewModelScope.launch(calls) { prefs.setShowCompleted(next) }
+    }
+
+    /** Toggles [p] in or out of the priority filter (unified-filters); tasks added under the old selection are forgotten. */
+    fun toggleFilter(p: Priority) {
+        filterState.update { it.copy(filters = it.filters.toggle(p), added = emptySet()) }
+    }
+
+    /** Toggles [s] in or out of the status filter (unified-filters); tasks added under the old selection are forgotten. */
+    fun toggleFilter(s: Status) {
+        filterState.update { it.copy(filters = it.filters.toggle(s), added = emptySet()) }
+    }
+
+    /** Whether row [id] is shown, in Day's rows or a Week section. */
+    private fun TodayUiState.Ready.shows(id: String): Boolean =
+        rows.any { it.id == id } || week.orEmpty().any { s -> s.rows.any { it.id == id } }
+
+    /** Clears the priority and status filters; show completed is untouched. */
+    fun clearFilters() {
+        filterState.update { if (it.filters.active) it.copy(filters = TaskFilters(), added = emptySet()) else it }
     }
 
     /** Drops the pending edits a view at [v]'s revision confirms. */
@@ -892,10 +1025,50 @@ class TodayViewModel(
 }
 
 /** What the screen shows over the view: pending edits, the grace set, the snackbar and the reminder note. */
-private data class Overlay(val edits: List<Edit>, val grace: Set<String>, val notice: Notice?, val note: ReminderNoteKind?, val revealed: Revealed?)
+private data class Overlay(
+    val edits: List<Edit>,
+    val grace: Set<String>,
+    val notice: Notice?,
+    val note: ReminderNoteKind?,
+    /** The filters' state, and the revealed search result. */
+    val extra: Pair<FilterState, Revealed?>,
+)
 
 /** A search result shown on its [day] although the view may hide it (mobile-search). */
 private data class Revealed(val id: String, val day: LocalDate) {
     /** The task to reveal in the view of [shown], if it is this one's day. */
     fun on(shown: LocalDate): String? = id.takeIf { shown == day }
 }
+
+/**
+ * The filters' state (unified-filters): the selection; [keep], the rows in their leave grace;
+ * [baseline], the ids that matched at the last leave diff of its scope; [added], the tasks added
+ * while filtered.
+ */
+private data class FilterState(
+    val filters: TaskFilters = TaskFilters(),
+    val keep: Set<String> = emptySet(),
+    val baseline: Pair<String, Set<String>> = "" to emptySet(),
+    val added: Set<String> = emptySet(),
+)
+
+/**
+ * The leave diff's inputs over a view's top-level tasks and their subtasks: every [present] id,
+ * those [matched] by the filters, and the [pending] ones (matched at the baseline of this scope,
+ * still present, no longer matching: shown until their grace starts).
+ */
+private data class LeaveInputs(val present: Set<String>, val matched: Set<String>, val pending: Set<String>) {
+    companion object {
+        fun of(tops: List<DayTask>, fs: FilterState, scope: String): LeaveInputs {
+            val all = tops.flatMap { listOf(it) + it.subtasksList }
+            val present = all.mapTo(HashSet()) { it.task.id }
+            val matched = all.filter { fs.filters.matches(it) }.mapTo(HashSet()) { it.task.id }
+            val (baseScope, base) = fs.baseline
+            val pending = if (baseScope == scope) base.filterTo(HashSet()) { it in present && it !in matched } else emptySet()
+            return LeaveInputs(present, matched, pending)
+        }
+    }
+}
+
+/** A Day or Week build: its rows or sections, the filter counts and the leave diff's inputs. */
+private data class Built<T>(val value: T, val counts: FilterCounts, val leave: LeaveInputs)

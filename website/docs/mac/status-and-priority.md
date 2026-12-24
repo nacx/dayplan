@@ -70,5 +70,5 @@ A task can have no priority, or a low, medium or high one. The dot after the che
 Press <Kbd>p</Kbd> to raise the priority one step (none, low, medium, high, then none again), and
 <Kbd>⇧</Kbd><Kbd>P</Kbd> to lower it. Or click the dot.
 
-The dots in the header count the open tasks at each level. Click one, or press <Kbd>3</Kbd>,
-<Kbd>2</Kbd>, <Kbd>1</Kbd> or <Kbd>0</Kbd>, to [see only those tasks](filtering.md#filter-by-priority).
+The dots in the filter strip (open it with the filter icon in the header) count the open tasks at each level. Click one, or press <Kbd>3</Kbd>,
+<Kbd>2</Kbd>, <Kbd>1</Kbd> or <Kbd>0</Kbd>, to [see only those tasks](filtering.md#filter-by-priority-and-status).

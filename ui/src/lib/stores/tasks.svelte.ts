@@ -243,8 +243,8 @@ export class TaskStore {
    * grace period).
    * Unfinished tasks are carried over into `today` only (it defaults to `day`).
    */
-  forDay(day: Date, keep?: ReadonlySet<string>, today: Date = day): Task[] {
-    const shown = (t: Task) => this.showCompleted || !isDone(t) || !!keep?.has(t.id);
+  forDay(day: Date, keep?: ReadonlySet<string>, today: Date = day, showDone = false): Task[] {
+    const shown = (t: Task) => this.showCompleted || showDone || !isDone(t) || !!keep?.has(t.id);
     return this.dayOrder(day, today).filter(shown);
   }
 
@@ -685,6 +685,7 @@ export class TaskStore {
     today: PbDate,
     query: string,
     also?: (t: Task) => boolean,
+    showDone = false,
   ): Row[] {
     const top = this.#topOf(dayKey(day), dayKey(today));
     const children = this.#children;
@@ -693,6 +694,7 @@ export class TaskStore {
       keep,
       query,
       also,
+      showDone,
     });
   }
 
