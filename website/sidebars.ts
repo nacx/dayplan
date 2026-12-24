@@ -32,7 +32,6 @@ const sidebars: SidebarsConfig = {
     {
       type: "category",
       label: "Dayplan on the Mac",
-      collapsed: false,
       items: [
         "mac/planning-your-day",
         "mac/status-and-priority",
