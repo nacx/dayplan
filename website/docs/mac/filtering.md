@@ -26,6 +26,8 @@ it again to hide it. The strip starts hidden. While a filter is on, the icon is 
 shows how many values you picked, even with the strip hidden. The strip holds every filter, each
 with its count:
 
+<Shot name="filters" alt="The filter strip open under the header, with High priority and Blocked picked and the list showing the matching tasks" />
+
 - **Priority.** The colored dots: high, medium, low and no priority. Press <Kbd>3</Kbd>,
   <Kbd>2</Kbd>, <Kbd>1</Kbd> or <Kbd>0</Kbd>, or click a dot.
 - **Status.** The status glyphs: To do, In progress, Waiting for feedback, Waiting for review,

@@ -25,8 +25,9 @@ The bar at the top reads **Add a task, or / to filter**.
   away from today. <Kbd>t</Kbd> takes you back too.
 - **The counts**: how many tasks are open, in progress and done. Click **N done** (or press
   <Kbd>h</Kbd>) to show the completed tasks.
-- **The priority dots**: how many open tasks have each priority. Click a dot to see only those
-  tasks.
+- **The filter icon**: the funnel after the counts. Click it to show the filter strip, with a count
+  for each priority and status. Click one to see only those tasks. See
+  [Filtering](../mac/filtering.md).
 - **The view tabs** at the right: [list, week and month](../mac/views.md).
 
 ## The list

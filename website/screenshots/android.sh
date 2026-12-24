@@ -154,8 +154,20 @@ scene_status() {
 	tap text "Review"
 }
 scene_sync() { tap_desc "Sync"; }
+scene_filters() {
+	tap_desc "Filters"
+	tap_text "High"
+	tap_text "Blocked"
+}
+scene_search() {
+	tap_desc "Search tasks"
+	sh input text "the%sr"
+	sleep 1
+	sh input keyevent 4 # hide the keyboard; search stays open
+	sleep 0.5
+}
 
-SCENES=(today week month detail subtasks status sync)
+SCENES=(today week month detail subtasks status sync filters search)
 
 main() {
 	prepare
