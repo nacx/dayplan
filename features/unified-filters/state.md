@@ -4,13 +4,13 @@ title: Unified task filters (priority + state) on mac and Android
 source: free text (see handoff.md)
 size: medium
 mode: lean
-phase: build
+phase: done
 gates: { spec: approved, design: approved, plan: approved }
 branch: unified-filters
 target: main
 base: b35c95cb04398db30536a4dc15e47f29a62ff72a
 slice: 7
-review_round: 2
+review_round: 3
 max_rounds: 5
 pr: https://github.com/nacx/dayplan/pull/96
 created: 2026-12-23
@@ -49,3 +49,5 @@ updated: 2026-12-23
 - 2026-12-24 build: reopened after the PR — user changes (mac strip hidden behind a filter icon, in-progress count always, Android badge circle) and the CI drag regression
 - 2026-12-24 build: user changes shipped to PR #96: bf553832 (mac strip behind a header filter icon, in-progress always shown, Clear always present; Android badge circle beside the funnel) and 5e1edbdc (Clear beside the filters, Android in-progress accent, centred badge digit). Checks: lint, test, check, e2e 432, android-check, device FiltersTest/TodayTest/TodayA11yTest 28/28 (emulator only; the user's phone stayed untouched).
 - 2026-12-24 build: CI drag regression root-caused in a Linux WebKit container: with the filter strip open, the month bottom-edge drag autoscroll fails on WebKitGTK only (height alone passes; removing the priority group from layout passes; macOS WebKit passes 9/9). With the strip hidden by default the drag suite is 65/65 on Linux like main. Follow-up: find the WebKitGTK interaction (priority group layout in the strip) in a separate PR.
+- 2026-12-24 review: round 3 on the post-PR user changes
+- 2026-12-24 review: round 3 verdict DONE; spec/design aligned with the revisions; brain abstractions fixed; phase done

@@ -1,0 +1,1038 @@
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/FilterSheet.kt b/android/app/src/main/java/dev/nacx/dayplan/today/FilterSheet.kt
+index e0b1972c..24cc54bb 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/FilterSheet.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/FilterSheet.kt
+@@ -49,7 +49,11 @@ import androidx.compose.ui.semantics.Role
+ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.heading
+ import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.text.PlatformTextStyle
++import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.LineHeightStyle
++import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import dev.nacx.dayplan.R
+@@ -58,37 +62,47 @@ import dev.nacx.dayplan.R
+ // count line, summary chips under it while a filter is on, and a sheet with Show completed, the
+ // priorities and the statuses, each with its count. Choices apply at once; no Apply step.
+ 
+-/** The count line's filter button: tinted, with a badge of the chosen values, while a filter is on. */
++/**
++ * The count line's filter button: the funnel, and while a filter is on the accent and the number of
++ * chosen values in a small filled circle beside it (never over the funnel).
++ */
+ @Composable
+ internal fun FilterButton(filters: TaskFilters, onClick: () -> Unit) {
+     val colors = MaterialTheme.colorScheme
+     val on = filters.active
+     val name = if (on) stringResource(R.string.filters_chosen, filters.count) else stringResource(R.string.filters)
+-    Box(
++    Row(
++        verticalAlignment = Alignment.CenterVertically,
++        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+         modifier = Modifier
+-            .size(48.dp)
++            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+             .clip(RoundedCornerShape(12.dp))
+             .background(if (on) colors.primary.copy(alpha = 0.10f) else colors.background)
+             .clickable(onClickLabel = stringResource(R.string.filters_open), role = Role.Button, onClick = onClick)
+-            .semantics { contentDescription = name }
++            .semantics(mergeDescendants = true) { contentDescription = name }
++            .padding(horizontal = 12.dp)
+             .testTag(TodayTags.FILTER_BUTTON),
+-        contentAlignment = Alignment.Center,
+     ) {
+         Icon(Glyphs.Filter, null, tint = if (on) colors.primary else colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+         if (on) {
+-            Text(
+-                text = filters.count.toString(),
+-                fontSize = 10.sp,
+-                fontWeight = FontWeight.Bold,
+-                color = colors.onPrimary,
+-                modifier = Modifier
+-                    .align(Alignment.TopEnd)
+-                    .padding(top = 6.dp, end = 6.dp)
+-                    .defaultMinSize(minWidth = 16.dp)
+-                    .clip(CircleShape)
+-                    .background(colors.primary)
+-                    .padding(horizontal = 4.dp),
+-            )
++            Box(
++                modifier = Modifier.size(18.dp).clip(CircleShape).background(colors.primary),
++                contentAlignment = Alignment.Center,
++            ) {
++                // Centred in the circle: no font padding, the line box trimmed to the glyphs.
++                Text(
++                    text = filters.count.toString(),
++                    color = colors.onPrimary,
++                    style = TextStyle(
++                        fontSize = 11.sp,
++                        lineHeight = 11.sp,
++                        fontWeight = FontWeight.Bold,
++                        textAlign = TextAlign.Center,
++                        platformStyle = PlatformTextStyle(includeFontPadding = false),
++                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
++                    ),
++                )
++            }
+         }
+     }
+ }
+diff --git a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+index feccd7fb..f37c54ab 100644
+--- a/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
++++ b/android/app/src/main/java/dev/nacx/dayplan/today/TodayScreen.kt
+@@ -107,6 +107,8 @@ import androidx.compose.ui.semantics.customActions
+ import androidx.compose.ui.semantics.liveRegion
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.text.SpanStyle
++import androidx.compose.ui.text.buildAnnotatedString
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextDecoration
+ import androidx.compose.ui.text.style.TextOverflow
+@@ -779,7 +781,18 @@ private fun Header(
+                             verticalAlignment = Alignment.CenterVertically,
+                         ) {
+                             val muted = MaterialTheme.colorScheme.onSurfaceVariant
+-                            Text(stringResource(R.string.counts_open, counts.open, counts.inProgress), fontSize = 14.sp, color = muted)
++                            // "N in progress" in the accent while something is in progress, as on the desktop.
++                            val line = stringResource(R.string.counts_open, counts.open, counts.inProgress)
++                            val doing = stringResource(R.string.counts_in_progress, counts.inProgress)
++                            val accent = MaterialTheme.colorScheme.primary
++                            val text = remember(line, doing, accent, counts.inProgress) {
++                                buildAnnotatedString {
++                                    append(line)
++                                    val at = line.indexOf(doing)
++                                    if (counts.inProgress > 0 && at >= 0) addStyle(SpanStyle(color = accent), at, at + doing.length)
++                                }
++                            }
++                            Text(text, fontSize = 14.sp, color = muted)
+                             Spacer(Modifier.width(4.dp))
+                             Text(stringResource(R.string.counts_done, counts.done), fontSize = 14.sp, color = muted)
+                         }
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index b30b42d6..6e36cc76 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -20,6 +20,8 @@
+     <!-- Today: the header counts ("4 open · 1 in progress · " then the "2 done" toggle). -->
+     <string name="counts_open">%1$d open · %2$d in progress ·</string>
+     <string name="counts_done">%d done</string>
++    <!-- The in-progress part of counts_open, coloured in the accent when > 0. -->
++    <string name="counts_in_progress">%d in progress</string>
+     <string name="show_completed">Show completed tasks</string>
+     <string name="nothing_today">Nothing planned for today.</string>
+     <!-- unified-filters: the filter button, its sheet and the summary chips. -->
+diff --git a/docs/design.md b/docs/design.md
+index c974674e..0a110bb2 100644
+--- a/docs/design.md
++++ b/docs/design.md
+@@ -11,8 +11,8 @@ components use tokens, never raw values.
+   need the width, so they use the whole window.
+ - **Layout ("Command").** A command bar on top is the brightest surface: typing adds a task, a
+   leading `/` filters the list in place. Below it, a small uppercase date header with the counts
+-  ("5 open · 1 in progress · 2 done"), then the filter strip (the priorities and statuses with
+-  their counts, below), then the rows. A click in the space below the rows opens the in-place
++  ("5 open · 1 in progress · 2 done", in progress shown even at 0) and a filter icon, then the
++  rows; the icon opens the filter strip (below) between the header and the rows. A click in the space below the rows opens the in-place
+   new-task line at the end of the day, as a click on a week or month cell's empty area does (not
+   while the `/` filter is on). Hovering that space, in every view, shows a faint "+ Add a task"
+   where the line will open, the plus in the accent. A small round `?` in the window's bottom-right corner (or
+@@ -22,10 +22,12 @@ components use tokens, never raw values.
+   on the current one, and System's row saying what macOS shows now. It takes the keys while open
+   (↑↓, Enter, Esc), like the status menu. "N done" is the
+   show-completed toggle: a dotted underline at rest, the accent while completed tasks show.
+-- **Filter strip** ([ADR 0047](adr/0047-unified-task-filters.md)). A quiet strip under the header,
+-  always shown, zeros included: the four priority dots, a hairline, then the seven statuses as
+-  their 13 px check glyphs (To do … Blocked, Done), each with its count, and "Clear ✕" at the end
+-  while a filter is on. A click (or `3` `2` `1` `0` for the priorities) toggles a value in or out:
++- **Filter strip** ([ADR 0047](adr/0047-unified-task-filters.md)). Hidden at every start; the
++  filter icon (a funnel) after "N done" shows and hides it, and while a filter is on the icon is the
++  accent with the number of chosen values, so filtering shows even with the strip hidden. The strip,
++  zeros included: the four priority dots, a hairline, then the seven statuses as their 13 px check
++  glyphs (To do … Blocked, Done), each with its count, and "Clear ✕" at the end (disabled while
++  nothing is chosen). A click (or `3` `2` `1` `0` for the priorities) toggles a value in or out:
+   both groups are multi-select, a task matching any chosen value of a group and every group. The
+   chosen values are quiet `--surface-selected` pills and, while a group has one, its others fade.
+   Each count says what choosing that value would add: a group's counts apply only the other
+@@ -311,7 +313,8 @@ Material's stock parts so it reads as an Android app:
+   tasks, and a red Delete row at the end. A choice closes it; back, a tap outside or a swipe down
+   closes it with nothing changed.
+ - **Filters** ([ADR 0047](adr/0047-unified-task-filters.md)). The count line ends with a filter
+-  button (a funnel; the accent with a badge of the chosen values while a filter is on). It opens a
++  button (a funnel; while a filter is on, the accent and the number of chosen values in a small
++  filled circle beside the funnel). It opens a
+   bottom sheet: Show completed (a switch with the done count), then the priorities and the
+   statuses (Done included) as chips with their counts, multi-select as on the desktop, and Clear.
+   Choices apply at once; back, a swipe down or a tap outside closes it. While a filter is on,
+diff --git a/test/e2e/calendar.ts b/test/e2e/calendar.ts
+index 46495780..97b592ea 100644
+--- a/test/e2e/calendar.ts
++++ b/test/e2e/calendar.ts
+@@ -93,6 +93,18 @@ export function header(page: Page): Locator {
+   return page.locator("header");
+ }
+ 
++/** The header's filter icon: shows or hides the filter strip (hidden at start). */
++export function filtersToggle(page: Page): Locator {
++  return page.getByRole("button", { name: /^Filters/ });
++}
++
++/** Shows the filter strip (unified-filters: hidden at start) if it isn't already. */
++export async function showFilters(page: Page): Promise<void> {
++  const toggle = filtersToggle(page);
++  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
++  await expect(toggle).toHaveAttribute("aria-pressed", "true");
++}
++
+ /**
+  * The per-priority counter: the priority filter (spec priority-filter), in the filter strip under
+  * the header since unified-filters.
+diff --git a/test/e2e/list-inline-add.spec.ts b/test/e2e/list-inline-add.spec.ts
+index 3cf6f3ab..4b8166eb 100644
+--- a/test/e2e/list-inline-add.spec.ts
++++ b/test/e2e/list-inline-add.spec.ts
+@@ -42,6 +42,7 @@ import {
+   THU,
+   FRI,
+   WED,
++  showFilters,
+ } from "./calendar";
+ import {
+   answers,
+@@ -532,6 +533,7 @@ test("AC-10: with the priority filter on, the task stays shown without the level
+   await seedWith(page, "Review the PR", "medium", TUE);
+   await seedWith(page, "Pay the rent", "high", TUE);
+   await open(page);
++  await showFilters(page);
+   await page.keyboard.press("2");
+   await expect(counterLevel(page, "medium")).toHaveAttribute("aria-pressed", "true");
+   await expectTitles(listRows(page), ["Review the PR"]);
+diff --git a/test/e2e/priority-filter.spec.ts b/test/e2e/priority-filter.spec.ts
+index cb726b79..368d4289 100644
+--- a/test/e2e/priority-filter.spec.ts
++++ b/test/e2e/priority-filter.spec.ts
+@@ -49,6 +49,7 @@ import {
+   THU,
+   TUE,
+   WED,
++  showFilters,
+ } from "./calendar";
+ import {
+   expect,
+@@ -133,6 +134,7 @@ function title(page: Page, t: string): Locator {
+ test("AC-1: clicking a counter filters the day list", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+   await expectTitles(listRows(page), ALL);
+   await expectPressed(page, null);
+ 
+@@ -152,6 +154,7 @@ test("AC-1: clicking a counter filters the day list", async ({ page }) => {
+ test("AC-2: digit keys mirror the counters", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+   await selectRow(page, HIGH[0]); // focus on the rows
+   expect(await shortcuts(page)).toContain("3210 filter priority");
+ 
+@@ -173,6 +176,7 @@ test("AC-2: digit keys mirror the counters", async ({ page }) => {
+ test("AC-3: the active level again clears the filter", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+ 
+   await counterLevel(page, "high").click();
+   await expectTitles(listRows(page), HIGH);
+@@ -194,6 +198,7 @@ test("AC-4: a none level filters the tasks without priority", async ({ page }) =
+   await seedWith(page, "Call the bank", "none", TUE);
+   await seedComplete(page, await seedWith(page, "Done chore", "none", TUE));
+   await open(page);
++  await showFilters(page);
+ 
+   await expect(counterLevel(page, "none")).toHaveAccessibleName(levelName(2, "none"));
+   await expect(counterLevel(page, "none")).toHaveText("2");
+@@ -214,6 +219,7 @@ test("AC-4: a none level filters the tasks without priority", async ({ page }) =
+ test("AC-8: the counts ignore the priority filter", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+   const counts = { high: 2, medium: 3, low: 2, none: 1 };
+ 
+   await page.keyboard.press("3");
+@@ -229,6 +235,7 @@ test("AC-8: the counts ignore the priority filter", async ({ page }) => {
+ test("AC-9: the counter stays while filtering", async ({ page }) => {
+   await seedWith(page, "Only high", "high", TUE);
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("3");
+   await selectRow(page, "Only high");
+@@ -253,6 +260,7 @@ test("AC-10: done tasks follow show completed", async ({ page }) => {
+   await seedWith(page, "Open high", "high", TUE);
+   await seedWith(page, "Open low", "low", TUE);
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("h");
+   await page.keyboard.press("3");
+@@ -271,6 +279,7 @@ test("AC-10: done tasks follow show completed", async ({ page }) => {
+ test("AC-11: a re-prioritised row stays for the grace period", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+   const t = HIGH[0];
+ 
+   await page.keyboard.press("3");
+@@ -306,6 +315,7 @@ test("AC-11: p on a context parent shows no other subtasks", async ({ page }) =>
+   await seedPriority(page, await seedSubtask(page, "Tag build", release), "high");
+   await seedPriority(page, await seedSubtask(page, "Notes", release), "low");
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("3");
+   await expectTitles(listRows(page), ["Release", "Tag build"]);
+@@ -323,6 +333,7 @@ test("AC-11: p on a context parent shows no other subtasks", async ({ page }) =>
+ test("AC-12: a task added while filtered stays shown without the level", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("2");
+   await page.keyboard.press("n");
+@@ -356,6 +367,7 @@ test("AC-12: a task added while filtered stays shown without the level", async (
+ test("AC-14: digits don't fire while typing", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+ 
+   // No level: "3" and "0" in the new-task bar.
+   await page.keyboard.press("n");
+@@ -398,6 +410,7 @@ test("AC-14: digits don't fire while typing", async ({ page }) => {
+ test("AC-15: the levels are accessible buttons", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+ 
+   const names = { high: 2, medium: 3, low: 2, none: 1 };
+   for (const l of LEVELS) {
+@@ -439,6 +452,7 @@ test("AC-17: subtasks follow the / rule", async ({ page }) => {
+   const budget = await seedWith(page, "Budget", "high", TUE);
+   await seedPriority(page, await seedSubtask(page, "Receipts", budget), "low");
+   await open(page);
++  await showFilters(page);
+   await expectTitles(listRows(page), ["Release", "Tag build", "Notes", "Budget", "Receipts"]);
+ 
+   await page.keyboard.press("3");
+@@ -456,6 +470,7 @@ test("the swipe preview shows the filtered rows", async ({ page }) => {
+   await seedWith(page, "Wed high", "high", WED);
+   await seedWith(page, "Wed low", "low", WED);
+   await open(page);
++  await showFilters(page);
+   const peek = page.locator('[data-page="peek"]');
+ 
+   await page.keyboard.press("3");
+@@ -494,6 +509,7 @@ test("AC-5: the filter applies to the week and month views", async ({ page }) =>
+   for (const [t, l] of thu) await seedWith(page, t, l, THU);
+   const thuMedium = thu.filter(([, l]) => l === "medium").map(([t]) => t);
+   await open(page);
++  await showFilters(page);
+   await page.keyboard.press("w");
+   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+   await expect(cellRows(page, THU)).toHaveCount(8);
+@@ -531,6 +547,7 @@ test("AC-6: the filter persists across navigation", async ({ page }) => {
+   await seedWith(page, "Wed low", "low", WED);
+   await seedWith(page, "Wed high", "high", WED);
+   await open(page);
++  await showFilters(page);
+   const heading = page.getByRole("heading", { level: 1 });
+ 
+   await page.keyboard.press("1");
+@@ -552,6 +569,7 @@ test("AC-7: the filter combines with /", async ({ page }) => {
+   await seedWith(page, "lunch", "high", TUE);
+   await seedWith(page, "deploy ui", "medium", TUE);
+   await open(page);
++  await showFilters(page);
+ 
+   /** Starts a `/` filter for `q` from the rows, then leaves the bar with the filter on. */
+   const find = async (q: string) => {
+@@ -595,6 +613,7 @@ test("AC-7: the filter combines with /", async ({ page }) => {
+ test("AC-13: Esc on the rows clears both filters", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+ 
+   // The list: a selected row first.
+   await page.keyboard.press("1");
+@@ -639,6 +658,7 @@ test("AC-18: a reminder reveal clears a hiding priority filter", async ({ page }
+   const receipts = await seedSubtask(page, "Receipts", budget);
+   await seedPriority(page, receipts, "low");
+   await open(page);
++  await showFilters(page);
+   const heading = page.getByRole("heading", { level: 1 });
+   const reveal = (id: string) => shellEvent(page, "reveal", { id, day: WED });
+ 
+@@ -672,6 +692,7 @@ test("AC-18: a reminder reveal clears a hiding priority filter", async ({ page }
+ test("AC-11: a re-prioritised cell row stays for the grace period", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+   await page.keyboard.press("w");
+   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+   const t = HIGH[0];
+@@ -703,6 +724,7 @@ test("the week's swipe preview shows the filtered rows", async ({ page }) => {
+   await seedWith(page, "Next high", "high", "2026-12-09");
+   await seedWith(page, "Next low", "low", "2026-12-09");
+   await open(page);
++  await showFilters(page);
+   await page.keyboard.press("w");
+   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+   const peek = page.locator('[data-page="peek"]');
+@@ -722,6 +744,7 @@ test("AC-13: Esc in the bar clears both filters", async ({ page }) => {
+   await seedWith(page, "lunch", "high", TUE);
+   await seedWith(page, "deploy ui", "medium", TUE);
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("3");
+   await page.keyboard.press("/");
+@@ -755,6 +778,7 @@ test("AC-12: a task added in the week stays shown without the level", async ({ p
+   await seedWith(page, "Pay the rent", "high", TUE);
+   await seedWith(page, "Wed medium", "medium", WED);
+   await open(page);
++  await showFilters(page);
+   await page.keyboard.press("w");
+   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+   const saved = () => page.waitForResponse((r) => r.url().endsWith("/AddTask") && r.ok());
+@@ -816,6 +840,7 @@ test("AC-12: a task added in the week stays shown without the level", async ({ p
+ test("AC-13: Esc in the week's bar clears both filters", async ({ page }) => {
+   await seedMix(page);
+   await open(page);
++  await showFilters(page);
+   await page.keyboard.press("w");
+   await expect(tab(page, "Week view")).toHaveAttribute("aria-selected", "true");
+ 
+diff --git a/test/e2e/priority-marker.spec.ts b/test/e2e/priority-marker.spec.ts
+index 6e4214bd..9fa2ddb7 100644
+--- a/test/e2e/priority-marker.spec.ts
++++ b/test/e2e/priority-marker.spec.ts
+@@ -46,6 +46,7 @@ import {
+   THU,
+   TUE,
+   WED,
++  showFilters,
+ } from "./calendar";
+ import {
+   addTasks,
+@@ -220,6 +221,7 @@ test("AC-1: dots align in the day list", async ({ page }) => {
+   await seedNotesOn(page, all, "Lots to say");
+   await seedLink(page, all, passport, "LINK_KIND_DEPENDS_ON");
+   await open(page);
++  await showFilters(page);
+ 
+   const rows = listRows(page);
+   await expect(rows).toHaveCount(9);
+@@ -262,6 +264,7 @@ test("AC-2: dots align in the week view", async ({ page }) => {
+   const buy = await seedWith(page, "Buy paint", "none", FRI);
+   await seedLink(page, paint, buy, "LINK_KIND_BLOCKED_BY");
+   await open(page);
++  await showFilters(page);
+   await page.keyboard.press("w");
+   await expect(cell(page, TUE)).toHaveClass(/\bselected\b/); // today's column is the wide one
+   expect(await truncated(cellRow(page, WED, "Truncated wed")), "a truncated title").toBe(true);
+@@ -292,6 +295,7 @@ test("AC-3: dots align in the month view", async ({ page }) => {
+   await seedVariety(page, "2026-12-09", "wed9");
+   await seedVariety(page, "2026-12-17", "thu17");
+   await open(page);
++  await showFilters(page);
+   await page.keyboard.press("m");
+   await expect(cell(page, "2026-12-17")).toBeVisible();
+   expect(await truncated(cellRow(page, TUE, "Truncated tue")), "a truncated title").toBe(true);
+@@ -321,6 +325,7 @@ test("AC-4: titles line up regardless of priority", async ({ page }) => {
+   await seedVariety(page, WED, "wed");
+   await seedWith(page, "Nothing either", "none", WED);
+   await open(page);
++  await showFilters(page);
+ 
+   await away(page);
+   await settled(page);
+@@ -376,6 +381,7 @@ test("AC-5: the empty ring is always shown", async ({ page }) => {
+   await seedWith(page, "Loose wednesday", "none", WED);
+   await seedWith(page, "Wednesday high", "high", WED);
+   await open(page);
++  await showFilters(page);
+   const loose = listRows(page).filter({ hasText: "Loose today" });
+ 
+   // Full row: not hovered and not selected, hovered, selected.
+@@ -427,6 +433,7 @@ test("AC-6: dot behaviour is unchanged in every view", async ({ page }) => {
+   const done = await seedWith(page, "Finished high", "high", TUE);
+   await seedComplete(page, done);
+   await open(page);
++  await showFilters(page);
+   const title = page.getByRole("textbox", { name: "Title" });
+ 
+   // List: a click on another row's ring, then p and Shift+P on the selected row.
+@@ -498,6 +505,7 @@ test("AC-7: no jump while editing", async ({ page }) => {
+   await seedWith(page, "Write report", "high", TUE);
+   await seedWith(page, "Call mum", "low", TUE);
+   await open(page);
++  await showFilters(page);
+ 
+   // List: the first row, located by position (a row in edit has no text of its own).
+   const row = listRows(page).first();
+@@ -548,6 +556,7 @@ test("AC-8: the counter counts the open tasks of the day list", async ({ page })
+   const done = await seedWith(page, "Done high", "high", TUE);
+   await seedComplete(page, done);
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("h"); // show completed
+   await expect(listRows(page).filter({ hasText: "Done high" })).toHaveCount(1);
+@@ -564,6 +573,7 @@ test("AC-9: the counter counts the period once per task", async ({ page }) => {
+   const thu10 = "2026-12-10";
+   for (let i = 1; i <= 6; i++) await seedWith(page, `Low ${i}`, "low", thu10);
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("w");
+   await expect(cellRow(page, MON, "Old errand")).toHaveCount(1);
+@@ -581,6 +591,7 @@ test("AC-10: the counter follows the filter", async ({ page }) => {
+   await seedWith(page, "deploy", "high", TUE);
+   await seedWith(page, "lunch", "high", TUE);
+   await open(page);
++  await showFilters(page);
+   await expectCounts(page, { high: 2, medium: 0, low: 0 });
+ 
+   await page.keyboard.press("/");
+@@ -606,6 +617,7 @@ test("AC-11: the counter updates in place", async ({ page }) => {
+     if (f === page.mainFrame()) navigations++;
+   });
+   await open(page);
++  await showFilters(page);
+   await expectCounts(page, { high: 1, medium: 1, low: 1 });
+ 
+   /** Runs `act` with the core slowed down and checks the counter before the core answers. */
+@@ -666,6 +678,7 @@ test("AC-12: the counter hides when empty and keeps its positions", async ({ pag
+   await seedWith(page, "No priority", "none", TUE);
+   await seedWith(page, "Only high", "high", WED);
+   await open(page);
++  await showFilters(page);
+ 
+   // Today: an open task without a priority, and a done high one (shown or not).
+   await expect(listRows(page)).toHaveText(["No priority"]);
+@@ -706,6 +719,7 @@ test("AC-13: the counter is accessible", async ({ page }) => {
+   await seedWith(page, "Medium one", "medium", TUE);
+   await seedWith(page, "Low one", "low", TUE);
+   await open(page);
++  await showFilters(page);
+   await expectCounts(page, { high: 2, medium: 1, low: 1, none: 0 });
+   await expect(
+     counter(page).getByRole("button", { name: "Filter by high priority: 2 open tasks" }),
+@@ -739,6 +753,7 @@ test("AC-14: the counter counts top-level tasks only", async ({ page }) => {
+   const bump = await seedSubtask(page, "Bump the version", parent);
+   await seedPriority(page, bump, "medium");
+   await open(page);
++  await showFilters(page);
+ 
+   await expect(listRows(page)).toHaveText([
+     /Ship the release/,
+diff --git a/test/e2e/shortcut-help.spec.ts b/test/e2e/shortcut-help.spec.ts
+index c322ef8b..ef5a9be9 100644
+--- a/test/e2e/shortcut-help.spec.ts
++++ b/test/e2e/shortcut-help.spec.ts
+@@ -38,6 +38,7 @@ import {
+   shortcutsPanel,
+   tab,
+   TUE,
++  showFilters,
+ } from "./calendar";
+ import { expect, expectTitles, seedTask, seedWith, selectRow, test } from "./fixtures";
+ 
+@@ -361,6 +362,7 @@ test("AC-6: Esc, the icon and a click outside close the panel", async ({ page })
+   await seedWith(page, "Deploy ui", "medium", TUE);
+   await seedWith(page, "Lunch", "high", TUE);
+   await open(page);
++  await showFilters(page);
+ 
+   // Esc with both filters on and no row selected.
+   await page.keyboard.press("3");
+diff --git a/test/e2e/unified-filters.spec.ts b/test/e2e/unified-filters.spec.ts
+index 3e89ced4..f89aef5c 100644
+--- a/test/e2e/unified-filters.spec.ts
++++ b/test/e2e/unified-filters.spec.ts
+@@ -46,6 +46,8 @@ import {
+   THU,
+   TUE,
+   WED,
++  showFilters,
++  filtersToggle,
+ } from "./calendar";
+ import {
+   expect,
+@@ -229,6 +231,7 @@ const MIX = ["Book flights", "Draft roadmap", "Chase legal", "Ship release", "Ca
+ test("AC-1: a status option filters the day list", async ({ page }) => {
+   await seedStatuses(page);
+   await open(page);
++  await showFilters(page);
+   await expectTitles(listRows(page), MIX);
+   await expectSelected(page, [], []);
+ 
+@@ -242,6 +245,7 @@ test("AC-1: a status option filters the day list", async ({ page }) => {
+ test("AC-2: the active status option again clears it", async ({ page }) => {
+   await seedStatuses(page);
+   await open(page);
++  await showFilters(page);
+ 
+   await pick(page, "Needs follow-up");
+   await expectTitles(listRows(page), ["Chase legal", "Call Ana"]);
+@@ -258,6 +262,7 @@ test("AC-3: Blocked includes link-blocked tasks", async ({ page }) => {
+   await seed(page, "Deploy", "PHASE_BLOCKED");
+   await seedLink(page, a, b, "LINK_KIND_BLOCKED_BY");
+   await open(page);
++  await showFilters(page);
+   await expect(glyphs(page, "Write report").blocked).toBeVisible();
+ 
+   await pick(page, "Blocked");
+@@ -277,6 +282,7 @@ test("AC-4: priority and status combine", async ({ page }) => {
+   await seed(page, "High follow-up", "PHASE_NEEDS_FOLLOW_UP", "high");
+   await seed(page, "Low follow-up", "PHASE_NEEDS_FOLLOW_UP", "low");
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("3");
+   await pick(page, "Needs follow-up");
+@@ -292,6 +298,7 @@ test("AC-5: the status filter combines with /", async ({ page }) => {
+   await setPhase(page, release, "PHASE_BLOCKED");
+   await seed(page, "lunch", "PHASE_BLOCKED");
+   await open(page);
++  await showFilters(page);
+ 
+   await pick(page, "Blocked");
+   await expectTitles(listRows(page), ["deploy api", "Release", "lunch"]);
+@@ -320,6 +327,7 @@ test("AC-6: the status filter applies in week and month", async ({ page }) => {
+   for (const [t, p] of thu) await seed(page, t, p, "none", THU);
+   const thuDoing = thu.filter(([, p]) => p === "PHASE_DOING").map(([t]) => t);
+   await open(page);
++  await showFilters(page);
+   await showWeek(page);
+   await expect(cellRows(page, THU)).toHaveCount(8);
+ 
+@@ -352,6 +360,7 @@ test("AC-7: each option counts what it would match", async ({ page }) => {
+   await seed(page, "Todo high", "PHASE_TODO", "high");
+   await seed(page, "Done high", "PHASE_DONE", "high");
+   await open(page);
++  await showFilters(page);
+ 
+   await expect(statusOption(page, "Blocked")).toHaveAccessibleName(statusName(2, "Blocked"));
+   await expect(statusOption(page, "To do")).toHaveAccessibleName(statusName(1, "To do"));
+@@ -377,6 +386,7 @@ test("AC-8: a status filter without Done hides done rows", async ({ page }) => {
+   await seed(page, "Wait for parts", "PHASE_BLOCKED");
+   await seed(page, "Buy milk", "PHASE_TODO");
+   await open(page);
++  await showFilters(page);
+   await page.keyboard.press("h");
+   await expect(page.getByRole("button", { name: "Show completed" })).toHaveAttribute(
+     "aria-pressed",
+@@ -401,6 +411,7 @@ test("AC-25: the Done status filter", async ({ page }) => {
+   await seed(page, "Buy milk", "PHASE_TODO");
+   await seed(page, "Paid rent", "PHASE_DONE");
+   await open(page);
++  await showFilters(page);
+   await expect(page.getByRole("button", { name: "Show completed" })).toHaveAttribute(
+     "aria-pressed",
+     "false",
+@@ -432,6 +443,7 @@ test("AC-9: show completed under a priority filter", async ({ page }) => {
+   await seed(page, "Done low", "PHASE_DONE", "low");
+   await seed(page, "Open high", "PHASE_TODO", "high");
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("h");
+   await priorityOption(page, "high").click();
+@@ -446,6 +458,7 @@ test("AC-9: show completed under a priority filter", async ({ page }) => {
+ test("AC-10: a row whose status leaves the filter stays for the grace", async ({ page }) => {
+   await seedStatuses(page);
+   await open(page);
++  await showFilters(page);
+   const follow = ["Chase legal", "Call Ana"];
+ 
+   await pick(page, "Needs follow-up");
+@@ -477,6 +490,7 @@ test("AC-10: a status picked from the picker leaves after the grace", async ({ p
+   await seed(page, "Ship release", "PHASE_BLOCKED");
+   await seed(page, "Wait for parts", "PHASE_BLOCKED");
+   await open(page);
++  await showFilters(page);
+ 
+   await pick(page, "Blocked");
+   await selectRow(page, "Ship release");
+@@ -496,6 +510,7 @@ test("AC-10: a row whose priority leaves the filter stays for the grace", async
+   await seed(page, "Ship it", "PHASE_TODO", "high");
+   await seed(page, "Pay rent", "PHASE_TODO", "high");
+   await open(page);
++  await showFilters(page);
+   const high = ["Ship it", "Pay rent"];
+ 
+   await page.keyboard.press("3");
+@@ -529,6 +544,7 @@ test("AC-10: a row unblocked elsewhere leaves after the grace", async ({ page })
+   const c = await seed(page, "Call Ana", "PHASE_TODO");
+   await seedLink(page, a, b, "LINK_KIND_BLOCKED_BY");
+   await open(page);
++  await showFilters(page);
+ 
+   await pick(page, "Blocked");
+   await expectTitles(listRows(page), ["Write report", "Deploy"]);
+@@ -552,6 +568,7 @@ test("AC-11: a task added while filtered doesn't inherit and stays", async ({ pa
+   await seed(page, "Ship release", "PHASE_BLOCKED", "high");
+   await seed(page, "Buy milk", "PHASE_TODO", "low");
+   await open(page);
++  await showFilters(page);
+   const heading = page.getByRole("heading", { level: 1 });
+ 
+   await page.keyboard.press("3");
+@@ -583,6 +600,7 @@ test("AC-11: a task added in a week cell doesn't inherit and stays", async ({ pa
+   await seed(page, "Ship release", "PHASE_BLOCKED", "high");
+   await seed(page, "Buy milk", "PHASE_TODO", "low");
+   await open(page);
++  await showFilters(page);
+   await showWeek(page);
+ 
+   await page.keyboard.press("3");
+@@ -613,6 +631,7 @@ test("AC-12: Esc on the rows clears every filter", async ({ page }) => {
+   await seed(page, "Milk the cow", "PHASE_BLOCKED", "low");
+   await seed(page, "Pay rent", "PHASE_TODO", "high");
+   await open(page);
++  await showFilters(page);
+   const toggle = page.getByRole("button", { name: "Show completed" });
+   await page.keyboard.press("h");
+   await expect(toggle).toHaveAttribute("aria-pressed", "true");
+@@ -642,6 +661,7 @@ test("AC-13: the filters are one key or click away", async ({ page }) => {
+   await seed(page, "Ship it", "PHASE_TODO", "high");
+   await seed(page, "Review it", "PHASE_WAITING_FOR_REVIEW", "low");
+   await open(page);
++  await showFilters(page);
+   const popups = page.locator('[role="menu"], [role="dialog"]');
+ 
+   for (const s of STATUSES) await expect(statusOption(page, s), s).toBeVisible();
+@@ -664,6 +684,41 @@ test("AC-13: the filters are one key or click away", async ({ page }) => {
+   await expect(popups).toHaveCount(0);
+ });
+ 
++// AC-13 (revised 2026-12-24): the strip is hidden at start and the filter icon after "N done"
++// shows and hides it; with the strip hidden, the icon still says how many values are on, and the
++// strip's Clear clears them. The count line always names "in progress", even at 0.
++test("AC-13: the filter icon shows the strip and what is on", async ({ page }) => {
++  await seed(page, "Ship it", "PHASE_TODO", "high");
++  await seed(page, "Review it", "PHASE_WAITING_FOR_REVIEW", "low");
++  await open(page);
++  await expect(page.locator("header")).toContainText("0 in progress");
++  const toggle = filtersToggle(page);
++  await expect(toggle).toHaveAccessibleName("Filters");
++  await expect(toggle).toHaveAttribute("aria-pressed", "false");
++  await expect(statusGroup(page)).toHaveCount(0);
++  await expect(priorityGroup(page)).toHaveCount(0);
++
++  await toggle.click();
++  await expect(toggle).toHaveAttribute("aria-pressed", "true");
++  await expect(statusGroup(page)).toBeVisible();
++  await expect(page.getByRole("button", { name: "Clear" })).toBeDisabled();
++  await pick(page, "Waiting for review");
++  await page.keyboard.press("3");
++  await expectSelected(page, ["high"], ["Waiting for review"]);
++
++  // Hidden while filtering: the icon names how many values are on, and the rows stay filtered.
++  await toggle.click();
++  await expect(statusGroup(page)).toHaveCount(0);
++  await expect(toggle).toHaveAccessibleName("Filters: 2 on");
++  await expect(listRows(page)).toHaveCount(0);
++
++  await toggle.click();
++  await page.getByRole("button", { name: "Clear" }).click();
++  await expectSelected(page, [], []);
++  await expect(toggle).toHaveAccessibleName("Filters");
++  await expectTitles(listRows(page), ["Ship it", "Review it"]);
++});
++
+ // AC-14: with low, Blocked and show completed on, a reload (a restart of the UI) clears the
+ // priority and status filters and keeps show completed on.
+ test("AC-14: the filters are not kept, show completed is", async ({ page }) => {
+@@ -671,6 +726,7 @@ test("AC-14: the filters are not kept, show completed is", async ({ page }) => {
+   await seed(page, "Pay rent", "PHASE_TODO", "high");
+   await seed(page, "Filed taxes", "PHASE_DONE");
+   await open(page);
++  await showFilters(page);
+   const toggle = page.getByRole("button", { name: "Show completed" });
+ 
+   await page.keyboard.press("h");
+@@ -680,6 +736,10 @@ test("AC-14: the filters are not kept, show completed is", async ({ page }) => {
+ 
+   await page.reload();
+   await expect(page.getByRole("tablist", { name: "View" })).toBeVisible();
++  // The strip is hidden at every start (revised AC-13): no filter shows on its icon either.
++  await expect(statusGroup(page)).toHaveCount(0);
++  await expect(filtersToggle(page)).toHaveAccessibleName("Filters");
++  await showFilters(page);
+   await expectSelected(page, [], []);
+   await expect(toggle).toHaveAttribute("aria-pressed", "true");
+   await expectTitles(listRows(page), ["Wait for parts", "Pay rent", "Filed taxes"]);
+@@ -692,6 +752,7 @@ test("AC-20: the filters persist across navigation and views", async ({ page })
+   await seed(page, "Wed blocked", "PHASE_BLOCKED", "none", WED);
+   await seed(page, "Wed todo", "PHASE_TODO", "none", WED);
+   await open(page);
++  await showFilters(page);
+   const heading = page.getByRole("heading", { level: 1 });
+ 
+   await pick(page, "Blocked");
+@@ -719,6 +780,7 @@ test("AC-21: subtasks under a non-matching parent", async ({ page }) => {
+   await seedSubtask(page, "Write notes", release);
+   await seed(page, "Budget", "PHASE_TODO");
+   await open(page);
++  await showFilters(page);
+   await expectTitles(listRows(page), ["Release", "Tag build", "Write notes", "Budget"]);
+ 
+   await pick(page, "Blocked");
+@@ -740,6 +802,7 @@ test("AC-22: multi-select in both dimensions", async ({ page }) => {
+   await seed(page, "Low follow-up", "PHASE_NEEDS_FOLLOW_UP", "low");
+   await seed(page, "None review", "PHASE_WAITING_FOR_REVIEW");
+   await open(page);
++  await showFilters(page);
+ 
+   await page.keyboard.press("3");
+   await page.keyboard.press("1");
+@@ -764,6 +827,7 @@ test("AC-22: multi-select in both dimensions", async ({ page }) => {
+ test("AC-23: an empty result reads No matches.", async ({ page }) => {
+   await seed(page, "Buy milk", "PHASE_TODO");
+   await open(page);
++  await showFilters(page);
+   await expect(statusOption(page, "Blocked")).toHaveAccessibleName(statusName(0, "Blocked"));
+ 
+   await pick(page, "Blocked");
+@@ -778,6 +842,7 @@ test("AC-24: a reminder reveal clears hiding filters", async ({ page }) => {
+   const errand = await seed(page, "Low errand", "PHASE_TODO", "none", WED);
+   const stuck = await seed(page, "Stuck", "PHASE_BLOCKED", "none", WED);
+   await open(page);
++  await showFilters(page);
+   const heading = page.getByRole("heading", { level: 1 });
+   const reveal = (id: string) => shellEvent(page, "reveal", { id, day: WED });
+ 
+diff --git a/ui/src/App.svelte b/ui/src/App.svelte
+index fce730d0..9722216c 100644
+--- a/ui/src/App.svelte
++++ b/ui/src/App.svelte
+@@ -68,6 +68,9 @@
+   // The priority and status filters, with their own grace periods: a row that stops matching
+   // stays a moment. A selection change ends them.
+   const filters = new TaskFilters(new Grace());
++  // The filter strip under the header: hidden at start (in memory), shown by the filter icon.
++  let stripOpen = $state(false);
++  const filterCount = $derived(filters.priorities.size + filters.statuses.size);
+   // The desktop shell's events (a notification click, the notification permission), behind a
+   // seam the views get.
+   const shell = wailsShell(Events);
+@@ -352,9 +355,10 @@
+       {/if}
+     </nav>
+     <span class="count">
+-      {counts.open} open{#if counts.doing > 0}&nbsp;· <span class="doing">
+-          {counts.doing} in progress
+-        </span>{/if}&nbsp;·
++      {counts.open} open&nbsp;·
++      <span class:doing={counts.doing > 0}>
++        {counts.doing} in progress
++      </span>&nbsp;·
+       <!-- The done count is the show completed toggle; its name keeps the words. -->
+       <button
+         type="button"
+@@ -367,10 +371,28 @@
+         {counts.done} done
+       </button>
+     </span>
++    <!-- Shows or hides the filter strip; accented, with how many values, while a filter is on. -->
++    <button
++      type="button"
++      class="filters"
++      class:on={filters.active}
++      aria-pressed={stripOpen}
++      aria-label={filters.active ? `Filters: ${filterCount} on` : "Filters"}
++      title={`${stripOpen ? "Hide" : "Show"} filters`}
++      onclick={() => (stripOpen = !stripOpen)}
++    >
++      <svg viewBox="0 0 14 14" aria-hidden="true">
++        <path d="M2.3 3h9.4L8.2 7.1v3.4L5.8 11.8V7.1z" />
++      </svg>
++      {#if filters.active}<span class="n">{filterCount}</span>{/if}
++    </button>
+     <div class="views"><ViewTabs {view} /></div>
+   </header>
+-  <!-- The priority and status filters, one click per value (unified-filters). -->
+-  <FilterStrip counts={options} {filters} onclear={() => filters.clear()} />
++  <!-- The priority and status filters, one click per value (unified-filters), hidden until the
++       filter icon shows them. -->
++  {#if stripOpen}
++    <FilterStrip counts={options} {filters} onclear={() => filters.clear()} />
++  {/if}
+ {/snippet}
+ 
+ <style>
+@@ -508,4 +530,32 @@
+     color: var(--accent);
+     text-decoration: underline solid currentColor;
+   }
++  /* The filter strip's toggle: a funnel after "N done", the accent and a count while filtering. */
++  .filters {
++    display: inline-flex;
++    align-items: center;
++    gap: 3px;
++    height: 22px;
++    padding: 0 5px;
++    margin-left: -4px;
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++    font-weight: 600;
++    font-variant-numeric: tabular-nums;
++  }
++  .filters svg {
++    width: 13px;
++    height: 13px;
++    fill: none;
++    stroke: currentColor;
++    stroke-width: 1.5px;
++    stroke-linejoin: round;
++  }
++  .filters[aria-pressed="true"] {
++    background: var(--surface-selected);
++    color: var(--text);
++  }
++  .filters.on {
++    color: var(--accent);
++  }
+ </style>
+diff --git a/ui/src/lib/components/FilterStrip.svelte b/ui/src/lib/components/FilterStrip.svelte
+index 4a57c396..41a2745c 100644
+--- a/ui/src/lib/components/FilterStrip.svelte
++++ b/ui/src/lib/components/FilterStrip.svelte
+@@ -16,7 +16,7 @@
+ <!--
+   The filter strip under the header (spec unified-filters, design option M-B drawn as M-A's glyph
+   counter): the priority filter (PriorityCounter), a hairline, the status filter (StatusCounter),
+-  and Clear while any value is selected. One click per value; Esc on the rows clears it too.
++  and Clear (disabled while nothing is selected). App shows it only when its filter icon is on. One click per value; Esc on the rows clears it too.
+ -->
+ <script lang="ts">
+   import type { FilterCounts } from "../filter-rules";
+@@ -50,12 +50,16 @@
+     active={filters.statuses}
+     ontoggle={(s) => filters.toggleStatus(s)}
+   />
+-  {#if filters.active}
+-    <button type="button" class="clear" title="Clear filters (Esc)" onclick={onclear}>
+-      Clear
+-      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 4l6 6M10 4l-6 6" /></svg>
+-    </button>
+-  {/if}
++  <button
++    type="button"
++    class="clear"
++    title="Clear filters (Esc)"
++    disabled={!filters.active}
++    onclick={onclear}
++  >
++    Clear
++    <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 4l6 6M10 4l-6 6" /></svg>
++  </button>
+ </div>
+ 
+ <style>
+@@ -79,14 +83,17 @@
+     display: inline-flex;
+     align-items: center;
+     gap: 3px;
+-    margin-left: auto;
++    margin-left: 6px;
+     padding: 2px 6px;
+     border-radius: var(--radius);
+     font-size: var(--text-xs);
+     color: var(--text-muted);
+     cursor: default;
+   }
+-  .clear:hover {
++  .clear:disabled {
++    opacity: 0.4;
++  }
++  .clear:not(:disabled):hover {
+     background: var(--surface-hover);
+     color: var(--text);
+   }
+diff --git a/ui/src/lib/components/FilterStrip.test.ts b/ui/src/lib/components/FilterStrip.test.ts
+index c16f5421..f7ba1b82 100644
+--- a/ui/src/lib/components/FilterStrip.test.ts
++++ b/ui/src/lib/components/FilterStrip.test.ts
+@@ -41,13 +41,15 @@ describe("FilterStrip", () => {
+     expect([...filters.statuses]).toEqual(["done"]);
+   });
+ 
+-  it("shows Clear only while a filter is active", async () => {
++  it("offers Clear, enabled only while a filter is active", async () => {
+     const filters = new TaskFilters(new Grace());
+     const onclear = vi.fn();
+     render(FilterStrip, { counts: COUNTS, filters, onclear });
+-    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
++    const clear = screen.getByRole("button", { name: "Clear" });
++    expect(clear).toHaveProperty("disabled", true);
+     await fireEvent.click(screen.getByRole("button", { name: /Filter by To do/ }));
+-    await fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
++    expect(clear).toHaveProperty("disabled", false);
++    await fireEvent.click(clear);
+     expect(onclear).toHaveBeenCalledOnce();
+   });
+ });
+diff --git a/website/docs/android/overview.md b/website/docs/android/overview.md
+index 6ad3c796..49b03c90 100644
+--- a/website/docs/android/overview.md
++++ b/website/docs/android/overview.md
+@@ -37,7 +37,7 @@ The funnel button at the end of the counts line opens the filters:
+   waiting on an unfinished task they are linked to; **Done** shows completed tasks.
+ - **Clear** removes every priority and status filter.
+ 
+-While a filter is on, the funnel shows how many values you picked, and chips under the counts
++While a filter is on, the funnel is highlighted with the number of values you picked in a small circle beside it, and chips under the counts
+ name them: tap one to remove it. A task you change so that it no longer matches stays for two
+ seconds, then hides. A task you add while filtering stays visible until you move to another day.
+ The filters reset when Dayplan restarts.
+diff --git a/website/docs/mac/filtering.md b/website/docs/mac/filtering.md
+index ad17bf1b..baa82aa5 100644
+--- a/website/docs/mac/filtering.md
++++ b/website/docs/mac/filtering.md
+@@ -21,7 +21,10 @@ The filter is plain text: there is no special syntax for statuses or dates.
+ 
+ ## Filter by priority and status
+ 
+-The filter strip under the header holds every filter, each with its count:
++Click the filter icon (the funnel after **N done** in the header) to show the filter strip; click
++it again to hide it. The strip starts hidden. While a filter is on, the icon is highlighted and
++shows how many values you picked, even with the strip hidden. The strip holds every filter, each
++with its count:
+ 
+ - **Priority.** The colored dots: high, medium, low and no priority. Press <Kbd>3</Kbd>,
+   <Kbd>2</Kbd>, <Kbd>1</Kbd> or <Kbd>0</Kbd>, or click a dot.
+@@ -41,5 +44,5 @@ group, and every group you used. The filters apply in every view and combine wit
+ 
+ ## Clear the filters
+ 
+-Click **Clear** at the end of the strip, or press <Kbd>Esc</Kbd> with no task selected: it clears
+-the text, priority and status filters.
++Click **Clear** at the end of the filter strip, or press <Kbd>Esc</Kbd> with no task selected: it
++clears the text, priority and status filters.
+diff --git a/website/docs/mac/status-and-priority.md b/website/docs/mac/status-and-priority.md
+index 005aa6d7..32e3a79d 100644
+--- a/website/docs/mac/status-and-priority.md
++++ b/website/docs/mac/status-and-priority.md
+@@ -70,5 +70,5 @@ A task can have no priority, or a low, medium or high one. The dot after the che
+ Press <Kbd>p</Kbd> to raise the priority one step (none, low, medium, high, then none again), and
+ <Kbd>⇧</Kbd><Kbd>P</Kbd> to lower it. Or click the dot.
+ 
+-The dots in the filter strip, under the header, count the open tasks at each level. Click one, or press <Kbd>3</Kbd>,
++The dots in the filter strip (open it with the filter icon in the header) count the open tasks at each level. Click one, or press <Kbd>3</Kbd>,
+ <Kbd>2</Kbd>, <Kbd>1</Kbd> or <Kbd>0</Kbd>, to [see only those tasks](filtering.md#filter-by-priority-and-status).

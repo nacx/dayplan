@@ -1,0 +1,43 @@
+{
+  "round": 3,
+  "mode": "lean",
+  "max_rounds": 5,
+  "last_round": false,
+  "worktree": "/Users/nacx/src/git-worktrees/dayplan-unified-filters",
+  "range": "366bbf9030993b865c0cf8237229d6d58785b266..5e1edbdc03884f7ae207883407d810f0a5e8660c",
+  "full_range": "b35c95cb04398db30536a4dc15e47f29a62ff72a..5e1edbdc03884f7ae207883407d810f0a5e8660c",
+  "head": "5e1edbdc03884f7ae207883407d810f0a5e8660c",
+  "stats": {
+    "files": 16,
+    "added": 263,
+    "deleted": 48,
+    "tier": "medium"
+  },
+  "triggers": {
+    "ui": [
+      "frontend UI files: ui/src/App.svelte, ui/src/lib/components/FilterStrip.svelte"
+    ],
+    "ux": [
+      "a user-facing surface (CLI or UI): ui/src/App.svelte, ui/src/lib/components/FilterStrip.svelte"
+    ]
+  },
+  "reviewers": [
+    {
+      "name": "combined",
+      "agent": "factory:combined-reviewer",
+      "why": "lean mode: architecture, consistency, practices, tests and spec in one pass"
+    },
+    {
+      "name": "ux",
+      "agent": "factory:ux-reviewer",
+      "why": "a user-facing surface (CLI or UI): ui/src/App.svelte, ui/src/lib/components/FilterStrip.svelte"
+    },
+    {
+      "name": "ui",
+      "agent": "factory:ui-reviewer",
+      "why": "frontend UI files: ui/src/App.svelte, ui/src/lib/components/FilterStrip.svelte"
+    }
+  ],
+  "context": "/Users/nacx/src/dayplan/.factory/features/unified-filters/review/round-3/context.md",
+  "diff": "/Users/nacx/src/dayplan/.factory/features/unified-filters/review/round-3/diff.patch"
+}

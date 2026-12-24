@@ -63,8 +63,11 @@ options; v2 is the chosen combination, approved by the user on 2026-12-23. The l
   - Each value is a button whose tooltip is its name. The active values are the
     `--surface-selected` pill (weight 600), and while a group has a selection its other values fade
     to 0.4.
-  - The strip is always shown, with 0 counts included, so values keep their places. On a 420 px
-    window it wraps.
+  - Revised by the user on 2026-12-24 (settled): the strip is hidden at start; a filter icon after
+    "N done" shows and hides it, accented with the number of chosen values while a filter is on.
+    Clear is always in the strip, right after the last status, disabled while nothing is chosen.
+    The header always shows "N in progress". Zeros stay in the strip so values keep their places;
+    on a 420 px window it wraps.
 - **Android: A-A filter sheet.**
   - The count line ends with a 40 dp filter button (a new `Glyphs.Filter` funnel). It is tinted
     with `primary` on the selected surface while active, and carries a badge with the number of

@@ -18,7 +18,7 @@ build on one app don't carry over to the other.
   - the same matching rules, the same selection mode and the same counts;
   - the same behaviour for rows that stop matching and for tasks added while a filter is on.
 - **mac stays fast**: the priority filter keeps its one-click, all-on-screen header control and its
-  digit keys. The status filter is also one click away, with no menu to open first.
+  digit keys. The filters sit in a strip the header's filter icon shows (hidden at start; revised 2026-12-24 by the user); then every value is one click, with no menu.
 - **Android consolidates** show completed, priority and status into one filter place, reachable
   from the day and week views. An active filter is always visible, and one action clears every
   filter.
@@ -81,7 +81,7 @@ To do and Blocked (see Blocked above).
 **Indication and clearing.**
 - Whenever a priority or status filter is active, the view shows it without the user opening
   anything:
-  - mac: the active option is highlighted in its always-visible control.
+  - mac: the active options are highlighted in the strip, and the header's filter icon shows how many are on, strip open or not.
   - Android: a visible indicator in the day and week views.
 - On mac, Esc on the rows with no row selected clears the `/` text, priority and status filters,
   which extends today's Esc. Show completed is not touched.
